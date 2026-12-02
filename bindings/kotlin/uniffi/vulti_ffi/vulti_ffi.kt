@@ -887,6 +887,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_quick_find_in_entries(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_quick_key_operations(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_read_offer(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_reshare_finalize(
@@ -1524,6 +1526,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_quick_find_in_entries(`entries`: RustBuffer.ByValue,`query`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_quick_key_operations(`entries`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Int
     external fun uniffi_vulti_ffi_fn_func_read_offer(`qr`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_reshare_finalize(`deviceId`: Byte,`oldPublicShares`: RustBuffer.ByValue,`participants`: RustBuffer.ByValue,`dealings`: RustBuffer.ByValue,`sharesForMe`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1839,6 +1843,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_quick_find_in_entries() and 0xFFFF) != 36922) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_quick_key_operations() and 0xFFFF) != 7591) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_read_offer() and 0xFFFF) != 50014) {
@@ -13963,6 +13970,22 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         
         FfiConverterSequenceTypeEntry.lower(`entries`),
         FfiConverterString.lower(`query`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The device-key operations a quick-store rebuild of `entries` needs (one
+         * per site name, IP address and file label that is no site's name), for a
+         * progress bar: what a `QuickKeyMemo` counts as the rebuild goes.
+         */ fun `quickKeyOperations`(`entries`: List<Entry>): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_quick_key_operations(
+    
+        
+        FfiConverterSequenceTypeEntry.lower(`entries`),_status)
 }
     )
     }

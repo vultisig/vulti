@@ -166,7 +166,7 @@ class AutoSync(
             }
             if (wantBrowse && !browsing) {
                 browsing = true
-                // Over tailcat first: the kept addresses now (foreground, an unlock), then every autoDialMs.
+                // The local network first: the kept tailcat addresses tailcatHeadStartMs later (foreground, an unlock), then every autoDialMs.
                 startDialing()
                 try { browser.start(::found, ::lost) } catch (_: Exception) { browsing = false }
             }
@@ -215,6 +215,9 @@ class AutoSync(
         val round = ++dialRound
         val gen = generation
         thread(name = "vulti-auto-dial", isDaemon = true) {
+            // A device on the local network is linked there first.
+            val first = System.currentTimeMillis() + config.tailcatHeadStartMs
+            while (System.currentTimeMillis() < first && running && round == dialRound && gen == generation) Thread.sleep(50)
             while (running && round == dialRound && gen == generation) {
                 for ((id, address) in try { keptAddresses() } catch (_: Exception) { emptyMap() }) {
                     if (linked.containsKey(id) || sessions.containsKey(id) || !dialingIds.add(id)) continue

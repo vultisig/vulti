@@ -119,6 +119,8 @@ object CaptureGuard {
     fun secret(state: UiState): Boolean = when (val s = state.screen) {
         Screen.Loading, is Screen.Busy, is Screen.Result, is Screen.Scan, is Screen.ShareAsk -> state.unlocked
         is Screen.Home -> s.found != null || state.importSheet != null
+        // The site's pages: nothing of the vault.
+        is Screen.Docs -> state.importSheet != null
         else -> true
     }
 

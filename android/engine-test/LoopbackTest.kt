@@ -33,10 +33,14 @@ fun main(args: Array<String>) {
         else if (args.firstOrNull() == "carry") lockedInboxTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         else if (args.firstOrNull() == "drop") lockedDropTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         else if (args.firstOrNull() == "share") shareTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
+        // `two`: only the setup checks for two and three devices.
+        else if (args.firstOrNull() == "two") twoDeviceTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `link`: only showing the unlock code again from an open vault.
         else if (args.firstOrNull() == "link") linkAgainTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `tailcat`: only the tailcat checks (needs libtailcat and the internet; not in the full run).
         else if (args.firstOrNull() == "tailcat") tailcatTest()
+        // `bench [n]`: how long an unlock of n logins takes.
+        else if (args.firstOrNull() == "bench") benchTest(args.getOrNull(1)?.toIntOrNull() ?: 1500)
         else {
             healthTest()
             photoTests()

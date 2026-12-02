@@ -15,8 +15,9 @@ struct VultiMacApp: App {
                 }
                 .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { n in
                     // Lock when the main window closes (not a sheet or panel).
+                    // Not the Vulti Help window.
                     if let w = n.object as? NSWindow, w.sheetParent == nil, !(w is NSPanel),
-                       w.styleMask.contains(.titled) {
+                       w.styleMask.contains(.titled), w.identifier?.rawValue.hasPrefix("help") != true {
                         model.lock()
                     }
                 }
@@ -27,7 +28,23 @@ struct VultiMacApp: App {
             // File > Import from iPhone or iPad (Continuity Camera): Take
             // Photo on a nearby iPhone adds it to the unlocked vault.
             ImportFromDevicesCommands()
+            // Help > Vulti Help: Docs, in a window of its own.
+            CommandGroup(replacing: .help) { HelpMenuItems() }
         }
+        Window("Vulti Help", id: "help") {
+            NavigationStack { HelpDocsView().vultiTheme() }
+                .frame(minWidth: 480, idealWidth: 640, minHeight: 520, idealHeight: 760)
+        }
+        .defaultSize(width: 640, height: 760)
+    }
+}
+
+/// Help > Vulti Help: Docs (Privacy and Terms are linked from it and from Settings).
+private struct HelpMenuItems: View {
+    @Environment(\.openWindow) private var openWindow
+    var body: some View {
+        Button("Vulti Help") { openWindow(id: "help") }
+            .keyboardShortcut("?", modifiers: .command)
     }
 }
 
@@ -36,6 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var activityMonitor: Any?
     private var lockObservers: [(NotificationCenter, NSObjectProtocol)] = []
     private var browser: BrowserService?
+    private var agent: AgentService?
     private weak var model: AppModel?
     /// An exchange token delivered before the window (and model) appeared.
     private var earlyExchange: UUID?
@@ -66,6 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         browser?.stop()
+        agent?.stop()
     }
 
     func attach(_ model: AppModel) {
@@ -82,6 +101,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let b = BrowserService(model: model)
         b.start()
         browser = b
+        let a = AgentService(model: model)
+        a.start()
+        agent = a
         watchForLock(model)
     }
 

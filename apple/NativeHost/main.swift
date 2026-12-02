@@ -108,10 +108,18 @@ func connectToApp() -> Int32? {
     return nil
 }
 
+/// The extension asks for an agent fill on every page with a password
+/// field (docs/SPEC.md 6.22): never a reason to start the app.
+func startsApp(_ message: Data) -> Bool {
+    guard let m = try? JSONSerialization.jsonObject(with: message) as? [String: Any],
+          let type = m["type"] as? String else { return true }
+    return !type.hasPrefix("agent-")
+}
+
 signal(SIGPIPE, SIG_IGN)
 var app: Int32?
 while let message = readFrame(STDIN_FILENO) {
-    if app == nil { app = connectToApp() }
+    if app == nil { app = startsApp(message) ? connectToApp() : connectSocket(socketPath()) }
     guard let s = app else {
         writeFrame(STDOUT_FILENO, failure("Vulti app did not start"))
         continue

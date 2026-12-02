@@ -408,6 +408,7 @@ class MainActivity : FragmentActivity(), Ui {
         override fun openSettings() = c.openSettings()
         override fun openActivity() = c.openActivity()
         override fun openBackup() = c.openBackup()
+        override fun openHelp(kind: com.vulti.engine.HelpPages.Kind, topic: String?) = c.openHelp(kind, topic)
         override fun openUnsynced() = c.openUnsynced()
         override fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?,
                                loginPage: String, error: (String) -> Unit) =
@@ -479,6 +480,7 @@ class MainActivity : FragmentActivity(), Ui {
         override fun checkChoosePicture() = c.checkChoosePicture()
         override fun checkPassphrase(text: String, passphrase: String) = c.checkPassphrase(text, passphrase)
         override fun copy(text: String, secret: Boolean) = Clip.copy(this@MainActivity, text, secret)
+        override fun usedLogin(site: String, username: String) = c.usedLogin(site, username)
         override fun openHealth() = c.openHealth()
         override fun setBreachCheck(on: Boolean) { c.breachCheck = on; render() }
         override fun openSite(url: String) {

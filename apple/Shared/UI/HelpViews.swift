@@ -115,22 +115,19 @@ enum HelpDone {
 }
 
 /// The (?) that opens a help sheet. Gone once its sheet's Got it is
-/// pressed, unless it carries `extra` (Leave has no other way in).
+/// pressed.
 struct HelpButton: View {
     let topic: HelpTopic
-    /// Shown under the pictures (How Vulti works: Leave shared logins).
-    var extra: AnyView?
     @State private var showing = false
     @AppStorage private var done: Bool
 
-    init(topic: HelpTopic, extra: AnyView? = nil) {
+    init(topic: HelpTopic) {
         self.topic = topic
-        self.extra = extra
         _done = AppStorage(wrappedValue: false, HelpDone.key(topic))
     }
 
     var body: some View {
-        if !done || extra != nil || showing { button }
+        if !done || showing { button }
     }
 
     private var button: some View {
@@ -143,7 +140,7 @@ struct HelpButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Help: \(topic.title)")
-        .sheet(isPresented: $showing) { HelpSheet(topic: topic, extra: extra).vultiTheme() }
+        .sheet(isPresented: $showing) { HelpSheet(topic: topic).vultiTheme() }
     }
 }
 
@@ -171,7 +168,6 @@ extension View {
 
 struct HelpSheet: View {
     let topic: HelpTopic
-    var extra: AnyView?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -194,7 +190,6 @@ struct HelpSheet: View {
                         }
                         .accessibilityElement(children: .combine)
                     }
-                    if let extra { extra.padding(.top, 6) }
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 16)
@@ -766,8 +761,6 @@ struct VultiMark: View {
 /// The top of the home screen: the logo, the name and what Vulti is for,
 /// with How Vulti works beside it.
 struct Brand: View {
-    /// Leave, for a device whose only logins are shared ones.
-    var leave: AnyView?
     var body: some View {
         VStack(spacing: 10) {
             VultiMark().frame(width: 64, height: 64).accessibilityHidden(true)
@@ -775,7 +768,350 @@ struct Brand: View {
             HStack(spacing: 2) {
                 Text("A private vault for passwords, files and 2FA codes")
                     .font(.subheadline).foregroundStyle(Palette.onSurfaceVariant).multilineTextAlignment(.center)
-                HelpButton(topic: .howItWorks, extra: leave)
+                HelpButton(topic: .howItWorks)
+            }
+        }
+    }
+}
+
+// MARK: Docs, Privacy, Terms (docs/APP-UI.md Settings "About")
+
+/// The site's help, privacy and terms pages as data (https://vulti.org/help.json,
+/// made by scripts/build-help.py), downloaded when one is opened and drawn here.
+struct HelpDoc: Decodable {
+    struct Docs: Decodable { let title: String; let intro: String; let topics: [Topic] }
+    struct Topic: Decodable, Identifiable, Hashable {
+        let id: String, group: String, title: String, desc: String
+        let use: [Block]
+        let image: Picture?
+        let tech: [Block]
+    }
+    struct Picture: Decodable, Hashable { let light: String; let dark: String; let alt: String }
+    struct Page: Decodable { let title: String; let intro: [String]; let updated: String; let note: String?; let body: [Block] }
+    enum Block: Decodable, Hashable {
+        case heading(String), para(String), bullets([String], ordered: Bool), table(head: [String], rows: [[String]]), unknown
+        private enum K: String, CodingKey { case h, p, ul, ol, table }
+        private struct T: Decodable { let head: [String]; let rows: [[String]] }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: K.self)
+            if let s = try c.decodeIfPresent(String.self, forKey: .h) { self = .heading(s) }
+            else if let s = try c.decodeIfPresent(String.self, forKey: .p) { self = .para(s) }
+            else if let l = try c.decodeIfPresent([String].self, forKey: .ul) { self = .bullets(l, ordered: false) }
+            else if let l = try c.decodeIfPresent([String].self, forKey: .ol) { self = .bullets(l, ordered: true) }
+            else if let t = try c.decodeIfPresent(T.self, forKey: .table) { self = .table(head: t.head, rows: t.rows) }
+            else { self = .unknown } // a newer kind of block: left out
+        }
+    }
+    let v: Int
+    let docs: Docs
+    let privacy: Page
+    let terms: Page
+
+    static let base = URL(string: "https://vulti.org/")!
+    static let file = URL(string: "https://vulti.org/help.json")!
+    static let docsPage = URL(string: "https://vulti.org/docs.html")!
+
+    /// The topics under their group names, in order.
+    var groups: [(name: String, topics: [Topic])] {
+        var out: [(name: String, topics: [Topic])] = []
+        for t in docs.topics {
+            if out.last?.name == t.group { out[out.count - 1].topics.append(t) } else { out.append((t.group, [t])) }
+        }
+        return out
+    }
+}
+
+/// The last copy is kept, so the pages open at once and offline; a newer
+/// one replaces it in the background.
+@MainActor
+final class HelpStore: ObservableObject {
+    static let shared = HelpStore()
+    @Published private(set) var doc: HelpDoc?
+    @Published private(set) var failed = false
+    private var loading = false
+
+    private var cacheURL: URL? {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent("help.json")
+    }
+
+    func load() async {
+        if doc == nil, let u = cacheURL, let d = try? Data(contentsOf: u) { doc = Self.decode(d) }
+        guard !loading else { return }
+        loading = true
+        failed = false
+        defer { loading = false }
+        // No cookies or cache of the system's: only the request for the file.
+        let session = URLSession(configuration: .ephemeral)
+        var req = URLRequest(url: HelpDoc.file, timeoutInterval: 15)
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        do {
+            let (data, resp) = try await session.data(for: req)
+            guard (resp as? HTTPURLResponse)?.statusCode == 200, data.count < 2_000_000,
+                  let fresh = Self.decode(data) else { throw URLError(.cannotParseResponse) }
+            doc = fresh
+            if let u = cacheURL { try? data.write(to: u, options: .atomic) }
+        } catch {
+            if doc == nil { failed = true }
+        }
+    }
+
+    private static func decode(_ d: Data) -> HelpDoc? {
+        guard let doc = try? JSONDecoder().decode(HelpDoc.self, from: d), doc.v == 1 else { return nil }
+        return doc
+    }
+}
+
+enum HelpPageKind: Hashable { case privacy, terms }
+
+/// Where a link in the pages goes: "#topic", "privacy", "terms", or the browser.
+private enum HelpLink: Hashable, Identifiable {
+    case topic(HelpDoc.Topic), page(HelpPageKind)
+    var id: Self { self }
+}
+
+/// Settings, About: Docs, Privacy, Terms and the version.
+struct AboutSection: View {
+    var body: some View {
+        Section("About") {
+            NavigationLink { HelpDocsView().vultiTheme() } label: { Label("Docs", systemImage: "book") }
+            NavigationLink { HelpPageView(kind: .privacy).vultiTheme() } label: { Label("Privacy", systemImage: "hand.raised") }
+            NavigationLink { HelpPageView(kind: .terms).vultiTheme() } label: { Label("Terms", systemImage: "doc.text") }
+            LabeledContent { Text(Self.version).textSelection(.enabled) } label: { Label("Version", systemImage: "info.circle") }
+        }
+    }
+
+    static var version: String {
+        let i = Bundle.main.infoDictionary
+        return "\(i?["CFBundleShortVersionString"] as? String ?? "?") (\(i?["CFBundleVersion"] as? String ?? "?"))"
+    }
+}
+
+/// Docs: the topics under their groups.
+struct HelpDocsView: View {
+    @ObservedObject private var store = HelpStore.shared
+
+    var body: some View {
+        HelpLoading(store: store) { doc in
+            List { Group {
+                Section {
+                    Text(doc.docs.intro).font(.callout).foregroundStyle(Palette.onSurfaceVariant)
+                        .listRowBackground(Color.clear)
+                }
+                ForEach(doc.groups, id: \.name) { g in
+                    Section(g.name) {
+                        ForEach(g.topics) { t in
+                            NavigationLink { HelpTopicView(topic: t).vultiTheme() } label: { Text(t.title) }
+                        }
+                    }
+                }
+            }.listRowBackground(Palette.surfaceContainerHigh) }
+            .vultiList()
+        }
+        .navigationTitle("Docs")
+    }
+}
+
+/// One topic: what it is, how to use it, the screenshot, and how it works (folded).
+struct HelpTopicView: View {
+    let topic: HelpDoc.Topic
+    @State private var techOpen = false
+    @State private var link: HelpLink?
+    @ObservedObject private var store = HelpStore.shared
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(topic.title).font(.title.weight(.semibold)).foregroundStyle(Palette.onSurface)
+                HelpText(topic.desc).font(.title3).foregroundStyle(Palette.onSurfaceVariant)
+                Text("How to use").font(.headline).foregroundStyle(Palette.onSurface).padding(.top, 6)
+                HelpBlocks(blocks: topic.use)
+                if let p = topic.image, let url = URL(string: scheme == .dark ? p.dark : p.light, relativeTo: HelpDoc.base) {
+                    // The site's screenshot; no room taken if it can't be fetched.
+                    AsyncImage(url: url) { phase in
+                        switch phase {
+                        case .success(let img):
+                            img.resizable().scaledToFit()
+                                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Palette.outlineVariant, lineWidth: 1))
+                        case .empty:
+                            Color.clear.aspectRatio(690.0 / 1500.0, contentMode: .fit)
+                        default:
+                            EmptyView()
+                        }
+                    }
+                        .frame(maxWidth: 280)
+                        .frame(maxWidth: .infinity)
+                        .accessibilityLabel(p.alt)
+                        .padding(.vertical, 6)
+                }
+                DisclosureGroup(isExpanded: $techOpen) {
+                    HelpBlocks(blocks: topic.tech).padding(.top, 8)
+                } label: {
+                    Text("How it works").font(.headline).foregroundStyle(Palette.onSurface)
+                }
+                .padding(.top, 6)
+            }
+            .frame(maxWidth: 640, alignment: .leading)
+            .padding(20)
+            .frame(maxWidth: .infinity)
+        }
+        .helpLinks(store: store, link: $link)
+        .navigationTitle(topic.title)
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+    }
+}
+
+/// Privacy or Terms.
+struct HelpPageView: View {
+    let kind: HelpPageKind
+    @State private var link: HelpLink?
+    @ObservedObject private var store = HelpStore.shared
+
+    var body: some View {
+        HelpLoading(store: store) { doc in
+            let page = kind == .privacy ? doc.privacy : doc.terms
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(Array(page.intro.enumerated()), id: \.offset) { _, s in
+                        HelpText(s).font(.title3).foregroundStyle(Palette.onSurface)
+                    }
+                    if !page.updated.isEmpty { Text(page.updated).font(.footnote).foregroundStyle(Palette.onSurfaceVariant) }
+                    if let note = page.note {
+                        HelpText(note).font(.callout).foregroundStyle(Palette.onSurface)
+                            .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Palette.primaryContainer.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
+                    }
+                    HelpBlocks(blocks: page.body)
+                }
+                .frame(maxWidth: 640, alignment: .leading)
+                .padding(20)
+                .frame(maxWidth: .infinity)
+            }
+            .helpLinks(store: store, link: $link)
+        }
+        .navigationTitle(kind == .privacy ? "Privacy" : "Terms")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+    }
+}
+
+/// The page once there is a copy; a spinner while the first one comes;
+/// "Couldn't load" with Try again and Open in browser.
+private struct HelpLoading<Content: View>: View {
+    @ObservedObject var store: HelpStore
+    @ViewBuilder let content: (HelpDoc) -> Content
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Group {
+            if let doc = store.doc {
+                content(doc)
+            } else if store.failed {
+                VStack(spacing: 16) {
+                    Image(systemName: "wifi.exclamationmark").font(.system(size: 40)).foregroundStyle(Palette.onSurfaceVariant)
+                    Text("Couldn't load. Check the connection.").foregroundStyle(Palette.onSurface)
+                    Button("Try again") { Task { await store.load() } }.buttonStyle(.borderedProminent)
+                    Button("Open in browser") { openURL(HelpDoc.docsPage) }
+                }
+                .padding(24)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .task { await store.load() }
+    }
+}
+
+/// The page's blocks: headings, paragraphs, lists, and the table as one card per row.
+private struct HelpBlocks: View {
+    let blocks: [HelpDoc.Block]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { _, b in
+                switch b {
+                case .heading(let s):
+                    HelpText(s).font(.headline).foregroundStyle(Palette.onSurface).padding(.top, 8)
+                case .para(let s):
+                    HelpText(s).foregroundStyle(Palette.onSurface)
+                case .bullets(let items, let ordered):
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(Array(items.enumerated()), id: \.offset) { i, s in
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Text(ordered ? "\(i + 1)." : "•").monospacedDigit()
+                                    .foregroundStyle(Palette.primary)
+                                    .frame(minWidth: 18, alignment: .trailing)
+                                HelpText(s).foregroundStyle(Palette.onSurface)
+                            }
+                        }
+                    }
+                case .table(let head, let rows):
+                    VStack(spacing: 8) {
+                        ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                            VStack(alignment: .leading, spacing: 4) {
+                                if let first = row.first { HelpText(first).font(.subheadline.weight(.semibold)) }
+                                ForEach(1..<max(row.count, 1), id: \.self) { i in
+                                    HStack(alignment: .firstTextBaseline) {
+                                        Text(i < head.count ? head[i] : "").foregroundStyle(Palette.onSurfaceVariant)
+                                        Spacer()
+                                        HelpText(row[i])
+                                    }
+                                    .font(.subheadline)
+                                }
+                            }
+                            .foregroundStyle(Palette.onSurface)
+                            .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Palette.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 12))
+                        }
+                    }
+                case .unknown:
+                    EmptyView()
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// A line of the pages: **bold**, `code` and [links](target).
+private struct HelpText: View {
+    let s: String
+    init(_ s: String) { self.s = s }
+
+    var body: some View {
+        Text(Self.attributed(s)).fixedSize(horizontal: false, vertical: true)
+    }
+
+    static func attributed(_ s: String) -> AttributedString {
+        let opts = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        return (try? AttributedString(markdown: s, options: opts)) ?? AttributedString(s)
+    }
+}
+
+private extension View {
+    /// Links in the pages: another topic or page opens here, the rest in the browser.
+    func helpLinks(store: HelpStore, link: Binding<HelpLink?>) -> some View {
+        environment(\.openURL, OpenURLAction { url in
+            let s = url.absoluteString
+            if s.hasPrefix("#"), let t = store.doc?.docs.topics.first(where: { $0.id == String(s.dropFirst()) }) {
+                link.wrappedValue = .topic(t)
+                return .handled
+            }
+            if s == "privacy" { link.wrappedValue = .page(.privacy); return .handled }
+            if s == "terms" { link.wrappedValue = .page(.terms); return .handled }
+            return url.scheme == "https" ? .systemAction : .discarded
+        })
+        .navigationDestination(item: link) { l in
+            switch l {
+            case .topic(let t): HelpTopicView(topic: t).vultiTheme()
+            case .page(let k): HelpPageView(kind: k).vultiTheme()
             }
         }
     }

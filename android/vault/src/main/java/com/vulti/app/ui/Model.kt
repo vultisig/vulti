@@ -155,6 +155,8 @@ interface Actions {
     fun openActivity() {}
     /** Settings, Backup and export. */
     fun openBackup() {}
+    /** Settings, About: Docs, Privacy or Terms; [topic] a Docs topic. */
+    fun openHelp(kind: com.vulti.engine.HelpPages.Kind, topic: String? = null) {}
     /** [loginPage]: the form's Login page field, as typed ("" for none). */
     fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?,
                   loginPage: String, error: (String) -> Unit)
@@ -267,6 +269,8 @@ interface Actions {
     /** The check's passphrase for a scanned QR key. */
     fun checkPassphrase(text: String, passphrase: String) {}
     fun copy(text: String, secret: Boolean)
+    /** Something copied from a locked Get's login: it moves up in the next Get's results (after the next unlock). */
+    fun usedLogin(site: String, username: String) {}
     /** The list's "Password health". */
     fun openHealth() {}
     /** Settings: the breach check on or off. */
@@ -275,7 +279,6 @@ interface Actions {
     fun openSite(url: String) {}
 }
 
-const val NO_WIFI = Controller.NO_WIFI
 
 /** A file opened inside Vulti. [close] frees it (and a PDF's memory file). */
 sealed class FilePreview {

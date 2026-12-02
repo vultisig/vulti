@@ -27,6 +27,7 @@ Everything below is on every platform except:
 | Passkeys | Windows, Linux; Android before 14 |
 | Share sheet | Mac, Windows, Linux |
 | Take Photo | Mac (Continuity Camera instead), Windows, Linux |
+| Agent access (an AI agent changes passwords) | everything but the Mac |
 
 ## States
 
@@ -108,9 +109,15 @@ SSH keys) are never shared.
   sharing is run from. Above its list:
   - the button **Show share code**: a QR with "Scan with their device" and
     the hint "A device that already shares scans it again to update". When
-    a new phone scans: "Share with <name>?", **Share** / **Don't**; then a
-    tick, "Shared with <name>". A phone that already shares gets its
-    update with no question, and the same tick.
+    a new phone scans: "Share with <name>?", **Share** / **Don't**; then
+    the same picture as on that phone, from this side: this device and
+    theirs with the link between them, and under it three steps (scanned,
+    their OK, sent). While their phone asks its user, it pulses with a "?"
+    and "Confirm on <name>"; then logins flow to it with a bar and "n /
+    total" as it reports them ("Sending to <name>"); at the end both tick,
+    "Shared with <name>", **Done**. A failure marks its step red with the
+    reason. A phone that already shares gets its update with no question,
+    and the same picture.
   - **Shared with**: one row per person or device. First line: the name.
     Second line: "Device" or "Account here", then the status, then when it
     last connected, for example "Device · Up to date · Last connected 2 h
@@ -184,7 +191,7 @@ SSH keys) are never shared.
 - **`with me`** (unlocked): one row per shared site, names only, nothing to
   open. Under them "Shared by <name>" and a red **Leave** (confirm: "Remove
   the shared logins from this device?"). A device with no vault of its own
-  has the same line at the foot of How Vulti works, and under every Get
+  has the same line under every Get
   result (what was found, or "None found") on the locked home. Before the first update
   from an earlier version: "Scan <name>'s code again to see them".
 - Removed by the owner: the line "No longer shared" once, and the device
@@ -192,8 +199,8 @@ SSH keys) are never shared.
 
 ## Adding a vault
 
-- **The locked home with no vault**: **Add vault** (the one filled button)
-  and **Scan** under it, and the (?); no hint line.
+- **The locked home with no vault**: **Scan**, then **Add vault** (the one
+  filled button) under it, and the (?); no hint line.
 - **The host** (any device: Mac, Windows/Linux, iPhone, Android): the title
   "Add vault" (no badge, so the screen fits above the keyboard), **Vault
   name**, **Vault name again**, then one line under them: "Names don't
@@ -246,10 +253,6 @@ SSH keys) are never shared.
   an emergency key**, as the host does (above): its own share and the key
   it was sent open the vault here, so it too is unlocked, with no link. From a host that sends no key, "Vault created" says "Finish on
   your other device: save the emergency key".
-- Not on Wi-Fi: the hint line says "No Wi-Fi. Join the other device's network",
-  unless Tailscale is up on the device, or the device has a tailcat address
-  and any network (mobile data is then enough; docs/APP-PROTOCOL.md "Over
-  tailcat").
 
 ## Joining (setup and Add device)
 
@@ -277,9 +280,8 @@ beside Get (its place kept, so the field doesn't widen), the unsynced
 label, and Unlock, Scan and the lines under them. What Get found shows
 under the field. Found logins scroll under
 the field, however many there are. Get and Add are shown only when this device has a main vault;
-without one the screen is the Unlock part, plus **Add vault** on Apple
-devices and Android (Windows and Linux create a vault through Unlock:
-"No vault on this device", below).
+without one the screen is the Unlock part: **Scan** and **Unlock**, and a
+vault is created through Unlock ("No vault on this device", below).
 A device known to hold no vault (it never had one, or its main vault was
 deleted here) shows only **Scan** and **Add vault**: there is nothing to
 unlock. The hint is then "Scan a Vulti code, or add a vault". It knows
@@ -300,7 +302,13 @@ Unlock: Add vault takes its place (Apple devices and Android).
   name ("bank") returns every login whose site has that name (bank.com,
   bank.co.uk); a full host ("bank.com") returns that site only.
   - Found: for each login, username and password (password masked, with
-    reveal) each with a **Copy** button. Clears when leaving the screen;
+    reveal) each with a **Copy** button. A site's logins come most recently
+    used first: opened on any device of the vault (Recent), or copied from a
+    Get here. A copy from a locked Get is noted sealed to this device's
+    quick key (`uses.bin`, the newest 20, no user check) and read into
+    Recent at the vault's next unlock, so it moves up from the Get after
+    that; the quick store is rebuilt in Recent's order. Shared logins keep
+    their order. Clears when leaving the screen;
     copied passwords are cleared from the clipboard after 60 s where the
     platform allows.
   - Not found: "None found" and an "Add" button prefilled with that site.
@@ -311,7 +319,9 @@ Unlock: Add vault takes its place (Apple devices and Android).
   saving: "Saved. Joins the vault at next unlock."
 - **Unsynced changes**: above the Get field, only while this device holds
   saves made while locked that have not joined their vault yet: a quiet
-  amber label, "1 unsynced change" / "3 unsynced changes". It counts the
+  amber label, "1 unsynced change" / "3 unsynced changes". With none
+  waiting, the same place shows "Synced <time>" (quiet grey) after an
+  automatic sync while locked (Apple devices). It counts the
   inbox items for the main vault and, on a member, the saves waiting for
   the owner of the shared logins. The count needs no key and is read again
   when the app comes to the front, after a locked save, after every
@@ -328,14 +338,12 @@ Unlock: Add vault takes its place (Apple devices and Android).
   device's name>" and "Not in the vault yet", with no site. Copies count in the label like
   the device's own saves, but not in the daily reminder. Never a password. A save without a note (from a
   version before notes) is the row "Saved change". At most 50 are listed,
-  then "and N more". Under the device's own, three lines, automatic sync
-  first: "Saved on this phone while locked." ("Mac", "computer"), "Open
-  Vulti near your other devices to sync them: when one is unlocked, they
-  sync by themselves." and "Or unlock here with another of
-  your devices.", with Unlock and Scan (the home screen's own). Under the
-  saves for shared logins: "Saved for <name>.", "Open Vulti near <name>'s
-  device to send them: when it is unlocked on the same Wi-Fi, they go by
-  themselves." and "Or scan <name>'s share code." (a Mac or desktop
+  then "and N more". Under the device's own, two lines, automatic sync
+  first: "Saved on this phone while locked." ("Mac", "computer") and
+  "Syncs when one of your other devices is unlocked nearby, or unlock
+  here.", with Unlock and Scan (the home screen's own). Under the
+  saves for shared logins: "Saved for <name>." and "Sent when <name>'s
+  device is unlocked nearby, or scan <name>'s share code." (a Mac or desktop
   account, whose saves go through the shared folder: "<name> gets them at
   their next unlock."). Automatic sync has no switch, so the lines do not
   change. The list is gone when the app goes to the background. Mac and
@@ -347,7 +355,7 @@ Unlock: Add vault takes its place (Apple devices and Android).
   with "Needs one of your other devices". Phones: Scan as the primary,
   Unlock as the secondary, with "Scan a Vulti code, or Unlock to show one".
   That line goes, with its (?), once Got it is pressed on the unlocking
-  help ("No Wi-Fi" stays).
+  help.
   Unlock always asks for the vault name first; Scan never does, because
   the QR carries it.
 
@@ -395,8 +403,8 @@ Unlock: Add vault takes its place (Apple devices and Android).
   - **One row per site:** logins (not files or items) with the same site,
     two or more, are one row: the site and "N accounts". It opens a page
     titled with the site: a header (the site's letter on a gold tile, the
-    site, "N accounts"), then the logins on one inset rounded card, sorted
-    by username. Each row: the username's letter in a circle, the username
+    site, "N accounts"), then the logins on one inset rounded card: those
+    in Recent first, most recent first, then the rest by username. Each row: the username's letter in a circle, the username
     ("No username" when empty), and under it what tells two of the same
     name apart: another host if it differs, "Added <date>", and "changed
     <date>" once edited. A passkey icon, and the shared and decoy labels,
@@ -488,9 +496,19 @@ Unlock: Add vault takes its place (Apple devices and Android).
   locks, it sleeps, or another account is switched to.
 - An empty vault shows "Nothing here yet" on the Passwords side, and the
   floating **+**.
+- After an unlock with another device the list shows at once what this
+  device holds, read without changing anything; the first reconcile still
+  waits for the other device's first delta. Until then the Apple apps show
+  **Syncing with your other device…** with a small spinner above the
+  entries, and the Android, Windows and Linux apps leave out **+** (and a
+  device that holds nothing yet shows a spinner).
 - **Preparing Get and AutoFill for these logins…** with a small spinner,
   above the entries, while a quick-store rebuild has run for over a second
-  (the first after a large import asks the device key twice per site).
+  (the first after a large import asks the device key once per site name).
+  A rebuild needs a recent user check. When the vault changes after it has
+  lapsed (an unlock whose sync took a while), the app asks once
+  ("Update quick access") while the list is open; after a No it asks
+  again only at Lock.
 - **Password health** row above the entries (see "Password health").
 
 ## Password health (unlocked only)
@@ -837,6 +855,31 @@ never show them, and they are never in the quick store.
   home. The device's identity key and quick key stay: other vaults use
   them. Line under it and in the confirmation: "Your other two devices keep
   the vault." (two-device vault: "Your other device keeps the vault.").
+- **About** (the last section, every device): rows **Docs**, **Privacy**
+  and **Terms**, each with a chevron, and **Version** with the app's version
+  and build ("1.0 (1)"), not tappable. The three pages are the site's own
+  (site/docs.html, privacy.html, terms.html), downloaded when one is opened
+  from https://vulti.org/help.json (made by `scripts/build-help.py`) and
+  drawn by the app in its own style, not in a web view:
+  - **Docs**: a list of the topics under their group names ("Getting
+    started", "Every day", ...), with the line under the title. A topic opens
+    its own page: its title, the line that says what it is, **How to use**
+    (steps, lists, the platform table as one card per row), the iPhone
+    screenshot from the site (light or dark to match), and **How it works**
+    folded shut under its heading (a tap opens it). A link to another topic
+    opens that topic; Privacy and Terms open those pages; any other link
+    opens the browser.
+  - **Privacy**, **Terms**: the title, the opening lines, "Last updated
+    <date>", the site's note while there is one, then the text with its
+    headings and lists.
+  - The last copy is kept on the device, so a page opens at once (and
+    offline) after the first time; a newer copy replaces it in the
+    background. With no copy and no network: "Couldn't load. Check the
+    connection." with **Try again** and **Open in browser**. Nothing is sent
+    but the requests for the file and the screenshots (privacy.html "What
+    leaves your device").
+  - Windows and Linux: Docs, Privacy and Terms are also in the Help menu,
+    under the help sheets. Mac: Help > Vulti Help opens Docs.
 
 ## Opening with the emergency key
 
@@ -895,8 +938,7 @@ biometrics. An unlock does not reset it (`docs/SPEC.md` 6.7).
 
 A (?) opens a sheet of two or three simple pictures, one line each, then
 "Got it". Got it hides that (?) for good on this device; a swipe down (Mac, Windows
-and Linux: Esc or a click outside) only closes the sheet and keeps it. The How Vulti works (?) stays on a
-device with no vault of its own, since Leave is there. Every sheet stays in the
+and Linux: Esc or a click outside) only closes the sheet and keeps it. Every sheet stays in the
 Help menu on Windows and Linux. Pictures are drawn
 in code in the app's gold, with the same words on every platform.
 
@@ -922,7 +964,8 @@ are "other device", this one "this device". Device names the user gave
 ## Scanning
 
 **A Vulti code as shown** (setup, unlock, sharing, Wi-Fi, the emergency
-key's QR screen): round dots and rounded corner squares, dark on a white
+key's QR screen): slightly rounded squares that touch (round dots with gaps
+read badly on a laptop webcam) and rounded corner squares, dark on a white
 card with a thin gold edge, and the Vulti shield in the middle. It uses
 error correction Q, so the shield's gap still scans; a saved image of the
 code stays plain.
@@ -950,12 +993,51 @@ answers "No vault".
 
 - **Fill** = the Get flow for that site: biometrics, then the login is
   returned to the browser. No login: nothing is filled, and the user sees
-  "None found".
+  "None found". A login with a one-time code also sends its current code
+  (never the secret). The browser extension's **Get** fills what the page
+  has (username, password, and the code in a one-time-code field) and then
+  always opens the login's page in the popup (back arrow, its username as
+  the title): what was filled ("Filled username and password", or "Nothing
+  to fill on this page"), the **Username** with **Copy**, the **Password**
+  hidden with **Show** and **Copy**, and the 2FA code ("287 082") with the
+  seconds it has left and **Copy**; once it runs out, "Expired. Press Get
+  again." with **Get again**. Shared logins have no code when **Share 2FA
+  codes** is off. Several logins: first a page listing them ("2 logins",
+  back arrow); picking one fills it and opens its page. Back returns to the
+  list to pick another, for a minute with no new approval.
 - **Save** = the Add flow prefilled with site, username and password. If
   the device is unlocked it is saved as a normal (authenticated) entry;
   if locked, as a locked save. Where the full address of the page is given
   (the browser extension's captured login on the Mac, iOS AutoFill Save for
   a URL), the form's Site is prefilled with it.
+
+## Agent access (Mac)
+
+An AI agent with a browser changes passwords for logins the user picks
+(docs/SPEC.md 6.22). The agent connects through the `vulti-mcp` helper; the
+user sees two things in the app.
+
+- **The access sheet**, when the agent asks and the vault is unlocked. Vulti
+  comes to the front. Title: "Let an agent change passwords?"; the agent's
+  reason in quotes ("The agent says: …"); one line on what it can do ("It
+  can change the passwords of the logins you pick, through the Vulti
+  extension. It never sees a password. Each new password waits as a pending
+  save until the agent confirms the site took it."). A **Filter** field and
+  **At risk**, **All**, **None**; then every login with a site and a
+  password, each with a checkbox, its site, username and what is wrong
+  ("weak", "reused", "400 days old"). Weak, reused and old logins start
+  ticked. **For**: 15 minutes, 30 minutes (the default), 1 hour, 2 hours;
+  "3 of 120" picked. **Allow** (off with nothing picked) and **Cancel**.
+  Locked: the agent is told to ask the user to unlock; no sheet.
+- **The banner** over the list while access lasts: "An agent may change
+  4 passwords until 14:30." with **End**. Lock ends it too.
+
+Each new password shows in the list's pending saves from the moment the
+agent starts on that login, and leaves them when the agent confirms or
+drops it. One the agent left open is settled there like any pending save
+(Update keeps it, Reject drops it). The extension fills the site's sign-in
+and change-password forms with no popup and no approval: the user approved
+in the sheet.
 
 ## Share sheet (iPhone and Android)
 

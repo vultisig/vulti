@@ -102,12 +102,13 @@ fn the_memo_asks_the_key_only_for_new_sites() {
     let memo = QuickKeyMemo::new();
     let first = QuickStore::rebuild_with(key.clone(), memo.clone(), entries.clone(), 0).unwrap();
     let full = key.uses();
-    assert!(full >= 200, "{full}");
+    // One per site name (each site here has its own): its host slot and name slot come from one answer.
+    assert_eq!(full, 200);
     let mut more = entries.clone();
     more.push(login(999));
     let second = QuickStore::rebuild_with(key.clone(), memo.clone(), more, 0).unwrap();
-    // The new site's slot and its bare-name slot.
-    assert_eq!(key.uses() - full, 2);
+    // The new site's name: one answer for its slot and its bare-name slot.
+    assert_eq!(key.uses() - full, 1);
     assert_eq!(first.count() + 2, second.count());
     // The same store a plain rebuild makes: every login is found.
     let plain = QuickStore::rebuild(key.clone(), entries, 0).unwrap();

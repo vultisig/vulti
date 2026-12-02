@@ -626,16 +626,29 @@ Internationalised names must already be punycode. Ports are not accepted, so
 callers pass the hostname only. Every platform must use this function, because
 a blind lookup cannot fuzzy-match.
 
-**Slot derivation** (one device-key operation):
+**Slot derivation** (one device-key operation per site name):
 
 1. `H = HashToCurve(input)` with hash-to-curve
    P256_XMD:SHA-256_SSWU_RO_ and DST `vulti/quick/v1/P256_XMD:SHA-256_SSWU_RO_`.
-   For a host slot the input is the normalised host. For a name slot it is
-   `"name:"` followed by the site name; a colon cannot appear in a host, so a
-   name slot can never be the slot of a host.
+   The input is `"name:"` followed by the site name (the first label of the
+   normalised host: `google` for `google.com` and `google.de`); a colon
+   cannot appear in a host, so it can never be an IP address's input. An IP
+   address has no site name: its input is the address.
 2. `z = x-coordinate of (device key · H)`, computed by the platform key.
-3. `tag = HKDF-SHA256(salt none, z, "vulti/quick/tag/v1")` (32 bytes, stored as
-   hex); `slot key = HKDF-SHA256(salt none, z, "vulti/quick/key/v1")`.
+3. Name slot: `tag = HKDF-SHA256(salt none, z, "vulti/quick/tag/v1")` (32
+   bytes, stored as hex); `slot key = HKDF-SHA256(salt none, z,
+   "vulti/quick/key/v1")`. An IP address's host slot uses the same labels.
+4. Host slot `h` under that name: `tag = HKDF-SHA256(salt none, z,
+   "vulti/quick/host-tag/v2:" || h)`, `slot key = HKDF-SHA256(salt none, z,
+   "vulti/quick/host-key/v2:" || h)`. So one answer gives the name slot and
+   every host slot under it, and a rebuild needs one operation per site name.
+
+The store records this as `"v": 2`. A store without `v` (written before) keys
+each host slot from its own operation on the normalised host with the step-3
+labels; it is read and updated that way until its next rebuild, which writes
+v2. An approval for one host gives `z` for its whole site name, which the name
+slot (what Get on the home screen reads) already reveals; the apps still hand
+fill only the exact host's logins.
 
 The tag is a keyed function of the domain whose key never leaves hardware, so
 holding the store does not let anyone test whether a domain is present.
@@ -664,9 +677,10 @@ zeros to a multiple of 256 bytes. No AAD.
 - `rebuild(entries, decoys)`: after a full unlock, start from an empty store,
   `put` every registrable domain that has live entries with `quick = true`
   and a non-empty password, write one name slot per distinct site name, then
-  add `decoys` random slots. One operation per domain plus one per name,
-  about two per site. Starting empty is what removes deleted or un-marked
-  sites, since a blind store cannot be searched.
+  add `decoys` random slots. One operation per site name (its name slot and
+  all its host slots), one per IP address and one per file label that is no
+  site's name (`key_operations`). Starting empty is what removes deleted or
+  un-marked sites, since a blind store cannot be searched.
   The key's answers are memoised: a map from the site's hashed point
   (`HashToCurve(input)`, which reveals nothing without the key) to `z`. A
   rebuild asks the key only for points not in the map and then keeps only
@@ -678,7 +692,7 @@ zeros to a multiple of 256 bytes. No AAD.
   from another vault or another device key is ignored. Only an unlocked
   session can open it, and it holds no more than the quick store already
   gives the holder of `e`. The first rebuild after a large import still costs
-  about two operations per site; the apps show a spinner while it runs.
+  about one operation per site; the apps show a spinner while it runs.
 - `add_decoys(n)`: random 32-byte tags with random 296-byte blobs, the size of
   a one-bucket real slot.
 
@@ -1876,6 +1890,88 @@ and not optional. Two devices is the default; three is offered beside it.
   three-device vault. Like any Add device it revokes the key; with three
   devices the key is optional again.
 
+### 6.22 Agent password rotation (Mac)
+
+An AI agent with a browser can change the passwords of logins the user
+picks, on each site, and Vulti keeps the new ones. The agent never gets a
+password from Vulti: it gets a list of logins without passwords and asks
+for fills; the passwords go from the app to the Vulti extension, which puts
+them only into a page whose host is the login's site. Sources:
+`apple/Shared/Core/AgentRotation.swift` (the rotations),
+`apple/Shared/Core/AgentMCP.swift` (the MCP server),
+`apple/Mac/AgentService.swift`, `apple/MCP/main.swift` (the helper),
+`extension/background.js`.
+
+**Transport.** The agent's MCP client starts `vulti-mcp`, a helper in
+`Vulti.app/Contents/MacOS`, over stdio. Like `vulti-native-host` (8.4) it
+holds no keys and decides nothing: each JSON-RPC line goes to the app over
+`agent.sock` (the app's Application Support directory, mode 0600) as one
+frame, and the reply frame comes back as one line; an empty frame (a
+notification's) writes nothing. It starts the app if needed. The app
+accepts the socket only from the helper at its bundled path, with the
+helper's identifier and, when signed by a team, the app's team
+(`PeerCheck`). The app answers MCP itself (protocol 2025-06-18, tools only).
+
+**Access.** Every tool but `vulti_request_access` needs a grant.
+`vulti_request_access` needs the vault unlocked (two devices, 6.4). It
+brings the app forward with a sheet that lists every login with a site and
+a password (not files, items, passkeys or codes alone), with the weak,
+reused and old ones (6.14) picked to start with, and the agent's one-line
+reason. The user picks logins and a time (15 minutes to 2 hours). The grant
+ends at that time, at lock (it is bound to that unlock's session), when the
+user presses End on the list's banner, or at `vulti_end_session`.
+
+**Rotation**, for one granted login:
+
+1. `vulti_start_rotation` makes a new password (the app's word style, or
+   12 to 64 random characters for sites that limit length, symbols on or
+   off) and seals it as a proposal with `Vault.seal_entry`, as a locked
+   device would (6.5), with the login's site and username. Reconcile (6.6)
+   makes it a pending save for that login at once. So from the first step
+   the new password is in the log, synced to the other devices and shown
+   in the app's pending saves: a password a site took is not lost if the
+   agent stops. Starting again for the same login rejects the earlier
+   pending save, unless a form was filled with it (then the agent must
+   commit or abort first).
+2. `vulti_arm_fill` with `form` `login` or `change` arms the rotation for
+   two minutes. When a page with a password field loads in a tab whose host
+   normalises (`normalize_host`) to the login's site, the extension asks
+   the app (`agent-fill`, 8.4) and gets, once per arm, the username, the
+   current password, the new one and, for `login`, the current one-time
+   code. A `login` fill is the extension's normal fill; a `change` fill puts
+   the current password into the current-password field and the new one
+   into the new and confirm fields (by `autocomplete`, then labels, then
+   order). The extension reports which fields it filled, never their
+   values, and `vulti_rotation_status` returns that report. It offers no
+   save for that tab's next submit: Vulti already holds the password.
+3. `vulti_commit_rotation` resolves the pending save as `Update`: only the
+   password changes, and the old one goes into the password history (6.15).
+   `vulti_abort_rotation` resolves it as `Reject`. If the user or another
+   device already settled it, commit succeeds only if the login has the new
+   password, abort only if it does not.
+
+A rotation still open when the grant ends stays a pending save, for the
+user to settle.
+
+**The extension's side.** The content script tells the background worker
+when the number of password fields in the top frame changes; the worker
+sends `agent-fill` for the tab's host (from the browser, never from the
+page). The helper and `vulti-relay` do not start the app for an `agent-`
+message, and after a failed answer the worker waits five seconds before
+asking again, so pages with password fields neither start Vulti nor start a
+stream of helpers.
+
+**What this guarantees.** No password crosses the MCP socket or reaches the
+agent through Vulti. A fill reaches only the login's own site, only while
+armed, once per arm, only within the grant. What it does not guarantee: the
+page holds the filled passwords, so an agent that can run script in the
+page or read field values can read them (the tool instructions tell it not
+to; nothing enforces that). An agent can commit a password the site did
+not take; the old one is then in the login's history. A page's text can try
+to steer the agent (prompt injection), but it cannot widen the grant or
+send a fill to another site. Like any unlocked use, it relies on the
+unlocked Mac not being compromised (10.2).
+
 ## 7. Data formats and storage
 
 All serialised objects are JSON via serde unless stated.
@@ -2033,8 +2129,10 @@ Sources: `apple/Shared/Core/BrowserBridge.swift`, `apple/Mac/BrowserService.swif
 | Request | Reply |
 |---|---|
 | `{"type":"status"}` | Mac app: `{"ok":true}`. Dev host: `{"ok":true,"dev":true}`; the popup warns when `dev` is set |
-| `{"type":"query","host":H}` | `{"ok":true,"credentials":[{username,password}...]}` |
+| `{"type":"query","host":H}` | `{"ok":true,"credentials":[{username,password,totp?}...]}`. `totp`, for a login with a one-time code: `{"code","remaining"}`, the current code and its whole seconds left, worked out by the app (Mac app and desktop app; the dev host sends none). The secret never leaves the app |
 | `{"type":"save","host":H,"username":U,"password":P}`, optionally `"url":PAGE` | Mac app: `{"ok":true,"locked":Bool}`, where `locked` says it was a locked save. Dev host: `{"ok":true}` |
+| `{"type":"agent-fill","host":H}` | Mac app: `{"ok":true,"fill":{rotation,form,username,current,new,code?}}` while an agent's rotation is armed for H's site, else `"fill":null` (6.22). The helpers do not start the app for it. Others: an error |
+| `{"type":"agent-filled","rotation":R,"filled":{username,current_password,new_password_fields,code}}` | Mac app: `{"ok":true}`; which fields the extension filled, no values (6.22) |
 | any error | `{"ok":false,"error":"..."}` |
 
 **The Mac app** is the product host. On every launch it writes Chrome's
@@ -2255,6 +2353,7 @@ independently audited.
   on Windows and Linux; Snap and Flatpak Firefox (8.5).
 - On Windows and Linux: a run on a real machine (8.6).
 - Fill and save for native Android apps (8.5).
+- Agent password rotation (6.22) in the Windows, Linux and Android apps.
 - Showing the pairing code or the roster fingerprint (issue 19).
 - Files in the quick tier (6.10).
 - Items in the quick tier or added while locked; card AutoFill on iOS or
@@ -2643,7 +2742,7 @@ author's judgement.
     opens the vault", as a revoked key does. A forced export from the decoy
     leaves the real key, if any, working.
 33. **tailcat is a third party's transport and relay.** (`docs/APP-PROTOCOL.md`
-    "Over tailcat".) Devices try tailcat before the local network. When no
+    "Over tailcat".) Devices try the local network first and tailcat second. When no
     direct path exists, traffic goes through relays run by Tailscale: they
     see the two devices' tailcat keys, their network addresses and how much
     they send, never a frame. The shared relays are rate-limited, come with

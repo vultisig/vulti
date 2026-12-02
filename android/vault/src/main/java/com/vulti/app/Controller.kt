@@ -106,7 +106,7 @@ sealed class Screen {
     data class Result(val ok: Boolean, val line: String, val hint: String? = null) : Screen()
     /** Share guest: the picture of taking in shared logins, while it runs and at its end ([line] then). */
     data class Sharing(val progress: com.vulti.engine.ShareProgress, val end: com.vulti.app.ui.ShareEnd = com.vulti.app.ui.ShareEnd.RUNNING,
-                       val line: String? = null) : Screen()
+                       val line: String? = null, val sending: Boolean = false) : Screen()
     /** Locked home: Scan and Unlock; Get and Add when this phone has a main vault. */
     data class Home(val found: Found? = null, val notFound: String? = null, val note: String? = null) : Screen()
     /**
@@ -167,6 +167,8 @@ sealed class Screen {
     /** Settings, Activity (APP-UI.md "Activity"). */
     object ActivityPage : Screen()
     object BackupPage : Screen()
+    /** Settings, About: Docs, Privacy or Terms; [topic] one Docs topic (APP-UI.md "Settings"). */
+    data class HelpPage(val kind: com.vulti.engine.HelpPages.Kind, val topic: String? = null) : Screen()
     /**
      * The emergency key just made, as a picture: Another, Save image, Done.
      * [image] is one drawing of [picture]; Another draws it anew.
@@ -1185,7 +1187,7 @@ class Controller private constructor(context: Context) {
     fun hasTailcat(): Boolean = tailcatReady
 
     private fun failureLine(reason: String, setup: Boolean): String = when (reason) {
-        "no hub found" -> if (!onWifi()) NO_WIFI else if (setup) "Other device not found. Same Wi-Fi? Vulti open?" else "Not found. Same Wi-Fi? Vulti open?"
+        "no hub found" -> if (setup) "Other device not found. Same Wi-Fi? Vulti open?" else "Not found. Same Wi-Fi? Vulti open?"
         "no vault" -> "No vault on this device"
         "name in use", "not a vault name" -> "Not renamed"
         "unknown device" -> "Not one of this vault's devices"
@@ -1250,6 +1252,8 @@ class Controller private constructor(context: Context) {
         if (l != null) startLink(uv, l)
         autoLinks.clear()
         auto { it.setUnlocked(uv, l) }
+        // The list shows what this device holds at once; the first reconcile still waits for the other device.
+        if (l != null) io.execute { if (vault === uv) uv.preview() }
         // If no initial delta arrives (link dropped at once, or no link), show the list anyway.
         main.postDelayed({ io.execute { if (vault === uv) uv.ensureReady() } }, if (l == null) 0L else 5_000L)
         touch()
@@ -1286,6 +1290,34 @@ class Controller private constructor(context: Context) {
             finally {
                 main.removeCallbacks(show)
                 if (quickBuilding) { quickBuilding = false; data() }
+            }
+            // Past the approval window (an unlock whose sync took a while): ask now, as the
+            // Apple apps do, rather than leave Get and AutoFill without these logins.
+            if (quick.isDirty) onMain { askQuickUpdate(v) }
+        }
+    }
+
+    /** One "Update quick access" prompt at a time; after a No, none until the next lock (the Lock button still asks). */
+    private var askingQuick = false
+    private var quickDeclined = false
+
+    private fun askQuickUpdate(v: VaultSession) {
+        val u = ui ?: return
+        if (vault !== v || !foreground || askingQuick || quickDeclined || inSystemDialog || !quick.isDirty) return
+        askingQuick = true
+        u.authenticate("Update quick access") { ok ->
+            askingQuick = false
+            if (!ok) { quickDeclined = true; return@authenticate }
+            if (vault !== v) return@authenticate
+            quick.approved()
+            io.execute {
+                val show = Runnable { if (quick.building) { quickBuilding = true; data() } }
+                main.postDelayed(show, 1_000L)
+                try { quick.rebuildIfApproved() } catch (e: Exception) { Log.w(TAG, "quick rebuild: ${e::class.java.simpleName}") }
+                finally {
+                    main.removeCallbacks(show)
+                    if (quickBuilding) { quickBuilding = false; data() }
+                }
             }
         }
     }
@@ -1338,7 +1370,14 @@ class Controller private constructor(context: Context) {
         }
     }
     fun openActivity() = push(Screen.ActivityPage)
+    /** Copied from a locked Get: noted for Recent, read at the next unlock (QuickTier.used). */
+    fun usedLogin(site: String, username: String) = io.execute { quick.used(site, username) }
     fun openBackup() = push(Screen.BackupPage)
+    /** A topic's link to another topic replaces it, so back returns to the list. */
+    fun openHelp(kind: com.vulti.engine.HelpPages.Kind, topic: String?) {
+        val s = Screen.HelpPage(kind, topic)
+        if (topic != null && (screen as? Screen.HelpPage)?.topic != null) show(s) else push(s)
+    }
 
     /** Save from the entry form ("+" or Edit). [loginPage]: the Login page field; only what `normalizeLoginUrl` keeps is stored. */
     fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quickAccess: Boolean, totp: Totp?,
@@ -1617,7 +1656,13 @@ class Controller private constructor(context: Context) {
         val l = object : EngineListener {
             override fun onQr(qr: String) = onMain { if (vault === v) show(Screen.ShareCode(qr)) }
             override fun onShareAsk(name: String) = onMain { if (vault === v) show(Screen.ShareAsk(name)) }
+            // The other phone's progress, as the picture it shows, from this side.
+            override fun onShareSending(progress: com.vulti.engine.ShareProgress) {
+                sendProgress = progress
+                onMain { if (vault === v && running) show(Screen.Sharing(progress, sending = true)) }
+            }
         }
+        sendProgress = null
         worker.execute {
             val outcome = try {
                 val e = newEngine(l)
@@ -1635,8 +1680,18 @@ class Controller private constructor(context: Context) {
             onMain {
                 if (vault !== v) return@onMain
                 when (outcome) {
-                    is Outcome.SharedWith -> show(Screen.Result(true, "Shared with ${outcome.name}"))
-                    is Outcome.Failed -> show(Screen.Result(false, failureLine(outcome.reason, false)))
+                    // The picture ends where it was: ticked, or red at its step.
+                    is Outcome.SharedWith -> {
+                        val p = sendProgress
+                        if (p != null) show(Screen.Sharing(p.copy(step = com.vulti.engine.ShareProgress.Step.RECEIVING,
+                            done = p.total), com.vulti.app.ui.ShareEnd.DONE, "Shared with ${outcome.name}", sending = true))
+                        else show(Screen.Result(true, "Shared with ${outcome.name}"))
+                    }
+                    is Outcome.Failed -> {
+                        val p = sendProgress
+                        if (p != null) show(Screen.Sharing(p, com.vulti.app.ui.ShareEnd.FAILED, failureLine(outcome.reason, false), sending = true))
+                        else show(Screen.Result(false, failureLine(outcome.reason, false)))
+                    }
                     // Cancel, or Don't: back to Settings.
                     else -> { stack.clear(); stack.addLast(Screen.VaultList); show(Screen.SettingsPage) }
                 }
@@ -1691,6 +1746,9 @@ class Controller private constructor(context: Context) {
             }
         }
     }
+
+    /** Share host: the other phone's last progress, for the picture at the end. */
+    @Volatile private var sendProgress: com.vulti.engine.ShareProgress? = null
 
     /** The owner's answer to "Share with <name>?". */
     fun answerShare(share: Boolean) {
@@ -2267,6 +2325,7 @@ class Controller private constructor(context: Context) {
         autoLinks.clear()
         vault?.lock()
         quick.locked()
+        quickDeclined = false
         vault = null
         derived = null; hasOwnCache = null
         health.clear()
@@ -2522,7 +2581,6 @@ class Controller private constructor(context: Context) {
     fun entries(): List<Entry> = vault?.contents?.entries ?: emptyList()
 
     companion object {
-        const val NO_WIFI = "No Wi-Fi. Join the other device's network"
         /** At most this many files from one share. */
         const val SHARE_LIMIT = 20
         const val STALE_KEY = "This key no longer opens the vault"

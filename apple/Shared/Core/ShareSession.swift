@@ -4,6 +4,18 @@
 // to get the current shared logins, and to deliver its saves.
 import Foundation
 
+/// Share host: where the other phone has got to, for the picture on the
+/// owner's device. `receiving` false: its user confirms there; true: it
+/// locks each site to its key, `done` of `total` (`share_progress`).
+struct ShareSending: Equatable, Sendable {
+    enum End: Equatable, Sendable { case running, done, failed }
+    var name: String
+    var receiving = false
+    var done = 0
+    var total = 0
+    var end: End = .running
+}
+
 enum ShareHost {
     struct Shared: Sendable {
         /// The phone's name, as "Shared with <name>".
@@ -17,6 +29,7 @@ enum ShareHost {
     /// what the package shows as "Shared by".
     static func run(server: HostServer, identity: IdentityKeyProvider, device: UnlockedDevice, from: String,
                     showQR: (String) -> Void, accepted: () -> Void = {},
+                    progress: @escaping @Sendable (ShareSending) -> Void = { _ in },
                     ask: @escaping @Sendable (_ name: String) async throws -> Bool) async throws -> Shared {
         // Anyone may scan: who it is comes from `share_hello`.
         let offer = try server.offer(.share, identity: identity, allowedPeers: nil)
@@ -30,8 +43,11 @@ enum ShareHost {
             let key = try hello.bytes("key")
             let memberId = hello["member"] as? String ?? ""
             let peer = ch.session.peerIdentity()
-            // One of this vault's own devices: it has the vault already.
-            if device.session.stored.roster.values.contains(peer) {
+            // One of this vault's own devices that still holds it (`holds`,
+            // its main vault's mark; missing from a version before this). One
+            // that deleted the vault is asked about like a new phone.
+            if device.session.stored.roster.values.contains(peer),
+               (hello["holds"] as? String).map({ $0 == ShareOps.mark((try? device.session.stored.vault.toBytes()) ?? Data()) }) ?? true {
                 try? ch.send(["t": "share_denied"])
                 ch.closeSoon()
                 throw ShareError.ownVault
@@ -76,10 +92,18 @@ enum ShareHost {
             }
             // The seq it holds, no further ahead than an hour.
             let held = joined ? 0 : min((hello["seq"] as? NSNumber)?.uint64Value ?? 0, VaultOps.now() + 3600)
+            progress(ShareSending(name: member.name))
             let sealed = try await device.session.sealShare(for: member, from: from, after: held)
             try ch.send(["t": "share_package", "package": Wire.b64(sealed.bytes)])
-            // A guest may ask its user only now (Android).
-            _ = try await withTimeout(120) { try await ch.next("share_done") }
+            // A guest may ask its user only now (Android). Each share_progress
+            // gives a big share the whole wait again.
+            while true {
+                let m = try await withTimeout(120) { try await ch.next { ["share_done", "share_progress"].contains($0.t) } }
+                if m.t == "share_done" { break }
+                guard let total = (m["total"] as? NSNumber)?.intValue, (0...1_000_000).contains(total),
+                      let n = (m["done"] as? NSNumber)?.intValue else { continue }
+                progress(ShareSending(name: member.name, receiving: true, done: min(max(n, 0), total), total: total))
+            }
             ch.closeSoon()
             // Only after share_done: the member holds what this package was
             // built from. Recorded in the vault, so every owner device shows it.
@@ -132,7 +156,7 @@ enum ShareGuest {
             let queued = membership == nil ? [] : member.queuedSaves()
             try ch.send(["t": "share_hello", "name": name, "key": Wire.b64(ownKey),
                          "member": membership?.member ?? "", "mark": membership?.mark ?? "",
-                         "seq": membership?.seq ?? 0,
+                         "holds": main.mainMark ?? "", "seq": membership?.seq ?? 0,
                          "saves": queued.map { Wire.b64($0.save) }])
             let reply = try await ch.next { ["share_package", "share_denied", "share_removed"].contains($0.t) }
             switch reply.t {
@@ -174,7 +198,11 @@ enum ShareGuest {
                     member.leave()
                     await quick.eraseShared()
                 }
+                // The owner's device draws the bar (share_progress): the start and the end here.
+                let total = QuickTier.quickSites(a.entries)
+                try? ch.send(["t": "share_progress", "done": 0, "total": total])
                 try await MemberOps.accept(a, member: member, quick: quick, grant: useGrant)
+                try? ch.send(["t": "share_progress", "done": total, "total": total])
             }
             // The host took them in before it sent the package (not when moving: it ignored them).
             if !moving { member.removeItems(queued.map(\.url)) }

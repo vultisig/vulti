@@ -11,6 +11,7 @@ docs/APP-UI.md; the design is docs/SPEC.md.
 |---|---|---|---|
 | `Vulti` | macOS 14+ | `com.vulti.mac` | The Mac app. Bundles `vulti-native-host` and `VultiMacAutoFill`. |
 | `VultiNativeHost` | macOS tool | `com.vulti.native-host` | The browser native-messaging helper, in `Vulti.app/Contents/MacOS`. |
+| `VultiMCP` | macOS tool | `com.vulti.mcp` | `vulti-mcp`, the MCP server for AI agents (password rotation, docs/SPEC.md 6.22), in `Vulti.app/Contents/MacOS`: relays stdio JSON-RPC to the app. |
 | `VultiMacAutoFill` | macOS 14+ | `com.vulti.mac.autofill` | AutoFill credential provider for Safari and apps: passwords, passkeys, one-time codes; also Passwords > Export to app (macOS 26+). |
 | `VultiPhone` | iOS 17+ | `com.vulti.phone` | The iPhone app. Embeds `VultiAutoFill` and `VultiShare`. |
 | `VultiAutoFill` | iOS 17+ | `com.vulti.phone.autofill` | AutoFill credential provider: passwords, passkeys, one-time codes (password Save on iOS 26.2+). |
@@ -42,7 +43,9 @@ app without the library: no address, everything over the local network.
   vault's files and the blob store; the quick tier and the Get rate limit;
   sharing (phones and other accounts on the Mac); password health and the
   breach check; backup, CSV export and import, credential exchange; photo
-  cleaning; the browser bridge for the native-messaging helper.
+  cleaning; the browser bridge for the native-messaging helper; the
+  agent's password rotation and its MCP server (`AgentRotation.swift`,
+  `AgentMCP.swift`).
 - `Shared/UI/`: the app model and every view, shared by Mac and iPhone,
   including the (?) help sheets drawn in code.
 - `Shared/Extension/`: what the iPhone's AutoFill and share extensions share
@@ -51,10 +54,24 @@ app without the library: no address, everything over the local network.
 - `Mac/`, `Phone/`: app entry points and platform glue, each with its QR
   scanner (the Mac's uses its camera with Vision). The Mac app also locks
   when the screen locks, the Mac sleeps or another account is switched to.
-- `AutoFill/`, `MacAutoFill/`, `ShareAction/`, `NativeHost/`: the
-  extensions and the helper.
+- `AutoFill/`, `MacAutoFill/`, `ShareAction/`, `NativeHost/`, `MCP/`: the
+  extensions and the helpers.
 - `Harness/`: the loopback tests, one file per feature; `main.swift` runs
   them in order and `Support.swift` holds the shared setup.
+
+## Agent MCP
+
+`vulti-mcp` lets an AI agent change passwords for logins the user picks
+(docs/SPEC.md 6.22). Register it with the agent's MCP client:
+
+```json
+{ "mcpServers": { "vulti": { "command": "/Applications/Vulti.app/Contents/MacOS/vulti-mcp" } } }
+```
+
+The agent's browser needs the Vulti extension. The vault must be unlocked;
+the agent's first call shows the access sheet (docs/APP-UI.md "Agent
+access"). The app serves `agent.sock` in its Application Support directory
+to that helper only; Debug builds of the helper read `VULTI_AGENT_SOCKET`.
 
 ## Build
 
@@ -81,13 +98,14 @@ its extension instead of `build/…/Vulti.app`, re-register ours:
 ```sh
 build/Build/Products/Debug/VultiHarness                       # every engine over loopback; -v for a frame log
 build/Build/Products/Debug/VultiHarness --helper "$PWD/build/Build/Products/Debug/Vulti.app/Contents/MacOS/vulti-native-host"
+build/Build/Products/Debug/VultiHarness --agent --mcp-helper "$PWD/build/Build/Products/Debug/Vulti.app/Contents/MacOS/vulti-mcp"   # agent rotation, through the real helper
 build/Build/Products/Debug/VultiHarness --probe               # list hosts advertising on this network
 build/Build/Products/Debug/VultiHarness --tailcat             # tailcat alone: two devices over the real relay (needs the internet)
 ../scripts/interop-inbox.sh                                   # the inbox with the Kotlin engine in another process (--interop <dir>)
 ```
 
 `--two-device`, `--long-list`, `--list`, `--import`, `--share`, `--auto`,
-`--locked-drop`, `--files` and `--tailcat` run those sections alone. The full run ends
+`--locked-drop`, `--files`, `--agent` and `--tailcat` run those sections alone. The full run ends
 with the tailcat tests, so it needs the internet.
 
 Run it with the Mac's screen unlocked: a locked screen makes the quick

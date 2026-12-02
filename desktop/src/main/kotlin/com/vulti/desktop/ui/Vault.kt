@@ -138,7 +138,7 @@ fun VaultList(state: UiState, a: DesktopActions) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             Column(Modifier.fillMaxSize()) {
                 when {
-                    !state.ready -> Waiting("Waiting for your other device")
+                    !state.ready && state.entries.isEmpty() -> Waiting("Waiting for your other device")
                     files -> FileDragHost(drag, Modifier.fillMaxSize()) {
                         Column(Modifier.fillMaxSize()) {
                             FilesTopRow(state.fileFolder, a, drag)

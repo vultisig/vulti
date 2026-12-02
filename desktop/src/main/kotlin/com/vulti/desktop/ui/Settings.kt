@@ -180,6 +180,7 @@ fun SettingsScreen(state: UiState, a: DesktopActions) {
                     contentColor = MaterialTheme.colorScheme.onError)) { Text("Delete vault") }
                 Hint(deleteLine(state.twoDevices), Modifier.padding(top = 10.dp))
             }
+            AboutSection(a)
         }
     }
     removing?.let { m ->

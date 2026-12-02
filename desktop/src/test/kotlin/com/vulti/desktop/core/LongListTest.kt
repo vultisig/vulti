@@ -164,8 +164,17 @@ class LongListTest {
         assertEquals(2, s.size)
         assertTrue(s.all { it is ListRow.One })
         assertEquals(listOf("a", "c", "b"), siteLogins(list, "MAIL.example").map { it.id })
+        // The site page: recently used first, newest first, then the rest by username.
+        assertEquals(listOf("b", "c", "a"), siteLogins(list, "mail.example", mapOf("c" to 10L, "b" to 20L, "d" to 30L)).map { it.id })
         // Site row keys never clash with entry ids.
         assertEquals(m.size, m.map { it.key }.toSet().size)
+    }
+
+    /** A locked Get lists a site's logins in the quick store's order: recently used first, the rest as they were. */
+    @Test fun byRecentPutsTheUsedFirst() {
+        val e = listOf(login("a", "x.example"), login("b", "x.example"), login("c", "y.example"), login("d", "x.example"))
+        assertEquals(listOf("d", "b", "a", "c"), com.vulti.engine.byRecent(e, mapOf("b" to 5L, "d" to 9L)).map { it.id })
+        assertEquals(e, com.vulti.engine.byRecent(e, emptyMap()))
     }
 
     @Test fun recentNewestFirstAtMostFive() {

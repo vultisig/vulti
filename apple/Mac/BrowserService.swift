@@ -98,6 +98,16 @@ private struct ModelActions: BrowserActions {
         guard let model else { return .failure(BrowserFailure("Vulti is closing")) }
         return await model.browserSave(host: host, username: username, password: password, url: url)
     }
+
+    func agentFill(host: String) async -> AgentFill? {
+        guard let agent = await MainActor.run(body: { model?.agent }) else { return nil }
+        return await agent.fill(host: host)
+    }
+
+    func agentFilled(rotation: String, report: AgentFillReport) async {
+        guard let agent = await MainActor.run(body: { model?.agent }) else { return }
+        await agent.filled(rotation, report)
+    }
 }
 
 extension AppModel {
@@ -124,7 +134,7 @@ extension AppModel {
         guard hasVault else { return .failure(BrowserFailure("No vault")) }
         guard screen == .locked || screen == .unlocked else { return .failure(BrowserFailure("Vulti is busy")) }
         NSApp.activate()
-        NSApp.windows.first { $0.styleMask.contains(.titled) }?.makeKeyAndOrderFront(nil)
+        NSApp.windows.first { $0.styleMask.contains(.titled) && $0.identifier?.rawValue.hasPrefix("help") != true }?.makeKeyAndOrderFront(nil)
         let wasLocked = !isUnlocked
         let saved = await requestAdd(AddDraft(site: host, username: username, password: password,
                                                loginPage: EntryList.loginPage(url, site: host) ?? ""))

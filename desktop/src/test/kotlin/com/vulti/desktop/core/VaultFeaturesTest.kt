@@ -150,6 +150,36 @@ class VaultFeaturesTest : LoopbackHarness() {
         lockBoth(d, a)
     }
 
+    /** A login copied from a locked Get comes first in the next Get with several, once the vault has been unlocked. */
+    @Test fun aLoginCopiedFromGetComesFirst() {
+        val (d, a, _) = newVault()
+        d.add("bank.example", "alex")
+        d.add("bank.example", "bob")
+        // The rebuild after each save runs on the io thread: done before the lock.
+        repeat(3) { d.model.awaitIo(); Thread.sleep(200) }
+        d.lock()
+        fun get(): List<String> {
+            d.model.get("bank.example")
+            return d.await("found") { (it.screen as? Screen.Home)?.found != null }.let { s ->
+                (s.screen as Screen.Home).found!!.logins.map { it.username }
+            }
+        }
+        val before = get()
+        assertEquals(setOf("alex", "bob"), before.toSet())
+        val last = before.last()
+        // Copy from the one shown last: a sealed note until the next unlock.
+        d.model.usedLogin("bank.example", last)
+        val uses = d.dir.resolve("store").resolve("uses.bin")
+        assertTrue(eventually { Files.isRegularFile(uses) }, "the use is kept")
+        assertEquals(before, get(), "a locked Get keeps its order until the next unlock")
+        // The unlock reads it into Recent and empties it; the quick store is rebuilt in that order.
+        unlockHosted(d, a)
+        assertTrue(eventually { !Files.exists(uses) }, "the uses were read")
+        repeat(3) { d.model.awaitIo(); Thread.sleep(200) }
+        lockBoth(d, a)
+        assertEquals(last, get().first())
+    }
+
     @Test fun backupRestoreAndCsv() {
         val (d, _, _) = newVault()
         d.add("keep.example", "alex", "fake-password-keep")

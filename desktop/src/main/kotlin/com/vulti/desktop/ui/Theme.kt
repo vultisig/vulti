@@ -95,6 +95,10 @@ private val Dark = darkColorScheme(
 /** Whether the app is drawn dark (from the system's setting, or a screenshot's choice). */
 private val LocalDark = staticCompositionLocalOf { false }
 
+/** Whether the app is drawn dark: the help pages' screenshots match it. */
+val appDark: Boolean
+    @Composable @ReadOnlyComposable get() = LocalDark.current
+
 /**
  * Desktop sizes: Material's phone type scale is a little large next to a
  * mouse pointer and a 96 dpi screen, so the body and title sizes step down one notch.

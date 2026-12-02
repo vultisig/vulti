@@ -249,6 +249,12 @@ interface DeviceStore {
     fun loadQuickMemo(): ByteArray? = null
     fun saveQuickMemo(bytes: ByteArray?) {}
     /**
+     * Logins copied from a locked Get ([Vaults.addUse]): sealed notes to the
+     * quick key, read and emptied at the main vault's next unlock. Null: none.
+     */
+    fun loadUses(): ByteArray? = null
+    fun saveUses(bytes: ByteArray?) {}
+    /**
      * The main vault's passkeys as the system lists them ([Vaults.passkeys]):
      * site, credential id and user name in the clear, never a key. Read by the
      * credential provider before any approval.
@@ -459,6 +465,15 @@ class Slot internal constructor(
     /** Recent of this slot's vault (APP-UI.md "Long lists"): entry id to when it was opened here. */
     fun recent(): Map<String, Long> = Recents.get(files, tag) ?: state?.recent ?: emptyMap()
 
+    /** Uses at their times (entry id to unix seconds), each kept only if later than what Recent has: in memory, as [noteUsed]. */
+    @Synchronized
+    fun mergeUsed(used: Map<String, Long>): Map<String, Long> {
+        if (closed || state == null) return recent()
+        val r = mergeRecent(recent(), used)
+        Recents.set(files, tag, r)
+        return r
+    }
+
     /** [id]'s detail opened at [at] (unix seconds): in memory only, written with the next [save] or [saveRecent]. */
     @Synchronized
     fun noteUsed(id: String, at: Long): Map<String, Long> {
@@ -640,6 +655,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
             files.saveDevicePackage(null)
             files.savePasskeys(null)
             files.saveActivity(null)
+            files.saveUses(null)
             files.saveInboxDone(null)
             files.savePeers(null)
             files.inbox().keys.forEach { files.removeInbox(it) }
@@ -722,6 +738,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         files.saveDevicePackage(null)
         files.savePasskeys(null)
         files.saveActivity(null)
+        files.saveUses(null)
         files.saveInboxDone(null)
         files.savePeers(null)
     }
@@ -736,6 +753,41 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
     fun saveQuick(bytes: ByteArray) = files.saveQuick(bytes)
     fun loadQuickMemo(): ByteArray? = files.loadQuickMemo()
     fun saveQuickMemo(bytes: ByteArray?) = files.saveQuickMemo(bytes)
+
+    /**
+     * Locked Get's uses (APP-UI.md "Locked home", Get): each a login copied
+     * while locked, as `sealUnsyncedNote` of kind "used" (needs no key), the
+     * newest [USES_KEPT]. Read with the key at the next unlock ([QuickTier]).
+     */
+    fun useNotes(): List<ByteArray> = synchronized(files) { splitNotes(files.loadUses()) }
+
+    fun addUse(sealed: ByteArray) = synchronized(files) {
+        files.saveUses(joinNotes((splitNotes(files.loadUses()) + listOf(sealed)).takeLast(USES_KEPT)))
+    }
+
+    /** After they were read into Recent: only [kept] (any added meanwhile) stay. */
+    fun keepUses(kept: List<ByteArray>) = synchronized(files) {
+        files.saveUses(if (kept.isEmpty()) null else joinNotes(kept))
+    }
+
+    private fun splitNotes(bytes: ByteArray?): List<ByteArray> {
+        if (bytes == null) return emptyList()
+        val out = mutableListOf<ByteArray>()
+        var i = 0
+        while (i + 4 <= bytes.size) {
+            val n = java.nio.ByteBuffer.wrap(bytes, i, 4).int
+            if (n < 0 || i + 4 + n > bytes.size) break
+            out += bytes.copyOfRange(i + 4, i + 4 + n)
+            i += 4 + n
+        }
+        return out
+    }
+
+    private fun joinNotes(notes: List<ByteArray>): ByteArray {
+        val b = java.io.ByteArrayOutputStream()
+        for (n in notes) { b.write(java.nio.ByteBuffer.allocate(4).putInt(n.size).array()); b.write(n) }
+        return b.toByteArray()
+    }
 
     /** The main vault's passkeys for the system's sign-in list; empty without a main vault. */
     fun passkeys(): List<PasskeyIdentity> {
@@ -1268,6 +1320,8 @@ class WaitingShare(val sealed: ByteArray, val version: Long, val seq: Long) {
 
 /** The most notes one look at the unsynced changes opens. */
 const val MAX_UNSYNCED_LISTED = 50
+/** Locked Get uses kept for the next unlock ([Vaults.addUse]); one key operation each when read. */
+const val USES_KEPT = 20
 
 /**
  * One save made while locked that has not joined its vault yet, as the

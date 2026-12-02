@@ -48,6 +48,12 @@ targets:
         codeSign: false
         copy:
           destination: executables
+      # The MCP server for AI agents (Shared/Core/AgentMCP.swift), in Contents/MacOS.
+      - target: VultiMCP
+        embed: true
+        codeSign: false
+        copy:
+          destination: executables
     info:
       path: Mac/Info.plist
       properties:
@@ -313,6 +319,22 @@ targets:
       base:
         PRODUCT_NAME: vulti-native-host
         PRODUCT_BUNDLE_IDENTIFIER: com.vulti.native-host
+        CODE_SIGN_STYLE: Automatic
+        ENABLE_HARDENED_RUNTIME: YES
+        GENERATE_INFOPLIST_FILE: YES
+        CREATE_INFOPLIST_SECTION_IN_BINARY: YES
+        SKIP_INSTALL: YES
+
+  # The agents' MCP server: relays stdio JSON-RPC to the running app (bundled in Vulti.app).
+  VultiMCP:
+    type: tool
+    platform: macOS
+    sources:
+      - MCP
+    settings:
+      base:
+        PRODUCT_NAME: vulti-mcp
+        PRODUCT_BUNDLE_IDENTIFIER: com.vulti.mcp
         CODE_SIGN_STYLE: Automatic
         ENABLE_HARDENED_RUNTIME: YES
         GENERATE_INFOPLIST_FILE: YES

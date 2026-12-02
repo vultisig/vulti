@@ -5,10 +5,20 @@
 //    (tab URL / message sender), never from anything the page says.
 //  * Credentials are requested only on a user action (popup click or the
 //    keyboard shortcut), for the top frame of the active tab. One request is
-//    one approval in the app. They are not stored; when a site has several
-//    logins they are held in memory for up to a minute while the user picks.
+//    one approval in the app. The login picked is shown in the popup (its
+//    username, password and code, with Copy). They are not stored; when a site has several
+//    logins they are held in session storage (memory, not readable by pages,
+//    and kept when the browser stops this worker) for a minute after the
+//    last pick while the user picks
+//    (and may go back and pick another).
 //  * A captured login waiting to be saved lives only in session storage
 //    (memory, not readable by pages) and expires after a few minutes.
+//  * Agent fills (docs/SPEC.md 6.22): when the top frame of a tab has a
+//    password field, the worker asks the app whether an agent's password
+//    change is armed for that tab's host. The app answers only for an armed
+//    rotation of that site; the worker fills that page once and tells the
+//    app which fields it filled (never their values). No user action is
+//    needed: the user allowed the agent in the app.
 
 // Registered by the Vulti app on launch (Mac: its bundled vulti-native-host;
 // Windows, Linux: vulti-relay), for this extension's id: in Chromium browsers
@@ -16,8 +26,13 @@
 // scripts/build-extension.sh adds. This file runs unchanged in both, as
 // Chrome's service worker and as Firefox's background script.
 const NATIVE_HOST = "com.vulti.host";
+// Raised whenever the popup and this worker change what they say to each
+// other. Brave and Chrome read an unpacked popup from disk on every open but
+// keep this worker until the extension reloads; the popup reloads it when
+// the numbers differ (popup.js API).
+const API = 3;
 const PENDING_TTL_MS = 5 * 60 * 1000; // a captured login waiting to be saved
-const HELD_TTL_MS = 60 * 1000; // several logins, while the user picks one
+const HELD_TTL_MS = 60 * 1000; // several logins: a minute from the last pick
 const HTTPS_ONLY = "Vulti only works on https pages";
 
 function hostOf(url) {
@@ -58,7 +73,12 @@ async function activeTab() {
   return tab;
 }
 
-let held = null; // { tabId, host, credentials, at } while the user picks a login
+// Several logins while the user picks: { tabId, host, credentials, at (the
+// lookup), used (the last pick) }. In session storage, not a variable: the
+// browser stops an idle worker after about 30 s, and a variable with it.
+const HELD_KEY = "held";
+const getHeld = async () => (await chrome.storage.session.get(HELD_KEY))[HELD_KEY] || null;
+const setHeld = (held) => (held ? chrome.storage.session.set({ [HELD_KEY]: held }) : chrome.storage.session.remove(HELD_KEY));
 
 const pendingKey = (tabId) => `pending:${tabId}`;
 
@@ -78,8 +98,9 @@ async function clearPending(tabId) {
   chrome.action.setBadgeText({ tabId, text: "" }).catch(() => {});
 }
 
-// Runs inside the page. Must be self-contained.
-function fillInPage(username, password) {
+// Runs inside the page. Must be self-contained. `code`: the login's current
+// one-time code ("" for none), put in a one-time-code field when the page has one.
+function fillInPage(host, username, password, code) {
   const visible = (el) => {
     const r = el.getBoundingClientRect();
     const s = getComputedStyle(el);
@@ -93,20 +114,39 @@ function fillInPage(username, password) {
     el.dispatchEvent(new Event("change", { bubbles: true }));
   };
   const usable = (el) => visible(el) && !el.disabled && !el.readOnly;
+  const textish = 'input[type="text"], input[type="email"], input[type="tel"], input[type="number"], input:not([type])';
+  // The one-time-code field: marked as one, or named like one and short or numeric.
+  // Or a row of one-character boxes, one per digit.
+  let codeField = null;
+  let codeBoxes = [];
+  if (code) {
+    const fields = [...document.querySelectorAll(textish)].filter(usable);
+    const label = (el) => `${el.name} ${el.id} ${el.placeholder} ${el.getAttribute("aria-label") || ""}`;
+    const short = (el) => el.inputMode === "numeric" || el.type === "tel" || el.type === "number" || (el.maxLength >= 4 && el.maxLength <= 10);
+    codeField =
+      fields.find((el) => /one-time-code/.test(el.autocomplete)) ||
+      fields.find((el) => /otp|totp|2fa|mfa|one.?time|passcode|verif/i.test(label(el))) ||
+      fields.find((el) => /code|token/i.test(label(el)) && short(el)) ||
+      null;
+    if (!codeField) {
+      const ones = fields.filter((el) => el.maxLength === 1);
+      if (ones.length === code.length) codeBoxes = ones;
+    }
+  }
+  const notCode = (el) => el !== codeField && !codeBoxes.includes(el);
   const passwords = [...document.querySelectorAll('input[type="password"]')].filter(usable);
   const pw = passwords.find((p) => p.autocomplete !== "new-password") || passwords[0];
-  const textish = 'input[type="text"], input[type="email"], input[type="tel"], input:not([type])';
   let user = null;
   if (pw) {
     const scope = pw.form || document;
-    const candidates = [...scope.querySelectorAll(textish)].filter(usable);
+    const candidates = [...scope.querySelectorAll(textish)].filter(usable).filter(notCode);
     user =
       candidates.find((c) => /username|email/.test(c.autocomplete)) ||
       candidates.filter((c) => c.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING).pop() ||
       null;
   } else {
     // Username-first flows: no password box on this step yet.
-    const candidates = [...document.querySelectorAll(textish)].filter(usable);
+    const candidates = [...document.querySelectorAll(textish)].filter(usable).filter(notCode);
     user =
       candidates.find((c) => /username|email/.test(c.autocomplete)) ||
       candidates.find((c) => /user|email|login/i.test(`${c.name} ${c.id}`)) ||
@@ -114,7 +154,93 @@ function fillInPage(username, password) {
   }
   if (user && username) set(user, username);
   if (pw) set(pw, password);
-  return { filledUser: !!(user && username), filledPassword: !!pw };
+  if (codeField) set(codeField, code);
+  codeBoxes.forEach((el, i) => set(el, code[i]));
+  return { filledUser: !!(user && username), filledPassword: !!pw, filledCode: !!(codeField || codeBoxes.length) };
+}
+
+// Runs inside the page. Must be self-contained. A change-password form:
+// the current password into its current-password field, the new one into
+// each new-password field (new and confirm). Fields are told apart by
+// autocomplete, then by their labels, then by order.
+function fillChangeInPage(host, current, next) {
+  const local = location.hostname === "localhost" || location.hostname === "127.0.0.1";
+  if (location.hostname !== host || !(location.protocol === "https:" || (location.protocol === "http:" && local))) {
+    return { moved: true };
+  }
+  const visible = (el) => {
+    const r = el.getBoundingClientRect();
+    const s = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none";
+  };
+  const set = (el, value) => {
+    const proto = Object.getPrototypeOf(el);
+    const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+    setter ? setter.call(el, value) : (el.value = value);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  const usable = (el) => visible(el) && !el.disabled && !el.readOnly;
+  const label = (el) =>
+    `${el.name} ${el.id} ${el.placeholder} ${el.getAttribute("aria-label") || ""} ${[...(el.labels || [])].map((l) => l.textContent).join(" ")}`;
+  const pws = [...document.querySelectorAll('input[type="password"]')].filter(usable);
+  let cur = pws.filter((p) => p.autocomplete === "current-password" || /current|old|existing|present/i.test(label(p)));
+  let neu = pws.filter((p) => !cur.includes(p) && (p.autocomplete === "new-password" || /new|confirm|repeat|again|retype/i.test(label(p))));
+  const rest = pws.filter((p) => !cur.includes(p) && !neu.includes(p));
+  if (cur.length === 0 && neu.length === 0) {
+    // Nothing says which is which: three fields are current, new, confirm;
+    // fewer are new and confirm (a reset form).
+    if (pws.length >= 3) [cur, neu] = [[pws[0]], pws.slice(1, 3)];
+    else neu = pws.slice(0, 2);
+  } else if (rest.length > 0) {
+    if (cur.length === 0 && pws.indexOf(rest[0]) < pws.indexOf(neu[0])) cur = [rest[0]];
+    else if (neu.length === 0) neu = rest.slice(0, 2);
+  }
+  cur = cur.slice(0, 1);
+  neu = neu.slice(0, 2);
+  cur.forEach((el) => set(el, current));
+  neu.forEach((el) => set(el, next));
+  return { current: cur.length > 0, newFields: neu.length };
+}
+
+// Tabs an agent fill went into: their next "submitted" is the agent's
+// change, which Vulti already holds, so no save is offered for it.
+const agentTabs = new Map(); // tabId -> time of the fill
+let agentQuietUntil = 0; // the app is not running: do not start a helper per page
+
+async function agentCheck(tab, url) {
+  const host = hostOf(url);
+  if (!host || Date.now() < agentQuietUntil) return;
+  const reply = await native({ type: "agent-fill", host });
+  if (!reply.ok) {
+    agentQuietUntil = Date.now() + 5000;
+    return;
+  }
+  const f = reply.fill;
+  if (!f || !f.rotation) return;
+  const now = await chrome.tabs.get(tab.id);
+  let filled = { username: false, current_password: false, new_password_fields: 0, code: false };
+  if (hostOf(now.url) === host) {
+    if (f.form === "login") {
+      const [r] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id, frameIds: [0] },
+        func: fillInPage,
+        args: [host, f.username || "", f.current || "", f.code || ""],
+      });
+      const x = r?.result || {};
+      if (!x.moved) filled = { ...filled, username: !!x.filledUser, current_password: !!x.filledPassword, code: !!x.filledCode };
+    } else {
+      const [r] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id, frameIds: [0] },
+        func: fillChangeInPage,
+        args: [host, f.current || "", f.new || ""],
+      });
+      const x = r?.result || {};
+      if (!x.moved) filled = { ...filled, current_password: !!x.current, new_password_fields: x.newFields || 0 };
+    }
+    agentTabs.set(tab.id, Date.now());
+  }
+  await native({ type: "agent-filled", rotation: f.rotation, filled });
 }
 
 async function query(tab) {
@@ -132,9 +258,13 @@ async function fill(tab, host, credential) {
   const [result] = await chrome.scripting.executeScript({
     target: { tabId: tab.id, frameIds: [0] },
     func: fillInPage,
-    args: [credential.username, credential.password],
+    args: [host, credential.username, credential.password, credential.totp?.code || ""],
   });
-  return { ok: true, filledUser: false, filledPassword: false, ...result?.result };
+  // The popup shows the login too (username, password, code), whatever the page took.
+  return {
+    ok: true, filledUser: false, filledPassword: false, filledCode: false, ...result?.result,
+    username: credential.username, password: credential.password, totp: credential.totp || null,
+  };
 }
 
 // `page`: where a captured login was submitted. A login typed into the
@@ -151,8 +281,15 @@ async function save(tab, username, password, page) {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
+    // From the content script: the page has password fields.
+    if (msg.type === "agent-check" && sender.tab && sender.frameId === 0) {
+      await agentCheck(sender.tab, sender.url);
+      return;
+    }
     // From the content script: a login form was submitted.
     if (msg.type === "submitted" && sender.tab && sender.frameId === 0) {
+      const agentAt = agentTabs.get(sender.tab.id);
+      if (agentAt && Date.now() - agentAt < PENDING_TTL_MS) return;
       const host = hostOf(sender.url);
       if (!host || typeof msg.password !== "string" || !msg.password) return;
       await chrome.storage.session.set({
@@ -164,7 +301,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           at: Date.now(),
         },
       });
-      chrome.action.setBadgeBackgroundColor({ color: "#2f6fed" });
+      chrome.action.setBadgeBackgroundColor({ color: "#7d581d" });
       chrome.action.setBadgeText({ tabId: sender.tab.id, text: "+" });
       return;
     }
@@ -176,31 +313,47 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const pending = host ? await getPending(tab.id, host) : null;
       const status = await native({ type: "status" });
       return {
+        api: API,
         host,
         app: status.ok ? (status.dev ? "dev" : "ok") : "missing",
         pending: pending && { username: pending.username },
       };
     }
     if (msg.type === "fill") {
-      held = null;
+      await setHeld(null);
       const found = await query(tab);
       if (!found.ok) return found;
       if (found.credentials.length === 0) return { ok: true, count: 0 };
       if (found.credentials.length === 1) {
         return { count: 1, ...(await fill(tab, found.host, found.credentials[0])) };
       }
-      held = { tabId: tab.id, host: found.host, credentials: found.credentials, at: Date.now() };
+      await setHeld({ tabId: tab.id, host: found.host, credentials: found.credentials, at: Date.now(), used: Date.now() });
       return { ok: true, count: found.credentials.length, usernames: found.credentials.map((c) => c.username) };
     }
     if (msg.type === "fill-choice") {
-      const mine = held;
-      held = null;
+      // Kept for the rest of the minute: back to the list, another login, no new approval.
+      // By its place in the list: two logins may share a username.
+      const mine = await getHeld();
       const credential =
-        mine && tab && mine.tabId === tab.id && Date.now() - mine.at < HELD_TTL_MS
-          ? mine.credentials.find((c) => c.username === msg.username)
+        mine && tab && mine.tabId === tab.id && Date.now() - mine.used < HELD_TTL_MS
+          ? (Number.isInteger(msg.index) ? mine.credentials[msg.index] : mine.credentials.find((c) => c.username === msg.username))
           : null;
-      if (!credential) return { ok: false, error: "That took too long. Press Fill again." };
-      return fill(tab, mine.host, credential);
+      if (credential && typeof msg.username === "string" && credential.username !== msg.username) {
+        return { ok: false, error: "The list changed. Press Get again." };
+      }
+      if (!credential) {
+        await setHeld(null);
+        return { ok: false, error: "That took too long. Press Get again." };
+      }
+      await setHeld({ ...mine, used: Date.now() });
+      // The code's seconds count from the lookup.
+      const left = credential.totp ? credential.totp.remaining - Math.floor((Date.now() - mine.at) / 1000) : 0;
+      if (!credential.totp || left > 0) {
+        return fill(tab, mine.host, credential.totp ? { ...credential, totp: { code: credential.totp.code, remaining: left } } : credential);
+      }
+      // Run out while the user picked: not put in the page; the popup says so.
+      const result = await fill(tab, mine.host, { ...credential, totp: null });
+      return { ...result, totp: { code: credential.totp.code, remaining: 0 } };
     }
     if (msg.type === "save-pending") {
       const host = tabHost(tab);
@@ -230,4 +383,7 @@ chrome.commands.onCommand.addListener(async (command, tab) => {
   }
 });
 
-chrome.tabs.onRemoved.addListener((tabId) => chrome.storage.session.remove(pendingKey(tabId)));
+chrome.tabs.onRemoved.addListener((tabId) => {
+  agentTabs.delete(tabId);
+  chrome.storage.session.remove(pendingKey(tabId));
+});

@@ -1,11 +1,17 @@
 //! Quick tier: single-device, one-site-at-a-time, blind lookups.
 //!
-//! For a host `h` the device computes `z = ECDH(device_key, HashToCurve(h))`
-//! inside its hardware keystore, where the key requires biometrics (or the
-//! device passcode) on every use. From `z` it derives a lookup tag and a
-//! decryption key. Consequences:
+//! For a site name `n` (`google` for `google.com`) the device computes
+//! `z = ECDH(device_key, HashToCurve("name:" + n))` inside its hardware
+//! keystore, where the key requires biometrics (or the device passcode). From
+//! `z` it derives the name slot's lookup tag and key, and, with the host in
+//! the HKDF label, each of that name's host slots (`google.com`,
+//! `google.de`): one hardware operation per site name, not two per site.
+//! (A store from before this, `v` 0, keyed each host slot by its own
+//! operation on the host; it is read that way until its next rebuild.)
+//! Consequences:
 //!
-//! * one user approval reveals at most one site's logins;
+//! * one user approval reveals at most one site name's logins (what the
+//!   name slot, which Get reads, holds anyway);
 //! * without an approval the store is random tags and ciphertext, so nobody
 //!   holding the file can test "is bank.com in here?" offline;
 //! * the store is bound to one device's key and is never synced.
@@ -214,6 +220,24 @@ pub(crate) fn site_name(normalized: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// The hardware-key operations [`QuickStore::rebuild`] needs for `entries`:
+/// one per site name, IP address, and file label that is no site's name.
+/// For a progress bar; the platforms' memos count the same answers.
+pub fn key_operations(entries: &[Entry]) -> usize {
+    let (by_host, by_name) = group(entries);
+    let mut inputs: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for host in by_host.keys() {
+        inputs.insert(match site_name(host) {
+            Some(name) => format!("name:{name}"),
+            None => host.clone(),
+        });
+    }
+    for name in by_name.keys() {
+        inputs.insert(format!("name:{name}"));
+    }
+    inputs.len()
+}
+
 /// One login in a name slot, which can hold several sites (`google.com`,
 /// `google.de`). A name slot can also hold files with that name: then `host`
 /// is the file's label, `file` its file name, and there is no secret. Only
@@ -275,15 +299,37 @@ pub struct Found {
     pub notes: String,
 }
 
-/// One hardware operation (one user approval) per call.
-fn derive(device: &dyn DeviceKey, host: &str) -> Result<Slot> {
-    derive_input(device, normalize_host(host)?.as_bytes())
-}
-
 /// The slot for a bare site name. ':' cannot appear in a host name, so a name
 /// slot can never be the slot of a host.
 fn derive_name(device: &dyn DeviceKey, name: &str) -> Result<Slot> {
     derive_input(device, format!("name:{name}").as_bytes())
+}
+
+/// A name's key answer: its name slot and, from v2, its hosts' slots.
+fn name_z(device: &dyn DeviceKey, name: &str) -> Result<Secret> {
+    blind_z(device, format!("name:{name}").as_bytes(), H2C_DST, Error::BadHost)
+}
+
+fn name_slot(z: &Secret) -> Slot {
+    let (tag, key) = expand(z, b"vulti/quick/tag/v1", b"vulti/quick/key/v1");
+    Slot { tag, key }
+}
+
+/// A v2 host slot: from its name's key answer, the (normalised) host in the labels.
+fn host_slot(z: &Secret, host: &str) -> Slot {
+    let (tag, key) = expand(
+        z,
+        format!("vulti/quick/host-tag/v2:{host}").as_bytes(),
+        format!("vulti/quick/host-key/v2:{host}").as_bytes(),
+    );
+    Slot { tag, key }
+}
+
+/// The current store layout: host slots from their name's key answer.
+const V2: u32 = 2;
+
+fn legacy() -> u32 {
+    0
 }
 
 fn derive_input(device: &dyn DeviceKey, input: &[u8]) -> Result<Slot> {
@@ -309,18 +355,36 @@ pub(crate) fn blind_slot(
     key_info: &[u8],
     bad_input: Error,
 ) -> Result<(String, [u8; 32])> {
+    let z = blind_z(device, input, dst, bad_input)?;
+    Ok(expand(&z, tag_info, key_info))
+}
+
+/// The key's answer for `input`: one hardware operation.
+fn blind_z(device: &dyn DeviceKey, input: &[u8], dst: &[u8], bad_input: Error) -> Result<Secret> {
     let point = NistP256::hash_from_bytes::<ExpandMsgXmd<Sha256>>(&[input], &[dst])
         .map_err(|_| bad_input)?;
-    let mut z = device.ecdh(&pk(point)?)?;
-    let hk = Hkdf::<Sha256>::new(None, &z);
-    z.zeroize();
+    Ok(Secret(device.ecdh(&pk(point)?)?))
+}
+
+/// A key answer, wiped when dropped.
+struct Secret([u8; 32]);
+
+impl Drop for Secret {
+    fn drop(&mut self) {
+        self.0.zeroize();
+    }
+}
+
+/// A lookup tag (hex) and a key from a key answer, under the caller's labels.
+fn expand(z: &Secret, tag_info: &[u8], key_info: &[u8]) -> (String, [u8; 32]) {
+    let hk = Hkdf::<Sha256>::new(None, &z.0);
     let mut tag = [0u8; 32];
     let mut key = [0u8; 32];
     hk.expand(tag_info, &mut tag)
         .expect("32 bytes is a valid HKDF length");
     hk.expand(key_info, &mut key)
         .expect("32 bytes is a valid HKDF length");
-    Ok((hex::encode(tag), key))
+    (hex::encode(tag), key)
 }
 
 fn pad(mut data: Vec<u8>) -> Vec<u8> {
@@ -337,12 +401,32 @@ fn unpad(data: &[u8]) -> Result<&[u8]> {
 }
 
 /// The on-disk quick store for one device. Serialises to JSON of opaque hex.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct QuickStore {
     slots: BTreeMap<String, String>,
+    /// How host slots are keyed: 2, from their name's key answer; missing
+    /// (0), each from its own (a store written before v2).
+    #[serde(default = "legacy")]
+    v: u32,
+}
+
+impl Default for QuickStore {
+    fn default() -> Self {
+        Self { slots: BTreeMap::new(), v: V2 }
+    }
 }
 
 impl QuickStore {
+    /// A host's slot as this store keys it: one key operation, on its
+    /// name (v2) or, for an IP address or an older store, on the host.
+    fn slot_for(&self, device: &dyn DeviceKey, host: &str) -> Result<Slot> {
+        let host = normalize_host(host)?;
+        match site_name(&host) {
+            Some(name) if self.v >= V2 => Ok(host_slot(&name_z(device, &name)?, &host)),
+            _ => derive_input(device, host.as_bytes()),
+        }
+    }
+
     pub fn len(&self) -> usize {
         self.slots.len()
     }
@@ -393,7 +477,7 @@ impl QuickStore {
 
     /// Logins for exactly this host, or `None`. One user approval.
     pub fn get(&self, device: &dyn DeviceKey, host: &str) -> Result<Option<Vec<Credential>>> {
-        self.read(&derive(device, host)?)
+        self.read(&self.slot_for(device, host)?)
     }
 
     /// What a person types on the locked home screen. With a dot (or an IP
@@ -510,7 +594,8 @@ impl QuickStore {
         creds: &[Credential],
         rng: &mut impl CryptoRngCore,
     ) -> Result<()> {
-        self.write(&derive(device, host)?, creds, rng)
+        let slot = self.slot_for(device, host)?;
+        self.write(&slot, creds, rng)
     }
 
     /// Add a login for this host, or update the password if the username
@@ -551,7 +636,7 @@ impl QuickStore {
         whole: bool,
         rng: &mut impl CryptoRngCore,
     ) -> Result<()> {
-        let slot = derive(device, host)?;
+        let slot = self.slot_for(device, host)?;
         let mut creds: Vec<Credential> = self.read(&slot)?.unwrap_or_default();
         if let Some(pk) = &cred.passkey {
             // A passkey is its own credential: matched by its id, never
@@ -627,8 +712,9 @@ impl QuickStore {
     /// empty is what removes sites that were deleted or un-marked, since a
     /// blind store cannot be searched for them.
     ///
-    /// Costs one hardware-key operation per site plus one per bare site name
-    /// (about two per site). See the note on
+    /// Costs one hardware-key operation per site name (its name slot and
+    /// every host slot under it), one per IP address and one per file label
+    /// that is no site's name: [`key_operations`]. See the note on
     /// `DeviceKey` about how platforms batch the approval for this.
     pub fn rebuild(
         device: &dyn DeviceKey,
@@ -636,11 +722,29 @@ impl QuickStore {
         decoys: usize,
         rng: &mut impl CryptoRngCore,
     ) -> Result<Self> {
-        let (by_host, by_name) = group(entries);
+        let (by_host, mut by_name) = group(entries);
         let mut store = Self::default();
-        for (host, creds) in &by_host {
-            store.put(device, host, creds, rng)?;
+        // Hosts by name: one key answer each, for the name slot and its hosts.
+        let mut hosts_of: BTreeMap<String, Vec<&String>> = BTreeMap::new();
+        for host in by_host.keys() {
+            match site_name(host) {
+                Some(name) => hosts_of.entry(name).or_default().push(host),
+                None => {
+                    let slot = derive_input(device, host.as_bytes())?;
+                    store.write(&slot, &by_host[host], rng)?;
+                }
+            }
         }
+        for (name, hosts) in &hosts_of {
+            let z = name_z(device, name)?;
+            for host in hosts {
+                store.write(&host_slot(&z, host), &by_host[*host], rng)?;
+            }
+            if let Some(creds) = by_name.remove(name) {
+                store.write(&name_slot(&z), &creds, rng)?;
+            }
+        }
+        // Names that are only file labels.
         for (name, creds) in &by_name {
             store.write(&derive_name(device, name)?, creds, rng)?;
         }

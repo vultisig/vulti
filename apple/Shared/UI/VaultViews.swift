@@ -253,12 +253,24 @@ struct VaultList: View {
             Section("Shared with") { SharedWithRows(model: model) }
         }
         if model.keyUnsaved && !model.openedWithEmergency { KeyUnsavedBanner(model: model) }
+        #if os(macOS)
+        if let grant = model.agentGrant { AgentBanner(model: model, grant: grant) }
+        #endif
         if !model.contents.pending.isEmpty {
             Section {
                 NavigationLink(value: "pending") {
                     Label(EntryList.pendingTitle(model.contents.pending.count), systemImage: "exclamationmark.circle.fill")
                         .foregroundStyle(Palette.review)
                 }
+            }
+        }
+        if model.loadingVault {
+            Section {
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Text("Syncing with your other device…").foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
             }
         }
         if model.quickBuilding {
@@ -1443,6 +1455,7 @@ struct SettingsView: View {
                 } footer: {
                     Text(keepsLine)
                 }
+                AboutSection()
             }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
             .formStyle(.grouped)
             // Delete vault, confirmed by typing DELETE in a dialog.
@@ -1796,13 +1809,8 @@ struct SitePage: View {
     @ObservedObject var model: AppModel
     let site: String
 
-    private var logins: [Entry] {
-        model.contents.entries.filter { EntryList.groupable($0) && EntryList.rootKey($0.host) == site }
-            .sorted { a, b in
-                let u = a.username.lowercased(), v = b.username.lowercased()
-                return u != v ? u < v : a.id < b.id
-            }
-    }
+    /// Those in Recent first, newest first, then the rest by username.
+    private var logins: [Entry] { EntryList.siteLogins(model.contents.entries, site: site, used: model.recentUsed) }
 
     private var title: String { logins.first.map { Sites.shown($0.host) } ?? site }
 

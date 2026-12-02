@@ -1,5 +1,5 @@
 // Reaching the vault's other devices over tailcat (docs/APP-PROTOCOL.md
-// "Over tailcat (first choice)"): an encrypted connection from anywhere,
+// "Over tailcat (second choice)"): an encrypted connection from anywhere,
 // direct when the networks allow, through a relay otherwise, with no
 // account. tailcat only carries bytes: the frames and the pinned Vulti
 // session are the same as on a local connection, and nothing is trusted
@@ -26,8 +26,10 @@ enum Tailcat {
     static let derpMapURL = ""
     /// A dial is given up after this long.
     static let dialTimeout: Double = 10
-    /// A guest with an address starts the local search this long after the dial.
-    static let localDelay: Double = 3
+    /// The local network goes first: a guest dials a tailcat address this
+    /// long after its local search starts (sooner if the search fails), and
+    /// automatic sync this long after it starts browsing.
+    static let headStart: Double = 3
     /// Automatic sync dials devices it has no link or session with this often.
     static let syncInterval: Double = 60
 

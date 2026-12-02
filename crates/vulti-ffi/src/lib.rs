@@ -926,6 +926,15 @@ pub fn normalize_host(host: String) -> Result<String> {
     Ok(vulti_core::quick::normalize_host(&host)?)
 }
 
+/// The device-key operations a quick-store rebuild of `entries` needs (one
+/// per site name, IP address and file label that is no site's name), for a
+/// progress bar: what a `QuickKeyMemo` counts as the rebuild goes.
+#[uniffi::export]
+pub fn quick_key_operations(entries: Vec<Entry>) -> u32 {
+    let entries: Vec<vault::Entry> = entries.into_iter().map(Into::into).collect();
+    vulti_core::quick::key_operations(&entries) as u32
+}
+
 // ---------------------------------------------------------------- key share
 
 /// This device's share of the vault key. Persist `to_bytes()` in the

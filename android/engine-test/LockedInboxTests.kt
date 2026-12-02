@@ -2,6 +2,7 @@
 // locked devices"), and a locked device's file reaches an unlocked host with
 // its blob ("A locked device of the vault", step 2).
 import com.vulti.engine.*
+import uniffi.vulti_ffi.SaveResolution
 
 fun lockedInboxTest(net: LocalNet) {
     val hub = net.hub("Carry Mac")
@@ -83,5 +84,26 @@ fun lockedInboxTest(net: LocalNet) {
     b.auto.start()
     check(eventually { b.vaults.unsyncedCount() == 0 && b.store.inboxCount == 0 },
         "carry: B meets A, both locked: A's done list clears B's copy")
+
+    // ---- a save that needs review, carried by A and B: resolved on A, done on B and on C ----
+    c.biometrics()
+    c.quick.saveLocked("carried.example", "a", "rev1ewed")
+    a.auto.start(); c.auto.start()
+    check(eventually { a.vaults.unsyncedCount() == 1 && b.vaults.unsyncedCount() == 1 },
+        "review: A and B carry C's save (${a.vaults.unsyncedCount()} / ${b.vaults.unsyncedCount()})")
+    c.auto.stop()
+    listOf(a, b).forEach { it.auto.stop() }
+    check(unlockBoth(a, b, "carry"), "review: A and B unlock")
+    check(eventually { a.vault!!.contents.pending.size == 1 && b.vault!!.contents.pending.size == 1 },
+        "review: both list it for review (${a.vault?.contents?.pending?.size} / ${b.vault?.contents?.pending?.size})")
+    val p = a.vault!!.contents.pending.first()
+    a.vault!!.resolve(p, SaveResolution.Update(updateTarget(p.matches)!!))
+    check(eventually { a.vault!!.contents.pending.isEmpty() && b.vault!!.contents.pending.isEmpty() },
+        "review: resolved on A, B's review goes too (${b.vault?.contents?.pending?.size})")
+    check(eventually { b.entries().any { it.host == "carried.example" && it.password == "rev1ewed" } },
+        "review: B has the new password")
+    a.auto.start(); c.auto.start()
+    check(eventually { c.vaults.unsyncedCount() == 0 && c.store.inboxCount == 0 },
+        "review: C, still locked, meets unlocked A: its save is done (${c.vaults.unsyncedCount()})")
     listOf(a, b, c).forEach { it.auto.stop() }
 }

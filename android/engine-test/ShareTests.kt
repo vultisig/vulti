@@ -301,7 +301,7 @@ fun shareTest(net: LocalNet) {
     val slow = Device("Pixel S", net, windowMs = 1_500)
     slow.key.slowMs = 8 // the window runs out a few times over the shared sites
     net.hiddenUntil = System.currentTimeMillis() + 3_000 // the owner's device is not seen at first
-    a.qrs.clear(); a.asked.clear()
+    a.qrs.clear(); a.asked.clear(); a.sendSteps.clear()
     val hs = a.hostShare()
     val gs = slow.shareScan(a.qrs.next())
     val askedS = a.asked.poll(20, TimeUnit.SECONDS)
@@ -317,6 +317,13 @@ fun shareTest(net: LocalNet) {
     val received = slow.shareSteps.filter { it.step == ShareProgress.Step.RECEIVING }.map { it.done }
     check(sites >= 3 && received.zipWithNext().all { (x, y) -> y >= x } && received.last() == sites,
         "share: receiving counts up to every site (${received.size} steps to ${received.last()} of $sites)")
+    // The owner's device draws the same bar: waiting on Pixel S, then counting up as it reports (share_progress).
+    val sent = a.sendSteps.toList()
+    val sentDone = sent.filter { it.step == ShareProgress.Step.RECEIVING }.map { it.done }
+    check(sent.firstOrNull()?.step == ShareProgress.Step.WAITING && sent.all { it.owner == "Pixel S" } &&
+        sentDone.isNotEmpty() && sentDone.zipWithNext().all { (x, y) -> y >= x } && sentDone.last() == sites &&
+        sent.last().total == sites && sentDone.size <= received.size,
+        "share: the owner's picture waits on Pixel S, then counts up to every site ($sentDone of $sites)")
     check(slow.shareAsks in 2..sites, "share: a key slower than its window asks again, and each approval carries on (${slow.shareAsks} asks, $sites sites)")
     val sHost = a.vault!!.sharedIds().mapNotNull { a.entry(it) }.first { it.password.isNotEmpty() }
     slow.key.slowMs = 0

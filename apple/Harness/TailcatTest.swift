@@ -1,4 +1,4 @@
-// tailcat (docs/APP-PROTOCOL.md "Over tailcat (first choice)"), with the
+// tailcat (docs/APP-PROTOCOL.md "Over tailcat (second choice)"), with the
 // real library: two devices of its own, each with a tailcat node, that
 // reach each other ONLY over tailcat (no local host is given to any guest,
 // nothing is advertised). Setup with the address in the QR, unlock with the

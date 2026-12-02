@@ -1,4 +1,4 @@
-// tailcat (APP-PROTOCOL.md "Over tailcat (first choice)"): devices that
+// tailcat (APP-PROTOCOL.md "Over tailcat (second choice)"): devices that
 // reach each other ONLY over tailcat. Each device is on a local network of its
 // own (nothing it advertises is seen by the others, nothing it browses finds
 // them) and has no Tailscale addresses, so every connection below went
@@ -106,6 +106,19 @@ fun tailcatTest() {
     listOf(a, b, c).forEach { it.auto.stop() }
     a.lock(); b.lock()
 
+    // ---- both ways open: the local network goes first, so the link is by Wi-Fi ----
+    run {
+        val net = LocalNet()
+        val w1 = Device("Wifi A", net, config = cfg); val w2 = Device("Wifi B", net, config = cfg)
+        val (o1, outs) = phoneSetup(w1, listOf(w2), "wifi")
+        (o1 as? Outcome.SetupHosted)?.vault?.lock()
+        outs.forEach { (it as? Outcome.SetupDone)?.vault?.lock() }
+        val t4 = System.currentTimeMillis()
+        check(unlockBoth(w1, w2, "wifi") && w1.link?.way == "Wi-Fi" && w2.link?.way == "Wi-Fi",
+            "tailcat: with the local network and tailcat both open, the unlock's link is by Wi-Fi (${System.currentTimeMillis() - t4} ms; ${w1.link?.way} / ${w2.link?.way})")
+        w1.lock(); w2.lock()
+    }
+
     // ---- no library: no address, nothing dialed, everything as before ----
     Tailcat.disabled = true
     try {
@@ -126,4 +139,45 @@ fun tailcatTest() {
     val again = MemoryStore().also { it.tailcat = Json.write(kept).toByteArray() }
     check(TailcatNode.of(again)!!.address(waitMs = 30_000) == tcA, "tailcat: the kept keys start with the same address")
     Tailnet.testAddresses = null
+}
+
+/** How long an unlock with a link takes on a long vault: `android/engine-test/run.sh bench [n]`. */
+fun benchTest(n: Int) {
+    val net = LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) }
+    val a = Device("Bench A", net); val b = Device("Bench B", net)
+    val (oA, outs) = phoneSetup(a, listOf(b), "bench")
+    (oA as? Outcome.SetupHosted)?.vault?.lock()
+    outs.forEach { (it as? Outcome.SetupDone)?.vault?.lock() }
+    check(unlockBoth(a, b, "bench"), "bench: (two devices unlocked)")
+    var t = System.currentTimeMillis()
+    a.vault!!.addAll((0 until n).map { login("site${it % (n * 4 / 5)}.com", "user$it", "x") })
+    println("      saved on the host in ${System.currentTimeMillis() - t} ms")
+    t = System.currentTimeMillis()
+    val first = eventually(60_000) { b.entries().size >= n }
+    check(first, "bench: the first sync of $n logins reached the guest in ${System.currentTimeMillis() - t} ms" +
+        " (host ${a.entries().size}, guest ${b.entries().size}, linked ${a.link?.linked}/${b.link?.linked})")
+    Thread.sleep(2_000)
+    for (k in listOf(n, n * 2)) {
+        val real = (0 until k).map { login("site${it % (k * 4 / 5)}.com", "user$it@example.com", "Pw-" + hex(randomBytes(7)) + "-$it") }
+        t = System.currentTimeMillis()
+        Health().report(real)
+        println("      health report of $k logins in ${System.currentTimeMillis() - t} ms")
+    }
+    a.lock(); b.lock()
+    for (round in 1..2) {
+        t = System.currentTimeMillis()
+        val (oh, og) = hostAndJoin(a, b, "bench")
+        // Before either session is given to its link: the list each device shows at once.
+        val at = System.currentTimeMillis()
+        val early = listOf(oh, og).map { o -> (o as? Outcome.Unlocked)?.vault?.let { v -> v.preview(); v.contents.entries.size to v.ready } }
+        check(early.all { it == (n to false) }, "bench: unlock $round, each device lists its $n logins at once, " +
+            "before the first reconcile (${System.currentTimeMillis() - at} ms; $early)")
+        val ok = a.adopt(oh) && b.adopt(og)
+        val opened = System.currentTimeMillis() - t
+        val shown = eventually(60_000) { a.entries().size >= n && b.entries().size >= n }
+        val ms = System.currentTimeMillis() - t
+        check(ok && shown && ms < 3_000, "bench: unlock $round linked in $opened ms, both lists shown in $ms ms" +
+            " (host ${a.entries().size}, guest ${b.entries().size}, linked ${a.link?.linked}/${b.link?.linked})")
+        a.lock(); b.lock()
+    }
 }

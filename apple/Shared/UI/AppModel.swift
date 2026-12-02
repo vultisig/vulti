@@ -116,10 +116,12 @@ final class AppModel: ObservableObject {
     }
 
     @Published var screen: Screen = .loading {
-        didSet { if screen == .locked || screen == .unlocked { join = nil } }
+        didSet { if screen == .locked || screen == .unlocked { join = nil; shareSend = nil } }
     }
     /// Setup and Add device: who has joined, for the three-dot picture.
     @Published var join: JoinProgress?
+    /// Share with a phone: where that phone has got to, for the share picture.
+    @Published var shareSend: ShareSending?
     @Published private(set) var contents = VaultContents(entries: [], pending: [], accepted: 0, dropped: 0) {
         // Once per change, not per list row: with a big vault each is a pass over every entry.
         didSet {
@@ -152,6 +154,8 @@ final class AppModel: ObservableObject {
     private var pendingFiles: [FileDraft] = []
     @Published var codeDraft: CodeDraft?
     @Published private(set) var linkedTo: String?
+    /// Just unlocked with another device: the logins come with the first sync.
+    @Published private(set) var loadingVault = false
     @Published private(set) var lastSync: Date?
     @Published private(set) var keyStorage: KeyStorage = .secureEnclave
     @Published private(set) var deviceId: UInt8 = 0
@@ -234,6 +238,51 @@ final class AppModel: ObservableObject {
     /// The unlocked vault. Nothing about any vault is held while locked.
     var stored: StoredVault?
     var device: UnlockedDevice?
+
+    #if os(macOS)
+    // MARK: agent (docs/SPEC.md 6.22)
+
+    /// The agent asks which logins it may change: the access sheet.
+    @Published var agentAsk: AgentAsk?
+    /// The sheet's answer, awaited by `askAgent`.
+    private var agentAnswer: CheckedContinuation<AgentChoice?, Never>?
+    /// While an agent may change passwords: the banner over the list.
+    @Published var agentGrant: AgentGrantShown?
+    /// The agent's rotations (AgentService), ended at lock.
+    var agent: AgentRotations?
+
+    struct AgentGrantShown: Equatable {
+        let until: Date
+        let count: Int
+    }
+
+    /// Shows the access sheet and waits for the user. One ask at a time;
+    /// nil when locked, already asking, or cancelled.
+    func askAgent(_ ask: AgentAsk) async -> AgentChoice? {
+        guard isUnlocked, agentAsk == nil else { return nil }
+        return await withCheckedContinuation { c in
+            agentAnswer = c
+            agentAsk = ask
+        }
+    }
+
+    /// The sheet's Allow (a choice) or Cancel (nil).
+    func answerAgent(_ choice: AgentChoice?) {
+        agentAsk = nil
+        let c = agentAnswer
+        agentAnswer = nil
+        c?.resume(returning: choice)
+    }
+
+    /// The unlocked vault the agent works on.
+    func agentSession() -> VaultSession? { device?.session }
+
+    /// The banner's End.
+    func endAgent() {
+        agentGrant = nil
+        if let agent { Task { await agent.end() } }
+    }
+    #endif
     var task: Task<Void, Never>?
     /// Bumped whenever a flow starts or stops; late results of an older
     /// flow are dropped.
@@ -395,6 +444,7 @@ final class AppModel: ObservableObject {
     func stopFlow() {
         flow += 1
         join = nil
+        shareSend = nil
         keyPicture = nil
         pictureKey = nil
         endKeyCheck()
@@ -788,7 +838,7 @@ final class AppModel: ObservableObject {
         server = nil
         device = d
         self.stored = stored
-        recentUsed = store.recent(stored)
+        recentUsed = mergedRecent(store.recent(stored))
         deviceId = stored.deviceId
         vaultName = stored.name
         keyUnsaved = stored.keyNotChecked
@@ -809,9 +859,15 @@ final class AppModel: ObservableObject {
     private func refresh() {
         guard let s = device?.state else { return }
         // Most states change the link, not the entries: an unchanged list is not drawn again.
-        if s.contents != contents { contents = s.contents }
+        if s.contents != contents || s.usesTaken != usesTaken {
+            contents = s.contents
+            usesTaken = s.usesTaken
+            // Logins copied from a locked Get, once taken in.
+            if let stored { recentUsed = mergedRecent(store.recent(stored)) }
+        }
         missingBlobs = s.missingBlobs
         linkedTo = s.linkedLine
+        if loadingVault != s.loading { loadingVault = s.loading }
         lastSync = s.lastSync
         if s.linkedTo == nil { stopLinkServer() }
         showQuickBuilding(s.quickBuilding)
@@ -842,8 +898,13 @@ final class AppModel: ObservableObject {
             Task.detached(priority: .utility) { store.saveRecent(s) }
         }
         recentUsed = [:]
+        usesTaken = 0
         emptyFolders = []
         fileFolder = ""
+        #if os(macOS)
+        answerAgent(nil)
+        endAgent()
+        #endif
         stopFlow()
         lockedForAutoSync()
         showQuickBuilding(false)
@@ -860,6 +921,7 @@ final class AppModel: ObservableObject {
         importDraft = nil
         Self.clearPreviews()
         linkedTo = nil
+        loadingVault = false
         lastSync = nil
         cancelDraft()
         emergencyShare = nil
@@ -873,9 +935,25 @@ final class AppModel: ObservableObject {
 
     /// An entry's detail opened: it goes to the top of Recent.
     func noteUsed(_ e: Entry) {
-        guard let s = stored, device != nil else { return }
-        recentUsed = store.noteUsed(e.id, in: s)
+        guard let s = stored, let d = device else { return }
+        let mine = store.noteUsed(e.id, in: s)
+        recentUsed = mergedRecent(mine)
+        d.recentChanged()
     }
+
+    /// `UnlockedDevice.State.usesTaken` as last read.
+    private var usesTaken = 0
+
+    /// Copy on a locked Get result: a login of this device's own vault is
+    /// noted for Recent at the next unlock (docs/APP-UI.md "Locked home").
+    /// Shared logins are not this device's to order.
+    func copiedLocked(_ c: FoundLogin) {
+        guard !c.shared, hasMain, let quick else { return }
+        Task { await quick.used(site: c.site, username: c.username) }
+    }
+
+    /// Recent: opened on this device.
+    private func mergedRecent(_ mine: [String: UInt64]) -> [String: UInt64] { mine }
 
     private func stopLinkServer() {
         linkServer?.stop()

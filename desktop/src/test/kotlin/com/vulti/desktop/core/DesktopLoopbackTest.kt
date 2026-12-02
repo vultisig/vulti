@@ -345,7 +345,11 @@ class DesktopLoopbackTest : LoopbackHarness() {
         val joined = q1.next() as Outcome.SharedBy
         assertEquals("Test PC", joined.from)
         assertFalse(joined.updated)
-        assertEquals("Shared with Member One", d.screen<Screen.Result>("shared with") { it.ok }.title)
+        // The share picture ends ticked, its bar full of what the phone reported (share_progress).
+        val shared = d.screen<Screen.Sharing>("shared with") { it.end == true }
+        assertEquals("Shared with Member One", shared.title)
+        assertEquals("Member One", shared.progress.owner)
+        assertTrue(shared.progress.total >= 1 && shared.progress.done == shared.progress.total, "the bar is full")
         val r1 = d.await("tracked") { row(it, "Member One")?.status == ShareStatus.UP_TO_DATE }.let { row(it, "Member One")!! }
         assertEquals("Device", r1.kind)
         assertTrue(r1.lastSeenMs > 0)
@@ -363,7 +367,7 @@ class DesktopLoopbackTest : LoopbackHarness() {
         // The update: no question, its save taken in and shared at once.
         val q2 = m.joinShare(showCode(d))
         assertTrue((q2.next() as Outcome.SharedBy).updated, "Updated")
-        d.screen<Screen.Result>("updated") { it.ok && it.title == "Shared with Member One" }
+        d.screen<Screen.Sharing>("updated") { it.end == true && it.title == "Shared with Member One" }
         val taken = d.await("save taken in") { login(it.entries, "member-new.example") != null }
         assertTrue(login(taken.entries, "member-new.example")!!.id in taken.sharedIds, "and shared")
         d.await("up to date again") { row(it, "Member One")?.status == ShareStatus.UP_TO_DATE }

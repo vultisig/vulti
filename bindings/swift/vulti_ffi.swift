@@ -9948,6 +9948,19 @@ public func quickFindInEntries(entries: [Entry], query: String)throws  -> [Found
 })
 }
 /**
+ * The device-key operations a quick-store rebuild of `entries` needs (one
+ * per site name, IP address and file label that is no site's name), for a
+ * progress bar: what a `QuickKeyMemo` counts as the rebuild goes.
+ */
+public func quickKeyOperations(entries: [Entry]) -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_quick_key_operations(
+        FfiConverterSequenceTypeEntry.lower(entries),uniffiCallStatus
+    )
+})
+}
+/**
  * Inspect a scanned QR before deciding to answer it.
  */
 public func readOffer(qr: String)throws  -> OfferInfo  {
@@ -10402,6 +10415,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_quick_find_in_entries() != 36922) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_quick_key_operations() != 7591) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_read_offer() != 50014) {

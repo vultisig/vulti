@@ -1,5 +1,5 @@
 // Reaching the vault's other devices from anywhere over tailcat
-// (APP-PROTOCOL.md "Over tailcat (first choice)"): a JNA binding to
+// (APP-PROTOCOL.md "Over tailcat (second choice)"): a JNA binding to
 // libtailcat's C API (tailcat.h, ABI 1), the device's one tailcat identity,
 // a server that listens inside the tunnel while the app hosts something, and
 // dialing a port at another device's address. tailcat only carries bytes:

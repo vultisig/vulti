@@ -57,9 +57,14 @@ enum class ShareEnd { RUNNING, DONE, FAILED }
  * made and the owner's device pulses (they tap Share there). Receiving:
  * logins flow to the phone, with a bar. Under it the three steps, ticked as
  * they pass; a failed one is red, and a failed search shows what to check.
+ *
+ * [sending]: the same picture on the owner's device, mirrored: this device
+ * on the left, the other phone ([ShareProgress.owner] names it) on the
+ * right. Waiting: that phone pulses while its user confirms. Receiving:
+ * logins flow to it, with the bar it reports.
  */
 @Composable
-fun ShareGraph(p: ShareProgress, end: ShareEnd) {
+fun ShareGraph(p: ShareProgress, end: ShareEnd, sending: Boolean = false) {
     val gold = MaterialTheme.colorScheme.primary
     val grey = MaterialTheme.colorScheme.onSurfaceVariant
     val red = MaterialTheme.colorScheme.error
@@ -77,9 +82,10 @@ fun ShareGraph(p: ShareProgress, end: ShareEnd) {
     val pulse by t.animateFloat(1f, 1.12f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "pulse")
     val running = end == ShareEnd.RUNNING
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp),
-        modifier = Modifier.semantics { contentDescription = stepName(p.step) + if (failed) ", failed" else "" }) {
+        modifier = Modifier.semantics { contentDescription = stepName(p.step, sending) + if (failed) ", failed" else "" }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Node(Icons.Phone, when { done -> linkedGreen; p.step == Step.RECEIVING && running -> gold; else -> grey },
+            if (sending) Node(Icons.Phone, if (done) linkedGreen else if (failed) grey else gold)
+            else Node(Icons.Phone, when { done -> linkedGreen; p.step == Step.RECEIVING && running -> gold; else -> grey },
                 badge = if (done) Icons.CheckCircle else null, badgeTint = linkedGreen)
             Box(Modifier.width(120.dp).height(56.dp), contentAlignment = Alignment.Center) {
                 Canvas(Modifier.fillMaxWidth().height(56.dp)) {
@@ -94,10 +100,10 @@ fun ShareGraph(p: ShareProgress, end: ShareEnd) {
                             val f = if (travel < 0.5f) travel * 2 else (1 - travel) * 2
                             drawCircle(gold, 5.dp.toPx(), a + (b - a) * f)
                         }
-                        // Logins flow from the owner's device to this phone.
+                        // Logins flow from the owner's device to the other phone.
                         Step.RECEIVING -> for (i in 0 until 3) {
                             val f = (travel + i / 3f) % 1f
-                            drawCircle(gold, 4.dp.toPx(), b + (a - b) * f)
+                            drawCircle(gold, 4.dp.toPx(), if (sending) a + (b - a) * f else b + (a - b) * f)
                         }
                         Step.WAITING -> {}
                     }
@@ -107,7 +113,11 @@ fun ShareGraph(p: ShareProgress, end: ShareEnd) {
                 else if (p.step == Step.FINDING && running) Icon(Icons.Wifi, null, tint = grey,
                     modifier = Modifier.size(20.dp).offset(y = (-18).dp))
             }
-            Node(Icons.Computer, if (linked && !failed || done) gold else grey,
+            if (sending) Node(Icons.Phone, when { done -> linkedGreen; failed -> grey; else -> gold },
+                scale = if (p.step == Step.WAITING && running) pulse else 1f,
+                badge = when { done -> Icons.CheckCircle; p.step == Step.WAITING && running -> Icons.Help; else -> null },
+                badgeTint = if (done) linkedGreen else gold, label = p.owner)
+            else Node(Icons.Computer, if (linked && !failed || done) gold else grey,
                 scale = if (p.step == Step.WAITING && running) pulse else 1f,
                 badge = if (p.step == Step.WAITING && running) Icons.Help else null, badgeTint = gold,
                 label = p.owner)
@@ -120,7 +130,7 @@ fun ShareGraph(p: ShareProgress, end: ShareEnd) {
                 Text("${if (done) p.total else p.done} / ${p.total}", style = MaterialTheme.typography.labelMedium, color = grey)
             }
         }
-        Steps(p.step, end)
+        Steps(p.step, end, sending)
         if (failed && p.step == Step.FINDING) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Tip(Icons.Wifi, "Same Wi-Fi")
@@ -130,7 +140,11 @@ fun ShareGraph(p: ShareProgress, end: ShareEnd) {
     }
 }
 
-private fun stepName(s: Step) = when (s) {
+private fun stepName(s: Step, sending: Boolean = false) = if (sending) when (s) {
+    Step.FINDING -> "Scanned"
+    Step.WAITING -> "Waiting for their OK"
+    Step.RECEIVING -> "Sending"
+} else when (s) {
     Step.FINDING -> "Finding"
     Step.WAITING -> "Waiting for Share"
     Step.RECEIVING -> "Receiving"
@@ -152,13 +166,14 @@ private fun Node(icon: ImageVector, tint: Color, scale: Float = 1f, badge: Image
     }
 }
 
-/** Find, the owner's OK, Receive: ticked when past, gold now, red if it failed here. */
+/** Find, the owner's OK, Receive (sending: scanned, their OK, send): ticked when past, gold now, red if it failed here. */
 @Composable
-private fun Steps(step: Step, end: ShareEnd) {
+private fun Steps(step: Step, end: ShareEnd, sending: Boolean = false) {
     val gold = MaterialTheme.colorScheme.primary
     val grey = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
     Row(verticalAlignment = Alignment.CenterVertically) {
-        listOf(Step.FINDING to Icons.Search, Step.WAITING to Icons.Check, Step.RECEIVING to Icons.Download).forEachIndexed { i, (s, icon) ->
+        listOf(Step.FINDING to (if (sending) Icons.QrScan else Icons.Search), Step.WAITING to Icons.Check,
+            Step.RECEIVING to Icons.Download).forEachIndexed { i, (s, icon) ->
             if (i > 0) Box(Modifier.width(28.dp).height(2.dp).background(if (s.ordinal <= step.ordinal) gold else grey))
             val passed = s.ordinal < step.ordinal || end == ShareEnd.DONE
             val here = s == step && end != ShareEnd.DONE
@@ -171,7 +186,7 @@ private fun Steps(step: Step, end: ShareEnd) {
             Box(Modifier.size(34.dp).border(2.dp, tint, CircleShape)
                 .background(if (passed) linkedGreen.copy(alpha = 0.15f) else Color.Transparent, CircleShape),
                 contentAlignment = Alignment.Center) {
-                Icon(if (passed) Icons.Check else if (here && end == ShareEnd.FAILED) Icons.Close else icon, stepName(s),
+                Icon(if (passed) Icons.Check else if (here && end == ShareEnd.FAILED) Icons.Close else icon, stepName(s, sending),
                     tint = tint, modifier = Modifier.size(18.dp))
             }
         }

@@ -90,14 +90,14 @@ private fun QrArt(m: QrModules, modifier: Modifier = Modifier) {
     }
 }
 
-/** [m] in a [side] square: dots inset 8% of a module, the corner squares as a rounded ring and centre. */
+/** [m] in a [side] square: touching slightly rounded squares (round dots read badly on a webcam), the corner squares as a rounded ring and centre. */
 private fun DrawScope.drawQr(m: QrModules, side: Float) {
     val n = m.size
     val u = side / n
-    val inset = u * 0.08f
+    val corner = CornerRadius(u * 0.3f)
     for (y in 0 until n) for (x in 0 until n) {
         if (!m[x, y] || m.inFinder(x, y) || m.inMiddle(x, y)) continue
-        drawOval(QrInk, Offset(x * u + inset, y * u + inset), Size(u - 2 * inset, u - 2 * inset))
+        drawRoundRect(QrInk, Offset(x * u, y * u), Size(u, u), corner)
     }
     for ((fx, fy) in listOf(0 to 0, n - 7 to 0, 0 to n - 7)) {
         val outer = Rect(Offset(fx * u, fy * u), Size(7 * u, 7 * u))

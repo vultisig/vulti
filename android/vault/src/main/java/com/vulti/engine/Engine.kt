@@ -93,6 +93,12 @@ interface EngineListener {
     fun onShareApproval() {}
     /** Share guest: where it has got to (finding, the owner's answer, receiving), for the picture. */
     fun onShareProgress(progress: ShareProgress) {}
+    /**
+     * Share host: where the other phone has got to, for the same picture from
+     * this side. [ShareProgress.owner] is the other phone's name; WAITING: it
+     * confirms on that phone; RECEIVING: it locks each site, done of total.
+     */
+    fun onShareSending(progress: ShareProgress) {}
     /** Setup and Add device: who has joined so far, for the three-dot picture. */
     fun onJoin(progress: JoinProgress) {}
 }
@@ -228,7 +234,10 @@ class EngineConfig(
      * Off: the local network only, as without the library.
      */
     val tailcat: Boolean = true,
-    /** Guest after a scan: the local search starts this long after a tailcat dial, unless the dial fails first. */
+    /**
+     * The local network goes first: a guest dials a tailcat address this long after its local search starts
+     * (sooner if the search fails), and automatic sync this long after it starts browsing.
+     */
     val tailcatHeadStartMs: Long = 3_000,
     /** Automatic sync: how often a device with no link or session is dialed again over tailcat. */
     val autoDialMs: Long = 60_000,
@@ -509,11 +518,12 @@ class Engine(
 
         /**
          * Find the host that owns this QR's session id and open the session.
-         * With [tailcat] (the host's address), dial it over tailcat at once
-         * and start the local search ([also]: Tailscale addresses after
-         * Bonjour) [EngineConfig.tailcatHeadStartMs] later, or at once when
-         * the dial fails; the first connection to get `finish` is the
-         * session and the other is closed (APP-PROTOCOL.md "Over tailcat").
+         * The local search ([also]: Tailscale addresses after Bonjour)
+         * starts at once. With [tailcat] (the host's address), a dial to it
+         * over tailcat starts [EngineConfig.tailcatHeadStartMs] later, or at
+         * once when the local search fails; the first connection to get
+         * `finish` is the session and the other is closed (APP-PROTOCOL.md
+         * "Over tailcat").
          */
         fun open(qr: String, purpose: SessionPurpose, allowedPeers: List<ByteArray>?,
                  also: List<HubCandidate> = emptyList(), tailcat: String? = null, label: String = ""): Channel {
@@ -526,39 +536,39 @@ class Engine(
             val results = LinkedBlockingQueue<Any>()
             val dial = node.Dial(tailcat, Tailcat.QR_PORT)
             dialing = dial
-            thread(name = "vulti-tailcat-dial", isDaemon = true) {
-                results.put(try {
-                    val c = dial.run() ?: throw ProtocolException("no hub found")
-                    opening.add(c)
-                    if (cancelled) c.close()
-                    try { Opened(c, handshake(c, qr, sid, allowedPeers), label) } catch (e: Exception) { c.close(); throw e } finally { opening.remove(c) }
-                } catch (e: Exception) { Failed(false, e) })
+            thread(name = "vulti-local-find", isDaemon = true) {
+                results.put(try { searchLocal(qr, sid, allowedPeers, also) } catch (e: Exception) { Failed(true, e) })
             }
-            var localStarted = false
+            var dialStarted = false
             var started = 1
             var received = 0
-            fun startLocal() {
-                if (localStarted) return
-                localStarted = true
+            fun startDial() {
+                if (dialStarted) return
+                dialStarted = true
                 started++
-                thread(name = "vulti-local-find", isDaemon = true) {
-                    results.put(try { searchLocal(qr, sid, allowedPeers, also) } catch (e: Exception) { Failed(true, e) })
+                thread(name = "vulti-tailcat-dial", isDaemon = true) {
+                    results.put(try {
+                        val c = dial.run() ?: throw ProtocolException("no hub found")
+                        opening.add(c)
+                        if (cancelled) c.close()
+                        try { Opened(c, handshake(c, qr, sid, allowedPeers), label) } catch (e: Exception) { c.close(); throw e } finally { opening.remove(c) }
+                    } catch (e: Exception) { Failed(false, e) })
                 }
             }
-            val localAt = System.currentTimeMillis() + config.tailcatHeadStartMs
+            val dialAt = System.currentTimeMillis() + config.tailcatHeadStartMs
             var tcError: Exception? = null
             var localError: Exception? = null
             try {
                 while (true) {
                     checkCancelled()
-                    val wait = if (localStarted) 200L else maxOf(1L, minOf(200L, localAt - System.currentTimeMillis()))
+                    val wait = if (dialStarted) 200L else maxOf(1L, minOf(200L, dialAt - System.currentTimeMillis()))
                     val r = results.poll(wait, TimeUnit.MILLISECONDS)
-                    if (!localStarted && System.currentTimeMillis() >= localAt) startLocal()
+                    if (r is Opened) { received++; return adopt(r) }
+                    if (!dialStarted && System.currentTimeMillis() >= dialAt) startDial()
                     if (r != null) received++
                     when (r) {
-                        is Opened -> return adopt(r)
                         is Failed -> {
-                            if (r.local) localError = r.error else { tcError = r.error; startLocal() }
+                            if (r.local) { localError = r.error; startDial() } else tcError = r.error
                             // The host that owns this code refused this device: that is the answer.
                             if (r.error is VultiException) throw r.error
                             if (tcError != null && localError != null) throw best(localError, tcError)
@@ -1966,16 +1976,19 @@ class Engine(
             val initiator = SessionInitiator(SessionPurpose.SHARE, identity)
             val ch = listen(initiator, null, initiator.qr())
             val peer = ch.session.peerIdentity()
-            // One of this vault's own devices: it has the vault already.
-            if (session.slot.state?.roster?.values?.any { it.contentEquals(peer) } == true) {
-                send(mapOf("t" to "share_denied"))
-                conn?.close()
-                return Outcome.Failed("own vault")
-            }
 
             // 1. share_hello
             var hello: JsonObject
             do { hello = next() } while (hello.type != "share_hello")
+            // One of this vault's own devices that still holds it (`holds`, its
+            // main vault's mark; missing from a version before this). One that
+            // deleted the vault is asked about like a new phone.
+            if (session.slot.state?.roster?.values?.any { it.contentEquals(peer) } == true &&
+                (hello["holds"] as? String)?.let { it == vaultMark(session.vaultBytes) } != false) {
+                send(mapOf("t" to "share_denied"))
+                conn?.close()
+                return Outcome.Failed("own vault")
+            }
             val name = (hello["name"] as? String)?.trim()?.take(64)?.takeIf { it.isNotEmpty() } ?: roleName(null)
             val key = hello.bytes("key")
             if (key.size != 65 || key[0] != 4.toByte()) throw ProtocolException("bad key")
@@ -2011,11 +2024,21 @@ class Engine(
                 }
             }
 
-            // 3. The package; 4. share_done.
+            // 3. The package; 4. share_done, with share_progress before it from a guest that sends it.
+            listener.onShareSending(ShareProgress(ShareProgress.Step.WAITING, owner = member.name))
             val sealed = session.sealShare(member, myName, after = if (known == null) 0L else heldSeq(hello))
             send(mapOf("t" to "share_package", "package" to B64.encode(sealed.bytes)))
             var done: JsonObject
-            do { done = nextWithin(config.shareDoneTimeoutMs) } while (done.type != "share_done")
+            while (true) {
+                // Each step of progress gives a big share the whole wait again.
+                done = nextWithin(config.shareDoneTimeoutMs)
+                if (done.type == "share_done") break
+                if (done.type == "share_progress") {
+                    val total = (done["total"] as? Number)?.toInt()?.coerceIn(0, 1_000_000) ?: continue
+                    val n = (done["done"] as? Number)?.toInt()?.coerceIn(0, total) ?: continue
+                    listener.onShareSending(ShareProgress(ShareProgress.Step.RECEIVING, n, total, member.name))
+                }
+            }
             conn?.close()
             // Only after share_done: the member holds what this package was built from.
             val now = nowSeconds().toULong()
@@ -2122,17 +2145,32 @@ class Engine(
          */
         private fun buildShared(q: QuickTier, logins: List<Entry>): ByteArray {
             val memo = QuickKeyMemo()
-            val total = q.sharedSites(logins)
-            fun progress() = listener.onShareProgress(ShareProgress(ShareProgress.Step.RECEIVING,
-                done = minOf(memo.count().toInt(), total), total = total, owner = hostName))
+            val total = q.keyOperations(logins)
+            // The owner's device draws the same bar: at most ~8 updates a second, and always the first and last.
+            var sentAt = 0L
+            var sent = -1
+            fun progress() {
+                val n = minOf(memo.count().toInt(), total)
+                listener.onShareProgress(ShareProgress(ShareProgress.Step.RECEIVING, done = n, total = total, owner = hostName))
+                val now = System.currentTimeMillis()
+                if (n != sent && (n == 0 || n == total || now - sentAt >= 120)) {
+                    sent = n; sentAt = now
+                    try { send(mapOf("t" to "share_progress", "done" to n, "total" to total)) } catch (_: Exception) {}
+                }
+            }
             try {
                 progress()
                 var stuck = 0
                 while (true) {
                     val before = memo.count()
                     try {
-                        return q.buildShared(logins, memo) { progress() }
+                        // Each key answer reaches the memo just after its callback: the last one is counted here.
+                        return q.buildShared(logins, memo) { progress() }.also {
+                            progress()
+                            System.err.println("[vulti] share: built, ${memo.count()} key ops of $total counted")
+                        }
                     } catch (e: NotApprovedException) {
+                        System.err.println("[vulti] share: approval window passed at ${memo.count()} of $total")
                         stuck = if (memo.count() > before) 0 else stuck + 1
                         if (stuck >= 2) throw ProtocolException("not approved")
                     }
@@ -2169,6 +2207,7 @@ class Engine(
             send(mapOf(
                 "t" to "share_hello", "name" to myName, "key" to B64.encode(own),
                 "member" to (m?.member ?: ""), "mark" to (m?.mark ?: ""), "seq" to (m?.seq ?: 0L),
+                "holds" to (vaults.mainVault()?.let(::vaultMark) ?: ""),
                 "saves" to sending.map { B64.encode(it.second) },
             ))
             var reply: JsonObject
@@ -2202,13 +2241,18 @@ class Engine(
             if (!moving) vaults.removeInbox(sending.map { it.first })
             // 4. Accept: its own member id, and newer than what it has; otherwise keep what it has.
             val accept = m == null || moving || (pkg.member == m.member && m.older(pkg.version.toLong(), pkg.seq.toLong()))
+            val t0 = System.currentTimeMillis()
+            System.err.println("[vulti] share: package opened, ${pkg.logins.size} logins, accept=$accept moving=$moving")
             if (accept) {
                 val store = buildShared(q, pkg.logins)
+                System.err.println("[vulti] share: quick store ${System.currentTimeMillis() - t0} ms")
                 if (moving) vaults.leave()
                 vaults.acceptShare(pkg, sealed, store, own)
+                System.err.println("[vulti] share: accepted ${System.currentTimeMillis() - t0} ms")
             }
             // The host may have given up waiting: what was accepted stays.
-            try { send(mapOf("t" to "share_done")) } catch (_: Exception) {}
+            try { send(mapOf("t" to "share_done")) } catch (e: Exception) { System.err.println("[vulti] share: share_done: ${e::class.java.simpleName}") }
+            System.err.println("[vulti] share: done ${System.currentTimeMillis() - t0} ms")
             conn?.close()
             return Outcome.SharedBy(if (accept) pkg.from else m.from, updated = m != null && !moving)
         }

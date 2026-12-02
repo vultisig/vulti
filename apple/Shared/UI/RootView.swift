@@ -40,6 +40,12 @@ struct RootView: View {
                              set: { if $0 == nil { model.fileDraft = nil } })) { d in
             FileForm(model: model, draft: d, editing: nil, locked: true).vultiTheme()
         }
+        #if os(macOS)
+        // An agent asks which logins it may change (AgentRotation.swift).
+        .sheet(item: Binding(get: { model.agentAsk }, set: { if $0 == nil && model.agentAsk != nil { model.answerAgent(nil) } })) {
+            AgentAccessSheet(model: model, ask: $0).vultiTheme()
+        }
+        #endif
         // Passwords > Export to app (and other apps' credential exchange).
         .onContinueUserActivity("ASCredentialExchangeActivity") { a in
             if let t = CredentialExchange.token(a) { model.receiveExchange(t) }
@@ -82,20 +88,19 @@ struct RootView: View {
         }
     }
 
-    private var wifiHint: String? { model.onWifi ? nil : "No Wi-Fi. Join the other device's network" }
 
     @ViewBuilder private var content: some View {
         switch model.screen {
         case .loading:
             ProgressView()
         case .vaultName(let create):
-            VaultNameView(model: model, create: create, wifiHint: wifiHint)
+            VaultNameView(model: model, create: create)
         case .noSuchVault(let name):
             // Any device can create a vault and host its setup.
             ScrollView {
                 VStack(spacing: 24) {
                     Image(systemName: "questionmark.circle").font(.system(size: 72)).foregroundStyle(.secondary)
-                    CreateVaultConfirm(name: name, wifiHint: wifiHint) { model.createVault(name, devices: $0) }
+                    CreateVaultConfirm(name: name) { model.createVault(name, devices: $0) }
                     Button { model.scan() } label: { Label("Scan instead", systemImage: "qrcode.viewfinder") }
                         .buttonStyle(SecondaryStyle())
                     Quiet("Cancel") { model.done() }
@@ -106,7 +111,7 @@ struct RootView: View {
         case .setupQR(let slot, let qr):
             VStack(spacing: 24) {
                 if let j = model.join { JoinGraph(join: j) }
-                Guide(title: slot == 2 ? "Scan with your second device" : "Scan with your third device", hint: wifiHint)
+                Guide(title: slot == 2 ? "Scan with your second device" : "Scan with your third device", hint: nil)
                 QRImage(text: qr)
                 Quiet("Cancel") { model.done() }
             }
@@ -114,7 +119,7 @@ struct RootView: View {
         case .showQR(let title, let qr):
             VStack(spacing: 24) {
                 if let j = model.join { JoinGraph(join: j) }
-                Guide(title: title, hint: wifiHint)
+                Guide(title: title, hint: nil)
                 QRImage(text: qr)
                 Quiet("Cancel") { model.done() }
             }
@@ -123,12 +128,14 @@ struct RootView: View {
             VStack(spacing: 24) {
                 if let j = model.join {
                     JoinGraph(join: j)
+                } else if let s = model.shareSend {
+                    ShareSendGraph(send: s)
                 } else if done {
                     Image(systemName: "checkmark.circle.fill").font(.system(size: 72)).foregroundStyle(.green).popIn()
                 } else {
                     ProgressView().controlSize(.large)
                 }
-                Guide(title: title, hint: wifiHint ?? hint)
+                Guide(title: title, hint: hint)
                 Quiet("Cancel") { model.done() }
             }
             .padding(24)
@@ -137,7 +144,7 @@ struct RootView: View {
             ZStack(alignment: .bottom) {
                 QRScanner { model.scanned($0) }.ignoresSafeArea()
                 VStack(spacing: 16) {
-                    Text(wifiHint ?? "Point at the Vulti code")
+                    Text("Point at the Vulti code")
                         .font(.callout.weight(.medium))
                         .padding(.horizontal, 14).padding(.vertical, 8)
                         .background(.ultraThinMaterial, in: Capsule())
@@ -175,7 +182,7 @@ struct RootView: View {
             .padding(32)
         case .sharing(let qr):
             VStack(spacing: 24) {
-                Guide(title: "Scan with their device", hint: wifiHint ?? "A device that already shares scans it again to update")
+                Guide(title: "Scan with their device", hint: "A device that already shares scans it again to update")
                 QRImage(text: qr)
                 Button("Cancel", role: .cancel) { model.done() }.buttonStyle(SecondaryStyle())
             }
@@ -199,6 +206,8 @@ struct RootView: View {
             VStack(spacing: 24) {
                 if let j = model.join {
                     JoinGraph(join: j)
+                } else if let s = model.shareSend {
+                    ShareSendGraph(send: s)
                 } else {
                     Image(systemName: "checkmark.circle.fill").font(.system(size: 72)).foregroundStyle(.green).popIn()
                 }
@@ -208,7 +217,11 @@ struct RootView: View {
             .padding()
         case .failed(let why):
             VStack(spacing: 24) {
-                Image(systemName: "xmark.circle.fill").font(.system(size: 72)).foregroundStyle(.red).popIn()
+                if let s = model.shareSend {
+                    ShareSendGraph(send: s)
+                } else {
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 72)).foregroundStyle(.red).popIn()
+                }
                 Guide(title: why)
                 Primary("Done") { model.done() }
             }
@@ -304,14 +317,13 @@ struct NameWarning: View {
 /// unseen, so a slip is caught.
 struct CreateVaultConfirm: View {
     let name: String
-    var wifiHint: String? = nil
     let create: (_ devices: Int) -> Void
     @State private var again = ""
     @State private var devices = 2
     @FocusState private var focused: Bool
 
     var body: some View {
-        Guide(title: "No vault on this device", hint: wifiHint ?? "Create one with that name?")
+        Guide(title: "No vault on this device", hint: "Create one with that name?")
         DeviceCountChoice(devices: $devices).frame(maxWidth: 400)
         VStack(spacing: 14) {
             CapsuleField(icon: "key", prompt: "Vault name again", text: $again, focused: $focused, secure: true)
@@ -450,7 +462,6 @@ extension View {
 struct VaultNameView: View {
     @ObservedObject var model: AppModel
     let create: Bool
-    let wifiHint: String?
     @State private var name = ""
     /// Add vault: the name again, since it is typed unseen and a slip
     /// would name the vault something nobody knows.
@@ -464,8 +475,7 @@ struct VaultNameView: View {
             VStack(spacing: 14) {
                 // Add vault has more to fit above the keyboard: its title alone.
                 if !create { Badge(systemImage: "lock.fill") }
-                Guide(title: create ? "Add vault" : "Unlock vault",
-                      hint: wifiHint)
+                Guide(title: create ? "Add vault" : "Unlock vault", hint: nil)
             }
             VStack(spacing: 14) {
                 CapsuleField(icon: "key", prompt: "Vault name", text: $name, focused: $focused, secure: true)
@@ -516,15 +526,13 @@ struct LockedHome: View {
         VStack(spacing: 20) {
             // What Vulti is, near the top while Get isn't in use.
             if !usingGet {
-                Brand(leave: model.hasMain ? nil : model.membership.map { m in
-                    AnyView(LeaveSharing(model: model, from: m.from))
-                }).padding(.top, 28)
+                Brand().padding(.top, 28)
                     .transition(.opacity.combined(with: .move(edge: .top)).combined(with: .scale(scale: 0.96)))
             }
             Spacer(minLength: 0)
             if model.canGet {
             VStack(spacing: 12) {
-                // Saves made while locked that have not joined the vault yet; a tap lists them.
+                // Saves made while locked that have not joined the vault yet (a tap lists them), else "Synced <time>".
                 if !usingGet { UnsyncedLabel(model: model) }
                 // Get is what the home screen is for: the biggest field and the filled button.
                 HStack(alignment: .top, spacing: 10) {
@@ -576,7 +584,7 @@ struct LockedHome: View {
                                 if let name = c.file {
                                     FileCard(label: c.site, fileName: name) { model.askUnlock() }
                                 } else {
-                                    LoginCard(login: c) { openEdit(c) }
+                                    LoginCard(login: c, onEdit: { openEdit(c) }, onCopy: { model.copiedLocked(c) })
                                 }
                             }
                             // Only shared logins here: who shared them, and Leave, under what Get found.
@@ -609,15 +617,10 @@ struct LockedHome: View {
             if !hideButtons {
             Group {
             if let notice = model.notice { Hint(notice) }
-            // Automatic sync while locked: the usual line, nothing else.
-            if model.hasMain, let at = model.lockedSync {
-                Hint("Synced \(at.formatted(date: .omitted, time: .shortened))")
-            }
             ShareLines(model: model)
             VStack(spacing: 12) {
-                // No vault: Add vault is the one filled button, Scan (to join one) under it.
+                // No vault: Scan (to join one), then Add vault under it, the one filled button.
                 // With shared logins Get leads instead, and Add vault is a word after Scan.
-                if model.noVault && !model.canGet { addVaultPrimary }
                 if model.isMac {
                     HStack(spacing: 12) {
                         // No vault here: nothing to unlock.
@@ -629,6 +632,7 @@ struct LockedHome: View {
                             .buttonStyle(WordStyle())
                         if addVaultWord { addVault }
                     }
+                    if model.noVault && !model.canGet { addVaultPrimary }
                     HStack(spacing: 4) {
                         // No vault: the buttons say it all.
                         if showUnlock && !unlockHelpDone { Hint("Needs one of your other devices") }
@@ -642,9 +646,9 @@ struct LockedHome: View {
                             .buttonStyle(WordStyle())
                     }
                     if addVaultWord { addVault }
+                    if model.noVault && !model.canGet { addVaultPrimary }
                     HStack(spacing: 4) {
-                        if !model.onWifi { Hint("No Wi-Fi. Join the other device's network") }
-                        else if showUnlock && !unlockHelpDone { Hint("Scan a Vulti code, or Unlock to show one") }
+                        if showUnlock && !unlockHelpDone { Hint("Scan a Vulti code, or Unlock to show one") }
                         HelpButton(topic: .unlocking)
                     }
                 }
@@ -697,9 +701,10 @@ struct LockedHome: View {
     private var hideButtons: Bool { usingGet }
 
     /// A device with no vault can host a new one (any device can host setup).
-    /// Add vault as a word: no vault of its own here, and either it may hold
-    /// one (Unlock shows) or Get leads for shared logins (docs/APP-UI.md).
-    private var addVaultWord: Bool { !model.hasMain && (!model.noVault || model.canGet) }
+    /// Add vault as a word: only shared logins here, so Get leads and Add vault
+    /// takes Unlock's place. A device that may hold a vault shows Unlock alone
+    /// (an unknown name there offers to create that vault) (docs/APP-UI.md).
+    private var addVaultWord: Bool { !model.hasMain && model.canGet && !showUnlock }
 
     /// The membership when this device's only logins are shared ones.
     private var sharedOnly: Membership? { model.hasMain ? nil : model.membership }
@@ -799,6 +804,8 @@ struct FileCard: View {
 struct LoginCard: View {
     let login: FoundLogin
     var onEdit: (() -> Void)?
+    /// After any Copy (username, password, code): noted for Recent.
+    var onCopy: (() -> Void)?
     @State private var reveal = false
 
     var body: some View {
@@ -840,7 +847,7 @@ struct LoginCard: View {
             }
             if let totp = login.totp {
                 if !standalone { Divider().overlay(Palette.outlineVariant).padding(.horizontal, 18) }
-                TotpCardRow(totp: totp)
+                TotpCardRow(totp: totp, onCopy: onCopy)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -877,7 +884,7 @@ struct LoginCard: View {
     }
 
     private func copy(_ value: String, secret: Bool, label: String) -> some View {
-        Button { Clipboard.copy(value, secret: secret) } label: { icon("doc.on.doc") }
+        Button { Clipboard.copy(value, secret: secret); onCopy?() } label: { icon("doc.on.doc") }
             .buttonStyle(.plain)
             .disabled(value.isEmpty)
             .accessibilityLabel(label)
@@ -888,6 +895,7 @@ struct LoginCard: View {
 /// countdown ring and a copy button, styled to match `LoginCard`'s rows.
 private struct TotpCardRow: View {
     let totp: Totp
+    var onCopy: (() -> Void)?
     @State private var code = ""
     @State private var remaining: UInt32 = 0
     @State private var period: UInt32 = 30
@@ -911,7 +919,7 @@ private struct TotpCardRow: View {
             Spacer(minLength: 0)
             if !failed {
                 CountdownRing(remaining: remaining, period: period)
-                Button { Clipboard.copy(code, secret: true) } label: {
+                Button { Clipboard.copy(code, secret: true); onCopy?() } label: {
                     Image(systemName: "doc.on.doc")
                         .font(.title3).foregroundStyle(Palette.onSurfaceVariant)
                         .frame(width: 32, height: 32).contentShape(Rectangle())
@@ -1021,5 +1029,128 @@ private struct LockedDropTarget: View {
             .padding(16)
             .allowsHitTesting(false)
             .accessibilityElement(children: .combine)
+    }
+}
+
+/// Share with a phone, on the owner's device (docs/APP-UI.md "Sharing"):
+/// this device, the other phone and the link between them. Confirming: that
+/// phone pulses with a "?" while its user says yes. Sending: logins flow to
+/// it, with a bar of the sites it has locked to its key, as it reports them.
+/// Under it three steps (scanned, their OK, sent), ticked as they pass.
+struct ShareSendGraph: View {
+    let send: ShareSending
+
+    private var running: Bool { send.end == .running }
+    private var tint: Color {
+        switch send.end { case .done: .green; case .failed: .red; case .running: Palette.primary }
+    }
+    private var waiting: Bool { running && !send.receiving }
+
+    var body: some View {
+        VStack(spacing: 20) {
+            HStack(spacing: 0) {
+                node(Self.thisDevice, label: nil, tint: send.end == .done ? .green : Palette.primary)
+                link.frame(width: 120, height: 56)
+                node("iphone", label: send.name, tint: send.end == .failed ? .secondary : tint, pulse: waiting,
+                     badge: send.end == .done ? "checkmark.circle.fill" : waiting ? "questionmark.circle.fill" : nil)
+            }
+            if send.receiving && send.total > 0 && send.end != .failed {
+                VStack(spacing: 6) {
+                    ProgressView(value: Double(send.done), total: Double(send.total))
+                        .progressViewStyle(.linear)
+                        .tint(send.end == .done ? .green : Palette.primary)
+                        .frame(width: 220)
+                        .animation(.easeOut(duration: 0.25), value: send.done)
+                    Text("\(send.done) / \(send.total)")
+                        .font(.caption.weight(.medium).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                .transition(.opacity)
+            }
+            steps
+        }
+        .animation(.smooth(duration: 0.3), value: send)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(send.receiving ? "Sending, \(send.done) of \(send.total)" : "Waiting for \(send.name)")
+    }
+
+    #if os(macOS)
+    private static let thisDevice = "laptopcomputer"
+    #else
+    private static let thisDevice = "iphone"
+    #endif
+
+    /// The line: made (the phone scanned), with logins flowing along it while sending.
+    private var link: some View {
+        TimelineView(.animation(paused: !(running && send.receiving))) { ctx in
+            Canvas { g, size in
+                let y = size.height / 2
+                let a = CGPoint(x: 6, y: y), b = CGPoint(x: size.width - 6, y: y)
+                var line = Path()
+                line.move(to: a)
+                line.addLine(to: b)
+                if send.end == .failed {
+                    g.stroke(line, with: .color(.red), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [5, 6]))
+                } else {
+                    g.stroke(line, with: .color(tint), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                }
+                guard running && send.receiving else { return }
+                let t = ctx.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.4) / 1.4
+                for i in 0..<3 {
+                    let f = (t + Double(i) / 3).truncatingRemainder(dividingBy: 1)
+                    let x = a.x + (b.x - a.x) * f
+                    g.fill(Path(ellipseIn: CGRect(x: x - 4, y: y - 4, width: 8, height: 8)), with: .color(Palette.primary))
+                }
+            }
+        }
+        .overlay {
+            if send.end == .failed {
+                Image(systemName: "xmark.circle.fill").font(.system(size: 26)).foregroundStyle(.red)
+                    .background(Circle().fill(Palette.surface))
+            }
+        }
+    }
+
+    private func node(_ symbol: String, label: String?, tint: Color, pulse: Bool = false, badge: String? = nil) -> some View {
+        VStack(spacing: 4) {
+            ZStack(alignment: .topTrailing) {
+                Circle().stroke(tint, lineWidth: 2)
+                    .frame(width: 72, height: 72)
+                    .overlay(Image(systemName: symbol).font(.system(size: 30)).foregroundStyle(tint))
+                    .phaseAnimator(pulse ? [1.0, 1.12] : [1.0]) { v, s in v.scaleEffect(s) } animation: { _ in .easeInOut(duration: 0.7) }
+                if let badge {
+                    Image(systemName: badge).font(.system(size: 22))
+                        .foregroundStyle(send.end == .done ? .green : Palette.primary)
+                        .background(Circle().fill(Palette.surface))
+                        .transition(.scale.combined(with: .opacity))
+                }
+            }
+            Text(label ?? " ")
+                .font(.caption.weight(.medium))
+                .lineLimit(1).truncationMode(.tail)
+                .frame(width: 96)
+        }
+    }
+
+    /// Scanned, their OK, sent: ticked when past, gold now, red where it failed.
+    private var steps: some View {
+        let now = send.receiving ? 2 : 1
+        let items = [("qrcode.viewfinder", "Scanned"), ("checkmark", "Their OK"), ("arrow.down", "Sent")]
+        return HStack(spacing: 0) {
+            ForEach(0..<3, id: \.self) { i in
+                if i > 0 {
+                    Rectangle().fill(i <= now ? Palette.primary : Color.secondary.opacity(0.5)).frame(width: 28, height: 2)
+                }
+                let passed = i < now || send.end == .done
+                let here = i == now && send.end != .done
+                let c: Color = passed ? .green : here ? (send.end == .failed ? .red : Palette.primary) : .secondary.opacity(0.5)
+                Circle().stroke(c, lineWidth: 2)
+                    .background(Circle().fill(passed ? Color.green.opacity(0.15) : .clear))
+                    .frame(width: 34, height: 34)
+                    .overlay(Image(systemName: passed ? "checkmark" : here && send.end == .failed ? "xmark" : items[i].0)
+                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(c))
+                    .accessibilityLabel(items[i].1)
+            }
+        }
     }
 }

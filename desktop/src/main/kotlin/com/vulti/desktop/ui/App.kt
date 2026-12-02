@@ -126,6 +126,7 @@ private fun screenKey(s: Screen): Any = when (s) {
     is Screen.Detail -> "detail:${s.id}"
     is Screen.Edit -> "edit:${s.id}"
     is Screen.Busy, is Screen.Result -> "status"
+    is Screen.Docs -> "docs:${s.kind}:${s.topic}"
     else -> s::class
 }
 
@@ -153,6 +154,7 @@ private fun Screens(state: UiState, a: DesktopActions) {
             is Screen.ShareAsk -> ShareAskScreen(s.name, a)
             is Screen.Busy -> BusyScreen(s, a)
             is Screen.Result -> ResultScreen(s, a)
+            is Screen.Sharing -> SharingScreen(s, a)
             is Screen.AddLocked -> EntryForm(s, null, locked = true, state, a)
             Screen.VaultList -> VaultList(state, a)
             is Screen.Detail -> {
@@ -185,6 +187,7 @@ private fun Screens(state: UiState, a: DesktopActions) {
             is Screen.CheckKey -> CheckKeyScreen(s, state.formError, a)
             Screen.Health -> HealthScreen(state, a)
             Screen.Activity -> ActivityScreen(state, a)
+            is Screen.Docs -> DocsScreen(s, state.docs, a)
             Screen.Backup -> BackupScreen(state, a)
             Screen.ExportKey -> KeyFormScreen(state.formError, a, export = true, twoDevices = state.twoDevices)
             is Screen.OpenKey -> OpenKeyScreen(s, state.formError, a)

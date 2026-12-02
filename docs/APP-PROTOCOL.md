@@ -90,13 +90,14 @@ without it works as before.
 - Setup and Add device stay on the local network: a new device knows no
   addresses yet.
 
-### Over tailcat (first choice)
+### Over tailcat (second choice)
 
 tailcat (github.com/tailscale/tailcat, built by `scripts/build-tailcat.sh`
 from a pinned release) gives two devices an encrypted connection from
 anywhere: direct between them when their networks allow, through a relay
-otherwise, with no account. A device tries it **first** and the local
-network **second**, for every connection in this document: setup (`pair`),
+otherwise, with no account. A device tries the local network **first**
+(it is faster) and tailcat **second**, for when the local network does not
+connect them, for every connection in this document: setup (`pair`),
 Add device (`reshare`), unlock, and automatic sync. tailcat only carries
 the bytes. The frames, the pinned session and everything above it are
 exactly as on a local connection, and nothing is trusted because it came
@@ -161,17 +162,18 @@ behaves as if no device had an address; everything works as before.
   slot at its next unlock.
 - **Guest, after a scan.** The guest takes the host's address from the QR
   (`tailcat`); when the QR has none, for `unlock` it uses what it keeps
-  for the device whose identity key is in the offer. With an address, it dials port 47823 over
-  tailcat at once and starts the local search (Bonjour, then Tailscale
-  addresses, as above) **3 seconds later**, or at once when the dial fails
-  or there is no address. Whichever connection first gets the host's
+  for the device whose identity key is in the offer. It starts the local
+  search (Bonjour, then Tailscale addresses, as above) at once and, with an
+  address, dials port 47823 over tailcat **3 seconds later**, or at once
+  when the local search fails. Whichever connection first gets the host's
   `finish` is the session; the other is closed. A tailcat dial is given up
   after 10 seconds.
 - **Automatic sync.** A device that would browse for automatic hosts also
   dials port 47824 at each address it keeps for its vault's other devices:
-  when the app comes to the foreground, after an unlock, and then every 60
-  seconds for a device it has no link or session with. It does this
-  before, and as well as, browsing the local network; "the lower id
+  3 seconds after the app comes to the foreground or an unlock, and then
+  every 60 seconds, each time only for a device it has no link or session
+  with. It does this after, and as well as, browsing the local network, so
+  a device on the same network is linked there; "the lower id
   connects at once, the higher after 3 s" holds over tailcat too. A device
   already linked to a peer does not open a second link to it by the other
   path: one link per pair of devices, the first to open. It is the guest
@@ -1077,8 +1079,11 @@ A device is a member exactly when it has a membership. Then:
   Otherwise Add and Edit go to the device's own main vault as usual.
 - A device with a vault of its own can become a member, and a member can
   set up or join a vault, keeping what is shared. One of the shared vault's
-  own devices (its identity is in the vault's roster) is refused by the
-  host with `share_denied`, before anything is asked. **Leaving** removes
+  own devices (its identity is in the vault's roster) that still holds it
+  (its `share_hello` `holds` is this vault's mark) is refused by the host
+  with `share_denied`, before anything is asked; so is one that sends no
+  `holds` (a version before this). One that deleted the vault is asked
+  about like a new phone. **Leaving** removes
   the membership, the shared vault, the shared quick store, the package and
   the shared vault's inbox items; the device's own vault is untouched.
 
@@ -1113,7 +1118,7 @@ this flow. Transport, `hello` and `finish` are as for every session.
   the package MUST be opened under an approval that is still valid, asking
   again if it is not. The host waits up to 120 s for `share_done`.
 
-1. G→H `{"t":"share_hello","name":"<guest device name>","key":"<b64 X9.63 of the guest's device key>","member":"<member id, or empty>","mark":"<vault mark of the guest's membership, or empty>","seq":<stored seq, or 0>,"saves":["<b64 save>",...]}`.
+1. G→H `{"t":"share_hello","name":"<guest device name>","key":"<b64 X9.63 of the guest's device key>","member":"<member id, or empty>","mark":"<vault mark of the guest's membership, or empty>","holds":"<vault mark of the guest's own main vault, or empty>","seq":<stored seq, or 0>,"saves":["<b64 save>",...]}`.
    `saves` is the guest's inbox, at most 256 items; a non-member sends none.
 2. If `member` is not empty and `mark` is not the vault mark of the vault
    the host has unlocked (for example the host is in its decoy vault, the
@@ -1136,7 +1141,12 @@ this flow. Transport, `hello` and `finish` are as for every session.
      (see "Leaving") and shows "No longer shared".
 3. H→G `{"t":"share_package","package":"<b64 sealSharePackage(...)>"}`.
 4. The guest opens and accepts the package (above), deletes the inbox items
-   it sent, and answers `{"t":"share_done"}`. A member whose package is for
+   it sent, and answers `{"t":"share_done"}`. While it locks each site to
+   its key it MAY send G→H `{"t":"share_progress","done":<n>,"total":<sites>}`
+   first (Android: at most about eight a second, always 0 and the last;
+   Apple devices: 0 and the last), for the owner's picture. The host shows
+   it, and each one starts the 120 s wait for `share_done` again; a host
+   that does not know it ignores it. A member whose package is for
    another vault than its membership's (its mark differs) **moves**: it
    leaves (see "Leaving"; its saves for the old vault go with it), then
    accepts the package as a new member and shows "Shared by <name>". Both close. On `share_done`

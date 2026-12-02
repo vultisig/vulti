@@ -82,7 +82,7 @@
   /* screenshots */
   .shot { display: block; }
   .shot img { display: block; width: 100%; height: auto; filter: drop-shadow(0 18px 36px rgba(0,0,0,.28)); }
-  .gallery { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; align-items: start; }
+  .gallery { display: grid; grid-template-columns: repeat(3, 1fr); gap: 48px 28px; align-items: start; }
   .gallery h3 { margin: 16px 0 4px; }
   .gallery p { color: var(--muted); font-size: 15.5px; }
   .how { display: grid; grid-template-columns: 1fr 400px; gap: 48px; align-items: center; }
@@ -154,9 +154,10 @@
   .plats li { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 7px 12px; font-size: 14.5px; }
 
   footer { border-top: 1px solid var(--line); padding: 24px 0 40px; font-size: 14px; color: var(--muted); }
+  .footrow { display: flex; flex-wrap: wrap; gap: 6px 22px; justify-content: space-between; } .footrow nav { display: flex; gap: 18px; } .footrow a { color: var(--muted); }
   :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
   @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .dev, .vault { transition: none; } }
-  @media (max-width: 860px) { .intro, .split, .how { grid-template-columns: 1fr; gap: 32px; } .gallery { grid-template-columns: 1fr; max-width: 420px; margin: 0 auto; } .how .mac { max-width: 380px; margin: 0 auto; } .duo { max-width: 460px; margin: 0 auto; } }
+  @media (max-width: 860px) { .intro, .split, .how { grid-template-columns: 1fr; gap: 32px; } .gallery { grid-template-columns: 1fr 1fr; gap: 36px 16px; } .how .mac { max-width: 380px; margin: 0 auto; } .duo { max-width: 460px; margin: 0 auto; } }
   @media (max-width: 640px) {
     .wrap { padding: 0 16px; }
     h1 { font-size: 28px; }
@@ -176,6 +177,7 @@
       <a href="#features">Features</a>
       <a href="#how">Setup</a>
       <a href="#compare">Compare</a>
+      <a href="docs.html">Docs</a>
       <a href="#get">Download</a>
     </nav>
   </div>
@@ -193,7 +195,7 @@
   <p class="credit">Built by the founder of Vultisig, implemented by Fable 5.2.</p>
   </div>
   <div>
-    <div class="duo"><div class="mac"><div class="lid"><div class="scr"><picture class="shot"><source srcset="img/vault-dark.png" media="(prefers-color-scheme: dark)"><img src="img/vault-light.png" alt="Vulti on a Mac: the unlocked vault, a list of logins with two marked decoy" width="520" height="720" loading="lazy"></picture></div></div><div class="base"></div></div><div class="iphone"><picture class="shot"><source srcset="img/ios-vault-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-vault-light.png" alt="Vulti on an iPhone showing the same vault" width="690" height="1500" loading="lazy"></picture></div></div>
+    <div class="duo"><div class="mac"><div class="lid"><div class="scr"><picture class="shot"><source srcset="img/vault-dark.png" media="(prefers-color-scheme: dark)"><img src="img/vault-light.png" alt="Vulti on a Mac: the unlocked vault, logins listed by letter under a Password health row" width="520" height="720" loading="lazy"></picture></div></div><div class="base"></div></div><div class="iphone"><picture class="shot"><source srcset="img/ios-vault-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-vault-light.png" alt="Vulti on an iPhone showing the same vault" width="690" height="1500" loading="lazy"></picture></div></div>
   </div>
 </div>
 
@@ -201,9 +203,12 @@
   <div class="wrap">
     <h2>The app</h2>
     <div class="gallery">
-      <div><div class="iphone"><picture class="shot"><source srcset="img/ios-locked-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-locked-light.png" alt="Vulti locked on an iPhone: a site field and a Get button" width="690" height="1500" loading="lazy"></picture></div><h3>Locked</h3><p>Type a site name and approve with Face ID to get the login for that one site.</p></div>
-      <div><div class="iphone"><picture class="shot"><source srcset="img/ios-login-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-login-light.png" alt="A login on an iPhone with username, password, one-time code, and Shared and Show in decoy switches" width="690" height="1500" loading="lazy"></picture></div><h3>Unlocked</h3><p>Each login shows its password and 2FA code, with switches for sharing it or adding it to the decoy.</p></div>
-      <div><div class="iphone"><picture class="shot"><source srcset="img/ios-settings-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-settings-light.png" alt="Vulti settings on an iPhone: auto-lock, AutoFill, sharing and the vault's devices" width="690" height="1500" loading="lazy"></picture></div><h3>Settings</h3><p>Auto-lock, AutoFill, sharing, and the vault's devices with when each last synced.</p></div>
+      <div><div class="iphone"><picture class="shot"><source srcset="img/ios-locked-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-locked-light.png" alt="Vulti locked on an iPhone: a site field, Get, Scan and Unlock" width="690" height="1500" loading="lazy"></picture></div><h3>Locked</h3><p>Type a site and approve with Face ID to get that one login. The + saves a new login without unlocking.</p></div>
+      <div><div class="iphone"><picture class="shot"><source srcset="img/ios-login-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-login-light.png" alt="A login on an iPhone with username, password, one-time code, and Shared and Show in decoy switches" width="690" height="1500" loading="lazy"></picture></div><h3>Logins</h3><p>Password and 2FA code together, with switches to share the login or show it in the decoy.</p></div>
+      <div><div class="iphone"><picture class="shot"><source srcset="img/ios-files-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-files-light.png" alt="The Files side of Vulti on an iPhone: three folders and a file" width="690" height="1500" loading="lazy"></picture></div><h3>Files</h3><p>Documents and photos in folders, synced to your other devices like logins.</p></div>
+      <div><div class="iphone"><picture class="shot"><source srcset="img/ios-card-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-card-light.png" alt="A payment card in Vulti on an iPhone, its number and CVV hidden" width="690" height="1500" loading="lazy"></picture></div><h3>Cards and more</h3><p>Cards, IDs, Wi‑Fi networks, secure notes and SSH keys.</p></div>
+      <div><div class="iphone"><picture class="shot"><source srcset="img/ios-health-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-health-light.png" alt="Password health on an iPhone: reused and weak passwords listed" width="690" height="1500" loading="lazy"></picture></div><h3>Password health</h3><p>Reused, weak and old passwords, each with a link to change it on the site.</p></div>
+      <div><div class="iphone"><picture class="shot"><source srcset="img/ios-settings-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-settings-light.png" alt="Vulti settings on an iPhone: auto-lock, AutoFill, the breach check and sharing" width="690" height="1500" loading="lazy"></picture></div><h3>Settings</h3><p>Auto-lock, AutoFill, the breach check, sharing, devices, backup and the emergency key.</p></div>
     </div>
   </div>
 </section>
@@ -213,20 +218,21 @@
     <h2>Features</h2>
     <ul class="list">
       <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="8" cy="12" r="5"/><circle cx="16" cy="12" r="5"/></svg></span><b>Two devices to unlock</b><span>The vault key is split across your own devices: two devices and an emergency key, or three devices. Any two of them open the vault together.</span></li>
-      <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.5-8A6 6 0 0 1 18 9.5 4.3 4.3 0 0 1 17.5 18z"/><path d="M4 4l16 16"/></svg></span><b>No hosted servers</b><span>Your devices sync directly with each other over Wi‑Fi or Tailscale. Vulti runs no servers and has no accounts.</span></li>
+      <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.5-8A6 6 0 0 1 18 9.5 4.3 4.3 0 0 1 17.5 18z"/><path d="M4 4l16 16"/></svg></span><b>No hosted servers</b><span>Your devices sync directly with each other, on the same network or from anywhere over an encrypted link. Vulti runs no servers and has no accounts.</span></li>
       <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></span><b>Filling logins</b><span>A single device can fill the login for one site after Face ID, a fingerprint or the device PIN: AutoFill on iPhone and Mac, autofill in Android browsers, and the browser extension in Chrome, Edge, Brave and Firefox.</span></li>
-      <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M14 9l2 2"/></svg></span><b>Passwords and passkeys</b><span>Vulti saves both and signs in with both. Passkeys work on iPhone, Mac and Android 14 or later.</span></li>
+      <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M14 9l2 2"/></svg></span><b>Passwords and passkeys</b><span>Vulti saves both and signs in with both. Passkeys work on iPhone, Mac and Android 14 or later. Each login keeps its earlier passwords.</span></li>
       <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><b>2FA codes</b><span>Scan a site's setup QR code and Vulti keeps the code with that login.</span></li>
-      <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5"/></svg></span><b>Files, cards and notes</b><span>Documents, photos, payment cards, IDs, Wi‑Fi networks, secure notes and SSH keys go in the vault too. Opening them takes two devices.</span></li>
-      <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span><b>Save while locked</b><span>Any device can add a new login without unlocking. It reaches your other devices and joins the vault at the next unlock.</span></li>
+      <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5"/></svg></span><b>Files, cards and notes</b><span>Documents and photos in folders, payment cards, IDs, Wi‑Fi networks, secure notes and SSH keys go in the vault too. Photos are stored without their location or camera data. Opening any of them takes two devices.</span></li>
+      <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span><b>Save while locked</b><span>Any device can add a login or a file without unlocking: type it in, drop a file on the app, or send one from another app. It reaches your other devices and joins the vault at the next unlock.</span></li>
       <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="12" height="14" rx="2"/><path d="M19 7v12a2 2 0 0 1-2 2H8" stroke-dasharray="3 3"/></svg></span><b>Decoy vault</b><span>Typing any name other than the vault's opens a decoy vault that holds only the logins you picked for it.</span></li>
-      <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14c2.3 0 4 1.5 4.5 4"/></svg></span><b>Sharing</b><span>Share selected logins with family members' phones or other accounts on your computer. They can use and add to those logins but can't see the rest of the vault.</span></li>
+      <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14c2.3 0 4 1.5 4.5 4"/></svg></span><b>Sharing</b><span>Share selected logins with family members' phones or other accounts on your computer. They can use, update and add to those logins but can't see the rest of the vault. You can leave the 2FA codes out.</span></li>
       <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3"/><path d="M18 3v4h-4M6 21v-4h4"/></svg></span><b>Lost device</b><span>The remaining device and your emergency key, or the two remaining devices, add a replacement, after which the lost device's part of the key no longer works.</span></li>
       <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/><path d="M5.6 5.6l3.9 3.9M14.5 14.5l3.9 3.9M18.4 5.6l-3.9 3.9M9.5 14.5l-3.9 3.9"/></svg></span><b>Emergency key</b><span>A backup part of the key, kept away from your devices: a QR code protected by a passphrase, or a picture that looks like a pattern. With one of your devices it opens the vault and lets you add new devices.</span></li>
       <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 21s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.6-7 10-7 10z"/></svg></span><b>Password health</b><span>Shows reused, weak and old passwords, and, if you turn it on, which ones appear in known breaches, checked without sending the password.</span></li>
+      <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg></span><b>Activity</b><span>Each vault lists its last 100 unlocks, lookups and changes with the device they happened on, so you can spot anything you didn't do.</span></li>
       <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h13"/></svg></span><b>Password generator</b><span>Generates passwords of two to five random words and shows how long each would take to guess.</span></li>
-      <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v3h16v-3"/></svg></span><b>Import and backup</b><span>Imports a CSV file from Apple Passwords, Safari or Chrome, or takes logins straight from Apple's Passwords app. Makes an encrypted backup that only your vault can open.</span></li>
-      <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg></span><b>Open source</b><span>The apps, the browser extension and the cryptography are public. Every platform uses the same Rust core.</span></li>
+      <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v3h16v-3"/></svg></span><b>Import and backup</b><span>Imports a CSV file from Apple Passwords, Safari or Chrome, or takes logins straight from Apple's Passwords app. Makes an encrypted backup that only your vault can open, and exports your passwords as a CSV file if you want to leave.</span></li>
+      <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg></span><b>Open source</b><span>The apps, the browser extension and the cryptography are public under the Apache 2.0 licence. Every platform uses the same Rust core.</span></li>
     </ul>
   </div>
 </section>
@@ -234,9 +240,9 @@
 <section id="local">
   <div class="wrap">
     <h2>How devices sync</h2>
-    <p class="muted">Most password managers keep an encrypted copy of your vault on their servers. Vulti's devices sync directly with each other over the same Wi‑Fi network, or over Tailscale when they are apart.</p>
+    <p class="muted">Most password managers keep an encrypted copy of your vault on their servers. Vulti's devices sync directly with each other. On the same network they connect over it. Apart, they connect through tailcat, an encrypted link from Tailscale that needs no account.</p>
     <figure class="diagram">
-      <svg viewBox="0 0 900 270" role="img" aria-label="Other managers sync every device through a company server. Vulti devices sync directly with each other over Wi‑Fi or a tailnet.">
+      <svg viewBox="0 0 900 270" role="img" aria-label="Other managers sync every device through a company server. Vulti devices sync directly with each other over the local network or tailcat.">
         <text class="d-s" x="20" y="24">OTHER PASSWORD MANAGERS</text>
         <path class="d-dash" d="M90 200 190 106M220 200V106M350 200 250 106"/>
         <rect class="d-box" x="150" y="44" width="140" height="62" rx="12"/><text class="d-t d-badt" x="220" y="72" text-anchor="middle">Their server</text><text class="d-s" x="220" y="91" text-anchor="middle">copy of your vault</text>
@@ -249,7 +255,7 @@
         <rect class="d-gold" x="510" y="44" width="140" height="62" rx="12"/><text class="d-t" x="580" y="72" text-anchor="middle">Computer</text><text class="d-s" x="580" y="91" text-anchor="middle">key part 1</text>
         <rect class="d-gold" x="730" y="44" width="140" height="62" rx="12"/><text class="d-t" x="800" y="72" text-anchor="middle">Phone</text><text class="d-s" x="800" y="91" text-anchor="middle">key part 2</text>
         <rect class="d-gold" x="620" y="200" width="140" height="50" rx="12"/><text class="d-t" x="690" y="222" text-anchor="middle">Spare</text><text class="d-s" x="690" y="240" text-anchor="middle">key part 3</text>
-        <text class="d-s" x="690" y="150" text-anchor="middle">Wi‑Fi or tailnet</text>
+        <text class="d-s" x="690" y="150" text-anchor="middle">local network or tailcat</text>
       </svg>
     </figure>
   </div>
@@ -266,6 +272,17 @@
   </div>
 </section>
 
+<section id="key">
+  <div class="wrap split">
+    <div>
+      <h2>The emergency key</h2>
+      <p>A vault on two devices comes with a third part of the key that you keep away from them. It is a picture, like this one, or a QR code protected by a passphrase.</p>
+      <p class="muted">If you lose a device, the other device and the emergency key open the vault and add a replacement. Both devices show the key at setup, and Vulti checks your saved copy before the vault is ready.</p>
+    </div>
+    <div><div class="iphone"><picture class="shot"><source srcset="img/ios-key-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-key-light.png" alt="Vulti on an iPhone showing an emergency key as a picture, with Save image and Check key" width="690" height="1500" loading="lazy"></picture></div></div>
+  </div>
+</section>
+
 <section id="how">
   <div class="wrap">
     <h2>Setting it up</h2>
@@ -274,8 +291,8 @@
     <ol class="steps">
       <li>Create the vault on any of your devices and give it a name.</li>
       <li>Scan its QR code with your other device. Each device makes its own part of the key.</li>
-      <li>Save the emergency key that setup makes, as a picture or a passphrase-protected QR code, somewhere away from your devices. Or choose three devices and add the third the same way.</li>
-      <li>Unlock by scanning a QR code on one device with another, on the same Wi‑Fi or over Tailscale.</li>
+      <li>Save the emergency key that setup makes, as a picture or a passphrase-protected QR code, somewhere away from your devices, and let Vulti check the copy. Or choose three devices and add the third the same way.</li>
+      <li>Unlock by scanning a QR code on one device with another. The two don't need to be on the same network.</li>
       <li>For everyday logins, one device fills a single site after Face ID or a fingerprint.</li>
     </ol>
       <div>
@@ -289,7 +306,7 @@
     <p class="hint">Click the parts to try it.</p>
   </div>
       </div>
-      <div><div class="mac"><div class="lid"><div class="scr"><picture class="shot"><source srcset="img/setup-dark.png" media="(prefers-color-scheme: dark)"><img src="img/setup-light.png" alt="Vulti setup on a Mac: a QR code for the next device to scan" width="520" height="720" loading="lazy"></picture></div></div><div class="base"></div></div></div>
+      <div><div class="mac"><div class="lid"><div class="scr"><picture class="shot"><source srcset="img/setup-dark.png" media="(prefers-color-scheme: dark)"><img src="img/setup-light.png" alt="Vulti setup on a Mac: a QR code for the other device to scan" width="520" height="720" loading="lazy"></picture></div></div><div class="base"></div></div></div>
     </div>
 
     <figure class="diagram">
@@ -332,10 +349,11 @@
   <div class="wrap">
     <h2>Limits</h2>
     <ul class="plain">
-      <li>Setup and adding a device need the devices on the same Wi‑Fi network. Unlocking afterwards also works over Tailscale.</li>
+      <li>When two devices are not on the same network and can't reach each other directly, their encrypted traffic goes through relays run by Tailscale. The relays see the devices' network addresses and how much they send, not the contents.</li>
       <li>The vault name is never stored, so it can't be recovered if you forget it. The emergency key needs it as well.</li>
       <li>Losing two parts of the key (two devices, or a device and the emergency key) loses the vault and its backups.</li>
-      <li>The Windows and Linux apps can't yet export an emergency key or open the vault with one.</li>
+      <li>Passkeys are not available on Windows and Linux.</li>
+      <li>The Windows and Linux apps have not been tested on real machines yet.</li>
       <li>Vulti has not had an independent security audit yet.</li>
     </ul>
   </div>
@@ -349,14 +367,14 @@
       <ul class="plats"><li>Mac · macOS 14+</li><li>iPhone · iOS 17+</li><li>Android 12+</li><li>Windows 10 / 11</li><li>Linux · x64, arm64</li><li>Chrome, Edge, Brave</li><li>Firefox</li></ul>
       <!-- Placeholders: no download or source URL exists yet. -->
       <a class="btn" href="#get">Download Vulti</a>
-      <a class="link" href="#get">Source code</a>
+      <a class="link" href="https://github.com/vultisig/vulti">Source code</a>
     </div>
   </div>
 </section>
 
 </main>
 
-<footer><div class="wrap">© 2026 Vulti. Built by the founder of Vultisig, implemented by Fable 5.2.</div></footer>
+<footer><div class="wrap footrow"><span>© 2026 Vulti. Built by the founder of Vultisig, implemented by Fable 5.2.</span><nav><a href="docs.html">Docs</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a></nav></div></footer>
 
 <script>
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;

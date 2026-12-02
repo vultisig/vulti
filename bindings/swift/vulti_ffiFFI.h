@@ -1236,6 +1236,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_qr_with_vault(RustBuffer qr, RustBuffer vaul
 RustBuffer uniffi_vulti_ffi_fn_func_quick_find_in_entries(RustBuffer entries, RustBuffer query, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_QUICK_KEY_OPERATIONS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_QUICK_KEY_OPERATIONS
+uint32_t uniffi_vulti_ffi_fn_func_quick_key_operations(RustBuffer entries, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_READ_OFFER
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_READ_OFFER
 RustBuffer uniffi_vulti_ffi_fn_func_read_offer(RustBuffer qr, RustCallStatus *_Nonnull out_status
@@ -1911,6 +1916,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_qr_with_vault(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_QUICK_FIND_IN_ENTRIES
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_QUICK_FIND_IN_ENTRIES
 uint16_t uniffi_vulti_ffi_checksum_func_quick_find_in_entries(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_QUICK_KEY_OPERATIONS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_QUICK_KEY_OPERATIONS
+uint16_t uniffi_vulti_ffi_checksum_func_quick_key_operations(void
     
 );
 #endif

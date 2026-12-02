@@ -7,6 +7,7 @@
 
 package com.vulti.app.ui
 
+import kotlinx.coroutines.launch
 import android.content.Context
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -130,16 +131,16 @@ object HelpDone {
     }
 }
 
-/** The (?) that opens a help sheet. Gone once its sheet's Got it is pressed, unless it carries [extra] (Leave has no other way in). */
+/** The (?) that opens a help sheet. Gone once its sheet's Got it is pressed. */
 @Composable
-fun HelpButton(topic: HelpTopic, modifier: Modifier = Modifier, extra: (@Composable () -> Unit)? = null) {
+fun HelpButton(topic: HelpTopic, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     var showing by rememberSaveable(topic) { mutableStateOf(false) }
-    if (HelpDone.isDone(context, topic) && extra == null && !showing) return
+    if (HelpDone.isDone(context, topic) && !showing) return
     IconButton(onClick = { showing = true }, modifier = modifier) {
         Icon(Icons.Help, contentDescription = "Help: ${topic.title}", tint = MaterialTheme.colorScheme.primary)
     }
-    if (showing) HelpSheet(topic, extra) { showing = false }
+    if (showing) HelpSheet(topic) { showing = false }
 }
 
 /** Shows [topic] once per device by itself, then never again. */
@@ -159,9 +160,16 @@ fun HelpOnce(topic: HelpTopic) {
 }
 
 @Composable
-fun HelpSheet(topic: HelpTopic, extra: (@Composable () -> Unit)? = null, onDismiss: () -> Unit) {
+fun HelpSheet(topic: HelpTopic, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    // Got it: the sheet slides away first, and only then is the (?) gone; hiding
+    // the (?) at once took the sheet out mid-animation and could leave it up.
+    val gotIt: () -> Unit = {
+        scope.launch { sheet.hide() }.invokeOnCompletion { HelpDone.set(context, topic); onDismiss() }
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet,
         containerColor = MaterialTheme.colorScheme.surface) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
@@ -177,9 +185,7 @@ fun HelpSheet(topic: HelpTopic, extra: (@Composable () -> Unit)? = null, onDismi
                         color = MaterialTheme.colorScheme.onSurface)
                 }
             }
-            // How Vulti works, on a phone whose only logins are shared: Leave.
-            extra?.invoke()
-            Button(onClick = { HelpDone.set(context, topic); onDismiss() }, modifier = Modifier.padding(top = 4.dp).heightIn(min = 56.dp).widthIn(min = 240.dp)) {
+            Button(onClick = gotIt, modifier = Modifier.padding(top = 4.dp).heightIn(min = 56.dp).widthIn(min = 240.dp)) {
                 Text("Got it", style = MaterialTheme.typography.titleMedium)
             }
         }

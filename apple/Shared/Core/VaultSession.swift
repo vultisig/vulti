@@ -65,8 +65,13 @@ actor VaultSession {
     /// pass false; `receive(delta:)` or `reconcileIfNeeded()` does it.
     static func open(stored: StoredVault, unlocked: UnlockedVault, store: VaultStore?,
                      reconcileNow: Bool = true) throws -> VaultSession {
-        let empty = VaultContents(entries: [], pending: [], accepted: 0, dropped: 0)
-        let c = reconcileNow ? try VaultOps.reconcile(unlocked, stored, store: store) : empty
+        // With a link the list still shows at once: what this device
+        // holds, read from a copy of the log, so nothing is accepted or
+        // saved before the peer's first delta (see `reconciled`).
+        let c = reconcileNow
+            ? try VaultOps.reconcile(unlocked, stored, store: store)
+            : try unlocked.reconcile(vault: stored.vault, log: try VaultLog.fromBytes(bytes: try stored.log.toBytes()),
+                                     now: VaultOps.now())
         return VaultSession(stored: stored, unlocked: unlocked, store: store, contents: c, reconciled: reconcileNow)
     }
 
@@ -388,6 +393,19 @@ actor VaultSession {
 
     @discardableResult func resolve(_ p: PendingSave, _ r: SaveResolution) throws -> VaultContents {
         try mutate { try VaultOps.resolve(p, r, $0, $1, store: $2) }
+    }
+
+    /// A proposal, sealed as a locked device seals one (`Vault.sealEntry`),
+    /// though this device is unlocked: for a login that already exists it
+    /// becomes a pending save, kept in the log and synced, until it is
+    /// resolved here or on another device. The agent's password rotation
+    /// (AgentRotation.swift) holds each new password this way until the site
+    /// has taken it.
+    @discardableResult func propose(_ entry: Entry) throws -> VaultContents {
+        try mutate { unlocked, stored, store in
+            stored.log.add(sealed: try stored.vault.sealEntry(entry: entry))
+            return try VaultOps.reconcile(unlocked, stored, store: store)
+        }
     }
 
     // MARK: files

@@ -19,6 +19,11 @@ struct UnsyncedLabel: View {
             }
             .buttonStyle(.plain)
             .transition(.opacity)
+        } else if model.hasMain, let at = model.lockedSync {
+            // Nothing waiting: the last automatic sync while locked, in the same place.
+            Hint("Synced \(at.formatted(date: .omitted, time: .shortened))")
+                .frame(minHeight: 32)
+                .transition(.opacity)
         }
     }
 }
@@ -29,8 +34,7 @@ enum UnsyncedText {
     static func own(_ device: String) -> [String] {
         ["Saved on this \(device) while locked.",
          // Automatic sync first: it needs nothing done here.
-         "Open Vulti near your other devices to sync them: when one is unlocked, they sync by themselves.",
-         "Or unlock here with another of your devices."]
+         "Syncs when one of your other devices is unlocked nearby, or unlock here."]
     }
 
     /// Saves for the owner of the shared logins. `folder`: a Mac account,
@@ -38,8 +42,7 @@ enum UnsyncedText {
     static func shared(from: String, folder: Bool) -> [String] {
         folder ? ["Saved for \(from).", "\(from) gets them at their next unlock."]
                : ["Saved for \(from).",
-                  "Open Vulti near \(from)'s device to send them: when it is unlocked on the same Wi-Fi, they go by themselves.",
-                  "Or scan \(from)'s share code."]
+                  "Sent when \(from)'s device is unlocked nearby, or scan \(from)'s share code."]
     }
 }
 

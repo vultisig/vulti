@@ -70,5 +70,41 @@ enum ListTest {
         // Framing limits.
         check((try? Wire.bodyLength(Data([0x00, 0x10, 0x00, 0x01]))) == nil, "frames over 1 MiB are rejected")
         check(try Wire.bodyLength(Data([0x00, 0x10, 0x00, 0x00])) == 1 << 20, "a 1 MiB frame is accepted")
+        try await recentUses()
+    }
+
+    /// Logins copied from a locked Get (docs/APP-UI.md "Locked home"):
+    /// sealed with no key, read at the next unlock into Recent, which then
+    /// orders a site's logins in the quick store and on its site page.
+    static func recentUses() async throws {
+        let mk = { (id: String, host: String, user: String) in
+            Entry(id: id, host: host, username: user, password: "x", notes: "", quick: true, createdAt: 1, updatedAt: 1, deleted: false)
+        }
+        let a = mk("a", "www.bank.com", "amy"), b = mk("b", "bank.com", "bob"), c = mk("c", "bank.com", "cy"), o = mk("o", "other.org", "amy")
+        let all = [a, b, c, o]
+        check(EntryList.byRecent(all, used: ["c": 5, "o": 9]).map(\.id) == ["o", "c", "a", "b"], "byRecent: newest first, the rest in order")
+        check(EntryList.siteLogins(all, site: "bank.com", used: ["c": 5]).map(\.id) == ["c", "a", "b"], "site page: Recent first, then by username")
+        check(QuickTier.order(EntryList.byRecent(all, used: ["o": 9])) == QuickTier.order(all)
+              && QuickTier.order(EntryList.byRecent(all, used: ["c": 5])) != QuickTier.order(all),
+              "the store's order changes only when a site's logins move")
+
+        let dir = tmp.appendingPathComponent("uses")
+        let main = SharedContainer(dir: dir)
+        let key = SoftwareQuickKey(), auth = CountingAuth()
+        let quick = QuickTier(url: dir.appendingPathComponent("quick.bin"), key: key, auth: auth, activity: main)
+        let own = try key.publicKey()
+        for i in 0..<25 {
+            try main.addUse(try sealUnsyncedNote(deviceKey: own, note: UnsyncedNote(site: "bank.com", username: "filler\(i)", kind: "used", at: 1)))
+        }
+        check(main.useNotes().count == SharedContainer.usesKept, "only the newest uses are kept")
+        main.keepUses([])
+        check(!FileManager.default.fileExists(atPath: main.usesURL.path), "no uses: no file")
+        for (u, at) in [("cy", UInt64(100)), ("amy", 200), ("cy", 300), ("nobody", 400)] {
+            try main.addUse(try sealUnsyncedNote(deviceKey: own, note: UnsyncedNote(site: "bank.com", username: u, kind: "used", at: at)))
+        }
+        let before = auth.count
+        let used = await quick.takeUses(entries: all, session: SessionGrant())
+        check(used == ["c": 300, "a": 200], "uses map to the vault's logins of that site and username, the latest of each")
+        check(auth.count == before + 1 && !FileManager.default.fileExists(atPath: main.usesURL.path), "one approval; the uses are emptied")
     }
 }

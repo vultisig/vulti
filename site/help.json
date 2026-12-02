@@ -1,0 +1,1014 @@
+{
+ "v": 1,
+ "docs": {
+  "title": "Help and documentation",
+  "intro": "What each feature does, how to use it, and how it works.",
+  "topics": [
+   {
+    "id": "create",
+    "group": "Getting started",
+    "title": "Creating a vault",
+    "desc": "A vault lives on two or three of your devices. Each holds part of the key, and any two together open it.",
+    "use": [
+     {
+      "ol": [
+       "On a device with no vault, choose **Add vault**.",
+       "Type a vault name twice. Vulti doesn't store it, so pick one you'll remember.",
+       "Choose **Two devices** or **Three devices**, then **Create vault**.",
+       "On the other device, choose **Scan**, scan the code and approve. With three devices, repeat on the third.",
+       "With two devices, save the [emergency key](#emergency) and let Vulti check it."
+      ]
+     },
+     {
+      "p": "Do this somewhere private. Setup has no confirmation code, so it can't catch someone on the same network at that moment."
+     }
+    ],
+    "image": {
+     "light": "img/ios-key-light.png",
+     "dark": "img/ios-key-dark.png",
+     "alt": "The emergency key screen at the end of a two-device setup"
+    },
+    "tech": [
+     {
+      "p": "Keys are P-256. The devices run a Feldman DKG: each deals a random degree-1 polynomial, publishes commitments with a Schnorr proof, and sends the others their shares, which they check. The result is a 2-of-3 Shamir sharing of a secret `x` that no device ever holds, with public key `P = x·G`."
+     },
+     {
+      "p": "The creating device generates the entry key `e` and wraps it to `P` with ECIES. Vault contents are sealed to `E = e·G`."
+     },
+     {
+      "p": "A two-device vault uses members 1, 2 and 4, where 4 is the emergency key. The host computes share 4 in memory and sends it to the other device. Neither stores it."
+     },
+     {
+      "p": "The QR code carries the host's identity key, an ephemeral key and a 16-byte secret. The devices do an ephemeral ECDH, sign the transcript with their identity keys and encrypt with ChaCha20-Poly1305. Identity keys are pinned at setup."
+     }
+    ]
+   },
+   {
+    "id": "name",
+    "group": "Getting started",
+    "title": "The vault name",
+    "desc": "You unlock by typing the vault name. The right name opens your vault, any other opens the decoy, and Vulti never says a name was wrong.",
+    "use": [
+     {
+      "ul": [
+       "Capitals and extra spaces are ignored.",
+       "There are no suggestions or history. The field starts empty.",
+       "A forgotten name can't be recovered, and the emergency key needs it too.",
+       "To change it, use Settings, **Rename vault** on a Mac, Windows or Linux computer, with every device taking part."
+      ]
+     }
+    ],
+    "image": {
+     "light": "img/ios-unlock-light.png",
+     "dark": "img/ios-unlock-dark.png",
+     "alt": "The Unlock vault screen asking for the vault name"
+    },
+    "tech": [
+     {
+      "p": "The name is normalised (trimmed, lowercased, whitespace collapsed, 1 to 64 characters) and hashed to a P-256 point (P256_XMD:SHA-256_SSWU_RO_). The device key does one ECDH on it, and HKDF-SHA256 gives a slot tag and key."
+     },
+     {
+      "p": "The slot holds the device's share, the roster and the vault log, encrypted with XChaCha20-Poly1305 and padded to 4,096-byte blocks. A copy of the storage doesn't show how many vaults it holds or their names."
+     },
+     {
+      "p": "The decoy's slot comes from a fixed input that no name normalises to."
+     }
+    ]
+   },
+   {
+    "id": "unlock",
+    "group": "Getting started",
+    "title": "Unlocking",
+    "desc": "Opening the vault takes two of your devices. Both unlock and stay linked, and they sync while linked.",
+    "use": [
+     {
+      "ol": [
+       "On one device, choose **Unlock**, type the name and approve. It shows a code.",
+       "On the other, choose **Scan**, scan it and approve."
+      ]
+     },
+     {
+      "ul": [
+       "**Lock** closes the vault. Auto-lock is 1, 5 or 15 minutes.",
+       "Phones lock when you leave Vulti. A Mac locks with its screen, on sleep, or when you switch users.",
+       "To unlock a third device, tap the link status at the bottom of the list.",
+       "The devices don't need to be on the same network (see [Syncing](#sync))."
+      ]
+     }
+    ],
+    "image": {
+     "light": "img/ios-vault-light.png",
+     "dark": "img/ios-vault-dark.png",
+     "alt": "The unlocked vault list on an iPhone"
+    },
+    "tech": [
+     {
+      "p": "The wrapped entry key includes a fixed point `R`. Each device sends `s_i·R` with a DLEQ proof against its public share. Two of these combine by Lagrange interpolation into `x·R`, which unwraps `e`. `x` is never formed."
+     },
+     {
+      "p": "`e` stays in memory on unlocked devices and is dropped at lock. A device outside the roster is refused at the handshake."
+     }
+    ]
+   },
+   {
+    "id": "get",
+    "group": "Every day",
+    "title": "Get: one login without unlocking",
+    "desc": "One device can look up a single site's logins after Face ID, a fingerprint or the passcode. It can't list or search the vault.",
+    "use": [
+     {
+      "ol": [
+       "On the locked screen, type a site (`bank.com` or just `bank`).",
+       "Choose **Get** and approve.",
+       "Copy the username, password or 2FA code."
+      ]
+     },
+     {
+      "ul": [
+       "Copied passwords clear after 60 seconds where the system allows.",
+       "If nothing is found, you can **Add** it.",
+       "After 5 misses you get one try every 10 minutes. After 30 hits, one every 2 minutes.",
+       "Turn off **Quick access** on a login to keep it out of Get and AutoFill."
+      ]
+     }
+    ],
+    "image": {
+     "light": "img/ios-locked-light.png",
+     "dark": "img/ios-locked-dark.png",
+     "alt": "The locked home screen with the site field and Get"
+    },
+    "tech": [
+     {
+      "p": "Each device keeps a local quick store that never syncs. The site name is hashed to a curve point, the hardware device key does one ECDH on it, and HKDF gives a slot tag and key. The slot holds that site's logins, encrypted. The table contains no host names."
+     },
+     {
+      "p": "The device key is in the Secure Enclave, StrongBox or TPM and needs a user check (on Android and desktop, one check lasts 15 seconds). The quick store is rebuilt after each full unlock."
+     },
+     {
+      "p": "One site per approval is enforced by the app, not the hardware. Someone with the device and its passcode can approve guesses one at a time. The rate limit slows this down."
+     }
+    ]
+   },
+   {
+    "id": "autofill",
+    "group": "Every day",
+    "title": "AutoFill and browsers",
+    "desc": "Vulti fills and saves logins in browsers and apps. Each fill is a Get, so the vault can stay locked.",
+    "use": [
+     {
+      "ul": [
+       "**iPhone:** Settings, General, AutoFill & Passwords, turn on Vulti. It fills passwords, passkeys and 2FA codes.",
+       "**Mac:** System Settings, General, AutoFill & Passwords for Safari and apps. For Chrome, Brave and Firefox, add the Vulti extension.",
+       "**Android:** set Vulti as the autofill service. Passkeys need Android 14.",
+       "**Windows and Linux:** add the extension to Chrome, Edge, Brave, Chromium or Firefox.",
+       "**Extension:** click the Vulti button or press Ctrl+Shift+L (Cmd+Shift+L on a Mac), then approve.",
+       "**Share sheet:** share a page to Vulti, then choose **Get** or **New login**."
+      ]
+     }
+    ],
+    "image": null,
+    "tech": [
+     {
+      "p": "The extension makes no network requests. It sends the page's site to the Vulti app over native messaging. The app does the user check and the lookup and sends the login back."
+     },
+     {
+      "p": "Fills match the page's registrable domain (from the Public Suffix List) exactly, so a look-alike domain gets nothing. Passkeys match their relying-party id exactly."
+     },
+     {
+      "p": "On Apple platforms and Android, the AutoFill extension shares the quick store and device key with the app but can't reach the unlocked vault."
+     }
+    ]
+   },
+   {
+    "id": "locked-save",
+    "group": "Every day",
+    "title": "Saving while locked",
+    "desc": "Any device can add a login or a file while locked. It joins the vault at the next unlock.",
+    "use": [
+     {
+      "ul": [
+       "**Login:** tap **+** under Get, fill it in and Save. Get finds it right away.",
+       "**File:** drop it on the locked app, or send it from another app's share sheet.",
+       "\"3 unsynced changes\" above Get shows what's waiting. Passwords are never shown there.",
+       "Waiting saves move to your other devices when one of them is unlocked nearby.",
+       "If a save would change an existing login, you choose **Update**, **Keep both** or **Discard** after unlocking."
+      ]
+     },
+     {
+      "p": "Cards, IDs, Wi-Fi, notes and SSH keys need an unlocked vault."
+     }
+    ],
+    "image": null,
+    "tech": [
+     {
+      "p": "Entries are sealed to the public key `E`, so adding needs no secret. Unlocked devices tag their records with an HMAC from an author key derived from `e`. Locked devices can't, so their records are proposals."
+     },
+     {
+      "p": "On unlock, a proposal for a new login becomes an entry. Its id comes from the proposal's hash, so two devices accepting it agree. A proposal that changes an existing entry waits for you."
+     },
+     {
+      "p": "Deleting needs the retire key, also derived from `e`, so a locked device can't delete or overwrite. Locked devices carry each other's proposals."
+     }
+    ]
+   },
+   {
+    "id": "logins",
+    "group": "What the vault holds",
+    "title": "Logins",
+    "desc": "A site, username and password, plus optional notes, 2FA code, passkey and login page.",
+    "use": [
+     {
+      "ul": [
+       "**Add:** the round **+**, then **Login**.",
+       "**Open:** tap a row for Copy, Edit, Delete and Open site.",
+       "**Find:** search, sort or filter.",
+       "Logins are grouped by main domain, so `beta.example.com` is under `example.com`. Several accounts on one site share a row.",
+       "Large vaults show Recent, then letter tiles.",
+       "**Password history** keeps the last 10 passwords."
+      ]
+     }
+    ],
+    "image": {
+     "light": "img/ios-login-light.png",
+     "dark": "img/ios-login-dark.png",
+     "alt": "A login with its password, one-time code and switches"
+    },
+    "tech": [
+     {
+      "p": "Each version of an entry is a record: JSON with its author tag, sealed with ECIES to `E` and named by the SHA-256 of the ciphertext. A device's log is its records plus signed retirements."
+     },
+     {
+      "p": "In a conflict the newest authenticated version wins, by timestamp and then record id. Timestamps come from device clocks. A delete leaves a marker so an older edit arriving late can't bring the entry back."
+     },
+     {
+      "p": "The login page keeps only scheme, host and path. Password history never goes into the quick store, a share or the decoy."
+     }
+    ]
+   },
+   {
+    "id": "passkeys",
+    "group": "What the vault holds",
+    "title": "Passkeys",
+    "desc": "Vulti creates and stores passkeys and signs in with them on iPhone, Mac and Android 14+.",
+    "use": [
+     {
+      "ol": [
+       "Turn on Vulti in AutoFill & Passwords (Apple) or as the passkey provider (Android).",
+       "When a site offers a passkey, choose Vulti and approve.",
+       "To sign in, pick the Vulti passkey and approve."
+      ]
+     },
+     {
+      "p": "Passkeys sync like logins. They aren't available on Windows and Linux."
+     }
+    ],
+    "image": null,
+    "tech": [
+     {
+      "p": "A passkey is a P-256 key pair for one relying-party id, stored in an entry. Registration uses \"none\" attestation and an ES256 COSE key. Sign-in signs `authData || clientDataHash`. The UP, UV, BE and BS flags are set, and the counter is always 0, as usual for synced passkeys."
+     },
+     {
+      "p": "The platform checks the origin before asking Vulti. The quick store returns passkeys only for the exact id."
+     }
+    ]
+   },
+   {
+    "id": "codes",
+    "group": "What the vault holds",
+    "title": "2FA codes",
+    "desc": "Vulti stores a site's 2FA secret with its login and shows the current code.",
+    "use": [
+     {
+      "ul": [
+       "Edit a login, add a code, then scan the setup QR code or type the key.",
+       "Or choose Vulti under \"Set Up Codes In\" (Apple), or open the setup link with Vulti (Android).",
+       "The code shows with a countdown and Copy. Get and AutoFill return it too.",
+       "Shared logins include their code unless **Share 2FA codes** is off."
+      ]
+     }
+    ],
+    "image": null,
+    "tech": [
+     {
+      "p": "The `otpauth://` secret is a field of the entry, sealed and synced with it. Codes are computed on the device."
+     },
+     {
+      "p": "Both factors sit in one vault, behind the same protection: two devices, or one approval per site."
+     }
+    ]
+   },
+   {
+    "id": "generator",
+    "group": "What the vault holds",
+    "title": "Password generator",
+    "desc": "Makes passwords from random words, digits and a symbol, and estimates how long each would take to crack.",
+    "use": [
+     {
+      "ul": [
+       "Tap the wand next to the password (Apple) or **Generate password** (other platforms).",
+       "The default is three words, three digits and a symbol, like `BridgeOrbitTiger482!`.",
+       "Options: 2 to 5 words, **Numbers**, **Special character**. If a site rejects symbols, turn them off and add a word."
+      ]
+     }
+    ],
+    "image": null,
+    "tech": [
+     {
+      "p": "Words come from the 2,048-word BIP-39 list, 11 bits each. The default is about 45 bits."
+     },
+     {
+      "p": "The estimate assumes the attacker knows the scheme and is cracking a properly hashed leak at 100,000 guesses a second. For the default that's about 11 years."
+     }
+    ]
+   },
+   {
+    "id": "health",
+    "group": "What the vault holds",
+    "title": "Password health",
+    "desc": "Lists logins with reused, weak, old or breached passwords, and logins without 2FA.",
+    "use": [
+     {
+      "ul": [
+       "The **Password health** row at the top of the list shows the count.",
+       "Open it to see each problem. **Change password on site** opens the site.",
+       "Then edit the login in Vulti with the new password.",
+       "The breach check is off until you turn on **Check for breached passwords** in Settings."
+      ]
+     }
+    ],
+    "image": {
+     "light": "img/ios-health-light.png",
+     "dark": "img/ios-health-dark.png",
+     "alt": "The Password health page listing reused and weak passwords"
+    },
+    "tech": [
+     {
+      "p": "Computed in memory on an unlocked device. Never stored or synced."
+     },
+     {
+      "p": "Weak means under a year to crack at 100,000 guesses a second. Old means unchanged for over a year."
+     },
+     {
+      "p": "For the breach check, Vulti sends the first 5 hex characters of each password's SHA-1 to the Have I Been Pwned range API and compares the returned suffixes locally. The service sees your IP address, not the password or its hash."
+     }
+    ]
+   },
+   {
+    "id": "files",
+    "group": "What the vault holds",
+    "title": "Files and photos",
+    "desc": "Store documents and photos in folders, up to 16 MB each. Opening them needs a full unlock.",
+    "use": [
+     {
+      "ul": [
+       "Switch to Files with the folder icon at the top right.",
+       "**+** adds a file, a photo or a **New Folder**.",
+       "Drag a file onto a folder, or use **Move to**.",
+       "**Open** previews inside Vulti. **Export** saves a decrypted copy.",
+       "\"Not on this device yet\" means the file hasn't arrived. Unlock with a device that has it.",
+       "Deleting a file removes it from every device."
+      ]
+     }
+    ],
+    "image": {
+     "light": "img/ios-files-light.png",
+     "dark": "img/ios-files-dark.png",
+     "alt": "The Files side with folders"
+    },
+    "tech": [
+     {
+      "p": "Each file is encrypted with XChaCha20-Poly1305 under its own random key and named by its SHA-256. The vault entry holds the name, folder and key. The encrypted blob syncs separately, between unlocked devices."
+     },
+     {
+      "p": "Photos are re-encoded as JPEG without metadata, at most 4,096 pixels, and never saved to the photo library. Preview copies are deleted when the preview closes, at lock and at launch."
+     }
+    ]
+   },
+   {
+    "id": "items",
+    "group": "What the vault holds",
+    "title": "Cards, IDs, Wi-Fi, notes and SSH keys",
+    "desc": "Cards, IDs, Wi-Fi networks, secure notes and SSH keys.",
+    "use": [
+     {
+      "ul": [
+       "**+**, then pick the kind.",
+       "Secret fields stay hidden until you tap the eye. Every field has Copy.",
+       "A Wi-Fi network has **Show QR**, so another phone can join.",
+       "Items can go in the decoy, but they can't be shared or used while locked."
+      ]
+     }
+    ],
+    "image": {
+     "light": "img/ios-card-light.png",
+     "dark": "img/ios-card-dark.png",
+     "alt": "A payment card in the vault"
+    },
+    "tech": [
+     {
+      "p": "An item is an entry with a kind, a title and a map of field names to values. Older app versions keep kinds they don't know."
+     },
+     {
+      "p": "Items never go into the quick store, and a locked proposal carrying one is dropped."
+     }
+    ]
+   },
+   {
+    "id": "decoy",
+    "group": "Protection and recovery",
+    "title": "The decoy vault",
+    "desc": "Any name other than yours opens the decoy. It holds only what you put in it and looks like the real vault.",
+    "use": [
+     {
+      "ul": [
+       "Swipe a login (right-click on a Mac) and choose **Add to decoy**, or turn on **Show in decoy**.",
+       "The **decoy** filter shows what's in it.",
+       "To open it, unlock with any other name.",
+       "Everything works inside the decoy, and nothing shows which vault is open.",
+       "Files can't go in the decoy."
+      ]
+     }
+    ],
+    "image": null,
+    "tech": [
+     {
+      "p": "The decoy has its own entry key, `e' = H(\"vulti/decoy-key/v1\", e)`, wrapped to the same threshold key with a separate challenge. `e'` doesn't reveal `e`, and a partial for the decoy doesn't open the real vault."
+     },
+     {
+      "p": "A record in the real vault lists the decoy's entries, and devices copy them over whenever the real vault is unlocked. Exports, backups and activity from the decoy look like real ones."
+     }
+    ]
+   },
+   {
+    "id": "emergency",
+    "group": "Protection and recovery",
+    "title": "Emergency key",
+    "desc": "A spare part of the vault key that you keep away from your devices. With one device it opens the vault, so you can add new ones.",
+    "use": [
+     {
+      "p": "**Making it.** A two-device vault makes one at setup. Otherwise use Settings, Backup and export, **Export emergency key**, with every device present. A new key replaces the old one."
+     },
+     {
+      "ol": [
+       "Choose **Picture**, or **QR code** with a passphrase of 8 or more characters.",
+       "Save or print it, somewhere other than the vault's devices.",
+       "Choose **Check key** and give Vulti the copy. A two-device vault isn't ready until this passes."
+      ]
+     },
+     {
+      "p": "**Using it.** On your remaining device, choose **Scan** (QR) or **Choose image** (picture). Enter the passphrase if there is one and the vault name, choose **Open**, then **Add device**."
+     },
+     {
+      "p": "A picture key plus one device opens the vault, so don't keep the picture on your devices."
+     }
+    ],
+    "image": {
+     "light": "img/ios-key-light.png",
+     "dark": "img/ios-key-dark.png",
+     "alt": "An emergency key shown as a picture"
+    },
+    "tech": [
+     {
+      "p": "The key is Shamir share 4. Exporting one is a reshare with every device, which bumps the epoch and invalidates the old key. The vault key and contents don't change."
+     },
+     {
+      "p": "**QR code:** the share is encrypted with a PBKDF2-HMAC-SHA256 key (2²⁰ iterations) and fits a version 7 QR code. It doesn't contain the vault name."
+     },
+     {
+      "p": "**Picture:** the share and a checksum are Reed-Solomon encoded (80 bytes, 40 of them parity, so 20 bad bytes are corrected) and drawn as marks in a 2,048-pixel picture, in a different style each time. It has no passphrase, and the open-source reader can tell it's a Vulti key."
+     }
+    ]
+   },
+   {
+    "id": "lost",
+    "group": "Protection and recovery",
+    "title": "Replacing a lost device",
+    "desc": "**Add device** puts a new device in place of a lost one. The lost device's part of the key stops working.",
+    "use": [
+     {
+      "ol": [
+       "On a device that has the vault, open Settings and choose **Add device**.",
+       "Scan with your other remaining device and approve.",
+       "Scan the next code with the new device and approve.",
+       "Unlock with the new device to bring your passwords over."
+      ]
+     },
+     {
+      "ul": [
+       "In a two-device vault this adds a third device and voids the emergency key. Export a new one.",
+       "With only one device left, open the vault with the [emergency key](#emergency) first.",
+       "Change your important passwords. The lost device still has its Get table, which works with its passcode."
+      ]
+     }
+    ],
+    "image": null,
+    "tech": [
+     {
+      "p": "Add device is a reshare. The two participants deal new polynomials from their Lagrange-weighted shares, with Feldman commitments. The new shares fit the same secret, so the vault is unchanged, but old shares no longer combine with them. The new device takes the lost device's id."
+     },
+     {
+      "p": "The entry key `e` doesn't change, so a device compromised while unlocked keeps what it saw. A lost device's quick store can't be revoked remotely."
+     }
+    ]
+   },
+   {
+    "id": "activity",
+    "group": "Protection and recovery",
+    "title": "Activity",
+    "desc": "The vault's last 100 events and the device each one happened on.",
+    "use": [
+     {
+      "ul": [
+       "Open Settings, then **Activity**.",
+       "Rows read like \"Unlocked with Pixel\", \"Get for bank.com\" or \"Shared with Sam\", with the device and time.",
+       "An event you don't recognise may mean someone has one of your devices."
+      ]
+     }
+    ],
+    "image": null,
+    "tech": [
+     {
+      "p": "Locked devices seal each event (Get, refused Get, locked save, AutoFill) to the public entry key. Events go into a fixed-size file of 128 cells (80,181 bytes), newest replacing oldest, so the file's size says nothing."
+     },
+     {
+      "p": "It's readable only while unlocked and doesn't record which name was typed. The decoy shows only decoy events."
+     }
+    ]
+   },
+   {
+    "id": "limits",
+    "group": "Protection and recovery",
+    "title": "What Vulti protects against, and what it doesn't",
+    "desc": "Vulti is designed so that a lost or stolen locked device is useless on its own. It hasn't been independently audited.",
+    "use": [
+     {
+      "p": "**Protected:**"
+     },
+     {
+      "ul": [
+       "Someone with one locked device, or a copy of its storage, can't open the vault.",
+       "Network observers and relays see only encrypted traffic.",
+       "A locked device can add to the vault but can't read, change or delete anything."
+      ]
+     },
+     {
+      "p": "**Not protected:**"
+     },
+     {
+      "ul": [
+       "Malware on an unlocked device can read the whole vault.",
+       "Two devices, or one device and the emergency key, open the vault.",
+       "Someone with one device and its passcode can look up any site they can guess, one at a time.",
+       "A forgotten vault name, or two lost key parts, can't be recovered."
+      ]
+     },
+     {
+      "p": "Report security problems through the [Security tab on GitHub](https://github.com/vultisig/vulti/security) (\"Report a vulnerability\")."
+     }
+    ],
+    "image": null,
+    "tech": [
+     {
+      "p": "Unlocking needs two partials from different ids, each with a valid DLEQ proof. Dealers in setup and reshare are checked against their Feldman commitments. Edits need the author key and deletes need the retire key, both derived from `e`."
+     },
+     {
+      "p": "Known weaknesses: the entry key never rotates, so a copy taken from an unlocked device survives a reshare. The creating device holds `e` from the start. Merges use device clocks, so a wrong clock can win or lose a conflict. Record counts, sizes and sync timing are visible to anyone who sees the files or traffic."
+     }
+    ]
+   },
+   {
+    "id": "sharing",
+    "group": "Sharing, moving and devices",
+    "title": "Sharing",
+    "desc": "Share chosen logins with someone else's phone or another account on your computer. They can use and add to those logins, and see nothing else.",
+    "use": [
+     {
+      "p": "**You, with the vault unlocked:**"
+     },
+     {
+      "ol": [
+       "Swipe a login and choose **Share**, or turn on **Share all logins** in Settings.",
+       "Pick the **shared** filter, then **Show share code**.",
+       "They choose **Scan** in Vulti. You confirm with **Share**."
+      ]
+     },
+     {
+      "p": "For another account on the same computer, use Settings, Sharing, **Share**."
+     },
+     {
+      "p": "**The other person** can Get, AutoFill and add logins, which come back to you. They can't unlock or browse your vault, or see notes or files. **Leave** removes the shared logins."
+     },
+     {
+      "ul": [
+       "\"Shared with\" shows each person and whether they're up to date.",
+       "**Share 2FA codes** can be turned off.",
+       "**Remove** stops sharing, but they keep what they have. Change those passwords if it matters."
+      ]
+     }
+    ],
+    "image": {
+     "light": "img/ios-settings-light.png",
+     "dark": "img/ios-settings-dark.png",
+     "alt": "Settings with the Sharing section"
+    },
+    "tech": [
+     {
+      "p": "The vault log has one sharing record (members, shared entries, whether codes are included), writable only while unlocked. Members have a device key but no key share."
+     },
+     {
+      "p": "The owner seals a package of the shared logins (no notes or files) to the member's device key with ECIES. The member builds a quick store from it, so it can only look up one site at a time."
+     },
+     {
+      "p": "Member saves are proposals sealed to `E`. New logins become entries, and changes wait for the owner. Phones get packages over a session started from the QR code, then by automatic sync. Other accounts on the computer get them through a shared folder."
+     }
+    ]
+   },
+   {
+    "id": "import",
+    "group": "Sharing, moving and devices",
+    "title": "Importing passwords",
+    "desc": "Imports logins from a CSV file exported by Apple Passwords, Chrome or another password manager.",
+    "use": [
+     {
+      "ol": [
+       "Export a CSV from the other app.",
+       "In Vulti, choose **+**, then **Import Passwords…**, and pick the file.",
+       "Review the summary. Nothing is saved until you choose **Import**.",
+       "Choose **Move CSV to Trash**. The file holds every password in plain text."
+      ]
+     },
+     {
+      "p": "On iOS 26 and macOS 26, Apple Passwords can send logins directly: choose **Export to app**, then Vulti."
+     }
+    ],
+    "image": null,
+    "tech": [
+     {
+      "p": "Columns are matched by name (URL, Username, Password, and optionally Title, Notes, OTPAuth). The site is the URL without \"www.\", and the full URL becomes the login page. Rows matching an existing login on root domain, username and password are skipped."
+     },
+     {
+      "p": "Export to app uses Apple's credential exchange. If the vault is locked, only a one-time token is kept until you unlock. No file is written."
+     }
+    ]
+   },
+   {
+    "id": "backup",
+    "group": "Sharing, moving and devices",
+    "title": "Backup and export",
+    "desc": "Encrypted backups of the whole vault, restoring from them, and plain CSV export.",
+    "use": [
+     {
+      "ul": [
+       "Open Settings, then **Backup and export**.",
+       "**Save encrypted backup…** writes a `.vultibackup` file, with or without your files.",
+       "**Restore from backup…** adds what's missing and never undoes a newer change.",
+       "**Export passwords as CSV…** writes every login in plain text. Delete it once the other app has it."
+      ]
+     },
+     {
+      "p": "A backup opens only in its own vault, unlocked with two devices. It doesn't replace your devices or the emergency key."
+     }
+    ],
+    "image": null,
+    "tech": [
+     {
+      "p": "The file is a plain header (`VULTIBAK`, version, length), then a header sealed to `E` and authenticated with the author key, holding the vault material and log, then the encrypted file blobs."
+     },
+     {
+      "p": "From outside, it shows only that it's a Vulti backup and roughly how big it is. A decoy's backup looks the same. A backup from another vault, or with a changed header, is rejected."
+     }
+    ]
+   },
+   {
+    "id": "sync",
+    "group": "Sharing, moving and devices",
+    "title": "Syncing and connections",
+    "desc": "Your devices send changes directly to each other. There are no servers, and nothing is stored outside your devices.",
+    "use": [
+     {
+      "ul": [
+       "Nothing to set up. Linked devices sync each change as it happens.",
+       "Locked devices still swap waiting saves when Vulti is open on both and they're nearby.",
+       "The bottom of the list shows the link (\"Linked to MacBook by Wi-Fi\" or \"by tailcat\") and the last sync.",
+       "On the same network, devices connect directly. Apart, they use tailcat. Neither needs an account."
+      ]
+     }
+    ],
+    "image": null,
+    "tech": [
+     {
+      "p": "Devices find each other locally with Bonjour (`_vulti._tcp`) under a random instance name, and talk over TCP inside the encrypted session from [setup](#create)."
+     },
+     {
+      "p": "tailcat is a Tailscale library for encrypted connections, direct where possible and relayed otherwise. Each device makes its own identity, with no Tailscale account. tailcat addresses are exchanged in the QR code and in sessions with pinned devices. The Vulti session inside is the same as on a local network. Tailscale's relays see device keys, IP addresses and traffic volume, not content."
+     },
+     {
+      "p": "Sync compares record ids and retirements and sends what the other device is missing. Retirement signatures are checked first. Devices can pass the log on without being able to read it."
+     }
+    ]
+   },
+   {
+    "id": "settings",
+    "group": "Sharing, moving and devices",
+    "title": "Settings and your devices",
+    "desc": "Auto-lock, AutoFill, the breach check, reminders, sharing, devices, backup, and deleting the vault from a device.",
+    "use": [
+     {
+      "ul": [
+       "**Auto-lock:** 1, 5 or 15 minutes.",
+       "**Remind me about unsynced passwords:** a daily reminder while saves are waiting.",
+       "**This vault:** each device, its last sync, and where this device keeps its keys.",
+       "**Delete vault:** type DELETE to remove the vault and its decoy from this device only.",
+       "**(?)** opens a short guide. **Got it** hides it."
+      ]
+     }
+    ],
+    "image": {
+     "light": "img/ios-settings-light.png",
+     "dark": "img/ios-settings-dark.png",
+     "alt": "The Settings screen"
+    },
+    "tech": [
+     {
+      "p": "Each device has two hardware keys, separate from any vault: an ECDSA identity key for handshakes, and an ECDH device key for slots, which needs a user check. They live in the Secure Enclave, StrongBox or TEE, or the TPM. Settings shows \"Software\" if a device fell back to a software key."
+     },
+     {
+      "p": "The key share isn't a hardware key. It's stored in the vault's slot and used in memory."
+     }
+    ]
+   },
+   {
+    "id": "platforms",
+    "group": "Sharing, moving and devices",
+    "title": "Platforms",
+    "desc": "Mac (macOS 14+), iPhone (iOS 17+), Android 12+, Windows 10 and 11, and Linux (x64, arm64). One vault can mix them.",
+    "use": [
+     {
+      "table": {
+       "head": [
+        "Feature",
+        "Mac",
+        "iPhone",
+        "Android",
+        "Windows, Linux"
+       ],
+       "rows": [
+        [
+         "Vault, unlock, Get, sharing, decoy, files, items",
+         "Yes",
+         "Yes",
+         "Yes",
+         "Yes"
+        ],
+        [
+         "Emergency key, backup, activity, password health",
+         "Yes",
+         "Yes",
+         "Yes",
+         "Yes"
+        ],
+        [
+         "Passkeys",
+         "Yes",
+         "Yes",
+         "Android 14+",
+         "No"
+        ],
+        [
+         "Import passwords from CSV",
+         "Yes",
+         "Yes",
+         "Yes",
+         "Yes"
+        ],
+        [
+         "Import from Apple Passwords (Export to app)",
+         "macOS 26+",
+         "iOS 26+",
+         "No",
+         "No"
+        ],
+        [
+         "Rename vault (as the device that starts it)",
+         "Yes",
+         "No",
+         "No",
+         "Yes"
+        ],
+        [
+         "Share sheet",
+         "No",
+         "Yes",
+         "Yes",
+         "No"
+        ],
+        [
+         "Take Photo",
+         "With an iPhone nearby",
+         "Yes",
+         "Yes",
+         "No"
+        ],
+        [
+         "Browser fill",
+         "Safari, Chrome, Brave, Firefox",
+         "Safari and apps",
+         "Browsers",
+         "Chrome, Edge, Brave, Chromium, Firefox"
+        ]
+       ]
+      }
+     },
+     {
+      "p": "The Windows and Linux apps use the Mac's screens and haven't been tested on real machines yet."
+     }
+    ],
+    "image": null,
+    "tech": [
+     {
+      "p": "Cryptography and protocol are one Rust core, called through generated Swift and Kotlin bindings. Each app adds its own transport, storage, hardware keys and UI: SwiftUI on Apple, Jetpack Compose on Android, and Compose Multiplatform on Windows and Linux, which reuses the Android engine."
+     },
+     {
+      "p": "The extension is Manifest V3 for Chromium browsers and Firefox. On Windows and Linux it reaches the app through a small native-messaging relay."
+     }
+    ]
+   }
+  ]
+ },
+ "privacy": {
+  "title": "Privacy policy",
+  "intro": [
+   "Vulti has no servers and no accounts. We never receive your vault, your passwords, your vault name or any information about how you use the app."
+  ],
+  "updated": "Last updated 2 December 2026.",
+  "note": "Draft. The name of the legal entity behind Vulti, a contact address and the governing law still have to be added before launch.",
+  "body": [
+   {
+    "h": "What we collect"
+   },
+   {
+    "p": "Nothing. The Vulti apps and the browser extension contain no analytics, no advertising, no tracking and no crash reporting. There is no sign-up, so we have no name, email address or payment details for you."
+   },
+   {
+    "h": "Where your data is"
+   },
+   {
+    "p": "Everything you put in Vulti (logins, passkeys, 2FA codes, files, photos, cards, IDs, Wi-Fi networks, notes, SSH keys) is stored encrypted on your own devices and nowhere else. Opening it takes two of your devices, or one device and your emergency key. We hold no copy and no key, so we cannot read, restore or hand over your vault."
+   },
+   {
+    "p": "Backups, CSV exports and emergency keys are files you create. They go where you save them, and looking after them is up to you."
+   },
+   {
+    "h": "What leaves your device"
+   },
+   {
+    "p": "The app uses the network in these cases only."
+   },
+   {
+    "ul": [
+     "**Syncing between your own devices.** Your devices send encrypted vault data to each other. On a local network they announce themselves so your other devices can find them. While a device is showing a code for another to scan, that announcement includes the device's name.",
+     "**Connecting when your devices are apart.** Vulti uses tailcat, a library from Tailscale. When your devices cannot reach each other directly, their encrypted traffic passes through relays run by Tailscale. Those relays can see the devices' connection keys, their network addresses and how much data they send. They cannot see the contents. Tailscale's own privacy policy applies to the relays.",
+     "**The breach check, if you turn it on.** \"Check for breached passwords\" is off by default. When it is on, Vulti sends the first 5 characters of each password's SHA-1 hash to Have I Been Pwned and compares the answers on your device. The password and its full hash are never sent. Have I Been Pwned can see your IP address, and its privacy policy applies.",
+     "**Sharing, when you choose it.** Logins you share are sent, encrypted, to the devices or accounts of the people you picked. They keep what they received even if you later stop sharing.",
+     "**Help pages, when you open them.** Docs, Privacy and Terms in the app's Settings download these pages from vulti.org, the same as visiting this site. Nothing about you or your vault is sent with the request.",
+     "**Opening a site.** \"Open site\" and \"Change password on site\" open that address in your browser."
+    ]
+   },
+   {
+    "h": "Permissions the apps ask for"
+   },
+   {
+    "ul": [
+     "**Camera:** to scan Vulti codes and 2FA setup codes, and to take photos you add to the vault. Images are processed on the device.",
+     "**Face ID, fingerprint or device passcode:** the check is done by your device. Vulti only learns whether it passed.",
+     "**Local network:** to find and talk to your other devices.",
+     "**Notifications:** for the optional daily reminder about saves that have not synced. The reminder is created on the device.",
+     "**Photos:** Vulti uses the system photo picker and receives only the photos you choose. Photos are stored without their location, time or camera details."
+    ]
+   },
+   {
+    "p": "Passwords you copy are cleared from the clipboard after 60 seconds where the system allows it."
+   },
+   {
+    "h": "The browser extension"
+   },
+   {
+    "p": "The extension reads the address of the page you are on, and the login form when you ask it to fill or save. It passes these to the Vulti app on the same computer and to nothing else. It makes no network requests. It keeps a login you are in the middle of saving in the browser's session storage until you finish or close the tab."
+   },
+   {
+    "h": "This website"
+   },
+   {
+    "p": "The site is static. It sets no cookies, runs no analytics and loads nothing from other companies. The company that hosts it may keep standard access logs, such as IP addresses and the pages requested."
+   },
+   {
+    "h": "App stores and operating systems"
+   },
+   {
+    "p": "If you install Vulti from an app store, the store handles the download under its own privacy policy and may give us aggregate figures such as the number of installs. If you have chosen to share diagnostics with your operating system's maker, that is between you and them."
+   },
+   {
+    "h": "Security reports"
+   },
+   {
+    "p": "If you report a vulnerability through the project's page on GitHub, we see what you include in the report and your GitHub username."
+   },
+   {
+    "h": "Your choices"
+   },
+   {
+    "p": "Because we hold no personal data about you, there is nothing for us to give you a copy of, correct or delete. To remove your data, use Delete vault in Settings on each device, or uninstall the app. You can take your logins with you at any time with Export passwords as CSV."
+   },
+   {
+    "h": "Children"
+   },
+   {
+    "p": "Vulti is not aimed at children, and we collect nothing from anyone, children included."
+   },
+   {
+    "h": "Changes"
+   },
+   {
+    "p": "If this policy changes we will update this page and its date. The [source code](https://github.com/vultisig/vulti) is public, so what the apps actually do can be checked against it."
+   }
+  ]
+ },
+ "terms": {
+  "title": "Terms of service",
+  "intro": [
+   "These terms cover the Vulti apps, the browser extension and this website. By using them you agree to these terms."
+  ],
+  "updated": "Last updated 2 December 2026.",
+  "note": "Draft. The name of the legal entity behind Vulti, a contact address and the governing law still have to be added before launch.",
+  "body": [
+   {
+    "h": "What Vulti is"
+   },
+   {
+    "p": "Vulti is software that runs on your own devices. It is not an online service: we run no servers for it, we hold no account for you and we store none of your data."
+   },
+   {
+    "h": "Licence"
+   },
+   {
+    "p": "Vulti's source code is published under the Apache License, Version 2.0. That licence governs your right to use, copy, modify and distribute the code. Where these terms and the licence differ on those rights, the licence applies."
+   },
+   {
+    "h": "What you are responsible for"
+   },
+   {
+    "ul": [
+     "**Your vault name.** It is never stored and cannot be recovered. If you forget it, the vault cannot be opened, with or without the emergency key.",
+     "**Your devices and your emergency key.** The vault opens with any two parts of its key. If you lose two parts (two devices, or one device and the emergency key), the vault and its backups are gone for good.",
+     "**Keeping the emergency key away from your devices.** Anyone who has it and one of your devices can open the vault.",
+     "**Files you create.** Backups are encrypted. CSV exports are not, and hold every password in plain text.",
+     "**What you share.** People you share logins with keep what they received. If you stop sharing, change those passwords.",
+     "**Using it lawfully.** Do not use Vulti to store or share material you have no right to, or to break the law."
+    ]
+   },
+   {
+    "h": "We cannot recover your vault"
+   },
+   {
+    "p": "We have no copy of your vault and no key to it. We cannot reset a vault name, open a vault, restore deleted items or replace a lost emergency key, and no support request can change that."
+   },
+   {
+    "h": "No warranty"
+   },
+   {
+    "p": "Vulti is provided \"as is\", without warranties of any kind, express or implied, including warranties of merchantability, fitness for a particular purpose and non-infringement. Vulti has not had an independent security audit. The Windows and Linux apps have not yet been tested on real machines. You decide whether Vulti is suitable for what you want to protect, and you use it at your own risk."
+   },
+   {
+    "h": "Limitation of liability"
+   },
+   {
+    "p": "To the extent the law allows, the people and entities behind Vulti are not liable for any loss or damage arising from your use of it or your inability to use it. This includes lost or exposed passwords, files or other data, loss of access to accounts, and any indirect or consequential loss. Nothing in these terms limits liability that cannot be limited by law."
+   },
+   {
+    "h": "Other companies' services"
+   },
+   {
+    "p": "Some parts of Vulti rely on services we do not run: Tailscale's relays when your devices connect from different networks, Have I Been Pwned if you turn on the breach check, and the app store or browser store you install from. Their terms apply to those services, and we are not responsible for their availability. Vulti keeps working on a local network without the first two."
+   },
+   {
+    "h": "Updates"
+   },
+   {
+    "p": "We may release updates that add, change or remove features. Devices of one vault may need to run compatible versions to work together. Only the latest release receives security fixes."
+   },
+   {
+    "h": "Stopping"
+   },
+   {
+    "p": "You can stop using Vulti at any time. Export your logins first if you want to keep them, then delete the vault from each device or uninstall the app. There is nothing to cancel."
+   },
+   {
+    "h": "Changes to these terms"
+   },
+   {
+    "p": "If these terms change we will update this page and its date. Continuing to use Vulti after a change means you accept the new terms."
+   }
+  ]
+ },
+ "updated": "2 December 2026"
+}

@@ -269,6 +269,20 @@ class VaultSession(
         return changed
     }
 
+    /**
+     * With a link the list still shows at once: what this device holds, read
+     * from a copy of the log, so nothing is accepted or saved before the
+     * peer's first delta (see [ready]).
+     */
+    fun preview() {
+        val c = synchronized(lock) {
+            if (ready || isLocked) return
+            try { unlocked.reconcile(vault, VaultLog.fromBytes(log.toBytes()), now()) } catch (_: Exception) { return }
+                .also { contents = it }
+        }
+        listeners.forEach { it.onContents(c) }
+    }
+
     /** Reconcile if that has not happened yet (no initial delta came, e.g. the link dropped). */
     fun ensureReady() {
         if (ready || isLocked) return
@@ -724,6 +738,8 @@ class VaultSession(
     /** An entry's detail opened: it goes to the top of Recent (written with the next save, or at lock). */
     fun noteUsed(id: String): Map<String, Long> = if (isLocked) emptyMap() else slot.noteUsed(id, clock())
 
+    /** Logins used while locked (entry id to when), into Recent where later than what it has. */
+    fun noteUsedAt(used: Map<String, Long>): Map<String, Long> = if (isLocked || used.isEmpty()) recent else slot.mergeUsed(used)
     /** Forget the vault key and the slot, and with them the decoy vault's. Recent is written first. */
     fun lock() {
         synchronized(lock) {

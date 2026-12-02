@@ -1,6 +1,7 @@
-// Vulti content script. Its only job is "fast save": notice when a login or
+// Vulti content script. Its jobs: "fast save" (notice when a login or
 // sign-up form is submitted and hand the typed username/password to the
-// background worker, which offers to save it. It never receives credentials
+// background worker, which offers to save it), and telling the worker when
+// password fields appear, for an agent's armed fill. It never receives credentials
 // from Vulti; filling is injected separately by the background worker.
 
 (() => {
@@ -35,6 +36,28 @@
       // Extension was reloaded; this page's script is orphaned.
     }
   }
+
+  // An agent changing this site's password (docs/SPEC.md 6.22): when a
+  // password field is on the page, the background worker asks the Vulti app
+  // whether a fill is armed for this site; the app answers, the worker
+  // fills. Nothing from the app reaches this script. Asked again when the
+  // number of password fields changes (forms drawn later, multi-step sign-ins).
+  let passwordFields = 0;
+  let askTimer = null;
+  function askAgent() {
+    askTimer = null;
+    const n = document.querySelectorAll('input[type="password"]').length;
+    if (n === passwordFields) return;
+    passwordFields = n;
+    if (n === 0) return;
+    try {
+      chrome.runtime.sendMessage({ type: "agent-check" });
+    } catch {}
+  }
+  askAgent();
+  new MutationObserver(() => {
+    if (!askTimer) askTimer = setTimeout(askAgent, 400);
+  }).observe(document.documentElement, { childList: true, subtree: true });
 
   document.addEventListener("submit", (e) => report(e.target), true);
 

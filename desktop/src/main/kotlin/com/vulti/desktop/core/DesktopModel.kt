@@ -449,6 +449,7 @@ class DesktopModel(
             exportBusy = exportBusy,
             exportNote = exportNote,
             csvSaved = csvSaved,
+            docs = docs,
             openedWithKey = v != null && emergency != null,
         )
     }
@@ -1222,7 +1223,13 @@ class DesktopModel(
                 addingWithKey = false
                 addingToTwo = false
                 when (outcome) {
-                    is Outcome.SharedWith -> show(Screen.Result(true, "Shared with ${outcome.name}"))
+                    // The picture ends ticked, its bar full.
+                    is Outcome.SharedWith -> {
+                        val p = sendProgress
+                        if (p != null) show(Screen.Sharing(p.copy(step = com.vulti.engine.ShareProgress.Step.RECEIVING, done = p.total),
+                            true, "Shared with ${outcome.name}"))
+                        else show(Screen.Result(true, "Shared with ${outcome.name}"))
+                    }
                     is Outcome.SharedBy -> show(Screen.Result(true, if (outcome.updated) "Updated" else "Shared by ${outcome.from}"))
                     Outcome.NotShared -> show(Screen.Result(false, "Not shared"))
                     // The computer has no vault now: the line once, on the home.
@@ -1284,7 +1291,12 @@ class DesktopModel(
                     is Outcome.EmergencyPictureMade -> showHandedKey(null, outcome.picture, outcome.check)
                     is Outcome.Recovered -> { outcome.vault.lock(); show(resting()) }
                     is Outcome.Cancelled -> show(resting())
-                    is Outcome.Failed -> show(Screen.Result(false, failureLine(outcome.reason)))
+                    is Outcome.Failed -> {
+                        // A share that got as far as the picture stays on it, red at its step.
+                        val p = if (shareHost) sendProgress else null
+                        if (p != null) show(Screen.Sharing(p, false, failureLine(outcome.reason)))
+                        else show(Screen.Result(false, failureLine(outcome.reason)))
+                    }
                 }
             }
         }
@@ -1331,6 +1343,8 @@ class DesktopModel(
         if (l != null) {
             watchLink(session, l)
             l.start()
+            // The list shows what this device holds at once; the first reconcile still waits for the other device.
+            io.execute { if (vault === session) session.preview() }
             // No initial delta (the link dropped at once): show the list anyway.
             timers.schedule({ io.execute { if (vault === session) session.ensureReady() } }, config.firstContentsMs, TimeUnit.MILLISECONDS)
         } else {
@@ -1496,6 +1510,42 @@ class DesktopModel(
     }
 
     override fun openActivity() = onMain { if (vault != null) push(Screen.Activity) }
+
+    // ---- Settings, About: the site's pages, locked or unlocked
+
+    private val helpDir = platform.dataDir.resolve("help").toFile()
+    /** The download, away from everything else (it can wait 15 s for a server). */
+    private val helpIo = Executors.newSingleThreadExecutor(named("vulti-help"))
+    private var docs = DocsState()
+    private var docsLoading = false
+    /** A newer copy came this run: no more downloads. */
+    private var docsFresh = false
+
+    override fun openDocs(kind: com.vulti.engine.HelpPages.Kind, topic: String?) = onMain {
+        if (docs.help == null) com.vulti.engine.HelpPages.cached(helpDir)?.let { docs = DocsState(it) }
+        push(Screen.Docs(kind, topic))
+        loadDocs()
+    }
+
+    override fun reloadDocs() = onMain {
+        docs = DocsState()
+        publish()
+        loadDocs()
+    }
+
+    private fun loadDocs() {
+        if (docsLoading || docsFresh) return
+        docsLoading = true
+        helpIo.execute {
+            val got = try { com.vulti.engine.HelpPages.download(helpDir) } catch (e: Exception) { warn("help", e); null }
+            onMain {
+                docsLoading = false
+                if (got != null) { docsFresh = true; docs = DocsState(got) }
+                else if (docs.help == null) docs = DocsState(failed = true)
+                publish()
+            }
+        }
+    }
 
     override fun openDetail(id: String) = onMain { if (vault != null) push(Screen.Detail(id)) }
     override fun openSitePage(host: String) = onMain { if (vault != null) push(Screen.Site(host)) }
@@ -1900,6 +1950,8 @@ class DesktopModel(
 
     /** Tests: as if the idle time had run out now. */
     internal fun idleCheckNow() = onMain { checkIdle() }
+    /** Tests: until what the io thread has queued (a rebuild, a noted use) is done. */
+    internal fun awaitIo() { io.submit {}.get(30, TimeUnit.SECONDS) }
 
     // ------------------------------------------------------------ list
 
@@ -2056,6 +2108,7 @@ class DesktopModel(
         val v = vault ?: return@onMain
         val id = begin()
         push(Screen.Busy())
+        sendProgress = null
         runEngine(id, null, shareHost = true) { e -> e.hostShare(v) }
     }
 
@@ -2071,9 +2124,17 @@ class DesktopModel(
         runEngine(id, null) { e -> e.hostLink(v) }
     }
 
+    /** Share host: the other phone's last progress, for the picture at the end. */
+    @Volatile private var sendProgress: com.vulti.engine.ShareProgress? = null
+
     private fun shareHostListener(id: Int) = object : EngineListener {
         override fun onQr(qr: String) = show(Screen.ShowCode("Scan with their device", qr, "A device that already shares scans it again to update"), id)
         override fun onShareAsk(name: String) = show(Screen.ShareAsk(name), id)
+        // The other phone's progress, as the picture it shows, from this side.
+        override fun onShareSending(progress: com.vulti.engine.ShareProgress) {
+            sendProgress = progress
+            show(Screen.Sharing(progress), id)
+        }
     }
 
     override fun answerShare(share: Boolean) = onMain {
@@ -2749,6 +2810,8 @@ class DesktopModel(
     }
 
     // ------------------------------------------------------------ everywhere
+
+    override fun usedLogin(site: String, username: String) = io.execute { quick.used(site, username) }
 
     override fun copy(text: String, secret: Boolean) {
         try { platform.copyToClipboard(text, secret) } catch (e: Exception) { warn("copy", e); return }

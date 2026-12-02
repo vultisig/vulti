@@ -196,9 +196,13 @@ fun sections(byName: List<Entry>): List<ListSection> {
 /** How many rows [sections] hold: the letter tiles show from [INDEX_FROM]. */
 fun rowCount(sections: List<ListSection>): Int = sections.sumOf { it.rows.size }
 
-/** A site page: the logins of [host] among [entries], by username. */
-fun siteLogins(entries: List<Entry>, host: String): List<Entry> =
-    entries.filter { groupable(it) && rootSiteKey(it.host) == rootSiteKey(host) }.sortedWith(byUsername)
+/**
+ * A site page: the logins of [host] among [entries], those in Recent ([used]:
+ * id to when) first, newest first, then the rest by username.
+ */
+fun siteLogins(entries: List<Entry>, host: String, used: Map<String, Long> = emptyMap()): List<Entry> =
+    entries.filter { groupable(it) && rootSiteKey(it.host) == rootSiteKey(host) }
+        .sortedWith(compareByDescending<Entry> { used[it.id] ?: -1L }.then(byUsername))
 
 /** A site row's second line. */
 fun accountsLine(n: Int): String = if (n == 1) "1 account" else "$n accounts"
