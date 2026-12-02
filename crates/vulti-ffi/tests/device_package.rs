@@ -87,10 +87,13 @@ fn entries() -> Vec<Entry> {
             notes: "pin 1234".into(),
             ..entry("a", "github.com", "jo", "pw1")
         },
+        // A package carries the device's piece of a code, never the whole
+        // code (SPEC.md 6.23): a code alone, with no password, still goes.
         Entry {
-            totp: Some(
-                totp_from_secret("JBSWY3DPEHPK3PXP".into(), "Bank".into(), "jo".into()).unwrap(),
-            ),
+            totp: Some(Totp {
+                piece: 1,
+                ..totp_from_secret("JBSWY3DPEHPK3PXP".into(), "Bank".into(), "jo".into()).unwrap()
+            }),
             ..entry("c", "bank.co.uk", "jo", "")
         },
         Entry {
