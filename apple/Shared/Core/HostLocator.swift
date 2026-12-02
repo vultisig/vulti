@@ -46,9 +46,10 @@ final class BonjourHosts: HostLocator, @unchecked Sendable {
     func start() {
         lock.withLock { started = Date() }
         browser.browseResultsChangedHandler = { [weak self] results, _ in
-            let list: [(name: String, endpoint: NWEndpoint)] = results.map { r in
-                if case .service(let name, _, _, _) = r.endpoint { return (name, r.endpoint) }
-                return ("\(r.endpoint)", r.endpoint)
+            let list: [(name: String, endpoint: NWEndpoint)] = results.compactMap { r in
+                guard case .service(let name, _, _, _) = r.endpoint else { return ("\(r.endpoint)", r.endpoint) }
+                // An automatic-sync host (16 hex characters) never shows a code.
+                return Self.isAutoName(name) ? nil : (name, r.endpoint)
             }
             self?.lock.lock(); self?.found = list; self?.lock.unlock()
         }
@@ -62,65 +63,75 @@ final class BonjourHosts: HostLocator, @unchecked Sendable {
     }
 
     func stop() { browser.cancel() }
+
+    /// The instance name an automatic-sync host advertises under (AutoSync: 8 random bytes in hex).
+    static func isAutoName(_ name: String) -> Bool {
+        name.utf8.count == 16 && name.utf8.allSatisfy { ($0 >= 48 && $0 <= 57) || ($0 >= 97 && $0 <= 102) }
+    }
 }
 
 enum HostConnector {
-    /// Opens the session for a scanned QR: the local search at once and,
-    /// with a tailcat address (`locator.tailcat`), a dial to it 3 s later,
-    /// or at once when the local search fails; whichever connection first
-    /// gets the host's `finish` is the session and the other is closed
+    /// Opens the session for a scanned QR, by every way at once: each host
+    /// seen on the local network gets the `hello` as it appears, and with a
+    /// tailcat address (`locator.tailcat`) a dial to it starts at the same
+    /// time. Whichever connection first gets the host's `finish` is the
+    /// session and the others are closed. The local network is preferred
+    /// when both are there: the `hello` over tailcat waits until
+    /// `Tailcat.helloHold` after the start, or until the local search ends
     /// (docs/APP-PROTOCOL.md "Over tailcat", "Guest, after a scan").
-    /// Without one: the local search alone.
     static func connect(locator: HostLocator, sid: Data, response: Data,
                         complete: @escaping (Data) throws -> SecureSession,
                         timeout: Double = 30) async throws -> SecureChannel {
         let hello: JSON = ["t": "hello", "sid": Wire.hex(sid), "response": Wire.b64(response)]
-        guard let tc = locator.tailcat, Tailcat.address(tc.address) != nil else {
-            return try await local(locator: locator, hello: hello, race: nil, complete: complete, timeout: timeout)
-        }
         let race = Race(complete: complete)
+        let started = Date()
         let searchEnded = OneShot<Void>()
         let search = Task.detached {
             defer { searchEnded.resolve(()) }
             do {
-                _ = try await local(locator: locator, hello: hello, race: race, complete: complete, timeout: timeout)
+                try await local(locator: locator, hello: hello, race: race, timeout: timeout)
             } catch {
                 race.lost(error)
             }
         }
-        let dial = Task.detached {
-            // 3 s for the local network, less if its search ends first.
-            _ = try? await withTimeout(Tailcat.headStart) { try await searchEnded.wait() }
-            guard !race.isOver, !Task.isCancelled else { race.lost(CancellationError()); return }
-            do {
-                let conn = try await tc.node.dial(tc.address, port: Tailcat.qrPort)
+        var dial: Task<Void, Never>?
+        if let tc = locator.tailcat, Tailcat.address(tc.address) != nil {
+            dial = Task.detached {
                 do {
-                    try conn.send(hello)
-                    let reply = try await withTimeout(15) { try await conn.receive() }
-                    guard reply.t == "finish" else {
+                    let conn = try await tc.node.dial(tc.address, port: Tailcat.qrPort)
+                    do {
+                        let hold = Tailcat.helloHold - Date().timeIntervalSince(started)
+                        if hold > 0 { _ = try? await withTimeout(hold) { try await searchEnded.wait() } }
+                        guard !race.isOver, !Task.isCancelled else { throw CancellationError() }
+                        try conn.send(hello)
+                        let reply = try await withTimeout(15) { try await conn.receive() }
+                        guard reply.t == "finish" else {
+                            throw ProtocolError.remote(reply["reason"] as? String ?? "error")
+                        }
+                        Log.net("connected over tailcat, \(ms(started)) ms")
+                        race.won(conn, finish: try reply.bytes("finish"), name: "tailcat")
+                    } catch {
                         conn.close()
-                        throw ProtocolError.remote(reply["reason"] as? String ?? "error")
+                        throw error
                     }
-                    Log.net("connected over tailcat")
-                    race.won(conn, finish: try reply.bytes("finish"), name: "tailcat")
                 } catch {
-                    conn.close()
-                    throw error
+                    if !(error is CancellationError) { Log.net("tailcat: \(error)") }
+                    race.lost(error)
                 }
-            } catch {
-                Log.net("tailcat: \(error)")
-                race.lost(error)
             }
         }
-        race.expect(2)
+        race.expect(dial == nil ? 1 : 2)
+        let dialing = dial
         return try await withTaskCancellationHandler {
-            defer { dial.cancel(); search.cancel() }
+            defer { dialing?.cancel(); search.cancel() }
             return try await race.result.wait()
         } onCancel: {
-            dial.cancel()
+            dialing?.cancel()
             search.cancel()
         }
     }
+
+    private static func ms(_ since: Date) -> Int { Int(Date().timeIntervalSince(since) * 1000) }
 
     /// Two ways to the same host: the first `finish` wins. `complete` is
     /// called once, for the winner.
@@ -174,55 +185,70 @@ enum HostConnector {
         }
     }
 
-    /// Tries every visible host with the same `hello` until one answers
-    /// `finish` (protocol: a host answers `error` for a session it does not
-    /// own). Keeps looking for new hosts until `timeout`. In a `race`, stops
-    /// once the other way has won.
-    private static func local(locator: HostLocator, hello: JSON, race: Race?,
-                              complete: @escaping (Data) throws -> SecureSession,
-                              timeout: Double) async throws -> SecureChannel {
+    /// The connections still being tried on the local network, and why the
+    /// last one failed.
+    private final class Attempts: @unchecked Sendable {
+        private let lock = NSLock()
+        private var open: [ObjectIdentifier: FramedConnection] = [:]
+        private var last: Error?
+
+        var lastError: Error? { lock.withLock { last } }
+        func add(_ c: FramedConnection) { lock.withLock { open[ObjectIdentifier(c)] = c } }
+        /// The attempt on `c` is over (`error`: how it failed).
+        func ended(_ c: FramedConnection, _ error: Error? = nil) {
+            lock.withLock {
+                open[ObjectIdentifier(c)] = nil
+                if let error { last = error }
+            }
+        }
+        func closeAll() {
+            let all = lock.withLock { () -> [FramedConnection] in
+                defer { open = [:] }
+                return Array(open.values)
+            }
+            all.forEach { $0.close() }
+        }
+    }
+
+    /// Sends the same `hello` to every visible host, each on its own task as
+    /// it appears (protocol: a host answers `error` for a session it does
+    /// not own); the first `finish` wins the `race`. Keeps looking for new
+    /// hosts until `timeout`, or until the race is over.
+    private static func local(locator: HostLocator, hello: JSON, race: Race, timeout: Double) async throws {
+        let started = Date()
         locator.start()
-        defer { locator.stop() }
-        let deadline = Date().addingTimeInterval(timeout)
+        let attempts = Attempts()
+        defer { locator.stop(); attempts.closeAll() }
+        let deadline = started.addingTimeInterval(timeout)
         var tried = Set<String>()
-        var lastError: Error = ProtocolError.noHub
         while Date() < deadline {
             try Task.checkCancellation()
-            if race?.isOver == true { throw ProtocolError.cancelled }
+            if race.isOver { return }
             for host in locator.current() where !tried.contains("\(host.endpoint)") {
-                if race?.isOver == true { throw ProtocolError.cancelled }
                 tried.insert("\(host.endpoint)")
                 let conn = FramedConnection(endpoint: host.endpoint)
-                do {
-                    try await conn.start(timeout: 6)
-                    try conn.send(hello)
-                    let reply = try await withTimeout(15) { try await conn.receive() }
-                    switch reply.t {
-                    case "finish":
-                        Log.net("connected to \(host.name)")
-                        if let race {
-                            race.won(conn, finish: try reply.bytes("finish"), name: host.name)
-                            return try await race.result.wait()
+                attempts.add(conn)
+                Task.detached {
+                    do {
+                        try await conn.start(timeout: 6)
+                        try conn.send(hello)
+                        let reply = try await withTimeout(15) { try await conn.receive() }
+                        guard reply.t == "finish" else {
+                            throw ProtocolError.remote(reply["reason"] as? String ?? "error")
                         }
-                        let session = try complete(try reply.bytes("finish"))
-                        return SecureChannel(conn: conn, session: session, peerName: host.name)
-                    case "error":
-                        lastError = ProtocolError.remote(reply["reason"] as? String ?? "error")
-                        Log.net("\(host.name) refused: \(lastError)")
-                        conn.close()
-                    default:
+                        let finish = try reply.bytes("finish")
+                        Log.net("connected to \(host.name), \(ms(started)) ms")
+                        attempts.ended(conn)
+                        race.won(conn, finish: finish, name: host.name)
+                    } catch {
+                        if !race.isOver { Log.net("\(host.name): \(error)") }
+                        attempts.ended(conn, error)
                         conn.close()
                     }
-                } catch {
-                    Log.net("\(host.name): \(error)")
-                    lastError = error
-                    conn.close()
-                    // A failed `complete` consumed the responder: stop here.
-                    if error is VultiError { throw error }
                 }
             }
-            try await Task.sleep(nanoseconds: 300_000_000)
+            try await Task.sleep(nanoseconds: 100_000_000)
         }
-        throw lastError
+        throw attempts.lastError ?? ProtocolError.noHub
     }
 }

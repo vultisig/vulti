@@ -30,8 +30,14 @@ class NsdHubFinder(
 ) : HubFinder {
     private val nsd = context.getSystemService(NsdManager::class.java)
 
-    override fun find(): List<HubCandidate> {
+    override fun find(): List<HubCandidate> = discover(null)
+
+    /** Each host as it resolves, with no wait for the others: until [each] answers false, or [timeoutMs]. */
+    override fun findEach(each: (HubCandidate) -> Boolean) { discover(each) }
+
+    private fun discover(each: ((HubCandidate) -> Boolean)?): List<HubCandidate> {
         val results = LinkedHashMap<String, HubCandidate>()
+        var stopped = false
         @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN") // wait / notifyAll
         val lock = Object()
         var firstAt = 0L
@@ -41,7 +47,8 @@ class NsdHubFinder(
             synchronized(lock) {
                 // IPv4 first: link-local IPv6 needs a scope that resolution doesn't always carry.
                 for (h in hosts.sortedBy { if (it is Inet4Address) 0 else 1 }) {
-                    results.putIfAbsent("${h.hostAddress}:$port", HubCandidate(name, InetSocketAddress(h, port)))
+                    val c = HubCandidate(name, InetSocketAddress(h, port))
+                    if (results.putIfAbsent("${h.hostAddress}:$port", c) == null && each != null && !stopped && !each(c)) stopped = true
                 }
                 if (firstAt == 0L && results.isNotEmpty()) firstAt = System.currentTimeMillis()
                 lock.notifyAll()
@@ -71,8 +78,8 @@ class NsdHubFinder(
             synchronized(lock) {
                 while (true) {
                     val now = System.currentTimeMillis()
-                    val deadline = if (firstAt != 0L) firstAt + graceMs else start + timeoutMs
-                    if (now >= deadline) break
+                    val deadline = if (firstAt != 0L && each == null) firstAt + graceMs else start + timeoutMs
+                    if (stopped || now >= deadline) break
                     lock.wait(deadline - now)
                 }
                 return results.values.toList()

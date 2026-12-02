@@ -241,11 +241,14 @@ class EngineConfig(
      * Off: the local network only, as without the library.
      */
     val tailcat: Boolean = true,
-    /**
-     * The local network goes first: a guest dials a tailcat address this long after its local search starts
-     * (sooner if the search fails), and automatic sync this long after it starts browsing.
-     */
+    /** The local network goes first in automatic sync: a tailcat address is dialed this long after it starts browsing. */
     val tailcatHeadStartMs: Long = 3_000,
+    /**
+     * A guest that scanned a code dials tailcat and searches the local network at once; the `hello` over
+     * tailcat waits until this long after the start (less if the local search ends), so that the local
+     * network wins when both are there.
+     */
+    val tailcatHelloHoldMs: Long = 1_000,
     /** Automatic sync: how often a device with no link or session is dialed again over tailcat. */
     val autoDialMs: Long = 60_000,
 )
@@ -536,13 +539,15 @@ class Engine(
         private inner class Failed(val local: Boolean, val error: Exception)
 
         /**
-         * Find the host that owns this QR's session id and open the session.
-         * The local search ([also]: Tailscale addresses after Bonjour)
-         * starts at once. With [tailcat] (the host's address), a dial to it
-         * over tailcat starts [EngineConfig.tailcatHeadStartMs] later, or at
-         * once when the local search fails; the first connection to get
-         * `finish` is the session and the other is closed (APP-PROTOCOL.md
-         * "Over tailcat").
+         * Find the host that owns this QR's session id and open the session,
+         * by every way at once: each host found on the local network gets the
+         * `hello` as it is found ([also]: Tailscale addresses after Bonjour),
+         * and with [tailcat] (the host's address) a dial to it starts at the
+         * same time. The first connection to get `finish` is the session and
+         * the others are closed. The local network is preferred when both are
+         * there: the `hello` over tailcat waits until
+         * [EngineConfig.tailcatHelloHoldMs] after the start, or until the
+         * local search ends (APP-PROTOCOL.md "Over tailcat").
          */
         fun open(qr: String, purpose: SessionPurpose, allowedPeers: List<ByteArray>?,
                  also: List<HubCandidate> = emptyList(), tailcat: String? = null, label: String = ""): Channel {
@@ -555,43 +560,47 @@ class Engine(
                 return adopt(searchLocal(qr, sid, allowedPeers, also))
             }
 
+            val t0 = System.currentTimeMillis()
             val results = LinkedBlockingQueue<Any>()
             val dial = node.Dial(tailcat, Tailcat.QR_PORT)
             dialing = dial
+            val localEnded = java.util.concurrent.CountDownLatch(1)
+            val over = java.util.concurrent.atomic.AtomicBoolean(false)
+            val viaLocal = java.util.concurrent.atomic.AtomicReference<Opened?>()
             thread(name = "vulti-local-find", isDaemon = true) {
-                results.put(try { searchLocal(qr, sid, allowedPeers, also) } catch (e: Exception) { Failed(true, e) })
+                results.put(try {
+                    searchLocal(qr, sid, allowedPeers, also).also { viaLocal.set(it); over.set(true) }
+                } catch (e: Exception) { Failed(true, e) } finally { localEnded.countDown() })
             }
-            var dialStarted = false
-            var started = 1
+            thread(name = "vulti-tailcat-dial", isDaemon = true) {
+                results.put(try {
+                    val c = dial.run() ?: throw ProtocolException("no hub found")
+                    opening.add(c)
+                    try {
+                        localEnded.await(maxOf(0L, t0 + config.tailcatHelloHoldMs - System.currentTimeMillis()), TimeUnit.MILLISECONDS)
+                        if (cancelled || over.get()) throw CancelledException()
+                        Opened(c, handshake(c, qr, sid, allowedPeers), label)
+                    } catch (e: Exception) { c.close(); throw e } finally { opening.remove(c) }
+                } catch (e: Exception) { Failed(false, e) })
+            }
             var received = 0
-            fun startDial() {
-                if (dialStarted) return
-                dialStarted = true
-                started++
-                thread(name = "vulti-tailcat-dial", isDaemon = true) {
-                    results.put(try {
-                        val c = dial.run() ?: throw ProtocolException("no hub found")
-                        opening.add(c)
-                        if (cancelled) c.close()
-                        try { Opened(c, handshake(c, qr, sid, allowedPeers), label) } catch (e: Exception) { c.close(); throw e } finally { opening.remove(c) }
-                    } catch (e: Exception) { Failed(false, e) })
-                }
-            }
-            val dialAt = System.currentTimeMillis() + config.tailcatHeadStartMs
             var tcError: Exception? = null
             var localError: Exception? = null
             try {
                 while (true) {
                     checkCancelled()
-                    val wait = if (dialStarted) 200L else maxOf(1L, minOf(200L, dialAt - System.currentTimeMillis()))
-                    val r = results.poll(wait, TimeUnit.MILLISECONDS)
-                    if (r is Opened) { received++; return adopt(r) }
-                    if (!dialStarted && System.currentTimeMillis() >= dialAt) startDial()
-                    if (r != null) received++
+                    val r = results.poll(200, TimeUnit.MILLISECONDS) ?: continue
+                    received++
                     when (r) {
+                        is Opened -> {
+                            System.err.println("[vulti] open: " + (if (r === viaLocal.get()) "local network" else "tailcat") + ", ${System.currentTimeMillis() - t0} ms")
+                            return adopt(r)
+                        }
                         is Failed -> {
-                            System.err.println("[vulti] open: " + (if (r.local) "local network" else "tailcat") + " failed (${r.error::class.java.simpleName}: ${r.error.message})")
-                            if (r.local) { localError = r.error; startDial() } else tcError = r.error
+                            if (r.error !is CancelledException) {
+                                System.err.println("[vulti] open: " + (if (r.local) "local network" else "tailcat") + " failed (${r.error::class.java.simpleName}: ${r.error.message})")
+                            }
+                            if (r.local) localError = r.error else tcError = r.error
                             // The host that owns this code refused this device: that is the answer.
                             if (r.error is VultiException) throw r.error
                             if (tcError != null && localError != null) throw best(localError, tcError)
@@ -599,10 +608,11 @@ class Engine(
                     }
                 }
             } finally {
+                over.set(true)
                 dialing = null
                 // The other attempt (or both, when cancelled), if it ever opens too, is closed.
                 dial.cancel()
-                val outstanding = started - received
+                val outstanding = 2 - received
                 if (outstanding > 0) thread(name = "vulti-open-loser", isDaemon = true) {
                     repeat(outstanding) { (results.poll(60, TimeUnit.SECONDS) as? Opened)?.conn?.close() }
                 }
@@ -629,15 +639,64 @@ class Engine(
         }
 
         /** The local network: Bonjour, and over Tailscale the scanned device's known addresses too. */
+        /**
+         * The local network: every host gets the `hello` on a thread of its
+         * own as the finder hands it over, and the first to answer `finish`
+         * is the session. [also] (the scanned device's known Tailscale
+         * addresses) join after Bonjour has had a moment, or when it gives up.
+         */
         private fun searchLocal(qr: String, sid: String, allowedPeers: List<ByteArray>?, also: List<HubCandidate>): Opened {
-            if (also.isEmpty()) return tryHubs(qr, sid, allowedPeers, finder.find())
-            // Over Tailscale: give Bonjour a moment, then the scanned device's known addresses too.
-            val found = java.util.concurrent.FutureTask { finder.find() }
-            thread(name = "vulti-find", isDaemon = true) { found.run() }
-            val first = try { found.get(2_500, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (e: java.util.concurrent.TimeoutException) { null }
-            if (first != null) return tryHubs(qr, sid, allowedPeers, first + also)
-            val viaTailnet = try { tryHubs(qr, sid, allowedPeers, also) } catch (e: VultiException) { throw e } catch (e: Exception) { checkCancelled(); null }
-            return viaTailnet ?: tryHubs(qr, sid, allowedPeers, found.get())
+            val t0 = System.currentTimeMillis()
+            val results = LinkedBlockingQueue<Any>()
+            val findEnded = Any()
+            var done = false // guarded by results
+            val tried = java.util.concurrent.ConcurrentHashMap.newKeySet<java.net.InetSocketAddress>()
+            val mine = java.util.concurrent.CopyOnWriteArrayList<FrameConnection>()
+            val started = java.util.concurrent.atomic.AtomicInteger(0)
+            fun attempt(candidate: HubCandidate): Boolean {
+                synchronized(results) {
+                    if (done) return false
+                    if (!tried.add(candidate.address)) return true
+                    started.incrementAndGet()
+                }
+                thread(name = "vulti-hub", isDaemon = true) {
+                    val r: Any = try { tryHub(qr, sid, allowedPeers, candidate, mine) } catch (e: Exception) { e }
+                    synchronized(results) { if (done) (r as? Opened)?.conn?.close() else results.put(r) }
+                }
+                return true
+            }
+            thread(name = "vulti-find", isDaemon = true) {
+                try { finder.findEach(::attempt) } catch (_: Exception) {} finally { results.put(findEnded) }
+            }
+            var alsoWaiting = also.isNotEmpty()
+            var finding = true
+            var received = 0
+            var last: Exception = ProtocolException("no hub found")
+            var winner: Opened? = null
+            try {
+                while (true) {
+                    checkCancelled()
+                    if (alsoWaiting && (!finding || System.currentTimeMillis() - t0 >= 2_500)) { alsoWaiting = false; also.forEach { attempt(it) } }
+                    if (!finding && !alsoWaiting && received >= started.get()) throw last
+                    val r = results.poll(100, TimeUnit.MILLISECONDS) ?: continue
+                    when {
+                        r === findEnded -> finding = false
+                        r is Opened -> { winner = r; return r }
+                        r is Exception -> {
+                            received++
+                            if (r is VultiException) throw r // the host owning this sid failed verification
+                            checkCancelled()
+                            last = r
+                        }
+                    }
+                }
+            } finally {
+                synchronized(results) {
+                    done = true
+                    while (true) { val r = results.poll() ?: break; if (r is Opened && r !== winner) r.conn.close() }
+                }
+                for (c in mine) if (c !== winner?.conn) c.close()
+            }
         }
 
         /** `hello`, then the host's `finish` (or `error`) on [c]: the open session. */
@@ -660,31 +719,21 @@ class Engine(
             }
         }
 
-        private fun tryHubs(qr: String, sid: String, allowedPeers: List<ByteArray>?, candidates: List<HubCandidate>): Opened {
-            checkCancelled()
-            if (candidates.isEmpty()) throw ProtocolException("no hub found")
-            var last: Exception = ProtocolException("no hub found")
-            for (candidate in candidates) {
-                checkCancelled()
-                val c = try {
-                    FrameConnection.connect(candidate.address)
-                } catch (e: Exception) {
-                    last = e; continue
-                }
-                opening.add(c)
-                try {
-                    if (cancelled) c.close()
-                    return Opened(c, handshake(c, qr, sid, allowedPeers), candidate.name)
-                } catch (e: Exception) {
-                    c.close()
-                    checkCancelled()
-                    if (e is VultiException) throw e // the host owning this sid failed verification
-                    last = if (e is SocketTimeoutException) ProtocolException("hub did not answer") else e
-                } finally {
-                    opening.remove(c)
-                }
+        /** One host on the local network: connect, `hello`, and its answer. */
+        private fun tryHub(qr: String, sid: String, allowedPeers: List<ByteArray>?, candidate: HubCandidate,
+                           mine: MutableList<FrameConnection>): Opened {
+            val c = FrameConnection.connect(candidate.address)
+            opening.add(c)
+            mine.add(c)
+            try {
+                if (cancelled) c.close()
+                return Opened(c, handshake(c, qr, sid, allowedPeers), candidate.name)
+            } catch (e: Exception) {
+                c.close()
+                throw if (e is SocketTimeoutException) ProtocolException("hub did not answer") else e
+            } finally {
+                opening.remove(c)
             }
-            throw last
         }
 
         /** Next inner message, in order. */

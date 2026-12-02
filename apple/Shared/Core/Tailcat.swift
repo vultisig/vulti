@@ -26,10 +26,14 @@ enum Tailcat {
     static let derpMapURL = ""
     /// A dial is given up after this long.
     static let dialTimeout: Double = 10
-    /// The local network goes first: a guest dials a tailcat address this
-    /// long after its local search starts (sooner if the search fails), and
-    /// automatic sync this long after it starts browsing.
+    /// The local network goes first in automatic sync: a tailcat address is
+    /// dialed this long after it starts browsing.
     static let headStart: Double = 3
+    /// A guest that scanned a code dials tailcat and searches the local
+    /// network at once; the `hello` over tailcat waits until this long after
+    /// the start (less if the local search ends), so that the local network
+    /// wins when both are there.
+    static let helloHold: Double = 1
     /// A share code with an address in it is `qrWithTailcat` under this
     /// fixed name: the real vault's name is not for the other person.
     static let shareName = "share"

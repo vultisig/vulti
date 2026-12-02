@@ -39,8 +39,11 @@ that a file is trusted only by who owns it.
   domain, only while a QR is on screen or a link is open, and, as an
   automatic-sync host, while its vault is unlocked (see "Automatic sync").
 - **Guest**: the device that scans the QR. It browses for `_vulti._tcp` and
-  connects. If several hosts are visible it tries each: a host answers
-  `error` for a session id it does not own.
+  connects. If several hosts are visible it tries them all at once, each
+  as it is found, and the first to answer `finish` is the session: a host
+  answers `error` for a session id it does not own. It leaves out
+  automatic-sync hosts (an instance name of 16 hex characters), which
+  never own a QR's session.
 - The devices reach each other over tailcat from anywhere (below: tried
   first), or are on the same Wi-Fi network, or reach each other over
   Tailscale.
@@ -172,11 +175,14 @@ behaves as if no device had an address; everything works as before.
 - **Guest, after a scan.** The guest takes the host's address from the QR
   (`tailcat`); when the QR has none, for `unlock` it uses what it keeps
   for the device whose identity key is in the offer. It starts the local
-  search (Bonjour, then Tailscale addresses, as above) at once and, with an
-  address, dials port 47823 over tailcat **3 seconds later**, or at once
-  when the local search fails. Whichever connection first gets the host's
-  `finish` is the session; the other is closed. A tailcat dial is given up
-  after 10 seconds.
+  search (Bonjour, then Tailscale addresses, as above) and, with an
+  address, a dial to port 47823 over tailcat **at the same time**: this
+  holds for every QR (setup, Add device, unlock, rename, share and the
+  rest). Whichever connection first gets the host's `finish` is the
+  session; the others are closed. So that the local network wins when
+  both are there, the `hello` over tailcat is not sent before 1 second
+  after the start, or before the local search has ended if that is
+  sooner. A tailcat dial is given up after 10 seconds.
 - **Automatic sync.** A device that would browse for automatic hosts also
   dials port 47824 at each address it keeps for its vault's other devices:
   3 seconds after the app comes to the foreground or an unlock, and then

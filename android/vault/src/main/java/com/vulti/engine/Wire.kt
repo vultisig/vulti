@@ -118,6 +118,13 @@ data class HubCandidate(val name: String, val address: InetSocketAddress)
  */
 fun interface HubFinder {
     fun find(): List<HubCandidate>
+
+    /**
+     * Hands each host to [each] as it is found, so a guest can try it at
+     * once; returns when it gives up, or soon after [each] answers false
+     * (the guest has its session). By default: [find], then all of them.
+     */
+    fun findEach(each: (HubCandidate) -> Boolean) { for (c in find()) if (!each(c)) return }
 }
 
 /**
