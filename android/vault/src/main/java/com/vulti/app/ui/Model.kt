@@ -277,7 +277,6 @@ interface Actions {
     fun openSite(url: String) {}
 }
 
-const val NO_WIFI = Controller.NO_WIFI
 
 /** A file opened inside Vulti. [close] frees it (and a PDF's memory file). */
 sealed class FilePreview {

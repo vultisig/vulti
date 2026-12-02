@@ -1184,7 +1184,7 @@ class Controller private constructor(context: Context) {
     fun hasTailcat(): Boolean = tailcatReady
 
     private fun failureLine(reason: String, setup: Boolean): String = when (reason) {
-        "no hub found" -> if (!onWifi()) NO_WIFI else if (setup) "Other device not found. Same Wi-Fi? Vulti open?" else "Not found. Same Wi-Fi? Vulti open?"
+        "no hub found" -> if (setup) "Other device not found. Same Wi-Fi? Vulti open?" else "Not found. Same Wi-Fi? Vulti open?"
         "no vault" -> "No vault on this device"
         "name in use", "not a vault name" -> "Not renamed"
         "unknown device" -> "Not one of this vault's devices"
@@ -2553,7 +2553,6 @@ class Controller private constructor(context: Context) {
     fun entries(): List<Entry> = vault?.contents?.entries ?: emptyList()
 
     companion object {
-        const val NO_WIFI = "No Wi-Fi. Join the other device's network"
         /** At most this many files from one share. */
         const val SHARE_LIMIT = 20
         const val STALE_KEY = "This key no longer opens the vault"

@@ -115,22 +115,19 @@ enum HelpDone {
 }
 
 /// The (?) that opens a help sheet. Gone once its sheet's Got it is
-/// pressed, unless it carries `extra` (Leave has no other way in).
+/// pressed.
 struct HelpButton: View {
     let topic: HelpTopic
-    /// Shown under the pictures (How Vulti works: Leave shared logins).
-    var extra: AnyView?
     @State private var showing = false
     @AppStorage private var done: Bool
 
-    init(topic: HelpTopic, extra: AnyView? = nil) {
+    init(topic: HelpTopic) {
         self.topic = topic
-        self.extra = extra
         _done = AppStorage(wrappedValue: false, HelpDone.key(topic))
     }
 
     var body: some View {
-        if !done || extra != nil || showing { button }
+        if !done || showing { button }
     }
 
     private var button: some View {
@@ -143,7 +140,7 @@ struct HelpButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Help: \(topic.title)")
-        .sheet(isPresented: $showing) { HelpSheet(topic: topic, extra: extra).vultiTheme() }
+        .sheet(isPresented: $showing) { HelpSheet(topic: topic).vultiTheme() }
     }
 }
 
@@ -171,7 +168,6 @@ extension View {
 
 struct HelpSheet: View {
     let topic: HelpTopic
-    var extra: AnyView?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -194,7 +190,6 @@ struct HelpSheet: View {
                         }
                         .accessibilityElement(children: .combine)
                     }
-                    if let extra { extra.padding(.top, 6) }
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 16)
@@ -766,8 +761,6 @@ struct VultiMark: View {
 /// The top of the home screen: the logo, the name and what Vulti is for,
 /// with How Vulti works beside it.
 struct Brand: View {
-    /// Leave, for a device whose only logins are shared ones.
-    var leave: AnyView?
     var body: some View {
         VStack(spacing: 10) {
             VultiMark().frame(width: 64, height: 64).accessibilityHidden(true)
@@ -775,7 +768,7 @@ struct Brand: View {
             HStack(spacing: 2) {
                 Text("A private vault for passwords, files and 2FA codes")
                     .font(.subheadline).foregroundStyle(Palette.onSurfaceVariant).multilineTextAlignment(.center)
-                HelpButton(topic: .howItWorks, extra: leave)
+                HelpButton(topic: .howItWorks)
             }
         }
     }

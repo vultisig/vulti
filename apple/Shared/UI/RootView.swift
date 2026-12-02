@@ -82,20 +82,19 @@ struct RootView: View {
         }
     }
 
-    private var wifiHint: String? { model.onWifi ? nil : "No Wi-Fi. Join the other device's network" }
 
     @ViewBuilder private var content: some View {
         switch model.screen {
         case .loading:
             ProgressView()
         case .vaultName(let create):
-            VaultNameView(model: model, create: create, wifiHint: wifiHint)
+            VaultNameView(model: model, create: create)
         case .noSuchVault(let name):
             // Any device can create a vault and host its setup.
             ScrollView {
                 VStack(spacing: 24) {
                     Image(systemName: "questionmark.circle").font(.system(size: 72)).foregroundStyle(.secondary)
-                    CreateVaultConfirm(name: name, wifiHint: wifiHint) { model.createVault(name, devices: $0) }
+                    CreateVaultConfirm(name: name) { model.createVault(name, devices: $0) }
                     Button { model.scan() } label: { Label("Scan instead", systemImage: "qrcode.viewfinder") }
                         .buttonStyle(SecondaryStyle())
                     Quiet("Cancel") { model.done() }
@@ -106,7 +105,7 @@ struct RootView: View {
         case .setupQR(let slot, let qr):
             VStack(spacing: 24) {
                 if let j = model.join { JoinGraph(join: j) }
-                Guide(title: slot == 2 ? "Scan with your second device" : "Scan with your third device", hint: wifiHint)
+                Guide(title: slot == 2 ? "Scan with your second device" : "Scan with your third device", hint: nil)
                 QRImage(text: qr)
                 Quiet("Cancel") { model.done() }
             }
@@ -114,7 +113,7 @@ struct RootView: View {
         case .showQR(let title, let qr):
             VStack(spacing: 24) {
                 if let j = model.join { JoinGraph(join: j) }
-                Guide(title: title, hint: wifiHint)
+                Guide(title: title, hint: nil)
                 QRImage(text: qr)
                 Quiet("Cancel") { model.done() }
             }
@@ -130,7 +129,7 @@ struct RootView: View {
                 } else {
                     ProgressView().controlSize(.large)
                 }
-                Guide(title: title, hint: wifiHint ?? hint)
+                Guide(title: title, hint: hint)
                 Quiet("Cancel") { model.done() }
             }
             .padding(24)
@@ -139,7 +138,7 @@ struct RootView: View {
             ZStack(alignment: .bottom) {
                 QRScanner { model.scanned($0) }.ignoresSafeArea()
                 VStack(spacing: 16) {
-                    Text(wifiHint ?? "Point at the Vulti code")
+                    Text("Point at the Vulti code")
                         .font(.callout.weight(.medium))
                         .padding(.horizontal, 14).padding(.vertical, 8)
                         .background(.ultraThinMaterial, in: Capsule())
@@ -177,7 +176,7 @@ struct RootView: View {
             .padding(32)
         case .sharing(let qr):
             VStack(spacing: 24) {
-                Guide(title: "Scan with their device", hint: wifiHint ?? "A device that already shares scans it again to update")
+                Guide(title: "Scan with their device", hint: "A device that already shares scans it again to update")
                 QRImage(text: qr)
                 Button("Cancel", role: .cancel) { model.done() }.buttonStyle(SecondaryStyle())
             }
@@ -312,14 +311,13 @@ struct NameWarning: View {
 /// unseen, so a slip is caught.
 struct CreateVaultConfirm: View {
     let name: String
-    var wifiHint: String? = nil
     let create: (_ devices: Int) -> Void
     @State private var again = ""
     @State private var devices = 2
     @FocusState private var focused: Bool
 
     var body: some View {
-        Guide(title: "No vault on this device", hint: wifiHint ?? "Create one with that name?")
+        Guide(title: "No vault on this device", hint: "Create one with that name?")
         DeviceCountChoice(devices: $devices).frame(maxWidth: 400)
         VStack(spacing: 14) {
             CapsuleField(icon: "key", prompt: "Vault name again", text: $again, focused: $focused, secure: true)
@@ -458,7 +456,6 @@ extension View {
 struct VaultNameView: View {
     @ObservedObject var model: AppModel
     let create: Bool
-    let wifiHint: String?
     @State private var name = ""
     /// Add vault: the name again, since it is typed unseen and a slip
     /// would name the vault something nobody knows.
@@ -472,8 +469,7 @@ struct VaultNameView: View {
             VStack(spacing: 14) {
                 // Add vault has more to fit above the keyboard: its title alone.
                 if !create { Badge(systemImage: "lock.fill") }
-                Guide(title: create ? "Add vault" : "Unlock vault",
-                      hint: wifiHint)
+                Guide(title: create ? "Add vault" : "Unlock vault", hint: nil)
             }
             VStack(spacing: 14) {
                 CapsuleField(icon: "key", prompt: "Vault name", text: $name, focused: $focused, secure: true)
@@ -524,9 +520,7 @@ struct LockedHome: View {
         VStack(spacing: 20) {
             // What Vulti is, near the top while Get isn't in use.
             if !usingGet {
-                Brand(leave: model.hasMain ? nil : model.membership.map { m in
-                    AnyView(LeaveSharing(model: model, from: m.from))
-                }).padding(.top, 28)
+                Brand().padding(.top, 28)
                     .transition(.opacity.combined(with: .move(edge: .top)).combined(with: .scale(scale: 0.96)))
             }
             Spacer(minLength: 0)
@@ -619,9 +613,8 @@ struct LockedHome: View {
             if let notice = model.notice { Hint(notice) }
             ShareLines(model: model)
             VStack(spacing: 12) {
-                // No vault: Add vault is the one filled button, Scan (to join one) under it.
+                // No vault: Scan (to join one), then Add vault under it, the one filled button.
                 // With shared logins Get leads instead, and Add vault is a word after Scan.
-                if model.noVault && !model.canGet { addVaultPrimary }
                 if model.isMac {
                     HStack(spacing: 12) {
                         // No vault here: nothing to unlock.
@@ -633,6 +626,7 @@ struct LockedHome: View {
                             .buttonStyle(WordStyle())
                         if addVaultWord { addVault }
                     }
+                    if model.noVault && !model.canGet { addVaultPrimary }
                     HStack(spacing: 4) {
                         // No vault: the buttons say it all.
                         if showUnlock && !unlockHelpDone { Hint("Needs one of your other devices") }
@@ -646,9 +640,9 @@ struct LockedHome: View {
                             .buttonStyle(WordStyle())
                     }
                     if addVaultWord { addVault }
+                    if model.noVault && !model.canGet { addVaultPrimary }
                     HStack(spacing: 4) {
-                        if !model.onWifi { Hint("No Wi-Fi. Join the other device's network") }
-                        else if showUnlock && !unlockHelpDone { Hint("Scan a Vulti code, or Unlock to show one") }
+                        if showUnlock && !unlockHelpDone { Hint("Scan a Vulti code, or Unlock to show one") }
                         HelpButton(topic: .unlocking)
                     }
                 }

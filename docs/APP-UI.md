@@ -190,7 +190,7 @@ SSH keys) are never shared.
 - **`with me`** (unlocked): one row per shared site, names only, nothing to
   open. Under them "Shared by <name>" and a red **Leave** (confirm: "Remove
   the shared logins from this device?"). A device with no vault of its own
-  has the same line at the foot of How Vulti works, and under every Get
+  has the same line under every Get
   result (what was found, or "None found") on the locked home. Before the first update
   from an earlier version: "Scan <name>'s code again to see them".
 - Removed by the owner: the line "No longer shared" once, and the device
@@ -198,8 +198,8 @@ SSH keys) are never shared.
 
 ## Adding a vault
 
-- **The locked home with no vault**: **Add vault** (the one filled button)
-  and **Scan** under it, and the (?); no hint line.
+- **The locked home with no vault**: **Scan**, then **Add vault** (the one
+  filled button) under it, and the (?); no hint line.
 - **The host** (any device: Mac, Windows/Linux, iPhone, Android): the title
   "Add vault" (no badge, so the screen fits above the keyboard), **Vault
   name**, **Vault name again**, then one line under them: "Names don't
@@ -252,10 +252,6 @@ SSH keys) are never shared.
   an emergency key**, as the host does (above): its own share and the key
   it was sent open the vault here, so it too is unlocked, with no link. From a host that sends no key, "Vault created" says "Finish on
   your other device: save the emergency key".
-- Not on Wi-Fi: the hint line says "No Wi-Fi. Join the other device's network",
-  unless Tailscale is up on the device, or the device has a tailcat address
-  and any network (mobile data is then enough; docs/APP-PROTOCOL.md "Over
-  tailcat").
 
 ## Joining (setup and Add device)
 
@@ -353,7 +349,7 @@ Unlock: Add vault takes its place (Apple devices and Android).
   with "Needs one of your other devices". Phones: Scan as the primary,
   Unlock as the secondary, with "Scan a Vulti code, or Unlock to show one".
   That line goes, with its (?), once Got it is pressed on the unlocking
-  help ("No Wi-Fi" stays).
+  help.
   Unlock always asks for the vault name first; Scan never does, because
   the QR carries it.
 
@@ -932,8 +928,7 @@ biometrics. An unlock does not reset it (`docs/SPEC.md` 6.7).
 
 A (?) opens a sheet of two or three simple pictures, one line each, then
 "Got it". Got it hides that (?) for good on this device; a swipe down (Mac, Windows
-and Linux: Esc or a click outside) only closes the sheet and keeps it. The How Vulti works (?) stays on a
-device with no vault of its own, since Leave is there. Every sheet stays in the
+and Linux: Esc or a click outside) only closes the sheet and keeps it. Every sheet stays in the
 Help menu on Windows and Linux. Pictures are drawn
 in code in the app's gold, with the same words on every platform.
 
@@ -959,7 +954,8 @@ are "other device", this one "this device". Device names the user gave
 ## Scanning
 
 **A Vulti code as shown** (setup, unlock, sharing, Wi-Fi, the emergency
-key's QR screen): round dots and rounded corner squares, dark on a white
+key's QR screen): slightly rounded squares that touch (round dots with gaps
+read badly on a laptop webcam) and rounded corner squares, dark on a white
 card with a thin gold edge, and the Vulti shield in the middle. It uses
 error correction Q, so the shield's gap still scans; a saved image of the
 code stays plain.

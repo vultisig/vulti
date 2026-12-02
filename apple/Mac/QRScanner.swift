@@ -52,8 +52,9 @@ final class ScannerView: NSView, AVCaptureVideoDataOutputSampleBufferDelegate {
             showDenied()
             return
         }
-        session.sessionPreset = .high
         session.addInput(input)
+        // The most pixels the camera gives: a phone held at arm's length is small in the frame.
+        session.sessionPreset = [.hd4K3840x2160, .hd1920x1080, .high].first { session.canSetSessionPreset($0) } ?? .high
         let output = AVCaptureVideoDataOutput()
         output.alwaysDiscardsLateVideoFrames = true
         output.setSampleBufferDelegate(self, queue: frames)

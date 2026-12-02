@@ -142,7 +142,6 @@ fun VultiApp(
 ) {
     VultiTheme {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-            val wifiHint = if (state.onWifi) null else NO_WIFI
             // A new screen fades through with a slight zoom; updates to the
             // same screen (progress, results) do not animate here.
             AnimatedContent(
@@ -155,16 +154,16 @@ fun VultiApp(
                 label = "screen",
             ) { s ->
             when (s) {
-                Screen.Scan -> ScanScreen(wifiHint, camera, a)
+                Screen.Scan -> ScanScreen(camera, a)
                 Screen.VaultName -> VaultNameScreen(a)
-                is Screen.NoVault -> NoVaultScreen(s.name, wifiHint, a)
-                is Screen.Busy -> BusyScreen(s, wifiHint, a, state.join)
-                is Screen.ShowCode -> ShowCodeScreen(s.qr, s.title, wifiHint, a, state.join)
-                is Screen.ShareCode -> ShareCodeScreen(s.qr, wifiHint, a)
+                is Screen.NoVault -> NoVaultScreen(s.name, a)
+                is Screen.Busy -> BusyScreen(s, a, state.join)
+                is Screen.ShowCode -> ShowCodeScreen(s.qr, s.title, a, state.join)
+                is Screen.ShareCode -> ShareCodeScreen(s.qr, a)
                 is Screen.ShareAsk -> ShareAskScreen(s.name, a)
                 is Screen.Result -> ResultScreen(s, a, state.join)
                 is Screen.Sharing -> SharingScreen(s, a)
-                is Screen.Home -> LockedHome(s, state.hasMain, state.onWifi, a, state.sharedBy, state.openDialog == "leave",
+                is Screen.Home -> LockedHome(s, state.hasMain, a, state.sharedBy, state.openDialog == "leave",
                     state.hasOwnVault, state.sharedUpdatedMs, state.unsynced, state.noVault, state.getting)
                 is Screen.Unsynced -> UnsyncedScreen(s.list, state.sharedBy, a)
                 is Screen.AddLocked -> EntryForm(s, null, locked = true, s.site, s.username, s.password, a, scanTotp,
@@ -198,7 +197,7 @@ fun VultiApp(
                 Screen.Health -> HealthScreen(state, a)
                 Screen.ExportKey -> ExportKeyScreen(state.minPassphrase, a)
                 Screen.SaveKey -> ExportKeyScreen(state.minPassphrase, a, setup = true)
-                Screen.AddVault -> AddVaultScreen(state.onWifi, a)
+                Screen.AddVault -> AddVaultScreen(a)
                 is Screen.CheckKey -> CheckKeyScreen(s.error, state.checkingPicture, a)
                 is Screen.CheckPassphrase -> CheckPassphraseScreen(s.text, a)
                 is Screen.EmergencyKeyCode -> EmergencyKeyScreen(s.qr, state.checkingKey, a)
@@ -392,9 +391,9 @@ private fun Badge(icon: ImageVector) {
  * "Vault name"); this device hosts the setup. Without a typed name: Scan.
  */
 @Composable
-private fun NoVaultScreen(name: String?, wifiHint: String?, a: Actions) = CenteredPage {
+private fun NoVaultScreen(name: String?, a: Actions) = CenteredPage {
     if (name == null) {
-        Guide("No vault on this device", wifiHint)
+        Guide("No vault on this device")
         Primary("Scan", { a.startScan() }, Icons.QrScan)
         CancelButton { a.back() }
         return@CenteredPage
@@ -404,7 +403,7 @@ private fun NoVaultScreen(name: String?, wifiHint: String?, a: Actions) = Center
     var two by remember { mutableStateOf(true) }
     val same = sameVaultName(name, again)
     val go = { if (same) a.addVault(name, if (two) 2 else 3) { error = it } }
-    Guide("No vault on this device", wifiHint ?: "Create one with that name?")
+    Guide("No vault on this device", "Create one with that name?")
     DeviceCountChoice(two) { two = it }
     SecretField(again, { again = it; error = null }, "Vault name again",
         error ?: if (again.isNotEmpty() && !same) NAMES_DIFFER else null, last = true, onGo = go)
@@ -447,7 +446,7 @@ private fun DeviceCountChoice(two: Boolean, hint: String? = null, onTwo: (Boolea
 // -------------------------------------------------------------------- scan
 
 @Composable
-private fun ScanScreen(wifiHint: String?, camera: @Composable (Modifier) -> Unit, a: Actions) {
+private fun ScanScreen(camera: @Composable (Modifier) -> Unit, a: Actions) {
     LightSystemBars(false)
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         camera(Modifier.fillMaxSize())
@@ -460,7 +459,7 @@ private fun ScanScreen(wifiHint: String?, camera: @Composable (Modifier) -> Unit
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.6f), contentColor = Color.White) {
-                Text(wifiHint ?: "Point at the Vulti code", Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                Text("Point at the Vulti code", Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                     style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
             }
             // After a few seconds with no code: a picture emergency key is read from the image, not the camera.
@@ -508,26 +507,26 @@ private fun LightSystemBars(light: Boolean) {
 // ------------------------------------------------------------ busy / result
 
 @Composable
-private fun BusyScreen(s: Screen.Busy, wifiHint: String?, a: Actions, join: JoinProgress? = null) = CenteredPage {
+private fun BusyScreen(s: Screen.Busy, a: Actions, join: JoinProgress? = null) = CenteredPage {
     if (join != null) JoinGraph(join)
     else if (s.done) StatusIcon(Icons.CheckCircle, linkedGreen)
     else CircularProgressIndicator(Modifier.size(56.dp), strokeWidth = 5.dp)
-    Guide(s.title, wifiHint ?: s.hint)
+    Guide(s.title, s.hint)
     CancelButton { a.cancel() }
 }
 
 @Composable
-private fun ShowCodeScreen(qr: String, title: String, wifiHint: String?, a: Actions, join: JoinProgress? = null) = CenteredPage {
+private fun ShowCodeScreen(qr: String, title: String, a: Actions, join: JoinProgress? = null) = CenteredPage {
     if (join != null) JoinGraph(join)
-    Guide(title, wifiHint)
+    Guide(title)
     QrCard(qr)
     CancelButton { a.cancel() }
 }
 
 /** Owner: the share QR (APP-UI.md "Sharing", "Share with a phone"). */
 @Composable
-private fun ShareCodeScreen(qr: String, wifiHint: String?, a: Actions) = CenteredPage {
-    Guide("Scan with their device", wifiHint ?: "A device that already shares scans it again to update")
+private fun ShareCodeScreen(qr: String, a: Actions) = CenteredPage {
+    Guide("Scan with their device", "A device that already shares scans it again to update")
     QrCard(qr)
     CancelButton { a.cancel() }
 }
@@ -581,7 +580,7 @@ private fun SharingScreen(s: Screen.Sharing, a: Actions) = CenteredPage {
 
 /** Get and Add belong to the main vault; a phone without one shows only Scan and Unlock. */
 @Composable
-private fun LockedHome(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Actions,
+private fun LockedHome(s: Screen.Home, hasMain: Boolean, a: Actions,
                        sharedBy: String? = null, leaveOpen: Boolean = false, hasOwnVault: Boolean = true, updatedMs: Long = 0,
                        unsynced: Int = 0, noVault: Boolean = false, getting: Boolean = false) {
     // How Vulti works: opens by itself the first time, then from the (?).
@@ -593,14 +592,14 @@ private fun LockedHome(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Act
         // A faint gold grid behind everything (as on Apple), edge to edge: under the insets too.
         if (gridAlpha > 0f) Lattice(Modifier.fillMaxSize().graphicsLayer { alpha = gridAlpha })
         // Shared logins are not named here: Get just finds them. A phone whose
-        // only logins are shared ones has Leave at the foot of How Vulti works.
-        LockedHomeContent(s, hasMain, onWifi, a, if (hasOwnVault) null else sharedBy, leaveOpen, updatedMs, unsynced, noVault, hasOwnVault, getting) { usingGet = it }
+        // only logins are shared ones has Leave under each Get result.
+        LockedHomeContent(s, hasMain, a, if (hasOwnVault) null else sharedBy, leaveOpen, updatedMs, unsynced, noVault, hasOwnVault, getting) { usingGet = it }
     }
 }
 
 /** The top of the home screen: the logo, the name and what Vulti is for, with How Vulti works beside it. */
 @Composable
-private fun Brand(modifier: Modifier = Modifier, leave: (@Composable () -> Unit)? = null) {
+private fun Brand(modifier: Modifier = Modifier) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = modifier) {
         VultiMark(Modifier.size(64.dp))
@@ -610,7 +609,7 @@ private fun Brand(modifier: Modifier = Modifier, leave: (@Composable () -> Unit)
             Text("A private vault for passwords, files and 2FA codes", style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
                 modifier = Modifier.weight(1f, fill = false))
-            HelpButton(HelpTopic.HowItWorks, extra = leave)
+            HelpButton(HelpTopic.HowItWorks)
         }
     }
 }
@@ -641,13 +640,22 @@ fun VultiMark(modifier: Modifier = Modifier, paper: Color = MaterialTheme.colorS
 }
 
 @Composable
-private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean, a: Actions,
+private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, a: Actions,
                               sharedBy: String?, leaveOpen: Boolean, updatedMs: Long = 0, unsynced: Int = 0,
                               noVault: Boolean = false, hasOwnVault: Boolean = true, getting: Boolean = false,
                               onUsingGet: (Boolean) -> Unit = {}) {
     if (!hasMain) {
         LaunchedEffect(Unit) { onUsingGet(false) }
-        CenteredPage { Brand(); UnlockButtons(null, onWifi, a, addVault = true, unlock = !noVault) }
+        // Laid out as with a vault (the logo 28dp from the top, the buttons at the foot), so nothing moves once one is added.
+        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = Gutter),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
+                Brand(Modifier.widthIn(max = 480.dp).padding(top = 28.dp, bottom = 16.dp))
+            }
+            Box(Modifier.fillMaxWidth().padding(bottom = 24.dp), contentAlignment = Alignment.Center) {
+                UnlockButtons(null, a, addVault = true, unlock = !noVault)
+            }
+        }
         return
     }
     val asked = s.found?.site ?: s.notFound ?: ""
@@ -697,7 +705,7 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
                 AnimatedVisibility(!usingGet,
                     enter = fadeIn(tween(320)) + expandVertically(tween(320)),
                     exit = fadeOut(tween(200)) + shrinkVertically(tween(320))) {
-                    Brand(Modifier.padding(bottom = 56.dp), leave = sharedBy?.let { from -> { SharedByLine(from, leaveOpen, a, updatedMs) } })
+                    Brand(Modifier.padding(bottom = 56.dp))
                 }
                 // Saves made while locked that have not joined the vault yet; a tap lists them.
                 AnimatedVisibility(unsynced > 0 && !usingGet, enter = fadeIn(tween(250)), exit = fadeOut(tween(200))) { UnsyncedLabel(unsynced, a) }
@@ -807,7 +815,7 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
                         }
                     }
                     // Only shared logins here: who shared them, and Leave, under what Get found.
-                    sharedBy?.let { from -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { SharedByLine(from, false, a, updatedMs) } }
+                    sharedBy?.let { from -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { SharedByLine(from, leaveOpen, a, updatedMs) } }
                   }
                 }
                 AnimatedVisibility(shownNone != null,
@@ -822,7 +830,7 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
                         }
                         Word("Add", { a.openAddLocked(fullSite(none)) }, Modifier.padding(top = 12.dp), icon = Icons.Add)
                         // Only shared logins here: who shared them, and Leave.
-                        sharedBy?.let { from -> Box(Modifier.padding(top = 20.dp)) { SharedByLine(from, false, a, updatedMs) } }
+                        sharedBy?.let { from -> Box(Modifier.padding(top = 20.dp)) { SharedByLine(from, leaveOpen, a, updatedMs) } }
                     }
                 }
             }
@@ -832,7 +840,7 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, onWifi: Boolean,
             exit = fadeOut(tween(200)) + slideOutVertically(tween(200)) { it / 4 }) {
             Box(Modifier.fillMaxWidth().padding(bottom = 24.dp), contentAlignment = Alignment.Center) {
                 // Only shared logins here: Get leads, then Scan and Add vault in place of Unlock.
-                UnlockButtons(s.note, onWifi, a, addVault = !hasOwnVault, unlock = hasOwnVault, getAbove = true)
+                UnlockButtons(s.note, a, addVault = !hasOwnVault, unlock = hasOwnVault, getAbove = true)
             }
         }
     }
@@ -902,26 +910,25 @@ private fun FileCard(label: String, fileName: String, unlock: () -> Unit) {
 
 /** Scan another device's code (primary), or Unlock to show one for another phone. */
 @Composable
-private fun UnlockButtons(note: String?, onWifi: Boolean, a: Actions, addVault: Boolean = false, unlock: Boolean = true,
+private fun UnlockButtons(note: String?, a: Actions, addVault: Boolean = false, unlock: Boolean = true,
                           getAbove: Boolean = false) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         note?.let { Hint(it, Modifier.padding(bottom = 24.dp)) }
-        // No vault: Add vault is the one filled button, Scan (to join one) under it.
+        // No vault: Scan (to join one), then Add vault under it, the one filled button.
         // With Get above (shared logins), Get leads and Add vault is a word after Scan.
         val primary = addVault && !unlock && !getAbove
-        if (primary) Primary("Add vault", { a.openAddVault() }, Icons.Add)
         // Get above is the lead; unlocking is the way to the full list.
         // Plain gold words, no outline: they sit quietly under the search field.
-        Word("Scan", { a.startScan() }, if (primary) Modifier.padding(top = 4.dp) else Modifier, icon = Icons.QrScan)
+        Word("Scan", { a.startScan() }, icon = Icons.QrScan)
+        if (primary) Box(Modifier.padding(top = 8.dp)) { Primary("Add vault", { a.openAddVault() }, Icons.Add) }
         // No vault here (unlock false): nothing to unlock.
         if (unlock) Word("Unlock", { a.startUnlock() }, Modifier.padding(top = 4.dp), icon = Icons.Lock)
         // A device with no vault can host a new one (any device can host setup).
         if (addVault && !primary) Word("Add vault", { a.openAddVault() }, Modifier.padding(top = 4.dp), icon = Icons.Add)
         Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             // No vault: the buttons say it all.
-            // The explainer goes with the (?): once its Got it is pressed, both are gone for good. No Wi-Fi is a warning and stays.
-            if (!onWifi) Hint(NO_WIFI)
-            else if (unlock && !HelpDone.isDone(androidx.compose.ui.platform.LocalContext.current, HelpTopic.Unlocking)) Hint("Scan a Vulti code, or Unlock to show one")
+            // The explainer goes with the (?): once its Got it is pressed, both are gone for good.
+            if (unlock && !HelpDone.isDone(androidx.compose.ui.platform.LocalContext.current, HelpTopic.Unlocking)) Hint("Scan a Vulti code, or Unlock to show one")
             HelpButton(HelpTopic.Unlocking)
         }
     }
@@ -1306,7 +1313,7 @@ internal fun KeyNotSavedLine(a: Actions) {
  * name is typed like a vault name and remembered nowhere.
  */
 @Composable
-private fun AddVaultScreen(onWifi: Boolean, a: Actions) = CenteredPage {
+private fun AddVaultScreen(a: Actions) = CenteredPage {
     var name by remember { mutableStateOf("") }
     var again by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -1314,7 +1321,7 @@ private fun AddVaultScreen(onWifi: Boolean, a: Actions) = CenteredPage {
     val same = name.isNotBlank() && sameVaultName(name, again)
     val go = { if (same) a.addVault(name, if (two) 2 else 3) { error = it } }
     // Its title alone: there is more to fit above the keyboard.
-    Guide("Add vault", if (onWifi) null else NO_WIFI)
+    Guide("Add vault")
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SecretField(name, { name = it; error = null }, "Vault name", error)
         SecretField(again, { again = it; error = null }, "Vault name again",

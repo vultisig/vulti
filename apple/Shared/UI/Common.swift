@@ -162,7 +162,9 @@ struct QRMatrix {
         var dots = Path()
         for y in 0..<n {
             for x in 0..<n where isDark(x, y) && !inFinder(x, y) && !inMiddle(x, y) {
-                dots.addEllipse(in: CGRect(x: CGFloat(x) * u, y: CGFloat(y) * u, width: u, height: u).insetBy(dx: u * 0.08, dy: u * 0.08))
+                // Touching squares, slightly rounded: round dots with gaps read badly on a webcam.
+                dots.addRoundedRect(in: CGRect(x: CGFloat(x) * u, y: CGFloat(y) * u, width: u, height: u),
+                                    cornerSize: CGSize(width: u * 0.3, height: u * 0.3))
             }
         }
         ctx.fill(dots, with: .color(Self.ink))
