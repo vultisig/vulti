@@ -7,8 +7,8 @@ name: desktop
 on:
   push:
     branches: [main]
-    # A v* tag also publishes a GitHub release with the installers and
-    # vulti-agent (the release job, below).
+    # A v* tag also publishes a GitHub release with vulti-agent (the release
+    # job, below).
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -143,24 +143,6 @@ jobs:
             desktop/build/compose/binaries/main/rpm/*.rpm
           if-no-files-found: error
 
-      # vulti-agent (docs/REMOTE-AGENT.md) for AI agents on Linux servers: the
-      # release asset vulti-agent-linux-<arch>.tar.gz, checked to start.
-      - name: vulti-agent
-        if: runner.os == 'Linux'
-        working-directory: desktop
-        run: |
-          ./gradlew agentTar -PagentRes=${{ matrix.res }} --no-daemon
-          t=$(mktemp -d)
-          tar xzf build/dist/vulti-agent-${{ matrix.res }}.tar.gz -C "$t"
-          "$t/vulti-agent/bin/vulti-agent" --dir "$t/state" status | grep -q "Nothing shared yet"
-
-      - uses: actions/upload-artifact@v4
-        if: runner.os == 'Linux'
-        with:
-          name: vulti-agent-${{ matrix.res }}
-          path: desktop/build/dist/vulti-agent-${{ matrix.res }}.tar.gz
-          if-no-files-found: error
-
       - name: Package scripts (install, reinstall, remove)
         # The .deb on this runner, the .rpm in Fedora: postinst / postrm did their work.
         if: runner.os == 'Linux'
@@ -177,13 +159,66 @@ jobs:
           name: test-reports-${{ matrix.res }}
           path: desktop/build/reports/tests/
 
-  # On a v* tag: a release with the installers and the vulti-agent tarballs.
+  # vulti-agent (docs/REMOTE-AGENT.md) for AI agents on Linux servers, apart
+  # from the desktop job so a release does not wait on the app's tests: the
+  # release asset vulti-agent-linux-<arch>.tar.gz with the core and libtailcat
+  # for that Linux, after its own test (RemoteAgentTest) and a start check.
+  agent:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            jna: linux-x86-64
+            res: linux-x64
+          - os: ubuntu-24.04-arm
+            jna: linux-aarch64
+            res: linux-arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Native core and libtailcat
+        # Debug for the test (it loads target/debug), release in the tarball.
+        run: |
+          cargo build -p vulti-ffi
+          cargo build --release -p vulti-ffi
+          mkdir -p "desktop/native/${{ matrix.jna }}"
+          cp target/release/libvulti_ffi.so "desktop/native/${{ matrix.jna }}/"
+          sh scripts/build-tailcat.sh host
+
+      - name: Test and pack
+        working-directory: desktop
+        run: |
+          ./gradlew test --tests com.vulti.desktop.core.RemoteAgentTest agentTar -PagentRes=${{ matrix.res }} --no-daemon
+          t=$(mktemp -d)
+          tar xzf build/dist/vulti-agent-${{ matrix.res }}.tar.gz -C "$t"
+          "$t/vulti-agent/bin/vulti-agent" --dir "$t/state" status | grep -q "Nothing shared yet"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vulti-agent-${{ matrix.res }}
+          path: desktop/build/dist/vulti-agent-${{ matrix.res }}.tar.gz
+          if-no-files-found: error
+
+  # On a v* tag: a release with the vulti-agent tarballs (the installers join
+  # once the desktop job passes; until then it does not hold the release up).
   # The Mac app's remote-agent prompt downloads
   # releases/latest/download/vulti-agent-linux-<x64|arm64>.tar.gz, so those
   # names must stay as they are and the release must not be a prerelease.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: desktop
+    needs: agent
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -191,7 +226,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: dist
-          pattern: vulti-*
+          pattern: vulti-agent-*
           merge-multiple: true
       - name: Publish
         env:
