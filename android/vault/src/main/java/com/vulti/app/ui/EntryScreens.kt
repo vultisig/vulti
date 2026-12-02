@@ -1102,7 +1102,7 @@ private fun CodeTargetRow(e: Entry, onClick: () -> Unit) {
 private fun codeLooksLike(e: Entry, t: Totp): Boolean {
     fun squash(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
     val issuer = squash(t.issuer)
-    val name = squash(e.host.substringBefore('.'))
+    val name = squash(shownSite(e.host).substringBefore('.'))
     if (issuer.isNotEmpty() && name.isNotEmpty() && (name in issuer || issuer in name)) return true
     return issuer.isEmpty() && t.account.isNotEmpty() && e.username.equals(t.account, ignoreCase = true)
 }

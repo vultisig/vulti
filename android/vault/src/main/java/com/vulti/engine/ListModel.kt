@@ -7,6 +7,7 @@ import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.FileRef
 import uniffi.vulti_ffi.folderPath
 import uniffi.vulti_ffi.itemSearchText
+import uniffi.vulti_ffi.normalizeHost
 import java.util.Locale
 
 enum class Sort(val label: String) {
@@ -48,15 +49,35 @@ fun shownKinds(entries: List<Entry>, current: Kind): List<Kind> =
 fun titleOf(e: Entry): String = e.file?.label ?: e.item?.let(Items::title) ?: shownSite(e.host)
 
 /**
- * A stored site as the list names, sorts and groups it: without a leading
- * "www.", so logins saved with one (older imports) file under their own
- * name. "www.com" stays as it is.
+ * A site without a leading "www." (what a new login is stored as, and what
+ * an import tells duplicates by). "www.com" stays as it is.
  */
-fun shownSite(host: String): String =
+fun withoutWww(host: String): String =
     if (host.startsWith("www.", ignoreCase = true) && host.substring(4).contains('.')) host.substring(4) else host
 
-/** The key site rows group logins by: one site with or without "www.". */
-fun listSiteKey(host: String): String = shownSite(host).lowercase()
+private val roots = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+/**
+ * A stored site as the list names, sorts and groups it: its registrable
+ * domain (the core's `normalizeHost`, by the public suffix list), so
+ * "beta.foreflight.com" is "foreflight.com", under F, with the site's other
+ * logins. Anything that is not a domain (an address, "localhost") is shown
+ * without a leading "www.".
+ */
+fun shownSite(host: String): String {
+    if (host.isEmpty()) return host
+    roots[host]?.let { return it }
+    val root = try { normalizeHost(host) } catch (e: Exception) { withoutWww(host) }
+    if (roots.size > 50_000) roots.clear()
+    roots[host] = root
+    return root
+}
+
+/** The key an import tells duplicate logins by: one site with or without "www.". */
+fun listSiteKey(host: String): String = withoutWww(host).lowercase()
+
+/** The key site rows group logins by: one registrable domain. */
+fun rootSiteKey(host: String): String = shownSite(host).lowercase()
 
 /** What Name order goes by: a file's label, an item's title, a login's site. */
 private fun nameOf(e: Entry): String = titleOf(e).lowercase()
@@ -79,7 +100,7 @@ fun visibleEntries(entries: List<Entry>, query: String, sort: Sort, kind: Kind =
         val item = e.item
         if (f != null) f.label.lowercase().contains(q) || f.name.lowercase().contains(q)
         else if (item != null) itemSearchText(item).contains(q) || e.notes.lowercase().contains(q)
-        else e.host.lowercase().contains(q) || e.username.lowercase().contains(q)
+        else e.host.lowercase().contains(q) || shownSite(e.host).lowercase().contains(q) || e.username.lowercase().contains(q)
     }
     return when (sort) {
         Sort.NAME -> matching.sortedWith(byName)
@@ -135,7 +156,7 @@ sealed class ListRow {
 }
 
 /** A site row's key (and the site page's), apart from entry ids. */
-fun siteRowKey(host: String): String = "site:" + listSiteKey(host)
+fun siteRowKey(host: String): String = "site:" + rootSiteKey(host)
 
 /** A letter section of the long list. */
 class ListSection(val letter: String, val rows: List<ListRow>) {
@@ -144,14 +165,14 @@ class ListSection(val letter: String, val rows: List<ListRow>) {
 
 /** [byName] (in Name order) as letter sections, "#" first, with the logins of one site (two or more) as one site row. */
 fun sections(byName: List<Entry>): List<ListSection> {
-    val bySite = byName.filter(::groupable).groupBy { listSiteKey(it.host) }
+    val bySite = byName.filter(::groupable).groupBy { rootSiteKey(it.host) }
     val rows = LinkedHashMap<String, MutableList<ListRow>>()
     val placed = HashSet<String>()
     for (e in byName) {
         val letter = letterOf(titleOf(e))
-        val same = if (groupable(e)) bySite[listSiteKey(e.host)] else null
+        val same = if (groupable(e)) bySite[rootSiteKey(e.host)] else null
         val row = if (same != null && same.size > 1) {
-            if (!placed.add(listSiteKey(e.host))) continue
+            if (!placed.add(rootSiteKey(e.host))) continue
             ListRow.Site(shownSite(e.host), same.sortedWith(byUsername))
         } else ListRow.One(e)
         rows.getOrPut(letter) { mutableListOf() } += row
@@ -164,7 +185,7 @@ fun rowCount(sections: List<ListSection>): Int = sections.sumOf { it.rows.size }
 
 /** A site page: the logins of [host] among [entries], by username. */
 fun siteLogins(entries: List<Entry>, host: String): List<Entry> =
-    entries.filter { groupable(it) && listSiteKey(it.host) == listSiteKey(host) }.sortedWith(byUsername)
+    entries.filter { groupable(it) && rootSiteKey(it.host) == rootSiteKey(host) }.sortedWith(byUsername)
 
 /** A site row's second line. */
 fun accountsLine(n: Int): String = if (n == 1) "1 account" else "$n accounts"

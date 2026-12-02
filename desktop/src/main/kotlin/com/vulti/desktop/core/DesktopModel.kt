@@ -39,7 +39,7 @@ import com.vulti.engine.AutoSync
 import com.vulti.engine.AutoSyncListener
 import com.vulti.engine.Engine
 import com.vulti.engine.FileTree
-import com.vulti.engine.shownSite
+import com.vulti.engine.withoutWww
 import com.vulti.engine.EngineListener
 import com.vulti.engine.GetThrottle
 import com.vulti.engine.GetThrottledException
@@ -1508,7 +1508,7 @@ class DesktopModel(
                            loginPage: String) = onMain {
         val v = vault ?: return@onMain
         // A new login is kept without a leading "www."; an edit keeps its site as typed.
-        val host = siteToHost(site)?.let { if (id == null) shownSite(it) else it } ?: run { formError("Not a site"); return@onMain }
+        val host = siteToHost(site)?.let { if (id == null) withoutWww(it) else it } ?: run { formError("Not a site"); return@onMain }
         // The login page: only what normalizeLoginUrl keeps (SPEC.md 6.20); nothing removes it.
         val page = loginPage.trim().takeIf { it.isNotEmpty() }?.let { try { normalizeLoginUrl(it, host) } catch (e: Exception) { null } }
         val form = screen as? Screen.Edit

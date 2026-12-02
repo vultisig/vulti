@@ -367,8 +367,16 @@ Unlock: Add vault takes its place (Apple devices and Android).
 - **Sites without "www."** A new login (typed, imported, shared or saved
   from a browser) is kept without a leading "www.": an import of
   `https://www.bank.com/login` is the site `bank.com`, with that address as
-  its login page. A login already stored with one is named, sorted (under
-  B, not W) and grouped as if it had none. An edit keeps the site as typed.
+  its login page. An edit keeps the site as typed.
+- **Sites by their root domain.** The list, the headings and site rows
+  name, sort and group a login by its site's registrable domain (the
+  core's `normalizeHost`, by the public suffix list): `beta.foreflight.com`
+  and `www.foreflight.com` are both `foreflight.com`, under F, in one site
+  row with `foreflight.com`'s own logins; `login.bbc.co.uk` is `bbc.co.uk`.
+  Search finds them by either name. What is stored is unchanged (the whole
+  site, so the detail still shows `beta.foreflight.com`), and an import
+  still tells duplicates apart by the whole site. An address or a name
+  that is not a domain (`localhost`) is shown as it is.
 - **Long lists.** With sort **Name**, no search and the pill on **All**:
   - **Recent** comes first: up to 5 entries of the current filter opened
     on this device in this vault, newest first, hidden while there are
