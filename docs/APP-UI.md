@@ -1001,11 +1001,16 @@ answers "No vault".
   on the first page; on a login's page **Get: github.com:jpthor**, which
   gets that login only (a new approval, a fresh code, filled again).
   **Edit** at the top right of a login's page opens a form (Site, Username,
-  Password with Show) and **Save**: the app asks its user check ("Save
+  Password with **Generate** and Show) and **Save**: the app asks its user check ("Save
   github.com") and saves, with no form of its own; the login's notes and
   code stay. Unlocked, the login changes ("Saved."). Locked, it is a locked
   Edit ("Saved. Approve it at next unlock."), and Get here has the change
-  at once. A login got through the extension counts as used for Recent.
+  at once. **Generate** (also on the popup's Add) asks the app for a new
+  password, the forms' Generate with its kept options, and shows it. Once
+  Vulti has saved a new password, the extension also fills it into the
+  page's new-password fields (new and confirm) and the old one into a
+  current-password field, and adds "New password filled on this page.";
+  it never presses the page's button. A login got through the extension counts as used for Recent.
   Several logins: those in Recent first under "Recent", then "All", once
   the app marks them.
   Shared logins have no code when **Share 2FA codes** is off. Several logins: first a page listing them ("2 logins",

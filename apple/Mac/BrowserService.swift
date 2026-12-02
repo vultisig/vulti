@@ -103,6 +103,16 @@ private struct ModelActions: BrowserActions {
         await model?.browserUsed(host: host, username: username)
     }
 
+    /// The forms' Generate, with their kept options (VaultViews `generator.*`).
+    func generate() async -> String? {
+        let d = UserDefaults.standard
+        let words = d.object(forKey: "generator.words") as? Int ?? 3
+        let style = PasswordStyle(words: UInt8(clamping: min(max(words, 2), 5)),
+                                  digits: d.object(forKey: "generator.digits") as? Bool ?? true,
+                                  special: d.object(forKey: "generator.special") as? Bool ?? true)
+        return try? generatePassword(style: style)
+    }
+
     func edit(host: String, before: String, username: String, password: String) async -> Result<Bool, BrowserFailure> {
         guard let model else { return .failure(BrowserFailure("Vulti is closing")) }
         return await model.browserEdit(host: host, before: before, username: username, password: password)

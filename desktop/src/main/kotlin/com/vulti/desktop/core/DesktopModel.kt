@@ -2747,6 +2747,9 @@ class DesktopModel(
     private val browserActions = object : BrowserActions {
         override fun used(host: String, username: String) { if (hasMain) usedLogin(host, username) }
 
+        /** The forms' Generate, with their kept options. */
+        override fun generate(): String? = generatePassword().ifEmpty { null }
+
         /**
          * Edit from the browser extension: the login on [host] named [before]
          * gets [username] and [password], its notes and code kept. No form:

@@ -67,6 +67,13 @@ class BrowserBridgeTest : LoopbackHarness() {
             BrowserRequests.handle(mapOf("type" to "save", "host" to "a.com", "username" to "u", "password" to "p"), f))
     }
 
+    /** Generate: the app's generator; an app without one says the request is unknown. */
+    @Test fun generateRequest() {
+        assertEquals(mapOf("ok" to false, "error" to "unrecognised request"), BrowserRequests.handle(mapOf("type" to "generate"), Fake()))
+        val gen = object : BrowserActions by Fake() { override fun generate() = "BridgeOrbitTiger482!" }
+        assertEquals(mapOf("ok" to true, "password" to "BridgeOrbitTiger482!"), BrowserRequests.handle(mapOf("type" to "generate"), gen))
+    }
+
     /** A login the extension filled is noted for Recent; nothing comes back. */
     @Test fun usedIsNoted() {
         val f = Fake()
@@ -193,6 +200,11 @@ class BrowserBridgeTest : LoopbackHarness() {
         assertTrue(d.state.raise > raised, "window raised")
         d.model.saveEntry(null, form.site, form.username, form.password, "", true, null)
         assertEquals(mapOf("ok" to true, "locked" to false), unlockedSave.get(10, TimeUnit.SECONDS))
+
+        // Generate: the forms' generator, no user check.
+        val generated = request(mapOf("type" to "generate"))
+        assertEquals(true, generated["ok"])
+        assertTrue((generated["password"] as String).length >= 12, "a password")
 
         // Edit while unlocked: one user check, then that login changes; no form.
         val checks = d.platform.userCheck.asked.size
