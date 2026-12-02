@@ -2748,6 +2748,63 @@ class DesktopModel(
 
     /** The extension's requests, from the bridge's threads. */
     private val browserActions = object : BrowserActions {
+        override fun used(host: String, username: String) { if (hasMain) usedLogin(host, username) }
+
+        /** The forms' Generate, with their kept options. */
+        override fun generate(): String? = generatePassword().ifEmpty { null }
+
+        /**
+         * Edit from the browser extension: the login on [host] named [before]
+         * gets [username] and [password], its notes and code kept. No form:
+         * one user check ("Save host"). Unlocked, the vault's login changes.
+         * Locked, a locked Edit, approved at the next unlock. True: saved while locked.
+         */
+        override fun edit(host: String, before: String, username: String, password: String): Result<Boolean> {
+            if (!hasMain) return Result.failure(BrowserFailure("No vault"))
+            val site = siteToHost(host) ?: return Result.failure(BrowserFailure("Not a site"))
+            val wait = quick.waitSeconds()
+            if (wait > 0) return Result.failure(BrowserFailure(tooManyTries(wait)))
+            val answer = CompletableFuture<Result<Boolean>>()
+            auth.execute {
+                answer.complete(try {
+                    if (keyProblem != null) Result.failure(BrowserFailure(keyProblem!!))
+                    else if (!verify("Save $site")) Result.failure(BrowserFailure("Cancelled"))
+                    else {
+                        openKeyWindow()
+                        val v = vault
+                        if (v != null) {
+                            val old = v.contents.entries.firstOrNull {
+                                !it.deleted && it.file == null && it.item == null && it.username == before && siteToHost(it.host) == site
+                            }
+                            if (old == null) Result.failure(BrowserFailure("This login is no longer in the vault."))
+                            else {
+                                v.edit(old, old.host, username, password, old.notes, old.quick, old.totp, old.loginUrl)
+                                Result.success(false)
+                            }
+                        } else {
+                            if (quick.isDirty) try { quick.rebuildIfApproved() } catch (e: Exception) { warn("quick rebuild", e) }
+                            val was = quick.lookup(site).firstOrNull { it.username == before }
+                            if (was == null) Result.failure(BrowserFailure("This login is no longer saved for this site."))
+                            else {
+                                // The one "Save" check covers the whole Edit, the lookup and then the save
+                                // (as the Mac's one grant does): the quick tier counts it again for the save.
+                                quick.approved()
+                                quick.saveLocked(site, username, password, was.totp, was.notes, before, toShared = false, loginUrl = null)
+                                io.execute { checkReminder() }
+                                Result.success(true)
+                            }
+                        }
+                    }
+                } catch (e: NotApprovedException) {
+                    Result.failure(BrowserFailure("Not approved"))
+                } catch (e: Exception) {
+                    warn("browser edit", e)
+                    Result.failure(BrowserFailure("Not saved"))
+                })
+            }
+            return try { answer.get() } catch (e: Exception) { Result.failure(BrowserFailure("Vulti is closing")) }
+        }
+
         /** Fill: the Get flow for exactly this host. One user check, one lookup; first the quick store's rebuild if it is behind. */
         override fun query(host: String): Result<List<Credential>> {
             if (!hasMain && vault == null) return Result.failure(BrowserFailure("No vault"))

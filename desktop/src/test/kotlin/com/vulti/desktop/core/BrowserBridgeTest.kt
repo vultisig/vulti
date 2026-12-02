@@ -30,6 +30,13 @@ class BrowserBridgeTest : LoopbackHarness() {
 
     private class Fake : BrowserActions {
         val queried = mutableListOf<String>()
+        val used = mutableListOf<Pair<String, String>>()
+        override fun used(host: String, username: String) { used += host to username }
+        val edits = mutableListOf<List<String>>()
+        override fun edit(host: String, before: String, username: String, password: String): Result<Boolean> {
+            edits += listOf(host, before, username, password)
+            return if (before == "me") Result.success(true) else Result.failure(BrowserFailure("Not saved"))
+        }
         override fun query(host: String): Result<List<Credential>> {
             queried += host
             return if (host == "bank.com") Result.success(listOf(Credential("me", "pw"))) else Result.failure(BrowserFailure("Cancelled"))
@@ -58,6 +65,33 @@ class BrowserBridgeTest : LoopbackHarness() {
         assertEquals(listOf(mapOf("username" to "me", "password" to "pw")), r["credentials"])
         assertEquals(mapOf("ok" to true, "locked" to true),
             BrowserRequests.handle(mapOf("type" to "save", "host" to "a.com", "username" to "u", "password" to "p"), f))
+    }
+
+    /** Generate: the app's generator; an app without one says the request is unknown. */
+    @Test fun generateRequest() {
+        assertEquals(mapOf("ok" to false, "error" to "unrecognised request"), BrowserRequests.handle(mapOf("type" to "generate"), Fake()))
+        val gen = object : BrowserActions by Fake() { override fun generate() = "BridgeOrbitTiger482!" }
+        assertEquals(mapOf("ok" to true, "password" to "BridgeOrbitTiger482!"), BrowserRequests.handle(mapOf("type" to "generate"), gen))
+    }
+
+    /** A login the extension filled is noted for Recent; nothing comes back. */
+    @Test fun usedIsNoted() {
+        val f = Fake()
+        assertEquals(mapOf("ok" to true), BrowserRequests.handle(mapOf("type" to "used", "host" to "bank.com", "username" to "me"), f))
+        assertEquals(mapOf("ok" to false, "error" to "missing host"), BrowserRequests.handle(mapOf("type" to "used", "username" to "me"), f))
+        assertEquals(listOf("bank.com" to "me"), f.used)
+    }
+
+    /** Edit names the login by its username before; without a new one the username stays. */
+    @Test fun editRequest() {
+        val f = Fake()
+        assertEquals(mapOf("ok" to true, "locked" to true), BrowserRequests.handle(
+            mapOf("type" to "edit", "host" to "bank.com", "username" to "me", "new_username" to "me2", "password" to "p2"), f))
+        assertEquals(mapOf("ok" to false, "error" to "Not saved"), BrowserRequests.handle(
+            mapOf("type" to "edit", "host" to "bank.com", "username" to "you", "password" to "p3"), f))
+        assertEquals(mapOf("ok" to false, "error" to "empty password"), BrowserRequests.handle(
+            mapOf("type" to "edit", "host" to "bank.com", "username" to "me", "password" to ""), f))
+        assertEquals(listOf(listOf("bank.com", "me", "me2", "p2"), listOf("bank.com", "you", "you", "p3")), f.edits)
     }
 
     /** A login with 2FA carries its current code and seconds left, never the secret (RFC 6238 vector, T = 59). */
@@ -166,12 +200,26 @@ class BrowserBridgeTest : LoopbackHarness() {
         assertTrue(d.state.raise > raised, "window raised")
         d.model.saveEntry(null, form.site, form.username, form.password, "", true, null)
         assertEquals(mapOf("ok" to true, "locked" to false), unlockedSave.get(10, TimeUnit.SECONDS))
+
+        // Generate: the forms' generator, no user check.
+        val generated = request(mapOf("type" to "generate"))
+        assertEquals(true, generated["ok"])
+        assertTrue((generated["password"] as String).length >= 12, "a password")
+
+        // Edit while unlocked: one user check, then that login changes; no form.
+        val checks = d.platform.userCheck.asked.size
+        assertEquals(mapOf("ok" to true, "locked" to false),
+            request(mapOf("type" to "edit", "host" to "shop.com", "username" to "me", "password" to "s1b")))
+        assertEquals("Save shop.com", d.platform.userCheck.asked.drop(checks).single())
+        assertTrue(eventually { d.state.entries.any { it.host == "shop.com" && it.username == "me" && it.password == "s1b" } }, "edited")
+        assertEquals("This login is no longer in the vault.",
+            request(mapOf("type" to "edit", "host" to "shop.com", "username" to "nobody", "password" to "x"))["error"])
         d.lock()
 
         // Fill, locked: one user check for the site, then its login.
         val asked = d.platform.userCheck.asked.size
         val fill = request(mapOf("type" to "query", "host" to "shop.com"))
-        assertEquals(listOf(mapOf("username" to "me", "password" to "s1")), fill["credentials"])
+        assertEquals(listOf(mapOf("username" to "me", "password" to "s1b")), fill["credentials"])
         assertEquals("Get shop.com", d.platform.userCheck.asked.drop(asked).single())
         // Another site's logins never come back for this one.
         assertEquals(emptyList<Any>(), request(mapOf("type" to "query", "host" to "other.com"))["credentials"])
@@ -179,6 +227,13 @@ class BrowserBridgeTest : LoopbackHarness() {
         d.platform.userCheck.answer = { false }
         assertEquals("Cancelled", request(mapOf("type" to "query", "host" to "shop.com"))["error"])
         d.platform.userCheck.answer = { true }
+
+        // Edit while locked: one user check, then a locked Edit; Get finds the change here at once.
+        assertEquals(mapOf("ok" to true, "locked" to true),
+            request(mapOf("type" to "edit", "host" to "shop.com", "username" to "me", "new_username" to "me2", "password" to "s1c")))
+        assertEquals(listOf(mapOf("username" to "me2", "password" to "s1c")), request(mapOf("type" to "query", "host" to "shop.com"))["credentials"])
+        assertEquals("This login is no longer saved for this site.",
+            request(mapOf("type" to "edit", "host" to "shop.com", "username" to "me", "password" to "x"))["error"])
 
         // Save while locked: the locked Add form; Save answers locked=true.
         val lockedSave = CompletableFuture<JsonObject>()

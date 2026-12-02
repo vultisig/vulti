@@ -30,7 +30,7 @@ const NATIVE_HOST = "com.vulti.host";
 // other. Brave and Chrome read an unpacked popup from disk on every open but
 // keep this worker until the extension reloads; the popup reloads it when
 // the numbers differ (popup.js API).
-const API = 3;
+const API = 6;
 const PENDING_TTL_MS = 5 * 60 * 1000; // a captured login waiting to be saved
 const HELD_TTL_MS = 60 * 1000; // several logins: a minute from the last pick
 const HTTPS_ONLY = "Vulti only works on https pages";
@@ -81,6 +81,31 @@ const getHeld = async () => (await chrome.storage.session.get(HELD_KEY))[HELD_KE
 const setHeld = (held) => (held ? chrome.storage.session.set({ [HELD_KEY]: held }) : chrome.storage.session.remove(HELD_KEY));
 
 const pendingKey = (tabId) => `pending:${tabId}`;
+
+// Passwords Vulti put into a tab (a Get, or a new password after Edit or
+// Add), as SHA-256 digests with their site: a form sent with one of them is
+// a login Vulti already has, so no Save is offered for it. Session storage
+// only, the newest few per tab, for as long as a captured login waits.
+const filledKey = (tabId) => `filled:${tabId}`;
+const digest = async (s) =>
+  [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))]
+    .map((b) => b.toString(16).padStart(2, "0")).join("");
+
+async function noteFilled(tabId, host, password) {
+  if (!password) return;
+  const key = filledKey(tabId);
+  const now = Date.now();
+  const kept = ((await chrome.storage.session.get(key))[key] || []).filter((f) => now - f.at < PENDING_TTL_MS);
+  kept.unshift({ host, digest: await digest(password), at: now });
+  await chrome.storage.session.set({ [key]: kept.slice(0, 5) });
+}
+
+async function wasFilled(tabId, host, password) {
+  const key = filledKey(tabId);
+  const d = await digest(password);
+  return ((await chrome.storage.session.get(key))[key] || [])
+    .some((f) => f.host === host && f.digest === d && Date.now() - f.at < PENDING_TTL_MS);
+}
 
 async function getPending(tabId, host) {
   const key = pendingKey(tabId);
@@ -260,6 +285,10 @@ async function fill(tab, host, credential) {
     func: fillInPage,
     args: [host, credential.username, credential.password, credential.totp?.code || ""],
   });
+  if (result?.result?.filledPassword) await noteFilled(tab.id, host, credential.password);
+  // A login got here is used, as a Copy from Get is: it moves up the site's
+  // list (Recent) at the vault's next unlock. Not waited for.
+  native({ type: "used", host, username: credential.username }).catch(() => {});
   // The popup shows the login too (username, password, code), whatever the page took.
   return {
     ok: true, filledUser: false, filledPassword: false, filledCode: false, ...result?.result,
@@ -269,6 +298,23 @@ async function fill(tab, host, credential) {
 
 // `page`: where a captured login was submitted. A login typed into the
 // popup has none: the open tab need not be the sign-in page.
+// After Vulti saved a new password: into the page's new-password fields
+// (new and confirm), and the old one into a current-password field, so a
+// change-password or sign-up form only needs its button pressed. Nothing
+// is submitted. The number of new-password fields filled; 0 if none.
+async function fillNew(tab, host, current, next) {
+  const now = await chrome.tabs.get(tab.id);
+  if (hostOf(now.url) !== host) return 0;
+  const [r] = await chrome.scripting.executeScript({
+    target: { tabId: tab.id, frameIds: [0] },
+    func: fillChangeInPage,
+    args: [host, current, next],
+  });
+  const n = r?.result?.moved ? 0 : r?.result?.newFields || 0;
+  if (n) await noteFilled(tab.id, host, next);
+  return n;
+}
+
 async function save(tab, username, password, page) {
   const host = tabHost(tab);
   if (!host) return { ok: false, error: HTTPS_ONLY };
@@ -292,6 +338,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (agentAt && Date.now() - agentAt < PENDING_TTL_MS) return;
       const host = hostOf(sender.url);
       if (!host || typeof msg.password !== "string" || !msg.password) return;
+      // Vulti filled this password here: it has it already.
+      if (await wasFilled(sender.tab.id, host, msg.password)) return;
       await chrome.storage.session.set({
         [pendingKey(sender.tab.id)]: {
           host,
@@ -320,6 +368,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       };
     }
     if (msg.type === "fill") {
+      // From a login's page: Get that login only (a fresh approval, a fresh
+      // code). The list stays held, so Back still picks from it.
+      if (typeof msg.username === "string") {
+        const found = await query(tab);
+        if (!found.ok) return found;
+        const creds = found.credentials;
+        const credential = creds[msg.index]?.username === msg.username ? creds[msg.index] : creds.find((c) => c.username === msg.username);
+        if (!credential) return { ok: false, error: "This login is no longer saved for this site." };
+        if (creds.length > 1) await setHeld({ tabId: tab.id, host: found.host, credentials: creds, at: Date.now(), used: Date.now() });
+        return { count: 1, ...(await fill(tab, found.host, credential)) };
+      }
       await setHeld(null);
       const found = await query(tab);
       if (!found.ok) return found;
@@ -328,7 +387,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return { count: 1, ...(await fill(tab, found.host, found.credentials[0])) };
       }
       await setHeld({ tabId: tab.id, host: found.host, credentials: found.credentials, at: Date.now(), used: Date.now() });
-      return { ok: true, count: found.credentials.length, usernames: found.credentials.map((c) => c.username) };
+      return {
+        ok: true, count: found.credentials.length, usernames: found.credentials.map((c) => c.username),
+        // In the vault's Recent when the app last built its quick store (most recent first).
+        recent: found.credentials.map((c) => c.recent === true),
+      };
     }
     if (msg.type === "fill-choice") {
       // Kept for the rest of the minute: back to the list, another login, no new approval.
@@ -365,7 +428,26 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (tab) await clearPending(tab.id);
       return { ok: true };
     }
-    if (msg.type === "save") return save(tab, String(msg.username || ""), String(msg.password || ""));
+    if (msg.type === "edit") {
+      // The app saves the changes to that login after its user check.
+      const host = tabHost(tab);
+      if (!host) return { ok: false, error: HTTPS_ONLY };
+      const password = String(msg.password || "");
+      const reply = await native({ type: "edit", host, username: String(msg.username || ""),
+        new_username: String(msg.newUsername || ""), password });
+      // A new password: onto the page too (a change-password form).
+      if (reply.ok && msg.fillPage) reply.filledNew = await fillNew(tab, host, String(msg.current || ""), password);
+      return reply;
+    }
+    // A new password from the app's generator (the forms' Generate).
+    if (msg.type === "generate") return native({ type: "generate" });
+    if (msg.type === "save") {
+      const password = String(msg.password || "");
+      const reply = await save(tab, String(msg.username || ""), password);
+      // A generated password for a new login: onto the page's sign-up form too.
+      if (reply.ok && msg.fillPage) reply.filledNew = await fillNew(tab, tabHost(tab), "", password);
+      return reply;
+    }
   })().then(sendResponse, (e) => sendResponse({ ok: false, error: String(e?.message || e) }));
   return true;
 });
@@ -385,5 +467,5 @@ chrome.commands.onCommand.addListener(async (command, tab) => {
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   agentTabs.delete(tabId);
-  chrome.storage.session.remove(pendingKey(tabId));
+  chrome.storage.session.remove([pendingKey(tabId), filledKey(tabId)]);
 });

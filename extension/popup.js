@@ -15,7 +15,7 @@ function notice(text) {
 
 // One page at a time: home (Get, Add), add, list (several logins), account (the one picked).
 function page(name) {
-  for (const p of ["home", "add-page", "list-page", "account-page"]) $(p).hidden = p !== name;
+  for (const p of ["home", "add-page", "list-page", "account-page", "edit-page"]) $(p).hidden = p !== name;
   if (name === "add-page") {
     show($("add-status"), "");
     $("add-user").focus();
@@ -31,7 +31,7 @@ function savedText(reply) {
 
 // background.js API: a worker started before the files changed answers with
 // another number (or none), so the extension reloads and starts the new one.
-const API = 3;
+const API = 6;
 
 async function init() {
   const state = await send({ type: "state" });
@@ -46,6 +46,7 @@ async function init() {
     $("host").title = state.host;
     $("host").hidden = false;
     $("add-site").value = state.host;
+    $("get-label").textContent = `Get: ${state.host}`;
   }
   if (!state.host) {
     notice("Vulti works on https pages only.");
@@ -71,14 +72,11 @@ async function init() {
   }
 }
 
-function busy(on) {
-  const b = $("get");
+// A Get button's spinner takes the place of its words until the answer shows.
+function busy(on, b = $("get")) {
   b.disabled = on;
-  b.replaceChildren(
-    ...(on
-      ? [Object.assign(document.createElement("span"), { className: "spin" })]
-      : [$("get-icon").content.cloneNode(true), Object.assign(document.createElement("span"), { textContent: "Get" })])
-  );
+  b.querySelector(".spin").hidden = !on;
+  for (const el of b.querySelectorAll("svg, .label")) el.hidden = on;
 }
 
 // The login's 2FA code, when no field on the page took it: grouped for
@@ -108,8 +106,7 @@ function showCode(totp) {
       clearInterval(codeTimer);
       $("code").classList.add("expired");
       $("code-copy").disabled = true;
-      show($("account-status"), "Expired. Press Get again.");
-      $("account-again").hidden = false;
+      show($("account-status"), "Expired. Press Get for a new code.");
     }
   };
   tick();
@@ -146,7 +143,6 @@ function showAccount(reply) {
   $("account-busy").hidden = true;
   if (!reply.ok) {
     show($("account-status"), reply.error, true);
-    $("account-again").hidden = false;
     return;
   }
   const line = filledLine(reply);
@@ -168,23 +164,49 @@ function showAccount(reply) {
   };
   $("d-pass-copy").onclick = () => copy(reply.password, $("d-pass-copy"));
   $("details").hidden = false;
+  $("account-edit").hidden = false;
+  $("account-edit").onclick = () => openEdit(reply.username || "", reply.password);
   if (reply.totp) showCode(reply.totp);
 }
 
-function openAccountPage(title) {
+// The login on its page, by username and place in the site's list: its
+// Get ("Get: github.com:jpthor") gets that login only.
+let current = null;
+
+function openAccountPage(title, index) {
   hideCode();
+  current = { username: title || "", index };
   $("account-name").textContent = title || "(no username)";
+  const host = $("host").textContent;
+  $("account-get-label").textContent = title ? `Get: ${host}:${title}` : `Get: ${host}`;
   show($("account-status"), "");
   $("account-filled").hidden = true;
   $("details").hidden = true;
-  $("account-again").hidden = true;
+  $("account-edit").hidden = true;
   page("account-page");
+}
+
+// Edit: the app saves the changes after its user check ("Save github.com");
+// the login's notes and code stay as they are (APP-UI.md: Fill).
+let editing = null;
+
+function openEdit(username, password) {
+  editing = { username, password };
+  $("edit-site").value = $("host").textContent;
+  $("edit-user").value = username;
+  $("edit-pass").value = password;
+  $("edit-pass").type = "password";
+  $("edit-reveal").textContent = "Show";
+  show($("edit-status"), "");
+  $("edit-save").disabled = false;
+  page("edit-page");
+  $("edit-pass").focus();
 }
 
 // A login picked from the list: filled, then shown on its own page.
 async function openAccount(name, index) {
   fromList = true;
-  openAccountPage(name);
+  openAccountPage(name, index);
   $("account-busy").hidden = false;
   // Both: the place in the list picks it, the username checks it (and is
   // what a background worker started before this popup changed looks for).
@@ -203,20 +225,33 @@ $("get").addEventListener("click", async () => {
     show($("status"), "None found");
   } else if (reply.count === 1) {
     fromList = false;
-    openAccountPage(reply.username);
+    openAccountPage(reply.username, 0);
     showAccount(reply);
   } else {
     // Several logins: a page of them; the popup only ever sees the usernames.
-    $("logins").replaceChildren(
-      ...reply.usernames.map((name, index) => {
+    // Those in Recent first under their own heading, then the rest.
+    // A login in Recent: the small clock (the apps' clock.arrow.circlepath) by its name.
+    const row = (name, index, recent) => {
         const b = document.createElement("button");
         b.className = "row";
         b.innerHTML = '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>';
         b.append(Object.assign(document.createElement("span"), { textContent: name || "(no username)" }));
+        if (recent) {
+          b.insertAdjacentHTML("beforeend",
+            '<svg class="recent" viewBox="0 0 24 24" role="img" aria-label="Recent"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>');
+        }
         b.insertAdjacentHTML("beforeend", '<svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>');
         b.addEventListener("click", () => openAccount(name, index));
         return b;
-      })
+    };
+    const heading = (text) => Object.assign(document.createElement("h2"), { textContent: text });
+    const rows = reply.usernames.map((name, index) => ({ name, index, recent: !!reply.recent?.[index] }));
+    const recent = rows.filter((r) => r.recent);
+    const rest = rows.filter((r) => !r.recent);
+    $("logins").replaceChildren(
+      ...(recent.length && rest.length
+        ? [heading("Recent"), ...recent.map((r) => row(r.name, r.index, true)), heading("All"), ...rest.map((r) => row(r.name, r.index, false))]
+        : [...recent, ...rest].map((r) => row(r.name, r.index, r.recent)))
     );
     $("list-title").textContent = `${reply.usernames.length} logins`;
     page("list-page");
@@ -228,8 +263,70 @@ $("add").addEventListener("click", () => page("add-page"));
 $("back").addEventListener("click", () => page("home"));
 $("list-back").addEventListener("click", () => page("home"));
 $("account-back").addEventListener("click", () => { hideCode(); page(fromList ? "list-page" : "home"); });
-// After a refusal or an expired code: Get from the start (a new approval, a fresh code).
-$("account-again").addEventListener("click", () => { hideCode(); page("home"); $("get").click(); });
+// This login again: a new approval, a fresh code, filled again.
+$("account-get").addEventListener("click", async () => {
+  hideCode();
+  show($("account-status"), "");
+  busy(true, $("account-get"));
+  const reply = await send({ type: "fill", username: current.username, index: current.index });
+  busy(false, $("account-get"));
+  showAccount(reply);
+});
+
+// Generate: a new password from the app (its generator and kept options),
+// shown in the field. Saved, it is also filled into the page's
+// new-password fields.
+async function generate(input, reveal, status) {
+  const reply = await send({ type: "generate" });
+  if (!reply?.ok) {
+    show(status, reply?.error === "unrecognised request" ? "Update the Vulti app to generate passwords." : reply?.error, true);
+    return false;
+  }
+  input.value = reply.password;
+  input.type = "text";
+  reveal.textContent = "Hide";
+  show(status, "");
+  return true;
+}
+
+// What a save says once the page has the new password.
+function filledText(saved, reply) {
+  return reply.filledNew ? `${saved} New password filled on this page.` : saved;
+}
+
+$("edit-gen").addEventListener("click", () => generate($("edit-pass"), $("edit-reveal"), $("edit-status")));
+let addGenerated = false;
+$("add-gen").addEventListener("click", async () => {
+  if (await generate($("add-pass"), $("reveal"), $("add-status"))) addGenerated = true;
+});
+
+$("edit-back").addEventListener("click", () => page("account-page"));
+$("edit-reveal").addEventListener("click", () => {
+  const p = $("edit-pass");
+  const hidden = p.type === "password";
+  p.type = hidden ? "text" : "password";
+  $("edit-reveal").textContent = hidden ? "Hide" : "Show";
+});
+$("edit-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const newUsername = $("edit-user").value.trim();
+  const password = $("edit-pass").value;
+  if (newUsername === editing.username && password === editing.password) {
+    show($("edit-status"), "Nothing changed", true);
+    return;
+  }
+  $("edit-save").disabled = true;
+  show($("edit-status"), "Approve in Vulti…");
+  const reply = await send({ type: "edit", username: editing.username, newUsername, password,
+    current: editing.password, fillPage: password !== editing.password });
+  $("edit-save").disabled = false;
+  if (reply.ok) {
+    page("home");
+    show($("status"), filledText(reply.locked ? "Saved. Approve it at next unlock." : "Saved.", reply));
+  } else {
+    show($("edit-status"), reply.error, true);
+  }
+});
 
 $("reveal").addEventListener("click", () => {
   const p = $("add-pass");
@@ -253,13 +350,15 @@ $("pending-dismiss").addEventListener("click", async () => {
 $("add-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   $("add-save").disabled = true;
-  const reply = await send({ type: "save", username: $("add-user").value.trim(), password: $("add-pass").value });
+  const reply = await send({ type: "save", username: $("add-user").value.trim(), password: $("add-pass").value,
+    fillPage: addGenerated });
   $("add-save").disabled = false;
   if (reply.ok) {
+    addGenerated = false;
     $("add-form").reset();
     $("add-site").value = $("host").textContent;
     page("home");
-    show($("status"), savedText(reply));
+    show($("status"), filledText(savedText(reply), reply));
   } else {
     show($("add-status"), reply.error, true);
   }

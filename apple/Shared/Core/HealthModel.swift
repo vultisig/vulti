@@ -86,3 +86,37 @@ final class HealthModel: ObservableObject {
         }
     }
 }
+
+/// What changing the reused and weak passwords comes to (the Mac's page).
+struct HealthPlan: Equatable {
+    /// Logins whose password is also on another login.
+    let reusedLogins: Int
+    /// How many different passwords those logins share.
+    let reusedPasswords: Int
+    let weak: Int
+    /// Reused or weak, each login once.
+    let toChange: Int
+
+    /// Minutes per login: by hand (find the setting, sign in, change it,
+    /// save it in Vulti), and with an agent (its time, mostly unattended).
+    static let byHandMinutes = 4
+    static let agentMinutes = 2
+
+    init(_ r: PasswordHealth, passwords: [String: String]) {
+        let reused = r.logins.filter { $0.reused > 0 }
+        reusedLogins = reused.count
+        reusedPasswords = Set(reused.compactMap { passwords[$0.id] }).count
+        weak = r.logins.filter { $0.weak != nil }.count
+        toChange = r.logins.filter { $0.reused > 0 || $0.weak != nil }.count
+    }
+
+    var byHand: String { Self.duration(toChange * Self.byHandMinutes) }
+    var withAgent: String { Self.duration(toChange * Self.agentMinutes) }
+
+    static func duration(_ minutes: Int) -> String {
+        if minutes < 60 { return minutes == 1 ? "1 minute" : "\(minutes) minutes" }
+        let h = minutes / 60, m = minutes % 60
+        let hours = h == 1 ? "1 hour" : "\(h) hours"
+        return m == 0 ? hours : "\(hours) \(m) min"
+    }
+}

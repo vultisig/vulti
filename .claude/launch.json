@@ -1,0 +1,29 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "site",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "4173",
+        "--directory",
+        "site"
+      ],
+      "port": 4173
+    },
+    {
+      "name": "extension-popup",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "4180",
+        "--directory",
+        "/private/tmp/claude-501/-Users-dev-vulti/0e9042a4-beff-4011-b43b-557ed6712f4b/scratchpad/ext"
+      ],
+      "port": 4180
+    }
+  ]
+}
