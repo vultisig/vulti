@@ -266,7 +266,7 @@ fun activityTest(a: Device, b: Device) {
     val want = listOf("Get for bank.com", "Get found nothing", "Locked Add for activity-add.example", "Get refused (too many tries)", "Unlocked with Pixel A")
     check(eventually { lines(b).containsAll(want) }, "activity: the phone's unlock reads what happened while it was locked: ${lines(b)}")
     check(eventually { lines(a).containsAll(want) && "Unlocked with Pixel B" in lines(a) },
-        "activity: the other phone shows those events too (synced), and its own unlock")
+        "activity: the other phone shows those events too (synced), and its own unlock: ${lines(a)}")
     check(eventually { listOf(a, b).all { d -> d.entries().firstOrNull { it.host == "activity-add.example" }?.loginUrl == "https://activity-add.example/signin" } },
         "login page: a locked save brings it into the vault, on both phones, without the query, fragment or credentials")
     val events = a.vault!!.contents.activity
@@ -275,7 +275,7 @@ fun activityTest(a: Device, b: Device) {
         "activity: each event says which device it happened on")
     check(events.zipWithNext().all { (x, y) -> x.at >= y.at }, "activity: newest first")
     check(eventually { a.vault!!.contents.activity.map { it.id }.toSet() == b.vault!!.contents.activity.map { it.id }.toSet() },
-        "activity: both phones show the same list")
+        "activity: both phones show the same list: A ${lines(a)} / B ${lines(b)}")
     Thread.sleep(500)
     a.lock(); b.lock()
     val afterReal = b.store.activity!!.copyOf()
