@@ -816,6 +816,7 @@ struct LoginCard: View {
                 Text(login.site)
                     .font(.headline)
                     .foregroundStyle(Palette.primary)
+                if login.recent { RecentMark() }
                 // From the logins someone shared: an Edit goes to them.
                 if login.shared { DecoyLabel(text: "shared", spoken: "Shared", color: Palette.shared) }
                 Spacer()
@@ -833,7 +834,8 @@ struct LoginCard: View {
                 }
                 Divider().overlay(Palette.outlineVariant).padding(.horizontal, 18)
                 row("Password", reveal ? login.password : String(repeating: "•", count: 10), mono: !reveal) {
-                    Button { reveal.toggle() } label: { icon(reveal ? "eye.slash" : "eye") }
+                    // Showing the password counts as a use, as a copy does.
+                    Button { if !reveal { onCopy?() }; reveal.toggle() } label: { icon(reveal ? "eye.slash" : "eye") }
                         .buttonStyle(.plain)
                         .accessibilityLabel(reveal ? "Hide" : "Reveal")
                     copy(login.password, secret: true, label: "Copy password")

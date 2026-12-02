@@ -38,6 +38,8 @@ import com.vulti.desktop.platform.Platform
 import com.vulti.engine.AutoSync
 import com.vulti.engine.AutoSyncListener
 import com.vulti.engine.Engine
+import com.vulti.engine.ImportException
+import com.vulti.engine.PasswordImport
 import com.vulti.engine.FileTree
 import com.vulti.engine.withoutWww
 import com.vulti.engine.EngineListener
@@ -520,8 +522,11 @@ class DesktopModel(
         }
         if (s !is Screen.Edit) saveToMain = false
         formError = null
-        // An entry's detail opened: it goes to the top of Recent (in memory; written with the next save or at lock).
-        if (s is Screen.Detail && (screen as? Screen.Detail)?.id != s.id) try { vault?.noteUsed(s.id) } catch (e: Exception) {}
+        // An entry's detail opened: it goes to the top of Recent (in memory; written with the next save or at lock),
+        // and into the vault for its other devices.
+        if (s is Screen.Detail && (screen as? Screen.Detail)?.id != s.id) try {
+            vault?.let { v -> v.noteUsed(s.id); io.execute { try { v.shareRecent() } catch (e: Exception) {} } }
+        } catch (e: Exception) {}
         screen = s
         // Whatever led back to the home may have saved, taken in or delivered something.
         if (s is Screen.Home) refreshUnsynced()
@@ -1467,7 +1472,11 @@ class DesktopModel(
         if (!session.ready || session.isDecoy) return
         // Only the main vault feeds the quick store; QuickTier ignores any other.
         try { quick.noteEntries(session.vaultBytes, session.contents.entries, session) } catch (e: Exception) { return }
-        io.execute { try { quick.rebuildIfApproved() } catch (e: Exception) { warn("quick rebuild", e) } }
+        io.execute {
+            try { quick.rebuildIfApproved() } catch (e: Exception) { warn("quick rebuild", e) }
+            // An unlock, or uses another device wrote: this device's Recent into the vault where it has more.
+            try { session.shareRecent() } catch (e: Exception) {}
+        }
     }
 
     // ------------------------------------------------------- password health

@@ -87,6 +87,7 @@ import com.vulti.engine.fileLine
 import com.vulti.engine.hasFiles
 import com.vulti.engine.isLongList
 import com.vulti.engine.recentOf
+import com.vulti.engine.recentFirst
 import com.vulti.engine.sections
 import com.vulti.engine.pendingTitle
 import com.vulti.engine.shownKinds
@@ -117,7 +118,10 @@ internal fun VaultList(state: UiState, a: Actions) {
     // Long lists (APP-UI.md): Recent, letter sections, site rows and the index; otherwise one flat list.
     val long = isLongList(state.sort, state.query, wholeVault = only == null)
     val secs = remember(visible, long) { if (long) sections(visible) else emptyList() }
-    val recent = remember(visible, state.recent, long) { if (long) recentOf(visible, state.recent) else emptyList() }
+    val recent = remember(visible, state.recent) { recentOf(visible, state.recent) }
+    // A flat list (a search, a short vault, a filter): its Recent first, each with the clock, then the rest.
+    val flat = remember(visible, recent, long) { if (long) visible else recentFirst(visible, recent) }
+    val recentIds = remember(recent) { recent.mapTo(HashSet()) { it.id } }
     val files = state.filesMode
     val empty = state.ready && logins.isEmpty()
     val showHealth = !state.decoyOnly && !state.sharedOnly && (state.health?.checked ?: 0u) > 0u
@@ -205,7 +209,7 @@ internal fun VaultList(state: UiState, a: Actions) {
                     if (showHealth) state.health?.let { h -> item(key = "health") { HealthBanner(h, a) } }
                     val row: @Composable (Entry) -> Unit = { e -> VaultRow(e, state, a, firstId = visible.firstOrNull()?.id) }
                     if (long) longListItems(recent, secs, row) { site -> a.openSitePage(site.host) }
-                    else items(visible, key = { it.id }) { e -> row(e) }
+                    else items(flat, key = { it.id }) { e -> VaultRow(e, state, a, firstId = flat.firstOrNull()?.id, recent = e.id in recentIds) }
                     if (visible.isEmpty()) item(key = "none") {
                         Text("None found", Modifier.fillMaxWidth().padding(top = 48.dp), textAlign = TextAlign.Center,
                             style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -221,13 +225,13 @@ internal fun VaultList(state: UiState, a: Actions) {
 
 /** One entry's row in the vault list, with its decoy and shared labels and its long-press menu. */
 @Composable
-private fun VaultRow(e: Entry, state: UiState, a: Actions, firstId: String?) {
+private fun VaultRow(e: Entry, state: UiState, a: Actions, firstId: String?, recent: Boolean = false) {
     // null: no label and no menu (a file). Items go in the decoy but are never shared.
     val inDecoy = if (e.file == null) e.id in state.decoyIds else null
     EntryRow(e, inDecoy, state.openDialog == "row" && e.id == firstId,
         onToggle = { on -> a.setInDecoy(e.id, on) },
         shared = if (e.file == null && e.item == null) e.id in state.sharedIds else null, shareAll = state.shareAll,
-        onShare = { on -> a.setShared(e.id, on) }) { a.openDetail(e.id) }
+        onShare = { on -> a.setShared(e.id, on) }, recent = recent) { a.openDetail(e.id) }
 }
 
 /**
@@ -345,6 +349,21 @@ internal fun SaveToChoice(from: String, toShared: Boolean, set: (Boolean) -> Uni
 @Composable
 internal fun SharedLabel() = RowLabel(SHARED, linkedGreen)
 
+/** The small clock beside a login in Recent (APP-UI.md "Recent"), in every list of logins. */
+@Composable
+internal fun RecentMark(modifier: Modifier = Modifier) =
+    Icon(Icons.Recent, contentDescription = "Recent", tint = MaterialTheme.colorScheme.primary, modifier = modifier.size(16.dp))
+
+/** A login's name with the Recent clock after it when [recent]. */
+@Composable
+internal fun WithRecent(recent: Boolean, text: @Composable () -> Unit) {
+    if (!recent) return text()
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f, fill = false)) { text() }
+        RecentMark(Modifier.padding(start = 6.dp))
+    }
+}
+
 /** The small "decoy" pill on a row that is in the decoy. */
 @Composable
 internal fun DecoyLabel() = RowLabel(DECOY, decoyRed)
@@ -358,7 +377,7 @@ private fun RowLabel(text: String, color: Color) {
     }
 }
 
-/** "+": Login, File, or an item kind; on the Files side ([files]) New Folder first. [button] opens the menu. */
+/** "+": Login, File, an item kind, or Import Passwords; on the Files side ([files]) New Folder first. [button] opens the menu. */
 @Composable
 private fun AddMenu(openAtStart: Boolean, files: Boolean, newFolder: () -> Unit, a: Actions, button: @Composable (open: () -> Unit) -> Unit) {
     var open by remember { mutableStateOf(openAtStart) }
@@ -382,6 +401,9 @@ private fun AddMenu(openAtStart: Boolean, files: Boolean, newFolder: () -> Unit,
                 DropdownMenuItem(text = { Text(k.name) }, leadingIcon = { Icon(itemIcon(k.kind), contentDescription = null) },
                     onClick = { open = false; a.openNewItem(k.kind) })
             }
+            HorizontalDivider()
+            DropdownMenuItem(text = { Text("Import Passwords…") }, leadingIcon = { Icon(Icons.Download, contentDescription = null) },
+                onClick = { open = false; a.pickPasswords() })
         }
     }
 }
@@ -497,7 +519,7 @@ internal fun FileIcon() {
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun EntryRow(e: Entry, inDecoy: Boolean?, menuOpen: Boolean, onToggle: (Boolean) -> Unit,
-                     shared: Boolean? = null, shareAll: Boolean = false, onShare: (Boolean) -> Unit = {}, onClick: () -> Unit) {
+                     shared: Boolean? = null, shareAll: Boolean = false, onShare: (Boolean) -> Unit = {}, recent: Boolean = false, onClick: () -> Unit) {
     // A passkey is never shared: it stays on this vault's devices.
     @Suppress("NAME_SHADOWING") val shared = if (e.passkey != null) null else shared
     val line = loginLine(e)
@@ -535,7 +557,7 @@ private fun EntryRow(e: Entry, inDecoy: Boolean?, menuOpen: Boolean, onToggle: (
     }
     if (inDecoy == null) {
         ListItem(
-            headlineContent = { Text(shownSite(e.host).ifEmpty { dash }) },
+            headlineContent = { WithRecent(recent) { Text(shownSite(e.host).ifEmpty { dash }) } },
             supportingContent = line?.let { { Text(it) } },
             leadingContent = { Monogram(e.host) },
             modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 4.dp),
@@ -546,7 +568,7 @@ private fun EntryRow(e: Entry, inDecoy: Boolean?, menuOpen: Boolean, onToggle: (
     val action = if (inDecoy) "Remove from decoy" else "Add to decoy"
     Box {
         ListItem(
-            headlineContent = { Text(shownSite(e.host).ifEmpty { dash }) },
+            headlineContent = { WithRecent(recent) { Text(shownSite(e.host).ifEmpty { dash }) } },
             supportingContent = line?.let { { Text(it) } },
             leadingContent = { Monogram(e.host) },
             trailingContent = if (inDecoy || shared == true) ({

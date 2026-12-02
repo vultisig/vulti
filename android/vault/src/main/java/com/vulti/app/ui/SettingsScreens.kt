@@ -124,7 +124,8 @@ internal fun SettingsScreen(state: UiState, a: Actions) {
             SectionHeader("This vault")
             ListItem(
                 headlineContent = { Text("Name") },
-                trailingContent = { Text(state.vaultName ?: "", style = MaterialTheme.typography.bodyLarge) },
+                supportingContent = { Text(state.vaultName ?: "", style = MaterialTheme.typography.bodyLarge) },
+                trailingContent = { TextButton(onClick = { a.openRenameVault() }) { Text("Edit") } },
                 modifier = Modifier.padding(horizontal = 8.dp),
             )
             // Each device, and when it last synced (recorded in the vault).

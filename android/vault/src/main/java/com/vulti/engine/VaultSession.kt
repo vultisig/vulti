@@ -737,14 +737,59 @@ class VaultSession(
     /** `Vault.toBytes()`: which vault this is (compared with the main vault's). */
     val vaultBytes: ByteArray get() = slot.state!!.vault
 
-    /** Recent (APP-UI.md "Long lists"): entry id to when its detail was opened on this device, in this vault. */
-    val recent: Map<String, Long> get() = if (isLocked) emptyMap() else slot.recent()
+    /**
+     * Recent (APP-UI.md "Long lists"): entry id to when its detail was last
+     * opened, here (at once) or on any other device of the vault (synced in
+     * the vault, `VaultContents.recent`).
+     */
+    val recent: Map<String, Long> get() {
+        if (isLocked) return emptyMap()
+        val m = HashMap(slot.recent())
+        for (u in contents.recent) { val t = u.usedAt.toLong(); if ((m[u.id] ?: 0L) < t) m[u.id] = t }
+        return m
+    }
 
-    /** An entry's detail opened: it goes to the top of Recent (written with the next save, or at lock). */
+    /**
+     * An entry's detail opened: it goes to the top of Recent here at once
+     * (written with the next save, or at lock). [shareRecent] then tells the
+     * vault's other devices.
+     */
     fun noteUsed(id: String): Map<String, Long> = if (isLocked) emptyMap() else slot.noteUsed(id, clock())
 
     /** Logins used while locked (entry id to when), into Recent where later than what it has. */
     fun noteUsedAt(used: Map<String, Long>): Map<String, Long> = if (isLocked || used.isEmpty()) recent else slot.mergeUsed(used)
+
+    /** This device's Recent as it last wrote its record, and that record's time. */
+    @Volatile private var sharedUses: List<RecentUse>? = null
+    @Volatile private var sharedAt: ULong = 0u
+
+    /**
+     * This device's Recent into the vault, as its own record (`recentEntry`),
+     * so every device of the vault lists the same: after an open, after the
+     * logins used while locked are taken in, and after each reconcile (an
+     * unlock). Only when it has a use the vault's Recent lacks or orders
+     * otherwise, and not what it last wrote, so it writes nothing most times. Off the main
+     * thread; true if it wrote.
+     */
+    fun shareRecent(): Boolean {
+        if (isLocked || !ready) return false
+        val mine = slot.recent()
+        if (mine.isEmpty()) return false
+        val uses = mine.entries.sortedWith(compareByDescending<Map.Entry<String, Long>> { it.value }.thenBy { it.key })
+            .take(RECENT_KEPT).map { RecentUse(it.key, it.value.toULong()) }
+        if (uses == sharedUses) return false
+        // Uses the vault has only older (or none) of; a reopen of its top login changes nothing shown.
+        val known = contents.recent.associate { it.id to it.usedAt }
+        val newer = uses.filter { (known[it.id] ?: 0u) < it.usedAt }.map { it.id }
+        if (newer.isEmpty() || newer == listOf(contents.recent.firstOrNull()?.id)) return false
+        val me = slot.state?.deviceId ?: return false
+        return mutate {
+            val at = maxOf(now(), sharedAt + 1u)
+            log.add(unlocked.sealEntry(vault, recentEntry(me.toUByte(), uses, at)))
+            sharedUses = uses; sharedAt = at
+        }
+    }
+
     /** Forget the vault key and the slot, and with them the decoy vault's. Recent is written first. */
     fun lock() {
         synchronized(lock) {

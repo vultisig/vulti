@@ -3,14 +3,9 @@
 // Apple Passwords (Title, URL, Username, Password, Notes, OTPAuth), Safari,
 // Chrome, Firefox, Bitwarden and most others that name their columns the
 // same way. Parsing and planning are pure; the plan's entries are saved in
-// one batch (VaultSession.addAll).
-package com.vulti.desktop.core
+// one batch (VaultSession.addAll). Shared by Android and the desktop apps.
+package com.vulti.engine
 
-import com.vulti.engine.ProtocolException
-import com.vulti.engine.newEntryId
-import com.vulti.engine.withoutWww
-import com.vulti.engine.listSiteKey
-import com.vulti.engine.nowSeconds
 import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.Totp
 import uniffi.vulti_ffi.parseOtpauth
@@ -139,13 +134,13 @@ object PasswordImport {
         return plan
     }
 
-    /** What makes two logins the same for an import. */
     /**
-     * What makes two logins the same for an import: site (without "www."), username and password. Without a
+     * What makes two logins the same for an import: root domain (what the list groups by and Get
+     * matches on, so beta.example.com is example.com), username and password. Without a
      * password (a note, or a code alone), the notes and code too, so two different notes are both kept.
      */
     private fun key(e: Entry): String {
-        val base = "${listSiteKey(e.host)}\u0000${e.username.lowercase()}\u0000${e.password}"
+        val base = "${rootSiteKey(e.host)}\u0000${e.username.lowercase()}\u0000${e.password}"
         return if (e.password.isEmpty()) "$base\u0000${e.notes}\u0000${e.totp?.secret ?: ""}" else base
     }
 

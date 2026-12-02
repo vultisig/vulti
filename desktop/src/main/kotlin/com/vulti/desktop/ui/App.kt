@@ -181,7 +181,7 @@ private fun Screens(state: UiState, a: DesktopActions) {
             is Screen.Site -> SitePage(s.host, state, a)
             Screen.Settings -> SettingsScreen(state, a)
             Screen.Rename -> RenameScreen(state.formError, state.twoDevices, a)
-            is Screen.AddCode -> AddCodeScreen(s.totp, state.entries, a)
+            is Screen.AddCode -> AddCodeScreen(s.totp, state.entries, a, state.recent)
             Screen.KeyForm -> KeyFormScreen(state.formError, a)
             is Screen.KeyShown -> KeyShownScreen(s, a)
             is Screen.CheckKey -> CheckKeyScreen(s, state.formError, a)

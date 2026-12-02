@@ -821,9 +821,10 @@ public func FfiConverterTypeActivityBox_lift(_ handle: UInt64) throws -> Activit
  * hardware Keystore (Android).
  *
  * The key must be a P-256 key-agreement key that never leaves hardware and
- * requires biometrics or the device passcode on EVERY use. That per-use
- * gate is the whole "one site per approval" guarantee: a key that stays
- * unlocked for a time window silently breaks it.
+ * needs biometrics or the device passcode. One approval has to cover several
+ * operations (a quick-store rebuild needs one per site name), so "one site
+ * per approval" is kept by the app: it counts the operations it asks for
+ * under each approval (docs/SPEC.md 10.1).
  */
 public protocol DeviceKeyProvider: AnyObject, Sendable {
     
@@ -839,9 +840,10 @@ public protocol DeviceKeyProvider: AnyObject, Sendable {
  * hardware Keystore (Android).
  *
  * The key must be a P-256 key-agreement key that never leaves hardware and
- * requires biometrics or the device passcode on EVERY use. That per-use
- * gate is the whole "one site per approval" guarantee: a key that stays
- * unlocked for a time window silently breaks it.
+ * needs biometrics or the device passcode. One approval has to cover several
+ * operations (a quick-store rebuild needs one per site name), so "one site
+ * per approval" is kept by the app: it counts the operations it asks for
+ * under each approval (docs/SPEC.md 10.1).
  */
 open class DeviceKeyProviderImpl: DeviceKeyProvider, @unchecked Sendable {
     fileprivate let handle: UInt64
@@ -2289,6 +2291,23 @@ public static func rebuild(key: DeviceKeyProvider, entries: [Entry], decoys: UIn
     uniffi_vulti_ffi_fn_constructor_quickstore_rebuild(
         FfiConverterTypeDeviceKeyProvider_lower(key),
         FfiConverterSequenceTypeEntry.lower(entries),
+        FfiConverterUInt32.lower(decoys),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * `rebuild_with`, each login whose entry id is in `recent` (this
+     * device's Recent) marked, so a locked Get lists it first with its mark.
+     */
+public static func rebuildRanked(key: DeviceKeyProvider, memo: QuickKeyMemo, entries: [Entry], recent: [String], decoys: UInt32)throws  -> QuickStore  {
+    return try  FfiConverterTypeQuickStore_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_constructor_quickstore_rebuild_ranked(
+        FfiConverterTypeDeviceKeyProvider_lower(key),
+        FfiConverterTypeQuickKeyMemo_lower(memo),
+        FfiConverterSequenceTypeEntry.lower(entries),
+        FfiConverterSequenceString.lower(recent),
         FfiConverterUInt32.lower(decoys),uniffiCallStatus
     )
 })
@@ -4742,6 +4761,11 @@ public struct Credential: Equatable, Hashable {
      * in with it (`QuickStore.passkeys`).
      */
     public var passkey: Passkey?
+    /**
+     * In this device's Recent when the quick store was built: a locked Get
+     * lists it first and marks it.
+     */
+    public var recent: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -4756,12 +4780,17 @@ public struct Credential: Equatable, Hashable {
         /**
          * A passkey, carried into the quick tier so a locked device can sign
          * in with it (`QuickStore.passkeys`).
-         */passkey: Passkey? = nil) {
+         */passkey: Passkey? = nil, 
+        /**
+         * In this device's Recent when the quick store was built: a locked Get
+         * lists it first and marks it.
+         */recent: Bool = false) {
         self.username = username
         self.password = password
         self.totp = totp
         self.notes = notes
         self.passkey = passkey
+        self.recent = recent
     }
 
     
@@ -4784,7 +4813,8 @@ public struct FfiConverterTypeCredential: FfiConverterRustBuffer {
                 password: FfiConverterString.read(from: &buf), 
                 totp: FfiConverterOptionTypeTotp.read(from: &buf), 
                 notes: FfiConverterString.read(from: &buf), 
-                passkey: FfiConverterOptionTypePasskey.read(from: &buf)
+                passkey: FfiConverterOptionTypePasskey.read(from: &buf), 
+                recent: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -4794,6 +4824,7 @@ public struct FfiConverterTypeCredential: FfiConverterRustBuffer {
         FfiConverterOptionTypeTotp.write(value.totp, into: &buf)
         FfiConverterString.write(value.notes, into: &buf)
         FfiConverterOptionTypePasskey.write(value.passkey, into: &buf)
+        FfiConverterBool.write(value.recent, into: &buf)
     }
 }
 
@@ -5566,6 +5597,10 @@ public struct FoundLogin: Equatable, Hashable {
      * a shared login goes to the owner.
      */
     public var shared: Bool
+    /**
+     * In this device's Recent when the quick store was built.
+     */
+    public var recent: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -5582,7 +5617,10 @@ public struct FoundLogin: Equatable, Hashable {
          * From the logins someone shared with this device, not its own vault:
          * set by the app, which knows which store it searched. A locked Edit of
          * a shared login goes to the owner.
-         */shared: Bool = false) {
+         */shared: Bool = false, 
+        /**
+         * In this device's Recent when the quick store was built.
+         */recent: Bool = false) {
         self.site = site
         self.username = username
         self.password = password
@@ -5590,6 +5628,7 @@ public struct FoundLogin: Equatable, Hashable {
         self.file = file
         self.notes = notes
         self.shared = shared
+        self.recent = recent
     }
 
     
@@ -5614,7 +5653,8 @@ public struct FfiConverterTypeFoundLogin: FfiConverterRustBuffer {
                 totp: FfiConverterOptionTypeTotp.read(from: &buf), 
                 file: FfiConverterOptionString.read(from: &buf), 
                 notes: FfiConverterString.read(from: &buf), 
-                shared: FfiConverterBool.read(from: &buf)
+                shared: FfiConverterBool.read(from: &buf), 
+                recent: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -5626,6 +5666,7 @@ public struct FfiConverterTypeFoundLogin: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.file, into: &buf)
         FfiConverterString.write(value.notes, into: &buf)
         FfiConverterBool.write(value.shared, into: &buf)
+        FfiConverterBool.write(value.recent, into: &buf)
     }
 }
 
@@ -7052,6 +7093,70 @@ public func FfiConverterTypePendingSave_lift(_ buf: RustBuffer) throws -> Pendin
 
 
 /**
+ * One entry of Recent (docs/APP-UI.md "Long lists"): an entry and when its
+ * detail was last opened, on any device of the vault.
+ */
+public struct RecentUse: Equatable, Hashable {
+    public var id: String
+    /**
+     * Unix seconds.
+     */
+    public var usedAt: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, 
+        /**
+         * Unix seconds.
+         */usedAt: UInt64) {
+        self.id = id
+        self.usedAt = usedAt
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension RecentUse: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRecentUse: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RecentUse {
+        return
+            try RecentUse(
+                id: FfiConverterString.read(from: &buf), 
+                usedAt: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: RecentUse, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterUInt64.write(value.usedAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRecentUse_lift(_ buf: RustBuffer) throws -> RecentUse {
+    return try FfiConverterTypeRecentUse.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeRecentUse_lower(_ value: RecentUse) -> RustBuffer {
+    return FfiConverterTypeRecentUse.lower(value)
+}
+
+
+/**
  * A scanned QR, split into the part for `read_offer` / `SessionResponder`
  * and the vault it is for.
  */
@@ -8038,6 +8143,11 @@ public struct VaultContents: Equatable, Hashable {
      */
     public var devices: [DeviceSeen]
     /**
+     * Recent across the vault's devices (`recent_entry`): live entries by
+     * their newest open on any device, newest first, at most 20.
+     */
+    public var recent: [RecentUse]
+    /**
      * What this vault shares and with whom. `None` until something is
      * shared for the first time.
      */
@@ -8088,6 +8198,10 @@ public struct VaultContents: Equatable, Hashable {
          * is missing.
          */devices: [DeviceSeen] = [], 
         /**
+         * Recent across the vault's devices (`recent_entry`): live entries by
+         * their newest open on any device, newest first, at most 20.
+         */recent: [RecentUse] = [], 
+        /**
          * What this vault shares and with whom. `None` until something is
          * shared for the first time.
          */shared: SharedState? = nil, 
@@ -8114,6 +8228,7 @@ public struct VaultContents: Equatable, Hashable {
         self.dropped = dropped
         self.decoy = decoy
         self.devices = devices
+        self.recent = recent
         self.shared = shared
         self.shareStatus = shareStatus
         self.activity = activity
@@ -8143,6 +8258,7 @@ public struct FfiConverterTypeVaultContents: FfiConverterRustBuffer {
                 dropped: FfiConverterUInt32.read(from: &buf), 
                 decoy: FfiConverterOptionTypeDecoyState.read(from: &buf), 
                 devices: FfiConverterSequenceTypeDeviceSeen.read(from: &buf), 
+                recent: FfiConverterSequenceTypeRecentUse.read(from: &buf), 
                 shared: FfiConverterOptionTypeSharedState.read(from: &buf), 
                 shareStatus: FfiConverterSequenceTypeShareStatus.read(from: &buf), 
                 activity: FfiConverterSequenceTypeActivityEvent.read(from: &buf), 
@@ -8158,6 +8274,7 @@ public struct FfiConverterTypeVaultContents: FfiConverterRustBuffer {
         FfiConverterUInt32.write(value.dropped, into: &buf)
         FfiConverterOptionTypeDecoyState.write(value.decoy, into: &buf)
         FfiConverterSequenceTypeDeviceSeen.write(value.devices, into: &buf)
+        FfiConverterSequenceTypeRecentUse.write(value.recent, into: &buf)
         FfiConverterOptionTypeSharedState.write(value.shared, into: &buf)
         FfiConverterSequenceTypeShareStatus.write(value.shareStatus, into: &buf)
         FfiConverterSequenceTypeActivityEvent.write(value.activity, into: &buf)
@@ -9202,6 +9319,31 @@ fileprivate struct FfiConverterSequenceTypePendingSave: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeRecentUse: FfiConverterRustBuffer {
+    typealias SwiftType = [RecentUse]
+
+    public static func write(_ value: [RecentUse], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeRecentUse.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [RecentUse] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [RecentUse]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeRecentUse.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeShareStatus: FfiConverterRustBuffer {
     typealias SwiftType = [ShareStatus]
 
@@ -9948,6 +10090,20 @@ public func quickFindInEntries(entries: [Entry], query: String)throws  -> [Found
 })
 }
 /**
+ * `quick_find_in_entries`, the logins whose entry id is in `recent` (this
+ * device's Recent) marked, as `QuickStore::rebuild_ranked` would.
+ */
+public func quickFindInEntriesRanked(entries: [Entry], recent: [String], query: String)throws  -> [FoundLogin]  {
+    return try  FfiConverterSequenceTypeFoundLogin.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_quick_find_in_entries_ranked(
+        FfiConverterSequenceTypeEntry.lower(entries),
+        FfiConverterSequenceString.lower(recent),
+        FfiConverterString.lower(query),uniffiCallStatus
+    )
+})
+}
+/**
  * The device-key operations a quick-store rebuild of `entries` needs (one
  * per site name, IP address and file label that is no site's name), for a
  * progress bar: what a `QuickKeyMemo` counts as the rebuild goes.
@@ -9968,6 +10124,22 @@ public func readOffer(qr: String)throws  -> OfferInfo  {
         uniffiCallStatus in
     uniffi_vulti_ffi_fn_func_read_offer(
         FfiConverterString.lower(qr),uniffiCallStatus
+    )
+})
+}
+/**
+ * The record that stores device `device`'s latest opens in the vault, so
+ * every device's Recent shows them (`VaultContents.recent`). `uses` newest
+ * first; at most 20 are kept. `at` (Unix seconds) must be newer than this
+ * device's last one. Save it like any edited entry (seal, add, reconcile).
+ */
+public func recentEntry(device: UInt8, uses: [RecentUse], at: UInt64)throws  -> Entry  {
+    return try  FfiConverterTypeEntry_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_recent_entry(
+        FfiConverterUInt8.lower(device),
+        FfiConverterSequenceTypeRecentUse.lower(uses),
+        FfiConverterUInt64.lower(at),uniffiCallStatus
     )
 })
 }
@@ -10417,10 +10589,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_quick_find_in_entries() != 36922) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_func_quick_find_in_entries_ranked() != 30942) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_func_quick_key_operations() != 7591) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_read_offer() != 50014) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_recent_entry() != 15993) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_reshare_finalize() != 289) {
@@ -10742,6 +10920,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_constructor_quickstore_rebuild() != 46399) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_constructor_quickstore_rebuild_ranked() != 38470) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_constructor_quickstore_rebuild_with() != 36342) {

@@ -139,8 +139,15 @@ object FormParser {
             (variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS || variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS)
     }
 
-    fun presentation(packageName: String, text: String): RemoteViews =
-        RemoteViews(packageName, android.R.layout.simple_list_item_1).apply { setTextViewText(android.R.id.text1, text) }
+    /** A row of the autofill list; [recent] puts the Recent clock at its end. */
+    fun presentation(packageName: String, text: String, recent: Boolean = false): RemoteViews =
+        RemoteViews(packageName, android.R.layout.simple_list_item_1).apply {
+            setTextViewText(android.R.id.text1, text)
+            if (recent) {
+                setTextViewCompoundDrawablesRelative(android.R.id.text1, 0, 0, com.vulti.app.R.drawable.ic_recent, 0)
+                setContentDescription(android.R.id.text1, "$text, recent")
+            }
+        }
 
     /**
      * One dataset per login: username, password and (on a code field) the
@@ -158,7 +165,7 @@ object FormParser {
         if (values.isEmpty()) return null
         val onlyCode = values.all { (id, _) -> id in form.otpIds }
         val label = c.username.ifEmpty { c.totp?.account?.ifEmpty { c.totp?.issuer } ?: "" }.ifEmpty { "Vulti" }
-        val rv = presentation(packageName, if (onlyCode) "One-time code: $label" else label)
+        val rv = presentation(packageName, if (onlyCode) "One-time code: $label" else label, recent = c.recent)
         return if (Build.VERSION.SDK_INT >= 33) {
             val b = Dataset.Builder(Presentations.Builder().setMenuPresentation(rv).build())
             values.forEach { (id, v) -> b.setField(id, Field.Builder().setValue(AutofillValue.forText(v)).build()) }

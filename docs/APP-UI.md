@@ -21,8 +21,6 @@ Everything below is on every platform except:
 
 | Feature | Not on |
 |---|---|
-| Rename vault (host) | iPhone, Android (they take part as the other devices) |
-| Importing passwords (CSV) | Android |
 | Credential exchange import ("Export to app") | everything but iOS / macOS 26+ |
 | Passkeys | Windows, Linux; Android before 14 |
 | Share sheet | Mac, Windows, Linux |
@@ -382,17 +380,18 @@ Unlock: Add vault takes its place (Apple devices and Android).
   and `www.foreflight.com` are both `foreflight.com`, under F, in one site
   row with `foreflight.com`'s own logins; `login.bbc.co.uk` is `bbc.co.uk`.
   Search finds them by either name. What is stored is unchanged (the whole
-  site, so the detail still shows `beta.foreflight.com`), and an import
-  still tells duplicates apart by the whole site. An address or a name
+  site, so the detail still shows `beta.foreflight.com`); an import tells
+  duplicates by the root domain too. An address or a name
   that is not a domain (`localhost`) is shown as it is.
 - **Long lists.** With sort **Name**, no search and the pill on **All**:
   - **Recent** comes first: up to 5 entries of the current filter opened
-    on this device in this vault, newest first, hidden while there are
-    none. An entry counts as used when its detail opens. The ids and times
-    (at most 20) are kept with the vault's state on this device, sealed
-    like the rest of it, never synced and never in a member's package; the
-    decoy vault keeps its own. A deleted entry drops out. They are written
-    with the vault's next save or when the vault locks, not on every open.
+    on any device of this vault, newest first, hidden while there are
+    none. An entry counts as used when its detail opens; it is on top here
+    at once and on the other devices once they sync. Each device keeps its
+    own ids and times (at most 20) with the vault's state, sealed like the
+    rest of it, and syncs them in the vault as its Recent record
+    (docs/APP-PROTOCOL.md "Recent"); never in a member's package. The decoy
+    vault keeps its own. A deleted entry drops out.
   - Then the entries in **letter sections**: A to Z by the row's title
     (site, file label or item title; letters folded, so "é" is under E),
     and **#** for anything else, first, each under a header with its
@@ -716,14 +715,15 @@ never show them, and they are never in the quick store.
 - **Edit**: the same form, filled in. **Delete** removes it everywhere.
 - Copied secrets leave the clipboard after 60 s where the platform allows.
 
-## Importing passwords (unlocked only; not on Android)
+## Importing passwords (unlocked only)
 
 - **+**, **Import Passwords…**, then the system file picker for a CSV
   export: Apple Passwords (**File → Export All Passwords to File…**),
   Safari, Chrome, or any CSV with URL / Username / Password columns
   (matched by name, case-insensitive; also Title, Notes, OTPAuth).
-- A sheet shows how many logins are **New**, **Already in Vulti** (same
-  site, username and password as a login in the vault), **Repeated in the
+- A sheet (Android: a page, **Import passwords**) shows how many logins are **New**, **Already in Vulti** (same
+  root domain, username and password as a login in the vault, so
+  `login.example.com` matches `example.com`), **Repeated in the
   file** (the same as an earlier row, imported once) and **Empty rows
   skipped**, then lists the new ones. A row without a password is the same
   only if its notes and code match too, so different notes are all kept. Nothing is saved before **Import**.
@@ -732,8 +732,9 @@ never show them, and they are never in the quick store.
   the OTPAuth URI, and the title when there is no site. A row without a site
   gets `quick = false`. All are saved in one batch (one reconcile, one
   quick-store rebuild) and sync like any other edit.
-- After Import, the sheet offers **Move CSV to Trash** (iPhone: **Delete
-  CSV**) and says the file holds every password in plain text.
+- After Import, the sheet offers **Move CSV to Trash** (iPhone, Android:
+  **Delete CSV**) and says the file holds every password in plain text.
+  Android then shows **Done**.
 - The CSV that Settings, **Export passwords as CSV…** writes is in this
   layout and imports back unchanged (commas, quotes and line breaks
   included). Moving a whole vault, files included, is the encrypted backup
@@ -773,14 +774,14 @@ never show them, and they are never in the quick store.
   is gone at lock. In the decoy vault the page looks the same and holds what
   the decoy may show (`docs/SPEC.md` 6.19): no site it does not hold, no
   locked Add, nothing about the real vault's settings.
-- **Rename vault** (hosted on a Mac, Windows or Linux computer; phones
-  take part as the other devices): a "New name" field, typed twice, the
+- **Rename vault** (any device hosts, from the vault name's **Edit**; the
+  other devices take part by scanning): a "New name" field, typed twice, the
   warning "Don't forget this name. It can't be recovered.", and the button
   "Rename", with the hint "Needs your other device"
   (two-device vault) or "Needs both other devices". Then biometrics / device passcode, then the QR with "Scan with
   another device", then (three-device vault) "Now scan with the third
   device", then a tick: "Renamed / Unlock with <new name> from now on", and
-  the computer locks. Each other device, after its scan and approval:
+  the host locks. Each other device, after its scan and approval:
   "Renaming vault / New name: <new name>" with a spinner until every other
   device has scanned, then the same tick. Every device of the vault is
   needed; cancelling before the last one has scanned changes nothing

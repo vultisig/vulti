@@ -132,11 +132,12 @@ enum PasswordImport {
         return plan
     }
 
-    /// What makes two logins the same for an import: site (without "www."), username and
-    /// password. Without a password (a note, or a code alone), the notes and
+    /// What makes two logins the same for an import: root domain (what the
+    /// list groups by and Get matches on, so beta.example.com is
+    /// example.com), username and password. Without a password (a note, or a code alone), the notes and
     /// code too, so two different notes are both kept.
     private static func key(_ e: Entry) -> String {
-        let base = "\(EntryList.siteKey(e.host))\u{0}\(e.username.lowercased())\u{0}\(e.password)"
+        let base = "\(EntryList.rootKey(e.host))\u{0}\(e.username.lowercased())\u{0}\(e.password)"
         return e.password.isEmpty ? "\(base)\u{0}\(e.notes)\u{0}\(e.totp?.secret ?? "")" : base
     }
 

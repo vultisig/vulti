@@ -291,6 +291,7 @@ class MainActivity : FragmentActivity(), Ui {
             exportNote = controller.exportNote,
             exportBusy = controller.exportBusy,
             csvSaved = controller.savedCsv != null,
+            importSheet = controller.importView(),
             openedWithKey = controller.openedWithKey,
             minPassphrase = controller.minPassphrase,
             checkingKey = controller.checkingKey,
@@ -312,9 +313,9 @@ class MainActivity : FragmentActivity(), Ui {
         // (the lists of logins, in the vault and in Settings, are).
         val secret = s is Screen.Home || s is Screen.Unsynced || s is Screen.AddLocked || s is Screen.Detail || s is Screen.Site || s is Screen.Edit ||
             s is Screen.Pending || s is Screen.AddCode || s is Screen.ShowCode || s == Screen.VaultList || s is Screen.AddFile || s is Screen.Preview || s == Screen.Camera ||
-            s == Screen.VaultName || s is Screen.Result || s == Screen.SettingsPage || s == Screen.Health || s == Screen.ActivityPage || s == Screen.BackupPage || (s is Screen.Busy && s.hint != null) ||
+            s == Screen.VaultName || s is Screen.Result || s == Screen.SettingsPage || s == Screen.Health || s == Screen.ActivityPage || s == Screen.BackupPage || s == Screen.ImportPage || (s is Screen.Busy && s.hint != null) ||
             s == Screen.ExportKey || s is Screen.EmergencyKeyCode || s is Screen.OpenKey || s is Screen.KeyPicture || s is Screen.OpenPicture ||
-            s == Screen.AddVault || s == Screen.SaveKey || s is Screen.CheckKey || s is Screen.CheckPassphrase
+            s == Screen.AddVault || s == Screen.RenameVault || s == Screen.SaveKey || s is Screen.CheckKey || s is Screen.CheckPassphrase
         if (secret && !BuildConfig.DEBUG) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         if (s == Screen.SettingsPage && keyStorageLabel == null) {
@@ -459,6 +460,11 @@ class MainActivity : FragmentActivity(), Ui {
         override fun restoreBackup() = c.restoreBackup()
         override fun exportCsv() = c.exportCsv()
         override fun doneWithCsv(delete: Boolean) = c.doneWithCsv(delete)
+        override fun pickPasswords() = c.pickPasswords()
+        override fun openRenameVault() = c.openRenameVault()
+        override fun renameVault(name: String, again: String, error: (String) -> Unit) = c.renameVault(name, again, error)
+        override fun confirmImport() = c.confirmImport()
+        override fun discardImportFile() = c.discardImportFile()
         override fun openExportKey() = c.openExportKey()
         override fun exportKey(passphrase: String, repeat: String, error: (String) -> Unit) = c.exportKey(passphrase, repeat, error)
         override fun openWithKey(text: String, passphrase: String, vaultName: String, error: (String) -> Unit) =

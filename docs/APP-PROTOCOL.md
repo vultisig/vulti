@@ -24,8 +24,8 @@ write `passwordHistory` any other way. A delete marker carries none.
 
 **Kinds of device.** Any device can take any role below: host or guest of
 setup, of an unlock and of Add device. What differs by app is in
-docs/APP-UI.md "Where each feature exists" (for example, only the
-computers host a rename). A Windows or Linux computer running the desktop app takes the
+docs/APP-UI.md "Where each feature exists" (for example, passkeys are not
+on Windows or Linux). A Windows or Linux computer running the desktop app takes the
 Mac's place wherever this document names the Mac for something that is
 not Apple-specific: "Mac accounts" are the other accounts on that
 computer, and the shared folder is `C:\Users\Public\Vulti` on Windows and
@@ -544,8 +544,8 @@ answer once a device has a vault.
 ## Renaming the vault
 
 The name is how each device finds the vault, so every device of the vault
-changes it together, in one sitting, like setup. A computer (Mac, Windows,
-Linux) hosts, with the vault unlocked there (Settings, Rename vault); the
+changes it together, in one sitting, like setup. Any device hosts, with
+the vault unlocked there (Settings, the vault name's Edit); the
 other devices scan, one after the other: two in a three-device vault, one
 in a two-device vault. Below, "phone" means such a guest, whatever it is.
 Each connection is an ordinary `unlock` session: the QR carries the name the
@@ -1140,16 +1140,18 @@ on the local network only. Transport, `hello` and `finish` are as for every sess
    either vault is removed. Don't: the guest keeps its membership and
    everything it holds, and shows "Not shared". Share: the guest **moves**
    (step 4). Otherwise the host looks for a member whose `id` is `member`:
-   - **Found**, with `identity` equal to `SecureSession.peerIdentity()` and
-     `key` equal to the message's `key`: take in the saves (above), then go
-     to step 3. No question is asked.
+   - **Found**, with `identity` equal to `SecureSession.peerIdentity()`:
+     take in the saves (above), then go to step 3. No question is asked. If
+     the message's `key` differs (the same device made a new device key, as
+     Android does when its quick key moves out of StrongBox), the member's
+     `key` becomes the new one and the package is sealed to it.
    - **`member` empty**: show "Share with <name>?" with **Share** and
      **Don't**. Don't: H→G `{"t":"share_denied"}`, close. Share: add
      `SharedMember(new id, name, "phone", key, peerIdentity, 0, now)` to the
      state (a member with the same `identity` is replaced), save it, go to
      step 3. Any `saves` are ignored.
    - **Anything else** (an id that is not a member, or one whose identity
-     or key differ): H→G `{"t":"share_removed"}`, close. The guest leaves
+     differs): H→G `{"t":"share_removed"}`, close. The guest leaves
      (see "Leaving") and shows "No longer shared".
 3. H→G `{"t":"share_package","package":"<b64 sealSharePackage(...)>"}`.
 4. The guest opens and accepts the package (above), deletes the inbox items
@@ -1482,6 +1484,26 @@ hasn't"). Nothing in it names the vault, a site or a login.
   device itself (not in the vault).
 - A member's inbox does not remind; nor does the decoy, which has none.
 - This is the only notification Vulti sends.
+
+## Recent
+
+Recent (`docs/APP-UI.md` "Long lists") lists what was opened on any device
+of the vault.
+
+- **Here at once.** An open updates this device's own list (entry id to Unix
+  seconds, at most 20) in the slot's state, as before.
+- **Its record.** After an open, unlocked, the device writes
+  `recentEntry(device: <its id>, uses: <its list>, at: <now, and later than
+  its last one>)`, sealed and saved like any edited entry, so it syncs. It
+  writes only when the entry opened is not already first in
+  `VaultContents.recent`, so reopening the top entry writes nothing. One
+  record per device (`vulti-recent-<id>`), the newest winning; `reconcile`
+  keeps it out of `entries`.
+- **The list.** `VaultContents.recent` is every device's record merged: each
+  live entry at its newest open, newest first, at most 20. The app shows the
+  newer of that and its own list for each id.
+- **The decoy vault** has its own records in its own log, like everything
+  else in it.
 
 ## Activity
 

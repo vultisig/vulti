@@ -73,10 +73,7 @@ fun shownSite(host: String): String {
     return root
 }
 
-/** The key an import tells duplicate logins by: one site with or without "www.". */
-fun listSiteKey(host: String): String = withoutWww(host).lowercase()
-
-/** The key site rows group logins by: one registrable domain. */
+/** The key site rows group logins by, and an import tells duplicates by: one registrable domain. */
 fun rootSiteKey(host: String): String = shownSite(host).lowercase()
 
 /** What Name order goes by: a file's label, an item's title, a login's site. */
@@ -200,6 +197,13 @@ fun recentOf(shown: List<Entry>, used: Map<String, Long>): List<Entry> {
     return shown.filter { it.id in used }
         .sortedWith(compareByDescending<Entry> { used.getValue(it.id) }.thenBy { it.id })
         .take(RECENT_SHOWN)
+}
+
+/** [shown] with [recent] (from [recentOf]) moved to the top, in Recent order: a flat list, a search or a site's logins. */
+fun recentFirst(shown: List<Entry>, recent: List<Entry>): List<Entry> {
+    if (recent.isEmpty()) return shown
+    val ids = recent.mapTo(HashSet()) { it.id }
+    return recent + shown.filter { it.id !in ids }
 }
 
 /** [used] with [id] opened at [at]: the newest [RECENT_KEPT]. */

@@ -286,6 +286,8 @@ class Device(val name: String, net: LocalNet, windowMs: Long = 2_000, val config
     val addQrs = LinkedBlockingQueue<Pair<Int, String>>()
     /** Export emergency key, host: the two codes, in order; guest: the host's name from "Making an emergency key". */
     val emergencyQrs = LinkedBlockingQueue<Pair<Int, String>>()
+    /** Rename vault, host: the codes, in order (step to code). */
+    val renameQrs = LinkedBlockingQueue<Pair<Int, String>>()
     /** Add vault, host: the setup codes, in order (step to code). */
     val setupQrs = LinkedBlockingQueue<Pair<Int, String>>()
     @Volatile var makingKeyFor: String? = null
@@ -339,6 +341,7 @@ class Device(val name: String, net: LocalNet, windowMs: Long = 2_000, val config
             override fun onAddingThisPhone() { addingHere = true }
             override fun onJoin(progress: JoinProgress) { joins.add(progress) }
             override fun onEmergencyQr(step: Int, qr: String) { emergencyQrs.put(step to qr) }
+            override fun onRenameQr(step: Int, qr: String) { renameQrs.put(step to qr) }
             override fun onSetupQr(step: Int, devices: Int, qr: String) { setupQrs.put(step to qr) }
             override fun onMakingKey(hostName: String) { makingKeyFor = hostName }
             override fun onQr(qr: String) { this@Device.qr = qr; qrs.put(qr) }

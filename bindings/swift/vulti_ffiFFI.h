@@ -541,6 +541,11 @@ uint64_t uniffi_vulti_ffi_fn_constructor_quickstore_new(RustCallStatus *_Nonnull
 uint64_t uniffi_vulti_ffi_fn_constructor_quickstore_rebuild(uint64_t key, RustBuffer entries, uint32_t decoys, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_QUICKSTORE_REBUILD_RANKED
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_QUICKSTORE_REBUILD_RANKED
+uint64_t uniffi_vulti_ffi_fn_constructor_quickstore_rebuild_ranked(uint64_t key, uint64_t memo, RustBuffer entries, RustBuffer recent, uint32_t decoys, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_QUICKSTORE_REBUILD_WITH
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_QUICKSTORE_REBUILD_WITH
 uint64_t uniffi_vulti_ffi_fn_constructor_quickstore_rebuild_with(uint64_t key, uint64_t memo, RustBuffer entries, uint32_t decoys, RustCallStatus *_Nonnull out_status
@@ -1236,6 +1241,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_qr_with_vault(RustBuffer qr, RustBuffer vaul
 RustBuffer uniffi_vulti_ffi_fn_func_quick_find_in_entries(RustBuffer entries, RustBuffer query, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_QUICK_FIND_IN_ENTRIES_RANKED
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_QUICK_FIND_IN_ENTRIES_RANKED
+RustBuffer uniffi_vulti_ffi_fn_func_quick_find_in_entries_ranked(RustBuffer entries, RustBuffer recent, RustBuffer query, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_QUICK_KEY_OPERATIONS
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_QUICK_KEY_OPERATIONS
 uint32_t uniffi_vulti_ffi_fn_func_quick_key_operations(RustBuffer entries, RustCallStatus *_Nonnull out_status
@@ -1244,6 +1254,11 @@ uint32_t uniffi_vulti_ffi_fn_func_quick_key_operations(RustBuffer entries, RustC
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_READ_OFFER
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_READ_OFFER
 RustBuffer uniffi_vulti_ffi_fn_func_read_offer(RustBuffer qr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_RECENT_ENTRY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_RECENT_ENTRY
+RustBuffer uniffi_vulti_ffi_fn_func_recent_entry(uint8_t device, RustBuffer uses, uint64_t at, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_RESHARE_FINALIZE
@@ -1919,6 +1934,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_quick_find_in_entries(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_QUICK_FIND_IN_ENTRIES_RANKED
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_QUICK_FIND_IN_ENTRIES_RANKED
+uint16_t uniffi_vulti_ffi_checksum_func_quick_find_in_entries_ranked(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_QUICK_KEY_OPERATIONS
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_QUICK_KEY_OPERATIONS
 uint16_t uniffi_vulti_ffi_checksum_func_quick_key_operations(void
@@ -1928,6 +1949,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_quick_key_operations(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_READ_OFFER
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_READ_OFFER
 uint16_t uniffi_vulti_ffi_checksum_func_read_offer(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_RECENT_ENTRY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_RECENT_ENTRY
+uint16_t uniffi_vulti_ffi_checksum_func_recent_entry(void
     
 );
 #endif
@@ -2570,6 +2597,12 @@ uint16_t uniffi_vulti_ffi_checksum_constructor_quickstore_new(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_QUICKSTORE_REBUILD
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_QUICKSTORE_REBUILD
 uint16_t uniffi_vulti_ffi_checksum_constructor_quickstore_rebuild(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_QUICKSTORE_REBUILD_RANKED
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_QUICKSTORE_REBUILD_RANKED
+uint16_t uniffi_vulti_ffi_checksum_constructor_quickstore_rebuild_ranked(void
     
 );
 #endif

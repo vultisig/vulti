@@ -18,6 +18,10 @@ final class ListCache {
     struct Rows {
         let visible: [Entry]
         let recent: [Entry]
+        /// A flat list's rows: `recent` first, then the rest of `visible`.
+        let flat: [Entry]
+        /// The ids of `recent`: their rows in a flat list show the clock.
+        let recentIds: Set<String>
         let sections: [ListSection]
         let letters: [String]
         let hasFiles: Bool
@@ -99,7 +103,10 @@ struct VaultList: View {
             }
             let sections = sectioned ? EntryList.sections(shown) : []
             let letters = sections.reduce(0) { $0 + $1.rows.count } >= EntryList.indexFrom ? sections.map(\.letter) : []
-            return ListCache.Rows(visible: shown, recent: sectioned ? EntryList.recent(shown, used: model.recentUsed) : [],
+            let recent = EntryList.recent(shown, used: model.recentUsed)
+            return ListCache.Rows(visible: shown, recent: recent,
+                                  flat: sectioned ? shown : EntryList.recentFirst(shown, recent),
+                                  recentIds: Set(recent.map(\.id)),
                                   sections: sections, letters: letters, hasFiles: hasFiles)
         }
     }
@@ -286,8 +293,10 @@ struct VaultList: View {
         if sectioned {
             let recent = list.recent
             if !recent.isEmpty {
-                Section("Recent") {
+                Section {
                     ForEach(recent, id: \.id) { e in entryRow(e).id("recent:" + e.id) }
+                } header: {
+                    Label("Recent", systemImage: RecentMark.symbol)
                 }
             }
             if list.letters.isEmpty {
@@ -306,9 +315,11 @@ struct VaultList: View {
         } else {
             // The Mac's grouped form draws every row at once: a short search in a big
             // vault would draw thousands at each keystroke. The first ones, then Show more.
-            let all = visible
+            // Those in Recent first, each with the clock.
+            let all = list.flat
+            let recentIds = list.recentIds
             Section {
-                ForEach(all.prefix(flatShown), id: \.id) { e in entryRow(e) }
+                ForEach(all.prefix(flatShown), id: \.id) { e in entryRow(e, recent: recentIds.contains(e.id)) }
                 if all.count > flatShown {
                     Button {
                         flatShown += EntryList.flatMore
@@ -337,14 +348,14 @@ struct VaultList: View {
         }
     }
 
-    /// One entry's row: it opens the entry's detail.
-    @ViewBuilder private func entryRow(_ e: Entry) -> some View {
+    /// One entry's row: it opens the entry's detail. `recent`: the Recent clock by its name.
+    @ViewBuilder private func entryRow(_ e: Entry, recent: Bool = false) -> some View {
         NavigationLink(value: e.id) {
             if let f = e.file {
                 HStack(spacing: 10) {
                     Image(systemName: "doc").foregroundStyle(.secondary)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(f.label)
+                        RecentMark.after(recent) { Text(f.label) }
                         Text(EntryList.fileSummary(f)).font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -353,7 +364,7 @@ struct VaultList: View {
                     Image(systemName: ItemLook.symbol(item.kind)).foregroundStyle(.secondary)
                         .frame(width: 22)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(Items.title(item))
+                        RecentMark.after(recent) { Text(Items.title(item)) }
                         Text(ItemLook.subtitle(item)).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 8)
@@ -362,7 +373,7 @@ struct VaultList: View {
             } else {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(e.host.isEmpty ? "—" : Sites.shown(e.host))
+                        RecentMark.after(recent) { Text(e.host.isEmpty ? "—" : Sites.shown(e.host)) }
                         Text(e.username).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 8)
@@ -592,6 +603,27 @@ struct DecoyLabel: View {
             .foregroundStyle(color)
             .background(color.opacity(0.15), in: Capsule())
             .accessibilityLabel(spoken)
+    }
+}
+
+/// The small clock by a login in Recent (docs/APP-UI.md "Recent"), in
+/// every list of logins.
+struct RecentMark: View {
+    static let symbol = "clock.arrow.circlepath"
+    var body: some View {
+        Image(systemName: Self.symbol)
+            .font(.caption)
+            .foregroundStyle(Palette.primary)
+            .accessibilityLabel("Recent")
+    }
+
+    /// `text` with the clock after it when `recent`.
+    @ViewBuilder static func after<T: View>(_ recent: Bool, @ViewBuilder _ text: () -> T) -> some View {
+        if recent {
+            HStack(spacing: 6) { text(); RecentMark() }
+        } else {
+            text()
+        }
     }
 }
 
@@ -1419,9 +1451,7 @@ struct SettingsView: View {
                     LabeledContent("Name") {
                         HStack(spacing: 10) {
                             Text(model.vaultName)
-                            if model.isMac {
-                                Button("Edit") { renaming = true }.vultiLink()
-                            }
+                            Button("Edit") { renaming = true }.vultiLink()
                         }
                     }
                     // Each device, and when it last synced (recorded in the vault).
@@ -1892,9 +1922,11 @@ struct SitePage: View {
                     .background(Palette.primary.opacity(0.14), in: Circle())
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(e.username.isEmpty ? "No username" : e.username)
-                        .foregroundStyle(e.username.isEmpty ? Palette.onSurfaceVariant : Palette.onSurface)
-                        .lineLimit(1).truncationMode(.middle)
+                    RecentMark.after(model.recentUsed[e.id] != nil) {
+                        Text(e.username.isEmpty ? "No username" : e.username)
+                            .foregroundStyle(e.username.isEmpty ? Palette.onSurfaceVariant : Palette.onSurface)
+                            .lineLimit(1).truncationMode(.middle)
+                    }
                     Text(detail(e)).font(.caption).foregroundStyle(Palette.onSurfaceVariant).lineLimit(1)
                 }
                 Spacer(minLength: 8)

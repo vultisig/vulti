@@ -134,6 +134,10 @@ pub struct Credential {
     /// in with it (`QuickStore.passkeys`).
     #[uniffi(default = None)]
     pub passkey: Option<Passkey>,
+    /// In this device's Recent when the quick store was built: a locked Get
+    /// lists it first and marks it.
+    #[uniffi(default = false)]
+    pub recent: bool,
 }
 
 // ------------------------------------------------------------------ passkeys
@@ -506,6 +510,9 @@ pub struct FoundLogin {
     /// a shared login goes to the owner.
     #[uniffi(default = false)]
     pub shared: bool,
+    /// In this device's Recent when the quick store was built.
+    #[uniffi(default = false)]
+    pub recent: bool,
 }
 
 /// The locked home screen's Get on `entries` (what a device or share
@@ -519,6 +526,20 @@ pub fn quick_find_in_entries(entries: Vec<Entry>, query: String) -> Result<Vec<F
     Ok(found.into_iter().map(found_out).collect())
 }
 
+/// `quick_find_in_entries`, the logins whose entry id is in `recent` (this
+/// device's Recent) marked, as `QuickStore::rebuild_ranked` would.
+#[uniffi::export]
+pub fn quick_find_in_entries_ranked(
+    entries: Vec<Entry>,
+    recent: Vec<String>,
+    query: String,
+) -> Result<Vec<FoundLogin>> {
+    let entries: Vec<vault::Entry> = entries.into_iter().map(Into::into).collect();
+    let found =
+        vulti_core::quick::QuickStore::find_in_entries_ranked(&entries, &recent, &query)?;
+    Ok(found.into_iter().map(found_out).collect())
+}
+
 fn found_out(c: vulti_core::quick::Found) -> FoundLogin {
     FoundLogin {
         site: c.site,
@@ -528,6 +549,7 @@ fn found_out(c: vulti_core::quick::Found) -> FoundLogin {
         file: c.file,
         notes: c.notes,
         shared: false,
+        recent: c.recent,
     }
 }
 
@@ -538,6 +560,7 @@ fn cred_in(c: Credential) -> vault::Credential {
         totp: c.totp.map(Into::into),
         notes: c.notes,
         passkey: c.passkey.map(Into::into),
+        recent: c.recent,
     }
 }
 
@@ -1788,6 +1811,17 @@ impl UnlockedVault {
             .collect();
         devices.sort_by_key(|d| d.id);
         got.entries.retain(|e| device_of(&e.id).is_none());
+        // Recent records: every device's latest opens, merged (the newest open
+        // of each entry), of live entries only.
+        let mut used: std::collections::HashMap<String, u64> = std::collections::HashMap::new();
+        for e in got.entries.iter().filter(|e| recent_of(&e.id).is_some()) {
+            let pairs: Vec<(String, u64)> = serde_json::from_str(&e.notes).unwrap_or_default();
+            for (id, t) in pairs {
+                let at = used.entry(id).or_insert(0);
+                *at = (*at).max(t);
+            }
+        }
+        got.entries.retain(|e| recent_of(&e.id).is_none());
         // Activity records: what happened, never logins.
         let activity = activity::events_of(&got.entries)
             .into_iter()
@@ -1850,8 +1884,25 @@ impl UnlockedVault {
                 base,
             })
         });
+        let recent = {
+            let live: std::collections::HashSet<&str> = got
+                .entries
+                .iter()
+                .filter(|e| !e.deleted && device_of(&e.id).is_none())
+                .map(|e| e.id.as_str())
+                .collect();
+            let mut r: Vec<RecentUse> = used
+                .into_iter()
+                .filter(|(id, _)| live.contains(id.as_str()))
+                .map(|(id, used_at)| RecentUse { id, used_at })
+                .collect();
+            r.sort_by(|a, b| b.used_at.cmp(&a.used_at).then_with(|| a.id.cmp(&b.id)));
+            r.truncate(RECENT_KEPT);
+            r
+        };
         Ok(VaultContents {
             activity,
+            recent,
             decoy,
             devices,
             shared,
@@ -1937,6 +1988,43 @@ pub enum SaveResolution {
 
 const DECOY_ENTRY_ID: &str = "vulti-decoy";
 const DEVICE_ENTRY_PREFIX: &str = "vulti-device-";
+const RECENT_ENTRY_PREFIX: &str = "vulti-recent-";
+/// How many opens a device's Recent record keeps, and the merged list at most.
+const RECENT_KEPT: usize = 20;
+
+/// The device id a Recent record is for, or None for any other entry.
+fn recent_of(id: &str) -> Option<u8> {
+    id.strip_prefix(RECENT_ENTRY_PREFIX)?.parse().ok()
+}
+
+/// One entry of Recent (docs/APP-UI.md "Long lists"): an entry and when its
+/// detail was last opened, on any device of the vault.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct RecentUse {
+    pub id: String,
+    /// Unix seconds.
+    pub used_at: u64,
+}
+
+/// The record that stores device `device`'s latest opens in the vault, so
+/// every device's Recent shows them (`VaultContents.recent`). `uses` newest
+/// first; at most 20 are kept. `at` (Unix seconds) must be newer than this
+/// device's last one. Save it like any edited entry (seal, add, reconcile).
+#[uniffi::export]
+pub fn recent_entry(device: u8, uses: Vec<RecentUse>, at: u64) -> Result<Entry> {
+    let mut uses = uses;
+    uses.sort_by(|a, b| b.used_at.cmp(&a.used_at).then_with(|| a.id.cmp(&b.id)));
+    uses.truncate(RECENT_KEPT);
+    let pairs: Vec<(String, u64)> = uses.into_iter().map(|u| (u.id, u.used_at)).collect();
+    let notes = serde_json::to_string(&pairs).map_err(|e| VultiError::Malformed { reason: e.to_string() })?;
+    Ok(Entry {
+        id: format!("{RECENT_ENTRY_PREFIX}{device}"),
+        notes,
+        created_at: at,
+        updated_at: at,
+        ..Entry::default()
+    })
+}
 
 /// The device id a device record is for, or None for any other entry.
 fn device_of(id: &str) -> Option<u8> {
@@ -2411,7 +2499,12 @@ impl SharedNote {
             .into_iter()
             .map(|m| {
                 let mut new = MemberNote::from(m);
-                new.at = old.iter().find(|o| o.id == new.id).map_or(at, |o| o.at);
+                // Unchanged: its old time. A new key or name is a change made
+                // now, so it wins over another device's copy of the member.
+                new.at = match old.iter().find(|o| o.id == new.id) {
+                    Some(o) if o.key == new.key && o.name == new.name => o.at,
+                    _ => at,
+                };
                 new
             })
             .collect();
@@ -3120,6 +3213,10 @@ pub struct VaultContents {
     /// is missing.
     #[uniffi(default = [])]
     pub devices: Vec<DeviceSeen>,
+    /// Recent across the vault's devices (`recent_entry`): live entries by
+    /// their newest open on any device, newest first, at most 20.
+    #[uniffi(default = [])]
+    pub recent: Vec<RecentUse>,
     /// What this vault shares and with whom. `None` until something is
     /// shared for the first time.
     #[uniffi(default = None)]
@@ -3239,9 +3336,10 @@ impl VaultLog {
 /// hardware Keystore (Android).
 ///
 /// The key must be a P-256 key-agreement key that never leaves hardware and
-/// requires biometrics or the device passcode on EVERY use. That per-use
-/// gate is the whole "one site per approval" guarantee: a key that stays
-/// unlocked for a time window silently breaks it.
+/// needs biometrics or the device passcode. One approval has to cover several
+/// operations (a quick-store rebuild needs one per site name), so "one site
+/// per approval" is kept by the app: it counts the operations it asks for
+/// under each approval (docs/SPEC.md 10.1).
 #[uniffi::export(with_foreign)]
 pub trait DeviceKeyProvider: Send + Sync {
     /// ECDH with `peer_public_key` (X9.63 uncompressed, 65 bytes). Return the
@@ -3439,11 +3537,25 @@ impl QuickStore {
         entries: Vec<Entry>,
         decoys: u32,
     ) -> Result<Arc<Self>> {
+        Self::rebuild_ranked(key, memo, entries, Vec::new(), decoys)
+    }
+
+    /// `rebuild_with`, each login whose entry id is in `recent` (this
+    /// device's Recent) marked, so a locked Get lists it first with its mark.
+    #[uniffi::constructor]
+    pub fn rebuild_ranked(
+        key: Arc<dyn DeviceKeyProvider>,
+        memo: Arc<QuickKeyMemo>,
+        entries: Vec<Entry>,
+        recent: Vec<String>,
+        decoys: u32,
+    ) -> Result<Arc<Self>> {
         let entries: Vec<vault::Entry> = entries.into_iter().map(Into::into).collect();
         let memoized = Memoized(key.as_ref(), &memo, Mutex::default());
-        let store = vulti_core::quick::QuickStore::rebuild(
+        let store = vulti_core::quick::QuickStore::rebuild_ranked(
             &memoized,
             &entries,
+            &recent,
             decoys as usize,
             &mut OsRng,
         )?;
@@ -3481,6 +3593,7 @@ impl QuickStore {
                 totp: c.totp.map(Into::into),
                 notes: c.notes,
                 passkey: None,
+                recent: c.recent,
             })
             .collect())
     }

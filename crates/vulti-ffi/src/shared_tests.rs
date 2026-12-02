@@ -300,3 +300,20 @@ fn without_share_2fa_codes_members_get_no_codes() {
         "members show Update waiting until they get the change"
     );
 }
+
+#[test]
+fn a_members_new_key_wins_over_the_other_devices_copy() {
+    let p = Pair::new();
+    p.change(&p.a, 100, |s| s.members.push(member("m1")));
+    p.sync(100);
+
+    // A records the member's new key (smaller bytes than the old one, so a
+    // tie would keep the old); B, later and without A's change, shares a login.
+    p.change(&p.a, 200, |s| s.members[0].key = vec![1; 65]);
+    p.change(&p.b, 300, |s| s.ids.push("login-1".into()));
+    p.sync(301);
+
+    let s = p.settled(302);
+    assert_eq!(s.members[0].key, vec![1; 65], "the new key is kept on both");
+    assert_eq!(s.ids, ["login-1"]);
+}

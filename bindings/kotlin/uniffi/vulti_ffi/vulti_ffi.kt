@@ -887,9 +887,13 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_quick_find_in_entries(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_quick_find_in_entries_ranked(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_quick_key_operations(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_read_offer(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_recent_entry(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_reshare_finalize(
     ): Int
@@ -1105,6 +1109,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_constructor_quickstore_rebuild(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_constructor_quickstore_rebuild_ranked(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_constructor_quickstore_rebuild_with(
     ): Int
     external fun uniffi_vulti_ffi_checksum_constructor_resharesession_new(
@@ -1253,6 +1259,8 @@ internal object UniffiLib {
     external fun uniffi_vulti_ffi_fn_constructor_quickstore_new(uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_vulti_ffi_fn_constructor_quickstore_rebuild(`key`: Long,`entries`: RustBuffer.ByValue,`decoys`: Int,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_vulti_ffi_fn_constructor_quickstore_rebuild_ranked(`key`: Long,`memo`: Long,`entries`: RustBuffer.ByValue,`recent`: RustBuffer.ByValue,`decoys`: Int,uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_vulti_ffi_fn_constructor_quickstore_rebuild_with(`key`: Long,`memo`: Long,`entries`: RustBuffer.ByValue,`decoys`: Int,uniffi_out_err: Pointer, 
     ): Long
@@ -1526,9 +1534,13 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_quick_find_in_entries(`entries`: RustBuffer.ByValue,`query`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_quick_find_in_entries_ranked(`entries`: RustBuffer.ByValue,`recent`: RustBuffer.ByValue,`query`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_quick_key_operations(`entries`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Int
     external fun uniffi_vulti_ffi_fn_func_read_offer(`qr`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_recent_entry(`device`: Byte,`uses`: RustBuffer.ByValue,`at`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_reshare_finalize(`deviceId`: Byte,`oldPublicShares`: RustBuffer.ByValue,`participants`: RustBuffer.ByValue,`dealings`: RustBuffer.ByValue,`sharesForMe`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Long
@@ -1845,10 +1857,16 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_quick_find_in_entries() and 0xFFFF) != 36922) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_func_quick_find_in_entries_ranked() and 0xFFFF) != 30942) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_func_quick_key_operations() and 0xFFFF) != 7591) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_read_offer() and 0xFFFF) != 50014) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_recent_entry() and 0xFFFF) != 15993) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_reshare_finalize() and 0xFFFF) != 289) {
@@ -2170,6 +2188,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_constructor_quickstore_rebuild() and 0xFFFF) != 46399) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_constructor_quickstore_rebuild_ranked() and 0xFFFF) != 38470) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_constructor_quickstore_rebuild_with() and 0xFFFF) != 36342) {
@@ -3006,9 +3027,10 @@ public object FfiConverterTypeActivityBox: FfiConverter<ActivityBox, Long> {
  * hardware Keystore (Android).
  *
  * The key must be a P-256 key-agreement key that never leaves hardware and
- * requires biometrics or the device passcode on EVERY use. That per-use
- * gate is the whole "one site per approval" guarantee: a key that stays
- * unlocked for a time window silently breaks it.
+ * needs biometrics or the device passcode. One approval has to cover several
+ * operations (a quick-store rebuild needs one per site name), so "one site
+ * per approval" is kept by the app: it counts the operations it asks for
+ * under each approval (docs/SPEC.md 10.1).
  */
 public interface DeviceKeyProvider {
     
@@ -3026,9 +3048,10 @@ public interface DeviceKeyProvider {
  * hardware Keystore (Android).
  *
  * The key must be a P-256 key-agreement key that never leaves hardware and
- * requires biometrics or the device passcode on EVERY use. That per-use
- * gate is the whole "one site per approval" guarantee: a key that stays
- * unlocked for a time window silently breaks it.
+ * needs biometrics or the device passcode. One approval has to cover several
+ * operations (a quick-store rebuild needs one per site name), so "one site
+ * per approval" is kept by the app: it counts the operations it asks for
+ * under each approval (docs/SPEC.md 10.1).
  */
 open class DeviceKeyProviderImpl: Disposable, AutoCloseable, DeviceKeyProvider
 {
@@ -5616,6 +5639,27 @@ open class QuickStore: Disposable, AutoCloseable, QuickStoreInterface
         
         FfiConverterTypeDeviceKeyProvider.lower(`key`),
         FfiConverterSequenceTypeEntry.lower(`entries`),
+        FfiConverterUInt.lower(`decoys`),_status)
+}
+    )
+    }
+    
+
+        
+    /**
+     * `rebuild_with`, each login whose entry id is in `recent` (this
+     * device's Recent) marked, so a locked Get lists it first with its mark.
+     */
+    @Throws(VultiException::class) fun `rebuildRanked`(`key`: DeviceKeyProvider, `memo`: QuickKeyMemo, `entries`: List<Entry>, `recent`: List<kotlin.String>, `decoys`: kotlin.UInt): QuickStore {
+            return FfiConverterTypeQuickStore.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_constructor_quickstore_rebuild_ranked(
+    
+        
+        FfiConverterTypeDeviceKeyProvider.lower(`key`),
+        FfiConverterTypeQuickKeyMemo.lower(`memo`),
+        FfiConverterSequenceTypeEntry.lower(`entries`),
+        FfiConverterSequenceString.lower(`recent`),
         FfiConverterUInt.lower(`decoys`),_status)
 }
     )
@@ -9349,6 +9393,12 @@ data class Credential (
      * in with it (`QuickStore.passkeys`).
      */
     var `passkey`: Passkey? = null 
+    , 
+    /**
+     * In this device's Recent when the quick store was built: a locked Get
+     * lists it first and marks it.
+     */
+    var `recent`: kotlin.Boolean = false 
     
 ){
     
@@ -9370,6 +9420,7 @@ public object FfiConverterTypeCredential: FfiConverterRustBuffer<Credential> {
             FfiConverterOptionalTypeTotp.read(buf),
             FfiConverterString.read(buf),
             FfiConverterOptionalTypePasskey.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -9378,7 +9429,8 @@ public object FfiConverterTypeCredential: FfiConverterRustBuffer<Credential> {
             FfiConverterString.allocationSize(value.`password`) +
             FfiConverterOptionalTypeTotp.allocationSize(value.`totp`) +
             FfiConverterString.allocationSize(value.`notes`) +
-            FfiConverterOptionalTypePasskey.allocationSize(value.`passkey`)
+            FfiConverterOptionalTypePasskey.allocationSize(value.`passkey`) +
+            FfiConverterBoolean.allocationSize(value.`recent`)
     )
 
     override fun write(value: Credential, buf: ByteBuffer) {
@@ -9387,6 +9439,7 @@ public object FfiConverterTypeCredential: FfiConverterRustBuffer<Credential> {
             FfiConverterOptionalTypeTotp.write(value.`totp`, buf)
             FfiConverterString.write(value.`notes`, buf)
             FfiConverterOptionalTypePasskey.write(value.`passkey`, buf)
+            FfiConverterBoolean.write(value.`recent`, buf)
     }
 }
 
@@ -9945,6 +9998,11 @@ data class FoundLogin (
      * a shared login goes to the owner.
      */
     var `shared`: kotlin.Boolean = false 
+    , 
+    /**
+     * In this device's Recent when the quick store was built.
+     */
+    var `recent`: kotlin.Boolean = false 
     
 ){
     
@@ -9968,6 +10026,7 @@ public object FfiConverterTypeFoundLogin: FfiConverterRustBuffer<FoundLogin> {
             FfiConverterOptionalString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -9978,7 +10037,8 @@ public object FfiConverterTypeFoundLogin: FfiConverterRustBuffer<FoundLogin> {
             FfiConverterOptionalTypeTotp.allocationSize(value.`totp`) +
             FfiConverterOptionalString.allocationSize(value.`file`) +
             FfiConverterString.allocationSize(value.`notes`) +
-            FfiConverterBoolean.allocationSize(value.`shared`)
+            FfiConverterBoolean.allocationSize(value.`shared`) +
+            FfiConverterBoolean.allocationSize(value.`recent`)
     )
 
     override fun write(value: FoundLogin, buf: ByteBuffer) {
@@ -9989,6 +10049,7 @@ public object FfiConverterTypeFoundLogin: FfiConverterRustBuffer<FoundLogin> {
             FfiConverterOptionalString.write(value.`file`, buf)
             FfiConverterString.write(value.`notes`, buf)
             FfiConverterBoolean.write(value.`shared`, buf)
+            FfiConverterBoolean.write(value.`recent`, buf)
     }
 }
 
@@ -11075,6 +11136,51 @@ public object FfiConverterTypePendingSave: FfiConverterRustBuffer<PendingSave> {
 
 
 /**
+ * One entry of Recent (docs/APP-UI.md "Long lists"): an entry and when its
+ * detail was last opened, on any device of the vault.
+ */
+data class RecentUse (
+    var `id`: kotlin.String
+    , 
+    /**
+     * Unix seconds.
+     */
+    var `usedAt`: kotlin.ULong
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRecentUse: FfiConverterRustBuffer<RecentUse> {
+    override fun read(buf: ByteBuffer): RecentUse {
+        return RecentUse(
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: RecentUse) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterULong.allocationSize(value.`usedAt`)
+    )
+
+    override fun write(value: RecentUse, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterULong.write(value.`usedAt`, buf)
+    }
+}
+
+
+
+/**
  * A scanned QR, split into the part for `read_offer` / `SessionResponder`
  * and the vault it is for.
  */
@@ -11811,6 +11917,12 @@ data class VaultContents (
     var `devices`: List<DeviceSeen> = listOf() 
     , 
     /**
+     * Recent across the vault's devices (`recent_entry`): live entries by
+     * their newest open on any device, newest first, at most 20.
+     */
+    var `recent`: List<RecentUse> = listOf() 
+    , 
+    /**
      * What this vault shares and with whom. `None` until something is
      * shared for the first time.
      */
@@ -11862,6 +11974,7 @@ public object FfiConverterTypeVaultContents: FfiConverterRustBuffer<VaultContent
             FfiConverterUInt.read(buf),
             FfiConverterOptionalTypeDecoyState.read(buf),
             FfiConverterSequenceTypeDeviceSeen.read(buf),
+            FfiConverterSequenceTypeRecentUse.read(buf),
             FfiConverterOptionalTypeSharedState.read(buf),
             FfiConverterSequenceTypeShareStatus.read(buf),
             FfiConverterSequenceTypeActivityEvent.read(buf),
@@ -11877,6 +11990,7 @@ public object FfiConverterTypeVaultContents: FfiConverterRustBuffer<VaultContent
             FfiConverterUInt.allocationSize(value.`dropped`) +
             FfiConverterOptionalTypeDecoyState.allocationSize(value.`decoy`) +
             FfiConverterSequenceTypeDeviceSeen.allocationSize(value.`devices`) +
+            FfiConverterSequenceTypeRecentUse.allocationSize(value.`recent`) +
             FfiConverterOptionalTypeSharedState.allocationSize(value.`shared`) +
             FfiConverterSequenceTypeShareStatus.allocationSize(value.`shareStatus`) +
             FfiConverterSequenceTypeActivityEvent.allocationSize(value.`activity`) +
@@ -11891,6 +12005,7 @@ public object FfiConverterTypeVaultContents: FfiConverterRustBuffer<VaultContent
             FfiConverterUInt.write(value.`dropped`, buf)
             FfiConverterOptionalTypeDecoyState.write(value.`decoy`, buf)
             FfiConverterSequenceTypeDeviceSeen.write(value.`devices`, buf)
+            FfiConverterSequenceTypeRecentUse.write(value.`recent`, buf)
             FfiConverterOptionalTypeSharedState.write(value.`shared`, buf)
             FfiConverterSequenceTypeShareStatus.write(value.`shareStatus`, buf)
             FfiConverterSequenceTypeActivityEvent.write(value.`activity`, buf)
@@ -13026,6 +13141,34 @@ public object FfiConverterSequenceTypePendingSave: FfiConverterRustBuffer<List<P
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeRecentUse: FfiConverterRustBuffer<List<RecentUse>> {
+    override fun read(buf: ByteBuffer): List<RecentUse> {
+        val len = buf.getInt()
+        return List<RecentUse>(len) {
+            FfiConverterTypeRecentUse.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<RecentUse>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeRecentUse.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<RecentUse>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeRecentUse.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeShareStatus: FfiConverterRustBuffer<List<ShareStatus>> {
     override fun read(buf: ByteBuffer): List<ShareStatus> {
         val len = buf.getInt()
@@ -13976,6 +14119,24 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
+         * `quick_find_in_entries`, the logins whose entry id is in `recent` (this
+         * device's Recent) marked, as `QuickStore::rebuild_ranked` would.
+         */
+    @Throws(VultiException::class) fun `quickFindInEntriesRanked`(`entries`: List<Entry>, `recent`: List<kotlin.String>, `query`: kotlin.String): List<FoundLogin> {
+            return FfiConverterSequenceTypeFoundLogin.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_quick_find_in_entries_ranked(
+    
+        
+        FfiConverterSequenceTypeEntry.lower(`entries`),
+        FfiConverterSequenceString.lower(`recent`),
+        FfiConverterString.lower(`query`),_status)
+}
+    )
+    }
+    
+
+        /**
          * The device-key operations a quick-store rebuild of `entries` needs (one
          * per site name, IP address and file label that is no site's name), for a
          * progress bar: what a `QuickKeyMemo` counts as the rebuild goes.
@@ -14001,6 +14162,26 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
         
         FfiConverterString.lower(`qr`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The record that stores device `device`'s latest opens in the vault, so
+         * every device's Recent shows them (`VaultContents.recent`). `uses` newest
+         * first; at most 20 are kept. `at` (Unix seconds) must be newer than this
+         * device's last one. Save it like any edited entry (seal, add, reconcile).
+         */
+    @Throws(VultiException::class) fun `recentEntry`(`device`: kotlin.UByte, `uses`: List<RecentUse>, `at`: kotlin.ULong): Entry {
+            return FfiConverterTypeEntry.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_recent_entry(
+    
+        
+        FfiConverterUByte.lower(`device`),
+        FfiConverterSequenceTypeRecentUse.lower(`uses`),
+        FfiConverterULong.lower(`at`),_status)
 }
     )
     }

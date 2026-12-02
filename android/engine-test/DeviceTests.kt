@@ -904,3 +904,89 @@ private fun gotQr(o: Outcome, qr: String) = o is Outcome.EmergencyKeyMade && o.q
 /** An export's guest got the host's picture key to show, with no check. */
 private fun gotPicture(o: Outcome, picture: EmergencyPicture) =
     o is Outcome.EmergencyPictureMade && o.picture.bytes().contentEquals(picture.bytes()) && o.check == null
+
+// ------------------------------------------------------- rename hosted by a phone
+
+/** Rename vault on [host]: each of [guests] scans the next code. Returns the host's outcome, then each guest's. */
+fun phoneRename(host: Device, guests: List<Device>, vaultName: String, newName: String): List<Outcome> {
+    host.renameQrs.clear()
+    val outH = host.async { host.biometrics(); it.renameVault(host.vaults.locate(vaultName), newName) }
+    val outs = guests.mapIndexed { i, g ->
+        val (step, qr) = host.renameQrs.next()
+        if (step != i + 1) error("rename codes out of order")
+        g.scan(qr)
+    }
+    return listOf(outH.next()) + outs.map { it.next() }
+}
+
+/** Rename vault hosted by a phone (APP-UI.md "Where each feature exists": every platform hosts). */
+fun phoneRenameTest(net: LocalNet) {
+    val a = Device("Pixel N1", net); val b = Device("Pixel N2", net); val c = Device("Pixel N3", net)
+    val (oA, outs) = phoneSetup(a, listOf(b, c), "alpha")
+    (oA as? Outcome.SetupHosted)?.vault?.lock()
+    outs.forEach { (it as? Outcome.SetupDone)?.vault?.lock() }
+    check(oA is Outcome.SetupHosted && outs.all { it is Outcome.SetupDone }, "phone rename: a vault \"alpha\" on three phones ($oA / $outs)")
+    check(unlockBoth(a, b, "alpha"), "phone rename: two phones unlock")
+    val kept = a.vault!!.add("rename.example", "rn", "r3name", "")
+    check(eventually { b.entry(kept.id) != null }, "phone rename: a login reaches the other phone")
+    a.lock(); b.lock()
+    val before = listOf(a, b, c).map { it.stored("alpha")!! }
+    val slots = listOf(a, b, c).map { it.store.slotCount }
+
+    val r = phoneRename(a, listOf(b, c), "alpha", "  Beta ")
+    check(r.all { it is Outcome.Renamed && it.newName == "beta" } && a.vault == null, "phone rename: host and both guests end with Renamed and the new name ($r)")
+    check(listOf(a, b, c).withIndex().all { (i, d) ->
+        val now = d.stored("beta")
+        now != null && now.vault.contentEquals(before[i].vault) && now.share.contentEquals(before[i].share) && now.deviceId == before[i].deviceId &&
+            d.stored("alpha") == null && d.store.slotCount == slots[i]
+    }, "phone rename: every phone has the vault under the new name only, with the same share and id, and no extra slot")
+    check(unlockBoth(c, a, "beta") && !a.vault!!.isDecoy && eventually { a.entry(kept.id)?.password == "r3name" },
+        "phone rename: an unlock under the new name opens the vault with its logins")
+    a.lock(); c.lock()
+
+    // ---- two-device vault: one guest ----
+    val d = Device("Pixel N4", net); val e = Device("Pixel N5", net)
+    val (oD, outsD) = phoneSetup(d, listOf(e), "pair")
+    (oD as? Outcome.SetupHosted)?.vault?.lock()
+    outsD.forEach { (it as? Outcome.SetupDone)?.vault?.lock() }
+    (oD as? Outcome.SetupHosted)?.check?.close()
+    val r2 = phoneRename(e, listOf(d), "pair", "couple")
+    check(r2.all { it is Outcome.Renamed } && d.stored("couple") != null && e.stored("couple") != null && d.stored("pair") == null && e.stored("pair") == null,
+        "phone rename, two devices: one code, both move ($r2)")
+}
+
+// ------------------------------------------------------- Recent across devices
+
+/** Recent (APP-UI.md "Long lists") lists what was opened on any device of the vault. */
+fun recentSyncTest(net: LocalNet) {
+    val hub = net.hub("Recent Mac")
+    val a = Device("Pixel R1", net); val b = Device("Pixel R2", net)
+    check(setupVault(hub, a, b, "main") && unlockBoth(a, b), "recent: two phones unlocked and linked")
+    val x = a.vault!!.add("x.example", "x", "x-pass", "")
+    val y = a.vault!!.add("y.example", "y", "y-pass", "")
+    check(eventually { b.entry(x.id) != null && b.entry(y.id) != null }, "recent: two logins on both")
+    check(a.entries().none { it.id.startsWith("vulti-recent-") }, "recent: no record shows as an entry")
+
+    a.vault!!.noteUsed(x.id)
+    check(a.vault!!.shareRecent(), "recent: an open on A writes A's record")
+    check(eventually { b.vault!!.recent.containsKey(x.id) }, "recent: B's Recent lists what A opened")
+    check(!a.vault!!.shareRecent(), "recent: nothing new opened, nothing written")
+    a.vault!!.noteUsed(x.id)
+    check(!a.vault!!.shareRecent(), "recent: reopening the top entry writes nothing")
+
+    Thread.sleep(1100) // a later second
+    b.vault!!.noteUsed(y.id)
+    check(b.vault!!.shareRecent(), "recent: an open on B writes B's record")
+    check(eventually { val r = a.vault!!.recent; (r[y.id] ?: 0) > (r[x.id] ?: 0) }, "recent: A's Recent has B's open on top")
+    // A login used while locked, taken in at the next unlock: shared, not kept to this device.
+    a.vault!!.noteUsedAt(mapOf(x.id to System.currentTimeMillis() / 1000 + 5))
+    check(a.vault!!.shareRecent(), "recent: a use taken in while unlocked writes A's record")
+    check(eventually { val r = b.vault!!.recent; (r[x.id] ?: 0) > (r[y.id] ?: 0) }, "recent: B lists A's taken-in use on top")
+    check(b.entries().none { it.id.startsWith("vulti-recent-") } && a.entries().size == b.entries().size,
+        "recent: the records stay out of both lists")
+
+    a.vault!!.delete(a.entry(x.id)!!)
+    check(eventually { !b.vault!!.recent.containsKey(x.id) || b.vault!!.contents.recent.none { it.id == x.id } },
+        "recent: a deleted entry leaves the synced Recent")
+    a.lock(); b.lock()
+}
