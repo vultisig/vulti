@@ -1331,6 +1331,8 @@ class DesktopModel(
         if (l != null) {
             watchLink(session, l)
             l.start()
+            // The list shows what this device holds at once; the first reconcile still waits for the other device.
+            io.execute { if (vault === session) session.preview() }
             // No initial delta (the link dropped at once): show the list anyway.
             timers.schedule({ io.execute { if (vault === session) session.ensureReady() } }, config.firstContentsMs, TimeUnit.MILLISECONDS)
         } else {

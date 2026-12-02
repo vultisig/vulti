@@ -65,8 +65,13 @@ actor VaultSession {
     /// pass false; `receive(delta:)` or `reconcileIfNeeded()` does it.
     static func open(stored: StoredVault, unlocked: UnlockedVault, store: VaultStore?,
                      reconcileNow: Bool = true) throws -> VaultSession {
-        let empty = VaultContents(entries: [], pending: [], accepted: 0, dropped: 0)
-        let c = reconcileNow ? try VaultOps.reconcile(unlocked, stored, store: store) : empty
+        // With a link the list still shows at once: what this device
+        // holds, read from a copy of the log, so nothing is accepted or
+        // saved before the peer's first delta (see `reconciled`).
+        let c = reconcileNow
+            ? try VaultOps.reconcile(unlocked, stored, store: store)
+            : try unlocked.reconcile(vault: stored.vault, log: try VaultLog.fromBytes(bytes: try stored.log.toBytes()),
+                                     now: VaultOps.now())
         return VaultSession(stored: stored, unlocked: unlocked, store: store, contents: c, reconciled: reconcileNow)
     }
 

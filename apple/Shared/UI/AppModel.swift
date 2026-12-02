@@ -152,6 +152,8 @@ final class AppModel: ObservableObject {
     private var pendingFiles: [FileDraft] = []
     @Published var codeDraft: CodeDraft?
     @Published private(set) var linkedTo: String?
+    /// Just unlocked with another device: the logins come with the first sync.
+    @Published private(set) var loadingVault = false
     @Published private(set) var lastSync: Date?
     @Published private(set) var keyStorage: KeyStorage = .secureEnclave
     @Published private(set) var deviceId: UInt8 = 0
@@ -812,6 +814,7 @@ final class AppModel: ObservableObject {
         if s.contents != contents { contents = s.contents }
         missingBlobs = s.missingBlobs
         linkedTo = s.linkedLine
+        if loadingVault != s.loading { loadingVault = s.loading }
         lastSync = s.lastSync
         if s.linkedTo == nil { stopLinkServer() }
         showQuickBuilding(s.quickBuilding)
@@ -860,6 +863,7 @@ final class AppModel: ObservableObject {
         importDraft = nil
         Self.clearPreviews()
         linkedTo = nil
+        loadingVault = false
         lastSync = nil
         cancelDraft()
         emergencyShare = nil

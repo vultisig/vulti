@@ -37,6 +37,8 @@ fun main(args: Array<String>) {
         else if (args.firstOrNull() == "link") linkAgainTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `tailcat`: only the tailcat checks (needs libtailcat and the internet; not in the full run).
         else if (args.firstOrNull() == "tailcat") tailcatTest()
+        // `bench [n]`: how long an unlock of n logins takes.
+        else if (args.firstOrNull() == "bench") benchTest(args.getOrNull(1)?.toIntOrNull() ?: 1500)
         else {
             healthTest()
             photoTests()

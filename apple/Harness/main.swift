@@ -75,7 +75,11 @@ if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.conta
     || CommandLine.arguments.contains("--list") || CommandLine.arguments.contains("--import")
     || CommandLine.arguments.contains("--share") || CommandLine.arguments.contains("--auto")
     || CommandLine.arguments.contains("--locked-drop") || CommandLine.arguments.contains("--tailcat")
-    || CommandLine.arguments.contains("--files") || CommandLine.arguments.contains("--locked-inbox") {
+    || CommandLine.arguments.contains("--files") || CommandLine.arguments.contains("--locked-inbox")
+    || CommandLine.arguments.contains("--bench") {
+    if let i = CommandLine.arguments.firstIndex(of: "--bench") {
+        try await BenchTest.run(CommandLine.arguments.dropFirst(i + 1).first.flatMap { Int($0) } ?? 1500)
+    }
     if CommandLine.arguments.contains("--list") { try await ListTest.run() }
     if CommandLine.arguments.contains("--import") {
         try await SetupTest.run()

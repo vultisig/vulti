@@ -27,7 +27,7 @@ final class AutoSyncState: @unchecked Sendable {
     private var _lockedHost: LockedSyncHost?
     var guest: AutoSyncGuest?
     var browser: AutoSyncBrowser?
-    /// Dials the other devices' tailcat addresses (before, and as well as, browsing).
+    /// Dials the other devices' tailcat addresses (3 s after browsing starts, and as well as it).
     var dialer: AutoSyncDialer?
 
     /// A QR session is hosted here: automatic connections wait.
@@ -97,7 +97,7 @@ extension AppModel {
         browserRef = browser
         state.guest = guest
         state.browser = browser
-        // Over tailcat first: a dial to each kept address now, then every 60 s.
+        // The local network first: a tailcat dial to each kept address 3 s later, then every 60 s.
         if let node {
             let dialer = AutoSyncDialer(node: node, guest: guest, main: main, connected: { id in
                 state.unlocked?.isLinked(to: id) == true || state.host?.hasSession(with: id) == true

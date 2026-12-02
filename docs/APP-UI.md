@@ -476,6 +476,12 @@ Unlock: Add vault takes its place (Apple devices and Android).
   locks, it sleeps, or another account is switched to.
 - An empty vault shows "Nothing here yet" on the Passwords side, and the
   floating **+**.
+- After an unlock with another device the list shows at once what this
+  device holds, read without changing anything; the first reconcile still
+  waits for the other device's first delta. Until then the Apple apps show
+  **Syncing with your other device…** with a small spinner above the
+  entries, and the Android, Windows and Linux apps leave out **+** (and a
+  device that holds nothing yet shows a spinner).
 - **Preparing Get and AutoFill for these logins…** with a small spinner,
   above the entries, while a quick-store rebuild has run for over a second
   (the first after a large import asks the device key twice per site).

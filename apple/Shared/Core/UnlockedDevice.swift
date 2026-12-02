@@ -22,6 +22,9 @@ final class UnlockedDevice: @unchecked Sendable {
         /// A quick-store rebuild is running (the first one after an import
         /// asks the key for every new site, which takes a while).
         var quickBuilding = false
+        /// Unlocked with a link, and the first sync has not come yet: the
+        /// list is empty until it does.
+        var loading = false
     }
 
     let session: VaultSession
@@ -82,6 +85,7 @@ final class UnlockedDevice: @unchecked Sendable {
         // Mac: packages for other accounts follow every change.
         await session.setSharing(sharing)
         device.firstContents = outcome == nil
+        device.lock.withLock { device._state.loading = outcome != nil }
         // The last session's key answers: this unlock's rebuild asks the key only for new sites.
         if let quick {
             let memo = await quick.loadMemo(unlocked)
@@ -225,6 +229,7 @@ final class UnlockedDevice: @unchecked Sendable {
         let entriesChanged = lock.withLock { () -> Bool in
             let changed = _state.contents.entries != c.entries || !firstContents
             firstContents = true
+            _state.loading = false
             _state.contents = c
             _state.missingBlobs = missing
             return changed

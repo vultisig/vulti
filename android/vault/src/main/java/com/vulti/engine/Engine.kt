@@ -228,7 +228,10 @@ class EngineConfig(
      * Off: the local network only, as without the library.
      */
     val tailcat: Boolean = true,
-    /** Guest after a scan: the local search starts this long after a tailcat dial, unless the dial fails first. */
+    /**
+     * The local network goes first: a guest dials a tailcat address this long after its local search starts
+     * (sooner if the search fails), and automatic sync this long after it starts browsing.
+     */
     val tailcatHeadStartMs: Long = 3_000,
     /** Automatic sync: how often a device with no link or session is dialed again over tailcat. */
     val autoDialMs: Long = 60_000,
@@ -509,11 +512,12 @@ class Engine(
 
         /**
          * Find the host that owns this QR's session id and open the session.
-         * With [tailcat] (the host's address), dial it over tailcat at once
-         * and start the local search ([also]: Tailscale addresses after
-         * Bonjour) [EngineConfig.tailcatHeadStartMs] later, or at once when
-         * the dial fails; the first connection to get `finish` is the
-         * session and the other is closed (APP-PROTOCOL.md "Over tailcat").
+         * The local search ([also]: Tailscale addresses after Bonjour)
+         * starts at once. With [tailcat] (the host's address), a dial to it
+         * over tailcat starts [EngineConfig.tailcatHeadStartMs] later, or at
+         * once when the local search fails; the first connection to get
+         * `finish` is the session and the other is closed (APP-PROTOCOL.md
+         * "Over tailcat").
          */
         fun open(qr: String, purpose: SessionPurpose, allowedPeers: List<ByteArray>?,
                  also: List<HubCandidate> = emptyList(), tailcat: String? = null, label: String = ""): Channel {
@@ -526,39 +530,39 @@ class Engine(
             val results = LinkedBlockingQueue<Any>()
             val dial = node.Dial(tailcat, Tailcat.QR_PORT)
             dialing = dial
-            thread(name = "vulti-tailcat-dial", isDaemon = true) {
-                results.put(try {
-                    val c = dial.run() ?: throw ProtocolException("no hub found")
-                    opening.add(c)
-                    if (cancelled) c.close()
-                    try { Opened(c, handshake(c, qr, sid, allowedPeers), label) } catch (e: Exception) { c.close(); throw e } finally { opening.remove(c) }
-                } catch (e: Exception) { Failed(false, e) })
+            thread(name = "vulti-local-find", isDaemon = true) {
+                results.put(try { searchLocal(qr, sid, allowedPeers, also) } catch (e: Exception) { Failed(true, e) })
             }
-            var localStarted = false
+            var dialStarted = false
             var started = 1
             var received = 0
-            fun startLocal() {
-                if (localStarted) return
-                localStarted = true
+            fun startDial() {
+                if (dialStarted) return
+                dialStarted = true
                 started++
-                thread(name = "vulti-local-find", isDaemon = true) {
-                    results.put(try { searchLocal(qr, sid, allowedPeers, also) } catch (e: Exception) { Failed(true, e) })
+                thread(name = "vulti-tailcat-dial", isDaemon = true) {
+                    results.put(try {
+                        val c = dial.run() ?: throw ProtocolException("no hub found")
+                        opening.add(c)
+                        if (cancelled) c.close()
+                        try { Opened(c, handshake(c, qr, sid, allowedPeers), label) } catch (e: Exception) { c.close(); throw e } finally { opening.remove(c) }
+                    } catch (e: Exception) { Failed(false, e) })
                 }
             }
-            val localAt = System.currentTimeMillis() + config.tailcatHeadStartMs
+            val dialAt = System.currentTimeMillis() + config.tailcatHeadStartMs
             var tcError: Exception? = null
             var localError: Exception? = null
             try {
                 while (true) {
                     checkCancelled()
-                    val wait = if (localStarted) 200L else maxOf(1L, minOf(200L, localAt - System.currentTimeMillis()))
+                    val wait = if (dialStarted) 200L else maxOf(1L, minOf(200L, dialAt - System.currentTimeMillis()))
                     val r = results.poll(wait, TimeUnit.MILLISECONDS)
-                    if (!localStarted && System.currentTimeMillis() >= localAt) startLocal()
+                    if (r is Opened) { received++; return adopt(r) }
+                    if (!dialStarted && System.currentTimeMillis() >= dialAt) startDial()
                     if (r != null) received++
                     when (r) {
-                        is Opened -> return adopt(r)
                         is Failed -> {
-                            if (r.local) localError = r.error else { tcError = r.error; startLocal() }
+                            if (r.local) { localError = r.error; startDial() } else tcError = r.error
                             // The host that owns this code refused this device: that is the answer.
                             if (r.error is VultiException) throw r.error
                             if (tcError != null && localError != null) throw best(localError, tcError)

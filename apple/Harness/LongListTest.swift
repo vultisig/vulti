@@ -104,3 +104,40 @@ enum LongListTest {
         check(d.map { m.store.recent($0) } == [:], "the decoy vault has none of it")
     }
 }
+
+/// How long an unlock with a link takes on a long vault (`--bench [n]`).
+enum BenchTest {
+    static func run(_ n: Int) async throws {
+        print("-- unlock of \(n) logins")
+        let m = Device("Bench Mac"), p = Device("Bench Phone")
+        _ = try await setUp("bench", host: m, guests: [p], devices: 2)
+        func ms(_ t: Date) -> Int { Int(Date().timeIntervalSince(t) * 1000) }
+        func both(_ pair: Pair, _ seconds: Double) async -> Bool {
+            await eventually(seconds) {
+                await pair.host.session.reconciled && pair.host.state.contents.entries.count >= n
+                    && pair.guest.state.contents.entries.count >= n
+            }
+        }
+        var pair = try await unlock(host: m, guest: p, vault: "bench")
+        var t = Date()
+        try await pair.host.saveAll((0..<n).map { LongListTest.login("b\($0)", "site\($0 % (n * 4 / 5)).com", "user\($0)") })
+        print("   saved on the host in \(ms(t)) ms")
+        t = Date()
+        check(await both(pair, 300), "the first sync of \(n) logins reached the guest in \(ms(t)) ms")
+        _ = await eventually(300) { !pair.host.state.quickBuilding && !pair.guest.state.quickBuilding }
+        pair.lock()
+        for round in 1...2 {
+            t = Date()
+            pair = try await unlock(host: m, guest: p, vault: "bench")
+            let opened = ms(t)
+            // Checked before waiting for anything: the list each device shows at once.
+            let early = [pair.hostState.value, pair.guestState.value].map { $0?.contents.entries.count ?? -1 }
+            let first = [pair.host.state.contents.entries.count, pair.guest.state.contents.entries.count]
+            check(first == [n, n], "unlock \(round): each device lists its \(n) logins at once (\(first), reported \(early))")
+            let ok = await both(pair, 300)
+            let shown = ms(t)
+            check(ok && shown < 3000, "unlock \(round): linked in \(opened) ms, both lists shown in \(shown) ms")
+            pair.lock()
+        }
+    }
+}

@@ -1101,8 +1101,9 @@ final class AutoSyncBrowser: @unchecked Sendable {
 
 /// Automatic sync over tailcat (docs/APP-PROTOCOL.md "Over tailcat",
 /// "Automatic sync"): besides browsing, a guest dials the sync port at each
-/// tailcat address kept for its main vault's other devices: when started
-/// (the app came to the foreground, the vault unlocked or locked), then
+/// tailcat address kept for its main vault's other devices: 3 s after it
+/// is started (the app came to the foreground, the vault unlocked or
+/// locked), so a device on the local network is linked there first, then
 /// every 60 s for a device it has no link or session with. A device already
 /// in a session by either way is left alone: one link per pair of devices.
 final class AutoSyncDialer: @unchecked Sendable {
@@ -1116,18 +1117,25 @@ final class AutoSyncDialer: @unchecked Sendable {
     private var loop: Task<Void, Never>?
     private var dialing: Set<UInt8> = []
 
+    /// The local network's head start before the first round.
+    let after: TimeInterval
+
     init(node: TailcatNode, guest: AutoSyncGuest, main: SharedContainer, interval: TimeInterval = Tailcat.syncInterval,
+         after: TimeInterval = Tailcat.headStart,
          connected: @escaping @Sendable (_ id: UInt8) -> Bool = { _ in false }) {
         self.node = node
         self.guest = guest
         self.main = main
         self.interval = interval
+        self.after = after
         self.connected = connected
     }
 
     func start() {
         stop()
+        let after = self.after
         let t = Task.detached { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(after * 1_000_000_000))
             while let self, !Task.isCancelled {
                 self.round()
                 try? await Task.sleep(nanoseconds: UInt64(self.interval * 1_000_000_000))

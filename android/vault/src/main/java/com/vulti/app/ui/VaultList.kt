@@ -180,7 +180,7 @@ internal fun VaultList(state: UiState, a: Actions) {
                 if (withMe) state.withMeOnly else null, a)
             if (!empty || (withMe && state.withMeOnly)) SearchField(state.query, a)
             when {
-                !state.ready -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                !state.ready && logins.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 withMe && state.withMeOnly -> SharedWithMe(state, a)
                 empty -> EmptyVault()
                 else -> {

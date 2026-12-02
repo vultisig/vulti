@@ -8,7 +8,7 @@ protocol HostLocator: Sendable {
     func start()
     func stop()
     /// The host's tailcat address and this device's node, when known: dialed
-    /// first (docs/APP-PROTOCOL.md "Over tailcat").
+    /// second, after the local network (docs/APP-PROTOCOL.md "Over tailcat").
     var tailcat: TailcatTarget? { get }
 }
 
@@ -65,9 +65,9 @@ final class BonjourHosts: HostLocator, @unchecked Sendable {
 }
 
 enum HostConnector {
-    /// Opens the session for a scanned QR. With a tailcat address
-    /// (`locator.tailcat`) it dials it at once and starts the local search
-    /// 3 s later, or at once when the dial fails; whichever connection first
+    /// Opens the session for a scanned QR: the local search at once and,
+    /// with a tailcat address (`locator.tailcat`), a dial to it 3 s later,
+    /// or at once when the local search fails; whichever connection first
     /// gets the host's `finish` is the session and the other is closed
     /// (docs/APP-PROTOCOL.md "Over tailcat", "Guest, after a scan").
     /// Without one: the local search alone.
@@ -79,9 +79,19 @@ enum HostConnector {
             return try await local(locator: locator, hello: hello, race: nil, complete: complete, timeout: timeout)
         }
         let race = Race(complete: complete)
-        let dialEnded = OneShot<Void>()
+        let searchEnded = OneShot<Void>()
+        let search = Task.detached {
+            defer { searchEnded.resolve(()) }
+            do {
+                _ = try await local(locator: locator, hello: hello, race: race, complete: complete, timeout: timeout)
+            } catch {
+                race.lost(error)
+            }
+        }
         let dial = Task.detached {
-            defer { dialEnded.resolve(()) }
+            // 3 s for the local network, less if its search ends first.
+            _ = try? await withTimeout(Tailcat.headStart) { try await searchEnded.wait() }
+            guard !race.isOver, !Task.isCancelled else { race.lost(CancellationError()); return }
             do {
                 let conn = try await tc.node.dial(tc.address, port: Tailcat.qrPort)
                 do {
@@ -99,16 +109,6 @@ enum HostConnector {
                 }
             } catch {
                 Log.net("tailcat: \(error)")
-                race.lost(error)
-            }
-        }
-        let search = Task.detached {
-            // 3 s for the dial, less if it ends first.
-            _ = try? await withTimeout(Tailcat.localDelay) { try await dialEnded.wait() }
-            guard !race.isOver else { return }
-            do {
-                _ = try await local(locator: locator, hello: hello, race: race, complete: complete, timeout: timeout)
-            } catch {
                 race.lost(error)
             }
         }

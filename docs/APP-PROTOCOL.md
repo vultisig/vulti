@@ -90,13 +90,14 @@ without it works as before.
 - Setup and Add device stay on the local network: a new device knows no
   addresses yet.
 
-### Over tailcat (first choice)
+### Over tailcat (second choice)
 
 tailcat (github.com/tailscale/tailcat, built by `scripts/build-tailcat.sh`
 from a pinned release) gives two devices an encrypted connection from
 anywhere: direct between them when their networks allow, through a relay
-otherwise, with no account. A device tries it **first** and the local
-network **second**, for every connection in this document: setup (`pair`),
+otherwise, with no account. A device tries the local network **first**
+(it is faster) and tailcat **second**, for when the local network does not
+connect them, for every connection in this document: setup (`pair`),
 Add device (`reshare`), unlock, and automatic sync. tailcat only carries
 the bytes. The frames, the pinned session and everything above it are
 exactly as on a local connection, and nothing is trusted because it came
@@ -161,17 +162,18 @@ behaves as if no device had an address; everything works as before.
   slot at its next unlock.
 - **Guest, after a scan.** The guest takes the host's address from the QR
   (`tailcat`); when the QR has none, for `unlock` it uses what it keeps
-  for the device whose identity key is in the offer. With an address, it dials port 47823 over
-  tailcat at once and starts the local search (Bonjour, then Tailscale
-  addresses, as above) **3 seconds later**, or at once when the dial fails
-  or there is no address. Whichever connection first gets the host's
+  for the device whose identity key is in the offer. It starts the local
+  search (Bonjour, then Tailscale addresses, as above) at once and, with an
+  address, dials port 47823 over tailcat **3 seconds later**, or at once
+  when the local search fails. Whichever connection first gets the host's
   `finish` is the session; the other is closed. A tailcat dial is given up
   after 10 seconds.
 - **Automatic sync.** A device that would browse for automatic hosts also
   dials port 47824 at each address it keeps for its vault's other devices:
-  when the app comes to the foreground, after an unlock, and then every 60
-  seconds for a device it has no link or session with. It does this
-  before, and as well as, browsing the local network; "the lower id
+  3 seconds after the app comes to the foreground or an unlock, and then
+  every 60 seconds, each time only for a device it has no link or session
+  with. It does this after, and as well as, browsing the local network, so
+  a device on the same network is linked there; "the lower id
   connects at once, the higher after 3 s" holds over tailcat too. A device
   already linked to a peer does not open a second link to it by the other
   path: one link per pair of devices, the first to open. It is the guest

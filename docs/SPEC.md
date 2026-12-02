@@ -2643,7 +2643,7 @@ author's judgement.
     opens the vault", as a revoked key does. A forced export from the decoy
     leaves the real key, if any, working.
 33. **tailcat is a third party's transport and relay.** (`docs/APP-PROTOCOL.md`
-    "Over tailcat".) Devices try tailcat before the local network. When no
+    "Over tailcat".) Devices try the local network first and tailcat second. When no
     direct path exists, traffic goes through relays run by Tailscale: they
     see the two devices' tailcat keys, their network addresses and how much
     they send, never a frame. The shared relays are rate-limited, come with

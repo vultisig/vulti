@@ -1243,6 +1243,8 @@ class Controller private constructor(context: Context) {
         if (l != null) startLink(uv, l)
         autoLinks.clear()
         auto { it.setUnlocked(uv, l) }
+        // The list shows what this device holds at once; the first reconcile still waits for the other device.
+        if (l != null) io.execute { if (vault === uv) uv.preview() }
         // If no initial delta arrives (link dropped at once, or no link), show the list anyway.
         main.postDelayed({ io.execute { if (vault === uv) uv.ensureReady() } }, if (l == null) 0L else 5_000L)
         touch()
@@ -1310,7 +1312,6 @@ class Controller private constructor(context: Context) {
             }
         }
     }
-
 
     /** The list's "Preparing Get and AutoFill" spinner: a quick-store rebuild has run for over a second. */
     @Volatile var quickBuilding = false

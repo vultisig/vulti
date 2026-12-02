@@ -261,6 +261,15 @@ struct VaultList: View {
                 }
             }
         }
+        if model.loadingVault {
+            Section {
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Text("Syncing with your other device…").foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
         if model.quickBuilding {
             Section {
                 HStack(spacing: 10) {
