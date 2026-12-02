@@ -445,8 +445,17 @@ Unlock: Add vault takes its place (Apple devices and Android).
     starts again from 50 (Mac and iPhone: the Mac's list draws every row at
     once, so a short search in a big vault would draw thousands per key).
 - Row: site, username. Tap/click: detail with username, password (masked,
-  reveal), Copy buttons, notes, "Added <date>", **Edit**, **Delete**
-  (confirm).
+  reveal), Copy buttons, notes, "Added <date> · Last used <when>", **Edit**,
+  **Delete** (confirm).
+- **Last used**: the detail of a login, item or file says when it was last
+  used before this open, on any device of the vault: "Last used today
+  14:05", "yesterday 09:30", or the day and time; left out when it never
+  was. A use is its detail opening (which is where it is viewed and
+  copied), a Copy on a locked Get, or a fill by the browser extension, the
+  same uses as Recent. Coming back to the detail within a minute (from
+  Edit) shows the same time. Each device's Recent record keeps its newest
+  500 uses (docs/APP-PROTOCOL.md "Recent"), so an entry not used among a
+  vault's last 500 shows none.
 - **Password history**: once a login's password has been changed, its
   detail has a folded section **Password history (N)** under the notes,
   with the line "Earlier passwords. Only the current one is filled, shared

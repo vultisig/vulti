@@ -428,6 +428,7 @@ class DesktopModel(
             saveToShared = saveToShared,
             decoyIds = decoyIds,
             recent = v?.recent ?: emptyMap(),
+            usedBefore = v?.usedBefore?.toMap() ?: emptyMap(),
             held = held,
             preview = preview,
             autoLockMinutes = autoLockMinutes(),
@@ -526,7 +527,7 @@ class DesktopModel(
         // An entry's detail opened: it goes to the top of Recent (in memory; written with the next save or at lock),
         // and into the vault for its other devices.
         if (s is Screen.Detail && (screen as? Screen.Detail)?.id != s.id) try {
-            vault?.let { v -> v.noteUsed(s.id); io.execute { try { v.shareRecent() } catch (e: Exception) {} } }
+            vault?.let { v -> v.notePreviousUse(s.id); v.noteUsed(s.id); io.execute { try { v.shareRecent() } catch (e: Exception) {} } }
         } catch (e: Exception) {}
         screen = s
         // Whatever led back to the home may have saved, taken in or delivered something.

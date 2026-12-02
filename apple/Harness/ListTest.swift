@@ -10,6 +10,16 @@ enum ListTest {
         let e2 = Entry(id: "2", host: "A.com", username: "amy", password: "x", notes: "gym", quick: true, createdAt: 30, updatedAt: 20, deleted: false)
         let e3 = Entry(id: "3", host: "c.org", username: "bob", password: "x", notes: "", quick: true, createdAt: 20, updatedAt: 40, deleted: false)
         check(EntryList.visible([e1, e2, e3], query: "", sort: .name).map(\.id) == ["2", "1", "3"], "sort Name")
+        // The detail's date line (docs/APP-UI.md "Entry detail").
+        let now = Date()
+        let t = UInt64(now.timeIntervalSince1970)
+        check(Dates.lastUsed(t - 60, now: now).hasPrefix("today ") || Calendar.current.component(.minute, from: now) == 0,
+              "last used today")
+        check(Dates.lastUsed(t - 86_400, now: now).hasPrefix("yesterday "), "last used yesterday")
+        check(!Dates.lastUsed(t - 3 * 86_400, now: now).hasPrefix("yesterday"), "last used days ago: the day")
+        check(Dates.addedAndUsed(t, nil, now: now).hasPrefix("Added ") && !Dates.addedAndUsed(t, nil, now: now).contains("Last used"),
+              "never used: Added only")
+        check(Dates.addedAndUsed(0, t - 86_400, now: now).hasPrefix("Last used yesterday"), "used, no added date")
         check(EntryList.visible([e1, e2, e3], query: "", sort: .newest).map(\.id) == ["2", "3", "1"], "sort Newest")
         check(EntryList.visible([e1, e2, e3], query: "", sort: .changed).map(\.id) == ["1", "3", "2"], "sort Recently changed")
         check(EntryList.visible([e1, e2, e3], query: " GYM", sort: .name).map(\.id) == ["2"], "search matches notes, case-insensitive")

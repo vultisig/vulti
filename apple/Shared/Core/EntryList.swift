@@ -113,6 +113,12 @@ enum EntryList {
     static let recentShown = 5
     /// Opened entries kept per vault on this device.
     static let recentKept = 20
+    /// How many uses a device's Recent record keeps (`recentEntry`), so each
+    /// entry's last use outlives Recent's 20.
+    static let usesKept = 500
+    /// A reopen of the vault's top Recent entry is written to the vault again
+    /// only this long (seconds) after its last use.
+    static let reuseWriteAfter: UInt64 = 3_600
     /// The letter tiles show from this many rows in the sections.
     static let indexFrom = 40
     /// A flat list (a search, another sort or pill) shows this many rows first.
@@ -368,5 +374,26 @@ enum FileTree {
                 || f.folder.lowercased().contains(q)
         }
         .sorted { $0.file!.label.localizedStandardCompare($1.file!.label) == .orderedAscending }
+    }
+}
+
+/// The detail's date line (docs/APP-UI.md "Entry detail"): "Added <day>",
+/// then "Last used <day, time>" for the use before this open.
+enum Dates {
+    static func addedAndUsed(_ created: UInt64, _ used: UInt64?, now: Date = Date()) -> String {
+        var parts: [String] = []
+        if created > 0 { parts.append("Added " + Date(timeIntervalSince1970: TimeInterval(created)).formatted(date: .abbreviated, time: .omitted)) }
+        if let used, used > 0 { parts.append("Last used " + lastUsed(used, now: now)) }
+        return parts.joined(separator: " · ")
+    }
+
+    /// "today 14:05", "yesterday 09:30", or the day and time.
+    static func lastUsed(_ t: UInt64, now: Date = Date()) -> String {
+        let d = Date(timeIntervalSince1970: TimeInterval(t))
+        let time = d.formatted(date: .omitted, time: .shortened)
+        let cal = Calendar.current
+        if cal.isDate(d, inSameDayAs: now) { return "today " + time }
+        if let y = cal.date(byAdding: .day, value: -1, to: now), cal.isDate(d, inSameDayAs: y) { return "yesterday " + time }
+        return d.formatted(date: .abbreviated, time: .shortened)
     }
 }

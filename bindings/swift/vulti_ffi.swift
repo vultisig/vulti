@@ -8247,6 +8247,12 @@ public struct VaultContents: Equatable, Hashable {
      */
     public var recent: [RecentUse]
     /**
+     * Each live entry's last use (detail opened, login copied or filled) on
+     * any device of the vault, newest first; the first 20 are `recent`. An
+     * entry never used, or not among any device's last 500 uses, is not here.
+     */
+    public var lastUsed: [RecentUse]
+    /**
      * What this vault shares and with whom. `None` until something is
      * shared for the first time.
      */
@@ -8301,6 +8307,11 @@ public struct VaultContents: Equatable, Hashable {
          * their newest open on any device, newest first, at most 20.
          */recent: [RecentUse] = [], 
         /**
+         * Each live entry's last use (detail opened, login copied or filled) on
+         * any device of the vault, newest first; the first 20 are `recent`. An
+         * entry never used, or not among any device's last 500 uses, is not here.
+         */lastUsed: [RecentUse] = [], 
+        /**
          * What this vault shares and with whom. `None` until something is
          * shared for the first time.
          */shared: SharedState? = nil, 
@@ -8328,6 +8339,7 @@ public struct VaultContents: Equatable, Hashable {
         self.decoy = decoy
         self.devices = devices
         self.recent = recent
+        self.lastUsed = lastUsed
         self.shared = shared
         self.shareStatus = shareStatus
         self.activity = activity
@@ -8358,6 +8370,7 @@ public struct FfiConverterTypeVaultContents: FfiConverterRustBuffer {
                 decoy: FfiConverterOptionTypeDecoyState.read(from: &buf), 
                 devices: FfiConverterSequenceTypeDeviceSeen.read(from: &buf), 
                 recent: FfiConverterSequenceTypeRecentUse.read(from: &buf), 
+                lastUsed: FfiConverterSequenceTypeRecentUse.read(from: &buf), 
                 shared: FfiConverterOptionTypeSharedState.read(from: &buf), 
                 shareStatus: FfiConverterSequenceTypeShareStatus.read(from: &buf), 
                 activity: FfiConverterSequenceTypeActivityEvent.read(from: &buf), 
@@ -8374,6 +8387,7 @@ public struct FfiConverterTypeVaultContents: FfiConverterRustBuffer {
         FfiConverterOptionTypeDecoyState.write(value.decoy, into: &buf)
         FfiConverterSequenceTypeDeviceSeen.write(value.devices, into: &buf)
         FfiConverterSequenceTypeRecentUse.write(value.recent, into: &buf)
+        FfiConverterSequenceTypeRecentUse.write(value.lastUsed, into: &buf)
         FfiConverterOptionTypeSharedState.write(value.shared, into: &buf)
         FfiConverterSequenceTypeShareStatus.write(value.shareStatus, into: &buf)
         FfiConverterSequenceTypeActivityEvent.write(value.activity, into: &buf)
@@ -10238,8 +10252,10 @@ public func readOffer(qr: String)throws  -> OfferInfo  {
 }
 /**
  * The record that stores device `device`'s latest opens in the vault, so
- * every device's Recent shows them (`VaultContents.recent`). `uses` newest
- * first; at most 20 are kept. `at` (Unix seconds) must be newer than this
+ * every device's Recent shows them (`VaultContents.recent`) and each entry's
+ * last use (`VaultContents.last_used`). `uses` in any order; the newest 500
+ * are kept. A device passes its own Recent merged with `last_used`, so the
+ * record carries every use it knows of. `at` (Unix seconds) must be newer than this
  * device's last one. Save it like any edited entry (seal, add, reconcile).
  */
 public func recentEntry(device: UInt8, uses: [RecentUse], at: UInt64)throws  -> Entry  {
@@ -10719,7 +10735,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_read_offer() != 50014) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_func_recent_entry() != 15993) {
+    if (uniffi_vulti_ffi_checksum_func_recent_entry() != 40916) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_reshare_finalize() != 289) {

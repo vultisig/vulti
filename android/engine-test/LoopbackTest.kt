@@ -32,6 +32,8 @@ fun main(args: Array<String>) {
         // `carry`: only two locked devices carrying each other's saves.
         else if (args.firstOrNull() == "carry") lockedInboxTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         else if (args.firstOrNull() == "drop") lockedDropTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
+        // `recent`: only Recent and last used across devices.
+        else if (args.firstOrNull() == "recent") recentSyncTest(LocalNet())
         else if (args.firstOrNull() == "share") shareTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `recent`: only Recent shared between the devices of a vault.
         else if (args.firstOrNull() == "recent") recentSyncTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })

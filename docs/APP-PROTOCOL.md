@@ -1538,15 +1538,20 @@ of the vault.
 - **Here at once.** An open updates this device's own list (entry id to Unix
   seconds, at most 20) in the slot's state, as before.
 - **Its record.** After an open, unlocked, the device writes
-  `recentEntry(device: <its id>, uses: <its list>, at: <now, and later than
-  its last one>)`, sealed and saved like any edited entry, so it syncs. It
-  writes only when the entry opened is not already first in
-  `VaultContents.recent`, so reopening the top entry writes nothing. One
-  record per device (`vulti-recent-<id>`), the newest winning; `reconcile`
-  keeps it out of `entries`.
+  `recentEntry(device: <its id>, uses: <its list merged with
+  VaultContents.lastUsed>, at: <now, and later than its last one>)`, sealed
+  and saved like any edited entry, so it syncs. The record keeps the newest
+  500 uses, one per entry. It writes only when it has a use the vault lacks
+  or has older, and not for a reopen of the entry first in
+  `VaultContents.recent` within an hour of its last use. One record per
+  device (`vulti-recent-<id>`), the newest winning; `reconcile` keeps it out
+  of `entries`.
 - **The list.** `VaultContents.recent` is every device's record merged: each
   live entry at its newest open, newest first, at most 20. The app shows the
   newer of that and its own list for each id.
+- **Last used.** `VaultContents.lastUsed` is the same merge without the cap
+  of 20: each live entry's last use on any device, for the detail's "Last
+  used" (`docs/APP-UI.md`). The app takes the newer of that and its own list.
 - **The decoy vault** has its own records in its own log, like everything
   else in it.
 

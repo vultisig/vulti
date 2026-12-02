@@ -111,9 +111,9 @@ struct FileDetail: View {
             if !entry.notes.isEmpty {
                 Section { Text(entry.notes).textSelection(.enabled) }
             }
-            if entry.createdAt > 0 {
+            if entry.createdAt > 0 || (model.usedBefore[entry.id] ?? 0) > 0 {
                 Section {
-                    Text("Added \(Date(timeIntervalSince1970: TimeInterval(entry.createdAt)).formatted(date: .abbreviated, time: .omitted))")
+                    Text(Dates.addedAndUsed(entry.createdAt, model.usedBefore[entry.id]))
                         .foregroundStyle(.secondary)
                 }
             }

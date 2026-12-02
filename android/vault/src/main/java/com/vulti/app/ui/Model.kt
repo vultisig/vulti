@@ -61,6 +61,8 @@ data class UiState(
     val decoyIds: Set<String> = emptySet(),
     /** Recent (APP-UI.md "Long lists"): entry id to when its detail was opened on this device, in this vault. */
     val recent: Map<String, Long> = emptyMap(),
+    /** Each opened entry's last use before this open (0: none known), for the detail's "Last used". */
+    val usedBefore: Map<String, Long> = emptyMap(),
     /** The filter pill is on "decoy": the list shows only what is in the decoy. */
     val decoyOnly: Boolean = false,
     /** Ids of the logins other people get (APP-UI.md "Sharing"): the "shared" row label, the switch, the filter. */

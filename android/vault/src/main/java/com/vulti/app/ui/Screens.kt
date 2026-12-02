@@ -174,11 +174,12 @@ fun VultiApp(
                 Screen.VaultList -> VaultList(state, a)
                 is Screen.Detail -> {
                     val e = state.entries.firstOrNull { it.id == s.id }
-                    if (e?.file != null) FileDetail(e, e.file!!.blob in state.held, s.note, state.openDialog == "delete", a)
-                    else if (e?.item != null) ItemDetail(e, e.id in state.decoyIds, state.openDialog == "delete", a)
+                    if (e?.file != null) FileDetail(e, e.file!!.blob in state.held, s.note, state.openDialog == "delete", a, state.usedBefore[e.id] ?: 0L)
+                    else if (e?.item != null) ItemDetail(e, e.id in state.decoyIds, state.openDialog == "delete", a, state.usedBefore[e.id] ?: 0L)
                     else EntryDetail(e, e?.let { it.id in state.decoyIds }, state.openDialog == "delete", a,
                         shared = e?.let { it.id in state.sharedIds }, shareAll = state.shareAll,
-                        health = e?.let { x -> state.health?.logins?.firstOrNull { it.id == x.id } })
+                        health = e?.let { x -> state.health?.logins?.firstOrNull { it.id == x.id } },
+                        usedBefore = e?.let { state.usedBefore[it.id] } ?: 0L)
                 }
                 is Screen.Edit -> {
                     val old = s.id?.let { id -> state.entries.firstOrNull { it.id == id } }

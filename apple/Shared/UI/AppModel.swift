@@ -222,6 +222,9 @@ final class AppModel: ObservableObject {
     /// Recent (docs/APP-UI.md "Long lists"): entry id to when it was
     /// opened on this device, for the open vault.
     @Published var recentUsed: [String: UInt64] = [:]
+    /// Each opened entry's last use before this open (0: none known), for
+    /// the detail's "Last used" (docs/APP-UI.md "Entry detail").
+    @Published var usedBefore: [String: UInt64] = [:]
     /// The unlocked vault has two devices (docs/SPEC.md 6.21).
     @Published private(set) var twoDeviceVault = false
     @Published var autoLockMinutes: Int {
@@ -961,6 +964,7 @@ final class AppModel: ObservableObject {
             Task.detached(priority: .utility) { store.saveRecent(s) }
         }
         recentUsed = [:]
+        usedBefore = [:]
         usesTaken = 0
         emptyFolders = []
         fileFolder = ""
@@ -1000,6 +1004,9 @@ final class AppModel: ObservableObject {
     /// and into the vault for its other devices.
     func noteUsed(_ e: Entry) {
         guard let s = stored, let d = device else { return }
+        // Coming back to the detail (from Edit, a minute later) keeps the use shown.
+        let before = d.lastUsed(e.id)
+        if usedBefore[e.id] == nil || (before ?? 0) + 60 < VaultOps.now() { usedBefore[e.id] = before ?? 0 }
         let mine = store.noteUsed(e.id, in: s)
         recentUsed = mergedRecent(mine)
         d.shareRecent(mine)

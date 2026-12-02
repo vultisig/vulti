@@ -571,6 +571,12 @@ fun sameDayTime(ms: Long, now: Long): String {
     return if (day == java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()) timeOf(ms)
         else DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(ms))
 }
+/** The detail's date line: "Added <day>", then "Last used <day, time>" for the use before this open. */
+private fun addedAndUsed(e: Entry, used: Long): String? = listOfNotNull(
+    if (e.createdAt > 0u) "Added ${dateOf(e.createdAt)}" else null,
+    if (used > 0) "Last used ${com.vulti.engine.lastUsedText(used)}" else null,
+).joinToString(" · ").ifEmpty { null }
+
 private fun dateOf(seconds: ULong): String = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(seconds.toLong() * 1000))
 
 /** "2 h ago", for "Last connected" and a device's "Synced". */
@@ -643,7 +649,7 @@ fun EntryDetail(e: Entry?, state: UiState, a: DesktopActions) {
                 SwitchRow("Show in decoy", e.id in state.decoyIds, tag = "decoy") { a.setInDecoy(e.id, it) }
             }
             Hint("The decoy vault opens when any other vault name is typed.", Modifier.padding(horizontal = 4.dp), align = TextAlign.Start)
-            if (e.createdAt > 0u) Hint("Added ${dateOf(e.createdAt)}", Modifier.padding(horizontal = 4.dp), align = TextAlign.Start)
+            addedAndUsed(e, state.usedBefore[e.id] ?: 0L)?.let { Hint(it, Modifier.padding(horizontal = 4.dp), align = TextAlign.Start) }
             Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
                 Secondary("Delete", { confirm = true }, icon = Icons.Delete, color = MaterialTheme.colorScheme.error)
             }
@@ -702,7 +708,7 @@ fun ItemDetail(e: Entry, state: UiState, a: DesktopActions) {
                 }
             }
             VCard { SwitchRow("Show in decoy", e.id in state.decoyIds, tag = "decoy") { a.setInDecoy(e.id, it) } }
-            if (e.createdAt > 0u) Hint("Added ${dateOf(e.createdAt)}", Modifier.padding(horizontal = 4.dp), align = TextAlign.Start)
+            addedAndUsed(e, state.usedBefore[e.id] ?: 0L)?.let { Hint(it, Modifier.padding(horizontal = 4.dp), align = TextAlign.Start) }
             Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
                 Secondary("Delete", { confirm = true }, icon = Icons.Delete, color = MaterialTheme.colorScheme.error)
             }
@@ -730,7 +736,7 @@ fun ItemDetail(e: Entry, state: UiState, a: DesktopActions) {
  * disabled). Export asks where, with the system's "save as".
  */
 @Composable
-fun FileDetail(e: Entry, here: Boolean, note: String?, a: DesktopActions) {
+fun FileDetail(e: Entry, here: Boolean, note: String?, a: DesktopActions, usedBefore: Long = 0L) {
     val f = e.file!!
     val env = LocalEnv.current
     var confirm by remember { mutableStateOf(false) }
@@ -753,7 +759,7 @@ fun FileDetail(e: Entry, here: Boolean, note: String?, a: DesktopActions) {
                     SelectionContainer { Text(e.notes, style = MaterialTheme.typography.bodyLarge) }
                 }
             }
-            if (e.createdAt > 0u) Hint("Added ${dateOf(e.createdAt)}", Modifier.padding(horizontal = 4.dp), align = TextAlign.Start)
+            addedAndUsed(e, usedBefore)?.let { Hint(it, Modifier.padding(horizontal = 4.dp), align = TextAlign.Start) }
             Column(Modifier.padding(horizontal = 4.dp).semantics(mergeDescendants = true) {}) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(8.dp).clip(CircleShape).background(if (here) linkedGreen else MaterialTheme.colorScheme.outline))

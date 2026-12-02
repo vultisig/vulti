@@ -1954,12 +1954,15 @@ impl UnlockedVault {
                 .map(|(id, used_at)| RecentUse { id, used_at })
                 .collect();
             r.sort_by(|a, b| b.used_at.cmp(&a.used_at).then_with(|| a.id.cmp(&b.id)));
-            r.truncate(RECENT_KEPT);
             r
         };
+        let last_used = recent.clone();
+        let mut recent = recent;
+        recent.truncate(RECENT_KEPT);
         Ok(VaultContents {
             activity,
             recent,
+            last_used,
             decoy,
             devices,
             shared,
@@ -2046,8 +2049,11 @@ pub enum SaveResolution {
 const DECOY_ENTRY_ID: &str = "vulti-decoy";
 const DEVICE_ENTRY_PREFIX: &str = "vulti-device-";
 const RECENT_ENTRY_PREFIX: &str = "vulti-recent-";
-/// How many opens a device's Recent record keeps, and the merged list at most.
+/// How many entries the merged Recent (`VaultContents.recent`) lists at most.
 const RECENT_KEPT: usize = 20;
+/// How many uses a device's Recent record keeps: its newest, so each entry's
+/// last use (`VaultContents.last_used`) outlives Recent's 20.
+const USES_KEPT: usize = 500;
 
 /// The device id a Recent record is for, or None for any other entry.
 fn recent_of(id: &str) -> Option<u8> {
@@ -2064,14 +2070,18 @@ pub struct RecentUse {
 }
 
 /// The record that stores device `device`'s latest opens in the vault, so
-/// every device's Recent shows them (`VaultContents.recent`). `uses` newest
-/// first; at most 20 are kept. `at` (Unix seconds) must be newer than this
+/// every device's Recent shows them (`VaultContents.recent`) and each entry's
+/// last use (`VaultContents.last_used`). `uses` in any order; the newest 500
+/// are kept. A device passes its own Recent merged with `last_used`, so the
+/// record carries every use it knows of. `at` (Unix seconds) must be newer than this
 /// device's last one. Save it like any edited entry (seal, add, reconcile).
 #[uniffi::export]
 pub fn recent_entry(device: u8, uses: Vec<RecentUse>, at: u64) -> Result<Entry> {
     let mut uses = uses;
     uses.sort_by(|a, b| b.used_at.cmp(&a.used_at).then_with(|| a.id.cmp(&b.id)));
-    uses.truncate(RECENT_KEPT);
+    let mut seen = std::collections::HashSet::new();
+    uses.retain(|u| seen.insert(u.id.clone()));
+    uses.truncate(USES_KEPT);
     let pairs: Vec<(String, u64)> = uses.into_iter().map(|u| (u.id, u.used_at)).collect();
     let notes = serde_json::to_string(&pairs).map_err(|e| VultiError::Malformed {
         reason: e.to_string(),
@@ -3311,6 +3321,11 @@ pub struct VaultContents {
     /// their newest open on any device, newest first, at most 20.
     #[uniffi(default = [])]
     pub recent: Vec<RecentUse>,
+    /// Each live entry's last use (detail opened, login copied or filled) on
+    /// any device of the vault, newest first; the first 20 are `recent`. An
+    /// entry never used, or not among any device's last 500 uses, is not here.
+    #[uniffi(default = [])]
+    pub last_used: Vec<RecentUse>,
     /// What this vault shares and with whom. `None` until something is
     /// shared for the first time.
     #[uniffi(default = None)]
@@ -4314,6 +4329,32 @@ impl UnlockedVault {
             blobs: b.blobs.into_iter().map(Into::into).collect(),
             log: Arc::new(VaultLog(Mutex::new(b.log))),
         })
+    }
+}
+
+#[cfg(test)]
+mod recent_record_tests {
+    use super::*;
+
+    fn uses(e: &Entry) -> Vec<(String, u64)> {
+        serde_json::from_str(&e.notes).unwrap()
+    }
+
+    #[test]
+    fn a_record_keeps_each_entry_once_at_its_newest_use() {
+        let u = |id: &str, t| RecentUse { id: id.into(), used_at: t };
+        let e = recent_entry(2, vec![u("a", 5), u("b", 9), u("a", 7)], 10).unwrap();
+        assert_eq!(e.id, "vulti-recent-2");
+        assert_eq!(uses(&e), vec![("b".into(), 9), ("a".into(), 7)]);
+    }
+
+    #[test]
+    fn a_record_keeps_the_newest_500_uses() {
+        let all = (0..600).map(|i| RecentUse { id: format!("e{i}"), used_at: i }).collect();
+        let kept = uses(&recent_entry(1, all, 1000).unwrap());
+        assert_eq!(kept.len(), USES_KEPT);
+        assert_eq!(kept.first().unwrap().1, 599);
+        assert_eq!(kept.last().unwrap().1, 100);
     }
 }
 

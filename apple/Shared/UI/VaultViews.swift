@@ -898,9 +898,9 @@ struct EntryDetail: View {
             } footer: {
                 Text("The decoy vault opens when any other vault name is typed.")
             }
-            if entry.createdAt > 0 {
+            if entry.createdAt > 0 || (model.usedBefore[entry.id] ?? 0) > 0 {
                 Section {
-                    Text("Added \(Date(timeIntervalSince1970: TimeInterval(entry.createdAt)).formatted(date: .abbreviated, time: .omitted))")
+                    Text(Dates.addedAndUsed(entry.createdAt, model.usedBefore[entry.id]))
                         .foregroundStyle(.secondary)
                 }
             }

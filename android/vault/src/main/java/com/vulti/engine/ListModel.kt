@@ -136,6 +136,10 @@ fun updateTarget(matches: List<String>): String? = matches.firstOrNull()
 const val RECENT_SHOWN = 5
 /** Opened entries kept per vault on this device. */
 const val RECENT_KEPT = 20
+/** How many uses a device's Recent record keeps (`recentEntry`), so each entry's last use outlives Recent's 20. */
+const val RECORD_USES_KEPT = 500
+/** A reopen of the vault's top Recent entry is written to the vault again only this long (seconds) after its last use. */
+const val REUSE_WRITE_AFTER = 3_600uL
 /** The letter tiles show from this many rows in the sections. */
 const val INDEX_FROM = 40
 
@@ -369,4 +373,20 @@ object FileTree {
 
     /** A folder row's second line. */
     fun countLine(n: Int): String = if (n == 1) "1 file" else "$n files"
+}
+
+/**
+ * The detail's "Last used" (APP-UI.md "Entry detail"), [t] and [now] in unix
+ * seconds: "today 14:05", "yesterday 09:30", or the day and time.
+ */
+fun lastUsedText(t: Long, now: Long = System.currentTimeMillis() / 1000, zone: java.util.TimeZone = java.util.TimeZone.getDefault()): String {
+    val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).apply { timeZone = zone }.format(java.util.Date(t * 1000))
+    fun day(s: Long) = java.util.Calendar.getInstance(zone).apply { timeInMillis = s * 1000 }.let { it.get(java.util.Calendar.YEAR) * 1000 + it.get(java.util.Calendar.DAY_OF_YEAR) }
+    val today = day(now)
+    return when (day(t)) {
+        today -> "today $time"
+        day(now - 86_400) -> "yesterday $time"
+        else -> java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
+            .apply { timeZone = zone }.format(java.util.Date(t * 1000))
+    }
 }

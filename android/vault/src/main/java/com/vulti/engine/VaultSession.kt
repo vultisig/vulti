@@ -765,6 +765,19 @@ class VaultSession(
      */
     fun noteUsed(id: String): Map<String, Long> = if (isLocked) emptyMap() else slot.noteUsed(id, clock())
 
+    /**
+     * Each opened entry's last use before this open (0: none known), for the
+     * detail's "Last used" (APP-UI.md "Entry detail"). Call as its detail
+     * opens, before [noteUsed]; coming back within a minute (from Edit) keeps
+     * what it showed.
+     */
+    fun notePreviousUse(id: String) {
+        if (isLocked) return
+        val before = lastUsed(id)
+        if (!usedBefore.containsKey(id) || (before ?: 0L) + 60 < clock()) usedBefore[id] = before ?: 0L
+    }
+    val usedBefore: MutableMap<String, Long> = java.util.concurrent.ConcurrentHashMap()
+
     /** Logins used while locked (entry id to when), into Recent where later than what it has. */
     fun noteUsedAt(used: Map<String, Long>): Map<String, Long> = if (isLocked || used.isEmpty()) recent else slot.mergeUsed(used)
 
@@ -784,19 +797,35 @@ class VaultSession(
         if (isLocked || !ready) return false
         val mine = slot.recent()
         if (mine.isEmpty()) return false
-        val uses = mine.entries.sortedWith(compareByDescending<Map.Entry<String, Long>> { it.value }.thenBy { it.key })
-            .take(RECENT_KEPT).map { RecentUse(it.key, it.value.toULong()) }
+        // Its own uses with every use the vault knows of, so the record keeps each entry's last use (`lastUsed`).
+        val known = contents.lastUsed.associate { it.id to it.usedAt }
+        val all = HashMap(known)
+        for ((id, t) in mine) if ((all[id] ?: 0u) < t.toULong()) all[id] = t.toULong()
+        val uses = all.entries.sortedWith(compareByDescending<Map.Entry<String, ULong>> { it.value }.thenBy { it.key })
+            .take(RECORD_USES_KEPT).map { RecentUse(it.key, it.value) }
         if (uses == sharedUses) return false
-        // Uses the vault has only older (or none) of; a reopen of its top login changes nothing shown.
-        val known = contents.recent.associate { it.id to it.usedAt }
-        val newer = uses.filter { (known[it.id] ?: 0u) < it.usedAt }.map { it.id }
-        if (newer.isEmpty() || newer == listOf(contents.recent.firstOrNull()?.id)) return false
+        // Uses the vault has only older (or none) of; a reopen of its top login within the hour changes nothing shown.
+        val newer = mine.filter { (known[it.key] ?: 0u) < it.value.toULong() }
+        val top = contents.recent.firstOrNull()
+        if (newer.isEmpty() || (newer.keys == setOf(top?.id) && newer.values.first().toULong() < top!!.usedAt + REUSE_WRITE_AFTER)) return false
         val me = slot.state?.deviceId ?: return false
         return mutate {
             val at = maxOf(now(), sharedAt + 1u)
             log.add(unlocked.sealEntry(vault, recentEntry(me.toUByte(), uses, at)))
             sharedUses = uses; sharedAt = at
         }
+    }
+
+    /**
+     * When entry [id] was last used (detail opened, login copied or filled),
+     * here or on any device of the vault (`VaultContents.lastUsed`); null if
+     * never, or not among any device's last 500 uses.
+     */
+    fun lastUsed(id: String): Long? {
+        if (isLocked) return null
+        val here = slot.recent()[id]
+        val there = contents.lastUsed.firstOrNull { it.id == id }?.usedAt?.toLong()
+        return listOfNotNull(here, there).maxOrNull()
     }
 
     /** Forget the vault key and the slot, and with them the decoy vault's. Recent is written first. */

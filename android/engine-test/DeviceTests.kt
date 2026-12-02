@@ -985,6 +985,27 @@ fun recentSyncTest(net: LocalNet) {
     check(b.entries().none { it.id.startsWith("vulti-recent-") } && a.entries().size == b.entries().size,
         "recent: the records stay out of both lists")
 
+    // Last used outlives Recent's 20 (APP-UI.md "Entry detail"): A never opened y, B did.
+    val yUsed = b.vault!!.lastUsed(y.id)
+    check(yUsed != null && eventually { a.vault!!.lastUsed(y.id) == yUsed }, "last used: both know when y was last used")
+    val more = (0 until 21).map { a.vault!!.add("m$it.example", "m", "m-pass", "") }
+    val base = System.currentTimeMillis() / 1000 + 10
+    a.vault!!.noteUsedAt(more.withIndex().associate { (i, e) -> e.id to base + i })
+    check(a.vault!!.shareRecent(), "last used: 21 more uses on A written")
+    check(eventually { a.vault!!.contents.recent.none { it.id == y.id } && a.vault!!.contents.recent.size == 20 },
+        "last used: y has left the vault's Recent of 20")
+    check(a.vault!!.lastUsed(y.id) == yUsed && eventually { b.vault!!.contents.lastUsed.any { it.id == more[20].id } },
+        "last used: y keeps its last use, and B has A's newest")
+    a.vault!!.notePreviousUse(y.id)
+    a.vault!!.noteUsed(y.id)
+    check(a.vault!!.usedBefore[y.id] == yUsed, "last used: the detail shows the use before this open")
+    a.vault!!.notePreviousUse(y.id)
+    check(a.vault!!.usedBefore[y.id] == yUsed, "last used: back on the detail within a minute shows the same")
+    val noon = 1_764_676_800L // 2 Dec 2025 12:00 UTC
+    val utc = java.util.TimeZone.getTimeZone("UTC")
+    check(lastUsedText(noon - 3600, noon, utc).startsWith("today ") && lastUsedText(noon - 86_400, noon, utc).startsWith("yesterday ")
+        && !lastUsedText(noon - 3 * 86_400, noon, utc).startsWith("yesterday"), "last used: today, yesterday, then the day")
+
     a.vault!!.delete(a.entry(x.id)!!)
     check(eventually { !b.vault!!.recent.containsKey(x.id) || b.vault!!.contents.recent.none { it.id == x.id } },
         "recent: a deleted entry leaves the synced Recent")

@@ -1874,7 +1874,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_read_offer() and 0xFFFF) != 50014) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_func_recent_entry() and 0xFFFF) != 15993) {
+    if ((lib.uniffi_vulti_ffi_checksum_func_recent_entry() and 0xFFFF) != 40916) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_reshare_finalize() and 0xFFFF) != 289) {
@@ -12019,6 +12019,13 @@ data class VaultContents (
     var `recent`: List<RecentUse> = listOf() 
     , 
     /**
+     * Each live entry's last use (detail opened, login copied or filled) on
+     * any device of the vault, newest first; the first 20 are `recent`. An
+     * entry never used, or not among any device's last 500 uses, is not here.
+     */
+    var `lastUsed`: List<RecentUse> = listOf() 
+    , 
+    /**
      * What this vault shares and with whom. `None` until something is
      * shared for the first time.
      */
@@ -12071,6 +12078,7 @@ public object FfiConverterTypeVaultContents: FfiConverterRustBuffer<VaultContent
             FfiConverterOptionalTypeDecoyState.read(buf),
             FfiConverterSequenceTypeDeviceSeen.read(buf),
             FfiConverterSequenceTypeRecentUse.read(buf),
+            FfiConverterSequenceTypeRecentUse.read(buf),
             FfiConverterOptionalTypeSharedState.read(buf),
             FfiConverterSequenceTypeShareStatus.read(buf),
             FfiConverterSequenceTypeActivityEvent.read(buf),
@@ -12087,6 +12095,7 @@ public object FfiConverterTypeVaultContents: FfiConverterRustBuffer<VaultContent
             FfiConverterOptionalTypeDecoyState.allocationSize(value.`decoy`) +
             FfiConverterSequenceTypeDeviceSeen.allocationSize(value.`devices`) +
             FfiConverterSequenceTypeRecentUse.allocationSize(value.`recent`) +
+            FfiConverterSequenceTypeRecentUse.allocationSize(value.`lastUsed`) +
             FfiConverterOptionalTypeSharedState.allocationSize(value.`shared`) +
             FfiConverterSequenceTypeShareStatus.allocationSize(value.`shareStatus`) +
             FfiConverterSequenceTypeActivityEvent.allocationSize(value.`activity`) +
@@ -12102,6 +12111,7 @@ public object FfiConverterTypeVaultContents: FfiConverterRustBuffer<VaultContent
             FfiConverterOptionalTypeDecoyState.write(value.`decoy`, buf)
             FfiConverterSequenceTypeDeviceSeen.write(value.`devices`, buf)
             FfiConverterSequenceTypeRecentUse.write(value.`recent`, buf)
+            FfiConverterSequenceTypeRecentUse.write(value.`lastUsed`, buf)
             FfiConverterOptionalTypeSharedState.write(value.`shared`, buf)
             FfiConverterSequenceTypeShareStatus.write(value.`shareStatus`, buf)
             FfiConverterSequenceTypeActivityEvent.write(value.`activity`, buf)
@@ -14284,8 +14294,10 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
 
         /**
          * The record that stores device `device`'s latest opens in the vault, so
-         * every device's Recent shows them (`VaultContents.recent`). `uses` newest
-         * first; at most 20 are kept. `at` (Unix seconds) must be newer than this
+         * every device's Recent shows them (`VaultContents.recent`) and each entry's
+         * last use (`VaultContents.last_used`). `uses` in any order; the newest 500
+         * are kept. A device passes its own Recent merged with `last_used`, so the
+         * record carries every use it knows of. `at` (Unix seconds) must be newer than this
          * device's last one. Save it like any edited entry (seal, add, reconcile).
          */
     @Throws(VultiException::class) fun `recentEntry`(`device`: kotlin.UByte, `uses`: List<RecentUse>, `at`: kotlin.ULong): Entry {

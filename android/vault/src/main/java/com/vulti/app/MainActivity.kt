@@ -266,6 +266,7 @@ class MainActivity : FragmentActivity(), Ui {
             vaultName = controller.vaultName,
             decoyIds = controller.decoyIds(),
             recent = controller.recentUsed(),
+            usedBefore = controller.usedBefore(),
             decoyOnly = controller.decoyOnly,
             sharedIds = controller.sharedIds(),
             sharedOnly = controller.sharedOnly,

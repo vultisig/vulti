@@ -4,6 +4,7 @@
 
 package com.vulti.app.ui
 
+import com.vulti.engine.lastUsedText
 import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -402,7 +403,7 @@ private fun grouped(s: String): String =
 /** [inDecoy]: the "Show in decoy" switch; null only when the entry is gone. */
 @Composable
 internal fun EntryDetail(e: Entry?, inDecoy: Boolean?, confirmOpen: Boolean, a: Actions,
-                        shared: Boolean? = null, shareAll: Boolean = false, health: LoginHealth? = null) {
+                        shared: Boolean? = null, shareAll: Boolean = false, health: LoginHealth? = null, usedBefore: Long = 0L) {
     var confirm by remember { mutableStateOf(confirmOpen) }
     // A passkey is not edited (its key is the site's) and never shared.
     val passkey = e?.passkey
@@ -492,9 +493,12 @@ internal fun EntryDetail(e: Entry?, inDecoy: Boolean?, confirmOpen: Boolean, a: 
                     )
                 }
             }
-            if (e.createdAt > 0u) {
-                val date = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(e.createdAt.toLong() * 1000))
-                Text("Added $date", Modifier.padding(horizontal = Gutter), style = MaterialTheme.typography.bodyMedium,
+            val used = usedBefore
+            if (e.createdAt > 0u || used > 0) {
+                val parts = mutableListOf<String>()
+                if (e.createdAt > 0u) parts += "Added " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(e.createdAt.toLong() * 1000))
+                if (used > 0) parts += "Last used " + lastUsedText(used)
+                Text(parts.joinToString(" · "), Modifier.padding(horizontal = Gutter), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Spacer(Modifier.height(8.dp))
@@ -711,7 +715,7 @@ private fun ChoiceField(label: String, value: String, choices: List<String>, onP
  * decoy", "Added <date>", Edit and Delete. Items are never shared.
  */
 @Composable
-internal fun ItemDetail(e: Entry, inDecoy: Boolean, confirmOpen: Boolean, a: Actions) {
+internal fun ItemDetail(e: Entry, inDecoy: Boolean, confirmOpen: Boolean, a: Actions, usedBefore: Long = 0L) {
     val item = e.item!!
     val kind = Items.kind(item.kind)
     val title = Items.title(item)
@@ -787,9 +791,12 @@ internal fun ItemDetail(e: Entry, inDecoy: Boolean, confirmOpen: Boolean, a: Act
                     modifier = Modifier.selectable(selected = inDecoy, role = Role.Switch) { a.setInDecoy(e.id, !inDecoy) },
                 )
             }
-            if (e.createdAt > 0u) {
-                val date = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(e.createdAt.toLong() * 1000))
-                Text("Added $date", Modifier.padding(horizontal = Gutter), style = MaterialTheme.typography.bodyMedium,
+            val used = usedBefore
+            if (e.createdAt > 0u || used > 0) {
+                val parts = mutableListOf<String>()
+                if (e.createdAt > 0u) parts += "Added " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(e.createdAt.toLong() * 1000))
+                if (used > 0) parts += "Last used " + lastUsedText(used)
+                Text(parts.joinToString(" · "), Modifier.padding(horizontal = Gutter), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Spacer(Modifier.height(8.dp))
@@ -914,7 +921,7 @@ internal fun FileForm(key: Screen, old: Entry?, name: String, size: Long, tooLar
  * disabled. The line follows [here], which changes when the blob arrives.
  */
 @Composable
-internal fun FileDetail(e: Entry, here: Boolean, note: String?, confirmOpen: Boolean, a: Actions) {
+internal fun FileDetail(e: Entry, here: Boolean, note: String?, confirmOpen: Boolean, a: Actions, usedBefore: Long = 0L) {
     val f = e.file!!
     var confirm by remember { mutableStateOf(confirmOpen) }
     Scaffold(
@@ -954,9 +961,12 @@ internal fun FileDetail(e: Entry, here: Boolean, note: String?, confirmOpen: Boo
                     }
                 }
             }
-            if (e.createdAt > 0u) {
-                val date = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(e.createdAt.toLong() * 1000))
-                Text("Added $date", Modifier.padding(horizontal = Gutter), style = MaterialTheme.typography.bodyMedium,
+            val used = usedBefore
+            if (e.createdAt > 0u || used > 0) {
+                val parts = mutableListOf<String>()
+                if (e.createdAt > 0u) parts += "Added " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(e.createdAt.toLong() * 1000))
+                if (used > 0) parts += "Last used " + lastUsedText(used)
+                Text(parts.joinToString(" · "), Modifier.padding(horizontal = Gutter), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             // The status line.

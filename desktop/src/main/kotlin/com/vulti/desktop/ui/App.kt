@@ -161,7 +161,7 @@ private fun Screens(state: UiState, a: DesktopActions) {
             is Screen.Detail -> {
                 val e = state.entries.firstOrNull { it.id == s.id }
                 when {
-                    e?.file != null -> FileDetail(e, e.file!!.blob in state.held, s.note, a)
+                    e?.file != null -> FileDetail(e, e.file!!.blob in state.held, s.note, a, state.usedBefore[e.id] ?: 0L)
                     e?.item != null -> ItemDetail(e, state, a)
                     else -> EntryDetail(e, state, a)
                 }

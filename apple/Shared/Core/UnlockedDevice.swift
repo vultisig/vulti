@@ -338,20 +338,35 @@ final class UnlockedDevice: @unchecked Sendable {
     func shareRecent(_ mine: [String: UInt64]) {
         guard !mine.isEmpty else { return }
         let me = session.stored.deviceId
-        let uses = Array(mine.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.prefix(20)
-            .map { RecentUse(id: $0.key, usedAt: $0.value) })
-        let at: UInt64? = lock.withLock {
+        let at: (UInt64, [RecentUse])? = lock.withLock {
+            // Its own uses with every use the vault knows of, so the record
+            // keeps each entry's last use (`lastUsed`).
+            let known = Dictionary(_state.contents.lastUsed.map { ($0.id, $0.usedAt) }, uniquingKeysWith: max)
+            let all = known.merging(mine, uniquingKeysWith: max)
+            let uses = Array(all.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
+                .prefix(EntryList.usesKept).map { RecentUse(id: $0.key, usedAt: $0.value) })
             guard uses != sharedUses else { return nil }
-            let known = Dictionary(_state.contents.recent.map { ($0.id, $0.usedAt) }, uniquingKeysWith: max)
-            // Uses the vault has only older (or none) of; a reopen of its top login changes nothing shown.
-            let newer = uses.filter { (known[$0.id] ?? 0) < $0.usedAt }.map(\.id)
-            if newer.isEmpty || (newer.count == 1 && newer[0] == _state.contents.recent.first?.id) { return nil }
+            // Uses the vault has only older (or none) of; a reopen of its top
+            // login within the hour changes nothing shown.
+            let newer = mine.filter { (known[$0.key] ?? 0) < $0.value }
+            let top = _state.contents.recent.first
+            if newer.isEmpty { return nil }
+            if let top, newer.count == 1, let t = newer[top.id], t < top.usedAt + EntryList.reuseWriteAfter { return nil }
             let at = max(UInt64(Date().timeIntervalSince1970), sharedAt + 1)
             sharedUses = uses; sharedAt = at
-            return at
+            return (at, uses)
         }
-        guard let at else { return }
+        guard let (at, uses) = at else { return }
         Task { try? await session.save(try recentEntry(device: me, uses: uses, at: at)) }
+    }
+
+    /// When entry `id` was last used (detail opened, login copied or
+    /// filled), here or on any device of the vault (`contents.lastUsed`);
+    /// nil if never, or not among any device's last 500 uses.
+    func lastUsed(_ id: String) -> UInt64? {
+        let here = store?.recent(session.stored)[id]
+        let there = lock.withLock { _state.contents.lastUsed.first { $0.id == id }?.usedAt }
+        return [here, there].compactMap { $0 }.max()
     }
 
     // MARK: sharing

@@ -437,7 +437,7 @@ class Controller private constructor(context: Context) {
         // An entry's detail opened: it goes to the top of Recent (in memory; written with the next save or at lock),
         // and into the vault for its other devices.
         if (s is Screen.Detail && (screen as? Screen.Detail)?.id != s.id) try {
-            vault?.let { v -> io.execute { try { v.noteUsed(s.id); v.shareRecent() } catch (e: Exception) {} } }
+            vault?.let { v -> v.notePreviousUse(s.id); io.execute { try { v.noteUsed(s.id); v.shareRecent() } catch (e: Exception) {} } }
         } catch (e: Exception) {}
         screen = s
         // The join picture lasts to the end of its run's screens.
@@ -1394,6 +1394,8 @@ class Controller private constructor(context: Context) {
     fun openSitePage(host: String) = push(Screen.Site(host))
     /** Recent of the unlocked vault: entry id to when it was opened here. */
     fun recentUsed(): Map<String, Long> = vault?.recent ?: emptyMap()
+    /** Each opened entry's last use before this open, for the detail's "Last used". */
+    fun usedBefore(): Map<String, Long> = vault?.usedBefore?.toMap() ?: emptyMap()
     fun openEdit(id: String?) = push(Screen.Edit(id))
     /** "+", Card / ID / Wi-Fi / Secure note / SSH key. */
     fun openNewItem(kind: String) = push(Screen.Edit(null, kind = kind))
