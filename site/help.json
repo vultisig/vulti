@@ -33,10 +33,10 @@
     },
     "tech": [
      {
-      "p": "Keys are P-256. The devices run a Feldman DKG: each deals a random degree-1 polynomial, publishes commitments with a Schnorr proof, and sends the others their shares, which they check. The result is a 2-of-3 Shamir sharing of a secret `x` that no device ever holds, with public key `P = x·G`."
+      "p": "The vault's keys are P-384, each paired with a post-quantum key (see [Post-quantum encryption](#quantum)). The devices run a Feldman DKG: each deals a random degree-1 polynomial, publishes commitments with a Schnorr proof, and sends the others their shares, which they check. The result is a 2-of-3 Shamir sharing of a secret `x` that no device ever holds, with public key `P = x·G`."
      },
      {
-      "p": "The creating device generates the entry key `e` and wraps it to `P` with ECIES. Vault contents are sealed to `E = e·G`."
+      "p": "The creating device generates the entry key `e` and wraps it to `P` with the hybrid seal (P-384 ECDH and ML-KEM-768). Vault contents are sealed to `E = e·G`."
      },
      {
       "p": "A two-device vault uses members 1, 2 and 4, where 4 is the emergency key. The host computes share 4 in memory and sends it to the other device. Neither stores it."
@@ -252,7 +252,7 @@
     },
     "tech": [
      {
-      "p": "Each version of an entry is a record: JSON with its author tag, sealed with ECIES to `E` and named by the SHA-256 of the ciphertext. A device's log is its records plus signed retirements."
+      "p": "Each version of an entry is a record: JSON with its author tag, sealed with the hybrid seal to `E` and named by the SHA-256 of the ciphertext. A device's log is its records plus signed retirements."
      },
      {
       "p": "In a conflict the newest authenticated version wins, by timestamp and then record id. Timestamps come from device clocks. A delete leaves a marker so an older edit arriving late can't bring the entry back."
@@ -577,15 +577,7 @@
     "desc": "Vulti is moving every key to hybrid encryption: a classical half and a post-quantum half, so it stays closed even if one is broken.",
     "use": [
      {
-      "p": "When the upgrade reaches your devices:"
-     },
-     {
-      "ul": [
-       "Update Vulti on every device of a vault first.",
-       "At an unlock, **Upgrade vault security** re-encrypts the vault in one step.",
-       "Make a new emergency key, or new keys for a one-device vault, in the same step. Old keys can't open the upgraded vault.",
-       "Delete old exported backups and destroy old emergency keys. They stay readable to anyone who breaks P-256."
-      ]
+      "p": "Nothing to do. Every vault is created with hybrid keys, and sync uses the hybrid handshake."
      }
     ],
     "image": null,
@@ -641,7 +633,7 @@
       "p": "Unlocking needs two partials from different ids, each with a valid DLEQ proof. Dealers in setup and reshare are checked against their Feldman commitments. Edits need the author key and deletes need the retire key, both derived from `e`."
      },
      {
-      "p": "Today's keys are P-256. A break of P-256, by a quantum computer or new math, would open any copy of a vault log. The [post-quantum upgrade](#quantum) fixes that for new data. Known weaknesses: the entry key never rotates, so a copy taken from an unlocked device survives a reshare. The creating device holds `e` from the start. Merges use device clocks, so a wrong clock can win or lose a conflict. Record counts, sizes and sync timing are visible to anyone who sees the files or traffic."
+      "p": "Every key that guards the vault is hybrid ([post-quantum encryption](#quantum)), so a break of P-256 alone opens nothing. Known weaknesses: the entry key never rotates, so a copy taken from an unlocked device survives a reshare. The creating device holds `e` from the start. Merges use device clocks, so a wrong clock can win or lose a conflict. Record counts, sizes and sync timing are visible to anyone who sees the files or traffic."
      }
     ]
    },
@@ -685,7 +677,7 @@
       "p": "The vault log has one sharing record (members and shared entries), writable only while unlocked. Members have a device key but no key share."
      },
      {
-      "p": "The owner seals a package of the shared logins (no notes or files) to the member's device key with ECIES. The member builds a quick store from it, so it can only look up one site at a time."
+      "p": "The owner seals a package of the shared logins (no notes or files) to the member's hybrid device key. The member builds a quick store from it, so it can only look up one site at a time."
      },
      {
       "p": "Member saves are proposals sealed to `E`. New logins become entries, and changes wait for the owner. Phones get packages over a session started from the QR code, then by automatic sync. Other accounts on the computer get them through a shared folder."
