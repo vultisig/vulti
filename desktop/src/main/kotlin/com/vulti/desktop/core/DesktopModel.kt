@@ -1245,6 +1245,8 @@ class DesktopModel(
                     Outcome.NotShared -> show(Screen.Result(false, "Not shared"))
                     // The computer has no vault now: the line once, on the home.
                     Outcome.NoLongerShared -> show(Screen.Home(note = "No longer shared"))
+                    // One-device setup and new keys (SPEC.md 6.27) are the phone's; never started here.
+                    is Outcome.AlonePrepared, is Outcome.NewKeysMade -> show(resting())
                     is Outcome.Unlocked -> enterUnlocked(outcome.vault, outcome.link, id)
                     // Show code from the open vault: a new link beside any other, the list again.
                     is Outcome.Linked -> {

@@ -341,10 +341,12 @@ internal fun TotpRow(totp: Totp, a: Actions? = null, sent: Boolean? = null,
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(2.dp))
             // [sent]: whether another device was there to take this Get's piece.
-            Text(when (sent) {
-                true -> "Ready on your other device"
-                false -> "Open Vulti on your other device"
-                null -> "Sending to your other device…"
+            Text(when {
+                // One device: the vault's other piece is a key, not a device.
+                LocalMainOneDevice.current -> "Open the vault with your key to see it"
+                sent == true -> "Ready on your other device"
+                sent == false -> "Open Vulti on your other device"
+                else -> "Sending to your other device…"
             }, style = MaterialTheme.typography.bodyLarge)
         }
         return

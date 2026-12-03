@@ -412,3 +412,40 @@ extension AddDeviceHost {
         }
     }
 }
+
+/// Make new keys, in a one-device vault (docs/APP-PROTOCOL.md "A one-device
+/// vault"): the device and the key it was opened with deal to 1, 4 and 5,
+/// all here. Nothing is saved until `commit`, after both new keys are
+/// checked: the old share and keys keep working until then.
+enum OneDeviceKeys {
+    struct Made: @unchecked Sendable {
+        let share: KeyShare
+        /// The new QR key's share (4) and picture key's (5). Never saved.
+        let key: KeyShare
+        let spare: KeyShare
+    }
+
+    static func reshare(_ stored: StoredVault, key: KeyShare) throws -> Made {
+        let me = stored.deviceId, k = key.deviceId()
+        let participants = Data([me, k].sorted())
+        let mine = try ReshareSession(current: stored.share, participants: participants)
+        let theKey = try ReshareSession(current: key, participants: participants)
+        let dealings: [UInt8: Data] = [me: try mine.dealing(), k: try theKey.dealing()]
+        let old = try stored.share.publicShares()
+        func finalize(_ id: UInt8) throws -> KeyShare {
+            try newKeysFinalize(deviceId: id, oldPublicShares: old, participants: participants, dealings: ordered(dealings),
+                                sharesForMe: [me: try mine.shareFor(recipient: id), k: try theKey.shareFor(recipient: id)])
+        }
+        let made = Made(share: try finalize(me), key: try finalize(emergencyDeviceId()), spare: try finalize(spareKeyId()))
+        guard [made.share, made.key, made.spare].allSatisfy({ $0.vaultPublicKey() == stored.vaultPublicKey }) else {
+            throw ProtocolError.mismatch("vault key")
+        }
+        return made
+    }
+
+    /// Both new keys are checked: this device's new share replaces the old
+    /// one (in the vault's slot and its decoy's), and the old keys stop working.
+    static func commit(_ stored: StoredVault, share: KeyShare, store: VaultStore) throws {
+        try store.reshared(stored, share: share, roster: stored.roster)
+    }
+}

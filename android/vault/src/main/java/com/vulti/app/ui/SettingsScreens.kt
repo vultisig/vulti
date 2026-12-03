@@ -186,12 +186,21 @@ internal fun BackupScreen(state: UiState, a: Actions) {
     Scaffold(topBar = { TopAppBar(title = { Text("Backup and export") }, navigationIcon = { BackArrow(a) }) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             ExportSection(state, a)
-            // One device: its two keys are made at setup; a new key would need a second device.
+            // One device: when the last backup was saved (the list asks again after a change and 7 days).
+            if (state.oneDevice) Text(state.lastBackupAt?.let { at ->
+                "Last backup " + android.text.format.DateUtils.formatDateTime(androidx.compose.ui.platform.LocalContext.current, at * 1000,
+                    android.text.format.DateUtils.FORMAT_SHOW_DATE or android.text.format.DateUtils.FORMAT_ABBREV_MONTH)
+            } ?: "No backup yet", Modifier.padding(horizontal = 24.dp, vertical = 4.dp), style = MaterialTheme.typography.bodyMedium)
+            // One device: its two keys are made at setup, and made anew with Make new keys.
             if (!state.oneDevice) ListItem(
                 headlineContent = { Text("Export emergency key", color = MaterialTheme.colorScheme.primary) },
                 supportingContent = { Text(if (state.twoDevices) "For when one of your devices is lost. Needs both devices."
                     else "For when two of your devices are lost. Needs all three devices.") },
                 modifier = Modifier.clickable(role = Role.Button) { a.openExportKey() }.padding(horizontal = 8.dp),
+            ) else ListItem(
+                headlineContent = { Text("Make new keys", color = MaterialTheme.colorScheme.primary) },
+                supportingContent = { Text("For when a key is lost. Both keys are replaced.") },
+                modifier = Modifier.clickable(role = Role.Button) { a.makeNewKeys() }.padding(horizontal = 8.dp),
             )
         }
     }

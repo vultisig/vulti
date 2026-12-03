@@ -621,6 +621,7 @@ struct LockedHome: View {
                             FoundLogins(logins: creds, unlock: { model.askUnlock() },
                                         edit: { openEdit($0) }, copied: { model.copiedLocked($0) })
                                 .id(creds)
+                                .environment(\.oneDeviceMain, model.mainOneDevice)
                             // Only shared logins here: who shared them, and Leave, under what Get found.
                             if let m = sharedOnly { LeaveSharing(model: model, from: m.from).padding(.top, 4) }
                         }
@@ -669,7 +670,9 @@ struct LockedHome: View {
                     if model.noVault && !model.canGet { addVaultPrimary }
                     HStack(spacing: 4) {
                         // No vault: the buttons say it all.
-                        if showUnlock && !unlockHelpDone { Hint("Needs one of your other devices") }
+                        if showUnlock && !unlockHelpDone {
+                            Hint(model.mainOneDevice ? "Needs your key" : "Needs one of your other devices")
+                        }
                         HelpButton(topic: .unlocking)
                     }
                 } else {
@@ -682,7 +685,9 @@ struct LockedHome: View {
                     if addVaultWord { addVault }
                     if model.noVault && !model.canGet { addVaultPrimary }
                     HStack(spacing: 4) {
-                        if showUnlock && !unlockHelpDone { Hint("Scan a Vulti code, or Unlock to show one") }
+                        if showUnlock && !unlockHelpDone {
+                            Hint(model.mainOneDevice ? "Scan your key to open the vault" : "Scan a Vulti code, or Unlock to show one")
+                        }
                         HelpButton(topic: .unlocking)
                     }
                 }
@@ -1266,8 +1271,14 @@ struct CodeAskSheet: View {
     }
 }
 
+extension EnvironmentValues {
+    /// The locked home's main vault is a one-device vault (SPEC.md 6.27).
+    @Entry var oneDeviceMain = false
+}
+
 struct TotpCardRow: View {
     let totp: Totp
+    @Environment(\.oneDeviceMain) private var oneDevice
     var onCopy: (() -> Void)?
     /// The receiving device's Show code / Show CVV: the digits large.
     var large = false
@@ -1284,7 +1295,9 @@ struct TotpCardRow: View {
                 Text(totp.fixed ? "CVV" : "One-time code").font(.caption).foregroundStyle(Palette.onSurfaceVariant)
                 if totp.isPiece {
                     // This device's piece only: the code shows on another device of the vault.
-                    Text("On your other device: open Vulti there").font(.body).foregroundStyle(Palette.onSurfaceVariant)
+                    // A one-device vault has no other device (SPEC.md 6.27): its key opens the vault.
+                    Text(oneDevice ? "Open the vault with your key to see it" : "On your other device: open Vulti there")
+                        .font(.body).foregroundStyle(Palette.onSurfaceVariant)
                 } else if failed {
                     Text("Invalid code").font(.body).foregroundStyle(Palette.error)
                 } else {

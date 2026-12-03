@@ -252,6 +252,16 @@ final class AppModel: ObservableObject {
     /// One-device setup: the vault made but not saved, until both keys are
     /// checked, and the user check that made it.
     var pendingAlone: (SetupHost.Alone, AuthGrant)?
+    /// Make new keys (one-device vault): the vault and its new share (nil in
+    /// the decoy vault), saved only once both new keys are checked.
+    var pendingKeys: (stored: StoredVault, share: KeyShare?)?
+    /// One-device key screens: what the keys read back must match, and in
+    /// the decoy vault the epoch its keys show (they hold shares of nothing).
+    var oneCheck: EmergencyCheck?
+    var oneDecoyEpoch: UInt32 = 0
+    /// One-device vaults: Not now on the backup line, for this unlock (the
+    /// open vault it was pressed in).
+    @Published var backupNotNow: ObjectIdentifier?
     @Published var autoLockMinutes: Int {
         didSet { UserDefaults.standard.set(autoLockMinutes, forKey: "autoLockMinutes") }
     }

@@ -440,7 +440,7 @@ class Controller private constructor(context: Context) {
         }
         (screen as? Screen.OpenPicture)?.let { if (s !is Screen.OpenPicture && s !is Screen.Busy) it.key.destroy() }
         // The key screens of a two-device vault: the key's share and the check last as long as they do.
-        if ((keyCheck != null || setupKey != null || alone != null) && !inKeyFlow(s)) endKeyFlow()
+        if ((keyCheck != null || setupKey != null || alone != null || newKeys != null) && !inKeyFlow(s)) endKeyFlow()
         // An entry's detail opened: it goes to the top of Recent (in memory; written with the next save or at lock),
         // and into the vault for its other devices.
         if (s is Screen.Detail && (screen as? Screen.Detail)?.id != s.id) try {
@@ -645,8 +645,8 @@ class Controller private constructor(context: Context) {
         stack.clear(); show(Screen.VaultName)
     }
 
-    /** The main vault is on this device alone (its roster has one device). */
-    private val mainOneDevice: Boolean get() = try { vaults.mainRoster()?.roster?.size == 1 } catch (e: Exception) { false }
+    /** The main vault is on this device alone (its roster has one device): Unlock scans, and the locked home's lines say "your key". */
+    val mainOneDevice: Boolean get() = try { vaults.mainRoster()?.roster?.size == 1 } catch (e: Exception) { false }
 
     /** The locked home's "+", then a kind other than Login ("file" for File): unlock, then its form. Memory only. */
     private var pendingAdd: Pair<String, Long>? = null
@@ -784,8 +784,11 @@ class Controller private constructor(context: Context) {
     var oneStep: OneStep? = null
         private set
 
-    /** On a key screen that ends with a check: a two-device vault's, or a one-device setup. */
-    private val checking: Boolean get() = keyCheck != null || alone != null
+    /** Make new keys (one-device vault): the new share and keys, in memory until both are checked. */
+    private var newKeys: com.vulti.engine.NewKeys? = null
+
+    /** On a key screen that ends with a check: a two-device vault's, a one-device setup, or Make new keys. */
+    private val checking: Boolean get() = keyCheck != null || alone != null || newKeys != null
 
     /** The unlocked vault is on this device alone, with two keys. */
     val oneDevice: Boolean get() = try {
@@ -823,6 +826,8 @@ class Controller private constructor(context: Context) {
         // A one-device vault whose keys were not both checked was never saved: nothing is left.
         val a = alone
         if (a != null) { setupKey = null; alone = null; a.discard() }
+        // Make new keys not finished: the old keys still open the vault.
+        newKeys?.let { newKeys = null; it.discard() }
         oneStep = null
         setupKey?.destroy(); setupKey = null
         keyScreen = null
@@ -883,10 +888,12 @@ class Controller private constructor(context: Context) {
 
     /** Save your emergency key, Make key: the picture, or a QR under [passphrase]. */
     fun makeKey(picture: Boolean, passphrase: String, repeat: String, error: (String) -> Unit) {
-        val key = setupKey ?: return
-        val name = vault?.slot?.name ?: keyCheck?.vaultName ?: alone?.vaultName ?: return
+        val nk = newKeys
+        val key = setupKey
+        if (key == null && nk == null) return
+        val name = vault?.slot?.name ?: keyCheck?.vaultName ?: alone?.vaultName ?: nk?.vaultName ?: return
         // One device: share 4 is always the QR key.
-        if (alone != null && picture) return
+        if ((alone != null || nk != null) && picture) return
         if (!picture) {
             if (!passphraseReady(passphrase, repeat)) return
             val same = asVaultName(passphrase) == name
@@ -895,11 +902,15 @@ class Controller private constructor(context: Context) {
         show(Screen.Busy())
         io.execute {
             val made: Any? = try {
-                if (picture) uniffi.vulti_ffi.EmergencyPicture.fromShare(key) else uniffi.vulti_ffi.sealEmergencyKey(key, passphrase, name)
+                when {
+                    nk != null -> nk.qr(passphrase, name)
+                    picture -> uniffi.vulti_ffi.EmergencyPicture.fromShare(key!!)
+                    else -> uniffi.vulti_ffi.sealEmergencyKey(key!!, passphrase, name)
+                }
             } catch (e: Exception) { null }
             onMain {
                 when {
-                    screen !is Screen.Busy || setupKey !== key -> {}
+                    screen !is Screen.Busy || setupKey !== key || newKeys !== nk -> {}
                     // The other device of the setup shows the same key.
                     made is uniffi.vulti_ffi.EmergencyPicture -> { drawPicture(made) }
                     made is String -> { show(Screen.EmergencyKeyCode(made)) }
@@ -929,15 +940,19 @@ class Controller private constructor(context: Context) {
         val s = screen
         if (!checking || (s !is Screen.EmergencyKeyCode && s !is Screen.KeyPicture)) return
         keyScreen = s
-        if (alone != null) oneStep = OneStep.CHECK_QR
+        if (alone != null || newKeys != null) oneStep = OneStep.CHECK_QR
         show(Screen.CheckKey())
     }
 
     /** One-device setup, Next on the QR key: the picture key (share 5). */
     fun nextKey() {
-        val a = alone ?: return
+        val a = alone
+        val nk = newKeys
+        if (a == null && nk == null) return
         if (oneStep != OneStep.QR || screen !is Screen.EmergencyKeyCode) return
-        val picture = try { uniffi.vulti_ffi.EmergencyPicture.fromShare(a.pictureKey) } catch (e: Exception) { null } ?: return
+        val picture = try {
+            if (a != null) uniffi.vulti_ffi.EmergencyPicture.fromShare(a.pictureKey) else nk!!.picture()
+        } catch (e: Exception) { null } ?: return
         oneStep = OneStep.PICTURE
         show(Screen.Busy())
         drawPicture(picture)
@@ -969,7 +984,7 @@ class Controller private constructor(context: Context) {
             val qr = px?.let { com.vulti.app.PictureCodec.qrText(it) }?.takeIf { try { Emergency.isKey(it) } catch (e: Exception) { false } }
             if (qr != null) { onMain { show(Screen.CheckPassphrase(qr.trim())) }; return@execute }
             val key = try { px?.let { Emergency.openPicture(it.rgba, it.width, it.height) } } catch (e: Exception) { null }
-            if (key == null) onMain { show(Screen.CheckKey(NoKeyInPictureException().message)) } else runCheck(key)
+            if (key == null) onMain { show(Screen.CheckKey(NoKeyInPictureException().message)) } else runCheck(key, picture = true)
         }
     }
 
@@ -979,13 +994,14 @@ class Controller private constructor(context: Context) {
         show(Screen.Busy())
         io.execute {
             val key = try { Emergency.open(text, passphrase) } catch (e: Exception) { null }
-            if (key == null) onMain { show(Screen.CheckKey("Wrong passphrase")) } else runCheck(key)
+            if (key == null) onMain { show(Screen.CheckKey("Wrong passphrase")) } else runCheck(key, picture = false)
         }
     }
 
     /** On [io]: the key read back must open the vault with this device's share; a pass clears the flag. */
-    private fun runCheck(key: uniffi.vulti_ffi.EmergencyKey) {
+    private fun runCheck(key: uniffi.vulti_ffi.EmergencyKey, picture: Boolean) {
         alone?.let { runOneCheck(it, key); return }
+        newKeys?.let { runNewKeysCheck(it, key, picture); return }
         val check = keyCheck
         val line = try {
             check?.check(key) ?: throw com.vulti.engine.NotThisVaultKeyException()
@@ -1040,6 +1056,88 @@ class Controller private constructor(context: Context) {
             if (foreground) show(Screen.KeepBackup) else lock()
         }
     }
+
+    /**
+     * Settings, Make new keys (one-device vault; APP-UI.md "Settings"): this
+     * device and the key the vault was opened with make two new keys, here.
+     * The vault locks first (its open copy would save the old share over the
+     * new one) and is found again under its name, under the approval. The new
+     * share is saved only once both new keys are checked.
+     */
+    fun makeNewKeys() {
+        val v = vault ?: return
+        val held = emergency ?: return
+        if (!oneDevice) return
+        val name = v.slot.name
+        val u = ui ?: return
+        u.authenticate("Make new keys") { ok ->
+            if (!ok || vault !== v) return@authenticate
+            quick.approved()
+            // A copy: the vault's lock destroys the share it was opened with.
+            val key = try { KeyShare.fromBytes(held.toBytes()) } catch (e: Exception) { return@authenticate }
+            lock()
+            show(Screen.Busy())
+            run(false, name) { _, at ->
+                try {
+                    if (!at.hasVault) refuse(at, Screen.NoVault())
+                    else try { Outcome.NewKeysMade(com.vulti.engine.OneDevice.newKeys(at, key)) } catch (t: Throwable) { at.close(); throw t }
+                } finally { key.destroy() }
+            }
+        }
+    }
+
+    /**
+     * On [io], Make new keys: the key read back must be a new one, of the kind
+     * asked for, told by how it was read (a picture, or a QR), as in the decoy
+     * vault too. After both, the new share is saved and the old keys stop working.
+     */
+    private fun runNewKeysCheck(nk: com.vulti.engine.NewKeys, key: uniffi.vulti_ffi.EmergencyKey, picture: Boolean) {
+        val step = oneStep
+        val ok = try { nk.check(key); true } catch (e: Exception) { false } finally { key.destroy() }
+        val line = when {
+            !ok -> com.vulti.engine.NotThisVaultKeyException().message
+            picture && step == OneStep.CHECK_QR -> "That's your picture key. Check your QR key here."
+            !picture && step == OneStep.CHECK_PICTURE -> "That's your QR key. Check your picture key here."
+            else -> null
+        }
+        if (line != null || !picture) {
+            onMain {
+                if (newKeys !== nk || screen !is Screen.Busy) return@onMain
+                if (line == null) oneStep = OneStep.CHECK_PICTURE
+                show(Screen.CheckKey(line))
+            }
+            return
+        }
+        val saved = try { com.vulti.engine.OneDevice.commitNewKeys(vaults, nk); true } catch (e: Exception) {
+            Log.w(TAG, "new keys: ${e::class.java.simpleName}"); false
+        }
+        onMain {
+            if (newKeys !== nk) return@onMain
+            newKeys = null; oneStep = null; keyScreen = null
+            stack.clear()
+            show(if (saved) Screen.Result(true, "New keys checked", "Your old keys no longer open the vault")
+                 else Screen.Result(false, "Could not save the new keys"))
+        }
+    }
+
+    // ------------------------------------------- backup reminder (SPEC.md 6.27, "Reminders")
+
+    /** Not now on the backup line: hidden until the next unlock. */
+    private var backupLater = false
+
+    /**
+     * The list's top line, one-device vaults only (never with the key line):
+     * the vault changed since its last backup, which is 7 days old or more, or there is none.
+     */
+    val backupDue: Boolean get() = !backupLater && oneDevice && !keyNotSaved && try {
+        vault?.let { com.vulti.engine.BackupMark.due(it.slot.state?.backup, it.contents.entries, System.currentTimeMillis() / 1000) } == true
+    } catch (e: Exception) { false }
+
+    /** When the open vault's last backup was saved (unix seconds); null: none. */
+    val lastBackupAt: Long? get() = try { vault?.slot?.state?.backup?.at } catch (e: Exception) { null }
+
+    /** The backup line, Not now. */
+    fun backupNotNow() { backupLater = true; data() }
 
     /** One-device setup, Not now on Back up your vault (or after saving one). */
     fun backupStepDone() { if (screen == Screen.KeepBackup) show(Screen.SecondDevice) }
@@ -1295,6 +1393,15 @@ class Controller private constructor(context: Context) {
                             show(Screen.SaveKey)
                         } else outcome.setup.discard()
                     }
+                    is Outcome.NewKeysMade -> {
+                        // Make new keys: the key screens; nothing is saved until both new keys are checked.
+                        if (foreground) {
+                            newKeys = outcome.keys
+                            oneStep = OneStep.QR
+                            stack.clear()
+                            show(Screen.SaveKey)
+                        } else outcome.keys.discard()
+                    }
                     is Outcome.SetupHosted -> {
                         // This device made the vault: unlocked here, with no link.
                         adopt(outcome.vault, null)
@@ -1396,6 +1503,7 @@ class Controller private constructor(context: Context) {
         link = l
         decoyOnly = false
         sharedOnly = false
+        backupLater = false
         // Every unlock, real or decoy, leaves the same trace in the files.
         io.execute { try { vaults.level() } catch (e: Exception) { Log.w(TAG, "level: ${e::class.java.simpleName}") } }
         // A phone has one real vault, and it is the one Get and Add use.
@@ -2386,6 +2494,10 @@ class Controller private constructor(context: Context) {
                 (app.contentResolver.openOutputStream(uri, "wt") ?: throw IllegalStateException("no stream")).use { out ->
                     if (kind == Export.CSV) { out.write(v.loginsCsv()); null }
                     else v.writeBackup(out, kind == Export.BACKUP).let { m ->
+                        // Any saved backup: the reminder waits for the next change, and 7 days.
+                        try { v.slot.setBackedUp(v.contents.entries, System.currentTimeMillis() / 1000) } catch (e: Exception) {
+                            Log.w(TAG, "backup mark: ${e::class.java.simpleName}")
+                        }
                         "Backup saved." + if (m.missing > 0) " ${if (m.missing == 1) "1 file is" else "${m.missing} files are"} not on this device yet and not in it." else ""
                     }
                 }

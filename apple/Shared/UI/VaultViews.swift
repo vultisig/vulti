@@ -260,6 +260,7 @@ struct VaultList: View {
             Section("Shared with") { SharedWithRows(model: model) }
         }
         if model.keyUnsaved && !model.openedWithEmergency { KeyUnsavedBanner(model: model) }
+        else if model.backupDue { BackupDueBanner(model: model) }
         #if os(macOS)
         if let grant = model.agentGrant { AgentBanner(model: model, grant: grant) }
         #endif
@@ -1485,7 +1486,10 @@ struct SettingsView: View {
                 }
                 Section {
                     NavigationLink {
-                        BackupPage(model: model) { form in
+                        BackupPage(model: model, newKeys: {
+                            dismiss()
+                            model.makeNewKeys()
+                        }) { form in
                             dismiss()
                             model.exportEmergencyKey(form)
                         }
@@ -1540,6 +1544,8 @@ struct SettingsView: View {
 /// backup, restore, the CSV, and the emergency key, on a page of their own.
 struct BackupPage: View {
     @ObservedObject var model: AppModel
+    /// One-device vault, Make new keys: Settings closes and the key screens run.
+    var newKeys: () -> Void = {}
     /// Export on the emergency key form: Settings closes and the export runs.
     let exportKey: (EmergencyForm) -> Void
     @State private var exporting = false
@@ -1547,8 +1553,13 @@ struct BackupPage: View {
     var body: some View {
         Form { Group {
             ExportSection(model: model)
-            // One-device vaults: Make new keys is not built yet.
-            if !model.oneDeviceVault {
+            if model.oneDeviceVault {
+                Section {
+                    Button("Make new keys", action: newKeys)
+                } footer: {
+                    Text("For when a key is lost. Both keys are replaced.")
+                }
+            } else {
                 EmergencySettingsSection(twoDevices: model.twoDeviceVault) { exporting = true }
             }
         }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()

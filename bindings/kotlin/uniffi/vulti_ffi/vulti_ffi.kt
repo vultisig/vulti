@@ -849,6 +849,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_min_passphrase_length(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_new_keys_finalize(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_normalize_host(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_normalize_login_url(
@@ -1518,6 +1520,8 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_vulti_ffi_fn_func_min_passphrase_length(uniffi_out_err: Pointer, 
     ): Int
+    external fun uniffi_vulti_ffi_fn_func_new_keys_finalize(`deviceId`: Byte,`oldPublicShares`: RustBuffer.ByValue,`participants`: RustBuffer.ByValue,`dealings`: RustBuffer.ByValue,`sharesForMe`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Long
     external fun uniffi_vulti_ffi_fn_func_normalize_host(`host`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_normalize_login_url(`address`: RustBuffer.ByValue,`site`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1830,6 +1834,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_min_passphrase_length() and 0xFFFF) != 237) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_new_keys_finalize() and 0xFFFF) != 13952) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_normalize_host() and 0xFFFF) != 3685) {
@@ -14185,6 +14192,29 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     UniffiLib.uniffi_vulti_ffi_fn_func_min_passphrase_length(
     
         _status)
+}
+    )
+    }
+    
+
+        /**
+         * Make new keys, in a one-device vault (docs/SPEC.md 6.27): like
+         * `reshare_finalize`, but the new set is the device and its two keys
+         * (1, 4 and 5). The participants are the device and the key it was opened
+         * with (`[1, 4]` or `[1, 5]`); the device runs every part, so it calls this
+         * for 1, 4 and 5 in turn. Both old keys stop working.
+         */
+    @Throws(VultiException::class) fun `newKeysFinalize`(`deviceId`: kotlin.UByte, `oldPublicShares`: kotlin.ByteArray, `participants`: kotlin.ByteArray, `dealings`: List<kotlin.ByteArray>, `sharesForMe`: Map<kotlin.UByte, kotlin.ByteArray>): KeyShare {
+            return FfiConverterTypeKeyShare.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_new_keys_finalize(
+    
+        
+        FfiConverterUByte.lower(`deviceId`),
+        FfiConverterByteArray.lower(`oldPublicShares`),
+        FfiConverterByteArray.lower(`participants`),
+        FfiConverterSequenceByteArray.lower(`dealings`),
+        FfiConverterMapUByteByteArray.lower(`sharesForMe`),_status)
 }
     )
     }

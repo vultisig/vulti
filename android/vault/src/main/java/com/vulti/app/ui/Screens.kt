@@ -145,7 +145,7 @@ fun VultiApp(
     takePhoto: @Composable () -> Unit = {},
     camera: @Composable (Modifier) -> Unit,
 ) {
-    VultiTheme {
+    VultiTheme { androidx.compose.runtime.CompositionLocalProvider(LocalMainOneDevice provides state.mainOneDevice) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             // A new screen fades through with a slight zoom; updates to the
             // same screen (progress, results) do not animate here.
@@ -221,7 +221,7 @@ fun VultiApp(
             }
             }
         }
-    }
+    } }
 }
 
 /** Which screen this is, ignoring what it shows (Busy's steps, Home's result). */
@@ -1159,7 +1159,7 @@ private fun UnlockButtons(note: String?, a: Actions, addVault: Boolean = false, 
         Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             // No vault: the buttons say it all.
             // The explainer goes with the (?): once its Got it is pressed, both are gone for good.
-            if (unlock && !HelpDone.isDone(androidx.compose.ui.platform.LocalContext.current, HelpTopic.Unlocking)) Hint("Scan a Vulti code, or Unlock to show one")
+            if (unlock && !HelpDone.isDone(androidx.compose.ui.platform.LocalContext.current, HelpTopic.Unlocking)) Hint(if (LocalMainOneDevice.current) "Scan your key to open the vault" else "Scan a Vulti code, or Unlock to show one")
             HelpButton(HelpTopic.Unlocking)
         }
     }
@@ -1553,6 +1553,33 @@ internal fun KeyNotSavedLine(a: Actions) {
                     Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
             }
             TextButton(onClick = { a.openExportKey() }, modifier = Modifier.align(Alignment.End)) { Text("Export emergency key") }
+        }
+    }
+}
+
+/**
+ * The list's top line, one-device vaults (SPEC.md 6.27, "Reminders"): the
+ * vault changed since its last backup, 7 days ago or more ([none]: no backup
+ * yet). Back up saves one with its files; Not now hides it until the next unlock.
+ */
+@Composable
+internal fun BackupDueLine(none: Boolean, a: Actions) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp),
+    ) {
+        Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Download, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(16.dp))
+                Text((if (none) "No backup yet. " else "Back up your vault. ") + "Your keys don't hold your passwords; a backup does.",
+                    Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            }
+            Row(Modifier.align(Alignment.End)) {
+                TextButton(onClick = { a.backupNotNow() }) { Text("Not now") }
+                TextButton(onClick = { a.saveBackup(true) }) { Text("Back up") }
+            }
         }
     }
 }

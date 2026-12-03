@@ -21,6 +21,31 @@ extension AppModel {
         }
     }
 
+    /// One-device vaults (docs/SPEC.md 6.27, "Reminders"): the list's top
+    /// line asks for a backup, until one is saved or Not now is pressed.
+    var backupDue: Bool {
+        guard oneDeviceVault, let stored, let device, backupNotNow != ObjectIdentifier(device) else { return false }
+        return stored.backup.due(contents.entries, now: VaultOps.now())
+    }
+
+    /// One-device vaults: "Last backup <date>", or "No backup yet".
+    var lastBackupLine: String? {
+        guard oneDeviceVault, let stored else { return nil }
+        guard let m = stored.backup.mark else { return "No backup yet" }
+        return "Last backup " + Date(timeIntervalSince1970: TimeInterval(m.at)).formatted(date: .abbreviated, time: .omitted)
+    }
+
+    /// A backup file was saved: the reminder waits for the next change and 7 days.
+    func backupSaved() {
+        guard let stored else { return }
+        do { try store.setBackedUp(stored, entries: contents.entries, at: VaultOps.now()) } catch { self.error = BackupError.describe(error) }
+        objectWillChange.send()
+    }
+
+    func backupLaterThisUnlock() {
+        if let device { backupNotNow = ObjectIdentifier(device) }
+    }
+
     /// Every login as CSV text.
     func loginsCSV() async -> Data? {
         guard let session = device?.session else { return nil }
@@ -86,6 +111,7 @@ struct ExportSection: View {
                                     + ByteCountFormatter.string(fromByteCount: Int64(files.bytes), countStyle: .file))
                 }
             }
+            if let line = model.lastBackupLine { Text(line).foregroundStyle(.secondary) }
             Button("Save encrypted backup…", action: saveBackup).disabled(busy)
             Button("Restore from backup…") { restoring = true }.disabled(busy)
             Button("Export passwords as CSV…") { confirmCSV = true }.disabled(busy)
@@ -105,7 +131,10 @@ struct ExportSection: View {
             VaultBackup.sweep(named: name)
             switch result {
             case .success(let url):
-                if isCSV { savedCSV = url } else { message = "Backup saved as \(url.lastPathComponent)." }
+                if isCSV { savedCSV = url } else {
+                    message = "Backup saved as \(url.lastPathComponent)."
+                    model.backupSaved()
+                }
             case .failure(let e):
                 if (e as NSError).code != NSUserCancelledError { model.error = BackupError.describe(e) }
             }

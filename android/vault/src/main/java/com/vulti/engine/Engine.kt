@@ -136,6 +136,8 @@ sealed class Outcome {
      */
     /** Add vault with 1 device ([Engine.prepareAlone]): made, not saved until both keys are checked. */
     class AlonePrepared(val setup: AloneSetup) : Outcome() { override fun toString() = "AlonePrepared" }
+    /** Make new keys (one-device vault): made, not saved until both new keys are checked. */
+    class NewKeysMade(val keys: NewKeys) : Outcome() { override fun toString() = "NewKeysMade" }
     class SetupHosted(val vault: VaultSession, val emergency: KeyShare?, val check: KeyCheck?) : Outcome() {
         override fun toString() = "SetupHosted(${if (emergency != null) 2 else 3} devices)"
     }

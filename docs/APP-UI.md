@@ -435,7 +435,7 @@ Unlock: Add vault takes its place (Apple devices and Android).
   knows from the main vault's roster, one device): Unlock goes straight to
   Scan, which reads the key as in "Opening with the emergency key" (the
   passphrase and the vault name after a QR, the name after a picture);
-  that is this vault's normal unlock. Not built: the hint lines "Needs
+  that is this vault's normal unlock. The hint lines say "Needs
   your key" (Mac) and "Scan your key to open the vault" (phones). A one-device vault's Get says
   "Open the vault with your key to see it" wherever another vault's says
   "On your other device: open Vulti there" (a one-time code, a CVV), and
@@ -1034,12 +1034,14 @@ Add opens their form only after the unlock.
 - **Export emergency key** (`docs/SPEC.md` 6.18),
   with the line "For when two of your devices are lost. Needs all three
   devices." (two-device vault: "For when one of your
-  devices is lost. Needs both devices."). In a one-device vault (not built:
-  the row is hidden there for now) the row is
+  devices is lost. Needs both devices."). In a one-device vault the row is
   **Make new keys**, "For when a key is lost. Both keys are replaced.": no
   QR and no other device; the approval, "Making new keys", then the one-device
   setup's steps 1 to 3 (a new QR key and a new picture key, and their
-  checks; Adding a vault).
+  checks; Adding a vault). The vault locks first; nothing is saved until
+  both new keys are checked (Cancel keeps the old keys), then "New keys
+  checked", "Your old keys no longer open the vault". The decoy vault
+  shows keys of the same kind and saves nothing.
   - **The form**: "Export emergency key" / "Replaces the current key.
     Needs both devices" (three devices: "… all three
     devices …"; Android: "… every device …"), then the choice and warnings

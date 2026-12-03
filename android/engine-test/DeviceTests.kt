@@ -1107,9 +1107,9 @@ fun oneDeviceTest(net: LocalNet) {
         "one device: the QR key's share (4) and the picture key's (5), with the same vault key")
 
     // The keys as the screens make them, and the checks that end those screens.
-    val qr = sealEmergencyKey(a.qrKey, pass, a.vaultName)
+    var qr = sealEmergencyKey(a.qrKey, pass, a.vaultName)
     val size = Emergency.pictureSize
-    val png = pngOf(pictureImage(EmergencyPicture.fromShare(a.pictureKey).render(size.toUInt()), size))
+    var png = pngOf(pictureImage(EmergencyPicture.fromShare(a.pictureKey).render(size.toUInt()), size))
     fun pictureKey(file: ByteArray): EmergencyKey {
         val img = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(file))
         val rgba = ByteArray(img.width * img.height * 4)
@@ -1136,7 +1136,19 @@ fun oneDeviceTest(net: LocalNet) {
     check(st.keyUnchecked == null && membersOf(st) == listOf(1, EMERGENCY_ID, SPARE_ID) && st.roster.keys == setOf(1) &&
         m.vaults.mainRoster()?.roster?.size == 1,
         "one device: saved with no key flagged, as the main vault, on one device (Unlock goes to Scan)")
+    check(st.backup == null && !BackupMark.due(null, s.contents.entries, 0), "backup reminder: no backup yet, an empty vault: not due")
     val e = s.add("solo.example", "ann", "pw-solo", "")
+    check(BackupMark.due(null, s.contents.entries, 0), "backup reminder: no backup yet, a login: due")
+    val day = 24L * 3600
+    val t0 = 1_800_000_000L
+    s.slot.setBackedUp(s.contents.entries, t0)
+    val mark = m.stored(vault)!!.backup
+    check(mark != null && mark.at == t0 && mark.count == s.contents.entries.size && !BackupMark.due(mark, s.contents.entries, t0 + 30 * day),
+        "backup reminder: the mark is saved in the slot; unchanged, not due even 30 days on")
+    s.add("later.example", "ann", "pw-later", "")
+    check(!BackupMark.due(mark, s.contents.entries, t0 + 6 * day) && BackupMark.due(mark, s.contents.entries, t0 + 8 * day),
+        "backup reminder: changed since, not due at 6 days, due at 8")
+    check(m.stored(vault)!!.backup == mark, "backup reminder: later saves keep the mark")
     s.lock()
     a.qrKey.destroy()
 
@@ -1160,6 +1172,48 @@ fun oneDeviceTest(net: LocalNet) {
         check(r.vault.isDecoy && r.vault.entry(e.id) == null, "one device: a wrong name and a key open the empty decoy vault")
         r.vault.lock()
     }
+
+    // Make new keys (a key was lost): this device and the QR key make a new
+    // share and two new keys. Nothing is saved until both are checked.
+    val opened = recoverOn(m, qr, pass, vault)
+    opened.vault.lock()
+    val before = m.stored(vault)!!
+    val nk = OneDevice.newKeys(m.vaults.locate(vault), opened.emergency)
+    val newQr = nk.qr(pass, nk.vaultName)
+    val newPng = pngOf(pictureImage(nk.picture().render(size.toUInt()), size))
+    check(m.stored(vault)!!.share.contentEquals(before.share), "make new keys: made, nothing saved yet")
+    check(runCatching { nk.check(Emergency.open(newQr, pass)); nk.check(pictureKey(newPng)) }.isSuccess &&
+        throws<NotThisVaultKeyException> { nk.check(Emergency.open(qr, pass)) } &&
+        throws<NotThisVaultKeyException> { nk.check(pictureKey(png)) },
+        "make new keys: the new keys pass their checks; the old ones fail them")
+    OneDevice.commitNewKeys(m.vaults, nk)
+    val renewed = m.stored(vault)!!
+    check(!renewed.share.contentEquals(before.share) && membersOf(renewed) == listOf(1, EMERGENCY_ID, SPARE_ID) &&
+        KeyShare.fromBytes(renewed.share).epoch() > KeyShare.fromBytes(before.share).epoch() && renewed.roster.keys == setOf(1),
+        "make new keys: saved, a new share of members 1, 4 and 5 at a later epoch, still on one device")
+    recoverOn(m, newQr, pass, vault).let { r2 ->
+        check(!r2.vault.isDecoy && r2.vault.entry(e.id)?.password == "pw-solo", "make new keys: the new QR key opens the vault")
+        r2.vault.lock()
+    }
+    recoverFromPicture(m, newPng, vault).let { r2 ->
+        check(!r2.vault.isDecoy && r2.vault.entry(e.id)?.password == "pw-solo", "make new keys: so does the new picture key")
+        r2.vault.lock()
+    }
+    check(throws<StaleKeyException> { recoverOn(m, qr, pass, vault) } && throws<StaleKeyException> { recoverFromPicture(m, png, vault) },
+        "make new keys: the old keys no longer open the vault")
+    // In the decoy vault: keys of the same look, at the next epoch, and nothing saved.
+    recoverOn(m, newQr, pass, "not the name").let { d ->
+        d.vault.lock()
+        val savedNow = m.stored(vault)!!.share
+        val dk = OneDevice.newKeys(m.vaults.locate("not the name"), d.emergency)
+        val dq = dk.qr(pass, dk.vaultName)
+        check(Emergency.isKey(dq) && runCatching { dk.check(Emergency.open(dq, pass)); dk.check(pictureKey(pngOf(pictureImage(dk.picture().render(size.toUInt()), size)))) }.isSuccess,
+            "make new keys, decoy: keys of the same kind that pass their checks")
+        OneDevice.commitNewKeys(m.vaults, dk)
+        check(m.stored(vault)!!.share.contentEquals(savedNow), "make new keys, decoy: nothing saved")
+    }
+    qr = newQr
+    png = newPng
 
     // Add device with the picture key (5): the new device takes 2; the vault
     // is on two devices with no key, and both keys stop working.

@@ -619,7 +619,9 @@ struct KeepBackupView: View {
             document = nil
             VaultBackup.sweep(named: name)
             switch result {
-            case .success: model.backupStepDone()
+            case .success:
+                model.backupSaved()
+                model.backupStepDone()
             case .failure(let e):
                 if (e as NSError).code != NSUserCancelledError { model.error = BackupError.describe(e) }
             }
@@ -630,6 +632,57 @@ struct KeepBackupView: View {
         busy = true
         Task {
             if let made = await model.makeBackup(withFiles: false) {
+                name = VaultBackup.fileName()
+                document = ExportDocument(data: made.data)
+                exporting = true
+            }
+            busy = false
+        }
+    }
+}
+
+/// One-device vaults, the list's top line after an unlock (docs/APP-UI.md
+/// "Vault list"): the vault changed since its last backup, which is over 7
+/// days old (or there is none). Back up saves one here; Not now hides the
+/// line until the next unlock.
+struct BackupDueBanner: View {
+    @ObservedObject var model: AppModel
+    @State private var document: ExportDocument?
+    @State private var name = ""
+    @State private var exporting = false
+    @State private var busy = false
+
+    var body: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 10) {
+                Label((model.stored?.backup.mark == nil ? "No backup yet. " : "Back up your vault. ")
+                      + "Your keys don't hold your passwords; a backup does.",
+                      systemImage: "externaldrive.badge.exclamationmark")
+                    .foregroundStyle(Palette.review)
+                HStack(spacing: 16) {
+                    Button("Back up", action: save).disabled(busy)
+                    Button("Not now") { model.backupLaterThisUnlock() }
+                }
+                #if os(iOS)
+                .buttonStyle(.borderless)
+                #endif
+            }
+        }
+        .fileExporter(isPresented: $exporting, document: document, contentType: .data, defaultFilename: name) { result in
+            document = nil
+            VaultBackup.sweep(named: name)
+            switch result {
+            case .success: model.backupSaved()
+            case .failure(let e):
+                if (e as NSError).code != NSUserCancelledError { model.error = BackupError.describe(e) }
+            }
+        }
+    }
+
+    private func save() {
+        busy = true
+        Task {
+            if let made = await model.makeBackup(withFiles: true) {
                 name = VaultBackup.fileName()
                 document = ExportDocument(data: made.data)
                 exporting = true

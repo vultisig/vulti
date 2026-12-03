@@ -200,6 +200,48 @@ final class KeyCheckFlag: @unchecked Sendable {
     }
 }
 
+/// One-device vaults (docs/SPEC.md 6.27, "Reminders"): when the last
+/// backup was saved, and what the vault held then (its newest change and
+/// its number of entries), to tell whether it changed since. Shared by
+/// every copy of a `StoredVault`, like `KeyCheckFlag`. Kept in the slot.
+final class BackupMark: @unchecked Sendable {
+    struct Mark: Equatable { var at: UInt64; var newest: UInt64; var count: Int }
+    private let lock = NSLock()
+    private var _mark: Mark?
+    init(_ mark: Mark? = nil) { _mark = mark }
+    var mark: Mark? {
+        get { lock.withLock { _mark } }
+        set { lock.withLock { _mark = newValue } }
+    }
+
+    static let remindAfter: UInt64 = 7 * 24 * 3600
+
+    /// What `entries` stands at: its newest change and its size.
+    static func state(_ entries: [Entry]) -> (newest: UInt64, count: Int) {
+        (entries.map(\.updatedAt).max() ?? 0, entries.count)
+    }
+
+    /// The list asks for a backup: the vault changed since the last one
+    /// and that is more than 7 days old, or there is none and the vault
+    /// holds something.
+    func due(_ entries: [Entry], now: UInt64) -> Bool {
+        let s = Self.state(entries)
+        guard let m = mark else { return !entries.isEmpty }
+        return (s.newest, s.count) != (m.newest, m.count) && now >= m.at + Self.remindAfter
+    }
+
+    static func parse(_ j: Any?) -> Mark? {
+        guard let j = j as? [String: Any], let at = (j["at"] as? NSNumber)?.uint64Value,
+              let newest = (j["newest"] as? NSNumber)?.uint64Value, let count = (j["count"] as? NSNumber)?.intValue
+        else { return nil }
+        return Mark(at: at, newest: newest, count: count)
+    }
+
+    func json() -> [String: Any]? {
+        mark.map { ["at": Int($0.at), "newest": Int($0.newest), "count": $0.count] }
+    }
+}
+
 /// Everything a device keeps for one vault. It all lives in the vault's
 /// slot (`VaultStore`), found only by the vault's name.
 struct StoredVault: @unchecked Sendable {
@@ -228,6 +270,8 @@ struct StoredVault: @unchecked Sendable {
     /// One-device vaults (docs/SPEC.md 6.27): the same for the picture key
     /// (id 5); `keyCheck` is the QR key's (id 4).
     var spareCheck = KeyCheckFlag()
+    /// One-device vaults: the last backup (docs/SPEC.md 6.27, "Reminders").
+    var backup = BackupMark()
 
     /// The flag holds: set at this share's epoch, and not the decoy vault.
     var keyNotChecked: Bool { !isDecoy && keyCheck.epoch == share.epoch() }
@@ -384,7 +428,8 @@ final class VaultStore: @unchecked Sendable {
             addrs: AddressBook.parse(j["addrs"]),
             tcs: TailcatBook.parse(j["tcs"]),
             keyCheck: KeyCheckFlag((j["key_unchecked"] as? NSNumber).map { $0.uint32Value }),
-            spareCheck: KeyCheckFlag((j["spare_unchecked"] as? NSNumber).map { $0.uint32Value }))
+            spareCheck: KeyCheckFlag((j["spare_unchecked"] as? NSNumber).map { $0.uint32Value }),
+            backup: BackupMark(BackupMark.parse(j["backup"])))
     }
 
     /// What a typed name opens on this device (docs/APP-PROTOCOL.md "The
@@ -450,6 +495,7 @@ final class VaultStore: @unchecked Sendable {
         // Only at the share's own epoch: a later export or reshare clears it.
         if !v.isDecoy, let e = v.keyCheck.epoch, e == v.share.epoch() { j["key_unchecked"] = Int(e) }
         if !v.isDecoy, let e = v.spareCheck.epoch, e == v.share.epoch() { j["spare_unchecked"] = Int(e) }
+        if let b = v.backup.json() { j["backup"] = b }
         try io.withLock {
             if let used = recents[v.slot.tag()], !used.isEmpty { j["recent"] = used.mapValues { Int($0) } }
             let sealed = try v.slot.seal(plaintext: try Wire.json(j))
@@ -607,6 +653,22 @@ final class VaultStore: @unchecked Sendable {
     /// so its slot is read again and only the flag changes; otherwise `v` is
     /// the open vault and is saved as it is. Nothing for the decoy vault.
     /// `spare`: the picture key of a one-device vault (id 5), not the QR key.
+    /// A backup of `v` was saved, holding `entries`: the reminder waits for
+    /// the next change, and 7 days. The decoy vault keeps its own, the same.
+    func setBackedUp(_ v: StoredVault, entries: [Entry], at: UInt64) throws {
+        var target = v
+        if let fresh = try load(v.slot, name: v.name) {
+            target = fresh
+            target.decoySlot = v.decoySlot
+            target.isDecoy = v.isDecoy
+        }
+        let s = BackupMark.state(entries)
+        let m = BackupMark.Mark(at: at, newest: s.newest, count: s.count)
+        v.backup.mark = m
+        target.backup.mark = m
+        try save(target)
+    }
+
     func setKeyUnchecked(_ v: StoredVault, _ unchecked: Bool, reload: Bool, spare: Bool = false) throws {
         guard !v.isDecoy else { return }
         var target = v

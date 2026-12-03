@@ -173,6 +173,7 @@ internal fun VaultList(state: UiState, a: Actions) {
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
             if (state.keyNotSaved && !state.openedWithKey) KeyNotSavedLine(a)
+            else if (state.backupDue) BackupDueLine(state.lastBackupAt == null, a)
             val withMe = state.sharedBy != null
             if (files) {
                 if (state.ready) FileDragHost(drag, Modifier.fillMaxSize()) {

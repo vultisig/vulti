@@ -149,6 +149,45 @@ object OneDevice {
      * none, and its session opens here. [AloneSetup.qrKey] stays the
      * caller's, as the share the vault is open with (Add device needs it).
      */
+    /**
+     * Make new keys: this device's share and [key] (the share of the key the
+     * vault was opened with, 4 or 5) each deal, and 1, 4 and 5 get new
+     * shares of the same vault key, here with no network. Nothing is saved.
+     * [at] is the vault found again under the approval; kept by the result.
+     */
+    fun newKeys(at: Located, key: KeyShare): NewKeys {
+        val state = at.slot.state ?: throw ProtocolException("no vault")
+        val current = KeyShare.fromBytes(state.share)
+        try {
+            if (!current.isOneDevice()) throw ProtocolException("not a one-device vault")
+            if (at.isDecoy) return NewKeys(at, null, null, null, current.epoch() + 1u)
+            val me = state.deviceId
+            val k = key.deviceId().toInt()
+            val ids = listOf(me, k).sorted()
+            val participants = ByteArray(ids.size) { ids[it].toByte() }
+            val sessions = mapOf(me to ReshareSession(current, participants), k to ReshareSession(key, participants))
+            val dealings = ids.map { sessions.getValue(it).dealing() }
+            val old = current.publicShares()
+            fun finalize(id: Int) = newKeysFinalize(id.toUByte(), old, participants, dealings,
+                ids.associate { d -> d.toUByte() to sessions.getValue(d).shareFor(id.toUByte()) })
+            val made = listOf(finalize(me), finalize(EMERGENCY_ID), finalize(SPARE_ID))
+            val vaultKey = current.vaultPublicKey()
+            if (made.any { !it.vaultPublicKey().contentEquals(vaultKey) }) {
+                made.forEach { it.destroy() }
+                throw ProtocolException("vault key mismatch")
+            }
+            return NewKeys(at, made[0], made[1], made[2], null)
+        } finally { current.destroy() }
+    }
+
+    /** Both new keys checked: this device's new share replaces the old one, and the old keys stop working. */
+    fun commitNewKeys(vaults: Vaults, k: NewKeys) {
+        try {
+            val s = k.share
+            if (s != null) vaults.reshared(k.at, s.toBytes(), k.at.slot.state?.roster ?: throw ProtocolException("no vault"))
+        } finally { k.discard() }
+    }
+
     fun commit(vaults: Vaults, a: AloneSetup): VaultSession {
         val vaultBytes = a.vault.toBytes()
         a.at.slot.save(VaultState(a.share.toBytes(), a.roster, vaultBytes, a.log.toBytes()))
@@ -158,6 +197,51 @@ object OneDevice {
         val session = VaultSession(a.vault, a.log, a.unlocked, a.at.slot, vaults.blobs, a.at.decoy, activity = vaults)
         session.ensureReady()
         return session
+    }
+}
+
+/**
+ * Make new keys (a one-device vault, SPEC.md 6.27): this device and the key
+ * it was opened with made a new share and two new keys, in memory only.
+ * The new share is saved ([OneDevice.commitNewKeys]) only once both new
+ * keys are checked; until then the old keys still open the vault. In the
+ * decoy vault the keys are of the same look and hold a share of nothing
+ * (at [decoyEpoch]), and nothing is saved. [discard] when the key screens
+ * end otherwise.
+ */
+class NewKeys internal constructor(
+    /** The vault's slots, found again under the approval. Closed by [discard] (and after the commit). */
+    val at: Located,
+    internal val share: KeyShare?,
+    private val qrKey: KeyShare?,
+    private val pictureKey: KeyShare?,
+    /** Decoy: the epoch its keys show; null for the real vault. */
+    private val decoyEpoch: UInt?,
+) {
+    /** The vault's name, for the QR key's passphrase rule. */
+    val vaultName: String get() = at.slot.name
+
+    /** The new QR key (share 4) under [passphrase]. */
+    fun qr(passphrase: String, name: String): String =
+        qrKey?.let { sealEmergencyKey(it, passphrase, name) } ?: decoyEmergencyKey(decoyEpoch!!, passphrase, name)
+
+    /** The new picture key (share 5). */
+    fun picture(): EmergencyPicture = pictureKey?.let { EmergencyPicture.fromShare(it) } ?: EmergencyPicture.decoy(decoyEpoch!!)
+
+    /** [NotThisVaultKeyException] unless [key] is one of the new keys. The caller destroys [key]. */
+    fun check(key: EmergencyKey) {
+        val s = share
+        if (s == null) {
+            if (key.epoch() != decoyEpoch) throw NotThisVaultKeyException()
+            return
+        }
+        try { key.shareFor(s).destroy() } catch (e: VultiException) { throw NotThisVaultKeyException() }
+    }
+
+    /** The key screens ended before both keys were checked: nothing is saved. */
+    fun discard() {
+        qrKey?.destroy(); pictureKey?.destroy(); share?.destroy()
+        at.close()
     }
 }
 

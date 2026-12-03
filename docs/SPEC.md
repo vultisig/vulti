@@ -2112,14 +2112,16 @@ sends no count, and nothing shows.
 
 **Partly built.** Built (core, Apple, Android): setup on one
 device, the two keys and their checks, opening with either key, Add device
-with either key (as built: to `[1, 2, 3]`, below). Not built: Make new keys,
-backup version 2 and Restore on a new device, the backup reminder, the
-one-device wording of a locked Get's codes and CVVs, Rename, the camera
-reading the picture. Sources: `vulti-core/src/emergency.rs` (`SPARE_ID`,
-`ONE_DEVICE_MEMBERS`, `share_for`), `vulti-ffi/src/lib.rs`
-(`SetupSession.oneDevice`, `spareKeyId`, `KeyShare.isOneDevice`); Apple
-`SetupHost.prepareAlone` and `commit`. Tests: `tests/emergency.rs`
+with either key (as built: to `[1, 2, 3]`, below), Make new keys, the
+backup reminder and "Last backup", the one-device wording of the locked home's hint and a locked Get's codes and
+CVVs. Not built: backup version 2 and Restore on a new device, Rename,
+the camera reading the picture. Sources: `vulti-core/src/emergency.rs`
+(`SPARE_ID`, `ONE_DEVICE_MEMBERS`, `share_for`), `vulti-ffi/src/lib.rs`
+(`SetupSession.oneDevice`, `spareKeyId`, `KeyShare.isOneDevice`,
+`newKeysFinalize`); Apple `SetupHost.prepareAlone` and `commit`,
+`OneDeviceKeys`, `BackupMark`. Tests: `tests/emergency.rs`
 `a_one_device_vault_opens_with_its_device_and_either_key`,
+`new_keys_on_one_device_replace_both_old_keys`,
 `apple/Harness/OneDeviceTest.swift` (`--one-device`). App rules:
 `docs/APP-PROTOCOL.md` "Setup on one device", "A one-device vault";
 screens: `docs/APP-UI.md` "Adding a vault", "Locked home", "Opening with
@@ -2181,8 +2183,9 @@ and **1 device**. Three becomes the default; two was before (6.21).
   device, a vault saved before its keys exist could never be opened again
   (the app closing, or locking, drops the shares in memory). Leaving the
   key screens leaves nothing behind, and the name stays free. So unlike
-  6.21 there is no "key not checked" flag at setup; the per-key flags
-  (`key_unchecked`, `spare_unchecked`) are for Make new keys.
+  6.21 there is no "key not checked" flag. Make new keys works the same
+  way: the new share is saved only after both new keys are checked, so
+  the old keys open the vault until then.
 - **`share_for` matches either key.** A key's QR and picture carry no id
   (6.18). `share_for` checks `scalar · G` against the device's
   verification share for each key id it has (4, and 5 in a one-device
@@ -2241,8 +2244,10 @@ and **1 device**. Three becomes the default; two was before (6.21).
     first backup (empty but for the vault's public part, which is what a
     restore needs to start from).
   - **Reminders.** The device keeps, with the vault's state, when the last
-    backup was saved and whether the vault has changed since (an unlock
-    that took in locked saves, any edit). The backup page shows "Last
+    backup was saved and what the vault held then (its newest change and
+    its number of entries, `backup` in the slot); the vault has changed
+    since when either differs (an unlock that took in locked saves, any
+    edit). Not now hides the line until the next unlock. The backup page shows "Last
     backup <date>" (or "No backup yet"). After an unlock, when the vault
     has changed since the last backup and that backup is more than 7 days
     old (or there is none), the list's top line asks for one. Saving a

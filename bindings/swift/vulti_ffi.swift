@@ -10209,6 +10209,25 @@ public func minPassphraseLength() -> UInt32  {
 })
 }
 /**
+ * Make new keys, in a one-device vault (docs/SPEC.md 6.27): like
+ * `reshare_finalize`, but the new set is the device and its two keys
+ * (1, 4 and 5). The participants are the device and the key it was opened
+ * with (`[1, 4]` or `[1, 5]`); the device runs every part, so it calls this
+ * for 1, 4 and 5 in turn. Both old keys stop working.
+ */
+public func newKeysFinalize(deviceId: UInt8, oldPublicShares: Data, participants: Data, dealings: [Data], sharesForMe: [UInt8: Data])throws  -> KeyShare  {
+    return try  FfiConverterTypeKeyShare_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_new_keys_finalize(
+        FfiConverterUInt8.lower(deviceId),
+        FfiConverterData.lower(oldPublicShares),
+        FfiConverterData.lower(participants),
+        FfiConverterSequenceData.lower(dealings),
+        FfiConverterDictionaryUInt8Data.lower(sharesForMe),uniffiCallStatus
+    )
+})
+}
+/**
  * The string that is hashed for a quick-tier lookup: lowercase registrable
  * domain. Use it wherever hosts are compared so every platform agrees.
  */
@@ -10964,6 +10983,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_min_passphrase_length() != 237) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_new_keys_finalize() != 13952) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_normalize_host() != 3685) {

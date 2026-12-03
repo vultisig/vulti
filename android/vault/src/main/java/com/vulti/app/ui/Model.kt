@@ -127,9 +127,18 @@ data class UiState(
     val oneStep: com.vulti.app.Controller.OneStep? = null,
     /** The unlocked vault is on this device alone (no Rename, no Export emergency key). */
     val oneDevice: Boolean = false,
+    /** The list's top line (one-device vaults): back up, the vault changed since the last backup. */
+    val backupDue: Boolean = false,
+    /** One-device vaults: when the last backup was saved (unix seconds); null: none yet. */
+    val lastBackupAt: Long? = null,
+    /** The locked home's main vault is on this device alone: "your key" in place of "your other device". */
+    val mainOneDevice: Boolean = false,
     /** A dialog or menu to show open from the start ("delete", "delete-vault", "sort", "filter", "add", "row": the first row's menu, "remove-member": the first member's, "leave"); demo screens only. */
     val openDialog: String? = null,
 )
+
+/** The locked home's main vault is on this device alone (SPEC.md 6.27). */
+val LocalMainOneDevice = androidx.compose.runtime.staticCompositionLocalOf { false }
 
 interface Actions {
     /** System back or a top-bar back arrow. False: nothing to go back to (the activity closes). */
@@ -287,6 +296,10 @@ interface Actions {
     fun nextKey() {}
     /** One-device setup, Not now on Back up your vault. */
     fun backupStepDone() {}
+    /** Settings, Make new keys (one-device vault). */
+    fun makeNewKeys() {}
+    /** The backup line, Not now: hidden until the next unlock. */
+    fun backupNotNow() {}
     /** Scan, on the check screen. */
     fun checkScan() {}
     /** Choose image, on the check screen. */

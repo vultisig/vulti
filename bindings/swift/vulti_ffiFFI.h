@@ -1160,6 +1160,11 @@ uint32_t uniffi_vulti_ffi_fn_func_min_passphrase_length(RustCallStatus *_Nonnull
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_NEW_KEYS_FINALIZE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_NEW_KEYS_FINALIZE
+uint64_t uniffi_vulti_ffi_fn_func_new_keys_finalize(uint8_t device_id, RustBuffer old_public_shares, RustBuffer participants, RustBuffer dealings, RustBuffer shares_for_me, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_NORMALIZE_HOST
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_NORMALIZE_HOST
 RustBuffer uniffi_vulti_ffi_fn_func_normalize_host(RustBuffer host, RustCallStatus *_Nonnull out_status
@@ -1858,6 +1863,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_max_file_size(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_MIN_PASSPHRASE_LENGTH
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_MIN_PASSPHRASE_LENGTH
 uint16_t uniffi_vulti_ffi_checksum_func_min_passphrase_length(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_NEW_KEYS_FINALIZE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_NEW_KEYS_FINALIZE
+uint16_t uniffi_vulti_ffi_checksum_func_new_keys_finalize(void
     
 );
 #endif

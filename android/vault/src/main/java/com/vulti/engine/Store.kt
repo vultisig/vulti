@@ -41,6 +41,8 @@ class VaultState(
      * by id: learned in sessions, a newer one replacing the old.
      */
     val tcs: Map<Int, String> = emptyMap(),
+    /** One-device vaults (SPEC.md 6.27, "Reminders"): the last backup; null: none yet. The decoy slot keeps its own. */
+    val backup: BackupMark? = null,
 ) {
     /** The emergency key made at [keyUnchecked] has not been checked, and the share has not moved on since. */
     fun keyNotChecked(): Boolean = keyUnchecked != null && try {
@@ -64,10 +66,10 @@ class VaultState(
     fun idOf(key: ByteArray): Int? = roster.entries.firstOrNull { it.value.contentEquals(key) }?.key
 
     fun with(log: ByteArray = this.log, names: Map<Int, String> = this.names, addrs: Map<Int, List<String>> = this.addrs,
-             keyUnchecked: UInt? = this.keyUnchecked, tcs: Map<Int, String> = this.tcs) =
-        VaultState(share, roster, vault, log, names, deviceId, addrs, keyUnchecked, recent, tcs)
+             keyUnchecked: UInt? = this.keyUnchecked, tcs: Map<Int, String> = this.tcs, backup: BackupMark? = this.backup) =
+        VaultState(share, roster, vault, log, names, deviceId, addrs, keyUnchecked, recent, tcs, backup)
 
-    fun withRecent(recent: Map<String, Long>) = VaultState(share, roster, vault, log, names, deviceId, addrs, keyUnchecked, recent, tcs)
+    fun withRecent(recent: Map<String, Long>) = VaultState(share, roster, vault, log, names, deviceId, addrs, keyUnchecked, recent, tcs, backup)
 
     /**
      * Add device: the new key share and roster. The name of a device whose
@@ -77,7 +79,7 @@ class VaultState(
     fun reshared(share: ByteArray, roster: Map<Int, ByteArray>, keyUnchecked: UInt? = null) =
         VaultState(share, roster, vault, log, names.filterKeys { id -> this.roster[id]?.contentEquals(roster[id]) == true }, deviceId,
             addrs.filterKeys { id -> this.roster[id]?.contentEquals(roster[id]) == true }, keyUnchecked, recent,
-            tcs.filterKeys { id -> this.roster[id]?.contentEquals(roster[id]) == true })
+            tcs.filterKeys { id -> this.roster[id]?.contentEquals(roster[id]) == true }, backup)
 
     fun toBlob(): ByteArray = Json.write(mapOf(
         "v" to 1,
@@ -89,7 +91,8 @@ class VaultState(
         "addrs" to addrs.toSortedMap().mapKeys { it.key.toString() },
     ) + (keyUnchecked?.let { mapOf("key_unchecked" to it.toLong()) } ?: emptyMap())
         + (if (tcs.isEmpty()) emptyMap() else mapOf("tcs" to Tailcat.wire(tcs)))
-        + (if (recent.isEmpty()) emptyMap() else mapOf("recent" to recent.toSortedMap()))).toByteArray(Charsets.UTF_8)
+        + (if (recent.isEmpty()) emptyMap() else mapOf("recent" to recent.toSortedMap()))
+        + (backup?.let { mapOf("backup" to it.json()) } ?: emptyMap())).toByteArray(Charsets.UTF_8)
 
     companion object {
         fun fromBlob(plain: ByteArray): VaultState {
@@ -107,6 +110,7 @@ class VaultState(
                 keyUnchecked = (j["key_unchecked"] as? Number)?.toLong()?.takeIf { it in 0..0xFFFF_FFFFL }?.toUInt(),
                 recent = recentOf(j["recent"]),
                 tcs = Tailcat.parseAll(j["tcs"]),
+                backup = BackupMark.parse(j["backup"]),
             )
         }
 
@@ -116,6 +120,42 @@ class VaultState(
                 (k as? String)?.let { id -> (t as? Number)?.takeIf { it !is Double }?.toLong()?.takeIf { it >= 0 }?.let { id to it } }
             }.toMap()
             return mergeRecent(m, emptyMap())
+        }
+    }
+}
+
+/**
+ * One-device vaults (SPEC.md 6.27, "Reminders"): when the last backup was
+ * saved (unix seconds), and what the vault held then (its newest change and
+ * its number of entries), to tell whether it changed since. In the slot:
+ * `"backup": {"at": …, "newest": …, "count": …}`.
+ */
+data class BackupMark(val at: Long, val newest: Long, val count: Int) {
+    fun json(): Map<String, Any> = mapOf("at" to at, "newest" to newest, "count" to count)
+
+    companion object {
+        const val REMIND_AFTER = 7L * 24 * 3600
+
+        /** [entries] as a mark taken [at] records them. */
+        fun of(entries: List<Entry>, at: Long) =
+            BackupMark(at, entries.maxOfOrNull { it.updatedAt.toLong() } ?: 0L, entries.size)
+
+        /**
+         * The list asks for a backup: the vault changed since the last one and
+         * that is 7 days old or more, or there is none and the vault holds something.
+         */
+        fun due(mark: BackupMark?, entries: List<Entry>, now: Long): Boolean {
+            if (mark == null) return entries.isNotEmpty()
+            val s = of(entries, mark.at)
+            return (s.newest != mark.newest || s.count != mark.count) && now >= mark.at + REMIND_AFTER
+        }
+
+        fun parse(v: Any?): BackupMark? {
+            val j = v as? Map<*, *> ?: return null
+            val at = (j["at"] as? Number)?.toLong() ?: return null
+            val newest = (j["newest"] as? Number)?.toLong() ?: return null
+            val count = (j["count"] as? Number)?.toInt() ?: return null
+            return BackupMark(at, newest, count)
         }
     }
 }
@@ -453,6 +493,11 @@ class Slot internal constructor(
 
     @Synchronized
     fun saveLog(log: ByteArray) = save((state ?: throw ProtocolException("no vault")).with(log = log))
+
+    /** A backup holding [entries] was saved [at]: the reminder waits for the next change, and 7 days. */
+    @Synchronized
+    fun setBackedUp(entries: List<Entry>, at: Long) =
+        save((state ?: throw ProtocolException("no vault")).with(backup = BackupMark.of(entries, at)))
 
     /** Remember what a peer device calls itself. */
     @Synchronized

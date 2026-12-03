@@ -1334,6 +1334,31 @@ pub fn emergency_members(participants: Vec<u8>) -> Vec<u8> {
     vulti_core::emergency::export_members(&participants)
 }
 
+/// Make new keys, in a one-device vault (docs/SPEC.md 6.27): like
+/// `reshare_finalize`, but the new set is the device and its two keys
+/// (1, 4 and 5). The participants are the device and the key it was opened
+/// with (`[1, 4]` or `[1, 5]`); the device runs every part, so it calls this
+/// for 1, 4 and 5 in turn. Both old keys stop working.
+#[uniffi::export]
+pub fn new_keys_finalize(
+    device_id: u8,
+    old_public_shares: Vec<u8>,
+    participants: Vec<u8>,
+    dealings: Vec<Vec<u8>>,
+    shares_for_me: HashMap<u8, Vec<u8>>,
+) -> Result<Arc<KeyShare>> {
+    let share = sharing::reshare_finalize(
+        device_id,
+        &from_blob::<PublicShares>(&old_public_shares)?,
+        &participants,
+        THRESHOLD,
+        &vulti_core::emergency::ONE_DEVICE_MEMBERS,
+        &parse_all::<Dealing>(&dealings)?,
+        &parse_shares(shares_for_me)?,
+    )?;
+    Ok(Arc::new(KeyShare(share)))
+}
+
 /// Export emergency key: like `reshare_finalize`, but the new set is the
 /// devices taking part and the emergency key (`emergency_members`). Every
 /// device of the export calls it for its own id; the host also calls it for

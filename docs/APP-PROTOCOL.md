@@ -875,10 +875,12 @@ id 4 or 5, whichever matches. Unlock on the locked home (name first, then
 the approval, then the scanner) runs the same steps. The key's share stays
 in memory until lock.
 
-- **Make new keys** (not built): on this device alone, `ReshareSession(share, [1, k])`
-  and `ReshareSession(key, [1, k])` deal to `[1, 4, 5]`; finalize for all
-  three, save share 1 (with both flags set at the new epoch), and show the
-  two new keys.
+- **Make new keys**: on this device alone, `ReshareSession(share, [1, k])`
+  and `ReshareSession(key, [1, k])` deal to `[1, 4, 5]`
+  (`newKeysFinalize` for each, checked against the vault key), in memory;
+  show the two new keys and check each as at setup; only then save share 1
+  (`reshared`), which makes the old keys stale. Leaving before that saves
+  nothing. The decoy vault shows keys at its epoch + 1 and saves nothing.
 - **Add device**: "Add device with the emergency key" below, with
   participants `[1, k]`; the new device takes 2. When `k` is 5 (opened with
   the picture key) the `roster` carries `"key_id":5`, and the new device

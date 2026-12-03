@@ -301,6 +301,9 @@ class MainActivity : FragmentActivity(), Ui {
             twoDevices = controller.twoDevices,
             oneStep = controller.oneStep,
             oneDevice = controller.oneDevice,
+            backupDue = controller.backupDue,
+            lastBackupAt = controller.lastBackupAt,
+            mainOneDevice = v == null && controller.mainOneDevice,
         )
     }
 
@@ -487,6 +490,8 @@ class MainActivity : FragmentActivity(), Ui {
         override fun checkKey() = c.checkKey()
         override fun nextKey() = c.nextKey()
         override fun backupStepDone() = c.backupStepDone()
+        override fun makeNewKeys() = c.makeNewKeys()
+        override fun backupNotNow() = c.backupNotNow()
         override fun checkScan() = c.checkScan()
         override fun checkChoosePicture() = c.checkChoosePicture()
         override fun checkPassphrase(text: String, passphrase: String) = c.checkPassphrase(text, passphrase)

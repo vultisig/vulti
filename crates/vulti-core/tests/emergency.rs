@@ -436,3 +436,46 @@ fn a_one_device_vault_opens_with_its_device_and_either_key() {
     let other = dkg(&ONE_DEVICE_MEMBERS);
     assert_eq!(k4.share_for(&other[0]).err(), Some(Error::EpochMismatch));
 }
+
+#[test]
+fn new_keys_on_one_device_replace_both_old_keys() {
+    use vulti_core::emergency::{ONE_DEVICE_MEMBERS, SPARE_ID};
+    let mut all: BTreeMap<u8, KeyShare> = dkg(&ONE_DEVICE_MEMBERS)
+        .into_iter()
+        .map(|s| (s.id, s))
+        .collect();
+    let device = all.remove(&1).unwrap();
+    let qr = seal_emergency_key(&all[&EMERGENCY_ID], PASS, &mut OsRng).unwrap();
+    let spare = seal_emergency_key(&all[&SPARE_ID], PASS, &mut OsRng).unwrap();
+    let vault = VaultPublic::create(&device.public.group_public, &mut OsRng).unwrap();
+    let sealed = vault.seal_entry(&entry(), &mut OsRng).unwrap();
+
+    // The QR key is lost: the device and the picture key deal to 1, 4 and 5.
+    let k5 = open_emergency_key(&spare, PASS)
+        .unwrap()
+        .share_for(&device)
+        .unwrap();
+    let new = reshare(&[&device, &k5], &ONE_DEVICE_MEMBERS);
+    assert!(new.values().all(|s| s.public.epoch == 1));
+    assert_eq!(
+        new[&1]
+            .public
+            .verification_shares
+            .keys()
+            .copied()
+            .collect::<Vec<_>>(),
+        ONE_DEVICE_MEMBERS.to_vec()
+    );
+    for k in [&new[&EMERGENCY_ID], &new[&SPARE_ID]] {
+        assert!(opens(&vault, &new[&1], k, &sealed).is_ok());
+    }
+    for old in [&qr, &spare] {
+        assert_eq!(
+            open_emergency_key(old, PASS)
+                .unwrap()
+                .share_for(&new[&1])
+                .err(),
+            Some(Error::EpochMismatch)
+        );
+    }
+}
