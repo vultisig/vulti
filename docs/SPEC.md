@@ -2225,11 +2225,13 @@ and **1 device**. Three becomes the default; two was before (6.21).
 - **Add device** (the way up). As built, it is Add device with the
   emergency key (6.18, APP-PROTOCOL.md "Add device with the emergency
   key"): participants the device and the key in memory (`[1, k]`, `k` 4 or
-  5, sent to the new device as `key_id` when 5), new set `[1, 2, 3]`, the
-  new device takes 2. The vault then has two devices and no key, and both
-  old keys stop working; the host says to export an emergency key with
-  both. The design is one step instead, to `[1, 2, 4]` with the new key
-  shown on both devices, as a two-device setup ends; not built.
+  5, sent to the new device as `key_id` when 5), and the new device takes
+  2. It is one step to a two-device vault (6.21): the new set is
+  `[1, 2, 4]`, and the new emergency key (4) is made in the host's memory
+  and sent to the new device, so both show it, as a two-device setup ends
+  (Save your emergency key, its check, and the "key not checked" flag on
+  both until a check passes or "Saved on my other device"). Both old keys
+  stop working. The key is never saved on either device.
 - **Losing the device.** The device holds the only copy of the vault's
   log. The two keys together are the threshold, so they can open the
   vault, but they store nothing: without a backup (6.17) there is nothing

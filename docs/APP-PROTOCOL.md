@@ -889,8 +889,16 @@ in memory until lock.
 - **Add device**: "Add device with the emergency key" below, with
   participants `[1, k]`; the new device takes 2. When `k` is 5 (opened with
   the picture key) the `roster` carries `"key_id":5`, and the new device
-  uses it as the other participant (absent: 4). The design's one step to
-  `[1, 2, 4]` with a new key is not built.
+  uses it as the other participant (absent: 4). The `roster` also carries
+  `"one_device":true` (then `h` is 1, `l` is 2 and `devices` has those two
+  only), and the new set is `[1, 2, 4]`: H and N call
+  `addDeviceFinalize` instead of `reshareFinalize`, and H also calls it
+  for 4, in memory, checked against the vault key. H saves with the "key
+  not checked" flag (`reshared(keyUnchecked)`), as N does, and its `done`
+  carries `"key":"<base64 KeyShare>"`. N checks it is id 4 at its new
+  share's epoch with the same vault key and keeps it in memory (one that
+  does not read is not shown; the vault is saved already). Both then show
+  the key screens, as at the end of "Setup with two devices".
 - **Restore on a new device**: a backup of version 2 and two keys, in
   either order: `restoreUnlock(head, keyA, keyB)` returns `RestoredPair`
   (`key` 4, `spare` 5, `vault`, `unlocked`) or fails ("these keys weren't
@@ -921,8 +929,8 @@ step 2:
 - Step 7: N calls `reshareFinalize(l, public_shares, [h, 4], dealings,
   shares)`. Steps 8 to 10 are as usual (there is no survivor to commit).
 
-The new set is ids 1, 2 and 3, so the emergency key is spent and the
-third id's old share is dead. Add the third device with the normal Add
+The new set is ids 1, 2 and 3 (a one-device vault: 1, 2 and a new key,
+above), so the emergency key is spent and the third id's old share is dead. Add the third device with the normal Add
 device (the host and the new device), then export a new emergency key. In
 the decoy vault the run ends with "Could not add the device", as always.
 

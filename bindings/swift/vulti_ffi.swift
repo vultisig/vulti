@@ -10456,6 +10456,25 @@ public func activityMaxShown() -> UInt32  {
 })
 }
 /**
+ * Add device, in a one-device vault (docs/SPEC.md 6.27 "Add device"):
+ * like `reshare_finalize`, but the new set is a two-device vault's
+ * (1, 2 and 4). The participants are the device and the key it was opened
+ * with (`[1, 4]` or `[1, 5]`). The host calls this for 1 and for the new
+ * key (4), the new device for 2. Both old keys stop working.
+ */
+public func addDeviceFinalize(deviceId: UInt8, oldPublicShares: Data, participants: Data, dealings: [Data], sharesForMe: [UInt8: Data])throws  -> KeyShare  {
+    return try  FfiConverterTypeKeyShare_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_add_device_finalize(
+        FfiConverterUInt8.lower(deviceId),
+        FfiConverterData.lower(oldPublicShares),
+        FfiConverterData.lower(participants),
+        FfiConverterSequenceData.lower(dealings),
+        FfiConverterDictionaryUInt8Data.lower(sharesForMe),uniffiCallStatus
+    )
+})
+}
+/**
  * The length of the sealed header that follows the preamble (the first
  * `backup_preamble_length()` bytes of the file). Throws for a file that
  * is not a Vulti backup, or one from a newer version.
@@ -11552,6 +11571,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_activity_max_shown() != 25087) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_add_device_finalize() != 57357) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_backup_header_length() != 26685) {

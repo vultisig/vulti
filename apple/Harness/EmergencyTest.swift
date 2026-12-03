@@ -271,8 +271,15 @@ enum EmergencyTest {
     }
 
     /// Add device on `d`, opened with the key (`r`); `newDevice` scans.
+    /// Returns the new device's id; for a one-device vault, the new key as
+    /// the host and the new device each have it.
     static func addWithKey(_ d: Device, _ r: (stored: StoredVault, unlocked: UnlockedVault, key: KeyShare, hosts: [String]),
                            _ newDevice: Device) async throws -> UInt8 {
+        try await addWithKeyShown(d, r, newDevice).id
+    }
+
+    static func addWithKeyShown(_ d: Device, _ r: (stored: StoredVault, unlocked: UnlockedVault, key: KeyShare, hosts: [String]),
+                                _ newDevice: Device) async throws -> (id: UInt8, hostKey: KeyShare?, guestKey: KeyShare?) {
         let server = try HostServer(bonjourName: nil, loopbackOnly: true)
         let port = try await server.start()
         defer { server.stop() }
@@ -280,6 +287,7 @@ enum EmergencyTest {
         let decoyVault = try r.unlocked.reconcile(vault: r.stored.vault, log: r.stored.log,
                                                   now: UInt64(Date().timeIntervalSince1970)).decoy?.vault
         let qr = OneShot<String>()
+        let shown = OneShot<KeyShare>()
         let host = Task {
             try await AddDeviceHost.runWithEmergencyKey(server: server, identity: d.identity, stored: r.stored,
                                                         emergency: r.key, store: d.store, decoyVault: decoyVault,
@@ -289,14 +297,17 @@ enum EmergencyTest {
             let s = try splitQr(text: try await qr.wait())
             let f = try newDevice.find(s.vaultName)
             guard f.vault == nil else { throw VaultNameError.alreadySetUp }
+            var hooks = AddDeviceGuest.NewPhoneHooks()
+            hooks.key = { shown.resolve($0) }
             let v = try await AddDeviceGuest.join(qr: s.qr, name: s.vaultName, slot: f.slot, decoySlot: f.decoySlot,
-                                                  store: newDevice.store, identity: newDevice.identity, locator: loc)
+                                                  store: newDevice.store, identity: newDevice.identity, locator: loc,
+                                                  hooks: hooks)
             try newDevice.store.setMain(v.vault)
         }
         do {
-            let id = try await withTimeout(30) { try await host.value }
+            let added = try await withTimeout(30) { try await host.value }
             try await withTimeout(10) { try await join.value }
-            return id
+            return (added.id, added.key, shown.value)
         } catch {
             _ = try? await withTimeout(10) { try await join.value }
             throw error

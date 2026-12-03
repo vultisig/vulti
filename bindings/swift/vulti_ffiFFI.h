@@ -1015,6 +1015,11 @@ uint32_t uniffi_vulti_ffi_fn_func_activity_max_shown(RustCallStatus *_Nonnull ou
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ADD_DEVICE_FINALIZE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ADD_DEVICE_FINALIZE
+uint64_t uniffi_vulti_ffi_fn_func_add_device_finalize(uint8_t device_id, RustBuffer old_public_shares, RustBuffer participants, RustBuffer dealings, RustBuffer shares_for_me, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_BACKUP_HEADER_LENGTH
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_BACKUP_HEADER_LENGTH
 uint64_t uniffi_vulti_ffi_fn_func_backup_header_length(RustBuffer preamble, RustCallStatus *_Nonnull out_status
@@ -1732,6 +1737,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_activity_line(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ACTIVITY_MAX_SHOWN
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ACTIVITY_MAX_SHOWN
 uint16_t uniffi_vulti_ffi_checksum_func_activity_max_shown(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ADD_DEVICE_FINALIZE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ADD_DEVICE_FINALIZE
+uint16_t uniffi_vulti_ffi_checksum_func_add_device_finalize(void
     
 );
 #endif

@@ -168,12 +168,24 @@ sealed class Outcome {
      */
     object Added : Outcome() { override fun toString() = "Added" }
     /** Add device, on the host: the new device took id [deviceId]. The host is left locked. */
-    data class AddedDevice(val deviceId: Int) : Outcome()
+    data class AddedDevice(val deviceId: Int) : Outcome() {
+        /**
+         * A one-device vault (SPEC.md 6.27): the new emergency key's share
+         * (id 4), in memory for the key screens until they end, and the check
+         * that ends them (it keeps the slots open until closed). Null otherwise.
+         */
+        var key: KeyShare? = null
+        var check: KeyCheck? = null
+    }
     /**
      * Add device, on the new device: it holds the vault now, as [deviceId]
      * ("Phone added", "Unlock with one of your devices to bring your passwords over").
      */
-    data class AddedHere(val deviceId: Int) : Outcome()
+    data class AddedHere(val deviceId: Int) : Outcome() {
+        /** A one-device vault: the new key from the host, shown here too, and its check; as [AddedDevice]'s. */
+        var key: KeyShare? = null
+        var check: KeyCheck? = null
+    }
     /**
      * Export emergency key, host: the key to show as a QR. The host is left
      * locked (its key share changed). Not a data class: the text is secret.
@@ -994,6 +1006,8 @@ class Engine(
             var emergency = false
             /** With the key: its id, 4, or 5 for a one-device vault's picture key (roster `key_id`). */
             var keyId = EMERGENCY_ID
+            /** Add device to a one-device vault (roster `one_device`): members become 1, 2 and a new key 4. */
+            var oneDevice = false
             /** Setup: 3, or 2 for a two-device vault (`assigned` says `"devices":2`). */
             var devices = 3
             /** Setup: the members that deal, 1, 2, 3 or (two devices) 1, 2, 4. */
@@ -1064,6 +1078,7 @@ class Engine(
                             emergency = m["emergency"] == true
                             keyId = (m["key_id"] as? Number)?.toInt() ?: EMERGENCY_ID
                             if (keyId != EMERGENCY_ID && keyId != SPARE_ID) throw ProtocolException("bad key id")
+                            oneDevice = m["one_device"] == true
                             val key = hostKey!!
                             hostId = roster!!.entries.firstOrNull { it.value.contentEquals(key) }?.key
                                 ?: throw ProtocolException("roster has the wrong hub key")
@@ -1109,6 +1124,8 @@ class Engine(
                             if (devices != 2) throw ProtocolException("malformed done")
                             doneKey = try { m.bytes("key") } catch (e: Exception) { throw ProtocolException("malformed done") }
                         }
+                        // Add device to a one-device vault: the new key (id 4), shown here too. Read after the save, never failing.
+                        if (role == Role.NEW_PHONE && oneDevice && m.containsKey("key")) doneKey = try { m.bytes("key") } catch (e: Exception) { null }
                         // Setup with three devices: the host's partial unlock, so this device opens the vault too.
                         if (role == Role.SETUP && m.containsKey("partial")) {
                             if (devices == 2) throw ProtocolException("malformed done")
@@ -1424,6 +1441,10 @@ class Engine(
             join = join.merging(s.rosterNames - me).with(h, null).with(other, null)
             listener.onJoin(join)
 
+            // A one-device vault becomes a two-device vault (1, 2 and a new key), in this one step.
+            val one = s.oneDevice
+            if (one && !(s.emergency && h == 1 && me == 2 && roster.size == 2)) throw ProtocolException("roster mismatch")
+
             // 4. Peer link to the other device that has the vault; none with the emergency key,
             // whose share comes from the host.
             if (!s.emergency) peerLink(s, roster)
@@ -1435,7 +1456,7 @@ class Engine(
 
             // 7. This device's share; reshareFinalize checks that it adds up to the vault key in oldPublic.
             val pair = listOf(h, other).sorted()
-            val share = reshareFinalize(me.toUByte(), oldPublic, byteArrayOf(pair[0].toByte(), pair[1].toByte()),
+            val share = (if (one) ::addDeviceFinalize else ::reshareFinalize)(me.toUByte(), oldPublic, byteArrayOf(pair[0].toByte(), pair[1].toByte()),
                 pair.map { dealings.getValue(it) }, mine)
             if (share.deviceId().toInt() != me) throw ProtocolException("key share has the wrong id")
             sendVaultKey(share)
@@ -1447,7 +1468,8 @@ class Engine(
             val decoyBytes = s.decoy
             if (decoyBytes != null) Vault.fromBytes(decoyBytes).unlockChallenge()
             val log = VaultLog().toBytes()
-            slot.save(VaultState(share.toBytes(), roster, vaultBytes, log, join.heard(me), tcs = s.heardTcs(me)))
+            slot.save(VaultState(share.toBytes(), roster, vaultBytes, log, join.heard(me), tcs = s.heardTcs(me),
+                keyUnchecked = if (one) share.epoch() else null))
             listener.onJoin(join.completed())
             if (decoyBytes != null) decoySlot.save(VaultState(share.toBytes(), roster, decoyBytes, VaultLog().toBytes()))
             vaults.setMainIfNone(vaultBytes, roster)
@@ -1456,7 +1478,19 @@ class Engine(
             // 10.
             pump(s, cancellable = false) { s.done }
             conn?.close()
-            return Outcome.AddedHere(me)
+            val added = Outcome.AddedHere(me)
+            // 10. A one-device vault: the new key, to show here too. Saved already: a key that
+            // does not read is not shown, and the vault says its key is not saved.
+            if (one) {
+                val key = try { s.doneKey?.let { KeyShare.fromBytes(it) } } catch (e: Exception) { null }
+                if (key != null && key.deviceId().toInt() == EMERGENCY_ID && key.vaultPublicKey().contentEquals(share.vaultPublicKey()) &&
+                    key.epoch() == share.epoch()) {
+                    added.key = key
+                    added.check = KeyCheck.forSetup(slot, at)
+                    keepSlots = true
+                } else key?.destroy()
+            }
+            return added
         }
 
         // --------------------------------------------------------- add device: host
@@ -1729,8 +1763,11 @@ class Engine(
             val roster = state.roster + (lost to newKey)
             val current = KeyShare.fromBytes(state.share)
             val oldPublic = current.publicShares()
+            // A one-device vault: the new set is a two-device vault's, 1, 2 and a new key 4 (SPEC.md 6.27).
+            val one = current.isOneDevice()
             gN.send(mapOf("t" to "roster", "devices" to idJson(roster), "public_shares" to B64.encode(oldPublic), "emergency" to true) +
-                (if (k != EMERGENCY_ID) mapOf("key_id" to k) else emptyMap()) + tcsField(state.tcs.filterKeys { it != lost && it in roster.keys }, h))
+                (if (k != EMERGENCY_ID) mapOf("key_id" to k) else emptyMap()) + (if (one) mapOf("one_device" to true) else emptyMap()) +
+                tcsField(state.tcs.filterKeys { it != lost && it in roster.keys }, h))
 
             // 5-6. Both dealers are here: this device and the emergency key.
             val participants = byteArrayOf(h.toByte(), k.toByte())
@@ -1740,12 +1777,20 @@ class Engine(
             gN.send(mapOf("t" to "dealings", "dealings" to idJson(dealings)))
             gN.send(mapOf("t" to "share", "from" to h, "share" to B64.encode(me.shareFor(lost.toUByte()))))
             gN.send(mapOf("t" to "share", "from" to k, "share" to B64.encode(em.shareFor(lost.toUByte()))))
-            val mine = mapOf<UByte, ByteArray>(h.toUByte() to me.shareFor(h.toUByte()), k.toUByte() to em.shareFor(h.toUByte()))
-
-            // 7.
-            val share = reshareFinalize(h.toUByte(), oldPublic, participants, listOf(h, k).sorted().map { dealings.getValue(it) }, mine)
+            // 7. This device's share, and with one device the new key's (4), in memory only.
+            fun finalize(id: Int): KeyShare {
+                val shares = mapOf<UByte, ByteArray>(h.toUByte() to me.shareFor(id.toUByte()), k.toUByte() to em.shareFor(id.toUByte()))
+                val ds = listOf(h, k).sorted().map { dealings.getValue(it) }
+                return if (one) addDeviceFinalize(id.toUByte(), oldPublic, participants, ds, shares)
+                       else reshareFinalize(id.toUByte(), oldPublic, participants, ds, shares)
+            }
+            val share = finalize(h)
+            val made = if (one) finalize(EMERGENCY_ID) else null
             val key = share.vaultPublicKey()
-            if (!key.contentEquals(current.vaultPublicKey())) throw ProtocolException("vault key mismatch")
+            if (!key.contentEquals(current.vaultPublicKey()) || made?.vaultPublicKey()?.contentEquals(key) == false) {
+                made?.destroy()
+                throw ProtocolException("vault key mismatch")
+            }
             if (!expect(gN, "ready").bytes("vault_key").contentEquals(key)) throw ProtocolException("vault key mismatch")
 
             if (at.isDecoy) throw ProtocolException("Could not add the device")
@@ -1755,11 +1800,19 @@ class Engine(
             at.decoy?.state?.vault?.let { vaultMsg["decoy"] = B64.encode(it) }
             gN.send(vaultMsg)
             expect(gN, "saved")
-            vaults.reshared(at, share.toBytes(), roster)
+            // A one-device vault: the new key goes to the new device too, which shows
+            // it as well; neither has checked it yet.
+            vaults.reshared(at, share.toBytes(), roster, if (one) share.epoch() else null)
             at.slot.setTc(lost, newTc)
-            try { gN.send(mapOf("t" to "done")) } catch (_: Exception) {}
+            try { gN.send(mapOf("t" to "done") + (made?.let { mapOf("key" to B64.encode(it.toBytes())) } ?: emptyMap())) } catch (_: Exception) {}
             Thread.sleep(200)
-            return Outcome.AddedDevice(lost)
+            val added = Outcome.AddedDevice(lost)
+            if (made != null) {
+                added.key = made
+                added.check = KeyCheck(at.slot, null, at)
+                keepSlots = true
+            }
+            return added
         }
 
         /**

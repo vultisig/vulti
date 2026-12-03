@@ -1300,8 +1300,9 @@ fun oneDeviceTest(net: LocalNet) {
     check(renameAlone(renamed, vault) == vault && m.stored(vault) != null && m.store.slotCount == slotsBefore,
         "rename: and back")
 
-    // Add device with the picture key (5): the new device takes 2; the vault
-    // is on two devices with no key, and both keys stop working.
+    // Add device with the picture key (5), in one step (SPEC.md 6.27): the new
+    // device takes 2, the members become 1, 2 and a new key 4, and both
+    // devices show that key; both old keys stop working.
     val r = recoverFromPicture(m, png, vault)
     r.vault.lock()
     val n = Device("Pixel Solo Second", net)
@@ -1312,12 +1313,37 @@ fun oneDeviceTest(net: LocalNet) {
     val (aH, aN) = outH.next() to outN.next()
     check(step == 2 && aH == Outcome.AddedDevice(2) && aN == Outcome.AddedHere(2),
         "one device: Add device with the picture key, one code, the new device takes id 2 ($step / $aH / $aN)")
+    val hostKey = (aH as Outcome.AddedDevice).key
+    val newKey = (aN as Outcome.AddedHere).key
     val after = m.stored(vault)!!
-    check(after.roster.keys == setOf(1, 2) && sameRoster(n.stored(vault)!!.roster, after.roster) &&
-        membersOf(after) == listOf(1, 2, 3) && membersOf(n.stored(vault)) == listOf(1, 2, 3),
-        "one device: now on two devices, members 1, 2 and 3, with no key")
+    val afterN = n.stored(vault)!!
+    check(after.roster.keys == setOf(1, 2) && sameRoster(afterN.roster, after.roster) &&
+        membersOf(after) == listOf(1, 2, EMERGENCY_ID) && membersOf(afterN) == listOf(1, 2, EMERGENCY_ID),
+        "one device: now on two devices, members 1, 2 and 4 on both")
+    check(hostKey != null && newKey != null && hostKey.toBytes().contentEquals(newKey.toBytes()) &&
+        hostKey.deviceId().toInt() == EMERGENCY_ID && hostKey.epoch() == KeyShare.fromBytes(after.share).epoch() &&
+        hostKey.epoch() > KeyShare.fromBytes(renewed.share).epoch(),
+        "one device: both devices get the same new key (id 4, at the new epoch)")
+    check(after.keyNotChecked() && afterN.keyNotChecked(), "one device: both are flagged: key not checked")
+    val newQrKey = sealEmergencyKey(hostKey!!, pass, vault)
+    val hostCheck = aH.check!!
+    val newCheck = aN.check!!
+    check(runCatching { hostCheck.check(Emergency.open(newQrKey, pass)); newCheck.check(Emergency.open(newQrKey, pass)) }.isSuccess &&
+        throws<NotThisVaultKeyException> { hostCheck.check(Emergency.open(qr, pass)) },
+        "one device: the new key, as a QR, passes the check against each device's share; an old key fails it")
+    hostCheck.close(); newCheck.close()
+    hostKey.destroy(); newKey!!.destroy()
+    check(!m.stored(vault)!!.keyNotChecked() && !n.stored(vault)!!.keyNotChecked(), "one device: the passed check clears both flags")
     check(throws<StaleKeyException> { recoverOn(m, qr, pass, vault) } && throws<StaleKeyException> { recoverFromPicture(m, png, vault) },
-        "one device: both keys stopped working")
+        "one device: both old keys stopped working")
+    recoverOn(m, newQrKey, pass, vault).let { r2 ->
+        check(!r2.vault.isDecoy && r2.vault.entry(e.id)?.password == "pw-solo", "one device: the new key unlocks with the first device")
+        r2.vault.lock()
+    }
+    recoverOn(n, newQrKey, pass, vault).let { r2 ->
+        check(!r2.vault.isDecoy, "one device: and with the new one")
+        r2.vault.lock()
+    }
     check(unlockBoth(n, m, vault) && eventually { n.entry(e.id)?.password == "pw-solo" },
         "one device: the two devices unlock together, and the new one gets the login")
     n.lock(); m.lock()

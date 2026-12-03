@@ -211,7 +211,7 @@ extension AppModel {
                 let server = try HostServer(bonjourName: deviceName)
                 self.server = server
                 _ = try await server.start()
-                _ = try await AddDeviceHost.runWithEmergencyKey(
+                let added = try await AddDeviceHost.runWithEmergencyKey(
                     server: server, identity: identity, stored: stored, emergency: emergency, store: store,
                     decoyVault: decoyVault,
                     showQR: { qr in
@@ -222,8 +222,17 @@ extension AppModel {
                     })
                 guard id == self.flow else { return }
                 self.lock()
+                // A one-device vault is a two-device vault now, with a new
+                // emergency key: Save your emergency key, as a two-device
+                // setup ends (the new device shows it too).
+                if one, let key = added.key, let now = try? store.load(stored.slot, name: stored.name) {
+                    self.setupKey = key
+                    self.checkStored = now
+                    self.screen = .emergencyForm(setup: true)
+                    return
+                }
                 self.screen = .finished(title: "Device added",
-                                        hint: one ? "Your vault is on two devices now, and your keys no longer open it. Export an emergency key with both of them"
+                                        hint: one ? "Your vault is on two devices now, and your old keys no longer open it"
                                             : two ? "Your vault has two devices again. Export a new emergency key with both of them"
                                                   : "Add your third device the same way, then export a new emergency key")
             } catch {

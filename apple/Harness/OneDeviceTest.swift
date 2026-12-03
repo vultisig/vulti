@@ -3,7 +3,7 @@
 // nothing saved until the keys are checked, the QR key (4) and the picture
 // key (5) each opening the vault on that device, another vault's key
 // refused, the decoy, and Add device with the picture key, which makes it
-// a two-device vault and revokes both keys. Its own devices and vaults.
+// a two-device vault with a new key, shown on both, and revokes both old keys. Its own devices and vaults.
 import Foundation
 
 enum OneDeviceTest {
@@ -185,22 +185,41 @@ enum OneDeviceTest {
               && (try? m.find(vault).vault?.isDecoy) == false,
               "rename onto another vault's name here is refused, and both vaults stay")
 
-        // Add device with the picture key (5): the new device takes 2; the
-        // vault has two devices and no key, and both keys stop working.
+        // Add device with the picture key (5), one step (SPEC.md 6.27 "Add
+        // device"): the new device takes 2, the vault is on two devices with
+        // a new emergency key (4), shown on both, and both old keys stop working.
         let picOpen = try EmergencyKeys.open(picture: png)
         let stored = try m.find(vault).vault!
         let (unlocked, share5) = try EmergencyKeys.unlock(stored, with: picOpen)
         let hosts = try unlocked.reconcile(vault: stored.vault, log: stored.log, now: VaultOps.now()).entries.map(\.host)
         let n = Device("Solo Mac")
-        let id = try await EmergencyTest.addWithKey(m, (stored, unlocked, share5, hosts), n)
-        let after = try m.load(vault)!
-        check(try id == 2 && Set(after.roster.keys) == [1, 2] && (n.load(vault)!.roster) == after.roster,
+        let added = try await EmergencyTest.addWithKeyShown(m, (stored, unlocked, share5, hosts), n)
+        let after = try m.load(vault)!, onNew = try n.load(vault)!
+        check(added.id == 2 && Set(after.roster.keys) == [1, 2] && onNew.roster == after.roster && onNew.deviceId == 2,
               "Add device with the picture key: the new device took id 2")
-        check(after.isTwoDevice && !after.isOneDevice && [UInt8](after.share.members()) == [1, 2, 3],
-              "the vault is on two devices, with no key")
+        check(after.isTwoDevice && !after.isOneDevice && [UInt8](after.share.members()) == [1, 2, emergencyDeviceId()]
+              && [UInt8](onNew.share.members()) == [1, 2, emergencyDeviceId()],
+              "the vault is on two devices and a new emergency key: members 1, 2 and 4")
+        let newKey = added.hostKey
+        check(newKey?.deviceId() == emergencyDeviceId() && newKey?.epoch() == after.share.epoch()
+              && newKey?.vaultPublicKey() == after.vaultPublicKey
+              && (try? added.guestKey?.toBytes()) == (try? newKey?.toBytes()) && added.guestKey != nil,
+              "the new key reaches both devices, the same key on each")
+        check(after.keyNotChecked && onNew.keyNotChecked, "both devices say the new key is not checked yet")
         check(EmergencyTest.replaced { try EmergencyTest.recover(m, qrKey, typed: vault, passphrase: pass) }
               && EmergencyTest.replaced { try EmergencyTest.recover(m, picture: png, typed: vault) },
-              "both keys stopped working")
+              "both old keys stopped working")
+        // The new key, made as the key screens make it, passes its check on
+        // either device and opens the vault with either device's share.
+        let addedQR = try EmergencyKeys.seal(newKey!, decoyEpoch: 0, passphrase: pass, name: vault)
+        let newOpen = try EmergencyKeys.open(addedQR, passphrase: pass)
+        let checkHost = await thrown { try EmergencyCheck(share: after.share, decoyEpoch: 0).verify(newOpen) }
+        let checkNew = await thrown { try EmergencyCheck(share: onNew.share, decoyEpoch: 0).verify(newOpen) }
+        check(checkHost == nil && checkNew == nil, "the new key passes its check on both devices")
+        check((try? EmergencyKeys.unlock(after, with: newOpen)) != nil && (try? EmergencyKeys.unlock(onNew, with: newOpen)) != nil,
+              "and opens the vault with either device")
+        try m.store.setKeyUnchecked(after, false, reload: true)
+        check(try m.load(vault)!.keyNotChecked == false, "a passed check clears the flag")
         let pair = try await unlock(host: n, guest: m, vault: vault)
         let synced = await settled(pair)
         let count = await pair.host.session.contents.entries.count

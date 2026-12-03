@@ -784,6 +784,7 @@ final class AppModel: ObservableObject {
                 if joining {
                     guard found.vault == nil else { throw VaultNameError.alreadySetUp }
                     g.invalidate()
+                    grant = nil
                     try await self.joinAsNewPhone(parts.qr, name, parts.tailcat, found, identity, id)
                 } else if adding {
                     guard found.vault == nil else { throw VaultNameError.alreadySetUp }
@@ -871,12 +872,23 @@ final class AppModel: ObservableObject {
         hooks.assigned = { _ in
             Task { @MainActor in self.show(.working(title: "Adding this device", hint: nil, done: false), id) }
         }
+        // A one-device vault: its new emergency key, shown here too.
+        let key = OneShot<KeyShare>()
+        hooks.key = { key.resolve($0) }
         let stored = try await AddDeviceGuest.join(qr: qr, name: name, slot: found.slot, decoySlot: found.decoySlot,
                                                    store: store, identity: identity,
                                                    locator: BonjourHosts(tailcat: tailcatTarget(tailcat)),
                                                    deviceName: platform.deviceName, hooks: hooks)
         adoptFirstVault(stored)
         if id == flow { task = nil }
+        // Save your emergency key, while still locked (as a two-device
+        // setup's guest can): the vault's data comes over on the next unlock.
+        if let k = key.value, id == flow {
+            setupKey = k
+            checkStored = stored
+            screen = .emergencyForm(setup: true)
+            return
+        }
         show(.finished(title: "Device added",
                        hint: "Unlock with one of your devices to bring your passwords over"), id)
     }

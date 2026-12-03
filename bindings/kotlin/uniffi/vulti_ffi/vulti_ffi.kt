@@ -795,6 +795,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_activity_max_shown(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_add_device_finalize(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_backup_header_length(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_backup_preamble_length(
@@ -1478,6 +1480,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_activity_max_shown(uniffi_out_err: Pointer, 
     ): Int
+    external fun uniffi_vulti_ffi_fn_func_add_device_finalize(`deviceId`: Byte,`oldPublicShares`: RustBuffer.ByValue,`participants`: RustBuffer.ByValue,`dealings`: RustBuffer.ByValue,`sharesForMe`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Long
     external fun uniffi_vulti_ffi_fn_func_backup_header_length(`preamble`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_vulti_ffi_fn_func_backup_preamble_length(uniffi_out_err: Pointer, 
@@ -1777,6 +1781,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_activity_max_shown() and 0xFFFF) != 25087) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_add_device_finalize() and 0xFFFF) != 57357) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_backup_header_length() and 0xFFFF) != 26685) {
@@ -14310,6 +14317,29 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     UniffiLib.uniffi_vulti_ffi_fn_func_activity_max_shown(
     
         _status)
+}
+    )
+    }
+    
+
+        /**
+         * Add device, in a one-device vault (docs/SPEC.md 6.27 "Add device"):
+         * like `reshare_finalize`, but the new set is a two-device vault's
+         * (1, 2 and 4). The participants are the device and the key it was opened
+         * with (`[1, 4]` or `[1, 5]`). The host calls this for 1 and for the new
+         * key (4), the new device for 2. Both old keys stop working.
+         */
+    @Throws(VultiException::class) fun `addDeviceFinalize`(`deviceId`: kotlin.UByte, `oldPublicShares`: kotlin.ByteArray, `participants`: kotlin.ByteArray, `dealings`: List<kotlin.ByteArray>, `sharesForMe`: Map<kotlin.UByte, kotlin.ByteArray>): KeyShare {
+            return FfiConverterTypeKeyShare.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_add_device_finalize(
+    
+        
+        FfiConverterUByte.lower(`deviceId`),
+        FfiConverterByteArray.lower(`oldPublicShares`),
+        FfiConverterByteArray.lower(`participants`),
+        FfiConverterSequenceByteArray.lower(`dealings`),
+        FfiConverterMapUByteByteArray.lower(`sharesForMe`),_status)
 }
     )
     }

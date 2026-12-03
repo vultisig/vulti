@@ -342,16 +342,30 @@ extension AddDeviceHost {
     /// Add device on a device opened with the emergency key
     /// (docs/APP-PROTOCOL.md "Add device with the emergency key"): the key
     /// is the second participant, so only the new device scans. It takes
-    /// the lower of the two ids that are not this device's. Returns that id.
+    /// the lower of the two ids that are not this device's.
+    ///
+    /// A one-device vault (docs/SPEC.md 6.27 "Add device") becomes a
+    /// two-device vault in this one step: the new set is 1, 2 and a new
+    /// emergency key (4), whose share is returned (and sent to the new
+    /// device) for the key screens, as a two-device setup ends. Both old
+    /// keys stop working.
+    struct Added: @unchecked Sendable {
+        /// The new device's id.
+        let id: UInt8
+        /// A one-device vault's new emergency key (id 4); never saved.
+        let key: KeyShare?
+    }
+
     static func runWithEmergencyKey(server: HostServer, identity: IdentityKeyProvider, stored: StoredVault,
                                     emergency: KeyShare, store: VaultStore, decoyVault: Data?,
                                     showQR: (_ qr: String) -> Void,
-                                    working: @escaping @Sendable () -> Void = {}) async throws -> UInt8 {
+                                    working: @escaping @Sendable () -> Void = {}) async throws -> Added {
         var channel: SecureChannel?
         var offer: HostServer.Offer?
         do {
             let h = stored.deviceId
             let k = emergency.deviceId()
+            let one = stored.isOneDevice
             let lost = [UInt8(1), 2, 3].filter { $0 != h }.min()!
             let o = try server.offer(.reshare, identity: identity, allowedPeers: nil)
             offer = o
@@ -374,6 +388,8 @@ extension AddDeviceHost {
                                    "emergency": true]
             // A one-device vault's picture key is id 5 (docs/SPEC.md 6.27).
             if k != emergencyDeviceId() { rosterMsg["key_id"] = Int(k) }
+            // The new set is a two-device vault's: 1, 2 and a new key.
+            if one { rosterMsg["one_device"] = true }
             try chN.send(rosterMsg)
 
             // 5-6. Both dealings and both shares come from here.
@@ -386,11 +402,18 @@ extension AddDeviceHost {
             try chN.send(["t": "share", "from": Int(k), "share": Wire.b64(try key.shareFor(recipient: lost))])
 
             // 7.
-            let share = try reshareFinalize(deviceId: h, oldPublicShares: oldPublic, participants: participants,
-                                            dealings: ordered(dealings),
-                                            sharesForMe: [h: try mine.shareFor(recipient: h),
-                                                          k: try key.shareFor(recipient: h)])
+            func finalize(_ id: UInt8) throws -> KeyShare {
+                let shares = [h: try mine.shareFor(recipient: id), k: try key.shareFor(recipient: id)]
+                return one
+                    ? try addDeviceFinalize(deviceId: id, oldPublicShares: oldPublic, participants: participants,
+                                            dealings: ordered(dealings), sharesForMe: shares)
+                    : try reshareFinalize(deviceId: id, oldPublicShares: oldPublic, participants: participants,
+                                          dealings: ordered(dealings), sharesForMe: shares)
+            }
+            let share = try finalize(h)
+            let made = one ? try finalize(emergencyDeviceId()) : nil
             guard share.vaultPublicKey() == stored.vaultPublicKey,
+                  made.map({ $0.vaultPublicKey() == stored.vaultPublicKey }) ?? true,
                   try await chN.next("ready").bytes("vault_key") == stored.vaultPublicKey else {
                 throw ProtocolError.mismatch("vault key")
             }
@@ -401,10 +424,14 @@ extension AddDeviceHost {
             if let decoyVault, !decoyVault.isEmpty { vaultMsg["decoy"] = Wire.b64(decoyVault) }
             try chN.send(vaultMsg)
             _ = try await chN.next("saved")
-            try store.reshared(stored, share: share, roster: roster)
-            try chN.send(["t": "done"])
+            // A one-device vault: the new key goes to the new device too,
+            // which shows it as well; neither has checked it yet.
+            try store.reshared(stored, share: share, roster: roster, keyUnchecked: one)
+            var doneMsg: JSON = ["t": "done"]
+            if let made { doneMsg["key"] = Wire.b64(try made.toBytes()) }
+            try chN.send(doneMsg)
             chN.closeSoon()
-            return lost
+            return Added(id: lost, key: made)
         } catch {
             if let offer { server.withdraw(offer) }
             channel?.fail(error.reason)

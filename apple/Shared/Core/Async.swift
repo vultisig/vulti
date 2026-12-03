@@ -10,6 +10,13 @@ final class OneShot<T>: @unchecked Sendable {
     init() {}
 
     func resolve(_ value: T) { complete(.success(value)) }
+
+    /// The value, if it was delivered; does not wait.
+    var value: T? {
+        lock.lock(); defer { lock.unlock() }
+        if case .success(let v) = result { return v }
+        return nil
+    }
     func fail(_ error: Error) { complete(.failure(error)) }
 
     func complete(_ r: Result<T, Error>) {

@@ -259,6 +259,9 @@ enum AddDeviceGuest {
         var assigned: (_ deviceId: UInt8) -> Void = { _ in }
         /// Who has joined so far, as the host said.
         var progress: (_ p: JoinProgress) -> Void = { _ in }
+        /// A one-device vault's new emergency key (id 4), from the host's
+        /// `done`: shown here too, never saved.
+        var key: (_ key: KeyShare) -> Void = { _ in }
     }
 
     /// The new device: answers the host's second QR (`qr` and `name` from
@@ -305,6 +308,10 @@ enum AddDeviceGuest {
             // A one-device vault opened with its picture key: id 5.
             let keyId = (rosterMsg["key_id"] as? NSNumber).map { $0.uint8Value } ?? emergencyDeviceId()
             guard keyId == emergencyDeviceId() || keyId == spareKeyId() else { throw ProtocolError.mismatch("key id") }
+            // A one-device vault becomes a two-device vault (1, 2 and a new
+            // key), in this one step.
+            let one = rosterMsg["one_device"] as? Bool == true
+            guard !one || (withKey && h == 1 && me == 2 && roster.count == 2) else { throw ProtocolError.mismatch("roster") }
             let other = withKey ? keyId : thirdId(h, me)
             join = join.merging(JoinProgress.parse(rosterMsg["names"]).filter { $0.key != me }).with(h, nil).with(other, nil)
             hooks.progress(join)
@@ -338,8 +345,11 @@ enum AddDeviceGuest {
 
             // 7. This device's share. `reshareFinalize` checks that it adds
             // up to the vault key in `oldPublic`.
-            let share = try reshareFinalize(deviceId: me, oldPublicShares: oldPublic, participants: pair(h, other),
-                                            dealings: ordered(dealings), sharesForMe: mine)
+            let share = one
+                ? try addDeviceFinalize(deviceId: me, oldPublicShares: oldPublic, participants: pair(h, other),
+                                        dealings: ordered(dealings), sharesForMe: mine)
+                : try reshareFinalize(deviceId: me, oldPublicShares: oldPublic, participants: pair(h, other),
+                                      dealings: ordered(dealings), sharesForMe: mine)
             try ch.send(["t": "ready", "vault_key": Wire.b64(share.vaultPublicKey())])
 
             // 8. The vault: save it, then say so.
@@ -350,14 +360,22 @@ enum AddDeviceGuest {
                                      vault: vault, share: share, log: VaultLog(),
                                      names: NameBook(join.heard(except: me)),
                                      tcs: TailcatBook(Tailcat.addresses(rosterMsg["tcs"]).filter { $0.key != me && roster[$0.key] != nil }),
-                                     decoySlot: decoySlot)
+                                     decoySlot: decoySlot,
+                                     keyCheck: KeyCheckFlag(one ? share.epoch() : nil))
             try store.saveSetup(stored, decoy: decoy)
             hooks.progress(join.completed())
             try ch.send(["t": "saved"])
 
-            // 10.
-            _ = try await ch.next("done")
+            // 10. A one-device vault: the new key, to show here too.
+            let done = try await ch.next("done")
             ch.close()
+            // Saved already: a key that does not read is not shown, and the
+            // vault says its key is not saved.
+            if one, let key = try? KeyShare.fromBytes(bytes: try done.bytes("key")),
+               key.deviceId() == emergencyDeviceId(), key.vaultPublicKey() == share.vaultPublicKey(),
+               key.epoch() == share.epoch() {
+                hooks.key(key)
+            }
             return stored
         } catch {
             ch.fail(error.reason)

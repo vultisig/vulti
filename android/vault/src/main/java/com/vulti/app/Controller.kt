@@ -1558,16 +1558,40 @@ class Controller private constructor(context: Context) {
                     // Add device. Every device ends locked.
                     is Outcome.Added, is Outcome.AddedDevice -> {
                         stack.clear()
+                        // A one-device vault (SPEC.md 6.27): the new emergency key, shown here and on the new device.
+                        val newKey = (outcome as? Outcome.AddedDevice)?.key
+                        val newCheck = (outcome as? Outcome.AddedDevice)?.check
+                        if (newKey != null && newCheck != null && foreground) {
+                            setupKey = newKey
+                            keyCheck = newCheck
+                            show(Screen.SaveKey)
+                        } else {
+                        newKey?.destroy(); newCheck?.close()
                         show(Screen.Result(true, "Device added", when {
                             // A two-device vault has its two devices again: the next export makes its key.
-                            addingWithKey && addingToOne -> "Your vault is on two devices now, and your keys no longer open it. Export an emergency key with both of them"
+                            addingWithKey && addingToOne -> "Your vault is on two devices now, and your old keys no longer open it"
                             addingWithKey && addingToTwo -> "Now export a new emergency key with both devices"
                             addingWithKey -> "Add your third device the same way, then export a new emergency key"
                             addingToTwo -> "Your vault now has three devices. Export a new emergency key if you want one"
                             else -> "Your lost device can no longer unlock the vault"
                         }))
+                        }
                     }
-                    is Outcome.AddedHere -> { stack.clear(); show(Screen.Result(true, "Device added", "Unlock with one of your devices to bring your passwords over")) }
+                    is Outcome.AddedHere -> {
+                        stack.clear()
+                        // Added to a one-device vault: the new key, shown here too, while still locked
+                        // (as a two-device setup's guest does).
+                        val k = outcome.key
+                        val c = outcome.check
+                        if (k != null && c != null && foreground) {
+                            setupKey = k
+                            keyCheck = c
+                            show(Screen.SaveKey)
+                        } else {
+                            k?.destroy(); c?.close()
+                            show(Screen.Result(true, "Device added", "Unlock with one of your devices to bring your passwords over"))
+                        }
+                    }
                     // Export emergency key: the host is locked; the key is on this screen only, until Done.
                     // Two devices: the key screens end with the check (closed with them).
                     is Outcome.EmergencyKeyMade -> {

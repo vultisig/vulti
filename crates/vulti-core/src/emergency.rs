@@ -11,7 +11,8 @@
 //!   epoch on. A new export therefore replaces every share, and the old
 //!   emergency share no longer combines with any device's share (wrong
 //!   epoch, and it does not match the new verification share for id 4).
-//!   Add device reshares to 1, 2 and 3 only, so it revokes the key too.
+//!   Add device reshares to 1, 2 and 3 (a one-device vault's: to 1, 2 and
+//!   a new 4), so it revokes the key too.
 //! * **At rest.** The QR holds the share's scalar and epoch, encrypted under
 //!   a key stretched from a passphrase the user picks
 //!   (PBKDF2-HMAC-SHA256, 2^20 iterations, random salt; ChaCha20-Poly1305).

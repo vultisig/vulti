@@ -1178,7 +1178,11 @@ device**, in place of "Not linked" (see the vault list's link status).
   device the same way, then export a new emergency key", and this device
   locks. The new device sees exactly what it sees in Add device. The key is
   used up by this: the vault now has two devices, and Add device (with the
-  two) brings in the third.
+  two) brings in the third. In a one-device vault the tick is skipped:
+  the vault is a two-device vault now, with a new emergency key, and both
+  this device and the new one go to **Save your emergency key**, as at the
+  end of a two-device setup (the new device still locked). Leaving it
+  leaves the "key not saved" line, as there.
 
 **Restore on a new device** (a one-device vault whose device is lost;
 SPEC.md 6.27). On a device with no vault for the name typed
