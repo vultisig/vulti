@@ -70,7 +70,7 @@ extension VaultSession {
                 if let b = blob(id) { blobs.append((BackupBlob(id: id, size: UInt64(b.count)), b)) } else { missing += 1 }
             }
         }
-        var data = try unlocked.backupHeader(vault: stored.vault, log: stored.log, blobs: blobs.map(\.0),
+        var data = try unlocked.backupHeader(vault: stored.vault, share: stored.share, log: stored.log, blobs: blobs.map(\.0),
                                              withFiles: withFiles, now: now)
         for (_, b) in blobs { data.append(b) }
         return BackupMade(data: data, files: blobs.count, missing: missing)
@@ -116,6 +116,19 @@ enum VaultBackup {
             }
         }
         return result
+    }
+
+    /// The start of the backup at `url`: its preamble and head, as
+    /// `openBackup` and `restoreUnlock` take them.
+    static func head(of url: URL) throws -> Data {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let h = try FileHandle(forReadingFrom: url)
+        defer { try? h.close() }
+        let preamble = try read(h, Int(backupPreambleLength())) ?? Data()
+        let length = try backupHeaderLength(preamble: preamble)
+        guard let header = try read(h, Int(length)) else { throw BackupError.notBackup }
+        return preamble + header
     }
 
     /// Exactly `n` bytes, or nil if the file ends first.

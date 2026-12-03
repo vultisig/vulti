@@ -218,6 +218,7 @@ fun VultiApp(
                 Screen.ImportPage -> ImportScreen(state.importSheet, a)
                 is Screen.KeyPicture -> KeyPictureScreen(s.image, state.checkingKey, a, state.oneStep)
                 is Screen.OpenPicture -> OpenPictureScreen(a)
+                is Screen.RestoreOffer -> RestoreOfferScreen(s.error, a)
             }
             }
         }
@@ -1662,7 +1663,11 @@ private fun RenameVaultScreen(two: Boolean, a: Actions) = CenteredPage {
 private fun CheckKeyScreen(error: String?, picture: Boolean, a: Actions, one: Controller.OneStep? = null) = CenteredPage {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Badge(Icons.Key)
-        Guide(checkTitle(one), if (picture) "Choose the picture you saved" else "Scan the QR you saved, or choose its image")
+        Guide(checkTitle(one), when {
+            one == Controller.OneStep.RESTORE_PICTURE -> "Choose its image"
+            picture -> "Choose the picture you saved"
+            else -> "Scan the QR you saved, or choose its image"
+        })
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center) }
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1674,12 +1679,33 @@ private fun CheckKeyScreen(error: String?, picture: Boolean, a: Actions, one: Co
             Primary("Scan", { a.checkScan() }, Icons.QrScan)
             Secondary("Choose image", { a.checkChoosePicture() })
         }
+        // Restore on a new device: the other key may not be at hand.
+        if (one == Controller.OneStep.RESTORE_QR || one == Controller.OneStep.RESTORE_PICTURE) Quiet("Cancel", { a.cancelRestore() })
+    }
+}
+
+/**
+ * Opening with a key found no vault here (APP-UI.md "Restore on a new
+ * device"): a one-device vault comes back from a backup and the other key.
+ */
+@Composable
+private fun RestoreOfferScreen(error: String?, a: Actions) = CenteredPage {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Badge(Icons.Download)
+        Guide("No vault here", "Restore it from a backup and your other key")
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center) }
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Primary("Choose backup", { a.restoreChooseBackup() })
+        Quiet("Cancel", { a.cancelRestore() })
     }
 }
 
 /** The check screens' title: in one-device setup, which of the two keys. */
 private fun checkTitle(one: Controller.OneStep?) = when (one) {
     Controller.OneStep.CHECK_PICTURE -> "Check your picture key"
+    Controller.OneStep.RESTORE_PICTURE -> "Your picture key"
+    Controller.OneStep.RESTORE_QR -> "Your QR key"
     null -> "Check your emergency key"
     else -> "Check your QR key"
 }

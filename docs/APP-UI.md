@@ -1181,15 +1181,20 @@ device**, in place of "Not linked" (see the vault list's link status).
   two) brings in the third.
 
 **Restore on a new device** (a one-device vault whose device is lost;
-SPEC.md 6.27; not built yet). On a device with no vault for the name typed
+SPEC.md 6.27). On a device with no vault for the name typed
 on the "Emergency key" screen, instead of "No vault on this device":
 "No vault here / Restore it from a backup and your other key" with
 **Choose backup** and Cancel. Then the file picker, then the other key:
-after the QR, "Scan your picture key, or choose its image"; after the
-picture, "Scan your QR key" and its passphrase. Then the approval
+after the QR, **Your picture key**, "Choose its image" (Mac: "Choose or
+drop its image"; the camera does not read pictures yet); after the
+picture, **Your QR key**, "Scan the QR you saved, or choose its image",
+then its passphrase; Cancel on each. The same kind of key again: "That's
+the same key. Use your picture key" (or QR key). Then the approval
 ("Restore <vault>?"), then "Restoring", then the one-device setup's key
-screens from **Your QR key** (both old keys stop working), then the
-list. Refused: "These keys weren't made together" (two
+screens from **Your QR key**; nothing is saved until both new keys are
+checked, then the vault opens, the backup's files are restored, and the
+list shows (both old keys stop working). A refusal shows on the other
+key's screen. Refused: "These keys weren't made together" (two
 keys of different epochs), "This backup isn't from this vault" (the keys
 don't open it), "This file is not a Vulti backup", "This backup is from an
 older Vulti and can't be restored on a new device" (version 1).

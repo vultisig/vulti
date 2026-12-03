@@ -5,7 +5,8 @@
 import Foundation
 
 enum BackupTest {
-    static func run() async throws {
+    /// `second`: another vault on the same devices (`VaultsTest.second`).
+    static func run(_ second: SetupHost.Result) async throws {
         print("-- backup and export")
         try mac.reload(); try phone.reload()
         let dir = tmp.appendingPathComponent("backups")
@@ -76,7 +77,10 @@ enum BackupTest {
         let lean = try await withBlob.backup(withFiles: false)
         let leanURL = dir.appendingPathComponent("lean.vultibackup")
         try lean.data.write(to: leanURL)
-        check(lean.files == 0 && lean.data.count < made.data.count, "a backup without files is smaller and holds no blobs")
+        // Against one with files made now: the log grows between backups.
+        let withFiles = try await withBlob.backup(withFiles: true)
+        check(lean.files == 0 && withFiles.files == 1 && lean.data.count < withFiles.data.count,
+              "a backup without files is smaller and holds no blobs")
         let leanBack = try await VaultBackup.restore(from: leanURL, into: withBlob)
         check(!leanBack.withFiles && leanBack.files == 0 && leanBack.blobs.isEmpty, "and says so when restored")
 

@@ -138,6 +138,8 @@ sealed class Outcome {
     class AlonePrepared(val setup: AloneSetup) : Outcome() { override fun toString() = "AlonePrepared" }
     /** Make new keys (one-device vault): made, not saved until both new keys are checked. */
     class NewKeysMade(val keys: NewKeys) : Outcome() { override fun toString() = "NewKeysMade" }
+    /** Restore on a new device (one-device vault): made from the backup, not saved until both new keys are checked. */
+    class RestorePrepared(val restored: RestoreOnNewDevice.Prepared) : Outcome() { override fun toString() = "RestorePrepared" }
     class SetupHosted(val vault: VaultSession, val emergency: KeyShare?, val check: KeyCheck?) : Outcome() {
         override fun toString() = "SetupHosted(${if (emergency != null) 2 else 3} devices)"
     }
@@ -422,6 +424,10 @@ class Engine(
      * nothing is saved until [commitAlone]. [at] as for [hostSetup].
      */
     fun prepareAlone(at: Located): AloneSetup = OneDevice.prepare(at, identity.publicKey())
+
+    /** Restore on a new device ([RestoreOnNewDevice.prepare]), as this device (id 1). Nothing is saved. */
+    fun prepareRestore(head: ByteArray, a: EmergencyKey, b: EmergencyKey, at: Located): RestoreOnNewDevice.Prepared =
+        RestoreOnNewDevice.prepare(head, a, b, at, identity.publicKey())
 
     /**
      * Share host ("Phones: the `share` session"): [session] is the unlocked

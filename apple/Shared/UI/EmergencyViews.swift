@@ -396,7 +396,8 @@ struct CheckKeyView: View {
             VStack(spacing: 14) {
                 Badge(systemImage: "checkmark.shield")
                 Guide(title: title,
-                      hint: text != nil ? "Enter its passphrase" : picture ? Self.pictureHint : "Scan the QR you saved, or choose its image")
+                      hint: text != nil ? "Enter its passphrase" : picture ? (restoring ? Self.restorePictureHint : Self.pictureHint)
+                          : "Scan the QR you saved, or choose its image")
             }
             if let why = model.checkError {
                 Label(why, systemImage: "xmark.circle.fill")
@@ -418,6 +419,7 @@ struct CheckKeyView: View {
                     if !picture { ChoosePictureButton(model: model) }
                 }
             }
+            if restoring { Quiet("Cancel") { model.cancelRestore() } }
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -425,8 +427,11 @@ struct CheckKeyView: View {
     }
 
     private var picture: Bool { model.checkingPicture }
+    /// Restore on a new device: this reads the other key.
+    private var restoring: Bool { model.restoring != nil }
 
     private var title: String {
+        if restoring { return picture ? "Your picture key" : "Your QR key" }
         switch model.oneStep {
         case .checkQR: return "Check your QR key"
         case .checkPicture: return "Check your picture key"
@@ -436,8 +441,10 @@ struct CheckKeyView: View {
 
     #if os(macOS)
     private static let pictureHint = "Choose or drop the picture you saved"
+    private static let restorePictureHint = "Choose or drop its image"
     #else
     private static let pictureHint = "Choose the picture you saved"
+    private static let restorePictureHint = "Choose its image"
     #endif
 
     private func check(_ text: String) {
@@ -688,6 +695,36 @@ struct BackupDueBanner: View {
                 exporting = true
             }
             busy = false
+        }
+    }
+}
+
+/// Restore on a new device (docs/APP-UI.md): a key opened where there is
+/// no vault of that name. Choose backup, then the other key.
+struct RestoreOfferView: View {
+    @ObservedObject var model: AppModel
+    @State private var choosing = false
+
+    var body: some View {
+        VStack(spacing: 28) {
+            VStack(spacing: 14) {
+                Badge(systemImage: "externaldrive.badge.timemachine")
+                Guide(title: "No vault here", hint: "Restore it from a backup and your other key")
+            }
+            if let why = model.checkError {
+                Label(why, systemImage: "xmark.circle.fill")
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(.red)
+            }
+            VStack(spacing: 8) {
+                Primary("Choose backup") { choosing = true }
+                Quiet("Cancel") { model.cancelRestore() }
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .fileImporter(isPresented: $choosing, allowedContentTypes: [.data]) { result in
+            if case .success(let url) = result { model.restoreBackupChosen(url) }
         }
     }
 }

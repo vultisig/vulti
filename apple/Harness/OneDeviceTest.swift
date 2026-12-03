@@ -105,8 +105,60 @@ enum OneDeviceTest {
               && EmergencyTest.replaced { try EmergencyTest.recover(m, picture: png, typed: vault) },
               "the old keys: \"This key no longer opens the vault\"")
         check(try m.load(vault)!.isOneDevice, "still a one-device vault")
+        let oldQR = qrKey
         qrKey = newQR
         png = newPng
+
+        // Restore on a new device: a backup (version 2, with the vault's
+        // public part) and both keys; this device is lost.
+        let open = try EmergencyTest.recover(m, qrKey, typed: vault, passphrase: pass)
+        let file = try open.unlocked.backupHeader(vault: open.stored.vault, share: open.stored.share, log: open.stored.log,
+                                                  blobs: [], withFiles: true, now: VaultOps.now())
+        let head = try restoreHead(file)
+        let fresh = Device("Solo Replacement")
+        let ff = try fresh.find(vault)
+        check(ff.vault == nil, "the new device has no vault of that name: No vault here")
+        let kQR = try EmergencyKeys.open(qrKey, passphrase: pass), kPic = try EmergencyKeys.open(picture: png)
+        let prepared = try RestoreOnNewDevice.prepare(head: head, kPic, kQR, identity: fresh.identity, name: vault,
+                                                      slot: ff.slot, decoySlot: ff.decoySlot)
+        let restoredHosts = try prepared.unlocked.reconcile(vault: prepared.stored.vault, log: prepared.stored.log,
+                                                            now: VaultOps.now()).entries.map(\.host)
+        check(restoredHosts == ["solo.example"] && prepared.stored.isOneDevice && prepared.stored.deviceId == 1
+              && [UInt8](prepared.made.share.members()) == [1, emergencyDeviceId(), spareKeyId()]
+              && prepared.stored.vaultPublicKey == open.stored.vaultPublicKey,
+              "restore: the backup and the two keys (picture first) open the vault: its login, as id 1 with two new keys")
+        check(try fresh.find(vault).vault == nil, "restore: nothing saved before the new keys are checked")
+        let restoredQR = try EmergencyKeys.seal(prepared.made.key, decoyEpoch: 0, passphrase: pass, name: vault)
+        let restoredPng = try pictureKey(prepared.made.spare)
+        let rCheck = EmergencyCheck(share: prepared.made.share, decoyEpoch: 0)
+        let r4 = await thrown { try rCheck.verify(try EmergencyKeys.open(restoredQR, passphrase: pass)) }
+        let r5 = await thrown { try rCheck.verify(try EmergencyKeys.open(picture: restoredPng)) }
+        check(r4 == nil && r5 == nil, "restore: the new keys pass their checks")
+        try RestoreOnNewDevice.commit(prepared, store: fresh.store)
+        check(try EmergencyTest.recover(fresh, restoredQR, typed: vault, passphrase: pass).hosts == ["solo.example"]
+              && EmergencyTest.recover(fresh, picture: restoredPng, typed: vault) == ["solo.example"],
+              "restore: saved; the new keys open it on the new device")
+        check(EmergencyTest.replaced { try EmergencyTest.recover(fresh, qrKey, typed: vault, passphrase: pass) },
+              "restore: the old keys no longer open it there")
+        let either = try RestoreOnNewDevice.prepare(head: head, kQR, kPic, identity: fresh.identity, name: vault,
+                                                    slot: ff.slot, decoySlot: ff.decoySlot)
+        check(either.stored.vaultPublicKey == open.stored.vaultPublicKey, "restore: the keys in either order")
+        func refused(_ head: Data, _ a: EmergencyKey, _ b: EmergencyKey) -> String? {
+            do {
+                _ = try RestoreOnNewDevice.prepare(head: head, a, b, identity: fresh.identity, name: vault,
+                                                   slot: ff.slot, decoySlot: ff.decoySlot)
+                return nil
+            } catch { return RestoreOnNewDevice.describe(error) }
+        }
+        let oldK = try EmergencyKeys.open(oldQR, passphrase: pass)
+        check(refused(head, oldK, kPic) == "These keys weren't made together",
+              "restore: an old key with a new one: \"These keys weren't made together\"")
+        let o4 = try EmergencyKeys.open(otherKey, passphrase: pass)
+        let o5 = try EmergencyKeys.open(picture: try pictureKey(other.result.spare!))
+        check(refused(head, o4, o5) == "This backup isn't from this vault",
+              "restore: another vault's keys: \"This backup isn't from this vault\"")
+        check(refused(Data("Title,URL,Username,Password\r\n\(String(repeating: "x", count: 80))".utf8), kQR, kPic)
+              == "This file is not a Vulti backup", "restore: a CSV: \"This file is not a Vulti backup\"")
 
         // Add device with the picture key (5): the new device takes 2; the
         // vault has two devices and no key, and both keys stop working.
@@ -129,6 +181,12 @@ enum OneDeviceTest {
         let count = await pair.host.session.contents.entries.count
         check(synced && count == 1, "the two devices unlock together, and the new one gets the login")
         pair.lock()
+    }
+
+    /// The preamble and head of a backup held in memory (`VaultBackup.head`).
+    static func restoreHead(_ file: Data) throws -> Data {
+        let pre = Int(backupPreambleLength())
+        return file.prefix(pre + Int(try backupHeaderLength(preamble: file.prefix(pre))))
     }
 
     static func pictureKey(_ share: KeyShare) throws -> Data {

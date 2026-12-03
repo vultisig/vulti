@@ -201,6 +201,8 @@ sealed class Screen {
     object SaveKey : Screen()
     /** One-device setup, after the keys are checked: Back up your vault. */
     object KeepBackup : Screen()
+    /** Opening with a key found no vault here (SPEC.md 6.27): restore it from a backup and the other key. */
+    data class RestoreOffer(val error: String? = null) : Screen()
     /** One-device setup, last: Add a second device. */
     object SecondDevice : Screen()
     /** "Check your emergency key": Choose image, Scan; [error] the last check's answer. */
@@ -441,7 +443,7 @@ class Controller private constructor(context: Context) {
         }
         (screen as? Screen.OpenPicture)?.let { if (s !is Screen.OpenPicture && s !is Screen.Busy) it.key.destroy() }
         // The key screens of a two-device vault: the key's share and the check last as long as they do.
-        if ((keyCheck != null || setupKey != null || alone != null || newKeys != null) && !inKeyFlow(s)) endKeyFlow()
+        if ((keyCheck != null || setupKey != null || alone != null || newKeys != null || restoreRead != null) && !inKeyFlow(s)) endKeyFlow()
         // An entry's detail opened: it goes to the top of Recent (in memory; written with the next save or at lock),
         // and into the vault for its other devices.
         if (s is Screen.Detail && (screen as? Screen.Detail)?.id != s.id) try {
@@ -778,7 +780,7 @@ class Controller private constructor(context: Context) {
     @Volatile private var addingToOne = false
 
     /** One-device setup (SPEC.md 6.27): the QR key, the picture key, then a check of each. */
-    enum class OneStep { QR, PICTURE, CHECK_QR, CHECK_PICTURE }
+    enum class OneStep { QR, PICTURE, CHECK_QR, CHECK_PICTURE, RESTORE_QR, RESTORE_PICTURE }
     /** One-device setup: the vault made but not saved, until both keys are checked. */
     private var alone: com.vulti.engine.AloneSetup? = null
     /** One-device setup: which key screen is on. */
@@ -789,7 +791,7 @@ class Controller private constructor(context: Context) {
     private var newKeys: com.vulti.engine.NewKeys? = null
 
     /** On a key screen that ends with a check: a two-device vault's, a one-device setup, or Make new keys. */
-    private val checking: Boolean get() = keyCheck != null || alone != null || newKeys != null
+    private val checking: Boolean get() = keyCheck != null || alone != null || newKeys != null || restoreRead?.head != null
 
     /** The unlocked vault is on this device alone, with two keys. */
     val oneDevice: Boolean get() = try {
@@ -806,7 +808,7 @@ class Controller private constructor(context: Context) {
     val checkingKey: Boolean get() = checking
 
     /** The key being checked is a picture (else a QR): the check offers its way first. */
-    val checkingPicture: Boolean get() = oneStep?.let { it == OneStep.CHECK_PICTURE } ?: (keyScreen is Screen.KeyPicture)
+    val checkingPicture: Boolean get() = oneStep?.let { it == OneStep.CHECK_PICTURE || it == OneStep.RESTORE_PICTURE } ?: (keyScreen is Screen.KeyPicture)
 
     /** The unlocked vault is a two-device vault (its devices, as an export counts them). */
     val twoDevices: Boolean get() = try { vault?.slot?.state?.devices()?.size == 2 } catch (e: Exception) { false }
@@ -820,7 +822,7 @@ class Controller private constructor(context: Context) {
     } catch (e: Exception) { false }
 
     private fun inKeyFlow(s: Screen) = s == Screen.SaveKey || s is Screen.EmergencyKeyCode || s is Screen.KeyPicture ||
-        s is Screen.CheckKey || s is Screen.CheckPassphrase || s == Screen.Scan || s is Screen.Busy
+        s is Screen.CheckKey || s is Screen.CheckPassphrase || s == Screen.Scan || s is Screen.Busy || s is Screen.RestoreOffer
 
     private fun endKeyFlow() {
         keyCheck?.close(); keyCheck = null
@@ -829,6 +831,9 @@ class Controller private constructor(context: Context) {
         if (a != null) { setupKey = null; alone = null; a.discard() }
         // Make new keys not finished: the old keys still open the vault.
         newKeys?.let { newKeys = null; it.discard() }
+        // Restore on a new device left before its keys were checked: nothing was saved.
+        restoreRead?.let { restoreRead = null; it.first.destroy() }
+        restoreFile = null
         oneStep = null
         setupKey?.destroy(); setupKey = null
         keyScreen = null
@@ -1001,6 +1006,7 @@ class Controller private constructor(context: Context) {
 
     /** On [io]: the key read back must open the vault with this device's share; a pass clears the flag. */
     private fun runCheck(key: uniffi.vulti_ffi.EmergencyKey, picture: Boolean) {
+        restoreRead?.let { if (it.head != null) { restoreWith(it, key, picture); return } }
         alone?.let { runOneCheck(it, key); return }
         newKeys?.let { runNewKeysCheck(it, key, picture); return }
         val check = keyCheck
@@ -1054,7 +1060,14 @@ class Controller private constructor(context: Context) {
             stack.clear()
             adopt(session, null)
             emergency = a.qrKey
-            if (foreground) show(Screen.KeepBackup) else lock()
+            // Restore on a new device: the backup's files, then the list.
+            val restored = restoreFile
+            restoreFile = null
+            when {
+                !foreground -> lock()
+                restored != null -> { home(); if (restored.second > 0) restoreFrom(restored.first) }
+                else -> show(Screen.KeepBackup)
+            }
         }
     }
 
@@ -1140,6 +1153,104 @@ class Controller private constructor(context: Context) {
     /** The backup line, Not now. */
     fun backupNotNow() { backupLater = true; data() }
 
+    // ------------------------------------- restore on a new device (SPEC.md 6.27)
+
+    /** Restore on a new device: what is known before the vault opens. [first]: the key the name was typed for. */
+    private class RestoreRead(val name: String, val first: uniffi.vulti_ffi.EmergencyKey, val firstPicture: Boolean) {
+        var uri: Uri? = null
+        var head: ByteArray? = null
+    }
+    private var restoreRead: RestoreRead? = null
+    /** The picker is up for No vault here, Choose backup. */
+    private var restoreChoosing = false
+    /** Restore on a new device, until the vault opens: the backup (its files follow) and how many files it holds. */
+    private var restoreFile: Pair<Uri, Int>? = null
+
+    /** On the worker: opening with [key] found no vault for [name] here. It is kept for the restore. */
+    private fun offerRestore(at: Located, name: String, key: uniffi.vulti_ffi.EmergencyKey, picture: Boolean): Outcome? {
+        at.close()
+        onMain {
+            restoreRead?.first?.destroy()
+            restoreRead = RestoreRead(name, key, picture)
+            stack.clear()
+            show(Screen.RestoreOffer())
+        }
+        return null
+    }
+
+    /** No vault here, Choose backup: the system picker. */
+    fun restoreChooseBackup() {
+        val u = ui ?: return
+        if (restoreRead == null || screen !is Screen.RestoreOffer) return
+        restoreChoosing = true
+        inSystemDialog = true
+        if (!u.pickFile()) { inSystemDialog = false; restoreChoosing = false }
+    }
+
+    /** No vault here, or reading the other key: Cancel. */
+    fun cancelRestore() = home()
+
+    /** The backup chosen: its head is read and kept; then the other key, on the check screens. */
+    private fun restoreBackupChosen(uri: Uri) {
+        val r = restoreRead ?: return
+        show(Screen.Busy())
+        io.execute {
+            val result = try {
+                app.contentResolver.openInputStream(uri)?.use { com.vulti.engine.RestoreOnNewDevice.head(it.buffered()) }
+                    ?: throw IllegalStateException("no stream")
+            } catch (e: Exception) { e }
+            onMain {
+                if (restoreRead !== r) return@onMain
+                if (result !is ByteArray) {
+                    show(Screen.RestoreOffer(com.vulti.engine.RestoreOnNewDevice.describe(result as Throwable)))
+                    return@onMain
+                }
+                r.uri = uri
+                r.head = result
+                oneStep = if (r.firstPicture) OneStep.RESTORE_QR else OneStep.RESTORE_PICTURE
+                show(Screen.CheckKey())
+            }
+        }
+    }
+
+    /**
+     * On [io], the other key read: "Restore <vault>?", then the vault opens
+     * from the backup and the two keys and is reshared to two new keys, all in
+     * memory. The one-device setup's key screens follow; it is saved only once
+     * both new keys are checked. A refusal goes back to the other key, saying why.
+     */
+    private fun restoreWith(r: RestoreRead, key: uniffi.vulti_ffi.EmergencyKey, picture: Boolean) {
+        if (picture == r.firstPicture) {
+            key.destroy()
+            onMain {
+                if (restoreRead === r) show(Screen.CheckKey(if (picture) "That's the same key. Use your QR key" else "That's the same key. Use your picture key"))
+            }
+            return
+        }
+        val head = r.head ?: run { key.destroy(); return }
+        onMain {
+            val u = ui
+            if (restoreRead !== r || u == null) { key.destroy(); return@onMain }
+            u.authenticate("Restore ${r.name}?") { ok ->
+                if (!ok || restoreRead !== r) { key.destroy(); if (restoreRead === r) show(Screen.CheckKey()); return@authenticate }
+                quick.approved()
+                show(Screen.Busy("Restoring"))
+                run(false, r.name) { e, at ->
+                    try {
+                        Outcome.RestorePrepared(e.prepareRestore(head, r.first, key, at))
+                    } catch (t: Exception) {
+                        at.close()
+                        Log.w(TAG, "restore: ${t::class.java.simpleName}")
+                        val line = if (t is com.vulti.engine.ProtocolException && t.message == "already set up") "A vault with this name is already on this device"
+                            else com.vulti.engine.RestoreOnNewDevice.describe(t)
+                        onMain { if (restoreRead === r) show(Screen.CheckKey(line)) }
+                        null
+                    } finally { key.destroy() }
+                }
+            }
+        }
+    }
+
     /** One-device setup, Not now on Back up your vault (or after saving one). */
     fun backupStepDone() { if (screen == Screen.KeepBackup) show(Screen.SecondDevice) }
 
@@ -1209,12 +1320,13 @@ class Controller private constructor(context: Context) {
             quick.approved()
             show(Screen.Busy())
             run(false, name) { _, at ->
+                var kept = false
                 try {
-                    if (!at.hasVault) refuse(at, Screen.NoVault())
+                    if (!at.hasVault) { kept = true; offerRestore(at, name, key, picture = true) }
                     else try { Emergency.recover(vaults, at, key) } catch (e: StaleKeyException) {
                         at.close(); Outcome.Failed(STALE_KEY)
                     } catch (e: Throwable) { at.close(); throw e }
-                } finally { key.destroy() }
+                } finally { if (!kept) key.destroy() }
             }
         }
     }
@@ -1236,12 +1348,13 @@ class Controller private constructor(context: Context) {
                     if (!ok) { key.destroy(); home(); return@authenticate }
                     quick.approved()
                     run(false, name) { _, at ->
+                        var kept = false
                         try {
-                            if (!at.hasVault) refuse(at, Screen.NoVault())
+                            if (!at.hasVault) { kept = true; offerRestore(at, name, key, picture = false) }
                             else try { Emergency.recover(vaults, at, key) } catch (e: StaleKeyException) {
                                 at.close(); Outcome.Failed(STALE_KEY)
                             } catch (e: Throwable) { at.close(); throw e }
-                        } finally { key.destroy() }
+                        } finally { if (!kept) key.destroy() }
                     }
                 }
             }
@@ -1393,6 +1506,20 @@ class Controller private constructor(context: Context) {
                             stack.clear()
                             show(Screen.SaveKey)
                         } else outcome.setup.discard()
+                    }
+                    is Outcome.RestorePrepared -> {
+                        // Restore on a new device: the one-device setup's key screens, with the new keys.
+                        val r = restoreRead
+                        if (foreground && r != null) {
+                            restoreRead = null
+                            r.first.destroy()
+                            restoreFile = r.uri?.let { it to outcome.restored.files }
+                            alone = outcome.restored.setup
+                            setupKey = outcome.restored.setup.qrKey
+                            oneStep = OneStep.QR
+                            stack.clear()
+                            show(Screen.SaveKey)
+                        } else outcome.restored.setup.discard()
                     }
                     is Outcome.NewKeysMade -> {
                         // Make new keys: the key screens; nothing is saved until both new keys are checked.
@@ -2160,6 +2287,7 @@ class Controller private constructor(context: Context) {
     /** The picker's answer (null: cancelled). Over 16 MB is refused before reading where the provider gives the size. */
     fun filePicked(uri: Uri?) {
         inSystemDialog = false
+        if (restoreChoosing) { restoreChoosing = false; if (uri != null) restoreBackupChosen(uri); return }
         if (restoring) { restoring = false; if (uri != null) restoreFrom(uri); return }
         if (importing) { importing = false; if (uri != null) importFrom(uri); return }
         val v = vault ?: return

@@ -256,6 +256,8 @@ struct RootView: View {
             KeepBackupView(model: model)
         case .secondDevice:
             SecondDeviceView(model: model)
+        case .restoreOffer:
+            RestoreOfferView(model: model)
         case .checkScan:
             #if os(iOS)
             ZStack(alignment: .bottom) {
@@ -388,6 +390,7 @@ extension AppModel.Screen {
         case .checkScan: "checkscan"
         case .keepBackup: "keepbackup"
         case .secondDevice: "seconddevice"
+        case .restoreOffer: "restoreoffer"
         case .locked: "locked"
         case .unlocked: "unlocked"
         }

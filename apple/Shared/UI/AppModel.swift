@@ -115,6 +115,9 @@ final class AppModel: ObservableObject {
         case keepBackup
         /// One-device setup, last: Add a second device.
         case secondDevice
+        /// A key opened on a device with no vault of that name: restore it
+        /// from a backup and the other key (`restoring`).
+        case restoreOffer
         case locked
         case unlocked
     }
@@ -262,6 +265,11 @@ final class AppModel: ObservableObject {
     /// One-device vaults: Not now on the backup line, for this unlock (the
     /// open vault it was pressed in).
     @Published var backupNotNow: ObjectIdentifier?
+    /// Restore on a new device: the name and first key, then the backup.
+    @Published var restoring: RestoreRead?
+    /// Restore on a new device, read and resharing done: saved once both
+    /// new keys are checked.
+    var pendingRestore: (prepared: RestoreOnNewDevice.Prepared, grant: AuthGrant, backup: URL)?
     @Published var autoLockMinutes: Int {
         didSet { UserDefaults.standard.set(autoLockMinutes, forKey: "autoLockMinutes") }
     }
@@ -728,7 +736,7 @@ final class AppModel: ObservableObject {
     }
 
     /// The first vault set up on a device becomes its main vault.
-    private func adoptFirstVault(_ v: StoredVault) {
+    func adoptFirstVault(_ v: StoredVault) {
         if !store.hasMain { try? store.setMain(v) }
         hasMain = store.hasMain; noVault = store.hasNoVault
         startAutoSync()

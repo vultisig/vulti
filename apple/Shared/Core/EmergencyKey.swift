@@ -426,18 +426,24 @@ enum OneDeviceKeys {
     }
 
     static func reshare(_ stored: StoredVault, key: KeyShare) throws -> Made {
-        let me = stored.deviceId, k = key.deviceId()
-        let participants = Data([me, k].sorted())
-        let mine = try ReshareSession(current: stored.share, participants: participants)
-        let theKey = try ReshareSession(current: key, participants: participants)
-        let dealings: [UInt8: Data] = [me: try mine.dealing(), k: try theKey.dealing()]
-        let old = try stored.share.publicShares()
+        try reshare(stored.share, key)
+    }
+
+    /// Two shares of a one-device vault, both held here, deal to 1, 4 and
+    /// 5: this device's new share and two new keys, all at a new epoch.
+    static func reshare(_ a: KeyShare, _ b: KeyShare) throws -> Made {
+        let (x, y) = (a.deviceId(), b.deviceId())
+        let participants = Data([x, y].sorted())
+        let sa = try ReshareSession(current: a, participants: participants)
+        let sb = try ReshareSession(current: b, participants: participants)
+        let dealings: [UInt8: Data] = [x: try sa.dealing(), y: try sb.dealing()]
+        let old = try a.publicShares()
         func finalize(_ id: UInt8) throws -> KeyShare {
             try newKeysFinalize(deviceId: id, oldPublicShares: old, participants: participants, dealings: ordered(dealings),
-                                sharesForMe: [me: try mine.shareFor(recipient: id), k: try theKey.shareFor(recipient: id)])
+                                sharesForMe: [x: try sa.shareFor(recipient: id), y: try sb.shareFor(recipient: id)])
         }
-        let made = Made(share: try finalize(me), key: try finalize(emergencyDeviceId()), spare: try finalize(spareKeyId()))
-        guard [made.share, made.key, made.spare].allSatisfy({ $0.vaultPublicKey() == stored.vaultPublicKey }) else {
+        let made = Made(share: try finalize(1), key: try finalize(emergencyDeviceId()), spare: try finalize(spareKeyId()))
+        guard [made.share, made.key, made.spare].allSatisfy({ $0.vaultPublicKey() == a.vaultPublicKey() }) else {
             throw ProtocolError.mismatch("vault key")
         }
         return made
@@ -447,5 +453,69 @@ enum OneDeviceKeys {
     /// one (in the vault's slot and its decoy's), and the old keys stop working.
     static func commit(_ stored: StoredVault, share: KeyShare, store: VaultStore) throws {
         try store.reshared(stored, share: share, roster: stored.roster)
+    }
+}
+
+/// Restore on a new device (docs/SPEC.md 6.27, docs/APP-PROTOCOL.md "A
+/// one-device vault"): a one-device vault from a backup and its two keys,
+/// on a device with no vault of that name. Nothing is saved until the new
+/// keys are checked (`commit`); until then the old keys and the backup can
+/// do it again anywhere.
+enum RestoreOnNewDevice {
+    struct Prepared: @unchecked Sendable {
+        /// The vault as it will be saved: id 1, this device's roster, the
+        /// backup's log, the new share.
+        let stored: StoredVault
+        let unlocked: UnlockedVault
+        let decoy: Vault
+        /// The new keys' shares (4 and 5). Never saved.
+        let made: OneDeviceKeys.Made
+        /// The backup's files follow its head; restored after the save.
+        let files: Int
+    }
+
+    /// `head` is the backup's preamble and head (`VaultBackup.head`); `a`
+    /// and `b` the two keys, in either order.
+    static func prepare(head: Data, _ a: EmergencyKey, _ b: EmergencyKey, identity: IdentityKeyProvider,
+                        name: String, slot: VaultSlot, decoySlot: VaultSlot?) throws -> Prepared {
+        let r = try restoreUnlock(head: head, a: a, b: b)
+        let opened = try r.unlocked.openBackup(vault: r.vault, head: head)
+        let log = VaultLog()
+        _ = try log.apply(vault: r.vault, delta: try opened.log.deltaFor(theirSummary: try log.summary()))
+        let made = try OneDeviceKeys.reshare(r.key, r.spare)
+        // The decoy vault: the one the backup names, which starts empty here
+        // (its log was the lost device's); a new one if it names none.
+        let now = VaultOps.now()
+        let contents = try r.unlocked.reconcile(vault: r.vault, log: log, now: now)
+        let decoy: Vault
+        if let d = contents.decoy, let v = try? Vault.fromBytes(bytes: d.vault) {
+            decoy = v
+        } else {
+            decoy = try r.unlocked.createDecoy(share: made.share)
+            let record = try decoyEntry(state: DecoyState(vault: try decoy.toBytes(), ids: [], createdAt: now, updatedAt: now))
+            log.add(sealed: try r.unlocked.sealEntry(vault: r.vault, entry: record))
+        }
+        let stored = StoredVault(name: try normalizeVaultName(name: name), slot: slot, deviceId: 1,
+                                 roster: [1: try identity.publicKey()], vault: r.vault, share: made.share, log: log,
+                                 decoySlot: decoySlot)
+        return Prepared(stored: stored, unlocked: r.unlocked, decoy: decoy, made: made, files: opened.blobs.count)
+    }
+
+    /// Both new keys are checked: the vault is saved here.
+    static func commit(_ p: Prepared, store: VaultStore) throws {
+        try store.saveSetup(p.stored, decoy: p.decoy)
+    }
+}
+
+extension RestoreOnNewDevice {
+    /// One line for a refused restore (docs/APP-UI.md "Restore on a new device").
+    static func describe(_ error: Error) -> String {
+        if case VultiError.Other(let reason) = error {
+            if reason.hasPrefix("this backup is from another vault") { return "This backup isn't from this vault" }
+            if let first = reason.first { return first.uppercased() + reason.dropFirst() }
+        }
+        if case VultiError.Malformed = error { return "This file is not a Vulti backup" }
+        if case BackupError.notBackup = error { return "This file is not a Vulti backup" }
+        return FailureText.describe(error)
     }
 }

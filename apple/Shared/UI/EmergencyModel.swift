@@ -168,7 +168,15 @@ extension AppModel {
                 }
                 let (g, found) = try await self.open(name, reason: "Open \(name)?")
                 grant = g
-                guard let stored = found.vault else { throw VaultNameError.missing }
+                guard let stored = found.vault else {
+                    // No vault here at all: a one-device vault's key on a new
+                    // device. Offer the restore (docs/APP-UI.md).
+                    g.invalidate()
+                    guard id == self.flow else { return }
+                    self.restoring = RestoreRead(name: name, first: key, firstPicture: text == nil)
+                    self.screen = .restoreOffer
+                    return
+                }
                 let (unlocked, share) = try EmergencyKeys.unlock(stored, with: key)
                 try await self.enterUnlocked(stored, unlocked, outcome: nil, grant: g, id)
                 guard id == self.flow, self.device != nil else { return }
@@ -303,6 +311,7 @@ extension AppModel {
 
     /// The check screen reads back the picture (not the QR) first.
     var checkingPicture: Bool {
+        if let restoring { return !restoring.firstPicture }
         if let oneStep { return oneStep == .checkPicture }
         return keyPicture != nil
     }
@@ -316,7 +325,7 @@ extension AppModel {
 
     /// Scan, on the check: the camera, for a printed QR key.
     func scanForCheck() {
-        guard keyCheck != nil else { return }
+        guard readingKey else { return }
         checkError = nil
         screen = .checkScan
     }
@@ -340,7 +349,7 @@ extension AppModel {
     /// Choose image or a drop, on the check: the QR's image (then its
     /// passphrase) or the picture.
     func checkImage(_ data: Data) {
-        guard keyCheck != nil else { return }
+        guard readingKey else { return }
         if let text = Self.qrText(in: data) { takeCheckText(text); return }
         checkError = nil
         screen = .checkKey(text: nil)
@@ -356,7 +365,7 @@ extension AppModel {
 
     /// The scanned QR key's passphrase, on the check.
     func checkPassphrase(_ text: String, passphrase: String) {
-        guard keyCheck != nil, screen == .checkKey(text: text) else { return }
+        guard readingKey, screen == .checkKey(text: text) else { return }
         checkError = nil
         Task {
             do {
@@ -371,6 +380,7 @@ extension AppModel {
     /// The key read back: if it is this vault's, the flag goes and the tick
     /// shows; otherwise the check screen says why.
     private func passCheck(_ key: EmergencyKey, picture: Bool) {
+        if restoring != nil { restoreWith(key, picture: picture); return }
         guard checkingKey, let check = keyCheck else { return }
         do { try check.verify(key) } catch {
             checkError = FailureText.describe(error)
@@ -412,7 +422,7 @@ extension AppModel {
         // then the keys are the only way in.
         endKeyCheck(keepVault: true)
         keyPicture = nil
-        if pendingKeys != nil { commitNewKeys() } else { commitAlone() }
+        if pendingKeys != nil { commitNewKeys() } else if pendingRestore != nil { commitRestore() } else { commitAlone() }
     }
 
     /// Settings, Make new keys (one-device vault; docs/APP-UI.md "Settings"):
@@ -496,6 +506,7 @@ extension AppModel {
         // A one-device vault whose keys were not both checked was never saved.
         if !keepVault, let (_, grant) = pendingAlone { grant.invalidate(); pendingAlone = nil }
         if !keepVault { pendingKeys = nil }
+        if !keepVault, let p = pendingRestore { p.grant.invalidate(); pendingRestore = nil }
         oneCheck = nil
         oneDecoyEpoch = 0
         setupKey = nil
@@ -506,4 +517,121 @@ extension AppModel {
         shownKeyQR = nil
         checkError = nil
     }
+
+    // MARK: one-device vaults: restore on a new device (docs/SPEC.md 6.27)
+
+    /// The check screens read a key: a key check, or a restore's other key.
+    var readingKey: Bool { keyCheck != nil || restoring?.backup != nil }
+
+    /// No vault here, Choose backup: the file's head is read and kept; then
+    /// the other key, on the check screens.
+    func restoreBackupChosen(_ url: URL) {
+        guard restoring != nil, device == nil else { return }
+        checkError = nil
+        Task {
+            do {
+                let head = try await Task.detached(priority: .userInitiated) { try VaultBackup.head(of: url) }.value
+                guard self.restoring != nil, self.screen == .restoreOffer else { return }
+                self.restoring?.backup = url
+                self.restoring?.head = head
+                self.screen = .checkKey(text: nil)
+            } catch {
+                self.checkError = RestoreOnNewDevice.describe(error)
+            }
+        }
+    }
+
+    /// Cancel on No vault here, or on reading the other key.
+    func cancelRestore() {
+        restoring = nil
+        checkError = nil
+        screen = resting
+    }
+
+    /// The other key is read: the approval, then the vault opens from the
+    /// backup and the two keys, and is reshared to two new keys, all in
+    /// memory. The one-device setup's key screens follow; the vault is
+    /// saved only once both new keys are checked (`commitRestore`).
+    private func restoreWith(_ key: EmergencyKey, picture: Bool) {
+        guard let r = restoring, let head = r.head, let url = r.backup, let identity, device == nil else { return }
+        guard picture != r.firstPicture else {
+            checkError = picture ? "That's the same key. Use your QR key" : "That's the same key. Use your picture key"
+            screen = .checkKey(text: nil)
+            return
+        }
+        let id = begin()
+        screen = .working(title: "Restoring", hint: nil, done: false)
+        task = Task {
+            var grant: AuthGrant?
+            do {
+                let (g, found) = try await self.open(r.name, reason: "Restore \(r.name)?")
+                grant = g
+                guard found.vault == nil else { throw RestoreError.vaultHere }
+                let p = try await Task.detached(priority: .userInitiated) {
+                    try RestoreOnNewDevice.prepare(head: head, r.first, key, identity: identity, name: r.name,
+                                                   slot: found.slot, decoySlot: found.decoySlot)
+                }.value
+                guard id == self.flow else { g.invalidate(); return }
+                self.restoring = nil
+                self.pendingRestore = (p, g, url)
+                self.setupKey = p.made.key
+                self.setupSpare = p.made.spare
+                self.oneDecoyEpoch = 0
+                self.oneCheck = EmergencyCheck(share: p.made.share, decoyEpoch: 0)
+                self.checkStored = p.stored
+                self.oneStep = .qr
+                self.screen = .emergencyForm(setup: true)
+            } catch {
+                grant?.invalidate()
+                guard id == self.flow else { return }
+                if error is AuthCancelled || error is CancellationError {
+                    self.screen = .checkKey(text: nil)
+                    return
+                }
+                // Back to the other key, saying why (another backup, or keys
+                // that are not a pair, can be tried from here).
+                self.checkError = RestoreOnNewDevice.describe(error)
+                self.screen = .checkKey(text: nil)
+            }
+        }
+    }
+
+    /// Both new keys are checked: the vault is saved as id 1 and opens here,
+    /// with the new QR key in memory (as after setup); then the backup's
+    /// files, then the list.
+    func commitRestore() {
+        guard let (p, grant, url) = pendingRestore, device == nil else { return }
+        pendingRestore = nil
+        let id = begin()
+        let store = self.store
+        screen = .working(title: "Restoring", hint: nil, done: false)
+        task = Task {
+            do {
+                try RestoreOnNewDevice.commit(p, store: store)
+                self.adoptFirstVault(p.stored)
+                try await self.enterUnlocked(p.stored, p.unlocked, outcome: nil, grant: grant, id)
+                guard id == self.flow, self.device != nil else { return }
+                self.emergencyShare = p.made.key
+                self.openedWithEmergency = true
+                if p.files > 0, let line = await self.restoreBackup(.success(url)) { self.notice = line }
+            } catch {
+                self.fail(error, id)
+            }
+        }
+    }
+}
+
+/// Restore on a new device: what is known before the vault opens.
+struct RestoreRead {
+    let name: String
+    /// The key the vault name was typed for, and whether it was the picture.
+    let first: EmergencyKey
+    let firstPicture: Bool
+    var backup: URL?
+    var head: Data?
+}
+
+enum RestoreError: Error, LocalizedError {
+    case vaultHere
+    var errorDescription: String? { "A vault with this name is already on this device" }
 }

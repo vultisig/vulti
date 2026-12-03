@@ -9,6 +9,7 @@
 //   VultiHarness --wifi-scan    the Wi-Fi form's Scan only
 //   VultiHarness --two-device   setup and the two-device tests only
 //   VultiHarness --one-device   the one-device tests only
+//   VultiHarness --backup       backup and export only
 //   VultiHarness --long-list    the long-list tests only
 //   VultiHarness --import       setup and the password-import tests only
 //   VultiHarness --locked-drop  setup and the files-dropped-while-locked tests only
@@ -97,6 +98,7 @@ if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.conta
     || CommandLine.arguments.contains("--share") || CommandLine.arguments.contains("--auto")
     || CommandLine.arguments.contains("--locked-drop") || CommandLine.arguments.contains("--tailcat")
     || CommandLine.arguments.contains("--files") || CommandLine.arguments.contains("--locked-inbox")
+    || CommandLine.arguments.contains("--backup")
     || CommandLine.arguments.contains("--bench") || CommandLine.arguments.contains("--agent") {
     if let i = CommandLine.arguments.firstIndex(of: "--bench") {
         try await BenchTest.run(CommandLine.arguments.dropFirst(i + 1).first.flatMap { Int($0) } ?? 1500)
@@ -109,6 +111,10 @@ if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.conta
     if CommandLine.arguments.contains("--long-list") { try await LongListTest.run() }
     if CommandLine.arguments.contains("--two-device") { try await SetupTest.run(); try await TwoDeviceTest.run() }
     if CommandLine.arguments.contains("--one-device") { try await OneDeviceTest.run() }
+    if CommandLine.arguments.contains("--backup") {
+        try await SetupTest.run()
+        try await BackupTest.run(try await VaultsTest.second())
+    }
     if CommandLine.arguments.contains("--share") { try await SetupTest.run(); try await ShareTest.run() }
     if CommandLine.arguments.contains("--auto") { try await SetupTest.run(); try await ShareTest.run(); try await AutoSyncTest.run() }
     if CommandLine.arguments.contains("--locked-drop") { try await SetupTest.run(); try await LockedDropTest.run() }
@@ -158,7 +164,7 @@ try await UnsyncedTest.run()
 try await LockedDropTest.run()
 try await LockedInboxTest.run()
 
-try await BackupTest.run()
+try await BackupTest.run(second)
 try await AutoSyncTest.run()
 // Last of the shared devices: the Android device is "lost" in it.
 try await AddDeviceTest.run()

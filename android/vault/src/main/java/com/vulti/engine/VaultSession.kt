@@ -678,7 +678,9 @@ class VaultSession(
         val list = ids.mapNotNull { id -> blobs.read(id)?.let { backupBlob(id, it.size) } }
         val head = synchronized(lock) {
             if (isLocked) throw LockedException()
-            unlocked.backupHeader(vault, log, list, withFiles, now())
+            // Version 2: the share gives the vault's threshold key, for Restore on a new device (SPEC.md 6.27).
+            val share = KeyShare.fromBytes(slot.state?.share ?: throw LockedException())
+            try { unlocked.backupHeader(vault, share, log, list, withFiles, now()) } finally { share.destroy() }
         }
         out.write(head)
         var total = head.size.toLong()

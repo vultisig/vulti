@@ -1464,17 +1464,23 @@ devices; nothing does that. If two shares are lost (two of three devices,
 or a device and the emergency key), the vault and every backup of it are
 lost with them.
 
-**Version 2: the vault's public part** (6.27; not built yet). Version 2
-adds, between the version and the header length, a public length (u32 BE)
-and the vault's public part in the clear: JSON `{p, sealed_e}`, the
-threshold key and `e` sealed to it, as in the vault blob (6.3 step 7).
-They are public material (5.1) and open nothing alone; with two shares of
-the vault they open `e`, and so the header, on a device that has never
-held the vault: the restore of a one-device vault on a new device (6.27).
-Every vault writes version 2, the decoy too (with its own `P`), so a real
+**Version 2: the vault's public part** (6.27). Every backup is written
+as version 2: the preamble's length is then the head's, and the head is a
+public length (u32 BE), the vault's public part in the clear, then the
+sealed header. The public part is JSON `{p, sealed_e}`: the threshold key
+and `e` sealed to it, as in the vault blob (6.3 step 7, hex). They are
+public material (5.1) and open nothing alone; with two shares of the
+vault they open `e`, and so the header, on a device that has never held
+the vault: the restore of a one-device vault on a new device (6.27). The
+header's AAD covers the public part, so it cannot be swapped. Every vault
+writes it, the decoy too (the same `P`, its own sealed `e`), so a real
 vault's and its decoy's backups still look alike; the file now also shows
 which vault it is from to whoever has another of its backups. Readers
-accept 1 and 2.
+accept 1 and 2; only version 2 restores on a new device ("This backup is
+from an older Vulti and can't be restored on a new device"). Sources:
+`backup.rs` (`BackupPublic`, `backup_public`), `vulti-ffi`
+`restore_unlock`. Tests: `backup.rs` `a_version_1_backup_still_opens`,
+`tests/backup.rs`.
 
 **Plain CSV.** `logins_csv`: header `Title,URL,Username,Password,Notes,OTPAuth`
 (the layout Apple Passwords and Safari export; Chrome, Firefox, 1Password and
@@ -2114,13 +2120,17 @@ sends no count, and nothing shows.
 device, the two keys and their checks, opening with either key, Add device
 with either key (as built: to `[1, 2, 3]`, below), Make new keys, the
 backup reminder and "Last backup", the one-device wording of the locked home's hint and a locked Get's codes and
-CVVs. Not built: backup version 2 and Restore on a new device, Rename,
-the camera reading the picture. Sources: `vulti-core/src/emergency.rs`
-(`SPARE_ID`, `ONE_DEVICE_MEMBERS`, `share_for`), `vulti-ffi/src/lib.rs`
+CVVs, backup version 2 and Restore on a new device. Not built: Rename,
+the camera reading the picture (Restore reads the picture key from its
+image). Sources: `vulti-core/src/emergency.rs`
+(`SPARE_ID`, `ONE_DEVICE_MEMBERS`, `share_for`, `restore_pair`),
+`vault.rs` (`VaultPublic::restore`), `vulti-ffi/src/lib.rs`
 (`SetupSession.oneDevice`, `spareKeyId`, `KeyShare.isOneDevice`,
-`newKeysFinalize`); Apple `SetupHost.prepareAlone` and `commit`,
-`OneDeviceKeys`, `BackupMark`. Tests: `tests/emergency.rs`
+`newKeysFinalize`, `restoreUnlock`); Apple `SetupHost.prepareAlone` and
+`commit`, `OneDeviceKeys`, `BackupMark`, `RestoreOnNewDevice`. Tests:
+`tests/emergency.rs`
 `a_one_device_vault_opens_with_its_device_and_either_key`,
+`a_one_device_vault_restores_on_a_new_device_from_a_backup_and_both_keys`,
 `new_keys_on_one_device_replace_both_old_keys`,
 `apple/Harness/OneDeviceTest.swift` (`--one-device`). App rules:
 `docs/APP-PROTOCOL.md` "Setup on one device", "A one-device vault";
@@ -2228,16 +2238,24 @@ and **1 device**. Three becomes the default; two was before (6.21).
   - **Backups carry the vault's public part** (backup version 2, 6.17):
     `P` and `e` sealed to `P`, in the clear, before the sealed header.
   - **Restore on a new device.** With a backup and both keys, on a device
-    with no slot for that name: the two keys each make their partial for
-    the sealed `e` (6.4), combined with Lagrange coefficients for ids
-    (4, 5) and then (5, 4); the order under which `e` opens is the right
-    one (no verification shares are needed: the AEAD on `e` is the check,
-    and `x` is never computed). Two keys of different epochs are not a
-    pair and open nothing ("These keys weren't made together"). Then the
+    with no slot for that name: the keys carry no id, so of the orders
+    (4, 5) and (5, 4) the one whose Lagrange combination of the keys'
+    points `s·G` is `P` is right (`restore_pair`); the same interpolation,
+    as points, gives the device's verification share (1). `x` is never
+    computed. The two keys then make their partials for the sealed `e`
+    (6.4) and open it; the AEAD on `e` is the last check
+    (`VaultPublic::restore`, which rebuilds the entry and retire keys from
+    `e`). Two keys of different epochs are not a pair and open nothing
+    ("These keys weren't made together"); keys of another vault, or this
+    vault's keys with another vault's backup: "This backup isn't from this
+    vault". Then the
     header opens under `e` as in any restore, and the device saves the
     vault as id 1 after a local reshare from `[4, 5]` to `[1, 4, 5]`:
-    two new keys, shown and checked as at setup. The old keys stop
-    working (for this device; see issue 7). The decoy vault starts empty.
+    two new keys, shown and checked as at setup; **nothing is saved
+    until both are checked** (until then the backup and the old keys can
+    do it again). The old keys stop working (for this device; see issue
+    7). The decoy vault starts empty (the one the backup's log names, or
+    a new one). The backup's files are restored once the vault is open.
     Any backup of the vault works with any pair of its keys: `P` and `e`
     never change (6.8).
   - **Backup at setup.** After the keys are checked, setup offers the

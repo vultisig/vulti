@@ -47,6 +47,8 @@ fun main(args: Array<String>) {
         else if (args.firstOrNull() == "emergency") emergencyTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `one`: only one-device vaults (setup alone, its two keys, Add device with a key).
         else if (args.firstOrNull() == "one") oneDeviceTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
+        // `backup`: only the encrypted backup, restore and the CSV.
+        else if (args.firstOrNull() == "backup") backupTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `link`: only showing the unlock code again from an open vault.
         else if (args.firstOrNull() == "link") linkAgainTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `tailcat`: only the tailcat checks (needs libtailcat and the internet; not in the full run).

@@ -306,6 +306,10 @@ interface Actions {
     fun makeNewKeys() {}
     /** The backup line, Not now: hidden until the next unlock. */
     fun backupNotNow() {}
+    /** No vault here (opening with a key), Choose backup. */
+    fun restoreChooseBackup() {}
+    /** No vault here, or reading the other key: Cancel. */
+    fun cancelRestore() {}
     /** Scan, on the check screen. */
     fun checkScan() {}
     /** Choose image, on the check screen. */

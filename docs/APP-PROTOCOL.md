@@ -886,11 +886,17 @@ in memory until lock.
   the picture key) the `roster` carries `"key_id":5`, and the new device
   uses it as the other participant (absent: 4). The design's one step to
   `[1, 2, 4]` with a new key is not built.
-- **Restore on a new device** (not built): a backup of version 2 and two keys:
-  `restoreUnlock(public, keyA, keyB)` tries ids (4, 5) then (5, 4) and
-  returns the unlocked vault or `NotAPair` / `OtherVault`; then the
-  header, the log and the blobs as in "Backup and export", then a local
-  reshare from `[4, 5]` to `[1, 4, 5]`, save as id 1, and the key screens.
+- **Restore on a new device**: a backup of version 2 and two keys, in
+  either order: `restoreUnlock(head, keyA, keyB)` returns `RestoredPair`
+  (`key` 4, `spare` 5, `vault`, `unlocked`) or fails ("these keys weren't
+  made together", "another vault, or it was changed", "an older Vulti",
+  "not a Vulti backup"). Then `unlocked.openBackup(vault, head)` and its
+  log into an empty log, as in "Backup and export"; a local reshare from
+  `[4, 5]` to `[1, 4, 5]` (`ReshareSession` for each key,
+  `newKeysFinalize` for 1, 4 and 5); the decoy the log names (or a new
+  one), all in memory. The key screens show and check the new keys; only
+  then is the vault saved as id 1, with this device's roster. It opens,
+  and the backup's blobs are restored into it.
 
 ### Add device with the emergency key
 
@@ -1009,14 +1015,16 @@ Unlocked only, on the vault that is open (`docs/SPEC.md` 6.17). The decoy
 vault backs up and exports what it holds, through the same calls, and its
 files look the same as a real vault's.
 
-- **Backup file** (`.vultibackup`): `"VULTIBAK"` | version (u32 BE, 1) |
-  header length (u32 BE) | sealed header | the blobs, one after another, in
-  the header's order. Version 2 (SPEC 6.17, 6.27; not built yet) adds a
-  public length (u32 BE) and the public part `{p, sealed_e}` after the
-  version; every vault writes it, readers take 1 and 2. `backupPreambleLength()` is 16;
-  `backupHeaderLength(preamble)` checks the magic and version and returns
-  the header length.
-- **Writing**: `unlocked.backupHeader(vault, log, blobs, withFiles, now)`
+- **Backup file** (`.vultibackup`): `"VULTIBAK"` | version (u32 BE) |
+  head length (u32 BE) | head | the blobs, one after another, in the
+  header's order. Version 1's head is the sealed header; version 2's
+  (SPEC 6.17, 6.27), which every vault writes, is a public length (u32 BE),
+  the public part `{p, sealed_e}` and the sealed header. Readers take 1 and
+  2. `backupPreambleLength()` is 16; `backupHeaderLength(preamble)` checks
+  the magic and version and returns the head length; the preamble and head
+  together are what `openBackup` and `restoreUnlock` take.
+- **Writing**: `unlocked.backupHeader(vault, share, log, blobs, withFiles,
+  now)` (`share` is the device's: it gives the public part's `p`)
   with `blobs` the `BackupBlob(id, size)` of each blob in `VaultContents.blobs`
   that the blob store holds (none when files are left out); write its result,
   then each blob's bytes in that order. A blob that is missing is left out

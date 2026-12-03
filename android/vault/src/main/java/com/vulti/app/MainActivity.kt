@@ -495,6 +495,8 @@ class MainActivity : FragmentActivity(), Ui {
         override fun backupStepDone() = c.backupStepDone()
         override fun makeNewKeys() = c.makeNewKeys()
         override fun backupNotNow() = c.backupNotNow()
+        override fun restoreChooseBackup() = c.restoreChooseBackup()
+        override fun cancelRestore() = c.cancelRestore()
         override fun checkScan() = c.checkScan()
         override fun checkChoosePicture() = c.checkChoosePicture()
         override fun checkPassphrase(text: String, passphrase: String) = c.checkPassphrase(text, passphrase)

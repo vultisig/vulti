@@ -1128,6 +1128,7 @@ fun oneDeviceTest(net: LocalNet) {
     val other = OneDevice.prepare(o.vaults.locate("other solo"), o.identity.publicKey())
     val otherQr = sealEmergencyKey(other.qrKey, pass, other.vaultName)
     check(throws<NotThisVaultKeyException> { a.keyId(Emergency.open(otherQr, pass)) }, "one device: another vault's key fails the check")
+    val otherPng = pngOf(pictureImage(EmergencyPicture.fromShare(other.pictureKey).render(size.toUInt()), size))
     other.discard()
 
     // Saved once both are checked: no flags, the main vault, open here.
@@ -1212,8 +1213,70 @@ fun oneDeviceTest(net: LocalNet) {
         OneDevice.commitNewKeys(m.vaults, dk)
         check(m.stored(vault)!!.share.contentEquals(savedNow), "make new keys, decoy: nothing saved")
     }
+    val oldQr = qr
     qr = newQr
     png = newPng
+
+    // Restore on a new device: a backup (version 2, with the vault's public
+    // part) and both keys; this device is lost.
+    val file = recoverOn(m, qr, pass, vault).let { r2 ->
+        val out = java.io.ByteArrayOutputStream()
+        r2.vault.writeBackup(out, true)
+        r2.vault.lock()
+        out.toByteArray()
+    }
+    val head = RestoreOnNewDevice.head(java.io.ByteArrayInputStream(file))
+    val fresh = Device("Pixel Solo Replacement", net)
+    fresh.biometrics()
+    check(fresh.stored(vault) == null && !fresh.vaults.locate(vault).let { l -> l.hasVault.also { l.close() } },
+        "restore: the new device has no vault: No vault here")
+    val kQr = Emergency.open(qr, pass)
+    val kPic = pictureKey(png)
+    fun refused(h: ByteArray, x: EmergencyKey, y: EmergencyKey): String? {
+        fresh.biometrics()
+        val at = fresh.vaults.locate(vault)
+        return try { RestoreOnNewDevice.prepare(h, x, y, at, fresh.identity.publicKey()).setup.discard(); null }
+        catch (e: Exception) { at.close(); RestoreOnNewDevice.describe(e) }
+    }
+    fresh.biometrics()
+    RestoreOnNewDevice.prepare(head, kQr, kPic, fresh.vaults.locate(vault), fresh.identity.publicKey()).let { p ->
+        check(p.setup.share.vaultPublicKey().contentEquals(KeyShare.fromBytes(renewed.share).vaultPublicKey()),
+            "restore: the keys QR first open it too")
+        p.setup.discard()
+    }
+    check(refused(head, Emergency.open(oldQr, pass), kPic) == "These keys weren't made together",
+        "restore: an old key with a new one: \"These keys weren't made together\"")
+    check(refused(head, Emergency.open(otherQr, pass), pictureKey(otherPng)) == "This backup isn't from this vault",
+        "restore: another vault's keys: \"This backup isn't from this vault\"")
+    check(refused(("Title,URL,Username,Password\r\n" + "x".repeat(80)).toByteArray(), kQr, kPic) == "This file is not a Vulti backup",
+        "restore: a CSV: \"This file is not a Vulti backup\"")
+    fresh.biometrics()
+    val p = RestoreOnNewDevice.prepare(head, kPic, kQr, fresh.vaults.locate(vault), fresh.identity.publicKey())
+    val ra = p.setup
+    val hosts = ra.unlocked.reconcile(ra.vault, ra.log, nowSeconds().toULong()).entries.map { it.host }
+    check(hosts.toSet() == setOf("solo.example", "later.example") && ra.share.isOneDevice() && ra.share.deviceId().toInt() == 1 && ra.roster.keys == setOf(1) &&
+        ra.share.members().map { it.toInt() } == listOf(1, EMERGENCY_ID, SPARE_ID) &&
+        ra.share.vaultPublicKey().contentEquals(KeyShare.fromBytes(renewed.share).vaultPublicKey()),
+        "restore: the backup and the two keys (picture first) open the vault: its logins, as id 1 with two new keys")
+    fresh.biometrics()
+    check(fresh.stored(vault) == null, "restore: nothing saved before the new keys are checked")
+    val restoredQr = sealEmergencyKey(ra.qrKey, pass, ra.vaultName)
+    val restoredPng = pngOf(pictureImage(EmergencyPicture.fromShare(ra.pictureKey).render(size.toUInt()), size))
+    check(ra.keyId(Emergency.open(restoredQr, pass)) == EMERGENCY_ID && ra.keyId(pictureKey(restoredPng)) == SPARE_ID,
+        "restore: the new keys pass their checks")
+    fresh.biometrics()
+    OneDevice.commit(fresh.vaults, ra).lock()
+    ra.qrKey.destroy()
+    recoverOn(fresh, restoredQr, pass, vault).let { r2 ->
+        check(!r2.vault.isDecoy && r2.vault.entry(e.id)?.password == "pw-solo", "restore: saved; the new QR key opens it on the new device")
+        r2.vault.lock()
+    }
+    recoverFromPicture(fresh, restoredPng, vault).let { r2 ->
+        check(!r2.vault.isDecoy && r2.vault.entry(e.id)?.password == "pw-solo", "restore: so does the new picture key")
+        r2.vault.lock()
+    }
+    check(throws<StaleKeyException> { recoverOn(fresh, qr, pass, vault) } && throws<StaleKeyException> { recoverFromPicture(fresh, png, vault) },
+        "restore: the old keys no longer open it there")
 
     // Add device with the picture key (5): the new device takes 2; the vault
     // is on two devices with no key, and both keys stop working.

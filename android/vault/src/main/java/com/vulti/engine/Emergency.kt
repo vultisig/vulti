@@ -161,23 +161,32 @@ object OneDevice {
         try {
             if (!current.isOneDevice()) throw ProtocolException("not a one-device vault")
             if (at.isDecoy) return NewKeys(at, null, null, null, current.epoch() + 1u)
-            val me = state.deviceId
-            val k = key.deviceId().toInt()
-            val ids = listOf(me, k).sorted()
-            val participants = ByteArray(ids.size) { ids[it].toByte() }
-            val sessions = mapOf(me to ReshareSession(current, participants), k to ReshareSession(key, participants))
-            val dealings = ids.map { sessions.getValue(it).dealing() }
-            val old = current.publicShares()
-            fun finalize(id: Int) = newKeysFinalize(id.toUByte(), old, participants, dealings,
-                ids.associate { d -> d.toUByte() to sessions.getValue(d).shareFor(id.toUByte()) })
-            val made = listOf(finalize(me), finalize(EMERGENCY_ID), finalize(SPARE_ID))
-            val vaultKey = current.vaultPublicKey()
-            if (made.any { !it.vaultPublicKey().contentEquals(vaultKey) }) {
-                made.forEach { it.destroy() }
-                throw ProtocolException("vault key mismatch")
-            }
+            val made = reshare(current, key)
             return NewKeys(at, made[0], made[1], made[2], null)
         } finally { current.destroy() }
+    }
+
+    /**
+     * Two shares of a one-device vault, both held here, deal to 1, 4 and 5:
+     * this device's new share and two new keys, all at a new epoch, with
+     * the same vault key. In that order.
+     */
+    internal fun reshare(a: KeyShare, b: KeyShare): List<KeyShare> {
+        val ids = listOf(a.deviceId().toInt(), b.deviceId().toInt()).sorted()
+        val participants = ByteArray(ids.size) { ids[it].toByte() }
+        val byId = mapOf(a.deviceId().toInt() to a, b.deviceId().toInt() to b)
+        val sessions = ids.associateWith { ReshareSession(byId.getValue(it), participants) }
+        val dealings = ids.map { sessions.getValue(it).dealing() }
+        val old = a.publicShares()
+        fun finalize(id: Int) = newKeysFinalize(id.toUByte(), old, participants, dealings,
+            ids.associate { d -> d.toUByte() to sessions.getValue(d).shareFor(id.toUByte()) })
+        val made = listOf(finalize(1), finalize(EMERGENCY_ID), finalize(SPARE_ID))
+        val vaultKey = a.vaultPublicKey()
+        if (made.any { !it.vaultPublicKey().contentEquals(vaultKey) }) {
+            made.forEach { it.destroy() }
+            throw ProtocolException("vault key mismatch")
+        }
+        return made
     }
 
     /** Both new keys checked: this device's new share replaces the old one, and the old keys stop working. */
@@ -242,6 +251,63 @@ class NewKeys internal constructor(
     fun discard() {
         qrKey?.destroy(); pictureKey?.destroy(); share?.destroy()
         at.close()
+    }
+}
+
+/**
+ * Restore on a new device (SPEC.md 6.27, APP-PROTOCOL.md "A one-device
+ * vault"): a one-device vault from a backup (format 2) and its two keys, on
+ * a device with no vault. It is made as a one-device setup is ([AloneSetup],
+ * saved by [OneDevice.commit]) with the backup's log, and a new share and
+ * two new keys; nothing is saved until those are checked, so until then the
+ * old keys and the backup can do it again anywhere.
+ */
+object RestoreOnNewDevice {
+    /** The backup's preamble and head, as `openBackup` and [prepare] take them; the files follow in [input]. */
+    fun head(input: java.io.InputStream): ByteArray {
+        val pre = input.readExactly(backupPreambleLength().toInt()) ?: throw BackupException(BackupText.NOT_BACKUP)
+        val length = backupHeaderLength(pre)
+        val head = input.readExactly(length.toInt()) ?: throw BackupException(BackupText.NOT_BACKUP)
+        return pre + head
+    }
+
+    /** Made, not saved: the vault as a one-device setup, and how many files the backup holds. */
+    class Prepared(val setup: AloneSetup, val files: Int)
+
+    /**
+     * [head] from [head]; [a] and [b] the two keys, in either order (the
+     * caller destroys them). [at] is what the name found: it must be empty.
+     * [myKey]: this device's identity key, the roster's only one (id 1).
+     */
+    fun prepare(head: ByteArray, a: EmergencyKey, b: EmergencyKey, at: Located, myKey: ByteArray): Prepared {
+        if (!at.isEmpty || at.decoy == null) throw ProtocolException("already set up")
+        val r = restoreUnlock(head, a, b)
+        try {
+            val opened = r.unlocked.openBackup(r.vault, head)
+            val log = VaultLog()
+            try { log.apply(r.vault, opened.log.deltaFor(log.summary())) } finally { opened.log.destroy() }
+            val made = OneDevice.reshare(r.key, r.spare)
+            // The decoy vault: the one the backup names, which starts empty here
+            // (its log was the lost device's); a new one if it names none.
+            val now = nowSeconds().toULong()
+            val named = try { r.unlocked.reconcile(r.vault, log, now).decoy } catch (e: Exception) { null }
+            val decoy = named?.let { d -> try { Vault.fromBytes(d.vault) } catch (e: Exception) { null } } ?: run {
+                val v = r.unlocked.createDecoy(made[0])
+                log.add(r.unlocked.sealEntry(r.vault, decoyEntry(DecoyState(v.toBytes(), emptyList(), now, now))))
+                v
+            }
+            return Prepared(AloneSetup(at, made[0], made[1], made[2], r.vault, decoy, log, r.unlocked, mapOf(1 to myKey)),
+                opened.blobs.size)
+        } finally { r.key.destroy(); r.spare.destroy() }
+    }
+
+    /** One line for a refused restore (APP-UI.md "Restore on a new device"). */
+    fun describe(e: Throwable): String = when {
+        e is VultiException.Other && e.reason.startsWith("this backup is from another vault") -> "This backup isn't from this vault"
+        e is VultiException.Other -> e.reason.replaceFirstChar { it.uppercase() }
+        e is VultiException.Malformed -> "This file is not a Vulti backup"
+        e is BackupException -> BackupText.NOT_BACKUP.removeSuffix(".")
+        else -> "Could not restore"
     }
 }
 
