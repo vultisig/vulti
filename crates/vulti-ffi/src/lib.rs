@@ -4350,70 +4350,12 @@ impl QuickStore {
 /// `P256.Signing`, or an Android Keystore EC key). Unlike the quick-tier key
 /// it should NOT require biometrics per use: approval is asked by the app
 /// before it answers a session, not by the key.
-///
-/// The post-quantum half (ML-DSA-65, docs/PQ-HYBRID.md 4) is a software key:
-/// the app keeps its 32-byte seed (`new_pq_identity_seed`) wrapped beside
-/// the hardware key, with the same access policy, and hands it over here.
 #[uniffi::export(with_foreign)]
 pub trait IdentityKeyProvider: Send + Sync {
     /// X9.63 uncompressed public key, 65 bytes.
     fn public_key(&self) -> Result<Vec<u8>>;
     /// ECDSA P-256 over SHA-256 of `message`, DER-encoded.
     fn sign(&self, message: Vec<u8>) -> Result<Vec<u8>>;
-    /// The ML-DSA seed, 32 bytes. `None` only on a device that has none
-    /// yet; it then makes version 2 codes, and devices that pinned its
-    /// ML-DSA key refuse it.
-    fn pq_seed(&self) -> Result<Option<Vec<u8>>>;
-}
-
-/// A device identity as pins, rosters and `peer_identity` carry it: the
-/// P-256 key (X9.63, 65 bytes), then the ML-DSA-65 key (1952 bytes) once the
-/// device has one. 65 bytes alone is a pin from before step 3: it still
-/// links, by ECDSA alone, until the one-shot migration.
-fn identity_bytes(pin: &pairing::Pin) -> Vec<u8> {
-    let mut out = x963(&pin.ec);
-    if let Some(pq) = &pin.pq {
-        out.extend_from_slice(&pq.0);
-    }
-    out
-}
-
-fn parse_identity(bytes: &[u8]) -> Result<pairing::Pin> {
-    let bad = || VultiError::Malformed {
-        reason: "bad identity key".into(),
-    };
-    let (ec, pq) = match bytes.len() {
-        65 => (bytes, None),
-        n if n == 65 + vulti_core::pq_identity::PUBLIC_LEN => {
-            let (ec, pq) = bytes.split_at(65);
-            (
-                ec,
-                Some(vulti_core::pq_identity::PqPublic::from_bytes(pq).map_err(|_| bad())?),
-            )
-        }
-        _ => return Err(bad()),
-    };
-    Ok(pairing::Pin {
-        ec: PublicKey::from_sec1_bytes(ec).map_err(|_| bad())?,
-        pq,
-    })
-}
-
-/// A fresh ML-DSA seed for this device's identity, made once and kept
-/// wrapped by the app (`IdentityKeyProvider::pq_seed`).
-#[uniffi::export]
-pub fn new_pq_identity_seed() -> Vec<u8> {
-    vulti_core::pq_identity::PqIdentity::generate(&mut OsRng)
-        .seed()
-        .to_vec()
-}
-
-/// This device's own identity as its peers pin it (see `identity_bytes`).
-#[uniffi::export]
-pub fn own_identity(identity: Arc<dyn IdentityKeyProvider>) -> Result<Vec<u8>> {
-    Ok(identity_bytes(&pairing::Pin::from_identity(
-        &IdentityAdapter(identity.as_ref()),
-    )?))
 }
 
 struct IdentityAdapter<'a>(&'a dyn IdentityKeyProvider);
