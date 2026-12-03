@@ -320,6 +320,16 @@ recorded today needs:
 
 ## 8. Migration of an existing vault
 
+**Decided 2026-12-03: one-shot, then removed.** Every new vault is made
+post-quantum, with no upgrade step in the app. The only existing vault is
+the owner's own, so it is migrated once by code written for that, after
+steps 3–5 are built. Then the migration code is deleted, with every legacy
+path: the version 1 handshake responder, P-256 vault and record formats,
+quick and slot v2 derivation, and the format 1 emergency key. The app never
+offers "Upgrade vault security", never advertises versions in `hello`, and
+never keeps the old `e`. The plan below is kept for what a migration must
+do; points 0, 4 and the in-app wording do not apply.
+
 Old vaults cannot be fixed in place. Every copy of `E` and `P` that already
 exists exposes `e` and `x`, so the vault secret must be **rotated**, not
 re-wrapped.
