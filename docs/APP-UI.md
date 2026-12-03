@@ -996,8 +996,8 @@ Add opens their form only after the unlock.
   warning "Don't forget this name. It can't be recovered.", and the button
   "Rename", with the hint "Needs your other device"
   (two-device vault) or "Needs both other devices" (none in a one-device
-  vault, which renames here alone: no QR; not built, so a one-device vault
-  shows no Edit beside its name yet). Then biometrics / device passcode, then the QR with "Scan with
+  vault, which renames here alone: no QR, straight from biometrics to the
+  tick). Then biometrics / device passcode, then the QR with "Scan with
   another device", then (three-device vault) "Now scan with the third
   device", then a tick: "Renamed / Unlock with <new name> from now on", and
   the host locks. Each other device, after its scan and approval:

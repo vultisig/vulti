@@ -160,6 +160,31 @@ enum OneDeviceTest {
         check(refused(Data("Title,URL,Username,Password\r\n\(String(repeating: "x", count: 80))".utf8), kQR, kPic)
               == "This file is not a Vulti backup", "restore: a CSV: \"This file is not a Vulti backup\"")
 
+        // Rename (SPEC.md 6.27): here alone, with no QR. In the decoy vault
+        // nothing is written; then back to the old name for what follows.
+        let renamed = "solo renamed"
+        let slotsBefore = m.slotFiles.count
+        let decoyHere = try m.find("not the name").vault!
+        try RenameHost.alone(stored: decoyHere, store: m.store, newSlot: try m.find(renamed).slot)
+        check(try m.find(renamed).vault?.isDecoy == true && m.slotFiles.count == slotsBefore,
+              "rename in the decoy vault writes nothing")
+        try RenameHost.alone(stored: try m.find(vault).vault!, store: m.store, newSlot: try m.find(renamed).slot)
+        check(try m.find(renamed).vault.map { !$0.isDecoy && $0.isOneDevice } == true
+              && m.find(vault).vault?.isDecoy == true && m.slotFiles.count == slotsBefore,
+              "rename on one device: the new name opens the vault, the old one only the decoy; the same number of slots")
+        check(try EmergencyTest.recover(m, qrKey, typed: renamed, passphrase: pass).hosts == ["solo.example"],
+              "and the key opens it under the new name")
+        try RenameHost.alone(stored: try m.find(renamed).vault!, store: m.store, newSlot: try m.find(vault).slot)
+        // Onto another vault's name here: refused, nothing written.
+        let mf = try m.find("other here")
+        let o2 = try SetupHost.prepareAlone(identity: m.identity, name: "other here", slot: mf.slot, decoySlot: mf.decoySlot)
+        try SetupHost.commit(o2, store: m.store)
+        let taken = await thrown { try RenameHost.alone(stored: try m.find(vault).vault!, store: m.store,
+                                                         newSlot: try m.find("other here").slot) }
+        check(taken as? RenameError == .nameInUse && (try? m.find("other here").vault?.vaultPublicKey) == o2.result.stored.vaultPublicKey
+              && (try? m.find(vault).vault?.isDecoy) == false,
+              "rename onto another vault's name here is refused, and both vaults stay")
+
         // Add device with the picture key (5): the new device takes 2; the
         // vault has two devices and no key, and both keys stop working.
         let picOpen = try EmergencyKeys.open(picture: png)

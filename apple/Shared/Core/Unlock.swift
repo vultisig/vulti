@@ -189,7 +189,30 @@ enum UnlockGuest {
 /// The Mac's side of a rename (docs/APP-PROTOCOL.md "Renaming the vault"):
 /// both phones scan in turn, then all three move the vault to the new
 /// name's slot together.
+enum RenameError: Error, LocalizedError {
+    /// Another vault on this device has the new name.
+    case nameInUse
+    var errorDescription: String? { "Not renamed: another vault here has that name" }
+}
+
 enum RenameHost {
+    /// Before anything is written: another vault under the new name here
+    /// would be written over (`nameInUse`). The decoy vault writes nothing.
+    static func checkFree(stored: StoredVault, store: VaultStore, newSlot: VaultSlot, newName: String) throws {
+        guard !stored.isDecoy, newSlot.tag() != stored.slot.tag() else { return }
+        if store.holds(newSlot) { throw RenameError.nameInUse }
+    }
+
+    /// A one-device vault (docs/SPEC.md 6.27) renames here alone, with no
+    /// QR: the host's last two steps, the vault into the new name's slot,
+    /// then the old slot goes. Nothing is written in the decoy vault
+    /// (`copy` and `dropOld` skip it); its screens are the same.
+    static func alone(stored: StoredVault, store: VaultStore, newSlot: VaultSlot) throws {
+        try checkFree(stored: stored, store: store, newSlot: newSlot, newName: stored.name)
+        try store.copy(stored, to: newSlot)
+        store.dropOld(stored, movedTo: newSlot)
+    }
+
     /// `stored` is the unlocked vault, `newSlot` the slot for `newName` on
     /// this Mac. `showQR` gets the QR for phone 1, then for phone 2.
     static func run(server: HostServer, identity: IdentityKeyProvider, stored: StoredVault, store: VaultStore,

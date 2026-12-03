@@ -370,6 +370,9 @@ final class VaultStore: @unchecked Sendable {
     }
     private func url(_ slot: VaultSlot) -> URL { slotsURL.appendingPathComponent(slot.tag()) }
 
+    /// Something is stored in `slot` (a vault under that name).
+    func holds(_ slot: VaultSlot) -> Bool { FileManager.default.fileExists(atPath: url(slot).path) }
+
     /// Creates `slots/` with its decoys the first time it is needed.
     private var noVaultURL: URL { dir.appendingPathComponent("no-vault") }
 

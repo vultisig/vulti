@@ -1561,8 +1561,7 @@ struct SettingsView: View {
                     LabeledContent("Name") {
                         HStack(spacing: 10) {
                             Text(model.vaultName)
-                            // One-device vaults: Rename is not built for them yet.
-                            if !model.oneDeviceVault { Button("Edit") { renaming = true }.vultiLink() }
+                            Button("Edit") { renaming = true }.vultiLink()
                         }
                     }
                     // Each device, and when it last synced (recorded in the vault).
@@ -1726,8 +1725,9 @@ struct RenameVaultView: View {
         VStack(spacing: 28) {
             VStack(spacing: 14) {
                 Badge(systemImage: "pencil")
-                Guide(title: "Rename vault", hint: model.twoDeviceVault ? "Needs your other device"
-                                                                    : "Needs both other devices")
+                // A one-device vault renames here alone (SPEC.md 6.27).
+                Guide(title: "Rename vault", hint: model.oneDeviceVault ? nil
+                    : model.twoDeviceVault ? "Needs your other device" : "Needs both other devices")
             }
             VStack(spacing: 14) {
                 CapsuleField(icon: "key", prompt: "New name", text: $name, focused: $focused, secure: true)

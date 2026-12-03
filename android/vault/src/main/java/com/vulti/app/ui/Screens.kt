@@ -207,7 +207,7 @@ fun VultiApp(
                 Screen.KeepBackup -> KeepBackupScreen(state, a)
                 Screen.SecondDevice -> SecondDeviceScreen(a)
                 Screen.AddVault -> AddVaultScreen(a)
-                Screen.RenameVault -> RenameVaultScreen(state.twoDevices, a)
+                Screen.RenameVault -> RenameVaultScreen(state.twoDevices, a, state.oneDevice)
                 is Screen.CheckKey -> CheckKeyScreen(s.error, state.checkingPicture, a, state.oneStep)
                 is Screen.CheckPassphrase -> CheckPassphraseScreen(s.text, a, state.oneStep)
                 is Screen.EmergencyKeyCode -> EmergencyKeyScreen(s.qr, state.checkingKey, a, state.oneStep)
@@ -1639,13 +1639,14 @@ private fun AddVaultScreen(a: Actions) = CenteredPage {
  * warning, Rename. Then biometrics and the codes for the other devices.
  */
 @Composable
-private fun RenameVaultScreen(two: Boolean, a: Actions) = CenteredPage {
+private fun RenameVaultScreen(two: Boolean, a: Actions, one: Boolean = false) = CenteredPage {
     var name by remember { mutableStateOf("") }
     var again by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     val same = name.isNotBlank() && sameVaultName(name, again)
     val go = { if (same) a.renameVault(name, again) { error = it } }
-    Guide("Rename vault", if (two) "Needs your other device" else "Needs both other devices")
+    // One device: only this one, so no "Needs …".
+    Guide("Rename vault", if (one) null else if (two) "Needs your other device" else "Needs both other devices")
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SecretField(name, { name = it; error = null }, "New name", error)
         SecretField(again, { again = it; error = null }, "New name again",

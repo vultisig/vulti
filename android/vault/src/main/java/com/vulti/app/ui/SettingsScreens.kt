@@ -126,7 +126,7 @@ internal fun SettingsScreen(state: UiState, a: Actions) {
                 headlineContent = { Text("Name") },
                 supportingContent = { Text(state.vaultName ?: "", style = MaterialTheme.typography.bodyLarge) },
                 // One device: a rename needs a second device to agree (Add device first).
-                trailingContent = { if (!state.oneDevice) TextButton(onClick = { a.openRenameVault() }) { Text("Edit") } },
+                trailingContent = { TextButton(onClick = { a.openRenameVault() }) { Text("Edit") } },
                 modifier = Modifier.padding(horizontal = 8.dp),
             )
             // Each device, and when it last synced (recorded in the vault).

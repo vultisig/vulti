@@ -2120,7 +2120,7 @@ sends no count, and nothing shows.
 device, the two keys and their checks, opening with either key, Add device
 with either key (as built: to `[1, 2, 3]`, below), Make new keys, the
 backup reminder and "Last backup", the one-device wording of the locked home's hint and a locked Get's codes and
-CVVs, backup version 2 and Restore on a new device. Not built: Rename,
+CVVs, backup version 2 and Restore on a new device, Rename. Not built:
 the camera reading the picture (Restore reads the picture key from its
 image). Sources: `vulti-core/src/emergency.rs`
 (`SPARE_ID`, `ONE_DEVICE_MEMBERS`, `share_for`, `restore_pair`),
@@ -2282,7 +2282,9 @@ and **1 device**. Three becomes the default; two was before (6.21).
   a recovery, 6.18) shows "Opened with your key" and **Add device** there,
   always, with no Not now. The footer is for this alone; the backup and
   key-not-saved lines stay at the top of the list.
-- **Rename** needs only this device. **Automatic sync** has nobody to sync
+- **Rename** needs only this device: no QR; the vault goes into the new
+  name's slot and the old slot goes, as the host's last steps of a rename
+  (`RenameHost.alone`). In the decoy vault nothing is written. **Automatic sync** has nobody to sync
   with and starts nothing. **Sharing** (6.11) is unchanged.
 - **Where.** Every app that can open a vault with the emergency key: the
   Apple and Android apps. The Windows and Linux app (8.6) does not open

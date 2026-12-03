@@ -636,6 +636,11 @@ Rules:
   slots, so both names open the vault there; it must not delete either.
 - A new name whose slot is the vault's current slot changes nothing on that
   device; the messages are the same.
+- **A one-device vault** (SPEC.md 6.27) has no other device: no QR and no
+  messages; the host writes the new slot, removes the old one and locks
+  (`RenameHost.alone`).
+- A new name that another vault on the host already has is refused before
+  anything is written ("Not renamed"; Apple `RenameHost.checkFree`).
 - **In the decoy vault** the same screens and messages run and no device
   writes or removes anything (every name already opens the decoy). The
   guests are in their decoy too, because they found it for the QR's name.

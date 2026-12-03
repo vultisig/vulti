@@ -1890,6 +1890,14 @@ final class AppModel: ObservableObject {
                 grant = g
                 let newSlot = try await Task.detached { try store.slot(name: newName, key: key.provider(g)) }.value
                 g.invalidate()
+                try RenameHost.checkFree(stored: stored, store: store, newSlot: newSlot, newName: newName)
+                if stored.isOneDevice {
+                    try RenameHost.alone(stored: stored, store: store, newSlot: newSlot)
+                    guard id == self.flow else { return }
+                    self.lock()
+                    self.screen = .finished(title: "Renamed", hint: "Unlock with \(newName) from now on")
+                    return
+                }
                 let server = try HostServer(bonjourName: deviceName)
                 self.server = server
                 _ = try await server.start()

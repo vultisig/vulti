@@ -1278,6 +1278,28 @@ fun oneDeviceTest(net: LocalNet) {
     check(throws<StaleKeyException> { recoverOn(fresh, qr, pass, vault) } && throws<StaleKeyException> { recoverFromPicture(fresh, png, vault) },
         "restore: the old keys no longer open it there")
 
+    // Rename needs only this device (SPEC.md 6.27): the vault moves to the new
+    // name's slot here, with no QR; in the decoy vault nothing is written.
+    fun locateIsDecoy(name: String): Boolean { m.biometrics(); val l = m.vaults.locate(name); return l.isDecoy.also { l.close() } }
+    fun renameAlone(from: String, to: String): String? =
+        (m.async { m.biometrics(); it.renameAlone(m.vaults.locate(from), to) }.next() as? Outcome.Renamed)?.newName
+    val slotsBefore = m.store.slotCount
+    val renamed = "solo renamed"
+    check(renameAlone("not the name", "decoy renamed") == "decoy renamed" && m.store.slotCount == slotsBefore &&
+        locateIsDecoy("decoy renamed") && m.stored(vault) != null,
+        "rename, decoy: Renamed, nothing written, and the new name opens the decoy")
+    check(renameAlone(vault, renamed) == renamed && m.store.slotCount == slotsBefore,
+        "rename: one device, no QR: Renamed, and the slot count is unchanged")
+    check(!locateIsDecoy(renamed) && m.stored(renamed)?.let { KeyShare.fromBytes(it.share).isOneDevice() } == true &&
+        locateIsDecoy(vault) && m.stored(vault) == null,
+        "rename: the new name opens it (still one device); the old name opens only the decoy")
+    recoverOn(m, qr, pass, renamed).let { r2 ->
+        check(!r2.vault.isDecoy && r2.vault.entry(e.id)?.password == "pw-solo", "rename: the QR key opens it under the new name")
+        r2.vault.lock()
+    }
+    check(renameAlone(renamed, vault) == vault && m.stored(vault) != null && m.store.slotCount == slotsBefore,
+        "rename: and back")
+
     // Add device with the picture key (5): the new device takes 2; the vault
     // is on two devices with no key, and both keys stop working.
     val r = recoverFromPicture(m, png, vault)

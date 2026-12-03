@@ -407,6 +407,13 @@ class Engine(
      */
     fun renameVault(at: Located, newName: String): Outcome = exec(at) { it.hostRename(at, newName) }
 
+    /**
+     * Rename vault, one-device vault (SPEC.md 6.27, "Rename needs only this
+     * device"): no QR, no other device; the vault moves to [newName]'s slot
+     * here. Nothing is written in the decoy vault. Outcome.Renamed.
+     */
+    fun renameAlone(at: Located, newName: String): Outcome = exec(at) { it.renameAlone(at, newName) }
+
     /** Host: show a QR (via onQr) and wait for a guest. */
     fun host(at: Located): Outcome = exec(at) { it.host(at) }
 
@@ -1285,6 +1292,27 @@ class Engine(
                 for (g in guests) { try { g.send(mapOf("t" to "rename_done")) } catch (_: Exception) {} }
                 Thread.sleep(150) // let `rename_done` leave before the connections close
                 if (move) vaults.retire(slot)
+                return Outcome.Renamed(newName)
+            } finally {
+                target.close()
+            }
+        }
+
+        /** [Engine.renameAlone]: the host's last two steps, with no other device. */
+        fun renameAlone(at: Located, typed: String): Outcome {
+            val newName = try { normalizeVaultName(typed) } catch (e: VultiException) { throw ProtocolException("not a vault name") }
+            val slot = at.slot
+            val state = slot.state ?: throw ProtocolException("no vault")
+            // One key operation, under the approval Rename asked for (in the decoy vault too, so both take the same steps).
+            val target = try { vaults.slot(newName) } catch (e: VultiException) { throw ProtocolException("not approved") }
+            try {
+                val move = !at.isDecoy && target.tag != slot.tag
+                // Never over another vault.
+                if (move && target.state != null) throw ProtocolException("name in use")
+                if (move) {
+                    target.save(state.withRecent(slot.recent()))
+                    vaults.retire(slot)
+                }
                 return Outcome.Renamed(newName)
             } finally {
                 target.close()

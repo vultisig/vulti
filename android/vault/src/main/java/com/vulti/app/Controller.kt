@@ -854,14 +854,20 @@ class Controller private constructor(context: Context) {
         val newName = asVaultName(typed) ?: return error("Not a vault name")
         if (asVaultName(again) != newName) return error("Names don't match")
         val u = ui ?: return
+        val one = oneDevice
         u.authenticate("Rename vault") { ok ->
             if (!ok) return@authenticate
             quick.approved()
             lock()
             show(Screen.Busy())
             // The host waits for the other devices: it keeps running in the background.
-            run(true, name) { e, at ->
-                if (!at.hasVault) refuse(at, Screen.NoVault()) else e.renameVault(at, newName)
+            run(!one, name) { e, at ->
+                when {
+                    !at.hasVault -> refuse(at, Screen.NoVault())
+                    // One device: nothing to wait for; the vault moves here.
+                    one -> e.renameAlone(at, newName)
+                    else -> e.renameVault(at, newName)
+                }
             }
         }
     }
