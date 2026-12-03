@@ -1975,7 +1975,7 @@ public protocol KeyShareProtocol: AnyObject, Sendable {
     /**
      * The ids that hold a share, devices and the emergency key alike:
      * [1, 2, 3], [1, 2, 3, 4] (three devices and a key), [1, 2, 4] (two
-     * devices and their key) or [1, 4, 5] (one device and two keys). An id may be in it with no device yet (after
+     * devices and their key) or [1, 4, 5] (one device, a code and a key). An id may be in it with no device yet (after
      * a recovery, before the third device is added).
      */
     func members()  -> Data
@@ -2129,7 +2129,7 @@ open func isOneDevice() -> Bool  {
     /**
      * The ids that hold a share, devices and the emergency key alike:
      * [1, 2, 3], [1, 2, 3, 4] (three devices and a key), [1, 2, 4] (two
-     * devices and their key) or [1, 4, 5] (one device and two keys). An id may be in it with no device yet (after
+     * devices and their key) or [1, 4, 5] (one device, a code and a key). An id may be in it with no device yet (after
      * a recovery, before the third device is added).
      */
 open func members() -> Data  {
@@ -3787,7 +3787,7 @@ public protocol UnlockedVaultProtocol: AnyObject, Sendable {
      *
      * `share` is this device's share: the file carries the vault's public
      * part (its threshold key and sealed entry key, version 2), for a
-     * restore on a new device with two keys (`restore_unlock`).
+     * restore on a new device with a code and a key (`restore_unlock`).
      */
     func backupHeader(vault: Vault, share: KeyShare, log: VaultLog, blobs: [BackupBlob], withFiles: Bool, now: UInt64) throws  -> Data
     
@@ -3975,7 +3975,7 @@ open func addActivity(vault: Vault, log: VaultLog, device: UInt8, events: [Activ
      *
      * `share` is this device's share: the file carries the vault's public
      * part (its threshold key and sealed entry key, version 2), for a
-     * restore on a new device with two keys (`restore_unlock`).
+     * restore on a new device with a code and a key (`restore_unlock`).
      */
 open func backupHeader(vault: Vault, share: KeyShare, log: VaultLog, blobs: [BackupBlob], withFiles: Bool, now: UInt64)throws  -> Data  {
     return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
@@ -8020,7 +8020,7 @@ public func FfiConverterTypeRecentUse_lift(_ buf: RustBuffer) throws -> RecentUs
 
 /**
  * Restore on a new device (docs/SPEC.md 6.27): a one-device vault from a
- * backup's head (preamble and head, as for `open_backup`) and its two keys,
+ * backup's head (preamble and head, as for `open_backup`) and its code and key,
  * in either order. The keys become shares 4 and 5; with them the entry
  * key opens and the vault's public material is rebuilt. Then open the
  * head with `unlocked.open_backup(vault, head)`, and reshare locally from
@@ -11265,7 +11265,7 @@ public func minPassphraseLength() -> UInt32  {
 }
 /**
  * Make a new code and key, in a one-device vault (docs/SPEC.md 6.27): like
- * `reshare_finalize`, but the new set is the device and its two keys
+ * `reshare_finalize`, but the new set is the device and its code and key
  * (1, 4 and 5). The participants are the device and the key it was opened
  * with (`[1, 4]` or `[1, 5]`); the device runs every part, so it calls this
  * for 1, 4 and 5 in turn. Both old keys stop working.
@@ -12141,7 +12141,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_min_passphrase_length() != 237) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_func_new_keys_finalize() != 13952) {
+    if (uniffi_vulti_ffi_checksum_func_new_keys_finalize() != 22758) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_normalize_host() != 3685) {
@@ -12261,7 +12261,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_shared_logins() != 55710) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_func_spare_key_id() != 11919) {
+    if (uniffi_vulti_ffi_checksum_func_spare_key_id() != 37785) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_split_qr() != 64726) {
@@ -12360,7 +12360,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_method_keyshare_is_one_device() != 8524) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_method_keyshare_members() != 7386) {
+    if (uniffi_vulti_ffi_checksum_method_keyshare_members() != 28969) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_keyshare_partial_unlock() != 19268) {
@@ -12468,7 +12468,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_method_unlockedvault_add_activity() != 18377) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_method_unlockedvault_backup_header() != 65115) {
+    if (uniffi_vulti_ffi_checksum_method_unlockedvault_backup_header() != 6030) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_unlockedvault_code_pieces() != 64919) {

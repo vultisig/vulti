@@ -18,6 +18,15 @@
 //!   Nothing else marks a picture as Vulti's.
 
 mod find;
+// Image code: index loops and the gallery's rounded constants (which fix its
+// pictures) are kept as written.
+#[allow(
+    clippy::needless_range_loop,
+    clippy::approx_constant,
+    clippy::chunks_exact_to_as_chunks,
+    clippy::too_many_arguments,
+    clippy::type_complexity
+)]
 pub mod hidden;
 mod raster;
 mod rs;

@@ -160,7 +160,11 @@ fn seal_scalar(
     rng: &mut impl CryptoRngCore,
 ) -> Result<String> {
     let pass = passphrase_bytes(passphrase)?;
-    let version = if spare.is_some() { VERSION_WITH_SPARE } else { VERSION };
+    let version = if spare.is_some() {
+        VERSION_WITH_SPARE
+    } else {
+        VERSION
+    };
     let mut header = vec![version, LOG2_ITERATIONS];
     let mut salt = [0u8; SALT];
     let mut nonce = [0u8; NONCE];
@@ -212,7 +216,13 @@ pub fn seal_emergency_code(
     if share.id != EMERGENCY_ID || spare.len() != SEALED_LEN || spare[0] != SEALED_FORMAT {
         return Err(Error::BadDeviceId);
     }
-    seal_scalar(share.public.epoch, &share.secret, Some(spare), passphrase, rng)
+    seal_scalar(
+        share.public.epoch,
+        &share.secret,
+        Some(spare),
+        passphrase,
+        rng,
+    )
 }
 
 /// What the decoy vault shows for Export emergency key: the same text, of
@@ -529,7 +539,11 @@ pub fn gallery_style(index: usize) -> &'static str {
 /// In constant time.
 impl PartialEq for HiddenKey {
     fn eq(&self, other: &Self) -> bool {
-        self.0.iter().zip(other.0.iter()).fold(0u8, |d, (a, b)| d | (a ^ b)) == 0
+        self.0
+            .iter()
+            .zip(other.0.iter())
+            .fold(0u8, |d, (a, b)| d | (a ^ b))
+            == 0
     }
 }
 

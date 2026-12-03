@@ -193,9 +193,9 @@ pub fn hide(rgba: &[u8], w: usize, h: usize, key: &[u8; KEY]) -> Option<Hidden> 
     for (step, s) in BOOST.iter().enumerate().skip(2) {
         let out = embed(&src, w, h, key, &p, s);
         let g = image::Gray::from_rgba(&out, w, h);
-        let ok = suite.iter().all(|(_, f)| {
-            read_gray(&f(&g), &p).is_some_and(|r| &r.key == key && r.snr >= MARGIN)
-        });
+        let ok = suite
+            .iter()
+            .all(|(_, f)| read_gray(&f(&g), &p).is_some_and(|r| &r.key == key && r.snr >= MARGIN));
         if ok {
             return Some(Hidden {
                 rgba: out,

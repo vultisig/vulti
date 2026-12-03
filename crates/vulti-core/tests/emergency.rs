@@ -655,15 +655,22 @@ fn the_hidden_key_opens_the_share_its_devices_keep() {
     }
     // Saved and read back, the sealed share stays; a share without one
     // saves as before.
-    let back: KeyShare =
-        serde_json::from_slice(&serde_json::to_vec(&devices[1]).unwrap()).unwrap();
+    let back: KeyShare = serde_json::from_slice(&serde_json::to_vec(&devices[1]).unwrap()).unwrap();
     assert_eq!(back.sealed_key.as_deref(), Some(&locked[..]));
-    assert!(!serde_json::to_string(&old[0]).unwrap().contains("sealed_key"));
+    assert!(!serde_json::to_string(&old[0])
+        .unwrap()
+        .contains("sealed_key"));
     // Another key (another picture, a decoy) opens nothing.
     let other = HiddenKey::random(&mut OsRng);
-    assert_eq!(other.share_for(&devices[0]).err(), Some(Error::EpochMismatch));
+    assert_eq!(
+        other.share_for(&devices[0]).err(),
+        Some(Error::EpochMismatch)
+    );
     // Only a key's share is sealed.
-    assert_eq!(k.seal(&devices[0], &mut OsRng).err(), Some(Error::BadDeviceId));
+    assert_eq!(
+        k.seal(&devices[0], &mut OsRng).err(),
+        Some(Error::BadDeviceId)
+    );
     // A second export makes shares with nothing sealed: the old picture is revoked.
     let (second, _) = export(&devices);
     assert!(second.iter().all(|d| d.sealed_key.is_none()));
@@ -720,8 +727,8 @@ fn a_one_device_code_and_its_picture_restore_with_no_device() {
     let other = HiddenKey::random(&mut OsRng);
     assert_eq!(other.spare_from(&opened).err(), Some(Error::NotAPair));
     // An old code (no sealed share) has nothing for the picture.
-    let old = open_emergency_key(&seal_emergency_key(&key, PASS, &mut OsRng).unwrap(), PASS)
-        .unwrap();
+    let old =
+        open_emergency_key(&seal_emergency_key(&key, PASS, &mut OsRng).unwrap(), PASS).unwrap();
     assert!(old.spare.is_none());
     assert_eq!(k.spare_from(&old).err(), Some(Error::NotAPair));
     // Only share 4 goes in a code, with a well-formed sealed share.
