@@ -1,9 +1,11 @@
 //! The hybrid handshake, version 2 (docs/PQ-HYBRID.md 6): P-384 ECDH and
-//! ML-KEM-768 under the QR secret; version 1 offers still answered.
+//! ML-KEM-768 under the QR secret; version 1 offers still answered. Run with
+//! P-256-only identities, as devices paired before step 3 (version 3 is in
+//! `pairing_v3.rs`).
 
 use rand_core::OsRng;
 use vulti_core::pairing::{
-    Ephemeral, IdentityKey, Initiator, Offer, Purpose, Responder, Session, SoftwareIdentity,
+    Ephemeral, IdentityKey, Initiator, Offer, Pin, Purpose, Responder, Session, SoftwareIdentity,
 };
 use vulti_core::Error;
 
@@ -11,7 +13,7 @@ const EK: usize = 1184;
 const CT: usize = 1088;
 
 fn id() -> SoftwareIdentity {
-    SoftwareIdentity::generate(&mut OsRng)
+    SoftwareIdentity::generate_p256_only(&mut OsRng)
 }
 
 fn talk(a: &mut Session, b: &mut Session) {
@@ -31,8 +33,8 @@ fn a_new_offer_is_version_2_and_opens_a_session() {
     let offer = Offer::from_qr(&qr).unwrap();
     assert_eq!(&offer, init.offer());
 
-    let mac_pk = [mac.public_key().unwrap()];
-    let phone_pk = [phone.public_key().unwrap()];
+    let mac_pk = [Pin::legacy(mac.public_key().unwrap())];
+    let phone_pk = [Pin::legacy(phone.public_key().unwrap())];
     let (response, pending) =
         Responder::respond(&offer, &phone, Some(&mac_pk), &mut OsRng).unwrap();
     // identity, P-384 ephemeral, ML-KEM key, tag, DER signature
@@ -43,8 +45,9 @@ fn a_new_offer_is_version_2_and_opens_a_session() {
     assert!(finish.len() > CT + 32);
     let mut p = pending.complete(&finish).unwrap();
     assert_eq!(m.code, p.code);
-    assert_eq!(m.peer, phone_pk[0]);
-    assert_eq!(p.peer, mac_pk[0]);
+    assert_eq!(m.peer, phone_pk[0].ec);
+    assert_eq!(p.peer, mac_pk[0].ec);
+    assert_eq!((m.peer_pq.is_none(), p.peer_pq.is_none()), (true, true));
     talk(&mut m, &mut p);
 }
 
@@ -75,8 +78,8 @@ fn a_version_2_offer_cannot_be_downgraded_in_transit() {
     let mut downgraded = init.offer().clone();
     downgraded.ephemeral = theirs.offer().ephemeral;
     assert_eq!(downgraded.version(), 1);
-    let mac_pk = [mac.public_key().unwrap()];
-    let phone_pk = [phone.public_key().unwrap()];
+    let mac_pk = [Pin::legacy(mac.public_key().unwrap())];
+    let phone_pk = [Pin::legacy(phone.public_key().unwrap())];
     let (response, _) = Responder::respond(&downgraded, &phone, Some(&mac_pk), &mut OsRng).unwrap();
     // The Mac still expects version 2 and refuses.
     assert!(init
@@ -147,9 +150,9 @@ fn a_version_2_offer_of_the_wrong_length_or_curve_is_refused() {
     let bytes = init.offer().to_bytes();
     assert_eq!(bytes.len(), 116);
     assert_eq!(Offer::from_bytes(&bytes[..115]), Err(Error::Malformed));
-    let mut v3 = bytes.clone();
-    v3[0] = 3;
-    assert_eq!(Offer::from_bytes(&v3), Err(Error::Malformed));
+    let mut v4 = bytes.clone();
+    v4[0] = 4;
+    assert_eq!(Offer::from_bytes(&v4), Err(Error::Malformed));
     // A version 1 length with the version 2 byte.
     let old = Initiator::new_v1(Purpose::Pair, &id(), &mut OsRng).unwrap();
     let mut mixed = old.offer().to_bytes();

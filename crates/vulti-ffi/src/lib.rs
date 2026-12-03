@@ -4381,12 +4381,70 @@ impl QuickStore {
 /// `P256.Signing`, or an Android Keystore EC key). Unlike the quick-tier key
 /// it should NOT require biometrics per use: approval is asked by the app
 /// before it answers a session, not by the key.
+///
+/// The post-quantum half (ML-DSA-65, docs/PQ-HYBRID.md 4) is a software key:
+/// the app keeps its 32-byte seed (`new_pq_identity_seed`) wrapped beside
+/// the hardware key, with the same access policy, and hands it over here.
 #[uniffi::export(with_foreign)]
 pub trait IdentityKeyProvider: Send + Sync {
     /// X9.63 uncompressed public key, 65 bytes.
     fn public_key(&self) -> Result<Vec<u8>>;
     /// ECDSA P-256 over SHA-256 of `message`, DER-encoded.
     fn sign(&self, message: Vec<u8>) -> Result<Vec<u8>>;
+    /// The ML-DSA seed, 32 bytes. `None` only on a device that has none
+    /// yet; it then makes version 2 codes, and devices that pinned its
+    /// ML-DSA key refuse it.
+    fn pq_seed(&self) -> Result<Option<Vec<u8>>>;
+}
+
+/// A device identity as pins, rosters and `peer_identity` carry it: the
+/// P-256 key (X9.63, 65 bytes), then the ML-DSA-65 key (1952 bytes) once the
+/// device has one. 65 bytes alone is a pin from before step 3: it still
+/// links, by ECDSA alone, until the one-shot migration.
+fn identity_bytes(pin: &pairing::Pin) -> Vec<u8> {
+    let mut out = x963(&pin.ec);
+    if let Some(pq) = &pin.pq {
+        out.extend_from_slice(&pq.0);
+    }
+    out
+}
+
+fn parse_identity(bytes: &[u8]) -> Result<pairing::Pin> {
+    let bad = || VultiError::Malformed {
+        reason: "bad identity key".into(),
+    };
+    let (ec, pq) = match bytes.len() {
+        65 => (bytes, None),
+        n if n == 65 + vulti_core::pq_identity::PUBLIC_LEN => {
+            let (ec, pq) = bytes.split_at(65);
+            (
+                ec,
+                Some(vulti_core::pq_identity::PqPublic::from_bytes(pq).map_err(|_| bad())?),
+            )
+        }
+        _ => return Err(bad()),
+    };
+    Ok(pairing::Pin {
+        ec: PublicKey::from_sec1_bytes(ec).map_err(|_| bad())?,
+        pq,
+    })
+}
+
+/// A fresh ML-DSA seed for this device's identity, made once and kept
+/// wrapped by the app (`IdentityKeyProvider::pq_seed`).
+#[uniffi::export]
+pub fn new_pq_identity_seed() -> Vec<u8> {
+    vulti_core::pq_identity::PqIdentity::generate(&mut OsRng)
+        .seed()
+        .to_vec()
+}
+
+/// This device's own identity as its peers pin it (see `identity_bytes`).
+#[uniffi::export]
+pub fn own_identity(identity: Arc<dyn IdentityKeyProvider>) -> Result<Vec<u8>> {
+    Ok(identity_bytes(&pairing::Pin::from_identity(
+        &IdentityAdapter(identity.as_ref()),
+    )?))
 }
 
 struct IdentityAdapter<'a>(&'a dyn IdentityKeyProvider);
@@ -4404,19 +4462,20 @@ impl IdentityKey for IdentityAdapter<'_> {
             .sign(message.to_vec())
             .map_err(|e| vulti_core::Error::DeviceKey(e.to_string()))
     }
+    fn pq(&self) -> vulti_core::Result<Option<vulti_core::pq_identity::PqIdentity>> {
+        let seed = self
+            .0
+            .pq_seed()
+            .map_err(|e| vulti_core::Error::DeviceKey(e.to_string()))?;
+        seed.map(|s| vulti_core::pq_identity::PqIdentity::from_slice(&s))
+            .transpose()
+    }
 }
 
-fn parse_keys(keys: Option<Vec<Vec<u8>>>) -> Result<Option<Vec<PublicKey>>> {
-    keys.map(|list| {
-        list.iter()
-            .map(|k| {
-                PublicKey::from_sec1_bytes(k).map_err(|_| VultiError::Malformed {
-                    reason: "bad identity key".into(),
-                })
-            })
-            .collect()
-    })
-    .transpose()
+/// Pinned identities (`identity_bytes`): 65 or 2017 bytes each.
+fn parse_keys(keys: Option<Vec<Vec<u8>>>) -> Result<Option<Vec<pairing::Pin>>> {
+    keys.map(|list| list.iter().map(|k| parse_identity(k)).collect())
+        .transpose()
 }
 
 fn consumed() -> VultiError {
@@ -4468,7 +4527,9 @@ impl From<pairing::Purpose> for SessionPurpose {
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct OfferInfo {
     pub purpose: SessionPurpose,
-    /// Identity key (X9.63) of the device showing the QR.
+    /// P-256 identity key (X9.63, 65 bytes) of the device showing the QR.
+    /// Its ML-DSA key comes in the handshake: pin `peer_identity()`, not
+    /// this.
     pub identity: Vec<u8>,
     pub session_id: Vec<u8>,
 }
@@ -4615,7 +4676,7 @@ impl SecureSession {
     fn wrap(session: pairing::Session) -> Arc<Self> {
         Arc::new(Self {
             purpose: session.purpose.into(),
-            peer: x963(&session.peer),
+            peer: identity_bytes(&pairing::Pin::of(&session)),
             code: session.code.clone(),
             inner: Mutex::new(session),
         })
@@ -4628,7 +4689,10 @@ impl SecureSession {
         self.purpose
     }
 
-    /// The other device's identity key (X9.63). Pin it after first pairing.
+    /// The other device's identity (65 bytes of P-256, then its 1952-byte
+    /// ML-DSA key from a device on step 3). Pin it after first pairing. For a
+    /// peer pinned by P-256 alone, a longer answer here is the pin to
+    /// upgrade to: its first 65 bytes are the pinned key.
     pub fn peer_identity(&self) -> Vec<u8> {
         self.peer.clone()
     }
@@ -4669,12 +4733,7 @@ pub fn roster_fingerprint(
     };
     let devices = devices
         .into_iter()
-        .map(|(id, key)| {
-            Ok((
-                id,
-                PublicKey::from_sec1_bytes(&key).map_err(|_| bad("bad identity key"))?,
-            ))
-        })
+        .map(|(id, key)| Ok((id, parse_identity(&key)?)))
         .collect::<Result<BTreeMap<_, _>>>()?;
     let vault = PublicKey::from_sec1_bytes(&vault_public_key).map_err(|_| bad("bad vault key"))?;
     Ok(pairing::Roster { devices }.fingerprint(&vault))

@@ -38,7 +38,7 @@ impl DeviceKeyProvider for Key {
     }
 }
 
-struct Identity(p256::ecdsa::SigningKey);
+struct Identity(p256::ecdsa::SigningKey, Vec<u8>);
 
 impl IdentityKeyProvider for Identity {
     fn public_key(&self) -> Result<Vec<u8>, VultiError> {
@@ -53,10 +53,16 @@ impl IdentityKeyProvider for Identity {
         let sig: p256::ecdsa::Signature = self.0.sign(&message);
         Ok(sig.to_der().as_bytes().to_vec())
     }
+    fn pq_seed(&self) -> Result<Option<Vec<u8>>, VultiError> {
+        Ok(Some(self.1.clone()))
+    }
 }
 
 fn identity() -> Arc<Identity> {
-    Arc::new(Identity(p256::ecdsa::SigningKey::random(&mut OsRng)))
+    Arc::new(Identity(
+        p256::ecdsa::SigningKey::random(&mut OsRng),
+        new_pq_identity_seed(),
+    ))
 }
 
 fn entry(id: &str, host: &str, user: &str, pw: &str) -> Entry {
@@ -312,12 +318,18 @@ fn a_package_that_would_not_fit_one_frame_is_refused() {
 #[test]
 fn sync_purpose_survives_the_offer_and_the_handshake() {
     let (host, guest) = (identity(), identity());
-    let (host_pk, guest_pk) = (host.public_key().unwrap(), guest.public_key().unwrap());
+    let (host_pk, guest_pk) = (
+        own_identity(host.clone()).unwrap(),
+        own_identity(guest.clone()).unwrap(),
+    );
+    // P-256, then ML-DSA-65.
+    assert_eq!(host_pk.len(), 65 + 1952);
     let init = SessionInitiator::new(SessionPurpose::Sync, host.clone()).unwrap();
     let qr = init.qr();
     let info = read_offer(qr.clone()).unwrap();
     assert_eq!(info.purpose, SessionPurpose::Sync);
-    assert_eq!(info.identity, host_pk);
+    assert_eq!(info.identity, host.public_key().unwrap());
+    assert_eq!(info.identity, host_pk[..65]);
 
     let responder = SessionResponder::new(qr, guest.clone(), Some(vec![host_pk.clone()])).unwrap();
     let done = init
@@ -400,4 +412,32 @@ fn a_device_package_carries_the_senders_recent() {
     )
     .unwrap();
     assert!(opened.recent.is_empty() && opened.entries.iter().all(|e| e.id.is_empty()));
+}
+
+#[test]
+fn a_p256_pin_links_and_peer_identity_is_the_upgrade() {
+    // Pins from before step 3: the 65-byte P-256 key alone.
+    let (host, guest) = (identity(), identity());
+    let (host_ec, guest_ec) = (host.public_key().unwrap(), guest.public_key().unwrap());
+    let init = SessionInitiator::new(SessionPurpose::Unlock, host.clone()).unwrap();
+    let responder =
+        SessionResponder::new(init.qr(), guest.clone(), Some(vec![host_ec.clone()])).unwrap();
+    let done = init
+        .finish(responder.response(), Some(vec![guest_ec]))
+        .unwrap();
+    let g = responder.complete(done.finish_message).unwrap();
+    assert_eq!(g.peer_identity(), own_identity(host.clone()).unwrap());
+    assert_eq!(done.session.peer_identity(), own_identity(guest.clone()).unwrap());
+    assert_eq!(g.peer_identity()[..65], host_ec[..]);
+
+    // Once upgraded, someone with the host's P-256 key but another ML-DSA
+    // key is refused at the finish, where its ML-DSA key arrives.
+    let impostor = Arc::new(Identity(host.0.clone(), new_pq_identity_seed()));
+    let init = SessionInitiator::new(SessionPurpose::Unlock, impostor).unwrap();
+    let r = SessionResponder::new(init.qr(), guest.clone(), Some(vec![g.peer_identity()])).unwrap();
+    let done = init.finish(r.response(), None).unwrap();
+    assert!(r.complete(done.finish_message).is_err());
+
+    // A malformed identity is refused.
+    assert!(roster_fingerprint(HashMap::from([(1, vec![4u8; 70])]), host_ec).is_err());
 }

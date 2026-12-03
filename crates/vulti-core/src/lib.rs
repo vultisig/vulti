@@ -37,6 +37,7 @@ pub mod item;
 pub mod login_page;
 pub mod pairing;
 pub mod passkey;
+pub mod pq_identity;
 mod picture;
 pub mod quick;
 pub mod seal;

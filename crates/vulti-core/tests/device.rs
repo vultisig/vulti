@@ -6,7 +6,7 @@ mod common;
 use rand_core::OsRng;
 use vulti_core::blob::FileRef;
 use vulti_core::device::{open_on_own_device, quick_view, seal_to_own_device};
-use vulti_core::pairing::{IdentityKey, Initiator, Offer, Purpose, Responder, SoftwareIdentity};
+use vulti_core::pairing::{Initiator, Offer, Pin, Purpose, Responder, SoftwareIdentity};
 use vulti_core::passkey::Passkey;
 use vulti_core::quick::{QuickStore, SoftwareDeviceKey};
 use vulti_core::share::{open_with_device, seal_to_device};
@@ -260,16 +260,19 @@ fn a_sync_session_keeps_its_purpose_and_both_sides_pin() {
         SoftwareIdentity::generate(&mut OsRng),
         SoftwareIdentity::generate(&mut OsRng),
     );
-    let (host_pk, guest_pk) = (host.public_key().unwrap(), guest.public_key().unwrap());
+    let (host_pk, guest_pk) = (
+        Pin::from_identity(&host).unwrap(),
+        Pin::from_identity(&guest).unwrap(),
+    );
 
     let init = Initiator::new(Purpose::Sync, &host, &mut OsRng).unwrap();
     let offer = Offer::from_qr(&init.offer().to_qr()).unwrap();
     assert_eq!(offer.purpose, Purpose::Sync);
     assert_eq!(offer.to_bytes()[1], 5, "sync is purpose byte 5");
     let (response, pending) =
-        Responder::respond(&offer, &guest, Some(&[host_pk]), &mut OsRng).unwrap();
+        Responder::respond(&offer, &guest, Some(&[host_pk.clone()]), &mut OsRng).unwrap();
     let (finish, mut h) = init
-        .finish(&host, &response, Some(&[guest_pk]), &mut OsRng)
+        .finish(&host, &response, Some(&[guest_pk.clone()]), &mut OsRng)
         .unwrap();
     let mut g = pending.complete(&finish).unwrap();
     assert_eq!((h.purpose, g.purpose), (Purpose::Sync, Purpose::Sync));
@@ -280,14 +283,14 @@ fn a_sync_session_keeps_its_purpose_and_both_sides_pin() {
     // host refuses a guest that is not in its list.
     let other = Initiator::new(Purpose::Sync, &stranger, &mut OsRng).unwrap();
     assert!(matches!(
-        Responder::respond(other.offer(), &guest, Some(&[host_pk]), &mut OsRng),
+        Responder::respond(other.offer(), &guest, Some(&[host_pk.clone()]), &mut OsRng),
         Err(Error::UnknownDevice)
     ));
     let init = Initiator::new(Purpose::Sync, &host, &mut OsRng).unwrap();
     let (response, _) =
-        Responder::respond(init.offer(), &stranger, Some(&[host_pk]), &mut OsRng).unwrap();
+        Responder::respond(init.offer(), &stranger, Some(&[host_pk.clone()]), &mut OsRng).unwrap();
     assert!(matches!(
-        init.finish(&host, &response, Some(&[guest_pk]), &mut OsRng),
+        init.finish(&host, &response, Some(&[guest_pk.clone()]), &mut OsRng),
         Err(Error::UnknownDevice)
     ));
 }

@@ -1,7 +1,7 @@
 use rand_core::OsRng;
 use std::collections::BTreeMap;
 use vulti_core::pairing::{
-    IdentityKey, Initiator, Offer, Purpose, Responder, Roster, Session, SoftwareIdentity,
+    IdentityKey, Initiator, Offer, Pin, Purpose, Responder, Roster, Session, SoftwareIdentity,
 };
 use vulti_core::sharing::{dkg_deal, dkg_finalize};
 use vulti_core::{Error, PublicKey, Scalar};
@@ -14,8 +14,8 @@ fn connect(
     purpose: Purpose,
     a: &SoftwareIdentity,
     b: &SoftwareIdentity,
-    a_allows: Option<&[PublicKey]>,
-    b_allows: Option<&[PublicKey]>,
+    a_allows: Option<&[Pin]>,
+    b_allows: Option<&[Pin]>,
 ) -> vulti_core::Result<(Session, Session)> {
     let init = Initiator::new(purpose, a, &mut OsRng)?;
     // The offer travels as a QR string.
@@ -82,8 +82,8 @@ fn qr_round_trips_and_rejects_garbage() {
 #[test]
 fn pinned_devices_only() {
     let (mac, phone, stranger) = (id(), id(), id());
-    let mac_pk = [mac.public_key().unwrap()];
-    let phone_pk = [phone.public_key().unwrap()];
+    let mac_pk = [Pin::from_identity(&mac).unwrap()];
+    let phone_pk = [Pin::from_identity(&phone).unwrap()];
     assert!(connect(
         Purpose::Unlock,
         &mac,
@@ -114,16 +114,20 @@ impl IdentityKey for Impostor {
     fn sign(&self, m: &[u8]) -> vulti_core::Result<Vec<u8>> {
         self.0.sign(m)
     }
+    fn pq(&self) -> vulti_core::Result<Option<vulti_core::pq_identity::PqIdentity>> {
+        self.0.pq()
+    }
 }
 
 #[test]
 fn claiming_a_pinned_identity_without_its_key_fails() {
     let (mac, phone) = (id(), id());
-    let mac_pk = [mac.public_key().unwrap()];
-    let phone_pk = [phone.public_key().unwrap()];
+    // P-256 pins: the ECDSA signature alone is what fails here.
+    let mac_pk = [Pin::legacy(mac.public_key().unwrap())];
+    let phone_pk = [Pin::legacy(phone.public_key().unwrap())];
 
     // Fake phone answering the Mac's QR.
-    let fake_phone = Impostor(id(), phone_pk[0]);
+    let fake_phone = Impostor(id(), phone_pk[0].ec);
     let init = Initiator::new(Purpose::Unlock, &mac, &mut OsRng).unwrap();
     let (response, _) =
         Responder::respond(init.offer(), &fake_phone, Some(&mac_pk), &mut OsRng).unwrap();
@@ -133,7 +137,7 @@ fn claiming_a_pinned_identity_without_its_key_fails() {
     ));
 
     // Fake Mac showing a QR to the phone.
-    let fake_mac = Impostor(id(), mac_pk[0]);
+    let fake_mac = Impostor(id(), mac_pk[0].ec);
     let init = Initiator::new(Purpose::Unlock, &fake_mac, &mut OsRng).unwrap();
     let (response, pending) =
         Responder::respond(init.offer(), &phone, Some(&mac_pk), &mut OsRng).unwrap();
@@ -195,20 +199,27 @@ fn tampering_with_handshake_messages_fails() {
 #[test]
 fn roster_fingerprint_detects_a_swapped_device_or_vault_key() {
     let keys: Vec<PublicKey> = (0..4).map(|_| id().public_key().unwrap()).collect();
+    let pin = |k: PublicKey| Pin::legacy(k);
     let roster = Roster {
-        devices: BTreeMap::from([(1, keys[0]), (2, keys[1]), (3, keys[2])]),
+        devices: BTreeMap::from([(1, pin(keys[0])), (2, pin(keys[1])), (3, pin(keys[2]))]),
     };
     let vault = id().public_key().unwrap();
     let fp = roster.fingerprint(&vault);
     assert_eq!(fp.len(), 9);
     assert_eq!(fp, roster.clone().fingerprint(&vault));
     let mut swapped = roster.clone();
-    swapped.devices.insert(3, keys[3]);
+    swapped.devices.insert(3, pin(keys[3]));
     assert_ne!(fp, swapped.fingerprint(&vault));
     assert_ne!(fp, roster.fingerprint(&keys[3]));
     assert_eq!(roster.id_of(&keys[1]), Some(2));
     assert_eq!(roster.id_of(&keys[3]), None);
-    assert_eq!(roster.peers_of(1), vec![keys[1], keys[2]]);
+    assert_eq!(roster.peers_of(1), vec![pin(keys[1]), pin(keys[2])]);
+
+    // An ML-DSA key joins the digits; P-256 pins alone keep theirs.
+    let mut upgraded = roster.clone();
+    upgraded.devices.insert(1, Pin::from_identity(&id()).unwrap());
+    upgraded.devices.get_mut(&1).unwrap().ec = keys[0];
+    assert_ne!(fp, upgraded.fingerprint(&vault));
 }
 
 /// The whole first-run flow: pair, share the roster, run vault setup with
@@ -216,9 +227,9 @@ fn roster_fingerprint_detects_a_swapped_device_or_vault_key() {
 #[test]
 fn vault_setup_over_paired_sessions() {
     let ids = [id(), id(), id()];
-    let pks: Vec<PublicKey> = ids.iter().map(|i| i.public_key().unwrap()).collect();
+    let pks: Vec<Pin> = ids.iter().map(|i| Pin::from_identity(i).unwrap()).collect();
     let roster = Roster {
-        devices: BTreeMap::from([(1, pks[0]), (2, pks[1]), (3, pks[2])]),
+        devices: BTreeMap::from([(1, pks[0].clone()), (2, pks[1].clone()), (3, pks[2].clone())]),
     };
 
     // Mac pairs with phone and backup by QR; phone and backup then connect

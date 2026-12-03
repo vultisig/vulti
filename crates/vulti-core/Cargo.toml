@@ -11,6 +11,8 @@ p256 = { version = "0.13", features = ["arithmetic", "ecdsa", "hash2curve", "ser
 # ML-KEM-768 from libcrux (formally verified). Pinned exactly.
 p384 = { version = "=0.13.1", features = ["arithmetic", "ecdsa", "serde"] }
 libcrux-ml-kem = { version = "=0.0.12", default-features = false, features = ["mlkem768"] }
+# ML-DSA-65 for the post-quantum half of each device's identity key.
+libcrux-ml-dsa = { version = "=0.0.12", default-features = false, features = ["std", "mldsa65"] }
 sha2 = { version = "0.10", features = ["compress"] }  # compress256: the emergency key's PBKDF2 loop
 sha1 = "0.10"
 hkdf = "0.12"
@@ -29,3 +31,5 @@ thiserror = "1"
 ciborium = "0.2"
 # An independent ML-KEM implementation, only to cross-check libcrux in tests.
 ml-kem = { version = "=0.2.3", features = ["deterministic"] }
+# Likewise an independent ML-DSA, to cross-check libcrux-ml-dsa.
+ml-dsa = "=0.1.2"
