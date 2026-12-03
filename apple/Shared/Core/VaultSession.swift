@@ -186,7 +186,7 @@ actor VaultSession {
         var at: [String: UInt64] = [:]
         for u in uses {
             guard let key = try? normalizeHost(host: u.site) else { continue }
-            for e in contents.entries where !e.deleted && e.username == u.name && !e.password.isEmpty
+            for e in contents.entries where !e.deleted && e.retiredAt == 0 && e.username == u.name && !e.password.isEmpty
                 && (try? normalizeHost(host: e.host)) == key && (at[e.id] ?? 0) < u.at {
                 at[e.id] = u.at
             }

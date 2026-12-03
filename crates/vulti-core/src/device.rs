@@ -138,12 +138,13 @@ pub fn quick_view(entries: &[Entry]) -> Vec<Entry> {
 /// `seen` is when the locked device last saved its vault; `mine` the entry
 /// ids its own locked saves will have (`accepted_entry_id`), which are
 /// changes it made, not news. New and edited entries count, logins, files
-/// and items alike; a deletion does not (it leaves no live entry).
+/// and items alike; a deletion or a retirement does not (it leaves no live
+/// entry).
 pub fn changed_since(entries: &[Entry], seen: u64, mine: &[String]) -> u32 {
     let mine: std::collections::HashSet<&str> = mine.iter().map(String::as_str).collect();
     let n = entries
         .iter()
-        .filter(|e| !e.deleted && e.updated_at > seen && !mine.contains(e.id.as_str()))
+        .filter(|e| e.is_live() && e.updated_at > seen && !mine.contains(e.id.as_str()))
         .count();
     u32::try_from(n).unwrap_or(u32::MAX)
 }

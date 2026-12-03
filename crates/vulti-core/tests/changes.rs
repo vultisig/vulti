@@ -26,6 +26,10 @@ fn counts_what_changed_after_the_device_last_saved_its_vault_except_its_own_save
             deleted: true,
             ..entry("gone", 400)
         }, // a deletion leaves no live entry
+        Entry {
+            retired_at: 410,
+            ..entry("retired", 410)
+        }, // nor does a retirement
     ];
     assert_eq!(changed_since(&entries, 200, &["mine".to_owned()]), 2);
     assert_eq!(changed_since(&entries, 0, &[]), 5);

@@ -263,7 +263,7 @@ class VaultSession(
             val out = HashMap<String, Long>()
             for (u in uses) {
                 val key = siteKey(u.site) ?: continue
-                contents.entries.filter { !it.deleted && it.username == u.name && it.password.isNotEmpty() && siteKey(it.host) == key }
+                contents.entries.filter { !it.deleted && it.retiredAt == 0uL && it.username == u.name && it.password.isNotEmpty() && siteKey(it.host) == key }
                     .forEach { e -> if ((out[e.id] ?: 0L) < u.at.toLong()) out[e.id] = u.at.toLong() }
             }
             out
