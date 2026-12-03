@@ -115,21 +115,26 @@ behaves as if no device had an address; everything works as before.
   the address names the relay region the server chose, so the device
   keeps that region (or the address) with the identity and starts with
   it again. Should that relay stop working, or have become slow from
-  where the device now is (a TCP connection to it takes over 200 ms at a
+  where the device now is (it takes over 200 ms to answer at a
   start: every session through a far relay is slow), the device chooses
   again and its address changes; the others learn the new one at their
   next session with it, by any path, and every QR carries the current
   one. **The device measures the relays itself**: it reads the relay map
-  (tailcat's default, `https://controlplane.tailscale.com/derpmap/default`,
-  or the one constant that replaces it), opens a TCP connection to port
-  443 of the first node of every region at the same time, and starts its
-  server with the region that answered soonest (`region` in
-  `tc_server_new`). tailcat's own choice needs UDP, and on a network
+  (tailcat's own default, `https://tailcat.dev/derpmap.json`, the relays
+  it runs for this and not Tailscale's general relay map; or the one
+  constant that replaces it), asks the first node of every region at
+  the same time (`GET https://<HostName>/derp/probe`, three times on one
+  connection, timing the later two: a round trip to the relay itself,
+  where the time of a bare TCP connection says nothing on a network that
+  answers connections itself), and starts its server with the region
+  that answered soonest (`region` in `tc_server_new`). tailcat's own choice needs UDP, and on a network
   that blocks it settles on its first relay, however far away. An Apple
   device does this on its first start and when its kept relay is slow
   (and then only for a relay at least a third faster); the Kotlin engine,
   which keeps no relay, does it when its server starts and uses the
-  answer again for an hour. With no map or no answer, tailcat chooses. Treat the address as a secret: do not log
+  answer again for an hour. With no map or no answer, tailcat chooses.
+  An Apple device notes with its kept relay which map it came from, and
+  does not use one kept from another map (or from before this) again. Treat the address as a secret: do not log
   it or show it. Other people get it only in a share QR the owner shows them. It is the same for the device's real
   vault and its decoy.
 - **Listening.** While the app hosts anything (a QR on screen, a link
@@ -195,7 +200,8 @@ behaves as if no device had an address; everything works as before.
   session; the others are closed. So that the local network wins when
   both are there, the `hello` over tailcat is not sent before 1 second
   after the start, or before the local search has ended if that is
-  sooner. A tailcat dial is given up after 10 seconds.
+  sooner. This dial is given up after 25 seconds (other tailcat dials
+  after 10): on a slow network it takes 5 to 10.
 - **Automatic sync.** A device that would browse for automatic hosts also
   dials port 47824 at each address it keeps for its vault's other devices:
   3 seconds after the app comes to the foreground or an unlock, and then

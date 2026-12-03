@@ -249,6 +249,11 @@ class EngineConfig(
      * network wins when both are there.
      */
     val tailcatHelloHoldMs: Long = 1_000,
+    /**
+     * The tailcat dial for a scanned code is given this long (other dials [Tailcat.DIAL_TIMEOUT_MS]): someone
+     * is waiting on it, and on a slow network (a round trip of a second to the relay) a dial takes 5 to 10 s.
+     */
+    val tailcatQrDialMs: Long = 25_000,
     /** Automatic sync: how often a device with no link or session is dialed again over tailcat. */
     val autoDialMs: Long = 60_000,
 )
@@ -562,7 +567,7 @@ class Engine(
 
             val t0 = System.currentTimeMillis()
             val results = LinkedBlockingQueue<Any>()
-            val dial = node.Dial(tailcat, Tailcat.QR_PORT)
+            val dial = node.Dial(tailcat, Tailcat.QR_PORT, config.tailcatQrDialMs)
             dialing = dial
             val localEnded = java.util.concurrent.CountDownLatch(1)
             val over = java.util.concurrent.atomic.AtomicBoolean(false)

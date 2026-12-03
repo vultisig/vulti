@@ -98,7 +98,7 @@ enum HostConnector {
         if let tc = locator.tailcat, Tailcat.address(tc.address) != nil {
             dial = Task.detached {
                 do {
-                    let conn = try await tc.node.dial(tc.address, port: Tailcat.qrPort)
+                    let conn = try await tc.node.dial(tc.address, port: Tailcat.qrPort, timeout: Tailcat.qrDialTimeout)
                     do {
                         let hold = Tailcat.helloHold - Date().timeIntervalSince(started)
                         if hold > 0 { _ = try? await withTimeout(hold) { try await searchEnded.wait() } }

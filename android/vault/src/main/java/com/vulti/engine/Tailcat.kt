@@ -69,12 +69,16 @@ object Tailcat {
     /** A dial is given up after this long. */
     const val DIAL_TIMEOUT_MS = 10_000L
     /**
-     * The relay map: empty is tailcat's default (Tailscale's public relays).
+     * The relay map: empty is tailcat's default (the relays it runs, `tailcat.dev/derpmap.json`).
      * One constant, so a relay of our own can replace it.
      */
     const val DERP_MAP_URL = ""
-    /** The relay map [nearestRelay] reads when [DERP_MAP_URL] is empty: tailcat's default map. */
-    const val DEFAULT_RELAY_MAP_URL = "https://controlplane.tailscale.com/derpmap/default"
+    /**
+     * The relay map [nearestRelay] reads when [DERP_MAP_URL] is empty: tailcat's
+     * own default map (its `DefaultDERPMapURL`), the relays it runs for this.
+     * Not Tailscale's general relay map.
+     */
+    const val DEFAULT_RELAY_MAP_URL = "https://tailcat.dev/derpmap.json"
     /** A measured choice of relay is used again for this long. */
     private const val RELAY_FRESH_MS = 60 * 60_000L
 
@@ -83,8 +87,8 @@ object Tailcat {
     private var relayAt = 0L
 
     /**
-     * The relay region (a DERPRegion as the map has it) that answers a TCP
-     * connection soonest from here, or null (no map, or none answered: tailcat
+     * The relay region (a DERPRegion as the map has it) that answers an HTTPS
+     * request soonest from here, or null (no map, or none answered: tailcat
      * then chooses). Measured here because tailcat's own choice needs UDP, and
      * on a network without it settles on its first relay, however far. Every
      * region is tried at the same time; the answer is used again for an hour.
@@ -104,19 +108,26 @@ object Tailcat {
             val host = (region["Nodes"] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>()
                 .firstNotNullOfOrNull { (it["HostName"] as? String)?.takeIf { h -> h.isNotEmpty() } } ?: return@mapNotNull null
             kotlin.concurrent.thread(name = "tailcat-relay", isDaemon = true) {
+                // An HTTPS request on a connection already open (the first one opens it; the JVM keeps it
+                // for the next): one round trip to the relay itself. The time a bare TCP connection takes
+                // says nothing on a network that answers connections itself (every relay then seems 5 ms away).
+                fun ask(): Boolean = try {
+                    val c = java.net.URL("https://$host/derp/probe").openConnection() as java.net.HttpURLConnection
+                    c.connectTimeout = 4_000; c.readTimeout = 4_000
+                    val ok = c.responseCode == 200
+                    try { c.inputStream.use { it.readBytes() } } catch (_: Exception) {}
+                    ok
+                } catch (_: Exception) { false }
+                if (!ask()) return@thread
                 var best = Long.MAX_VALUE
                 repeat(2) {
-                    try {
-                        val address = java.net.InetSocketAddress(host, 443)
-                        val t0 = System.nanoTime()
-                        java.net.Socket().use { it.connect(address, 2_000) }
-                        best = minOf(best, (System.nanoTime() - t0) / 1_000_000)
-                    } catch (_: Exception) {}
+                    val t0 = System.nanoTime()
+                    if (ask()) best = minOf(best, (System.nanoTime() - t0) / 1_000_000)
                 }
                 if (best != Long.MAX_VALUE) results[region] = best
             }
         }
-        threads.forEach { try { it.join(6_000) } catch (_: InterruptedException) {} }
+        threads.forEach { try { it.join(14_000) } catch (_: InterruptedException) {} }
         val nearest = results.entries.minByOrNull { it.value } ?: return null
         System.err.println("[vulti] tailcat: nearest relay takes ${nearest.value} ms")
         synchronized(relayLock) { relay = nearest.key; relayAt = System.currentTimeMillis() }

@@ -27,6 +27,10 @@ enum Tailcat {
     static let derpMapURL = ""
     /// A dial is given up after this long.
     static let dialTimeout: Double = 10
+    /// The dial for a scanned code is given longer: someone is waiting on
+    /// it, and on a slow network (a round trip of a second to the relay)
+    /// a dial takes 5 to 10 seconds.
+    static let qrDialTimeout: Double = 25
     /// The local network goes first in automatic sync: a tailcat address is
     /// dialed this long after it starts browsing.
     static let headStart: Double = 3
@@ -35,50 +39,55 @@ enum Tailcat {
     /// the start (less if the local search ends), so that the local network
     /// wins when both are there.
     static let helloHold: Double = 1
-    /// A kept relay that takes longer than this to connect to is given up
-    /// for the nearest one at the next start.
+    /// A kept relay that takes longer than this to answer (`relayMs`) has
+    /// the others measured at the next start, and is given up for one that
+    /// is at least a third faster.
     static let slowRelayMs = 200
 
-    /// How long a TCP connection to `region`'s relay takes from here, in
-    /// milliseconds (the better of two tries), or nil when it cannot be
-    /// measured (no host name in it, or no answer: a start with the kept
-    /// region then says whether it still works). `region` is a DERPRegion
-    /// in its JSON form, as the address carries it.
+    /// How long `region`'s relay takes to answer from here, in milliseconds,
+    /// or nil when it cannot be measured (no host name in it, or no answer:
+    /// a start with the kept region then says whether it still works). It
+    /// is the time of an HTTPS request on a connection already open, the
+    /// better of two: one round trip to the relay itself. The time a bare
+    /// TCP connection takes says nothing on a network that answers
+    /// connections itself (a proxy: every relay then seems 5 ms away).
+    /// `region` is a DERPRegion in its JSON form, as the address carries it.
     static func relayMs(_ region: Any?) async -> Int? {
         guard let r = region as? JSON, let nodes = r["Nodes"] as? [Any],
-              let host = nodes.compactMap({ ($0 as? JSON)?["HostName"] as? String }).first(where: { !$0.isEmpty }) else { return nil }
+              let host = nodes.compactMap({ ($0 as? JSON)?["HostName"] as? String }).first(where: { !$0.isEmpty }),
+              let url = URL(string: "https://\(host)/derp/probe") else { return nil }
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 4
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        func ask() async -> Bool {
+            guard let (_, response) = try? await session.data(from: url) else { return false }
+            return (response as? HTTPURLResponse)?.statusCode == 200
+        }
+        // The first request opens the connection (name lookup, TCP, TLS).
+        guard await ask() else { return nil }
         var best: Int?
         for _ in 0..<2 {
-            let conn = NWConnection(host: NWEndpoint.Host(host), port: 443, using: .tcp)
-            let done = OneShot<Bool>()
-            conn.stateUpdateHandler = { state in
-                switch state {
-                case .ready: done.resolve(true)
-                case .failed, .cancelled: done.resolve(false)
-                default: break
-                }
-            }
             let t0 = Date()
-            conn.start(queue: .global())
-            let ok = (try? await withTimeout(2) { try await done.wait() }) ?? false
-            conn.cancel()
-            if ok {
-                let ms = Int(Date().timeIntervalSince(t0) * 1000)
-                best = min(best ?? ms, ms)
-            }
+            guard await ask() else { break }
+            let ms = Int(Date().timeIntervalSince(t0) * 1000)
+            best = min(best ?? ms, ms)
         }
         return best
     }
 
     /// The relay map `nearestRelay` reads when `derpMapURL` is empty:
-    /// tailcat's default map.
-    static let defaultRelayMapURL = "https://controlplane.tailscale.com/derpmap/default"
+    /// tailcat's own default map (its `DefaultDERPMapURL`), the relays it
+    /// runs for this. Not Tailscale's general relay map.
+    static let defaultRelayMapURL = "https://tailcat.dev/derpmap.json"
+    /// The map a kept relay must have come from to be used again.
+    static var relayMapURL: String { derpMapURL.isEmpty ? defaultRelayMapURL : derpMapURL }
 
-    /// The relay region that answers a TCP connection soonest from here,
-    /// with its time, or nil (no map, or none answered). Every region of
-    /// the map is tried at the same time.
+    /// The relay region that answers soonest from here (`relayMs`), with
+    /// its time, or nil (no map, or none answered). Every region of the map
+    /// is tried at the same time.
     static func nearestRelay() async -> (JSON, Int)? {
-        guard let url = URL(string: derpMapURL.isEmpty ? defaultRelayMapURL : derpMapURL) else { return nil }
+        guard let url = URL(string: relayMapURL) else { return nil }
         var request = URLRequest(url: url)
         request.timeoutInterval = 5
         guard let (data, _) = try? await URLSession.shared.data(for: request),
@@ -224,6 +233,7 @@ final class TailcatNode: @unchecked Sendable {
     private func keepRegion(_ region: Any?) {
         guard var j = identity() else { return }
         j["region"] = region
+        j["region_map"] = region == nil ? nil : Tailcat.relayMapURL
         if let d = try? Wire.json(j) { try? secrets.set(account, d) }
     }
 
@@ -249,7 +259,9 @@ final class TailcatNode: @unchecked Sendable {
     private func startOnce() async -> String? {
         #if canImport(CTailcat)
         guard !disabled, let id = identity() else { return nil }
-        if let region = id["region"] {
+        // A relay kept from another map (or before the map was noted) is
+        // not used again: one of this map's is chosen.
+        if let region = id["region"], (id["region_map"] as? String) == Tailcat.relayMapURL {
             // A kept relay that has become slow from here (the device moved,
             // or the first choice was a poor one) makes every session
             // through it slow: the nearest one is chosen again. The address
