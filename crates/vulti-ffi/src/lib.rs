@@ -4266,6 +4266,7 @@ impl SessionInitiator {
             &IdentityAdapter(self.identity.as_ref()),
             &response,
             allowed.as_deref(),
+            &mut OsRng,
         )?;
         Ok(InitiatorResult {
             finish_message,

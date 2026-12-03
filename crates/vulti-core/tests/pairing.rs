@@ -21,7 +21,7 @@ fn connect(
     // The offer travels as a QR string.
     let offer = Offer::from_qr(&init.offer().to_qr())?;
     let (response, pending) = Responder::respond(&offer, b, b_allows, &mut OsRng)?;
-    let (finish, sa) = init.finish(a, &response, a_allows)?;
+    let (finish, sa) = init.finish(a, &response, a_allows, &mut OsRng)?;
     Ok((sa, pending.complete(&finish)?))
 }
 
@@ -62,7 +62,8 @@ fn replayed_reordered_and_reflected_messages_fail() {
 fn qr_round_trips_and_rejects_garbage() {
     let init = Initiator::new(Purpose::Reshare, &id(), &mut OsRng).unwrap();
     let qr = init.offer().to_qr();
-    assert!(qr.starts_with("VULTI1:") && qr.len() < 220);
+    // Version 2 (hybrid): 116 bytes as hex after the prefix.
+    assert!(qr.starts_with("VULTI1:") && qr.len() == 7 + 232);
     assert!(qr
         .bytes()
         .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b':'));
@@ -127,7 +128,7 @@ fn claiming_a_pinned_identity_without_its_key_fails() {
     let (response, _) =
         Responder::respond(init.offer(), &fake_phone, Some(&mac_pk), &mut OsRng).unwrap();
     assert!(matches!(
-        init.finish(&mac, &response, Some(&phone_pk)),
+        init.finish(&mac, &response, Some(&phone_pk), &mut OsRng),
         Err(Error::HandshakeFailed)
     ));
 
@@ -136,7 +137,7 @@ fn claiming_a_pinned_identity_without_its_key_fails() {
     let init = Initiator::new(Purpose::Unlock, &fake_mac, &mut OsRng).unwrap();
     let (response, pending) =
         Responder::respond(init.offer(), &phone, Some(&mac_pk), &mut OsRng).unwrap();
-    let (finish, _) = init.finish(&fake_mac, &response, Some(&phone_pk)).unwrap();
+    let (finish, _) = init.finish(&fake_mac, &response, Some(&phone_pk), &mut OsRng).unwrap();
     assert!(matches!(
         pending.complete(&finish),
         Err(Error::HandshakeFailed)
@@ -153,7 +154,7 @@ fn someone_who_did_not_see_the_qr_cannot_pair() {
     guessed.secret = [0u8; 16];
     let (response, _) = Responder::respond(&guessed, &attacker, None, &mut OsRng).unwrap();
     assert!(matches!(
-        init.finish(&mac, &response, None),
+        init.finish(&mac, &response, None, &mut OsRng),
         Err(Error::HandshakeFailed)
     ));
 }
@@ -165,14 +166,14 @@ fn tampering_with_handshake_messages_fails() {
         let init = Initiator::new(Purpose::Pair, &mac, &mut OsRng).unwrap();
         let (mut response, _) = Responder::respond(init.offer(), &phone, None, &mut OsRng).unwrap();
         response[i] ^= 1;
-        assert!(init.finish(&mac, &response, None).is_err(), "byte {i}");
+        assert!(init.finish(&mac, &response, None, &mut OsRng).is_err(), "byte {i}");
     }
     // A response recorded from one session is useless in another.
     let first = Initiator::new(Purpose::Pair, &mac, &mut OsRng).unwrap();
     let (old_response, _) = Responder::respond(first.offer(), &phone, None, &mut OsRng).unwrap();
     let second = Initiator::new(Purpose::Pair, &mac, &mut OsRng).unwrap();
     assert!(matches!(
-        second.finish(&mac, &old_response, None),
+        second.finish(&mac, &old_response, None, &mut OsRng),
         Err(Error::HandshakeFailed)
     ));
     // Changing the purpose in transit (pair → unlock) breaks the keys.
@@ -181,7 +182,7 @@ fn tampering_with_handshake_messages_fails() {
     altered.purpose = Purpose::Unlock;
     let (response, _) = Responder::respond(&altered, &phone, None, &mut OsRng).unwrap();
     assert!(matches!(
-        init.finish(&mac, &response, None),
+        init.finish(&mac, &response, None, &mut OsRng),
         Err(Error::HandshakeFailed)
     ));
 }

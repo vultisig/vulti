@@ -1,9 +1,10 @@
 # Hybrid post-quantum design (proposal)
 
-Status: **step 1 of section 10 built, not used by any format yet.**
-`seal3.rs` (hybrid seal, 5.1) and `group::VaultCurve`, which runs
-`sharing` and `unlock` on P-256 (every current format) or P-384. Tests:
-`tests/seal3.rs`, `tests/curve_p384.rs`. Written 2026-12-03. Section numbers
+Status: **steps 1 and 2 of section 10 built.** Step 1 is not used by any
+format yet: `seal3.rs` (the hybrid seal, 5.1) and `group::VaultCurve`, which
+runs `sharing` and `unlock` on P-256 (every current format) or P-384. Step 2
+is live: the handshake in `pairing.rs` (section 6, "As built"). Tests:
+`tests/seal3.rs`, `tests/curve_p384.rs`, `tests/pairing_v2.rs`. Written 2026-12-03. Section numbers
 like 6.7 refer to `docs/SPEC.md`. Statements marked **[unverified]** are
 about platforms and nobody has checked them on a device.
 
@@ -275,6 +276,32 @@ software keys (3.3). The identity keys stay P-256 + ML-DSA.
   finish except handshake data.
 
 This fixes row 2 (automatic sync) and adds post-quantum strength to row 3.
+
+**As built (step 2).** The confidentiality half, which is what traffic
+recorded today needs:
+- **Offer:** version byte 2 || purpose || session id (16) || P-256 identity
+  (33) || P-384 ephemeral (49) || QR secret (16). That's 116 bytes; the QR
+  text is `VULTI1:` and 232 hex characters, 239 in all.
+- **Response:** identity (33) || P-384 ephemeral (49) || ML-KEM-768 key
+  (1184) || tag (32) || DER signature. The tag is
+  `HKDF(salt = QR secret, x || th1, "vulti/hs2/confirm/r")`, so it is
+  checked before the KEM.
+- **Finish:** ML-KEM ciphertext (1088) || tag || DER signature.
+- **Keys:** the session keys, the initiator's tag and the code come from
+  `HKDF(salt = QR secret, x || ss || th2)`, labels `vulti/hs2/…`. A wrong
+  ciphertext fails at the initiator's tag.
+- **Not yet built:** the ML-DSA signatures and `id_fp` in the offer. Both
+  wait for the device keys (step 3), so the identity is still the 33-byte
+  P-256 key, and the offer is 116 bytes, not the 115 planned above.
+- **Compatibility:**
+  - `Initiator::new` makes version 2 offers.
+  - A responder still answers version 1 offers, until every device has
+    updated; then that path can be removed.
+  - An older build cannot read a version 2 code. It refuses it as
+    malformed, so all of a vault's devices need this build.
+  - The FFI API and the app wire protocol are unchanged: the three
+    messages are still opaque bytes, now about 2.3 KB more per handshake,
+    well under the 1 MB frame limit.
 
 ## 7. Other places that change
 

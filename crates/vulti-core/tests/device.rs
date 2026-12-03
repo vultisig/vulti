@@ -268,7 +268,7 @@ fn a_sync_session_keeps_its_purpose_and_both_sides_pin() {
     assert_eq!(offer.to_bytes()[1], 5, "sync is purpose byte 5");
     let (response, pending) =
         Responder::respond(&offer, &guest, Some(&[host_pk]), &mut OsRng).unwrap();
-    let (finish, mut h) = init.finish(&host, &response, Some(&[guest_pk])).unwrap();
+    let (finish, mut h) = init.finish(&host, &response, Some(&[guest_pk]), &mut OsRng).unwrap();
     let mut g = pending.complete(&finish).unwrap();
     assert_eq!((h.purpose, g.purpose), (Purpose::Sync, Purpose::Sync));
     let sealed = g.seal(b"{\"t\":\"sync_hello\"}").unwrap();
@@ -285,7 +285,7 @@ fn a_sync_session_keeps_its_purpose_and_both_sides_pin() {
     let (response, _) =
         Responder::respond(init.offer(), &stranger, Some(&[host_pk]), &mut OsRng).unwrap();
     assert!(matches!(
-        init.finish(&host, &response, Some(&[guest_pk])),
+        init.finish(&host, &response, Some(&[guest_pk]), &mut OsRng),
         Err(Error::UnknownDevice)
     ));
 }
@@ -307,7 +307,7 @@ fn a_sync_offer_cannot_pass_as_another_purpose() {
         altered.purpose = claimed;
         let (response, _) = Responder::respond(&altered, &guest, None, &mut OsRng).unwrap();
         assert!(matches!(
-            init.finish(&host, &response, None),
+            init.finish(&host, &response, None, &mut OsRng),
             Err(Error::HandshakeFailed)
         ));
     }
