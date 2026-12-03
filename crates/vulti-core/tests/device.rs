@@ -268,7 +268,9 @@ fn a_sync_session_keeps_its_purpose_and_both_sides_pin() {
     assert_eq!(offer.to_bytes()[1], 5, "sync is purpose byte 5");
     let (response, pending) =
         Responder::respond(&offer, &guest, Some(&[host_pk]), &mut OsRng).unwrap();
-    let (finish, mut h) = init.finish(&host, &response, Some(&[guest_pk]), &mut OsRng).unwrap();
+    let (finish, mut h) = init
+        .finish(&host, &response, Some(&[guest_pk]), &mut OsRng)
+        .unwrap();
     let mut g = pending.complete(&finish).unwrap();
     assert_eq!((h.purpose, g.purpose), (Purpose::Sync, Purpose::Sync));
     let sealed = g.seal(b"{\"t\":\"sync_hello\"}").unwrap();

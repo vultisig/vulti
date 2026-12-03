@@ -221,7 +221,7 @@ fn items_reach_a_locked_get_only_as_items_and_never_come_from_a_locked_device() 
     // A locked Get finds them by title and kind (SPEC.md 6.24, 6.25;
     // tests/cards.rs, tests/quick_items.rs), never by a host: no fill.
     let quick = QuickStore::rebuild(&device, &got.entries, 0, &mut OsRng).unwrap();
-    assert!(quick.len() > 0);
+    assert!(!quick.is_empty());
     assert!(quick.find(&device, "wifi.example").unwrap().is_empty());
     assert!(quick
         .get(&device, "wifi.example")
@@ -250,19 +250,40 @@ fn items_reach_a_locked_get_only_as_items_and_never_come_from_a_locked_device() 
 fn a_locked_device_adds_a_new_item_and_never_edits_one() {
     let (vault, u) = setup();
     let mut log = VaultLog::default();
-    let home = typed("h", item::WIFI, "Home", &[("ssid", "Home"), ("password", "w1f1")], "router", 10);
+    let home = typed(
+        "h",
+        item::WIFI,
+        "Home",
+        &[("ssid", "Home"), ("password", "w1f1")],
+        "router",
+        10,
+    );
     save(&vault, &u, &mut log, &home);
     u.reconcile(&vault, &mut log, NOW, &mut OsRng).unwrap();
 
     // A locked Add of a Wi-Fi network: a new entry at the next unlock, with a
     // derived id, everything it was given kept.
-    let farm = typed("chosen-by-device", item::WIFI, "Starlink Farm",
-        &[("ssid", "Starlink Farm"), ("password", "dish"), ("security", "WPA")], "shed", 20);
+    let farm = typed(
+        "chosen-by-device",
+        item::WIFI,
+        "Starlink Farm",
+        &[
+            ("ssid", "Starlink Farm"),
+            ("password", "dish"),
+            ("security", "WPA"),
+        ],
+        "shed",
+        20,
+    );
     let sealed = vault.seal_entry(&farm, &mut OsRng).unwrap();
     assert!(log.add(&sealed));
     let got = u.reconcile(&vault, &mut log, NOW, &mut OsRng).unwrap();
     assert_eq!((got.accepted, got.dropped), (1, 0));
-    let added = got.entries.iter().find(|e| e.id == vulti_core::sync::accepted_entry_id(&sealed)).unwrap();
+    let added = got
+        .entries
+        .iter()
+        .find(|e| e.id == vulti_core::sync::accepted_entry_id(&sealed))
+        .unwrap();
     assert_eq!(added.item, farm.item);
     assert_eq!(added.notes, "shed");
     assert_eq!((added.created_at, added.updated_at), (NOW, NOW));
@@ -273,12 +294,19 @@ fn a_locked_device_adds_a_new_item_and_never_edits_one() {
     assert!(log.add(&again));
     let got = u.reconcile(&vault, &mut log, NOW, &mut OsRng).unwrap();
     assert_eq!(got.accepted, 1);
-    assert_eq!(got.entries.iter().filter(|e| e.item == farm.item).count(), 2);
+    assert_eq!(
+        got.entries.iter().filter(|e| e.item == farm.item).count(),
+        2
+    );
 
     // Never an edit of an existing item, nor a delete.
     let mut edit = home.clone();
     edit.edit_of = Some(String::new());
-    edit.item.as_mut().unwrap().fields.insert("password".into(), "stolen".into());
+    edit.item
+        .as_mut()
+        .unwrap()
+        .fields
+        .insert("password".into(), "stolen".into());
     let mut gone = home.clone();
     gone.deleted = true;
     for e in [&edit, &gone] {

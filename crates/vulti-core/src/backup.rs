@@ -213,6 +213,7 @@ impl UnlockedVault {
     /// of the vault's live files (`Reconciled::blobs`), or none when the
     /// user leaves files out (`with_files = false`). Refuses a vault that is
     /// not this session's.
+    #[allow(clippy::too_many_arguments)]
     pub fn backup_header(
         &self,
         vault: &VaultPublic,

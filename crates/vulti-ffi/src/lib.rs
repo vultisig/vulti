@@ -739,20 +739,29 @@ pub struct SecondFactor {
 
 impl From<SecondFactor> for vault::SecondFactor {
     fn from(f: SecondFactor) -> Self {
-        Self { method: f.method, detail: f.detail }
+        Self {
+            method: f.method,
+            detail: f.detail,
+        }
     }
 }
 
 impl From<vault::SecondFactor> for SecondFactor {
     fn from(f: vault::SecondFactor) -> Self {
-        Self { method: f.method, detail: f.detail }
+        Self {
+            method: f.method,
+            detail: f.detail,
+        }
     }
 }
 
 /// The second-factor methods, in menu order.
 #[uniffi::export]
 pub fn second_factor_methods() -> Vec<String> {
-    vault::SECOND_FACTOR_METHODS.iter().map(|s| s.to_string()).collect()
+    vault::SECOND_FACTOR_METHODS
+        .iter()
+        .map(|s| s.to_string())
+        .collect()
 }
 
 /// A method's words: "Authenticator app", "Text message", "Email",
@@ -2090,7 +2099,12 @@ impl UnlockedVault {
         let usage: Vec<UsageRecord> = got
             .entries
             .iter()
-            .filter_map(|e| Some(UsageRecord { device: uses_of(&e.id)?, notes: e.notes.clone() }))
+            .filter_map(|e| {
+                Some(UsageRecord {
+                    device: uses_of(&e.id)?,
+                    notes: e.notes.clone(),
+                })
+            })
             .collect();
         got.entries.retain(|e| uses_of(&e.id).is_none());
         // Activity records: what happened, never logins.
@@ -2297,8 +2311,16 @@ fn usage_records(usage: &[UsageRecord]) -> Vec<(u8, vulti_core::usage::Record)> 
 /// record). `None` when nothing is new: write nothing. Write it when the
 /// Recent record is written, and save it the same way.
 #[uniffi::export]
-pub fn uses_entry(device: u8, usage: Vec<UsageRecord>, own: Vec<RecentUse>, at: u64) -> Option<Entry> {
-    let prev = usage_records(&usage).into_iter().find(|(d, _)| *d == device).map(|(_, r)| r);
+pub fn uses_entry(
+    device: u8,
+    usage: Vec<UsageRecord>,
+    own: Vec<RecentUse>,
+    at: u64,
+) -> Option<Entry> {
+    let prev = usage_records(&usage)
+        .into_iter()
+        .find(|(d, _)| *d == device)
+        .map(|(_, r)| r);
     let own: Vec<(String, u64)> = own.into_iter().map(|u| (u.id, u.used_at)).collect();
     let r = vulti_core::usage::add(prev, &own, at)?;
     Some(Entry {
@@ -2341,7 +2363,11 @@ pub fn entry_usage(usage: Vec<UsageRecord>, id: String, now: u64) -> EntryUsage 
         recent: u.recent,
         last_used: u.last_used,
         months: u.months,
-        devices: u.devices.into_iter().map(|(device, count)| DeviceUses { device, count }).collect(),
+        devices: u
+            .devices
+            .into_iter()
+            .map(|(device, count)| DeviceUses { device, count })
+            .collect(),
     }
 }
 
@@ -2353,10 +2379,19 @@ pub fn usage_line(usage: EntryUsage, devices: Vec<DeviceSeen>) -> Option<String>
     if usage.total == 0 {
         return None;
     }
-    let mut s = if usage.total == 1 { "Used once".to_string() } else { format!("Used {} times", usage.total) };
+    let mut s = if usage.total == 1 {
+        "Used once".to_string()
+    } else {
+        format!("Used {} times", usage.total)
+    };
     if usage.devices.len() > 1 {
         if let Some(top) = usage.devices.first().filter(|d| d.count * 2 > usage.total) {
-            if let Some(name) = devices.iter().find(|d| d.id == top.device).map(|d| d.name.trim()).filter(|n| !n.is_empty()) {
+            if let Some(name) = devices
+                .iter()
+                .find(|d| d.id == top.device)
+                .map(|d| d.name.trim())
+                .filter(|n| !n.is_empty())
+            {
                 s.push_str(&format!(" · mostly on {name}"));
             }
         }

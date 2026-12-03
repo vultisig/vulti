@@ -137,7 +137,9 @@ fn claiming_a_pinned_identity_without_its_key_fails() {
     let init = Initiator::new(Purpose::Unlock, &fake_mac, &mut OsRng).unwrap();
     let (response, pending) =
         Responder::respond(init.offer(), &phone, Some(&mac_pk), &mut OsRng).unwrap();
-    let (finish, _) = init.finish(&fake_mac, &response, Some(&phone_pk), &mut OsRng).unwrap();
+    let (finish, _) = init
+        .finish(&fake_mac, &response, Some(&phone_pk), &mut OsRng)
+        .unwrap();
     assert!(matches!(
         pending.complete(&finish),
         Err(Error::HandshakeFailed)
@@ -166,7 +168,10 @@ fn tampering_with_handshake_messages_fails() {
         let init = Initiator::new(Purpose::Pair, &mac, &mut OsRng).unwrap();
         let (mut response, _) = Responder::respond(init.offer(), &phone, None, &mut OsRng).unwrap();
         response[i] ^= 1;
-        assert!(init.finish(&mac, &response, None, &mut OsRng).is_err(), "byte {i}");
+        assert!(
+            init.finish(&mac, &response, None, &mut OsRng).is_err(),
+            "byte {i}"
+        );
     }
     // A response recorded from one session is useless in another.
     let first = Initiator::new(Purpose::Pair, &mac, &mut OsRng).unwrap();
