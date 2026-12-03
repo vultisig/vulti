@@ -52,13 +52,20 @@ public material and the log can open it once the discrete log on P-256 falls.
 | Combining the two halves into a key | HKDF-SHA256 over both shared secrets **and** both ciphertexts and public keys | n/a |
 | Symmetric | ChaCha20-Poly1305 / XChaCha20-Poly1305, unchanged (256-bit keys are already post-quantum) | n/a |
 
-**Curve for the classical half:**
+**Curve for the classical half.** The rule (decided 2026-12-03): **P-256
+is never what stands between an attacker and anything.** Every adversarial
+function uses P-384, or is hybrid with a post-quantum or symmetric half that
+holds on its own if P-256 is broken. Section 3.3 lists every remaining use of
+P-256 and why each is allowed.
 - **P-384 for every key the core holds in software:** the threshold key `x`,
-  the entry key `e`, the retire key and the seal ephemerals. The NSA still
-  approves P-384, and every format changes anyway, so moving costs little
-  extra. The RustCrypto `p384` crate has the same API as `p256`.
-- **P-256 only where hardware requires it:** the identity key and the device
-  key. The Secure Enclave, StrongBox and TPM keys are P-256 (5.1).
+  the entry key `e`, the retire key, the decoy vault's keys, the seal
+  ephemerals and the handshake ephemerals. The NSA still approves P-384, and
+  every format changes anyway, so moving costs little extra. The RustCrypto
+  `p384` crate has the same API as `p256`.
+- **P-256 only where hardware forces it, and never alone:** the identity key
+  and the device key. The Secure Enclave, StrongBox and TPM keys are P-256
+  (5.1). Each is paired with an ML-DSA or ML-KEM key that holds by itself
+  (section 4).
 
 **Parameter sets.** Use ML-KEM-768 and ML-DSA-65, the sets Apple's Secure
 Enclave and X-Wing use. CNSA 2.0 asks National Security Systems for 1024 and
@@ -87,6 +94,30 @@ post-quantum key at rest is as safe as the hardware gate around it. While in
 use it sits in process memory, like the key share today (5.1). That is weaker
 than the Enclave on Apple, but malware inside the app is already outside
 the threat model (4.2).
+
+### 3.3 Where P-256 remains
+
+Each use of P-256 in the new design, checked against the rule in 3.1. "If
+P-256 falls" says what an attacker who can compute discrete logs on P-256
+gains from that use alone.
+
+| Use | Why P-256 | If P-256 falls | Allowed because |
+|---|---|---|---|
+| Identity key, ECDSA (`pairing.rs`) | The only signing curve in the Secure Enclave, StrongBox and most TPMs | Nothing: a handshake also needs the ML-DSA signature | Hardware-forced, hybrid with AND |
+| Device key, ECDH: quick tier, vault slots, unsynced notes, share packages, device packages (`quick.rs`, `vaults.rs`, `share.rs`, `device.rs`) | The only key-agreement curve in that hardware | Nothing: each derivation also needs `K_q` or the ML-KEM half (4.1, 4.2) | Hardware-forced, hybrid |
+| Software fallbacks of those two keys (Apple, Windows, Linux without the hardware) | One curve per role, so the protocol has no second path | As above | Same as the hardware key they stand in for |
+| Hash-to-curve onto P-256 for the quick tier and vault slots | It feeds the P-256 device key | Nothing: the point is a public hash of the input (6.7) | Not a secret; input to a hardware-forced key |
+| Shamir shares `k_j` (5.3) | The P-256 scalar field is a 256-bit prime field the code already has | Nothing: this is modular arithmetic, not a curve. No discrete-log assumption is involved, and no point `k·G` is ever formed | No curve is used |
+| Passkeys, ES256 (`passkey.rs`) | WebAuthn: the website picks the algorithm, and ES256 is what sites accept | Forged sign-ins to sites, from the public key the site holds. This is true of every passkey, in any app. | **The one exception**, outside Vulti's control. Revisit when WebAuthn and sites take ML-DSA. |
+
+Everything else that uses P-256 today moves to P-384 + ML-KEM / ML-DSA in
+version 3:
+- the threshold key, the DKG, partials and DLEQ proofs;
+- the entry key, records, the backup header and activity cells;
+- the retire key;
+- the decoy vault's key;
+- the emergency share `s_4` and its restore (`emergency::restore_pair`);
+- the handshake ephemerals.
 
 ## 4. Per-device keys
 
@@ -152,8 +183,13 @@ m (32 random bytes)
   ├─ (dk, ek) = ML-KEM.KeyGen(seed = HKDF(m, "vulti/entry-kem/v3", 64 bytes))
   ├─ retire   = ECDSA-P384(HKDF(m, "vulti/retire-ec/v3")) + ML-DSA-65(seed = HKDF(m, "vulti/retire-pq/v3"))
   ├─ author   = HKDF(m, "vulti/author-key/v3")      (HMAC, symmetric, already PQ)
-  └─ local    = HKDF(m, "vulti/local/v3/" || label)
+  ├─ local    = HKDF(m, "vulti/local/v3/" || label)
+  └─ decoy m  = HKDF(m, "vulti/decoy/v3")           → the decoy vault's keys, derived the same way
 ```
+
+The decoy vault (6.12) is a vault in its own right, so its keys follow the
+same rule. Today its scalar is P-256 and its `E` is public, so a P-256 break
+would open the decoy and show it to be one.
 
 - `VaultPublic` v3 = `{E, ek, retire_ec_public, retire_pq_public, wrapped_m}`,
   about 3.3 KB.
@@ -172,8 +208,10 @@ information-theoretic, though: it holds even against a quantum computer.
 
 - Each member `j` gets, as now, its share `s_j` of `x` (P-384, Feldman
   commitments, DLEQ proofs on unlock). It also gets **`k_j`, a 2-of-n Shamir
-  share of a random scalar `k`**, over the P-384 scalar field. This reuses
-  `lagrange_at_zero` in `group.rs`.
+  share of a random scalar `k`**, over the **P-256** scalar field (32 bytes),
+  reusing `lagrange_at_zero::<NistP256>` in `group.rs`. Shamir is secure
+  in any field large enough for the secret, so 256 bits is plenty; the
+  smaller field keeps the emergency picture at 84 bytes, not 100.
 - **No commitments to `k` are ever published.** `k·G` would give `k` away
   under the attack being defended against.
 - `wrapped_m = 0x03 || R || ChaCha20-Poly1305(KDF(x·R || k || R || P,
@@ -216,18 +254,22 @@ model already trusts (4.2, "compromised device at creation").
 ## 6. Handshake (replaces part of 6.2)
 
 The ML-KEM ephemeral rides the existing three messages, so there is **no
-extra round trip and the QR code does not grow**:
+extra round trip**. The ECDH ephemerals move to **P-384**, because they are
+software keys (3.3). The identity keys stay P-256 + ML-DSA.
 
 - **Offer (QR), version 0x02:** the 33-byte identity key is replaced by a
   32-byte `id_fp = SHA-256("vulti/id/v3" || P-256 identity || ML-DSA
   identity)`. The full keys come in-band. On first pairing, the responder
-  checks them against `id_fp` from the QR it scanned.
+  checks them against `id_fp` from the QR it scanned. The initiator's
+  ephemeral is a 49-byte P-384 point. The offer goes from 100 to 115 bytes:
+  230 hex characters, and the QR stays in alphanumeric mode.
 - **Response:** as now, plus the responder's full identity keys and a fresh
   ML-KEM-768 encapsulation key `ek_r` (software, one-time). `th1` covers them.
   The responder signs `th1` with **both** identity keys.
 - **Finish:** the initiator encapsulates to `ek_r` and sends `ct` and its
   full identity keys. It signs `th2 = SHA-256(th1 || ct)` with both keys.
-- **Session keys:** `HKDF(salt = QR secret, ikm = ECDH_x || ss_kem || th2)`.
+- **Session keys:** `HKDF(salt = QR secret, ikm = ECDH_x (P-384) || ss_kem
+  || th2)`.
   The confirm values are derived as now from the pre-KEM keys, and both
   sides also check `th2` through the signatures. Nothing is sent before the
   finish except handshake data.
@@ -243,7 +285,7 @@ This fixes row 2 (automatic sync) and adds post-quantum strength to row 3.
 | `unlock.rs`, `sharing.rs`, `group.rs` | Made generic over the curve (P-384 for the vault); `KeyShare.pq`; trusted-dealer rekey |
 | `pairing.rs` | Section 6; roster with two keys per device |
 | `quick.rs`, `vaults.rs` | Section 4.1 derivation; store `"v": 3` |
-| `emergency.rs`, picture | The payload grows by 32 bytes (`k_4`) and P-384 scalars are 48 bytes. Check that the picture form still has room **[open]**. |
+| `emergency.rs`, picture | Body: epoch (4) + P-384 share `s_4` (48) + `k_4` (32) = **84 bytes**, up from 36. The picture itself stays at **160 bits**: under the hidden picture key (SPEC 6.18, branch `worktree-hidden-picture-key`) it holds only a 16-byte key `K` plus a check, and the body is sealed under `K` as sealed-share **format 2**: format byte (also in the AAD) || nonce (12) || ciphertext || tag (16) = 113 bytes, kept on the devices. Format 1 is today's 36-byte body (65 bytes). This is defined in SPEC 6.18 "Sealing" on that branch, spec only so far. The one-device QR code grows to about 400–450 bytes at P-384 (around QR version 20, level M). |
 | Apple `DeviceKeys.swift` | Add `SecureEnclave.MLKEM768`, `SecureEnclave.MLDSA65` |
 | Android `Keys.kt` | Android 17+: ML-DSA via `KeyPairGenerator`; otherwise software keys wrapped by Keystore AES |
 | Desktop `TpmWire.kt`, `WindowsKeys.kt` | v1.85 commands where present, else software keys sealed to the TPM |
@@ -301,6 +343,17 @@ still open.
    half (stronger), or the uniform `K_q` design of 4.1 (simpler).
 5. **Crates:** libcrux (decided). RustCrypto `ml-kem` is a dev-dependency
    only, as an independent implementation the tests cross-check against.
+6. **P-256 only where it is not what stands between an attacker and
+   anything** (decided). See 3.1 and 3.3. Records stay on P-384 + ML-KEM.
+   The cost was measured on an Apple M5 Max in release builds, before the
+   decision:
+   - opening a record takes 663 µs instead of 155 µs, so 1,000 records take
+     625 ms at unlock instead of 162 ms. Almost all of that is P-384:
+     ML-KEM-768 takes 7–9 µs per operation;
+   - a record grows by 1,105 bytes, so a short login goes from 298 to about
+     1,403 bytes;
+   - the hybrid seal adds 258 KB of code to the library;
+   - phones have not been measured.
 
 ## 10. Order of work
 
