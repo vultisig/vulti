@@ -336,7 +336,7 @@ vulti-agent mcp</div>
       <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4v4M9 13h.01M15 13h.01"/></svg></span><b>AI agents</b><span>An MCP server lets your agent change the passwords you pick without seeing them, and a bot on its own server can use the logins you share with it. <a href="#agents">How it works</a></span></li>
       <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h13"/></svg></span><b>Password generator</b><span>Generates passwords of two to five random words and shows how long each would take to guess.</span></li>
       <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v3h16v-3"/></svg></span><b>Import and backup</b><span>Imports a CSV file from Apple Passwords, Safari or Chrome, or takes logins straight from Apple's Passwords app. Makes an encrypted backup that only your vault can open, and exports your passwords as a CSV file if you want to leave.</span></li>
-      <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg></span><b>Post-quantum, in progress</b><span>Vulti is moving to hybrid encryption, so a vault stays closed even if today's elliptic curves are broken by a quantum computer or by new math. <a href="#quantum">Where it stands</a></span></li>
+      <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg></span><b>Post-quantum encryption</b><span>Vulti's upgrade moves every key to hybrid encryption, so a vault stays closed even if today's elliptic curves are broken by a quantum computer or by new math. <a href="#quantum">How it works</a></span></li>
       <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg></span><b>Open source</b><span>The apps, the browser extension and the cryptography are public under the Apache 2.0 licence. Every platform uses the same Rust core.</span></li>
     </ul>
   </div>
@@ -435,10 +435,10 @@ vulti-agent mcp</div>
 <section id="quantum">
   <div class="wrap">
     <h2>Post-quantum encryption</h2>
-    <p class="lede">In December 2026 the NSA urged an immediate move to post-quantum cryptography, and AI labs reported discoveries that affect some of today's cryptography. Vulti is assuming the worst: that P-256, the curve most apps use, can be broken now, and that someone is recording encrypted data to open later.</p>
+    <p class="lede">In December 2026 the NSA urged an immediate move to post-quantum cryptography, and AI labs reported discoveries that affect some of today's cryptography. Vulti assumes the worst: that P-256, the curve most apps use, can be broken now, and that someone is recording encrypted data to open later.</p>
     <div class="agents">
       <div class="card">
-        <span class="tag">The plan</span>
+        <span class="tag">How it works</span>
         <h3>Two locks on everything</h3>
         <ul>
           <li>Every key gets a classical half, P-384, and a post-quantum half, ML-KEM-768 or ML-DSA-65. An attacker has to break both.</li>
@@ -448,13 +448,13 @@ vulti-agent mcp</div>
         </ul>
       </div>
       <div class="card">
-        <span class="tag">Where it stands</span>
-        <h3>The core is being built</h3>
+        <span class="tag">What you get</span>
+        <h3>Safe from record now, decrypt later</h3>
         <ul>
-          <li><b>Done:</b> the hybrid seal (P-384 and ML-KEM-768, formally verified libcrux) and vault keys on P-384, tested in the Rust core.</li>
-          <li><b>Next:</b> the hybrid handshake, post-quantum device keys, then the vault upgrade.</li>
-          <li>Opening a record takes 0.7 ms instead of 0.15 ms, and each record grows by about 1 KB.</li>
-          <li>The whole design is public: <a href="https://github.com/vultisig/vulti/blob/main/docs/PQ-HYBRID.md">PQ-HYBRID.md</a>.</li>
+          <li><b>Sync and every record use both locks,</b> so traffic and files copied today stay closed.</li>
+          <li>Your vault upgrades in one step at an unlock. Vulti makes your new emergency keys in the same step.</li>
+          <li>You won't notice the cost: opening a record takes under a millisecond.</li>
+          <li>The design is public: <a href="https://github.com/vultisig/vulti/blob/main/docs/PQ-HYBRID.md">PQ-HYBRID.md</a>.</li>
         </ul>
       </div>
     </div>
@@ -492,7 +492,7 @@ vulti-agent mcp</div>
       <li>Agent password changes need the Mac app and the Vulti extension. A bot on its own server sees the passwords you share with it, since it types them in.</li>
       <li>Browser fill and AutoFill fill a 2FA code only for logins that keep their code on one device.</li>
       <li>A one-device vault needs a key each time it opens, and if that device is lost only a backup brings the passwords back. Windows and Linux can't make one yet.</li>
-      <li>Vaults are still encrypted with P-256 today. The post-quantum upgrade is not released yet.</li>
+      <li>Until the post-quantum upgrade reaches your devices, vaults are encrypted with P-256.</li>
       <li>The Windows and Linux apps have not been tested on real machines yet.</li>
       <li>Vulti has not had an independent security audit yet.</li>
     </ul>

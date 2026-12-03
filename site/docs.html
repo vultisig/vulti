@@ -305,16 +305,16 @@
 <section class="feature" id="quantum">
   <p class="group">Protection and recovery</p>
   <h2>Post-quantum encryption</h2>
-  <p class="desc">Vulti is moving every key to hybrid encryption: a classical half and a post-quantum half. Not released yet.</p>
+  <p class="desc">Vulti is moving every key to hybrid encryption: a classical half and a post-quantum half, so it stays closed even if one is broken.</p>
   <div class="body noimg">
     <div>
       <h3>How to use</h3>
-      <p>Nothing yet. When it ships:</p><ul><li>Update Vulti on every device of a vault first.</li><li>At an unlock, <b>Upgrade vault security</b> re-encrypts the vault in one step.</li><li>Make a new emergency key, or new keys for a one-device vault, in the same step. Old keys can't open the upgraded vault.</li><li>Delete old exported backups and destroy old emergency keys. They stay readable to anyone who breaks P-256.</li></ul>
+      <p>When the upgrade reaches your devices:</p><ul><li>Update Vulti on every device of a vault first.</li><li>At an unlock, <b>Upgrade vault security</b> re-encrypts the vault in one step.</li><li>Make a new emergency key, or new keys for a one-device vault, in the same step. Old keys can't open the upgraded vault.</li><li>Delete old exported backups and destroy old emergency keys. They stay readable to anyone who breaks P-256.</li></ul>
     </div>
   </div>
   <div class="tech">
     <h3>How it works</h3>
-    <p>The design assumes someone can compute discrete logs on P-256 now or soon, and may be recording data to open later, and that ML-KEM or ML-DSA could also fail. So each key pairs P-384 with ML-KEM-768 (encryption) or ML-DSA-65 (signatures), and an attacker has to break both.</p><p>P-256 stays only where hardware forces it (Secure Enclave, StrongBox and TPM keys), always paired with a post-quantum key that holds on its own, and in passkeys, whose algorithm sites choose.</p><p>The vault key is wrapped by threshold ECDH on P-384 and a Shamir-shared key, which holds against a quantum computer. The handshake adds an ML-KEM exchange within the same three messages.</p><p>Built so far: the hybrid seal (libcrux ML-KEM-768, cross-checked against RustCrypto) and the vault's group code on P-384. Measured on an M5 Max, opening a record takes 663 µs instead of 155 µs, and a record grows by 1,105 bytes. Design: <a href="https://github.com/vultisig/vulti/blob/main/docs/PQ-HYBRID.md">PQ-HYBRID.md</a>.</p>
+    <p>The design assumes someone can compute discrete logs on P-256 now or soon, and may be recording data to open later, and that ML-KEM or ML-DSA could also fail. So each key pairs P-384 with ML-KEM-768 (encryption) or ML-DSA-65 (signatures), and an attacker has to break both.</p><p>P-256 stays only where hardware forces it (Secure Enclave, StrongBox and TPM keys), always paired with a post-quantum key that holds on its own, and in passkeys, whose algorithm sites choose.</p><p>The vault key is wrapped by threshold ECDH on P-384 and a Shamir-shared key, which holds against a quantum computer. The handshake adds an ML-KEM exchange within the same three messages.</p><p>ML-KEM comes from libcrux, which is formally verified, and is cross-checked against RustCrypto. Measured on an M5 Max, opening a record takes 663 µs instead of 155 µs, and a record grows by 1,105 bytes. Design: <a href="https://github.com/vultisig/vulti/blob/main/docs/PQ-HYBRID.md">PQ-HYBRID.md</a>.</p>
   </div>
 </section>
 <section class="feature" id="limits">

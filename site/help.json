@@ -574,10 +574,10 @@
     "id": "quantum",
     "group": "Protection and recovery",
     "title": "Post-quantum encryption",
-    "desc": "Vulti is moving every key to hybrid encryption: a classical half and a post-quantum half. Not released yet.",
+    "desc": "Vulti is moving every key to hybrid encryption: a classical half and a post-quantum half, so it stays closed even if one is broken.",
     "use": [
      {
-      "p": "Nothing yet. When it ships:"
+      "p": "When the upgrade reaches your devices:"
      },
      {
       "ul": [
@@ -600,7 +600,7 @@
       "p": "The vault key is wrapped by threshold ECDH on P-384 and a Shamir-shared key, which holds against a quantum computer. The handshake adds an ML-KEM exchange within the same three messages."
      },
      {
-      "p": "Built so far: the hybrid seal (libcrux ML-KEM-768, cross-checked against RustCrypto) and the vault's group code on P-384. Measured on an M5 Max, opening a record takes 663 µs instead of 155 µs, and a record grows by 1,105 bytes. Design: [PQ-HYBRID.md](https://github.com/vultisig/vulti/blob/main/docs/PQ-HYBRID.md)."
+      "p": "ML-KEM comes from libcrux, which is formally verified, and is cross-checked against RustCrypto. Measured on an M5 Max, opening a record takes 663 µs instead of 155 µs, and a record grows by 1,105 bytes. Design: [PQ-HYBRID.md](https://github.com/vultisig/vulti/blob/main/docs/PQ-HYBRID.md)."
      }
     ]
    },
