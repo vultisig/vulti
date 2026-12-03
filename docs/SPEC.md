@@ -16,15 +16,16 @@ None of this code has been independently audited (10.5).
 ## 1. Purpose and scope
 
 Vulti is a password manager. Its vault is protected by a key that is split
-2-of-3: across three of the owner's devices, or across two devices and an
-offline emergency key (6.21). The devices can be any mix of Macs, iPhones,
+2-of-3: across three of the owner's devices, across two devices and an
+offline emergency key (6.21), or across one device and two emergency keys
+(6.27). The devices can be any mix of Macs, iPhones,
 Android phones and Windows or Linux computers. There is no server and no
 account; the devices talk to each other on the local network.
 
 The owner's requirements are:
 
 1. **Full tier.** Any two shares together can read everything in the vault:
-   two devices, or one device and the emergency key. A full unlock between
+   two devices, or one device and an emergency key. A full unlock between
    two devices is started by scanning a QR code shown by one with the other.
 2. **Quick tier.** A single device, after biometrics or the device passcode,
    can look up the username and password for one site at a time. The lookup
@@ -39,7 +40,8 @@ The owner's requirements are:
    merged into the vault at the next full unlock.
 4. **Lost device.** Two remaining shares (two devices, or one device and the
    emergency key) run a reshare that brings in a new device and makes the
-   lost device's key share useless.
+   lost device's key share useless. A one-device vault comes back from a
+   backup and both its keys (6.27).
 5. **Browser extensions** for fast fill and fast save, and the platforms'
    own AutoFill.
 
@@ -65,15 +67,17 @@ The apps talk to each other over the local network only
 
 These words are used with one meaning throughout.
 
-- **Device**: one of the devices of a vault, two or three. Each has a
+- **Device**: one of the devices of a vault, one, two or three. Each has a
   **device id**, 1, 2 or 3, which is also the x-coordinate of its key share.
   The setup host is 1 and the others 2 and 3 in the order they joined; a
   replacement takes the lost device's id. Nothing ties an id to a kind of
   device.
-- **Emergency key**: a key share with id 4, kept offline (6.18). The
+- **Emergency key**: a key share with id 4, kept offline (6.18); a
+  one-device vault has a second, id 5 (6.27). The
   bindings fix the threshold at 2; the members are `[1, 2, 3]` (three
-  devices), `[1, 2, 3, 4]` (three devices and a key) or `[1, 2, 4]` (two
-  devices and a key) (`crates/vulti-ffi/src/lib.rs`).
+  devices), `[1, 2, 3, 4]` (three devices and a key), `[1, 2, 4]` (two
+  devices and a key) or `[1, 4, 5]` (one device and two keys)
+  (`crates/vulti-ffi/src/lib.rs`).
 - **Key share**: a device's Shamir share `s_i` of the threshold secret.
 - **Threshold key**: the vault's 2-of-3 public key `P = x·G`. The secret `x`
   is never computed anywhere.
@@ -215,7 +219,10 @@ Notes on the table:
 - **Malware inside the app at the moment of a quick-tier approval** (section
   10.1).
 - **Two compromised devices, or one device and the emergency key.** Two
-  shares are the threshold.
+  shares are the threshold. In a one-device vault the key is used every
+  day and so tends to be kept near the device (6.27).
+- **Both keys of a one-device vault and a backup of it** (6.27), with no
+  device.
 - **A compromised device at the moment the vault is created.** The vault is
   created on one device (the setup host), which generates `e` in its memory
   before wrapping it (`VaultPublic::create_unlocked`). The host then stays
@@ -393,7 +400,8 @@ Flow as run by the apps (`docs/APP-PROTOCOL.md` "Setup";
 1. **Pair.** The host (any device: a computer or a phone) is device 1. It
    shows one QR per other device (purpose Pair, `allowed = None`); they
    become devices 2 and 3 in the order they scan (two devices: only 2, and
-   the emergency key is 4, 6.21). Nothing is confirmed by the user.
+   the emergency key is 4, 6.21; one device: no pairing at all, 6.27).
+   Nothing is confirmed by the user.
 2. **Roster.** The host builds the roster (id → identity key) and sends it
    to both guests. Device 2 then opens a session with device 3, each pinning
    the other's identity key from the roster. The handshake and everything
@@ -1456,6 +1464,18 @@ devices; nothing does that. If two shares are lost (two of three devices,
 or a device and the emergency key), the vault and every backup of it are
 lost with them.
 
+**Version 2: the vault's public part** (6.27; not built yet). Version 2
+adds, between the version and the header length, a public length (u32 BE)
+and the vault's public part in the clear: JSON `{p, sealed_e}`, the
+threshold key and `e` sealed to it, as in the vault blob (6.3 step 7).
+They are public material (5.1) and open nothing alone; with two shares of
+the vault they open `e`, and so the header, on a device that has never
+held the vault: the restore of a one-device vault on a new device (6.27).
+Every vault writes version 2, the decoy too (with its own `P`), so a real
+vault's and its decoy's backups still look alike; the file now also shows
+which vault it is from to whoever has another of its backups. Readers
+accept 1 and 2.
+
 **Plain CSV.** `logins_csv`: header `Title,URL,Username,Password,Notes,OTPAuth`
 (the layout Apple Passwords and Safari export; Chrome, Firefox, 1Password and
 Bitwarden import it by column name), one row per login: every entry that is
@@ -1491,7 +1511,8 @@ smoke tests, `apple/Harness/EmergencyTest.swift` and `emergencyTest` in
 and `picture/rs.rs` (unit tests) as well.
 
 The emergency key is for when two devices of a three-device vault are lost,
-or one of a two-device vault (decision 14, 6.21). It is a Shamir share,
+or one of a two-device vault (decision 14, 6.21). A one-device vault has two
+and uses one at every full unlock (6.27). It is a Shamir share,
 id 4, of the same 2-of-n polynomial, kept offline as a
 QR code under a passphrase, or as a picture with no passphrase (below,
 "The picture"). The threshold stays 2: the key and any one
@@ -1548,8 +1569,9 @@ followed by Add device, so a key is used once.
 name. The passphrase opens the QR before any approval ("Wrong passphrase"
 otherwise). One approval then finds the vault for the name, `share_for`
 checks the key against the device's share, and the two shares unlock the
-vault on that device, with no link. Its list says "Opened with your
-emergency key" and offers Add device: the device hosts a reshare in which
+vault on that device, with no link. Its list's footer, where a linked
+vault names its link, says "Opened with your key" and offers Add device
+(6.27): the device hosts a reshare in which
 it and the key (id 4, from memory) deal to `[1, 2, 3]`, the new device
 taking the lower free id. A second Add device, now with two devices,
 brings in the third. Then a new key is exported.
@@ -1640,8 +1662,8 @@ devices can open the vault. Keep it off your devices.").
   marks). **What breaks it**: cropping into the frame, rotation beyond
   about a third of a degree, perspective, so a photo of a print (not
   supported: the reader looks for an upright square; reading through the
-  camera would need corner finding and lighting correction, and was not
-  built), recolouring that brings the marks within about 0.15 of the
+  camera needs corner finding and lighting correction, specified with
+  one-device vaults in 6.27 and not built yet), recolouring that brings the marks within about 0.15 of the
   ground, heavy blur, and drawing over many marks.
 - **A found picture.** To someone who does not know Vulti draws these, it
   is a pleasant pattern with a signature scribble. Someone who knows Vulti
@@ -1857,7 +1879,8 @@ devices)"; screens: `docs/APP-UI.md` "Adding a vault". Tests:
 
 A vault can be set up with two devices instead of three: any two, phones
 or computers. The emergency key (6.18) is then the third share, made at setup
-and not optional. Two devices is the default; three is offered beside it.
+and not optional. Three devices is the default (it was two); two and one
+(6.27) are offered beside it.
 
 - **The sharing.** Still 2-of-3, the same polynomial and threshold, over
   members 1, 2 and 4: the two devices and the emergency key. The host
@@ -2030,6 +2053,9 @@ piece for that login on B, is no code.
 **Fill.** Browser fill and system AutoFill have no second device at hand:
 they fill a code only when it is kept on one device.
 
+A one-device vault has no other device to send a piece to: its codes show
+only while it is unlocked, unless kept on one device (6.27).
+
 **Code on one device.** A per-login switch in the entry form (`alone`).
 On, the code is whole in every quick store and package, as before, and
 fills; it is a choice to trade the second factor for convenience.
@@ -2081,6 +2107,193 @@ less those in `mine` (`changed_since`). A deletion is not counted, nor a
 change in the same second as `seen`. Saving the main vault (an unlock)
 moves `seen` to now and clears `mine` and `news`. A host from before this
 sends no count, and nothing shows.
+
+### 6.27 One-device vaults
+
+**Partly built.** Built (core, Apple, Android): setup on one
+device, the two keys and their checks, opening with either key, Add device
+with either key (as built: to `[1, 2, 3]`, below). Not built: Make new keys,
+backup version 2 and Restore on a new device, the backup reminder, the
+one-device wording of a locked Get's codes and CVVs, Rename, the camera
+reading the picture. Sources: `vulti-core/src/emergency.rs` (`SPARE_ID`,
+`ONE_DEVICE_MEMBERS`, `share_for`), `vulti-ffi/src/lib.rs`
+(`SetupSession.oneDevice`, `spareKeyId`, `KeyShare.isOneDevice`); Apple
+`SetupHost.prepareAlone` and `commit`. Tests: `tests/emergency.rs`
+`a_one_device_vault_opens_with_its_device_and_either_key`,
+`apple/Harness/OneDeviceTest.swift` (`--one-device`). App rules:
+`docs/APP-PROTOCOL.md` "Setup on one device", "A one-device vault";
+screens: `docs/APP-UI.md` "Adding a vault", "Locked home", "Opening with
+the emergency key", "Settings".
+
+A vault can be set up on one device, for someone who has only one. The
+other two shares are two emergency keys (6.18), made at setup and not
+optional: one **QR code under a passphrase** and one **picture**, always
+one of each. The device and either key open the whole vault; the device
+alone is the quick tier, as in every vault. The keys hold no vault data,
+only shares: the vault's contents live on the device and in the backups
+the user exports. It is a way to start, not a lesser copy of the others:
+Add device turns it into a two-device vault (6.21) at any time, and the app
+asks for it at the end of setup and again until it is done.
+
+Setup offers **3 devices** (first, chosen, "Recommended"), **2 devices**
+and **1 device**. Three becomes the default; two was before (6.21).
+
+- **The sharing.** Still 2-of-3, the same polynomial and threshold, over
+  members 1, 4 and 5: the device, the QR key (4) and the picture key (5,
+  `SPARE_ID`). Id 5 is a key in every way id 4 is: either one with the
+  device opens the vault. Nothing else in the vault differs: `P`, `E`, the
+  decoy vault, the roster (one device).
+- **Setup is local.** There is no pairing and no network. The device runs
+  three setup sessions in memory (ids 1, 4 and 5, `SetupSession.oneDevice`)
+  with a fresh `setup_id` as context, hands each its dealings and shares,
+  and finalizes all three; the threshold key must be the same in all three.
+  It keeps share 1, creates the vault unlocked (as the host does in 6.3) and
+  holds shares 4 and 5 in memory until both keys are shown and checked.
+  A setup on one device has no threshold to protect at that moment: the
+  device holds every share. That is the same as the setup host of any
+  vault, which holds `e` (4.2), so it adds nothing. **[inferred]**
+- **One QR key, one picture key.** There is no choice of form. Share 4 is
+  made into the QR key, under a passphrase (6.18: at least 8 characters,
+  typed twice, not the vault's name); share 5 into the picture key. The QR
+  is the everyday key: it is printed or kept on another screen and scanned
+  with the camera, and its passphrase means the paper alone, found next to
+  the device, is not enough. The picture is the spare: it is scanned with
+  the camera too (a print, or another screen; below), or chosen as an
+  image, and it must be kept off the device (a picture on the device makes
+  the device alone the vault).
+- **The camera reads the picture.** Needed for this, and not built yet:
+  today the reader wants an upright, unrotated square (6.18, "What breaks
+  it") and Scan says a picture can't be scanned. The camera reader finds
+  the frame line's four corners in a camera frame, undoes the perspective
+  and rotation, evens out the lighting across the mat, and then reads as
+  `open_picture` does, trying frames until Reed-Solomon and the check pass
+  (a frame that fails costs nothing). Once built, Scan reads a picture key
+  in every vault, not only one-device vaults, and the "can't be scanned"
+  line goes.
+  Two different forms also mean the two keys cannot be lost the same way
+  (a forgotten passphrase, a deleted photo library). Either key opens with
+  the device; the ids only fix which form each share is drawn as.
+- **Both keys must be kept.** Setup shows the QR key, then the picture key,
+  then checks each: the saved key reads back, `share_for` matches it, and
+  it combines with the device's share. A picture offered for the QR's check
+  (or the other way round) is refused: "That's your picture key. Check your
+  QR key here." **Nothing is saved until both checks pass**: with no other
+  device, a vault saved before its keys exist could never be opened again
+  (the app closing, or locking, drops the shares in memory). Leaving the
+  key screens leaves nothing behind, and the name stays free. So unlike
+  6.21 there is no "key not checked" flag at setup; the per-key flags
+  (`key_unchecked`, `spare_unchecked`) are for Make new keys.
+- **`share_for` matches either key.** A key's QR and picture carry no id
+  (6.18). `share_for` checks `scalar · G` against the device's
+  verification share for each key id it has (4, and 5 in a one-device
+  vault) and returns the share with the id that matches; none is
+  `EpochMismatch` as before. No format changes, and keys made before this
+  read the same way. In a one-device vault the form tells the id too (QR
+  4, picture 5); the check is still by `scalar · G`.
+- **What opens it.** The device and either key: a full unlock on the
+  device alone, as in the recovery of 6.18, but it is the normal unlock
+  here, not a recovery. The key's share stays in memory until the vault
+  locks (it is needed for Add device and for making new keys); it is never
+  saved. The key is not used up; the list's footer says "Opened with your
+  key" with Add device, as after any unlock with a key (below). Both keys
+  together, without
+  the device, open nothing on their own: the vault's public part and its
+  log are on the device (but see the backup, below). Get (the quick tier),
+  Add while locked and the browser extension are unchanged; what was added
+  while locked joins the vault at the next unlock with a key.
+- **Making new keys** (Settings, Export emergency key; for when a key is
+  lost or was seen). The device and the key in memory are the
+  participants (`[1, k]`, `k` the key it was opened with) and deal to
+  `[1, 4, 5]`: a reshare as in 6.8, run on this device alone. The epoch
+  moves on and both old keys stop working, the one in hand too. Then the
+  same key screens and checks as at setup: a new QR key (with a passphrase,
+  which may be the old one) and a new picture key. Cancelling before the
+  commit changes nothing.
+- **Add device** (the way up). As built, it is Add device with the
+  emergency key (6.18, APP-PROTOCOL.md "Add device with the emergency
+  key"): participants the device and the key in memory (`[1, k]`, `k` 4 or
+  5, sent to the new device as `key_id` when 5), new set `[1, 2, 3]`, the
+  new device takes 2. The vault then has two devices and no key, and both
+  old keys stop working; the host says to export an emergency key with
+  both. The design is one step instead, to `[1, 2, 4]` with the new key
+  shown on both devices, as a two-device setup ends; not built.
+- **Losing the device.** The device holds the only copy of the vault's
+  log. The two keys together are the threshold, so they can open the
+  vault, but they store nothing: without a backup (6.17) there is nothing
+  for them to open, and what changed after the last backup is gone. The
+  user must export backups regularly. For this:
+  - **Backups carry the vault's public part** (backup version 2, 6.17):
+    `P` and `e` sealed to `P`, in the clear, before the sealed header.
+  - **Restore on a new device.** With a backup and both keys, on a device
+    with no slot for that name: the two keys each make their partial for
+    the sealed `e` (6.4), combined with Lagrange coefficients for ids
+    (4, 5) and then (5, 4); the order under which `e` opens is the right
+    one (no verification shares are needed: the AEAD on `e` is the check,
+    and `x` is never computed). Two keys of different epochs are not a
+    pair and open nothing ("These keys weren't made together"). Then the
+    header opens under `e` as in any restore, and the device saves the
+    vault as id 1 after a local reshare from `[4, 5]` to `[1, 4, 5]`:
+    two new keys, shown and checked as at setup. The old keys stop
+    working (for this device; see issue 7). The decoy vault starts empty.
+    Any backup of the vault works with any pair of its keys: `P` and `e`
+    never change (6.8).
+  - **Backup at setup.** After the keys are checked, setup offers the
+    first backup (empty but for the vault's public part, which is what a
+    restore needs to start from).
+  - **Reminders.** The device keeps, with the vault's state, when the last
+    backup was saved and whether the vault has changed since (an unlock
+    that took in locked saves, any edit). The backup page shows "Last
+    backup <date>" (or "No backup yet"). After an unlock, when the vault
+    has changed since the last backup and that backup is more than 7 days
+    old (or there is none), the list's top line asks for one. Saving a
+    backup clears it. The keys never change this: they hold no data.
+  - Restore needs both keys: the QR (with its passphrase) and the picture.
+- **One-time codes and CVVs** (6.23, 6.24). There is no second device to
+  send a piece to. A locked Get shows "Open the vault with your key to see
+  it" in place of "On your other device"; the unlocked vault shows codes
+  and CVVs as always. "Code on one device" works as in every vault.
+- **A second device.** At the end of setup (after the backup), "Add a
+  second device" offers Add device at once, or Not now. After that the ask
+  is in the list's footer, where a linked vault says what it is linked to:
+  every vault opened with a key (this one at every unlock, any other after
+  a recovery, 6.18) shows "Opened with your key" and **Add device** there,
+  always, with no Not now. The footer is for this alone; the backup and
+  key-not-saved lines stay at the top of the list.
+- **Rename** needs only this device. **Automatic sync** has nobody to sync
+  with and starts nothing. **Sharing** (6.11) is unchanged.
+- **Where.** Every app that can open a vault with the emergency key: the
+  Apple and Android apps. The Windows and Linux app (8.6) does not open
+  with a key yet, so it offers 3 devices and 2 devices only, and takes no
+  part in a one-device vault until Add device makes it a second device.
+- **Decoy.** The decoy vault of a one-device vault is one too: Unlock with
+  a wrong name asks for a key as the real vault does, and any key that
+  reads (any passphrase it opens under) opens the decoy, as in 6.18. Making
+  new keys in the decoy shows a decoy QR (`decoy_emergency_key(epoch + 1,
+  passphrase)`) and a decoy picture (`PictureKey::decoy(epoch + 1)`), and
+  the checks pass for keys that read back with that epoch; nothing is
+  saved.
+
+Limits:
+
+- **The device and a key are the whole vault.** That is the threshold, as
+  for one device and the key of any vault, but here the key is used every
+  day, so it tends to live near the device. Someone who has the device, its
+  passcode, and the QR key with its passphrase (or the picture key alone)
+  has everything. The key screens say to keep both keys away from the
+  device, and the picture somewhere other than the QR.
+- **Both keys (and the QR's passphrase) and a backup are the whole
+  vault**, with no device. Keep them in different places.
+- **The picture key and the device are the whole vault**, with no
+  passphrase, as for any picture key (6.18). It is the spare: keep it off
+  the device and away from it.
+- **Old keys still pair with each other.** Two keys of the same old epoch
+  open any backup (issue 7: revocation reaches only shares that are
+  checked against current verification shares, and the restore has none).
+  After making new keys, destroy the old ones.
+- **No device, no recent changes.** What changed after the last backup is
+  gone if the device is lost.
+- **Every full unlock costs a scan and, for a QR, a passphrase**, about a
+  second of PBKDF2 (6.18) each time.
 
 ## 7. Data formats and storage
 
@@ -2491,6 +2704,8 @@ independently audited.
 - Files over 16 MiB, and replacing a stored file's contents (an edit
   changes the label and notes only).
 - Restoring a backup into a different vault (6.17).
+- One-device vaults (6.27): all of it. Then, in the Windows and Linux app,
+  opening with a key, so that it can offer one device too.
 
 ## 11. Build and test status
 
@@ -2613,6 +2828,14 @@ local network during setup; a name slot left stale by `put`.
     "Automatic sync"); scanning again still works.
 20. **One shared vault per device.** A device can hold its own vault and be
     a member, but a member of one vault only (10.6). Enough for now?
+21. **One-device vaults** (6.27). Decided: two keys, one QR code under a
+    passphrase and one picture, never a choice of form; the keys hold no
+    data, so the user exports backups regularly (asked after an unlock
+    once the vault has changed and the last backup is over 7 days old);
+    the app asks for a second device at the end of setup, and the list's
+    footer offers Add device at every unlock with a key. The picture key is
+    read by the camera as well as from an image. Open: whether backups should be made automatically to a
+    place the user picks.
 
 ## 13. Issues found while writing
 

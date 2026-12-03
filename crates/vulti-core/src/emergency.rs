@@ -36,6 +36,18 @@ use zeroize::Zeroize;
 
 /// The x-coordinate of the emergency share.
 pub const EMERGENCY_ID: DeviceId = 4;
+/// The x-coordinate of a one-device vault's second key (docs/SPEC.md
+/// 6.27): a key in every way 4 is. The apps draw it as the picture key.
+pub const SPARE_ID: DeviceId = 5;
+/// Every id an emergency key can have.
+pub const KEY_IDS: [DeviceId; 2] = [EMERGENCY_ID, SPARE_ID];
+/// The members of a one-device vault: the device and its two keys.
+pub const ONE_DEVICE_MEMBERS: [DeviceId; 3] = [1, EMERGENCY_ID, SPARE_ID];
+
+/// Whether `id` is an emergency key's (4, or 5 in a one-device vault).
+pub fn is_key_id(id: DeviceId) -> bool {
+    KEY_IDS.contains(&id)
+}
 /// The members of a three-device export: the three devices and the emergency key.
 pub const EXPORT_MEMBERS: [DeviceId; 4] = [1, 2, 3, EMERGENCY_ID];
 
@@ -168,13 +180,13 @@ fn seal_scalar(
     Ok(format!("{PREFIX}{}", hex::encode_upper(header)))
 }
 
-/// The QR text for `share`, which must be the emergency share (id 4).
+/// The QR text for `share`, which must be an emergency share (id 4 or 5).
 pub fn seal_emergency_key(
     share: &KeyShare,
     passphrase: &str,
     rng: &mut impl CryptoRngCore,
 ) -> Result<String> {
-    if share.id != EMERGENCY_ID {
+    if !is_key_id(share.id) {
         return Err(Error::BadDeviceId);
     }
     seal_scalar(share.public.epoch, &share.secret, passphrase, rng)
@@ -249,20 +261,24 @@ impl OpenedKey {
     /// belongs to. Fails with [`Error::EpochMismatch`] when the key was
     /// replaced (by a later export or by Add device) or belongs to another
     /// vault: its epoch must be the device's and its public point must be
-    /// the device's verification share for id 4.
+    /// the device's verification share for a key id (4, or 5 in a
+    /// one-device vault). The key carries no id; the match gives it.
     pub fn share_for(&self, own: &KeyShare) -> Result<KeyShare> {
-        let expected = own
-            .public
-            .verification_shares
-            .get(&EMERGENCY_ID)
-            .ok_or(Error::EpochMismatch)?;
-        if self.epoch != own.public.epoch
-            || ProjectivePoint::GENERATOR * self.secret != expected.to_projective()
-        {
+        if self.epoch != own.public.epoch {
             return Err(Error::EpochMismatch);
         }
+        let point = ProjectivePoint::GENERATOR * self.secret;
+        let id = KEY_IDS
+            .into_iter()
+            .find(|id| {
+                own.public
+                    .verification_shares
+                    .get(id)
+                    .is_some_and(|v| v.to_projective() == point)
+            })
+            .ok_or(Error::EpochMismatch)?;
         Ok(KeyShare {
-            id: EMERGENCY_ID,
+            id,
             secret: self.secret,
             public: own.public.clone(),
         })
@@ -292,9 +308,9 @@ fn body_of(epoch: u32, secret: &Scalar) -> [u8; BODY] {
 }
 
 impl PictureKey {
-    /// The picture form of `share`, which must be the emergency share.
+    /// The picture form of `share`, which must be an emergency share.
     pub fn from_share(share: &KeyShare) -> Result<Self> {
-        if share.id != EMERGENCY_ID {
+        if !is_key_id(share.id) {
             return Err(Error::BadDeviceId);
         }
         Ok(PictureKey {

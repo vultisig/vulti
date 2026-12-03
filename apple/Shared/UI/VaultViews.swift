@@ -1445,7 +1445,8 @@ struct SettingsView: View {
                     LabeledContent("Name") {
                         HStack(spacing: 10) {
                             Text(model.vaultName)
-                            Button("Edit") { renaming = true }.vultiLink()
+                            // One-device vaults: Rename is not built for them yet.
+                            if !model.oneDeviceVault { Button("Edit") { renaming = true }.vultiLink() }
                         }
                     }
                     // Each device, and when it last synced (recorded in the vault).
@@ -1546,7 +1547,10 @@ struct BackupPage: View {
     var body: some View {
         Form { Group {
             ExportSection(model: model)
-            EmergencySettingsSection(twoDevices: model.twoDeviceVault) { exporting = true }
+            // One-device vaults: Make new keys is not built yet.
+            if !model.oneDeviceVault {
+                EmergencySettingsSection(twoDevices: model.twoDeviceVault) { exporting = true }
+            }
         }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
         .formStyle(.grouped)
         .navigationTitle("Backup and export")

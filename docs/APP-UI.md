@@ -26,6 +26,7 @@ Everything below is on every platform except:
 | Share sheet | Mac, Windows, Linux |
 | Take Photo | Mac (Continuity Camera instead), Windows, Linux |
 | Agent access (an AI agent changes passwords) | everything but the Mac |
+| One-device vaults (partly built; SPEC.md 6.27) | Windows, Linux |
 
 ## States
 
@@ -208,9 +209,15 @@ SSH keys) are never shared.
   "Add vault" (no badge, so the screen fits above the keyboard), **Vault
   name**, **Vault name again**, then one line under them: "Names don't
   match" while they differ, else the warning "This name can't be
-  recovered". Then **Two devices** (first, chosen) / **Three devices** with
-  "Plus an emergency key, if one is lost" or "Any two of them open the
-  vault", **Create vault** and **Cancel**.
+  recovered". Then the device count, a three-way switch: **3 devices**
+  (first, chosen) / **2 devices** / **1 device**, with one line under it
+  for the one chosen: "Recommended. Any two of them open the vault", "Plus
+  an emergency key, if one is lost", or "Plus a QR key and a picture key.
+  Use one each time you open the vault". Then **Create vault** and **Cancel**. (Before
+  one-device vaults: **Two devices**, first and chosen, and **Three
+  devices**. Windows and Linux keep showing two choices, 3 devices first,
+  until they can open a vault with a key.) The same switch is on "No vault
+  on this device".
 - Every screen of the flow ends with its one filled button, and Cancel or
   Not now as a smaller gold word under it.
 - Three devices: the QR with "Scan with your second device", then "Scan
@@ -246,6 +253,37 @@ SSH keys) are never shared.
   the key is exported and checked, the list's top line says "Your
   emergency key is not saved. With two devices it is the only way back if
   one is lost." with **Export emergency key**.
+- One device (SPEC.md 6.27; built on Apple and Android, except
+  as marked): no QR and no other device,
+  and no choice of key form: always one QR key and one picture key.
+  "Creating vault", then:
+  1. **Your QR key** / "You'll scan it each time you open the vault":
+     **Passphrase**, **Repeat passphrase**, the warning "You'll need this
+     passphrase to use the key. It can't be recovered.", **Make key**. Then
+     the key's QR with "With its passphrase and this device, this opens the
+     vault. Print it, or keep it on another screen. Not on this device.",
+     **Save image**, **Save to Files**, **Next**.
+  2. **Your picture key** / "Your spare, for when the QR key is lost":
+     the picture, **Another**, "With this device, this picture opens the
+     vault, with no passphrase. Keep it off this device, somewhere other
+     than the QR key.", **Save image**, **Save to Files**, **Next**.
+  3. **Check your QR key**: "Scan the QR you saved, or choose its image"
+     (**Scan** first), then "Enter its passphrase". Then **Check your
+     picture key**: "Scan the picture you saved, or choose its image"
+     (**Scan** first). The wrong kind: "That's your picture key. Check your QR key
+     here." (or the other way round). A tick "Keys checked".
+  4. **Back up your vault** / "Your keys open the vault but hold none of
+     it. If this device is lost, only a backup brings your passwords
+     back.": **Save encrypted backup…** and **Not now**.
+  5. **Add a second device** / "With a second device, losing one isn't the
+     end, and you won't need a key to open the vault.": **Add device** (Add
+     device as in Settings) and **Not now**, to the unlocked, empty vault
+     list.
+  There is no "Saved on my other device". **Your QR key** has **Cancel**.
+  Cancel, locking or the app closing before both checks pass leaves
+  nothing: the vault is saved only then (it opens with nothing else), and
+  opens at that moment, unlocked, before step 4. Steps 4 and 5 run with it
+  open. Step 1 shows "Creating vault" while the vault is made.
 - **Every other device** (guest): Scan the host's QR (the name is in it),
   biometrics / device passcode ("Add vault <name>?"), "Finding other
   device", then (first phone) a tick with "Paired / Now scan with your
@@ -393,6 +431,15 @@ Unlock: Add vault takes its place (Apple devices and Android).
   or the clipboard). Mac, Windows and Linux: Unlock and Scan side by side,
   with "Needs one of your other devices". Phones: Scan as the primary,
   Unlock as the secondary, with "Scan a Vulti code, or Unlock to show one".
+  When the main vault is a one-device vault (SPEC.md 6.27; the device
+  knows from the main vault's roster, one device): Unlock goes straight to
+  Scan, which reads the key as in "Opening with the emergency key" (the
+  passphrase and the vault name after a QR, the name after a picture);
+  that is this vault's normal unlock. Not built: the hint lines "Needs
+  your key" (Mac) and "Scan your key to open the vault" (phones). A one-device vault's Get says
+  "Open the vault with your key to see it" wherever another vault's says
+  "On your other device: open Vulti there" (a one-time code, a CVV), and
+  shows no "changes from your other devices".
   That line goes, with its (?), once Got it is pressed on the unlocking
   help.
   Unlock always asks for the vault name first; Scan never does, because
@@ -531,7 +578,17 @@ Unlock: Add vault takes its place (Apple devices and Android).
   Tailscale), or a grey dot and "Not linked". With links to two devices
   the Apple apps name both ("Linked to A, B by Wi-Fi", or "Linked to A by
   tailcat, B by Wi-Fi" when they differ); Android and the desktop app
-  name the first. Under it:
+  name the first. **Opened with a key** (every vault opened with an
+  emergency key: a one-device vault at every unlock, SPEC.md 6.27, or any
+  vault after a recovery): the footer says instead "Opened with your key"
+  with **Add device** beside it, always, with no Not now and no tap on the
+  line. The footer is kept for this; no banner elsewhere asks for a
+  device. A one-device vault's list's top line, after an unlock, shows one
+  of (the first that applies, never two): a key not saved (Adding a
+  vault); "Back up your vault. Your keys don't hold your passwords; a
+  backup does." with **Back up** and **Not now**, when the vault has
+  changed since the last backup and it is more than 7 days old (or there
+  is none: "No backup yet. …"). Under the link status:
   "Synced <time>". A tap (Mac, Windows/Linux: a click) shows this
   device's unlock code again ("Scan with your other device", Cancel):
   another device of the vault scans it from its locked home and opens
@@ -909,7 +966,9 @@ Add opens their form only after the unlock.
   other devices take part by scanning): a "New name" field, typed twice, the
   warning "Don't forget this name. It can't be recovered.", and the button
   "Rename", with the hint "Needs your other device"
-  (two-device vault) or "Needs both other devices". Then biometrics / device passcode, then the QR with "Scan with
+  (two-device vault) or "Needs both other devices" (none in a one-device
+  vault, which renames here alone: no QR; not built, so a one-device vault
+  shows no Edit beside its name yet). Then biometrics / device passcode, then the QR with "Scan with
   another device", then (three-device vault) "Now scan with the third
   device", then a tick: "Renamed / Unlock with <new name> from now on", and
   the host locks. Each other device, after its scan and approval:
@@ -921,7 +980,13 @@ Add opens their form only after the unlock.
   the line "Replaces a lost device. Needs your other device and the new
   one. The lost device can no longer unlock the vault." (in
   a two-device vault: "Adds a third device. Needs your other device and the
-  new one. Your emergency key stops working."). Then
+  new one. Your emergency key stops working."; in a one-device vault: "Adds
+  a second device. Needs only the new one. Your two keys stop working.",
+  which skips "Scan with your other device", as Add device after opening
+  with the emergency key: the tick says "Your vault is on two devices
+  now, and your keys no longer open it. Export an emergency key with both
+  of them"; going straight on to **Make an emergency key** on both devices
+  is not built). Then
   biometrics / device passcode, the QR with "Scan with your other device",
   then "Now scan with the new device", then "Adding the new device" and a
   tick: "Device added / Your lost device can no longer unlock the vault",
@@ -941,7 +1006,9 @@ Add opens their form only after the unlock.
   that is open (the decoy vault: on what it holds, with the same screens).
   Footer: "A backup is encrypted. It opens only in this vault, unlocked with
   two of your devices. Restoring adds what is missing and never undoes a
-  newer change."
+  newer change." (one-device vault: "… unlocked with this device and a
+  key, or on a new device with both keys. …", and above the rows "Last
+  backup <date>" or "No backup yet").
   - **Include files** (a switch, on; only while the vault holds a file on
     this device), "N files, 12.3 MB".
   - **Save encrypted backup…**: the save panel (Mac), the Files save dialog
@@ -967,7 +1034,12 @@ Add opens their form only after the unlock.
 - **Export emergency key** (`docs/SPEC.md` 6.18),
   with the line "For when two of your devices are lost. Needs all three
   devices." (two-device vault: "For when one of your
-  devices is lost. Needs both devices.").
+  devices is lost. Needs both devices."). In a one-device vault (not built:
+  the row is hidden there for now) the row is
+  **Make new keys**, "For when a key is lost. Both keys are replaced.": no
+  QR and no other device; the approval, "Making new keys", then the one-device
+  setup's steps 1 to 3 (a new QR key and a new picture key, and their
+  checks; Adding a vault).
   - **The form**: "Export emergency key" / "Replaces the current key.
     Needs both devices" (three devices: "… all three
     devices …"; Android: "… every device …"), then the choice and warnings
@@ -1014,7 +1086,9 @@ Add opens their form only after the unlock.
   quick store), together with its decoy vault, and returns to the locked
   home. The device's identity key and quick key stay: other vaults use
   them. Line under it and in the confirmation: "Your other two devices keep
-  the vault." (two-device vault: "Your other device keeps the vault.").
+  the vault." (two-device vault: "Your other device keeps the vault.";
+  one-device vault: "This is the vault's only device. Only a backup and
+  both keys bring it back.").
 - **About** (the last section, every device): rows **Docs**, **Privacy**
   and **Terms**, each with a chevron, and **Version** with the app's version
   and build ("1.0 (1)"), not tappable. The three pages are the site's own
@@ -1044,19 +1118,24 @@ Add opens their form only after the unlock.
 ## Opening with the emergency key
 
 When two devices of a three-device vault are lost, or one of a two-device
-vault. On the locked home of the one that is left,
+vault. (In a one-device vault this is the normal unlock: the same screens,
+then the list as after any unlock, with no "Opened with your emergency
+key" bar, and the key is not used up; see below.) On the locked home of the
+one that is left,
 **Scan** the emergency key's QR (a printout, or the picture shown on another
 screen), or Scan's **Choose image** (the gallery icon left of Cancel on a
 phone; a button on the Mac) for the picture (Apple: a menu, Photos or
 Files; Android: the system photo picker). A picture that holds
 no key: a cross, "This picture doesn't open a vault". A picture key cannot
-be read through the camera: after four seconds with no code, Scan shows
-"An emergency key picture can't be scanned. Choose the image instead." Then one screen,
+be read through the camera yet: after four seconds with no code, Scan shows
+"An emergency key picture can't be scanned. Choose the image instead."
+(With one-device vaults the camera reads it, SPEC.md 6.27, and the line
+goes.) Then one screen,
 "Emergency key": **Passphrase** (QR only), **Vault name** (both typed like
 a vault name), the button **Open**, Cancel. Then
 biometrics / device passcode ("Open <vault>?"), then the vault list,
-unlocked, with no link: the bar at the foot of the list says "Opened with
-your emergency key" and **Add device**, in place of "Not linked".
+unlocked, with no link: the footer says "Opened with your key" and **Add
+device**, in place of "Not linked" (see the vault list's link status).
 
 - Wrong passphrase: a cross, "Wrong passphrase" (asked before biometrics).
 - A key that was replaced, or another vault's: a cross, "This key no longer
@@ -1069,6 +1148,20 @@ your emergency key" and **Add device**, in place of "Not linked".
   locks. The new device sees exactly what it sees in Add device. The key is
   used up by this: the vault now has two devices, and Add device (with the
   two) brings in the third.
+
+**Restore on a new device** (a one-device vault whose device is lost;
+SPEC.md 6.27; not built yet). On a device with no vault for the name typed
+on the "Emergency key" screen, instead of "No vault on this device":
+"No vault here / Restore it from a backup and your other key" with
+**Choose backup** and Cancel. Then the file picker, then the other key:
+after the QR, "Scan your picture key, or choose its image"; after the
+picture, "Scan your QR key" and its passphrase. Then the approval
+("Restore <vault>?"), then "Restoring", then the one-device setup's key
+screens from **Your QR key** (both old keys stop working), then the
+list. Refused: "These keys weren't made together" (two
+keys of different epochs), "This backup isn't from this vault" (the keys
+don't open it), "This file is not a Vulti backup", "This backup is from an
+older Vulti and can't be restored on a new device" (version 1).
 
 ## One-time-code setup links (otpauth://)
 

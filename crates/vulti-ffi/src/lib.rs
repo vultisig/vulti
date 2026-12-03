@@ -1101,8 +1101,8 @@ impl KeyShare {
     }
 
     /// The ids that hold a share, devices and the emergency key alike:
-    /// [1, 2, 3], [1, 2, 3, 4] (three devices and a key) or [1, 2, 4] (two
-    /// devices and their key). An id may be in it with no device yet (after
+    /// [1, 2, 3], [1, 2, 3, 4] (three devices and a key), [1, 2, 4] (two
+    /// devices and their key) or [1, 4, 5] (one device and two keys). An id may be in it with no device yet (after
     /// a recovery, before the third device is added).
     pub fn members(&self) -> Vec<u8> {
         self.0.public.verification_shares.keys().copied().collect()
@@ -1115,6 +1115,16 @@ impl KeyShare {
             .public
             .verification_shares
             .contains_key(&vulti_core::emergency::EMERGENCY_ID)
+    }
+
+    /// A one-device vault (docs/SPEC.md 6.27): members 1, 4 and 5.
+    pub fn is_one_device(&self) -> bool {
+        self.0
+            .public
+            .verification_shares
+            .keys()
+            .copied()
+            .eq(vulti_core::emergency::ONE_DEVICE_MEMBERS)
     }
 
     /// Public description of the sharing. Not secret; sync it freely.
@@ -1197,7 +1207,19 @@ impl SetupSession {
         Self::make(device_id, context, &TWO_DEVICE_MEMBERS)
     }
 
-    /// The members of this setup, in order: [1, 2, 3] or [1, 2, 4].
+    /// One-device setup (docs/SPEC.md 6.27): members 1, 4 and 5. The
+    /// device makes all three, in memory, and plays every part itself.
+    #[uniffi::constructor]
+    pub fn one_device(device_id: u8, context: Vec<u8>) -> Result<Arc<Self>> {
+        Self::make(
+            device_id,
+            context,
+            &vulti_core::emergency::ONE_DEVICE_MEMBERS,
+        )
+    }
+
+    /// The members of this setup, in order: [1, 2, 3], [1, 2, 4] or
+    /// [1, 4, 5].
     pub fn members(&self) -> Vec<u8> {
         self.members.clone()
     }
@@ -1291,6 +1313,13 @@ pub fn emergency_device_id() -> u8 {
     vulti_core::emergency::EMERGENCY_ID
 }
 
+/// The id of a one-device vault's second key (docs/SPEC.md 6.27): 5. The
+/// apps draw it as the picture key, and 4 as the QR key.
+#[uniffi::export]
+pub fn spare_key_id() -> u8 {
+    vulti_core::emergency::SPARE_ID
+}
+
 /// The shortest emergency-key passphrase, in characters after trimming.
 #[uniffi::export]
 pub fn min_passphrase_length() -> u32 {
@@ -1346,7 +1375,7 @@ fn passphrase_ok(passphrase: &str, vault_name: &str) -> Result<()> {
     Ok(())
 }
 
-/// The QR text of the emergency share (id 4) under `passphrase`. Refuses a
+/// The QR text of an emergency share (id 4 or 5) under `passphrase`. Refuses a
 /// passphrase shorter than `min_passphrase_length()` or equal to the
 /// vault's name.
 #[uniffi::export]
@@ -1390,7 +1419,7 @@ pub struct EmergencyPicture(vulti_core::emergency::PictureKey);
 
 #[uniffi::export]
 impl EmergencyPicture {
-    /// The picture form of the emergency share (id 4).
+    /// The picture form of an emergency share (id 4 or 5).
     #[uniffi::constructor]
     pub fn from_share(share: &KeyShare) -> Result<Arc<Self>> {
         Ok(Arc::new(Self(

@@ -111,6 +111,10 @@ final class AppModel: ObservableObject {
         case checkKey(text: String?)
         /// The camera, for the check.
         case checkScan
+        /// One-device setup, after the keys: Back up your vault.
+        case keepBackup
+        /// One-device setup, last: Add a second device.
+        case secondDevice
         case locked
         case unlocked
     }
@@ -166,7 +170,12 @@ final class AppModel: ObservableObject {
     /// The unlocked vault's name.
     @Published private(set) var vaultName = ""
     /// This device has a main vault, so Get and Add work while locked.
-    @Published var hasMain = false
+    @Published var hasMain = false {
+        didSet { mainOneDevice = hasMain && store.mainIsOneDevice }
+    }
+    /// The main vault is on this device alone (docs/SPEC.md 6.27): Unlock
+    /// reads one of its keys.
+    @Published private(set) var mainOneDevice = false
     /// Known to hold no vault (`VaultStore.hasNoVault`): the locked home
     /// shows only Scan and Add vault.
     @Published var noVault = false
@@ -233,6 +242,16 @@ final class AppModel: ObservableObject {
     @Published var usedBefore: [String: UInt64] = [:]
     /// The unlocked vault has two devices (docs/SPEC.md 6.21).
     @Published private(set) var twoDeviceVault = false
+    /// The unlocked vault is on this device alone, with two keys (6.27).
+    @Published private(set) var oneDeviceVault = false
+    /// One-device setup: the picture key's share (id 5), in memory until
+    /// the key screens end or the vault locks. Never saved.
+    var setupSpare: KeyShare?
+    /// One-device setup: which of its key screens is on.
+    @Published var oneStep: OneKeyStep?
+    /// One-device setup: the vault made but not saved, until both keys are
+    /// checked, and the user check that made it.
+    var pendingAlone: (SetupHost.Alone, AuthGrant)?
     @Published var autoLockMinutes: Int {
         didSet { UserDefaults.standard.set(autoLockMinutes, forKey: "autoLockMinutes") }
     }
@@ -563,6 +582,8 @@ final class AppModel: ObservableObject {
     /// Unlock (Mac and phone): asks which vault. Never prefilled.
     func askUnlock() {
         guard device == nil else { return }
+        // A one-device vault opens with one of its keys: Scan reads it.
+        if mainOneDevice { scan(); return }
         _ = begin()
         notice = nil
         screen = .vaultName(create: false)
@@ -578,7 +599,7 @@ final class AppModel: ObservableObject {
     }
 
     /// The vault-name screen's button. False if `typed` is not a name.
-    @discardableResult func submitVaultName(_ typed: String, create: Bool, devices: Int = 2) -> Bool {
+    @discardableResult func submitVaultName(_ typed: String, create: Bool, devices: Int = 3) -> Bool {
         guard let name = try? normalizeVaultName(name: typed) else { return false }
         if create { createVault(name, devices: devices) } else { showCode(name) }
         return true
@@ -586,11 +607,12 @@ final class AppModel: ObservableObject {
 
     // MARK: setup
 
-    /// Creates the vault called `name` with `devices` devices (2 or 3),
+    /// Creates the vault called `name` with `devices` devices (1, 2 or 3),
     /// hosting setup as device 1, after an unlock found that this device
     /// has no vault. Any device can host.
-    func createVault(_ name: String, devices: Int = 2) {
+    func createVault(_ name: String, devices: Int = 3) {
         guard let identity, device == nil else { return }
+        if devices == 1 { createAlone(name, identity: identity); return }
         let two = devices == 2
         let id = begin()
         let store = self.store
@@ -635,6 +657,61 @@ final class AppModel: ObservableObject {
                 }
             } catch {
                 grant?.invalidate()
+                self.fail(error, id)
+            }
+        }
+    }
+
+    /// One device (docs/SPEC.md 6.27): no QR and no other device. The vault
+    /// is made here, then the key screens: the QR key, the picture key, and
+    /// their checks. It is saved, and opens, only when both checks pass;
+    /// leaving before that leaves nothing behind.
+    private func createAlone(_ name: String, identity: IdentityKeyProvider) {
+        let id = begin()
+        screen = .working(title: "Creating vault", hint: nil, done: false)
+        task = Task {
+            do {
+                let (g, found) = try await self.open(name, reason: "Add vault")
+                guard found.vault == nil else { g.invalidate(); throw VaultNameError.taken }
+                let slot = found.slot, decoySlot = found.decoySlot
+                let alone = try await Task.detached(priority: .userInitiated) {
+                    try SetupHost.prepareAlone(identity: identity, name: name, slot: slot, decoySlot: decoySlot)
+                }.value
+                guard id == self.flow, let key = alone.result.emergency, let spare = alone.result.spare else {
+                    g.invalidate(); return
+                }
+                self.pendingAlone = (alone, g)
+                self.setupKey = key
+                self.setupSpare = spare
+                self.checkStored = alone.result.stored
+                self.oneStep = .qr
+                self.screen = .emergencyForm(setup: true)
+            } catch {
+                self.fail(error, id)
+            }
+        }
+    }
+
+    /// Both keys of a one-device setup are checked: the vault is saved and
+    /// opens here, with the QR key in memory (Add device needs a key), then
+    /// Back up your vault.
+    func commitAlone() {
+        guard let (alone, grant) = pendingAlone, device == nil else { return }
+        pendingAlone = nil
+        let id = begin()
+        let store = self.store
+        screen = .working(title: "Creating vault", hint: nil, done: false)
+        task = Task {
+            do {
+                try SetupHost.commit(alone, store: store)
+                self.adoptFirstVault(alone.result.stored)
+                try await self.enterUnlocked(alone.result.stored, alone.result.unlocked, outcome: nil, grant: grant, id)
+                guard id == self.flow, self.device != nil else { return }
+                self.emergencyShare = alone.result.emergency
+                self.openedWithEmergency = true
+                self.screen = .keepBackup
+            } catch {
+                grant.invalidate()
                 self.fail(error, id)
             }
         }
@@ -929,8 +1006,9 @@ final class AppModel: ObservableObject {
         recentUsed = mergedRecent(store.recent(stored))
         deviceId = stored.deviceId
         vaultName = stored.name
-        keyUnsaved = stored.keyNotChecked
+        keyUnsaved = stored.keyNotChecked || stored.spareNotChecked
         twoDeviceVault = stored.isTwoDevice
+        oneDeviceVault = stored.isOneDevice
         notice = nil
         unsyncedList = nil
         refreshUnsynced()
@@ -1027,6 +1105,7 @@ final class AppModel: ObservableObject {
         refreshUnsynced()
         keyUnsaved = false
         twoDeviceVault = false
+        oneDeviceVault = false
         screen = resting
     }
 

@@ -9,6 +9,9 @@ import uniffi.vulti_ffi.*
 /** The emergency share's id (`emergencyDeviceId()`). */
 internal const val EMERGENCY_ID = 4
 
+/** A one-device vault's second key, the picture key (`spareKeyId()`, SPEC.md 6.27). */
+internal const val SPARE_ID = 5
+
 /** "Wrong passphrase": the key did not open with it (checked before any approval). */
 class WrongPassphraseException : ProtocolException("Wrong passphrase")
 
@@ -68,6 +71,93 @@ object Emergency {
         val session = VaultSession(vault, log, unlocked, slot, vaults.blobs, at.decoy)
         session.ensureReady()
         return Outcome.Recovered(session, emergency)
+    }
+}
+
+/**
+ * A one-device vault made but not saved yet (APP-PROTOCOL.md "Setup on one
+ * device"): it is saved ([OneDevice.commit]) only once both keys are
+ * checked, since nothing else could open it. In memory only; [discard] if
+ * the key screens end before that.
+ */
+class AloneSetup internal constructor(
+    /** What the new name found here: empty. Closed by [discard], kept by the session after [OneDevice.commit]. */
+    val at: Located,
+    internal val share: KeyShare,
+    /** The QR key's share (id 4). Secret; in memory only. */
+    val qrKey: KeyShare,
+    /** The picture key's share (id 5). Secret; in memory only. */
+    val pictureKey: KeyShare,
+    internal val vault: Vault,
+    internal val decoy: Vault,
+    internal val log: VaultLog,
+    internal val unlocked: UnlockedVault,
+    internal val roster: Map<Int, ByteArray>,
+) {
+    /** The vault's name (normalised), for the QR key's passphrase rule. */
+    val vaultName: String get() = at.slot.name
+
+    /**
+     * The check of one key read back: 4 (the QR key) or 5 (the picture
+     * key), or [NotThisVaultKeyException]. The caller destroys [key].
+     */
+    fun keyId(key: EmergencyKey): Int = try {
+        val s = key.shareFor(share)
+        val id = s.deviceId().toInt()
+        s.destroy()
+        id
+    } catch (e: VultiException) { throw NotThisVaultKeyException() }
+
+    /** Leaving before both keys are checked: nothing was saved, and nothing is. */
+    fun discard() {
+        qrKey.destroy(); pictureKey.destroy(); share.destroy()
+        at.close()
+    }
+}
+
+object OneDevice {
+    /**
+     * One-device setup: this device runs the sessions of 1, 4 and 5 itself
+     * (no pairing, no network) and creates the vault, open here. [at] is
+     * what the new name found: it must be empty. [myKey] is this device's
+     * identity key, the roster's only one. Nothing is saved.
+     */
+    fun prepare(at: Located, myKey: ByteArray): AloneSetup {
+        if (!at.isEmpty || at.decoy == null) throw ProtocolException("already set up")
+        val setupId = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
+        val ids = listOf(1, EMERGENCY_ID, SPARE_ID)
+        val sessions = ids.associateWith { SetupSession.oneDevice(it.toUByte(), setupId) }
+        val dealings = ids.map { sessions.getValue(it).dealing() }
+        val shares = ids.associateWith { me ->
+            sessions.getValue(me).finalize(dealings, ids.associate { d -> d.toUByte() to sessions.getValue(d).shareFor(me.toUByte()) })
+        }
+        val share = shares.getValue(1)
+        val key = share.vaultPublicKey()
+        if (ids.any { !shares.getValue(it).vaultPublicKey().contentEquals(key) }) throw ProtocolException("vault key mismatch")
+        val created = createVaultUnlocked(share)
+        val decoy = created.unlocked.createDecoy(share)
+        val log = VaultLog()
+        val t = nowSeconds().toULong()
+        log.add(created.unlocked.sealEntry(created.vault, decoyEntry(DecoyState(decoy.toBytes(), emptyList(), t, t))))
+        return AloneSetup(at, share, shares.getValue(EMERGENCY_ID), shares.getValue(SPARE_ID), created.vault, decoy, log,
+            created.unlocked, mapOf(1 to myKey))
+    }
+
+    /**
+     * Both keys checked: the vault and its decoy are saved (no flags: both
+     * keys are known to be kept), it becomes the main vault if there is
+     * none, and its session opens here. [AloneSetup.qrKey] stays the
+     * caller's, as the share the vault is open with (Add device needs it).
+     */
+    fun commit(vaults: Vaults, a: AloneSetup): VaultSession {
+        val vaultBytes = a.vault.toBytes()
+        a.at.slot.save(VaultState(a.share.toBytes(), a.roster, vaultBytes, a.log.toBytes()))
+        a.at.decoy!!.save(VaultState(a.share.toBytes(), a.roster, a.decoy.toBytes(), VaultLog().toBytes()))
+        vaults.setMainIfNone(vaultBytes, a.roster)
+        a.pictureKey.destroy(); a.share.destroy()
+        val session = VaultSession(a.vault, a.log, a.unlocked, a.at.slot, vaults.blobs, a.at.decoy, activity = vaults)
+        session.ensureReady()
+        return session
     }
 }
 

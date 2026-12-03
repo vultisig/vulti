@@ -225,9 +225,16 @@ struct StoredVault: @unchecked Sendable {
     /// Two-device vaults: the emergency key made at setup or export has not
     /// been read back yet (`keyNotChecked`).
     var keyCheck = KeyCheckFlag()
+    /// One-device vaults (docs/SPEC.md 6.27): the same for the picture key
+    /// (id 5); `keyCheck` is the QR key's (id 4).
+    var spareCheck = KeyCheckFlag()
 
     /// The flag holds: set at this share's epoch, and not the decoy vault.
     var keyNotChecked: Bool { !isDecoy && keyCheck.epoch == share.epoch() }
+    /// One-device vaults: the picture key is not checked yet.
+    var spareNotChecked: Bool { !isDecoy && spareCheck.epoch == share.epoch() }
+    /// A one-device vault (docs/SPEC.md 6.27): this device and two keys.
+    var isOneDevice: Bool { share.isOneDevice() }
     /// The ids of the vault's devices (docs/APP-PROTOCOL.md "Exporting"):
     /// the roster's ids that hold a share, without the emergency key.
     var deviceIds: [UInt8] {
@@ -376,7 +383,8 @@ final class VaultStore: @unchecked Sendable {
             names: NameBook(Dictionary(uniqueKeysWithValues: names.compactMap { k, v in UInt8(k).map { ($0, v) } })),
             addrs: AddressBook.parse(j["addrs"]),
             tcs: TailcatBook.parse(j["tcs"]),
-            keyCheck: KeyCheckFlag((j["key_unchecked"] as? NSNumber).map { $0.uint32Value }))
+            keyCheck: KeyCheckFlag((j["key_unchecked"] as? NSNumber).map { $0.uint32Value }),
+            spareCheck: KeyCheckFlag((j["spare_unchecked"] as? NSNumber).map { $0.uint32Value }))
     }
 
     /// What a typed name opens on this device (docs/APP-PROTOCOL.md "The
@@ -441,6 +449,7 @@ final class VaultStore: @unchecked Sendable {
         ]
         // Only at the share's own epoch: a later export or reshare clears it.
         if !v.isDecoy, let e = v.keyCheck.epoch, e == v.share.epoch() { j["key_unchecked"] = Int(e) }
+        if !v.isDecoy, let e = v.spareCheck.epoch, e == v.share.epoch() { j["spare_unchecked"] = Int(e) }
         try io.withLock {
             if let used = recents[v.slot.tag()], !used.isEmpty { j["recent"] = used.mapValues { Int($0) } }
             let sealed = try v.slot.seal(plaintext: try Wire.json(j))
@@ -581,6 +590,7 @@ final class VaultStore: @unchecked Sendable {
         real.addrs = addrs
         real.tcs = tcs
         real.keyCheck = KeyCheckFlag(keyUnchecked ? share.epoch() : nil)
+        real.spareCheck = KeyCheckFlag()
         try save(real)
         if let slot = v.decoySlot, var decoy = try? load(slot, name: v.name) {
             decoy.share = share
@@ -596,7 +606,8 @@ final class VaultStore: @unchecked Sendable {
     /// `reload`: the vault is not open here (after an export, which locks),
     /// so its slot is read again and only the flag changes; otherwise `v` is
     /// the open vault and is saved as it is. Nothing for the decoy vault.
-    func setKeyUnchecked(_ v: StoredVault, _ unchecked: Bool, reload: Bool) throws {
+    /// `spare`: the picture key of a one-device vault (id 5), not the QR key.
+    func setKeyUnchecked(_ v: StoredVault, _ unchecked: Bool, reload: Bool, spare: Bool = false) throws {
         guard !v.isDecoy else { return }
         var target = v
         if reload, let fresh = try load(v.slot, name: v.name) {
@@ -604,8 +615,13 @@ final class VaultStore: @unchecked Sendable {
             target.decoySlot = v.decoySlot
         }
         let e: UInt32? = unchecked ? target.share.epoch() : nil
-        v.keyCheck.epoch = e
-        target.keyCheck.epoch = e
+        if spare {
+            v.spareCheck.epoch = e
+            target.spareCheck.epoch = e
+        } else {
+            v.keyCheck.epoch = e
+            target.keyCheck.epoch = e
+        }
         try save(target)
     }
 
@@ -647,6 +663,10 @@ final class VaultStore: @unchecked Sendable {
     // MARK: main vault
 
     var hasMain: Bool { main.vault() != nil }
+
+    /// The main vault is on this device alone (docs/SPEC.md 6.27): its
+    /// Unlock reads a key instead of showing a code. Needs no key.
+    var mainIsOneDevice: Bool { main.mainRoster()?.roster.count == 1 }
 
     /// Saves made while locked that have not joined their vault yet: this
     /// device's own, and the ones for the owner of the shared logins. The

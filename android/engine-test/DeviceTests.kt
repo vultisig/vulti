@@ -1081,3 +1081,105 @@ fun recentSyncTest(net: LocalNet) {
         "recent: a deleted entry leaves the synced Recent")
     a.lock(); b.lock()
 }
+
+// ------------------------------------------------------- one-device vaults
+
+/**
+ * One-device vaults (SPEC.md 6.27, APP-PROTOCOL.md "Setup on one device"):
+ * made alone with no network, nothing saved until both keys are checked, the
+ * QR key (4) and the picture key (5) each opening the vault on that device,
+ * another vault's key refused, a wrong name opening the decoy, and Add device
+ * with the picture key, which makes it a two-device vault and spends both keys.
+ */
+fun oneDeviceTest(net: LocalNet) {
+    val vault = "solo vault"
+    val pass = "copper lantern 42"
+    check(SPARE_ID == spareKeyId().toInt(), "one device: the picture key is id 5")
+    val m = Device("Pixel Solo", net)
+    m.biometrics()
+    val a = OneDevice.prepare(m.vaults.locate(vault), m.identity.publicKey())
+    check(m.stored(vault) == null, "one device: prepared but not saved, so leaving now leaves nothing behind")
+    check(membersOf(VaultState(a.share.toBytes(), a.roster, a.vault.toBytes(), a.log.toBytes())) == listOf(1, EMERGENCY_ID, SPARE_ID) &&
+        a.share.isOneDevice() && a.roster.keys == setOf(1),
+        "one device: members 1, 4 and 5; the roster is this device alone")
+    check(a.qrKey.deviceId().toInt() == EMERGENCY_ID && a.pictureKey.deviceId().toInt() == SPARE_ID &&
+        a.qrKey.vaultPublicKey().contentEquals(a.share.vaultPublicKey()) && a.pictureKey.vaultPublicKey().contentEquals(a.share.vaultPublicKey()),
+        "one device: the QR key's share (4) and the picture key's (5), with the same vault key")
+
+    // The keys as the screens make them, and the checks that end those screens.
+    val qr = sealEmergencyKey(a.qrKey, pass, a.vaultName)
+    val size = Emergency.pictureSize
+    val png = pngOf(pictureImage(EmergencyPicture.fromShare(a.pictureKey).render(size.toUInt()), size))
+    fun pictureKey(file: ByteArray): EmergencyKey {
+        val img = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(file))
+        val rgba = ByteArray(img.width * img.height * 4)
+        for (y in 0 until img.height) for (x in 0 until img.width) {
+            val p = img.getRGB(x, y); val i = (y * img.width + x) * 4
+            rgba[i] = (p shr 16).toByte(); rgba[i + 1] = (p shr 8).toByte(); rgba[i + 2] = p.toByte(); rgba[i + 3] = -1
+        }
+        return Emergency.openPicture(rgba, img.width, img.height)
+    }
+    check(a.keyId(Emergency.open(qr, pass)) == EMERGENCY_ID, "one device: the QR key passes its check, as key 4")
+    check(a.keyId(pictureKey(png)) == SPARE_ID, "one device: the picture key passes its check, as key 5")
+
+    // Another one-device vault's key fails the check and opens nothing here.
+    val o = Device("Pixel Solo Other", net)
+    o.biometrics()
+    val other = OneDevice.prepare(o.vaults.locate("other solo"), o.identity.publicKey())
+    val otherQr = sealEmergencyKey(other.qrKey, pass, other.vaultName)
+    check(throws<NotThisVaultKeyException> { a.keyId(Emergency.open(otherQr, pass)) }, "one device: another vault's key fails the check")
+    other.discard()
+
+    // Saved once both are checked: no flags, the main vault, open here.
+    val s = OneDevice.commit(m.vaults, a)
+    val st = m.stored(vault)!!
+    check(st.keyUnchecked == null && membersOf(st) == listOf(1, EMERGENCY_ID, SPARE_ID) && st.roster.keys == setOf(1) &&
+        m.vaults.mainRoster()?.roster?.size == 1,
+        "one device: saved with no key flagged, as the main vault, on one device (Unlock goes to Scan)")
+    val e = s.add("solo.example", "ann", "pw-solo", "")
+    s.lock()
+    a.qrKey.destroy()
+
+    // Each key opens it on this device; a wrong passphrase does not.
+    recoverOn(m, qr, pass, vault).let { r ->
+        check(!r.vault.isDecoy && r.vault.entry(e.id)?.password == "pw-solo" && r.emergency.deviceId().toInt() == EMERGENCY_ID,
+            "one device: the QR key opens the vault")
+        r.vault.lock()
+    }
+    recoverFromPicture(m, png, vault).let { r ->
+        check(!r.vault.isDecoy && r.vault.entry(e.id)?.password == "pw-solo" && r.emergency.deviceId().toInt() == SPARE_ID,
+            "one device: so does the picture key, with no passphrase")
+        r.vault.lock()
+    }
+    check(throws<WrongPassphraseException> { Emergency.open(qr, "not the passphrase") }, "one device: a wrong passphrase fails")
+    check(runCatching { recoverOn(m, otherQr, pass, vault).also { it.vault.lock() } }.isFailure,
+        "one device: another vault's key opens nothing")
+
+    // Any other name opens the decoy, with either key.
+    recoverOn(m, qr, pass, "not the name").let { r ->
+        check(r.vault.isDecoy && r.vault.entry(e.id) == null, "one device: a wrong name and a key open the empty decoy vault")
+        r.vault.lock()
+    }
+
+    // Add device with the picture key (5): the new device takes 2; the vault
+    // is on two devices with no key, and both keys stop working.
+    val r = recoverFromPicture(m, png, vault)
+    r.vault.lock()
+    val n = Device("Pixel Solo Second", net)
+    m.addQrs.clear()
+    val outH = m.async { m.biometrics(); it.addDeviceWithKey(m.vaults.locate(vault), r.emergency) }
+    val (step, code) = m.addQrs.next()
+    val outN = n.scan(code)
+    val (aH, aN) = outH.next() to outN.next()
+    check(step == 2 && aH == Outcome.AddedDevice(2) && aN == Outcome.AddedHere(2),
+        "one device: Add device with the picture key, one code, the new device takes id 2 ($step / $aH / $aN)")
+    val after = m.stored(vault)!!
+    check(after.roster.keys == setOf(1, 2) && sameRoster(n.stored(vault)!!.roster, after.roster) &&
+        membersOf(after) == listOf(1, 2, 3) && membersOf(n.stored(vault)) == listOf(1, 2, 3),
+        "one device: now on two devices, members 1, 2 and 3, with no key")
+    check(throws<StaleKeyException> { recoverOn(m, qr, pass, vault) } && throws<StaleKeyException> { recoverFromPicture(m, png, vault) },
+        "one device: both keys stopped working")
+    check(unlockBoth(n, m, vault) && eventually { n.entry(e.id)?.password == "pw-solo" },
+        "one device: the two devices unlock together, and the new one gets the login")
+    n.lock(); m.lock()
+}

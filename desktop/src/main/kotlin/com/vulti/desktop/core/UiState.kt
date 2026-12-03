@@ -64,8 +64,9 @@ sealed class Screen {
      * device", hint "Create one with that name?", a "Vault name again"
      * field (the name is not shown; while it differs,
      * [DesktopActions.matchesTypedName] false: "Not the name you typed
-     * before"), the choice **Two devices** (first, chosen) / **Three
-     * devices** with [TWO_DEVICES_LINE] / [THREE_DEVICES_LINE] under it,
+     * before"), the choice **3 devices** (first, chosen) / **2
+     * devices** with [THREE_DEVICES_LINE] / [TWO_DEVICES_LINE] under it
+     * (no 1 device here: it needs opening with a key, docs/SPEC.md 6.27),
      * the warning [NAME_WARNING], "Create vault" (enabled once it matches),
      * "Scan instead", Cancel.
      */
@@ -806,7 +807,7 @@ interface DesktopActions {
 }
 
 const val TWO_DEVICES_LINE = "Plus an emergency key, if one is lost"
-const val THREE_DEVICES_LINE = "Any two of them open the vault"
+const val THREE_DEVICES_LINE = "Recommended. Any two of them open the vault"
 const val KEY_PICTURE_WARNING = "With one of your devices, this picture opens the vault. Keep it off your devices."
 const val KEY_PASSPHRASE_WARNING = "You'll need this passphrase to use the key. It can't be recovered."
 const val KEY_QR_WARNING = "With its passphrase and one of your devices, this opens the vault. Keep it off your devices."

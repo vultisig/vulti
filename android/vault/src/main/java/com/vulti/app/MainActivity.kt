@@ -299,6 +299,8 @@ class MainActivity : FragmentActivity(), Ui {
             checkingPicture = controller.checkingPicture,
             keyNotSaved = controller.keyNotSaved,
             twoDevices = controller.twoDevices,
+            oneStep = controller.oneStep,
+            oneDevice = controller.oneDevice,
         )
     }
 
@@ -483,6 +485,8 @@ class MainActivity : FragmentActivity(), Ui {
             c.makeKey(picture, passphrase, repeat, error)
         override fun savedOnOtherDevice() = c.savedOnOtherDevice()
         override fun checkKey() = c.checkKey()
+        override fun nextKey() = c.nextKey()
+        override fun backupStepDone() = c.backupStepDone()
         override fun checkScan() = c.checkScan()
         override fun checkChoosePicture() = c.checkChoosePicture()
         override fun checkPassphrase(text: String, passphrase: String) = c.checkPassphrase(text, passphrase)

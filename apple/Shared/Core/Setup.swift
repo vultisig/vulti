@@ -27,8 +27,61 @@ enum SetupHost {
         /// The host created the vault, so it opens it straight away.
         let unlocked: UnlockedVault
         /// Two devices: the emergency key's share (id 4), in memory only,
-        /// for the key screens. Never saved.
+        /// for the key screens. Never saved. One device: the QR key's.
         let emergency: KeyShare?
+        /// One device: the picture key's share (id 5). Never saved.
+        var spare: KeyShare? = nil
+    }
+
+    /// A one-device vault made but not saved yet: it is saved only once
+    /// both keys are checked, since without them nothing could open it.
+    struct Alone: @unchecked Sendable {
+        let result: Result
+        let decoy: Vault
+    }
+
+    /// One-device setup (docs/APP-PROTOCOL.md "Setup on one device"): no
+    /// pairing and no network. This device runs the sessions of 1, 4 and 5
+    /// itself and creates the vault (open here). Nothing is saved: `commit`
+    /// does that, after the keys are checked. The two keys' shares are in
+    /// memory only.
+    static func prepareAlone(identity: IdentityKeyProvider, name: String, slot: VaultSlot, decoySlot: VaultSlot? = nil) throws -> Alone {
+        let name = try normalizeVaultName(name: name)
+        let setupId = Wire.random(16)
+        let k = emergencyDeviceId(), p = spareKeyId()
+        let sessions: [UInt8: SetupSession] = [
+            1: try SetupSession.oneDevice(deviceId: 1, context: setupId),
+            k: try SetupSession.oneDevice(deviceId: k, context: setupId),
+            p: try SetupSession.oneDevice(deviceId: p, context: setupId),
+        ]
+        var dealings: [UInt8: Data] = [:]
+        for (id, s) in sessions { dealings[id] = try s.dealing() }
+        var shares: [UInt8: KeyShare] = [:]
+        for (me, s) in sessions {
+            var forMe: [UInt8: Data] = [:]
+            for (dealer, d) in sessions { forMe[dealer] = try d.shareFor(recipient: me) }
+            shares[me] = try s.finalize(dealings: ordered(dealings), sharesForMe: forMe)
+        }
+        let share = shares[1]!, key = shares[k]!, spare = shares[p]!
+        let vaultKey = share.vaultPublicKey()
+        guard key.vaultPublicKey() == vaultKey, spare.vaultPublicKey() == vaultKey else {
+            throw ProtocolError.mismatch("vault key")
+        }
+        let created = try createVaultUnlocked(share: share)
+        let vault = created.vault
+        let decoy = try created.unlocked.createDecoy(share: share)
+        let log = VaultLog()
+        let now = VaultOps.now()
+        let record = try decoyEntry(state: DecoyState(vault: try decoy.toBytes(), ids: [], createdAt: now, updatedAt: now))
+        log.add(sealed: try created.unlocked.sealEntry(vault: vault, entry: record))
+        let stored = StoredVault(name: name, slot: slot, deviceId: 1, roster: [1: try identity.publicKey()], vault: vault,
+                                 share: share, log: log, decoySlot: decoySlot)
+        return Alone(result: Result(stored: stored, unlocked: created.unlocked, emergency: key, spare: spare), decoy: decoy)
+    }
+
+    /// Saves a one-device vault once its keys are checked.
+    static func commit(_ alone: Alone, store: VaultStore) throws {
+        try store.saveSetup(alone.result.stored, decoy: alone.decoy)
     }
 
     /// Runs the whole setup of the vault called `name`, whose (empty) slot

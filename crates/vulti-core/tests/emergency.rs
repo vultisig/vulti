@@ -372,3 +372,67 @@ fn the_picture_and_one_device_open_the_vault_with_no_passphrase() {
     // An image with no key in it: nothing.
     assert!(open_picture(&vec![200u8; 900 * 900 * 4], 900, 900).is_none());
 }
+
+// ------------------------------------------------------------ one device (6.27)
+
+#[test]
+fn a_one_device_vault_opens_with_its_device_and_either_key() {
+    use rand_core::RngCore;
+    use vulti_core::emergency::{open_picture, PictureKey, ONE_DEVICE_MEMBERS, SPARE_ID};
+    // The device runs all three setup sessions itself: members 1, 4 and 5.
+    let mut all: BTreeMap<u8, KeyShare> = dkg(&ONE_DEVICE_MEMBERS)
+        .into_iter()
+        .map(|s| (s.id, s))
+        .collect();
+    let spare = all.remove(&SPARE_ID).unwrap();
+    let key = all.remove(&EMERGENCY_ID).unwrap();
+    let device = all.remove(&1).unwrap();
+    assert_eq!(
+        device
+            .public
+            .verification_shares
+            .keys()
+            .copied()
+            .collect::<Vec<_>>(),
+        ONE_DEVICE_MEMBERS.to_vec()
+    );
+    let vault = VaultPublic::create(&device.public.group_public, &mut OsRng).unwrap();
+    let sealed = vault.seal_entry(&entry(), &mut OsRng).unwrap();
+
+    // The QR key (4) and the picture key (5) each open it with the device,
+    // and each reads back as its own id.
+    let qr = seal_emergency_key(&key, PASS, &mut OsRng).unwrap();
+    let from_qr = open_emergency_key(&qr, PASS)
+        .unwrap()
+        .share_for(&device)
+        .unwrap();
+    assert_eq!(from_qr.id, EMERGENCY_ID);
+    let px = PictureKey::from_share(&spare)
+        .unwrap()
+        .render(OsRng.next_u64(), 900);
+    let from_picture = open_picture(&px, 900, 900)
+        .expect("the picture holds the key")
+        .share_for(&device)
+        .unwrap();
+    assert_eq!(from_picture.id, SPARE_ID);
+    for k in [&from_qr, &from_picture] {
+        assert_eq!(opens(&vault, &device, k, &sealed).unwrap().password, "pw");
+    }
+    // A key alone is one share; the two keys are two.
+    assert!(opens(&vault, &from_qr, &from_picture, &sealed).is_ok());
+
+    // Add device with the picture key: the device and key 5 deal to 1, 2
+    // and 3; the new device takes 2. Both keys stop working.
+    let up = reshare(&[&device, &from_picture], &MEMBERS);
+    assert!(opens(&vault, &up[&1], &up[&2], &sealed).is_ok());
+    let k4 = open_emergency_key(&qr, PASS).unwrap();
+    let k5 = open_picture(&px, 900, 900).unwrap();
+    assert!(up
+        .values()
+        .all(|d| k4.share_for(d).err() == Some(Error::EpochMismatch)
+            && k5.share_for(d).err() == Some(Error::EpochMismatch)));
+
+    // Another vault's key matches neither id.
+    let other = dkg(&ONE_DEVICE_MEMBERS);
+    assert_eq!(k4.share_for(&other[0]).err(), Some(Error::EpochMismatch));
+}

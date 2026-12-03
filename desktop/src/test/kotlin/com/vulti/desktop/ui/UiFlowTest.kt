@@ -148,19 +148,17 @@ class UiFlowTest {
     }
 
     @Test
-    fun createVaultOffersTwoDevicesFirst() = uiTest(UiState(screen = Screen.NoVault)) { fake ->
+    fun createVaultOffersThreeDevicesFirst() = uiTest(UiState(screen = Screen.NoVault)) { fake ->
         onNodeWithTag("devices-1").assertIsSelected()
-        onNodeWithText(com.vulti.desktop.core.TWO_DEVICES_LINE).assertExists()
+        onNodeWithText(com.vulti.desktop.core.THREE_DEVICES_LINE).assertExists()
         onNodeWithTag("vaultNameAgain").performTextInput("example")
         mainClock.advanceTimeBy(300)
-        onNodeWithTag("devices-2").performClick()
-        mainClock.advanceTimeBy(300)
-        onNodeWithText(com.vulti.desktop.core.THREE_DEVICES_LINE).assertExists()
         onNodeWithText("Create vault").performClick()
         mainClock.advanceTimeBy(300)
         assertTrue("createVault:false" in fake.calls, "${fake.calls}")
-        onNodeWithTag("devices-1").performClick()
+        onNodeWithTag("devices-2").performClick()
         mainClock.advanceTimeBy(300)
+        onNodeWithText(com.vulti.desktop.core.TWO_DEVICES_LINE).assertExists()
         onNodeWithText("Create vault").performClick()
         mainClock.advanceTimeBy(300)
         assertTrue("createVault:true" in fake.calls, "${fake.calls}")

@@ -111,7 +111,7 @@ data class UiState(
     val csvSaved: Boolean = false,
     /** "+", Import Passwords: the import page's contents; null when it is not open. */
     val importSheet: ImportView? = null,
-    /** Opened with the emergency key: the status bar's line "Opened with your emergency key" with Add device, in place of "Not linked". No link. */
+    /** Opened with the emergency key: the status bar's line "Opened with your key" with Add device, in place of "Not linked". No link. */
     val openedWithKey: Boolean = false,
     /** Export emergency key: Export is enabled from this many characters. */
     val minPassphrase: Int = 8,
@@ -123,6 +123,10 @@ data class UiState(
     val keyNotSaved: Boolean = false,
     /** The unlocked vault has two devices (SPEC.md 6.21): Settings' lines say so. */
     val twoDevices: Boolean = false,
+    /** One-device setup: which key screen is on (null: not that setup). */
+    val oneStep: com.vulti.app.Controller.OneStep? = null,
+    /** The unlocked vault is on this device alone (no Rename, no Export emergency key). */
+    val oneDevice: Boolean = false,
     /** A dialog or menu to show open from the start ("delete", "delete-vault", "sort", "filter", "add", "row": the first row's menu, "remove-member": the first member's, "leave"); demo screens only. */
     val openDialog: String? = null,
 )
@@ -279,6 +283,10 @@ interface Actions {
     fun savedOnOtherDevice() {}
     /** Check key, on the key screen of a two-device vault. */
     fun checkKey() {}
+    /** One-device setup, Next on the QR key: the picture key. */
+    fun nextKey() {}
+    /** One-device setup, Not now on Back up your vault. */
+    fun backupStepDone() {}
     /** Scan, on the check screen. */
     fun checkScan() {}
     /** Choose image, on the check screen. */

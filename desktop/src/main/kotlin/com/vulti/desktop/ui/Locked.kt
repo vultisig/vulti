@@ -576,21 +576,22 @@ fun VaultNameScreen(formError: String?, a: DesktopActions) = CenteredPage {
 fun NoVaultScreen(formError: String?, a: DesktopActions) = CenteredPage {
     var again by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
-    var two by remember { mutableStateOf(true) }
+    // 3 devices first and chosen; one-device vaults need opening with a key, not built here.
+    var three by remember { mutableStateOf(true) }
     val same = again.isNotEmpty() && a.matchesTypedName(again)
     Guide("No vault on this device", "Create one with that name?")
     Column(Modifier.widthIn(max = 400.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         CapsuleField(again, { again = it }, "Vault name again", Icons.Key, secure = true, error = formError, focus = focus, tag = "vaultNameAgain",
-            onSubmit = { if (same) a.createVault(again, two) })
+            onSubmit = { if (same) a.createVault(again, !three) })
         if (again.isNotEmpty() && !same) Hint(NAMES_DIFFER) else Warning(NEW_NAME_WARNING)
     }
     Column(Modifier.widthIn(max = 400.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        TwoWay("Two devices", "Three devices", two, { two = it }, "devices")
-        Text(if (two) TWO_DEVICES_LINE else THREE_DEVICES_LINE, style = MaterialTheme.typography.bodyMedium,
+        TwoWay("3 devices", "2 devices", three, { three = it }, "devices")
+        Text(if (three) THREE_DEVICES_LINE else TWO_DEVICES_LINE, style = MaterialTheme.typography.bodyMedium,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Primary("Create vault", { a.createVault(again, two) }, enabled = same)
+        Primary("Create vault", { a.createVault(again, !three) }, enabled = same)
         Secondary("Scan instead", { a.startScan() }, icon = Icons.QrScan)
     }
     Small("Cancel", { a.done() })

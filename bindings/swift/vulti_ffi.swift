@@ -1323,7 +1323,7 @@ public static func fromBytes(bytes: Data)throws  -> EmergencyPicture  {
 }
     
     /**
-     * The picture form of the emergency share (id 4).
+     * The picture form of an emergency share (id 4 or 5).
      */
 public static func fromShare(share: KeyShare)throws  -> EmergencyPicture  {
     return try  FfiConverterTypeEmergencyPicture_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
@@ -1694,9 +1694,14 @@ public protocol KeyShareProtocol: AnyObject, Sendable {
     func hasEmergencyKey()  -> Bool
     
     /**
+     * A one-device vault (docs/SPEC.md 6.27): members 1, 4 and 5.
+     */
+    func isOneDevice()  -> Bool
+    
+    /**
      * The ids that hold a share, devices and the emergency key alike:
-     * [1, 2, 3], [1, 2, 3, 4] (three devices and a key) or [1, 2, 4] (two
-     * devices and their key). An id may be in it with no device yet (after
+     * [1, 2, 3], [1, 2, 3, 4] (three devices and a key), [1, 2, 4] (two
+     * devices and their key) or [1, 4, 5] (one device and two keys). An id may be in it with no device yet (after
      * a recovery, before the third device is added).
      */
     func members()  -> Data
@@ -1823,9 +1828,21 @@ open func hasEmergencyKey() -> Bool  {
 }
     
     /**
+     * A one-device vault (docs/SPEC.md 6.27): members 1, 4 and 5.
+     */
+open func isOneDevice() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_keyshare_is_one_device(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * The ids that hold a share, devices and the emergency key alike:
-     * [1, 2, 3], [1, 2, 3, 4] (three devices and a key) or [1, 2, 4] (two
-     * devices and their key). An id may be in it with no device yet (after
+     * [1, 2, 3], [1, 2, 3, 4] (three devices and a key), [1, 2, 4] (two
+     * devices and their key) or [1, 4, 5] (one device and two keys). An id may be in it with no device yet (after
      * a recovery, before the third device is added).
      */
 open func members() -> Data  {
@@ -3217,7 +3234,8 @@ public protocol SetupSessionProtocol: AnyObject, Sendable {
     func finalize(dealings: [Data], sharesForMe: [UInt8: Data]) throws  -> KeyShare
     
     /**
-     * The members of this setup, in order: [1, 2, 3] or [1, 2, 4].
+     * The members of this setup, in order: [1, 2, 3], [1, 2, 4] or
+     * [1, 4, 5].
      */
     func members()  -> Data
     
@@ -3307,6 +3325,20 @@ public convenience init(deviceId: UInt8, context: Data)throws  {
 
     
     /**
+     * One-device setup (docs/SPEC.md 6.27): members 1, 4 and 5. The
+     * device makes all three, in memory, and plays every part itself.
+     */
+public static func oneDevice(deviceId: UInt8, context: Data)throws  -> SetupSession  {
+    return try  FfiConverterTypeSetupSession_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_constructor_setupsession_one_device(
+        FfiConverterUInt8.lower(deviceId),
+        FfiConverterData.lower(context),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * Two-device setup: members 1, 2 and the emergency key (4). The host
      * makes one for 1 and one for 4; the phone one for 2.
      */
@@ -3343,7 +3375,8 @@ open func finalize(dealings: [Data], sharesForMe: [UInt8: Data])throws  -> KeySh
 }
     
     /**
-     * The members of this setup, in order: [1, 2, 3] or [1, 2, 4].
+     * The members of this setup, in order: [1, 2, 3], [1, 2, 4] or
+     * [1, 4, 5].
      */
 open func members() -> Data  {
     return try!  FfiConverterData.lift(try! rustCall() {
@@ -10544,7 +10577,7 @@ public func sealDevicePackage(deviceKey: Data, package: DevicePackage)throws  ->
 })
 }
 /**
- * The QR text of the emergency share (id 4) under `passphrase`. Refuses a
+ * The QR text of an emergency share (id 4 or 5) under `passphrase`. Refuses a
  * passphrase shorter than `min_passphrase_length()` or equal to the
  * vault's name.
  */
@@ -10653,6 +10686,17 @@ public func sharedLogins(state: SharedState, entries: [Entry]) -> [Entry]  {
     uniffi_vulti_ffi_fn_func_shared_logins(
         FfiConverterTypeSharedState_lower(state),
         FfiConverterSequenceTypeEntry.lower(entries),uniffiCallStatus
+    )
+})
+}
+/**
+ * The id of a one-device vault's second key (docs/SPEC.md 6.27): 5. The
+ * apps draw it as the picture key, and 4 as the QR key.
+ */
+public func spareKeyId() -> UInt8  {
+    return try!  FfiConverterUInt8.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_spare_key_id(uniffiCallStatus
     )
 })
 }
@@ -11003,7 +11047,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_seal_device_package() != 49486) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_func_seal_emergency_key() != 58775) {
+    if (uniffi_vulti_ffi_checksum_func_seal_emergency_key() != 8114) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_seal_file() != 50727) {
@@ -11025,6 +11069,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_shared_logins() != 55710) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_spare_key_id() != 11919) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_split_qr() != 64726) {
@@ -11099,7 +11146,10 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_method_keyshare_has_emergency_key() != 63282) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_method_keyshare_members() != 30554) {
+    if (uniffi_vulti_ffi_checksum_method_keyshare_is_one_device() != 8524) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_keyshare_members() != 7386) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_keyshare_partial_unlock() != 19268) {
@@ -11192,7 +11242,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_method_setupsession_finalize() != 53767) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_method_setupsession_members() != 60698) {
+    if (uniffi_vulti_ffi_checksum_method_setupsession_members() != 42002) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_setupsession_share_for() != 23341) {
@@ -11306,7 +11356,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_constructor_emergencypicture_from_bytes() != 51221) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_constructor_emergencypicture_from_share() != 15429) {
+    if (uniffi_vulti_ffi_checksum_constructor_emergencypicture_from_share() != 7789) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_constructor_keyshare_from_bytes() != 62368) {
@@ -11343,6 +11393,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_constructor_setupsession_new() != 40307) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_constructor_setupsession_one_device() != 27172) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_constructor_setupsession_two_devices() != 3332) {

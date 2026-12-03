@@ -251,7 +251,11 @@ struct RootView: View {
                 if setup { model.makeSetupKey(form) } else { model.exportEmergencyKey(form) }
             }
         case .checkKey(let text):
-            CheckKeyView(model: model, text: text).id(text ?? "")
+            CheckKeyView(model: model, text: text).id((text ?? "") + "\(model.oneStep.map { "\($0)" } ?? "")")
+        case .keepBackup:
+            KeepBackupView(model: model)
+        case .secondDevice:
+            SecondDeviceView(model: model)
         case .checkScan:
             #if os(iOS)
             ZStack(alignment: .bottom) {
@@ -295,22 +299,31 @@ enum VaultNames {
     static func differ(_ a: String, _ b: String) -> Bool { !b.isEmpty && !same(a, b) }
 }
 
-/// Two devices (first, chosen) or three, with what each means
+/// 3 devices (first, chosen), 2 devices or 1 device, with what each means
 /// (docs/APP-UI.md "Adding a vault").
 struct DeviceCountChoice: View {
     @Binding var devices: Int
     var body: some View {
         VStack(spacing: 10) {
             Picker("Devices", selection: $devices) {
-                Text("Two devices").tag(2)
-                Text("Three devices").tag(3)
+                Text("3 devices").tag(3)
+                Text("2 devices").tag(2)
+                Text("1 device").tag(1)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            Text(devices == 2 ? "Plus an emergency key, if one is lost" : "Any two of them open the vault")
+            Text(Self.line(devices))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
+        }
+    }
+
+    static func line(_ devices: Int) -> String {
+        switch devices {
+        case 1: return "Plus a QR key and a picture key. Use one each time you open the vault"
+        case 2: return "Plus an emergency key, if one is lost"
+        default: return "Recommended. Any two of them open the vault"
         }
     }
 }
@@ -332,7 +345,7 @@ struct CreateVaultConfirm: View {
     let name: String
     let create: (_ devices: Int) -> Void
     @State private var again = ""
-    @State private var devices = 2
+    @State private var devices = 3
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -373,6 +386,8 @@ extension AppModel.Screen {
         case .emergencyForm(let setup): "emergencyform\(setup)"
         case .checkKey: "checkkey"
         case .checkScan: "checkscan"
+        case .keepBackup: "keepbackup"
+        case .secondDevice: "seconddevice"
         case .locked: "locked"
         case .unlocked: "unlocked"
         }
@@ -479,7 +494,7 @@ struct VaultNameView: View {
     /// Add vault: the name again, since it is typed unseen and a slip
     /// would name the vault something nobody knows.
     @State private var again = ""
-    @State private var devices = 2
+    @State private var devices = 3
     @FocusState private var focused: Bool
     @FocusState private var focusedAgain: Bool
 

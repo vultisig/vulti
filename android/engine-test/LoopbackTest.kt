@@ -41,6 +41,10 @@ fun main(args: Array<String>) {
         else if (args.firstOrNull() == "rename") phoneRenameTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `two`: only the setup checks for two and three devices.
         else if (args.firstOrNull() == "two") twoDeviceTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
+        // `emergency`: only the emergency key (export, recover, Add device with the key).
+        else if (args.firstOrNull() == "emergency") emergencyTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
+        // `one`: only one-device vaults (setup alone, its two keys, Add device with a key).
+        else if (args.firstOrNull() == "one") oneDeviceTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `link`: only showing the unlock code again from an open vault.
         else if (args.firstOrNull() == "link") linkAgainTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `tailcat`: only the tailcat checks (needs libtailcat and the internet; not in the full run).
@@ -433,6 +437,7 @@ fun runAll() {
     backupTest(net)
     emergencyTest(net)
     twoDeviceTest(net)
+    oneDeviceTest(net)
 }
 
 /** What a browser sends through Credential Manager and what it gets back (WebAuthn.kt), for the passkey [pk] that sign-in [found]. */

@@ -125,7 +125,8 @@ internal fun SettingsScreen(state: UiState, a: Actions) {
             ListItem(
                 headlineContent = { Text("Name") },
                 supportingContent = { Text(state.vaultName ?: "", style = MaterialTheme.typography.bodyLarge) },
-                trailingContent = { TextButton(onClick = { a.openRenameVault() }) { Text("Edit") } },
+                // One device: a rename needs a second device to agree (Add device first).
+                trailingContent = { if (!state.oneDevice) TextButton(onClick = { a.openRenameVault() }) { Text("Edit") } },
                 modifier = Modifier.padding(horizontal = 8.dp),
             )
             // Each device, and when it last synced (recorded in the vault).
@@ -185,7 +186,8 @@ internal fun BackupScreen(state: UiState, a: Actions) {
     Scaffold(topBar = { TopAppBar(title = { Text("Backup and export") }, navigationIcon = { BackArrow(a) }) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             ExportSection(state, a)
-            ListItem(
+            // One device: its two keys are made at setup; a new key would need a second device.
+            if (!state.oneDevice) ListItem(
                 headlineContent = { Text("Export emergency key", color = MaterialTheme.colorScheme.primary) },
                 supportingContent = { Text(if (state.twoDevices) "For when one of your devices is lost. Needs both devices."
                     else "For when two of your devices are lost. Needs all three devices.") },

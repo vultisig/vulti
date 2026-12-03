@@ -370,8 +370,11 @@ extension AddDeviceHost {
             var roster = stored.roster
             roster[lost] = newKey
             let oldPublic = try stored.share.publicShares()
-            try chN.send(["t": "roster", "devices": Wire.idMap(roster), "public_shares": Wire.b64(oldPublic),
-                          "emergency": true])
+            var rosterMsg: JSON = ["t": "roster", "devices": Wire.idMap(roster), "public_shares": Wire.b64(oldPublic),
+                                   "emergency": true]
+            // A one-device vault's picture key is id 5 (docs/SPEC.md 6.27).
+            if k != emergencyDeviceId() { rosterMsg["key_id"] = Int(k) }
+            try chN.send(rosterMsg)
 
             // 5-6. Both dealings and both shares come from here.
             let participants = Data([h, k].sorted())

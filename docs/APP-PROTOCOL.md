@@ -363,6 +363,24 @@ above:
   (or its failure line).
 - **Rename** in a two-device vault asks for one scan, as export does.
 
+### Setup on one device
+
+SPEC 6.27; built (Apple, Android). The user chose **1 device**. No session is
+opened and nothing is sent. The device makes `SetupSession.oneDevice(1,
+setup_id)`, `(4, setup_id)` and `(5, setup_id)` with a fresh `setup_id`,
+passes each the three dealings and the shares addressed to it, finalizes
+all three and checks they give the same vault key. Then as step 11 for the
+host alone: the vault (roster: device 1 only, members 1, 4 and 5) and the
+decoy (a one-device vault too), in memory (`SetupHost.prepareAlone`).
+They are saved (`commit`) only once both keys are checked, with no flags;
+before that nothing is on disk. Share 4 is always shown
+as the QR (`sealEmergencyKey` under the passphrase), share 5 always as the
+picture (`EmergencyPicture`). Shares 4 and 5 are dropped when the vault
+locks or the key screens end; never saved. The device keeps, with the
+vault's state, the time of the last backup saved and a "changed since
+backup" flag (set by any save of the vault that changed its log); they
+drive the backup line at the top of the list (APP-UI.md).
+
 ## Unlock and link (`unlock` session)
 
 The host's user chose Unlock, typed the vault's name and passed biometrics /
@@ -846,7 +864,31 @@ vault name on one screen, for a picture only the vault name, then:
    emergency.partialUnlock(challenge)])`. The device is unlocked with no
    link, keeps the emergency share in memory until it locks, and runs as
    after any unlock (inbox, reconcile, quick store, decoy upkeep). Its
-   list says "Opened with your emergency key" with **Add device**.
+   list's footer says "Opened with your key" with **Add device**.
+
+### A one-device vault
+
+SPEC 6.27; built except where marked. Its normal unlock is the recovery above, steps 1
+to 4, with the same footer ("Opened with your key", **Add device**) at
+every unlock: `shareFor` returns
+id 4 or 5, whichever matches. Unlock on the locked home (name first, then
+the approval, then the scanner) runs the same steps. The key's share stays
+in memory until lock.
+
+- **Make new keys** (not built): on this device alone, `ReshareSession(share, [1, k])`
+  and `ReshareSession(key, [1, k])` deal to `[1, 4, 5]`; finalize for all
+  three, save share 1 (with both flags set at the new epoch), and show the
+  two new keys.
+- **Add device**: "Add device with the emergency key" below, with
+  participants `[1, k]`; the new device takes 2. When `k` is 5 (opened with
+  the picture key) the `roster` carries `"key_id":5`, and the new device
+  uses it as the other participant (absent: 4). The design's one step to
+  `[1, 2, 4]` with a new key is not built.
+- **Restore on a new device** (not built): a backup of version 2 and two keys:
+  `restoreUnlock(public, keyA, keyB)` tries ids (4, 5) then (5, 4) and
+  returns the unlocked vault or `NotAPair` / `OtherVault`; then the
+  header, the log and the blobs as in "Backup and export", then a local
+  reshare from `[4, 5]` to `[1, 4, 5]`, save as id 1, and the key screens.
 
 ### Add device with the emergency key
 
@@ -967,7 +1009,9 @@ files look the same as a real vault's.
 
 - **Backup file** (`.vultibackup`): `"VULTIBAK"` | version (u32 BE, 1) |
   header length (u32 BE) | sealed header | the blobs, one after another, in
-  the header's order. `backupPreambleLength()` is 16;
+  the header's order. Version 2 (SPEC 6.17, 6.27; not built yet) adds a
+  public length (u32 BE) and the public part `{p, sealed_e}` after the
+  version; every vault writes it, readers take 1 and 2. `backupPreambleLength()` is 16;
   `backupHeaderLength(preamble)` checks the magic and version and returns
   the header length.
 - **Writing**: `unlocked.backupHeader(vault, log, blobs, withFiles, now)`

@@ -302,7 +302,10 @@ enum AddDeviceGuest {
             // in the host's memory) is the other participant: no peer
             // link, and both shares come from the host.
             let withKey = rosterMsg["emergency"] as? Bool == true
-            let other = withKey ? emergencyDeviceId() : thirdId(h, me)
+            // A one-device vault opened with its picture key: id 5.
+            let keyId = (rosterMsg["key_id"] as? NSNumber).map { $0.uint8Value } ?? emergencyDeviceId()
+            guard keyId == emergencyDeviceId() || keyId == spareKeyId() else { throw ProtocolError.mismatch("key id") }
+            let other = withKey ? keyId : thirdId(h, me)
             join = join.merging(JoinProgress.parse(rosterMsg["names"]).filter { $0.key != me }).with(h, nil).with(other, nil)
             hooks.progress(join)
 

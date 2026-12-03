@@ -919,6 +919,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_shared_logins(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_spare_key_id(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_split_qr(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_totp_code(
@@ -966,6 +968,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_vulti_ffi_checksum_method_keyshare_epoch(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_keyshare_has_emergency_key(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_keyshare_is_one_device(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_keyshare_members(
     ): Int
@@ -1131,6 +1135,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_constructor_setupsession_new(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_constructor_setupsession_one_device(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_constructor_setupsession_two_devices(
     ): Int
     external fun uniffi_vulti_ffi_checksum_constructor_vault_create(
@@ -1235,6 +1241,8 @@ internal object UniffiLib {
     external fun uniffi_vulti_ffi_fn_method_keyshare_epoch(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Int
     external fun uniffi_vulti_ffi_fn_method_keyshare_has_emergency_key(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Byte
+    external fun uniffi_vulti_ffi_fn_method_keyshare_is_one_device(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Byte
     external fun uniffi_vulti_ffi_fn_method_keyshare_members(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1343,6 +1351,8 @@ internal object UniffiLib {
     external fun uniffi_vulti_ffi_fn_free_setupsession(`handle`: Long,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_vulti_ffi_fn_constructor_setupsession_new(`deviceId`: Byte,`context`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_vulti_ffi_fn_constructor_setupsession_one_device(`deviceId`: Byte,`context`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_vulti_ffi_fn_constructor_setupsession_two_devices(`deviceId`: Byte,`context`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Long
@@ -1578,6 +1588,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_shared_logins(`state`: RustBuffer.ByValue,`entries`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_spare_key_id(uniffi_out_err: Pointer, 
+    ): Int
     external fun uniffi_vulti_ffi_fn_func_split_qr(`text`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_totp_code(`totp`: RustBuffer.ByValue,`unixSeconds`: Long,uniffi_out_err: Pointer, 
@@ -1901,7 +1913,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_seal_device_package() and 0xFFFF) != 49486) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_func_seal_emergency_key() and 0xFFFF) != 58775) {
+    if ((lib.uniffi_vulti_ffi_checksum_func_seal_emergency_key() and 0xFFFF) != 8114) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_seal_file() and 0xFFFF) != 50727) {
@@ -1923,6 +1935,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_shared_logins() and 0xFFFF) != 55710) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_spare_key_id() and 0xFFFF) != 11919) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_split_qr() and 0xFFFF) != 64726) {
@@ -1997,7 +2012,10 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_method_keyshare_has_emergency_key() and 0xFFFF) != 63282) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_method_keyshare_members() and 0xFFFF) != 30554) {
+    if ((lib.uniffi_vulti_ffi_checksum_method_keyshare_is_one_device() and 0xFFFF) != 8524) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_keyshare_members() and 0xFFFF) != 7386) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_keyshare_partial_unlock() and 0xFFFF) != 19268) {
@@ -2090,7 +2108,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_method_setupsession_finalize() and 0xFFFF) != 53767) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_method_setupsession_members() and 0xFFFF) != 60698) {
+    if ((lib.uniffi_vulti_ffi_checksum_method_setupsession_members() and 0xFFFF) != 42002) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_setupsession_share_for() and 0xFFFF) != 23341) {
@@ -2204,7 +2222,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_constructor_emergencypicture_from_bytes() and 0xFFFF) != 51221) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_constructor_emergencypicture_from_share() and 0xFFFF) != 15429) {
+    if ((lib.uniffi_vulti_ffi_checksum_constructor_emergencypicture_from_share() and 0xFFFF) != 7789) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_constructor_keyshare_from_bytes() and 0xFFFF) != 62368) {
@@ -2241,6 +2259,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_constructor_setupsession_new() and 0xFFFF) != 40307) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_constructor_setupsession_one_device() and 0xFFFF) != 27172) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_constructor_setupsession_two_devices() and 0xFFFF) != 3332) {
@@ -3946,7 +3967,7 @@ open class EmergencyPicture: Disposable, AutoCloseable, EmergencyPictureInterfac
 
         
     /**
-     * The picture form of the emergency share (id 4).
+     * The picture form of an emergency share (id 4 or 5).
      */
     @Throws(VultiException::class) fun `fromShare`(`share`: KeyShare): EmergencyPicture {
             return FfiConverterTypeEmergencyPicture.lift(
@@ -4485,9 +4506,14 @@ public interface KeyShareInterface {
     fun `hasEmergencyKey`(): kotlin.Boolean
     
     /**
+     * A one-device vault (docs/SPEC.md 6.27): members 1, 4 and 5.
+     */
+    fun `isOneDevice`(): kotlin.Boolean
+    
+    /**
      * The ids that hold a share, devices and the emergency key alike:
-     * [1, 2, 3], [1, 2, 3, 4] (three devices and a key) or [1, 2, 4] (two
-     * devices and their key). An id may be in it with no device yet (after
+     * [1, 2, 3], [1, 2, 3, 4] (three devices and a key), [1, 2, 4] (two
+     * devices and their key) or [1, 4, 5] (one device and two keys). An id may be in it with no device yet (after
      * a recovery, before the third device is added).
      */
     fun `members`(): kotlin.ByteArray
@@ -4673,9 +4699,25 @@ open class KeyShare: Disposable, AutoCloseable, KeyShareInterface
 
     
     /**
+     * A one-device vault (docs/SPEC.md 6.27): members 1, 4 and 5.
+     */override fun `isOneDevice`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_keyshare_is_one_device(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * The ids that hold a share, devices and the emergency key alike:
-     * [1, 2, 3], [1, 2, 3, 4] (three devices and a key) or [1, 2, 4] (two
-     * devices and their key). An id may be in it with no device yet (after
+     * [1, 2, 3], [1, 2, 3, 4] (three devices and a key), [1, 2, 4] (two
+     * devices and their key) or [1, 4, 5] (one device and two keys). An id may be in it with no device yet (after
      * a recovery, before the third device is added).
      */override fun `members`(): kotlin.ByteArray {
             return FfiConverterByteArray.lift(
@@ -7143,7 +7185,8 @@ public interface SetupSessionInterface {
     fun `finalize`(`dealings`: List<kotlin.ByteArray>, `sharesForMe`: Map<kotlin.UByte, kotlin.ByteArray>): KeyShare
     
     /**
-     * The members of this setup, in order: [1, 2, 3] or [1, 2, 4].
+     * The members of this setup, in order: [1, 2, 3], [1, 2, 4] or
+     * [1, 4, 5].
      */
     fun `members`(): kotlin.ByteArray
     
@@ -7321,7 +7364,8 @@ open class SetupSession: Disposable, AutoCloseable, SetupSessionInterface
 
     
     /**
-     * The members of this setup, in order: [1, 2, 3] or [1, 2, 4].
+     * The members of this setup, in order: [1, 2, 3], [1, 2, 4] or
+     * [1, 4, 5].
      */override fun `members`(): kotlin.ByteArray {
             return FfiConverterByteArray.lift(
     callWithHandle {
@@ -7360,6 +7404,24 @@ open class SetupSession: Disposable, AutoCloseable, SetupSessionInterface
 
     
     companion object {
+        
+    /**
+     * One-device setup (docs/SPEC.md 6.27): members 1, 4 and 5. The
+     * device makes all three, in memory, and plays every part itself.
+     */
+    @Throws(VultiException::class) fun `oneDevice`(`deviceId`: kotlin.UByte, `context`: kotlin.ByteArray): SetupSession {
+            return FfiConverterTypeSetupSession.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_constructor_setupsession_one_device(
+    
+        
+        FfiConverterUByte.lower(`deviceId`),
+        FfiConverterByteArray.lower(`context`),_status)
+}
+    )
+    }
+    
+
         
     /**
      * Two-device setup: members 1, 2 and the emergency key (4). The host
@@ -14597,7 +14659,7 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
-         * The QR text of the emergency share (id 4) under `passphrase`. Refuses a
+         * The QR text of an emergency share (id 4 or 5) under `passphrase`. Refuses a
          * passphrase shorter than `min_passphrase_length()` or equal to the
          * vault's name.
          */
@@ -14734,6 +14796,20 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         
         FfiConverterTypeSharedState.lower(`state`),
         FfiConverterSequenceTypeEntry.lower(`entries`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The id of a one-device vault's second key (docs/SPEC.md 6.27): 5. The
+         * apps draw it as the picture key, and 4 as the QR key.
+         */ fun `spareKeyId`(): kotlin.UByte {
+            return FfiConverterUByte.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_spare_key_id(
+    
+        _status)
 }
     )
     }

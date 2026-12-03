@@ -685,7 +685,7 @@ private fun EmergencyStatus(addDevice: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Key, contentDescription = null, tint = reviewAmber, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(6.dp))
-        Text("Opened with your emergency key", style = MaterialTheme.typography.labelMedium, color = reviewAmber)
+        Text("Opened with your key", style = MaterialTheme.typography.labelMedium, color = reviewAmber)
         TextButton(onClick = addDevice, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
             modifier = Modifier.heightIn(min = 32.dp)) { Text("Add device", style = MaterialTheme.typography.labelMedium) }
     }

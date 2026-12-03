@@ -24,6 +24,12 @@ struct KeyPicture {
     }
 }
 
+/// One-device setup (docs/APP-UI.md "Adding a vault"): the QR key, then
+/// the picture key, then a check of each, in this order.
+enum OneKeyStep: Equatable {
+    case qr, picture, checkQR, checkPicture
+}
+
 extension AppModel {
     /// Settings, Export emergency key: the vault's other devices scan in
     /// turn (two, or one in a two-device vault), then they all reshare. This device locks first: its open vault
@@ -185,8 +191,10 @@ extension AppModel {
         let deviceName = platform.deviceName
         let auth = self.auth
         let decoyVault = contents.decoy?.vault
-        // A two-device vault has its two devices again after this.
+        // A two-device vault has its two devices again after this; a
+        // one-device vault has two now.
         let two = stored.isTwoDevice
+        let one = stored.isOneDevice
         screen = .working(title: "", hint: nil, done: false)
         task = Task {
             do {
@@ -207,7 +215,8 @@ extension AppModel {
                 guard id == self.flow else { return }
                 self.lock()
                 self.screen = .finished(title: "Device added",
-                                        hint: two ? "Your vault has two devices again. Export a new emergency key with both of them"
+                                        hint: one ? "Your vault is on two devices now, and your keys no longer open it. Export an emergency key with both of them"
+                                            : two ? "Your vault has two devices again. Export a new emergency key with both of them"
                                                   : "Add your third device the same way, then export a new emergency key")
             } catch {
                 if id == self.flow {
@@ -238,6 +247,8 @@ extension AppModel {
         // Open after setup on the host; still locked on the guest.
         guard let key = setupKey, let stored = checkStored ?? stored, screen == .emergencyForm(setup: true) else { return }
         let check = EmergencyCheck(share: stored.share, decoyEpoch: 0)
+        // One device: share 4 is always the QR key.
+        if oneStep != nil, case .picture = form { return }
         switch form {
         case .qr(let passphrase):
             guard let text = try? EmergencyKeys.seal(key, decoyEpoch: 0, passphrase: passphrase, name: stored.name) else { return }
@@ -255,11 +266,31 @@ extension AppModel {
         }
     }
 
-    /// Check key, on the key screen: Check your emergency key.
+    /// One-device setup, Next on the QR key: the picture key (share 5).
+    func showPictureKey() {
+        guard oneStep == .qr, let spare = setupSpare, keyCheck != nil else { return }
+        Task {
+            guard let p = try? EmergencyKeys.picture(spare, decoyEpoch: 0), let picture = await KeyPicture.draw(p),
+                  self.setupSpare != nil, self.oneStep == .qr else { return }
+            self.keyPicture = picture
+            self.oneStep = .picture
+            self.screen = .emergencyPicture
+        }
+    }
+
+    /// Check key, on the key screen: Check your emergency key. One device:
+    /// the QR key first, then the picture key.
     func startKeyCheck() {
         guard keyCheck != nil else { return }
         checkError = nil
+        if let step = oneStep, step == .qr || step == .picture { oneStep = .checkQR }
         screen = .checkKey(text: nil)
+    }
+
+    /// The check screen reads back the picture (not the QR) first.
+    var checkingPicture: Bool {
+        if let oneStep { return oneStep == .checkPicture }
+        return keyPicture != nil
     }
 
     /// Show key again: back to the key as it was shown.
@@ -331,6 +362,7 @@ extension AppModel {
             checkError = FailureText.describe(error)
             return
         }
+        if let step = oneStep { passOneDeviceCheck(key, check: check, step: step); return }
         if let s = checkStored {
             let store = self.store
             let reload = device == nil
@@ -342,6 +374,36 @@ extension AppModel {
         endKeyCheck()
         keyPicture = nil
         screen = .finished(title: "Emergency key checked", hint: "Your vault is ready")
+    }
+
+    /// One device: the key read back must be the one asked for (the QR key,
+    /// then the picture key). Each clears its own flag; after both, Back up
+    /// your vault.
+    private func passOneDeviceCheck(_ key: EmergencyKey, check: EmergencyCheck, step: OneKeyStep) {
+        guard let own = check.share, let id = try? key.shareFor(own: own).deviceId() else { return }
+        let spare = id == spareKeyId()
+        guard spare == (step == .checkPicture) else {
+            checkError = spare ? "That's your picture key. Check your QR key here."
+                               : "That's your QR key. Check your picture key here."
+            screen = .checkKey(text: nil)
+            return
+        }
+        checkError = nil
+        if !spare {
+            oneStep = .checkPicture
+            screen = .checkKey(text: nil)
+            return
+        }
+        // Both checked: only now is the vault saved (it opens with nothing else).
+        endKeyCheck(keepVault: true)
+        keyPicture = nil
+        commitAlone()
+    }
+
+    /// One-device setup, Not now (or after saving) on Back up your vault.
+    func backupStepDone() {
+        guard screen == .keepBackup else { return }
+        screen = .secondDevice
     }
 
     /// Saved on my other device, on Save your emergency key in setup: this
@@ -368,8 +430,12 @@ extension AppModel {
     }
 
     /// The key screens end: the setup's key share and the check go.
-    func endKeyCheck() {
+    func endKeyCheck(keepVault: Bool = false) {
+        // A one-device vault whose keys were not both checked was never saved.
+        if !keepVault, let (_, grant) = pendingAlone { grant.invalidate(); pendingAlone = nil }
         setupKey = nil
+        setupSpare = nil
+        oneStep = nil
         keyCheck = nil
         checkStored = nil
         shownKeyQR = nil
