@@ -32,11 +32,143 @@ enum AutoSyncTest {
         return (g, events)
     }
 
+    /// Devices' own `CodePieces`, wired as their sessions would be: what
+    /// one sends goes, through the wire format, to each other open one.
+    final class CodeNet: @unchecked Sendable {
+        private let lock = NSLock()
+        private(set) var nodes: [UInt8: CodePieces] = [:]
+        private var up: Set<UInt8> = []
+        private var arrivals: [UInt8: [CodePieces.Piece]] = [:]
+        private var tokens: [UInt8: [UInt8: UUID]] = [:]
+        private var sentMessages: [JSON] = []
+
+        init(_ ids: [UInt8], roster: Bool = true) {
+            let all = Set(ids)
+            for id in ids {
+                let n = CodePieces()
+                if roster { n.useRoster { (id, all) } }
+                n.onArrived { [weak self] p in self?.lock.withLock { self?.arrivals[id, default: []].append(p) } }
+                nodes[id] = n
+                up.insert(id)
+            }
+            for a in ids {
+                for b in ids where b != a {
+                    tokens[a, default: [:]][b] = nodes[a]!.register(
+                        send: { [weak self] m in self?.deliver(from: a, to: b, m) },
+                        isOpen: { [weak self] in self?.lock.withLock { self?.up.contains(a) == true && self?.up.contains(b) == true } ?? false })
+                }
+            }
+        }
+
+        subscript(_ id: UInt8) -> CodePieces { nodes[id]! }
+        func arrived(_ id: UInt8) -> [CodePieces.Piece] { lock.withLock { arrivals[id] ?? [] } }
+        var sent: [JSON] { lock.withLock { sentMessages } }
+        func set(_ id: UInt8, up isUp: Bool) { _ = lock.withLock { isUp ? up.insert(id).inserted : (up.remove(id) != nil) } }
+        /// A session between `a` and `b` starts: each sends what waits.
+        func open(_ a: UInt8, _ b: UInt8) {
+            nodes[a]!.opened(tokens[a]![b]!)
+            nodes[b]!.opened(tokens[b]![a]!)
+        }
+
+        private func deliver(from a: UInt8, to b: UInt8, _ m: JSON) {
+            guard let w = try? Wire.json(m), let m = try? Wire.parse(w) else { return }
+            lock.withLock { sentMessages.append(m) }
+            switch m["t"] as? String {
+            case "code_piece": nodes[b]!.received(m) { [weak self] r in self?.deliver(from: b, to: a, r) }
+            case "code_piece_ack": nodes[b]!.acked(m)
+            default: break
+            }
+        }
+    }
+
+    /// Codes need two devices (SPEC.md 6.23): a piece is sent until every
+    /// other device of the roster has shown it; and the AutoFill
+    /// extension's handoff through the shared container.
+    static func codes() async throws {
+        print("-- automatic sync: code pieces")
+        var t = try totpFromSecret(secret: "JBSWY3DPEHPK3PXP", issuer: "Otp", account: "otto")
+        t.piece = 3
+        let login = FoundLogin(site: "codes.example", username: "otto", password: "", totp: t, file: nil, notes: "", shared: false)
+
+        // The Android (3) fills; the Mac (1) is up, the phone (2) is away.
+        let net = CodeNet([1, 2, 3])
+        net.set(2, up: false)
+        check(net[3].send([login]) && net.arrived(1).count == 1 && net.arrived(2).isEmpty,
+              "codes: a piece goes to the open device, once")
+        check(net[3].unacked == 1 && !net.sent.contains { $0["t"] as? String == "code_piece_ack" },
+              "codes: arrival alone is not acknowledged")
+        net.open(3, 1)
+        check(net.arrived(1).count == 1 && net[3].unacked == 1 && !net.sent.contains { $0["t"] as? String == "code_piece_ack" },
+              "codes: sent again before it is shown: no second ask, no acknowledgement")
+        let p = net.arrived(1)[0]
+        net[1].shown(host: p.host, username: p.username)
+        let ack = net.sent.last { $0["t"] as? String == "code_piece_ack" }
+        check(ack?["device"] as? Int == 1 && ack?["id"] as? String == net.sent.first?["id"] as? String,
+              "codes: shown, the Mac acknowledges with its roster id ({t, id, device})")
+        check(net[3].unacked == 1, "codes: shown on one device, it still waits for the other")
+        let acksBefore = net.sent.filter { $0["t"] as? String == "code_piece_ack" }.count
+        net.open(3, 1)
+        check(net.arrived(1).count == 1 && net.sent.filter { $0["t"] as? String == "code_piece_ack" }.count == acksBefore + 1,
+              "codes: sent again after it was shown: acknowledged again, no ask")
+        net.set(2, up: true)
+        net.open(3, 2)
+        check(net.arrived(2).count == 1 && net.arrived(2)[0].username == "otto", "codes: a device back later still gets it")
+        check(net[3].unacked == 1, "codes: and until it shows it, it is still sent")
+        net[2].shown(host: "codes.example", username: "otto")
+        check(net[3].unacked == 0, "codes: done once every other device has shown it")
+        net.open(3, 2)
+        check(net.arrived(2).count == 1, "codes: and not sent again")
+
+        // An older app acknowledges without `device`; a sender with no roster takes any acknowledgement.
+        check(net[3].send([login]) && net[3].unacked == 1, "codes: another Get sends a new piece")
+        let id = net.sent.last { $0["t"] as? String == "code_piece" }?["id"] as? String ?? ""
+        net[3].acked(["t": "code_piece_ack", "id": id])
+        check(net[3].unacked == 0, "codes: an acknowledgement without device (an older app) ends it")
+        let blind = CodeNet([1, 2, 3], roster: false)
+        blind.set(2, up: false)
+        blind[3].send([login])
+        blind[3].acked(["t": "code_piece_ack", "id": blind.sent.first?["id"] as? String ?? "", "device": 1])
+        check(blind[3].unacked == 0, "codes: sent without a known roster, any acknowledgement ends it")
+        check(!net[3].send([FoundLogin(site: "codes.example", username: "otto", password: "", totp: try totpFromSecret(
+            secret: "JBSWY3DPEHPK3PXP", issuer: "Otp", account: "otto"), file: nil, notes: "", shared: false)]) && net[3].unacked == 0,
+              "codes: a whole code is never sent")
+
+        // The AutoFill extension's handoff through the shared container.
+        let box = SharedContainer(dir: tmp.appendingPathComponent("codes-out", isDirectory: true))
+        let name = "com.vulti.harness.codes-out.\(UUID().uuidString)"
+        let posted = Box<Int>()
+        posted.value = 0
+        let watch = SharedContainer.watchCodesOut(name) { posted.value = (posted.value ?? 0) + 1 }
+        var logins = (0..<5).map { i in
+            FoundLogin(site: "https://www.fill\(i).example/login", username: "u\(i)", password: "pw", totp: t, file: nil, notes: "", shared: false)
+        }
+        logins.insert(FoundLogin(site: "shared.example", username: "s", password: "", totp: t, file: nil, notes: "", shared: true), at: 0)
+        check(box.addCodesOut(logins, notify: name) == 3 && exists(box.codesOutURL),
+              "codes out: a fill leaves at most 3 pieces, never a shared login's")
+        check(await eventually(5) { posted.value == 1 }, "codes out: and posts a Darwin notification for the app (\(posted.value ?? 0))")
+        let raw = (try? Wire.parse(Data(contentsOf: box.codesOutURL)))?["codes"] as? [JSON] ?? []
+        check(raw.first.flatMap { CodePieces.totp($0["totp"]) } == t && raw.first?["host"] as? String == "fill0.example",
+              "codes out: each with its site and the code_piece totp")
+        let net2 = CodeNet([1, 3])
+        let taken = box.takeCodesOut()
+        check(taken.count == 3 && !exists(box.codesOutURL), "codes out: the app takes them, and the file is deleted")
+        check(net2[3].send(taken) && net2.arrived(1).map(\.username) == ["u0", "u1", "u2"] && net2[3].unacked == 3,
+              "codes out: sent as after a Get, each kept until shown")
+        check(net2.sent.compactMap { $0["id"] as? String } == taken.map(\.id), "codes out: under the ids the extension gave them")
+        for _ in 0..<4 { box.addCodesOut(logins, notify: nil) }
+        check(box.takeCodesOut().count == SharedContainer.maxCodesOut, "codes out: at most 10 kept")
+        box.addCodesOut(logins, now: Date().addingTimeInterval(-CodePieces.keepFor - 1), notify: nil)
+        check(box.takeCodesOut().isEmpty, "codes out: older than the keep time, dropped")
+        check(box.takeCodesOut().isEmpty, "codes out: nothing left: nothing taken")
+        withExtendedLifetime(watch) {}
+    }
+
     static func exists(_ u: URL) -> Bool { FileManager.default.fileExists(atPath: u.path) }
 
     static func hosts(_ d: UnlockedDevice) async -> [String] { await d.session.contents.entries.filter { !$0.deleted }.map(\.host) }
 
     static func run() async throws {
+        try await codes()
         print("-- automatic sync: Bonjour")
         // As the apps do at an unlock: a device's real vault is its main
         // vault, with its roster beside it.
@@ -126,6 +258,13 @@ enum AutoSyncTest {
             (arrived.value ?? []).contains { $0.host == "auto-code.example" && $0.username == "otto" && $0.totp == mine }
         }
         check(sentPiece && gotPiece, "codes: after its Get the locked device sends its piece over the open session (code_piece)")
+        try await Task.sleep(nanoseconds: 300_000_000)
+        check(CodePieces.shared.unacked >= 1 && arrived.value?.count == 1,
+              "codes: arrival alone is not acknowledged, and it shows once (\(CodePieces.shared.unacked) waiting)")
+        let waitingBefore = CodePieces.shared.unacked
+        if let p = arrived.value?.first { CodePieces.shared.shown(host: p.host, username: p.username) }
+        check(await eventually { CodePieces.shared.unacked == waitingBefore - 1 },
+              "codes: once shown there, the acknowledgement (no roster: any device) ends the resending")
         let entry = await owner.session.contents.entries.first { $0.host == "auto-code.example" && !$0.deleted }!
         let macPiece = try owner.session.unlocked.codePieces(entries: [entry], me: 1).first!.totp!
         let whole = try totpCode(totp: code, unixSeconds: 59).code
@@ -301,6 +440,11 @@ enum AutoSyncTest {
         let linkSent = CodePieces.shared.send([Credential(username: "u", password: "p", totp: linkPiece)], host: "link-code.example")
         let linkGot = await eventually { (linkArrived.value ?? []).contains { $0.host == "link-code.example" && $0.totp == linkPiece } }
         check(linkSent && linkGot, "codes: a piece sent after a browser Get goes over the link between two unlocked devices")
+        let linkWaiting = CodePieces.shared.unacked
+        CodePieces.shared.shown(host: "link-code.example", username: "u")
+        let linkAcked = await eventually { CodePieces.shared.unacked == linkWaiting - 1 }
+        check(linkWaiting >= 1 && linkAcked,
+              "codes: shown there, its acknowledgement comes back over the link")
         CodePieces.shared.onArrived { _ in }
         _ = await waiting.value
         check(he.seen.isEmpty && hg.openSessions == 0, "the higher id, after its wait, finds the link and does not connect")

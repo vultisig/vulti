@@ -122,6 +122,11 @@ enum EntryList {
     /// A reopen of the vault's top Recent entry is written to the vault again
     /// only this long (seconds) after its last use.
     static let reuseWriteAfter: UInt64 = 3_600
+    /// The activity event a locked use writes into the device's box (site,
+    /// username): read at an unlock, on this device or another, into
+    /// Recent, never shown as activity (docs/APP-PROTOCOL.md "Activity
+    /// while locked").
+    static let usedEvent = "used"
     /// The letter tiles show from this many rows in the sections.
     static let indexFrom = 40
     /// A flat list (a search, another sort or pill) shows this many rows first.

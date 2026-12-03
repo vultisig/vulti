@@ -160,6 +160,9 @@ class MemoryStore : DeviceStore {
     override fun saveMainLog(bytes: ByteArray?) { mainLog = bytes }
     override fun loadInboxLog() = inboxLog
     override fun saveInboxLog(bytes: ByteArray?) { inboxLog = bytes }
+    var peerActivity: ByteArray? = null
+    override fun loadPeerActivity() = peerActivity
+    override fun savePeerActivity(bytes: ByteArray?) { peerActivity = bytes }
     override fun loadDevicePackage() = devicePackage
     override fun saveDevicePackage(bytes: ByteArray?) { devicePackage = bytes }
     override fun loadWaitingShare() = waitingShare

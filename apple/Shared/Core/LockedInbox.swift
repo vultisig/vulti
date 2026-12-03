@@ -715,6 +715,8 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
                                        timing: timing, changed: changed)
             // Each sends the other the records it lacks ("Records while locked").
             let records = RecordsExchange.locked(main, send: { session.send($0) })
+            // And the activity boxes each holds ("Activity while locked").
+            let boxes = BoxesExchange.locked(main, send: { session.send($0) }, myId: { r.device })
             // 2. What G holds and has done, then ours (with `tc`, our first message).
             let wanted = sync.take(dh)
             var first = sync.next(always: true) ?? [:]
@@ -724,11 +726,13 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
                 if m.t == "code_piece" { CodePieces.shared.received(m) { session.send($0) }; return true }
                 if m.t == "code_piece_ack" { CodePieces.shared.acked(m); return true }
                 if await records.handle(m) { return true }
+                if await boxes.handle(m) { return true }
                 return await sync.handle(m)
             }, end: { [weak self] in
                 CodePieces.shared.unregister(codes)
                 sync.stop()
                 records.stop()
+                boxes.stop()
                 self?.lock.withLock { if self?.sessions[id] === session { self?.sessions[id] = nil } }
             })
             session.send(first)
@@ -739,6 +743,8 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
             sync.poll(every: pollInterval)
             await records.announce()
             records.poll(every: pollInterval) { session.isOpen }
+            boxes.announce()
+            boxes.poll(every: pollInterval) { session.isOpen }
         } catch {
             Log.net("auto: locked: \(error)")
             ch.close()

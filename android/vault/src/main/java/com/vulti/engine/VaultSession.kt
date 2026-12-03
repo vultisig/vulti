@@ -234,7 +234,11 @@ class VaultSession(
         return try { unlocked.addActivity(vault, log, me, events, now()) } catch (e: VultiException) { false }
     }
 
-    /** What the box holds that this vault can read, into the log (on [worker]). */
+    /**
+     * What the box holds that this vault can read (on [worker]): logins used
+     * while locked ([USED]) into Recent, the rest into the log. [id]: the
+     * device whose box it is.
+     */
     private fun readBox(bytes: ByteArray, id: UByte) {
         val events = try {
             ActivityBox.fromBytes(bytes).use { unlocked.openActivityBox(it, id) }
@@ -242,11 +246,50 @@ class VaultSession(
             return // locked meanwhile, or not a box
         }
         if (events.isEmpty()) return
+        val (uses, rest) = events.partition { it.kind == USED }
+        if (uses.isNotEmpty()) takeUsed(uses)
+        if (rest.isEmpty()) return
         synchronized(lock) {
             if (isLocked) return
-            pendingActivity += events
+            pendingActivity += rest
         }
         try { mutate {} } catch (e: LockedException) {} catch (e: VultiException) {} catch (e: ProtocolException) {}
+    }
+
+    /** Logins used while locked, on this device or another ([USED] events: site and username), into Recent. */
+    private fun takeUsed(uses: List<ActivityEvent>) {
+        val at = synchronized(lock) {
+            if (isLocked) return
+            val out = HashMap<String, Long>()
+            for (u in uses) {
+                val key = siteKey(u.site) ?: continue
+                contents.entries.filter { !it.deleted && it.username == u.name && it.password.isNotEmpty() && siteKey(it.host) == key }
+                    .forEach { e -> if ((out[e.id] ?: 0L) < u.at.toLong()) out[e.id] = u.at.toLong() }
+            }
+            out
+        }
+        if (at.isEmpty()) return
+        try { noteUsedAt(at); shareRecent() } catch (e: Exception) {}
+    }
+
+    /** Other devices' boxes as last read (a hash), by device id: each is opened again only when it changed. Under [lock]. */
+    private val peerBoxRead = HashMap<Int, ByteArray>()
+
+    /**
+     * Another device's activity box, as a session passed it while that
+     * device was locked (APP-PROTOCOL "Activity while locked"): what it
+     * holds goes into this vault now, as if that device had unlocked, and
+     * shows again once only when it does (events are kept once by id).
+     */
+    fun takeActivityBox(bytes: ByteArray, device: Int) {
+        val id = synchronized(lock) {
+            if (isLocked || !ready || device !in 1..255 || device == me.toInt()) return
+            val h = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+            if (peerBoxRead[device]?.contentEquals(h) == true) return
+            peerBoxRead[device] = h
+            device.toUByte()
+        }
+        try { worker.execute { readBox(bytes, id) } } catch (e: java.util.concurrent.RejectedExecutionException) {}
     }
 
     /** Opens the activity box, one task at a time. Stopped at lock. */

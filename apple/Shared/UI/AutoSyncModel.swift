@@ -164,6 +164,7 @@ extension AppModel {
     /// iPhone: the app is in the foreground again.
     func cameToForeground() {
         if autoSync.browser == nil { startAutoSync() }
+        sendCodesOut()
         remindAboutInbox()
     }
 

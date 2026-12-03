@@ -98,7 +98,106 @@ enum RecordsTest {
         check(times[0] != nil && times[0] == times[1], "the copy of the log is levelled with the other files beside the main vault")
         try phone.reload(); try android.reload()
 
+        try await activity(x)
         try await members(x)
+    }
+
+    /// Gets and fills of `site` in `d`'s activity list.
+    static func gets(_ d: UnlockedDevice, _ site: String) async -> Int {
+        await d.session.contents.activity.filter { ($0.kind == "get" || $0.kind == "fill") && $0.site.contains(site) }.count
+    }
+
+    /// "Activity while locked", as android/engine-test/RecordsTests.kt runs it:
+    /// a locked Get and use on C (the Android) reach the vault before C unlocks.
+    static func activity(_ x: Entry) async throws {
+        print("-- activity while locked")
+        let cId = android.stored.deviceId
+        // C's quick tier as the apps and the AutoFill extensions have it: its Gets and uses go into its box.
+        let cQuick = QuickTier(url: android.store.quickURL, sharedURL: android.store.member.quickURL, key: android.key,
+                               auth: android.auth, activity: android.store.main)
+        let heldBefore = phone.store.main.peerBoxes()[cId]?.seq ?? 0
+        try await Task.sleep(nanoseconds: 1_100_000_000) // C's box changes in a later second: a higher number
+        let usedAt = VaultOps.now()
+        let found = try await cQuick.get(site: x.host) ?? []
+        check(!found.isEmpty, "activity: locked C's Get finds the login")
+        await cQuick.used(site: x.host, username: x.username)
+        check(android.store.main.useNotes().count == 1, "activity: the use is noted for C's own Recent too")
+
+        // Two locked devices: B keeps C's box.
+        let (bh, bAt) = try await LockedInboxTest.lockedHost(phone)
+        let (cg, _) = LockedInboxTest.lockedGuest(android)
+        await cg.connect(bAt)
+        check(await eventually { (phone.store.main.peerBoxes()[cId]?.seq ?? 0) > heldBefore },
+              "activity: two locked devices: B keeps C's newer activity box (\(phone.store.main.peerBoxes().keys.sorted()))")
+        check(await eventually { android.store.main.peerBoxes()[phone.stored.deviceId] != nil },
+              "activity: and C keeps B's, to pass on")
+        cg.closeAll()
+        bh.stop()
+        let size = Int(activityBoxSize())
+        let anyBox = Data(repeating: 1, count: size)
+        check(!phone.store.main.keepPeerBox(device: phone.stored.deviceId, seq: .max, box: anyBox, myId: phone.stored.deviceId)
+              && !phone.store.main.keepPeerBox(device: 9, seq: .max, box: anyBox, myId: phone.stored.deviceId)
+              && !phone.store.main.keepPeerBox(device: cId, seq: .max, box: Data(count: 10), myId: phone.stored.deviceId)
+              && !phone.store.main.keepPeerBox(device: cId, seq: 1, box: anyBox, myId: phone.stored.deviceId),
+              "activity: a box is kept only for another device of the roster, of the right size, and newer")
+        let file = try Wire.parse(try Data(contentsOf: phone.store.main.peerActivityURL))
+        check(Set(file.keys) == ["v", "boxes", "own"] && (file["boxes"] as? [String: Any])?[String(cId)] != nil,
+              "activity: activity-peers.json holds the boxes by device id, and B's own seq")
+
+        // A and B unlock, C still locked: B's upkeep reads C's box into the vault, and the link brings it to A.
+        let a = try await unlock(host: mac, guest: phone)
+        check(await settled(a), "activity: A and B unlock, C still locked")
+        check(await eventually { await gets(a.host, x.host) == 1 }, "activity: A shows C's locked Get (B kept C's box)")
+        check(await eventually { (a.host.recentUses()[x.id] ?? 0) >= usedAt },
+              "activity: and C's locked use of the login is in A's Recent (\(a.host.recentUses()[x.id] ?? 0) >= \(usedAt))")
+        let usedA = await a.host.session.contents.activity.contains { $0.kind == EntryList.usedEvent }
+        let usedB = await a.guest.session.contents.activity.contains { $0.kind == EntryList.usedEvent }
+        check(!usedA && !usedB, "activity: a use is Recent, never a line of activity")
+
+        // B locks; A stays unlocked. Another locked Get on C, carried by locked B to unlocked A.
+        a.guest.lock()
+        try phone.reload()
+        // The same site again (C's quick store may still be the package an
+        // unlocked host sent it, without the second login): a second Get.
+        let seqBefore = phone.store.main.peerBoxes()[cId]?.seq ?? 0
+        check(!(try await cQuick.get(site: x.host) ?? []).isEmpty, "activity: another locked Get on C")
+        let (bh2, b2At) = try await LockedInboxTest.lockedHost(phone)
+        let (cg2, _) = LockedInboxTest.lockedGuest(android)
+        await cg2.connect(b2At)
+        check(await eventually { (phone.store.main.peerBoxes()[cId]?.seq ?? 0) > seqBefore }, "activity: B keeps C's newer box")
+        cg2.closeAll()
+        bh2.stop()
+        try await Task.sleep(nanoseconds: 300_000_000)
+        let (h, hAt) = try await AutoSyncTest.host(a.host, mac)
+        let (bg, _) = LockedInboxTest.lockedGuest(phone)
+        await bg.connect(hAt)
+        check(await eventually { await gets(a.host, x.host) == 2 }, "activity: locked B carried it to unlocked A, with C away")
+        check(mac.store.main.peerBoxes()[cId] != nil, "activity: and A keeps it, to read again at its next unlock")
+        bg.closeAll()
+        h.stop()
+        a.lock()
+        try mac.reload(); try phone.reload()
+        try await Task.sleep(nanoseconds: 300_000_000)
+
+        // C unlocks: its own box holds the same Gets, each shown once.
+        let c = try await unlock(host: mac, guest: android)
+        check(await settled(c), "activity: C unlocks")
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        let cGets = await gets(c.guest, x.host), aGets = await gets(c.host, x.host)
+        check(cGets == 2 && aGets == 2,
+              "activity: C's own unlock reads the same Gets again: each shows once (\(cGets), \(aGets))")
+        c.lock()
+        try await Task.sleep(nanoseconds: 300_000_000)
+        mac.store.level()
+        let times = [mac.store.main.mainLogURL, mac.store.main.peerActivityURL]
+            .map { (try? FileManager.default.attributesOfItem(atPath: $0.path))?[.modificationDate] as? Date }
+        check(times[1] != nil && times[0] == times[1], "activity: the kept boxes are levelled with the other files beside the main vault")
+        let other = Device("Records Boxes")
+        try other.store.setMain(mac.stored.vault)
+        try Data(contentsOf: mac.store.main.peerActivityURL).write(to: other.store.main.peerActivityURL)
+        other.store.clearMain()
+        check(!AutoSyncTest.exists(other.store.main.peerActivityURL), "activity: they go with the main vault's other files")
+        try mac.reload(); try phone.reload(); try android.reload()
     }
 
     /// "A member, while locked".

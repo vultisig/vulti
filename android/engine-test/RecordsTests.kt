@@ -59,6 +59,45 @@ fun recordsTest(net: LocalNet) {
         "records: C's unlock merged its inbox log ($held records) into the vault, and it is gone")
     check(eventually { c.vaults.news() == 0 }, "records: nothing is news after the unlock")
 
+    // ---- activity while locked: a locked Get and a use on C reach the vault before C unlocks ----
+    fun gets(d: Device, site: String) = d.vault?.contents?.activity.orEmpty().count { (it.kind == "get" || it.kind == "fill") && it.site.contains(site) }
+    a.lock(); c.lock()
+    val cId = 1 // C joined as device 1 (above)
+    val heldBefore = b.vaults.peerBoxes()[cId]?.seq ?: 0L
+    Thread.sleep(1_100) // C's box changes in a later second: a higher number
+    val usedAt = nowSeconds()
+    c.biometrics()
+    check(c.quick.lookup("first.example").isNotEmpty(), "activity: locked C's Get finds the login")
+    c.quick.used("first.example", "x")
+    b.auto.start(); c.auto.start()
+    check(eventually { (b.vaults.peerBoxes()[cId]?.seq ?: 0L) > heldBefore },
+        "activity: two locked phones: B keeps C's newer activity box (and those C carried: ${b.vaults.peerBoxes().keys})")
+    c.auto.stop(); b.auto.stop()
+    check(unlockBoth(a, b, "records") && eventually { a.vault?.ready == true && b.vault?.ready == true }, "activity: A and B unlock, C still locked")
+    a.auto.start(); b.auto.start()
+    check(eventually { gets(a, "first.example") == 1 }, "activity: A shows C's locked Get (B kept C's box)")
+    check(eventually { (a.vault!!.recent[x.id] ?: 0L) >= usedAt },
+        "activity: and C's locked use of the login is in A's Recent (${a.vault!!.recent[x.id]} >= $usedAt)")
+    check(a.vault!!.contents.activity.none { it.kind == USED }, "activity: a use is Recent, never a line of activity")
+    a.auto.stop(); b.auto.stop()
+    b.lock()
+
+    // ---- the same carried by a locked phone to an unlocked one ----
+    val seqBefore = b.vaults.peerBoxes()[cId]!!.seq
+    c.biometrics()
+    check(c.quick.lookup("second.example").isNotEmpty(), "activity: another locked Get on C")
+    b.auto.start(); c.auto.start()
+    check(eventually { b.vaults.peerBoxes()[cId]!!.seq > seqBefore }, "activity: B keeps C's newer box")
+    c.auto.stop(); b.auto.stop()
+    Thread.sleep(300)
+    a.auto.start(); b.auto.start()
+    check(eventually { gets(a, "second.example") == 1 }, "activity: locked B carried it to unlocked A, with C away")
+    a.auto.stop(); b.auto.stop()
+    check(unlockBoth(c, a, "records") && eventually { c.vault?.ready == true }, "activity: C unlocks")
+    Thread.sleep(1_500)
+    check(gets(c, "first.example") == 1 && gets(c, "second.example") == 1 && gets(a, "second.example") == 1,
+        "activity: C's own unlock reads the same Gets again: each shows once")
+
     // ---- a member reaches a locked owner phone, which carries its save to an unlocked one ----
     val m = Device("Rec M", net, windowMs = 14_000)
     a.vault!!.setShared(a.entry(x.id)!!, true)

@@ -99,6 +99,8 @@ final class UnlockedDevice: @unchecked Sendable {
             clock.lap("quick memo loaded")
         }
         await session.setOnContents { [weak device] c, missing in device?.contentsChanged(c, missing) }
+        // Logins used while locked, read from an activity box (this device's or another's): into Recent.
+        await session.setOnUsed { [weak device] used in device?.takeUsed(used) }
         if let outcome {
             store?.remember(name: outcome.peerName, addrs: outcome.peerAddrs, tc: outcome.peerTailcat,
                             for: outcome.peerId, in: stored)
@@ -283,11 +285,16 @@ final class UnlockedDevice: @unchecked Sendable {
         }
         guard start else { return }
         store.main.keepMembers(KeptMember.of(c))
+        let boxes = store.main.peerBoxes()
         let carried = store.main.memberSaves()
-        guard !carried.isEmpty else { lock.withLock { keepingUp = false }; return }
+        guard !carried.isEmpty || !boxes.isEmpty else { lock.withLock { keepingUp = false }; return }
         let session = self.session
         Task.detached { [weak self] in
             defer { self?.lock.withLock { self?.keepingUp = false } }
+            // The others' activity boxes, passed here while locked (docs/APP-PROTOCOL.md
+            // "Activity while locked"): into the vault, each read once while it is the same.
+            for (id, b) in boxes.sorted(by: { $0.key < $1.key }) { await session.takeActivityBox(b.box, device: id) }
+            guard !carried.isEmpty else { return }
             do { try await session.takeIn(carried.map(\.save)) } catch {
                 Log.net("auto: member saves: \(error)")
                 return
@@ -328,6 +335,39 @@ final class UnlockedDevice: @unchecked Sendable {
         if let old, old.name == name, now < old.syncedAt + 300 { return }
         let seen = DeviceSeen(id: me, name: name, syncedAt: max(now, (old?.syncedAt ?? 0) + 1))
         Task { try? await session.save(deviceEntry(seen: seen)) }
+    }
+
+    // MARK: activity while locked (docs/APP-PROTOCOL.md "Activity while locked")
+
+    /// The main vault's container while this is the main vault (never the decoy).
+    private func mainContainer() -> SharedContainer? {
+        guard let store, !session.stored.isDecoy, store.isMain(session.stored.vault) else { return nil }
+        return store.main
+    }
+
+    /// What an unlocked host of automatic sync holds: the boxes kept here,
+    /// and its own at the largest seq, so it is never sent its own.
+    func heldBoxes() -> [UInt8: HeldBox] {
+        var out = mainContainer()?.peerBoxes() ?? [:]
+        out[session.stored.deviceId] = HeldBox(seq: .max, box: Data())
+        return out
+    }
+
+    /// Another device's box that came on an automatic session: kept, to
+    /// read again at the next unlock, and read into the vault now.
+    func takeActivityBox(device: UInt8, seq: Int64, box: Data) async {
+        let me = session.stored.deviceId
+        guard device != me, let main = mainContainer() else { return }
+        main.keepPeerBox(device: device, seq: seq, box: box, myId: me)
+        await session.takeActivityBox(box, device: device)
+    }
+
+    /// Logins used while locked (entry id to when), read from a box: into Recent.
+    private func takeUsed(_ used: [String: UInt64]) {
+        guard let store, !used.isEmpty else { return }
+        shareRecent(store.noteUsedAt(used, in: session.stored))
+        update { $0.usesTaken += 1 }
+        recentChanged()
     }
 
     // MARK: recent

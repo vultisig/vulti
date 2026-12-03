@@ -1652,13 +1652,14 @@ A device package carries the receiving device's piece of each code (its
 roster id in `piece`), never the whole code, unless the login keeps its
 code on one device (`alone`).
 
-After a Get that found logins with a piece (on the home screen, or from
-the browser extension), the device sends, on every automatic session it
+After a Get or a fill that found logins with a piece (on the home screen,
+from the browser extension, or from the system's AutoFill), the device sends, on every automatic session it
 has open with another device of its own vault (a locked device with an
 unlocked host, either side; two locked devices, either side; a link
 between two unlocked devices), for at most 3 of them; when the Get found
 several logins, only for the one the user then opens from the list (or
-the browser extension fills):
+the browser extension fills; Android's AutoFill cannot tell which login
+was picked, so it sends for each it offered, at most 3):
 
 `{"t":"code_piece","id":"<UUID>","host":"<site>","username":"<username>","totp":{"secret":"<base32 piece>","piece":<1-255>,"issuer":"...","account":"...","digits":<6-8>,"period":<seconds>,"algorithm":"SHA1"|"SHA256"|"SHA512"}}`
 
@@ -1668,14 +1669,36 @@ A card's CVV (SPEC.md 6.24) uses the same message with `"fixed":true` in
 Never on a member's session, and never a whole code. The receiver drops
 anything malformed (no site, a piece out of 1 to 255, digits out of 6 to
 8, a secret empty or over 256 characters), keeps the piece in memory only
-for two minutes, and shows "site · username · 2FA" with **Show code**
-(APP-UI). The receiver answers `{"t":"code_piece_ack","id":"<id>"}` on
-the same session. The sender keeps each piece not yet acknowledged in
-memory for two minutes from the Get and sends it again on every session
-that starts in that time (after that session's first message), so a
-device that was locked or had Vulti closed gets it when Vulti opens there
-and syncs. A piece whose `id` already came shows nothing again; it is only
-acknowledged again. Show code takes one user check, reads its own piece for that
+for ten minutes, and shows "site · username · 2FA" with **Show code**
+(APP-UI) ahead of anything else: over any screen, or, where a form or
+another sheet is open, as soon as it closes.
+
+**Until each device has shown it.** The receiver acknowledges a piece only
+once it was shown there (Show code gave the code) or set aside (Done, or
+another login's ask took its place):
+`{"t":"code_piece_ack","id":"<id>","device":<its roster id>}`, on every
+session and link it has open then, and again on any session the piece
+comes over later. The sender keeps each piece in memory for ten minutes
+from the Get with the roster's other device ids, and sends it again on
+every session with one of them that starts in that time (after that
+session's first message), until every one of them has acknowledged it; so
+a device that was locked or had Vulti closed gets it when Vulti opens there
+and syncs, and one device showing it does not stop it for the others. An
+acknowledgement without `device` (an older app) ends it for all, as
+before. A piece whose `id` already came shows nothing again: before it was
+shown it is not answered, after, it is only acknowledged again.
+
+**From an AutoFill extension** (iOS, macOS: another process, without the
+app's sessions): after a fill, the extension adds the pieces to
+`codes-out.json` in the shared container (`[{"id","host","username",
+"totp","at"}]`, at most 3 per fill and 10 in all, none older than ten
+minutes) and posts a Darwin notification named for the app group. The app
+takes the file at launch, when it comes to the front and on that
+notification, sends what it holds as above (with those ids) and removes
+it. A suspended iPhone app is not woken: the piece goes when Vulti next
+comes to the front, within the ten minutes. Android's AutoFill runs in the
+app's process and sends at once.
+Show code takes one user check, reads its own piece for that
 login from its quick store and joins the two (`totp_join`); an unlocked
 device uses the vault's code. Unknown messages are ignored as before, so an
 older device just never shows the ask.
@@ -1751,6 +1774,14 @@ of the vault.
 - **Last used.** `VaultContents.lastUsed` is the same merge without the cap
   of 20: each live entry's last use on any device, for the detail's "Last
   used" (`docs/APP-UI.md`). The app takes the newer of that and its own list.
+- **Locked uses.** A login used while locked (copied or revealed from a
+  locked Get, or filled when only one login was offered) is also recorded
+  in the device's activity box as a `used` event (site, username), sealed
+  to the vault. Any unlocked device that reads that box ("Activity while
+  locked") puts the login's matching entries (same site key and username,
+  not deleted) into its Recent at that time and writes its record, so a
+  use on a locked device is in every device's Recent before that device
+  unlocks. `used` is never shown as activity.
 - **The decoy vault** has its own records in its own log, like everything
   else in it.
 - **Use history** (SPEC.md 6.28). With its Recent record, a device writes
@@ -1821,6 +1852,31 @@ What happened with the vault, on each device, for Settings, Activity
      decoyVault, wanted)`; save the box only if it returns true. Do this off
      the link's thread too: when the decoy changed it seals every cell again.
      A device that keeps no box (the desktop app) skips it and records nothing.
+- **Activity while locked.** A box is sealed to the vault, so any unlocked
+  device of the vault can read it, not only its own. On every automatic
+  session between two devices of the vault that is not a link (as "Records
+  while locked"), each side says which devices' boxes it holds and how new:
+  `{"t":"activity_have","boxes":{"<roster id>":<seq>}}`, at the start and
+  whenever that changes; the other answers with each box it holds that is
+  newer and that it has not sent on this session,
+  `{"t":"activity","device":<id>,"seq":<seq>,"box":"<base64 box>"}`, one
+  per message. `seq` is set by the box's own device: Unix seconds, and
+  above the last one, each time its box changed. A locked device lists its
+  own box and those it keeps; an unlocked host lists those it keeps, and
+  its own at the largest seq so it is never sent its own.
+  - A locked device keeps the newest box of each other device of the
+    roster beside the main vault (`activity-peers.json`:
+    `{"v":1,"boxes":{"<id>":{"seq":N,"box":"<base64>"}},"own":{"seq":N,"hash":"<hex>"}}`),
+    and passes them on, so a box reaches an unlocked device through any
+    locked one. Removed with the main vault's other files; levelled at
+    every unlock.
+  - An unlocked device keeps one that comes too, and reads it into the
+    vault at once: `unlocked.openActivityBox(box, <its device id>)`, the
+    `used` events into Recent (above), the rest added as while unlocked.
+    At every real unlock it reads the boxes it keeps the same way. Each box
+    is read once while its bytes stay the same. The events keep their own
+    device and id, so the box's own device, reading it at its unlock, adds
+    nothing twice.
 - **Showing it.** `VaultContents.activity` is the list, newest first, at
   most `activityMaxShown()`. `activityLine(event)` is the row's text; the
   device is `event.device`, shown by its name from the devices list. Events

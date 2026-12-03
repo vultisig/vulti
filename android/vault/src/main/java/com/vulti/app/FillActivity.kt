@@ -60,6 +60,8 @@ class FillActivity : FragmentActivity() {
                     if (datasets.isEmpty()) {
                         noneFound()
                     } else {
+                        // Its code's piece to the vault's other devices, which show "<site> 2FA".
+                        controller.filled(site, found.filter { FormParser.dataset(packageName, form, it) != null })
                         val response = FillResponse.Builder()
                         datasets.forEach { response.addDataset(it) }
                         setResult(Activity.RESULT_OK, Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, response.build()))

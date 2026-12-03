@@ -60,18 +60,34 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
                 self.extensionContext.cancelRequest(withError: ASExtensionError(.userCanceled))
                 return
             }
-            if codes {
-                guard #available(macOS 15.0, *), let code = OneTimeCode.now(c.totp) else {
-                    self.extensionContext.cancelRequest(withError: ASExtensionError(.credentialIdentityNotFound))
-                    return
-                }
-                self.extensionContext.completeOneTimeCodeRequest(using: ASOneTimeCodeCredential(code: code), completionHandler: nil)
-            } else {
-                self.extensionContext.completeRequest(
-                    withSelectedCredential: ASPasswordCredential(user: c.username, password: c.password))
-            }
+            self.filled(c) { self.complete(c, codes: codes) }
         }
         embed(fill)
+    }
+
+    /// A login filled: noted for Recent, and its piece of the code left
+    /// for the app to send to the vault's other devices (SPEC.md 6.23),
+    /// before the request completes and the system may end this process.
+    private func filled(_ c: FoundLogin, then: @escaping @MainActor () -> Void) {
+        let quick = self.quick, shared = self.shared
+        Task {
+            if !c.shared { await quick?.used(site: c.site, username: c.username) }
+            shared?.addCodesOut([c])
+            await MainActor.run { then() }
+        }
+    }
+
+    private func complete(_ c: FoundLogin, codes: Bool) {
+        if codes {
+            guard #available(macOS 15.0, *), let code = OneTimeCode.now(c.totp) else {
+                extensionContext.cancelRequest(withError: ASExtensionError(.credentialIdentityNotFound))
+                return
+            }
+            extensionContext.completeOneTimeCodeRequest(using: ASOneTimeCodeCredential(code: code), completionHandler: nil)
+        } else {
+            extensionContext.completeRequest(
+                withSelectedCredential: ASPasswordCredential(user: c.username, password: c.password))
+        }
     }
 
     private func embed<V: View>(_ v: V) {

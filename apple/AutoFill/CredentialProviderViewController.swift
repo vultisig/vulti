@@ -50,17 +50,33 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
                 self.extensionContext.cancelRequest(withError: ASExtensionError(.userCanceled))
                 return
             }
-            if codes {
-                guard #available(iOS 18.0, *), let code = OneTimeCode.now(c.totp) else {
-                    self.extensionContext.cancelRequest(withError: ASExtensionError(.credentialIdentityNotFound))
-                    return
-                }
-                self.extensionContext.completeOneTimeCodeRequest(using: ASOneTimeCodeCredential(code: code), completionHandler: nil)
-            } else {
-                self.extensionContext.completeRequest(withSelectedCredential: ASPasswordCredential(user: c.username, password: c.password))
-            }
+            self.filled(c) { self.complete(c, codes: codes) }
         })
         embed(view)
+    }
+
+    /// A login filled: noted for Recent, and its piece of the code left
+    /// for the app to send to the vault's other devices (SPEC.md 6.23),
+    /// before the request completes and the system may end this process.
+    private func filled(_ c: FoundLogin, then: @escaping @MainActor () -> Void) {
+        let quick = env.quick, shared = env.shared
+        Task {
+            if !c.shared { await quick?.used(site: c.site, username: c.username) }
+            shared?.addCodesOut([c])
+            await MainActor.run { then() }
+        }
+    }
+
+    private func complete(_ c: FoundLogin, codes: Bool) {
+        if codes {
+            guard #available(iOS 18.0, *), let code = OneTimeCode.now(c.totp) else {
+                self.extensionContext.cancelRequest(withError: ASExtensionError(.credentialIdentityNotFound))
+                return
+            }
+            self.extensionContext.completeOneTimeCodeRequest(using: ASOneTimeCodeCredential(code: code), completionHandler: nil)
+        } else {
+            self.extensionContext.completeRequest(withSelectedCredential: ASPasswordCredential(user: c.username, password: c.password))
+        }
     }
 
     // MARK: Passkeys

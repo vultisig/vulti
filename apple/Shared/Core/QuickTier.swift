@@ -549,10 +549,14 @@ actor QuickTier {
     /// quick key's public half (no key operation, no approval). The next
     /// unlock of the main vault reads it; until then Get keeps its order.
     func used(site: String, username: String) {
-        guard let activity, activity.vault() != nil, let host = Sites.lookupHost(site),
-              let own = try? key.publicKey() else { return }
+        guard let activity, activity.vault() != nil, let host = Sites.lookupHost(site) else { return }
         // The next Get, still locked, lists it first and marks it (this process only: nothing on disk names it).
         lockedUses[EntryList.rootKey(host) + "\u{0}" + username] = VaultOps.now()
+        // Into the box too, sealed to the vault (the AutoFill extensions' too):
+        // any device's next unlock, or one this device meets while locked, puts
+        // it in Recent (docs/APP-PROTOCOL.md "Activity while locked").
+        activity.recordActivity(EntryList.usedEvent, site: host, name: username)
+        guard let own = try? key.publicKey() else { return }
         let note = UnsyncedNote(site: host, username: username, kind: "used", at: VaultOps.now())
         do { try activity.addUse(try sealUnsyncedNote(deviceKey: own, note: note)) } catch { Log.net("locked use: \(error)") }
     }

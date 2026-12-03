@@ -510,20 +510,30 @@ fun autoSyncTest(net: LocalNet) {
     check(c.auto.sendCodePiece("otp.example", "c", mine) &&
         eventually { listOf(a, b).all { d -> d.codePieces.any { it.first == "otp.example" && it.second == "c" && it.third == mine } } },
         "codes: after its Get the locked phone sends its piece to the vault's devices that are here")
-    check(eventually { c.auto.codesUnacked == 0 }, "codes: each device acknowledges it")
     Thread.sleep(1_000)
+    check(c.auto.codesUnacked == 1, "codes: a device that only got the piece has not acknowledged it: it is not shown yet")
     check(a.codePieces.size == 1 && b.codePieces.size == 1, "codes: and shows it once (${a.codePieces.size}, ${b.codePieces.size})")
-    // Sent while no other device is here: it goes when one comes, once.
+    a.auto.codeShown("otp.example", "c")
+    Thread.sleep(1_000)
+    check(c.auto.codesUnacked == 1, "codes: shown on A, it still waits for B")
+    b.auto.codeShown("otp.example", "c")
+    check(eventually { c.auto.codesUnacked == 0 }, "codes: shown on every other device, it is done")
+    // Sent while no other device is here: it goes when each one comes, until each has shown it.
     a.auto.stop(); b.auto.stop()
     Thread.sleep(2_000)
     check(!c.auto.sendCodePiece("otp.example", "c", mine) && c.auto.codesUnacked == 1,
         "codes: with no device here, the piece waits for an acknowledgement")
     a.auto.start()
-    check(eventually { a.codePieces.size == 2 } && eventually { c.auto.codesUnacked == 0 },
-        "codes: a device that comes back gets it, and acknowledges it")
+    check(eventually { a.codePieces.size == 2 }, "codes: a device that comes back gets it")
+    a.auto.codeShown("otp.example", "c")
+    Thread.sleep(2_000)
+    check(c.auto.codesUnacked == 1 && a.codePieces.size == 2, "codes: shown on A, it waits for B; A does not show it twice (${a.codePieces.size})")
     b.auto.start()
-    Thread.sleep(3_000)
-    check(a.codePieces.size == 2 && b.codePieces.size == 1, "codes: an acknowledged piece is not sent again (${a.codePieces.size}, ${b.codePieces.size})")
+    check(eventually { b.codePieces.size == 2 }, "codes: B, back later, still gets it")
+    b.auto.codeShown("otp.example", "c")
+    check(eventually { c.auto.codesUnacked == 0 }, "codes: and once B shows it, it is not sent again")
+    Thread.sleep(2_000)
+    check(a.codePieces.size == 2 && b.codePieces.size == 2, "codes: an acknowledged piece is not sent again (${a.codePieces.size}, ${b.codePieces.size})")
     val aPiece = a.vault!!.codePieces(listOf(a.entry(withCode.id)!!), 2).single().totp!!
     check(totpCode(totpJoin(mine, aPiece), 59u).code == totpCode(code, 59u).code && aPiece.piece.toInt() == 2,
         "codes: with a second device's piece it is the code")

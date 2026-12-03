@@ -56,6 +56,7 @@ class FileStore(context: Context) : DeviceStore {
     private val mainRosterFile = File(dir, "main.roster")
     private val mainLogFile = File(dir, "main.log")
     private val inboxLogFile = File(dir, "inbox.log")
+    private val peerActivityFile = File(dir, "activity-peers.json")
     private val devicePackageFile = File(dir, "device.bin")
     private val inboxDoneFile = File(dir, "inbox-done.txt")
     private val peersFile = File(dir, "peers.json")
@@ -104,7 +105,7 @@ class FileStore(context: Context) : DeviceStore {
         // A real unlock may write the box (the decoy's key and logins), a decoy unlock never: so it is levelled too.
         // A real unlock empties the uses (logins copied while locked), a decoy unlock never: levelled too.
         // A real unlock writes the log copy and empties the inbox log, a decoy unlock never: levelled too.
-        for (f in listOf(activityFile, usesFile, lockedRecentFile, mainLogFile, inboxLogFile)) if (f.isFile) {
+        for (f in listOf(activityFile, usesFile, lockedRecentFile, mainLogFile, inboxLogFile, peerActivityFile)) if (f.isFile) {
             try { write(f, f.readBytes()) } catch (e: IOException) {}
             f.setLastModified(now)
         }
@@ -241,6 +242,8 @@ class FileStore(context: Context) : DeviceStore {
 
     @Synchronized
     override fun saveInboxLog(bytes: ByteArray?) = put(inboxLogFile, bytes)
+    override fun loadPeerActivity(): ByteArray? = peerActivityFile.takeIf { it.isFile }?.readBytes()
+    override fun savePeerActivity(bytes: ByteArray?) = put(peerActivityFile, bytes)
 
     @Synchronized
     override fun loadTailcat(): ByteArray? = tailcatFile.takeIf { it.isFile }?.readBytes()

@@ -479,6 +479,14 @@ interface DeviceStore {
      */
     fun loadInboxLog(): ByteArray? = null
     fun saveInboxLog(bytes: ByteArray?) {}
+    /**
+     * The activity boxes of the main vault's other devices that a locked
+     * session passed here (APP-PROTOCOL "Activity while locked"), by device
+     * id: `{"v":1,"boxes":{"<id>":"<b64 ActivityBox>"}}`, the latest of each.
+     * Sealed to the vault like this device's own box. Null: none.
+     */
+    fun loadPeerActivity(): ByteArray? = null
+    fun savePeerActivity(bytes: ByteArray?) {}
     /** A device package as it came (sealed to this device's key), beside the main vault, waiting for the next Get. */
     fun loadDevicePackage(): ByteArray? = null
     fun saveDevicePackage(bytes: ByteArray?) {}
@@ -808,6 +816,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
             files.saveDevicePackage(null)
             files.savePasskeys(null)
             files.saveActivity(null)
+            files.savePeerActivity(null)
             files.saveUses(null)
             files.saveInboxDone(null)
             files.savePeers(null)
@@ -897,6 +906,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         files.saveDevicePackage(null)
         files.savePasskeys(null)
         files.saveActivity(null)
+        files.savePeerActivity(null)
         files.saveUses(null)
         files.saveInboxDone(null)
         files.savePeers(null)
@@ -995,6 +1005,73 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
     fun activityBytes(): ByteArray? = files.loadActivity()
 
     fun saveActivity(box: ActivityBox) = synchronized(files) { files.saveActivity(box.toBytes()) }
+
+    // ------------------------------------- activity while locked (APP-PROTOCOL "Activity while locked")
+
+    /** A device's activity box as kept here: its bytes and its owner's sequence number (newer: higher). */
+    class HeldBox(val seq: Long, val box: ByteArray)
+
+    private fun readPeerFile(): Pair<Map<Int, HeldBox>, Pair<Long, String>?> {
+        val o = try { Json.parseObject(String(files.loadPeerActivity() ?: return emptyMap<Int, HeldBox>() to null, Charsets.UTF_8)) }
+            catch (_: Exception) { return emptyMap<Int, HeldBox>() to null }
+        val size = activityBoxSize().toInt()
+        val boxes = (o["boxes"] as? Map<*, *>).orEmpty().mapNotNull { (k, v) ->
+            val id = (k as? String)?.toIntOrNull()?.takeIf { it in 1..255 } ?: return@mapNotNull null
+            val e = v as? Map<*, *> ?: return@mapNotNull null
+            val seq = (e["seq"] as? Number)?.toLong() ?: return@mapNotNull null
+            val b = (e["box"] as? String)?.let { try { B64.decode(it) } catch (_: ProtocolException) { null } } ?: return@mapNotNull null
+            if (b.size == size) id to HeldBox(seq, b) else null
+        }.toMap()
+        val own = (o["own"] as? Map<*, *>)?.let { e ->
+            val seq = (e["seq"] as? Number)?.toLong() ?: return@let null
+            val hash = e["hash"] as? String ?: return@let null
+            seq to hash
+        }
+        return boxes to own
+    }
+
+    private fun writePeerFile(boxes: Map<Int, HeldBox>, own: Pair<Long, String>?) {
+        files.savePeerActivity(Json.write(mapOf("v" to 1,
+            "boxes" to boxes.toSortedMap().mapKeys { it.key.toString() }.mapValues { mapOf("seq" to it.value.seq, "box" to B64.encode(it.value.box)) },
+            "own" to own?.let { mapOf("seq" to it.first, "hash" to it.second) })).toByteArray(Charsets.UTF_8))
+    }
+
+    /** The other devices' boxes kept here, by device id; none without a main vault. */
+    fun peerBoxes(): Map<Int, HeldBox> = synchronized(files) {
+        if (files.loadMain() == null) emptyMap() else readPeerFile().first
+    }
+
+    /**
+     * Every box this device can pass on, by device id: the others' it keeps,
+     * and its own ([myId]) with a sequence number that goes up each time
+     * the box changed. Empty on a store that keeps no activity.
+     */
+    fun heldBoxes(myId: Int): Map<Int, HeldBox> = synchronized(files) {
+        if (!files.keepsActivity || files.loadMain() == null) return@synchronized emptyMap()
+        val (boxes, ownMark) = readPeerFile()
+        val out = boxes.filterKeys { it != myId }.toMutableMap()
+        val mine = files.loadActivity()?.takeIf { it.size == activityBoxSize().toInt() } ?: return@synchronized out
+        val hash = hex(java.security.MessageDigest.getInstance("SHA-256").digest(mine))
+        val seq = if (ownMark != null && ownMark.second == hash) ownMark.first
+            else maxOf(nowSeconds(), (ownMark?.first ?: 0L) + 1).also { writePeerFile(boxes, it to hash) }
+        out[myId] = HeldBox(seq, mine)
+        out
+    }
+
+    /**
+     * Another device's box ([device] in the main vault's roster, not
+     * [myId]), as a session passed it: kept when newer than the one held
+     * for it. Nothing on a store that keeps no activity. True if kept.
+     */
+    fun keepPeerBox(device: Int, seq: Long, box: ByteArray, myId: Int): Boolean = synchronized(files) {
+        if (!files.keepsActivity || device == myId || box.size != activityBoxSize().toInt()) return@synchronized false
+        val roster = mainRoster()?.roster ?: return@synchronized false
+        if (device !in roster.keys) return@synchronized false
+        val (boxes, own) = readPeerFile()
+        if ((boxes[device]?.seq ?: Long.MIN_VALUE) >= seq) return@synchronized false
+        writePeerFile(boxes + (device to HeldBox(seq, box)), own)
+        true
+    }
 
     /**
      * A locked event for the main vault (Get, a refused Get, locked Add,

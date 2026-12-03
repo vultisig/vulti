@@ -364,8 +364,9 @@ final class VaultStore: @unchecked Sendable {
         // writers (QuickTier, AutoFill), and a real unlock may rewrite the box.
         // A real unlock empties the uses (logins copied while locked), a
         // decoy unlock never: their times follow too. The same for the copy
-        // of the main vault's log (written) and its inbox log (deleted).
-        for u in [main.quickURL, main.activityURL, main.usesURL, main.mainLogURL, main.inboxLogURL]
+        // of the main vault's log (written) and its inbox log (deleted), and
+        // the other devices' activity boxes kept beside them.
+        for u in [main.quickURL, main.activityURL, main.usesURL, main.mainLogURL, main.inboxLogURL, main.peerActivityURL]
         where fm.fileExists(atPath: u.path) {
             try? fm.setAttributes(same, ofItemAtPath: u.path)
         }

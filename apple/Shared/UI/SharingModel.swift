@@ -172,6 +172,7 @@ extension AppModel {
     /// locked: look at the shared folder again.
     func cameToFront() {
         remindAboutInbox()
+        sendCodesOut()
         if let device {
             Task {
                 do { try await device.cameToFront() } catch { Log.net("share: \(error)") }

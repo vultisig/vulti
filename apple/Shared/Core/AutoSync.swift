@@ -249,6 +249,7 @@ extension SharedContainer {
             }
             HeldLog.forget(dir)
         }
+        PeerBoxes.lock.withLock { try? FileManager.default.removeItem(at: peerActivityURL) }
     }
 
     // MARK: records while locked (docs/APP-PROTOCOL.md "Records while locked")
@@ -368,6 +369,87 @@ extension SharedContainer {
         (try? Data(contentsOf: inboxLogURL)).flatMap { try? VaultLog.fromBytes(bytes: $0) }.map { Int($0.count()) } ?? 0
     }
 
+    // MARK: activity while locked (docs/APP-PROTOCOL.md "Activity while locked")
+
+    /// The activity boxes of the main vault's other devices that a session
+    /// passed here, by device id, the newest of each, and this device's own
+    /// sequence number with the hash of its box when it was given:
+    /// `{"v":1,"boxes":{"<id>":{"seq":N,"box":"<b64>"}},"own":{"seq":N,"hash":"<hex>"}}`.
+    /// Sealed to the vault like this device's own box.
+    var peerActivityURL: URL { dir.appendingPathComponent("activity-peers.json") }
+
+    private func readPeerFile() -> (boxes: [UInt8: HeldBox], own: (seq: Int64, hash: String)?) {
+        guard let d = try? Data(contentsOf: peerActivityURL), let j = try? Wire.parse(d),
+              (j["v"] as? NSNumber)?.intValue == 1 else { return ([:], nil) }
+        let size = Int(activityBoxSize())
+        var boxes: [UInt8: HeldBox] = [:]
+        for (k, v) in (j["boxes"] as? [String: Any]) ?? [:] {
+            guard let id = UInt8(k), id >= 1, let e = v as? [String: Any],
+                  let seq = (e["seq"] as? NSNumber)?.int64Value,
+                  let box = (e["box"] as? String).flatMap({ Data(base64Encoded: $0) }), box.count == size else { continue }
+            boxes[id] = HeldBox(seq: seq, box: box)
+        }
+        var own: (Int64, String)?
+        if let o = j["own"] as? [String: Any], let seq = (o["seq"] as? NSNumber)?.int64Value, let hash = o["hash"] as? String {
+            own = (seq, hash)
+        }
+        return (boxes, own)
+    }
+
+    private func writePeerFile(_ boxes: [UInt8: HeldBox], own: (seq: Int64, hash: String)?) {
+        var j: JSON = ["v": 1, "boxes": Dictionary(uniqueKeysWithValues: boxes.map {
+            (String($0.key), ["seq": NSNumber(value: $0.value.seq), "box": Wire.b64($0.value.box)] as JSON)
+        })]
+        if let own { j["own"] = ["seq": NSNumber(value: own.seq), "hash": own.hash] as JSON }
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try Wire.json(j).write(to: peerActivityURL, options: [.atomic, .completeFileProtectionUnlessOpen])
+        } catch { Log.net("auto: activity boxes: \(error)") }
+    }
+
+    /// The other devices' boxes kept here, by device id; none without a main vault.
+    func peerBoxes() -> [UInt8: HeldBox] {
+        PeerBoxes.lock.withLock { vaultBytes() == nil ? [:] : readPeerFile().boxes }
+    }
+
+    /// Every box this device can pass on while locked, by device id: the
+    /// others' it keeps, and its own (`myId`) with a sequence number that
+    /// goes up each time its box changed.
+    func heldBoxes(myId: UInt8) -> [UInt8: HeldBox] {
+        PeerBoxes.lock.withLock {
+            guard vaultBytes() != nil else { return [:] }
+            let (boxes, mark) = readPeerFile()
+            var out = boxes.filter { $0.key != myId }
+            guard let mine = try? Data(contentsOf: activityURL), mine.count == Int(activityBoxSize()) else { return out }
+            let hash = Wire.hex(Data(SHA256.hash(data: mine)))
+            let seq: Int64
+            if let mark, mark.hash == hash {
+                seq = mark.seq
+            } else {
+                seq = max(Int64(VaultOps.now()), (mark?.seq ?? 0) + 1)
+                writePeerFile(boxes, own: (seq, hash))
+            }
+            out[myId] = HeldBox(seq: seq, box: mine)
+            return out
+        }
+    }
+
+    /// Another device's box (`device` in the main vault's roster, not
+    /// `myId`), as a session passed it: kept when newer than the one held
+    /// for it. True if kept.
+    @discardableResult func keepPeerBox(device: UInt8, seq: Int64, box: Data, myId: UInt8) -> Bool {
+        PeerBoxes.lock.withLock {
+            guard device != myId, box.count == Int(activityBoxSize()), vaultBytes() != nil,
+                  let r = mainRoster(), r.roster[device] != nil else { return false }
+            let (boxes, own) = readPeerFile()
+            if let held = boxes[device], held.seq >= seq { return false }
+            var all = boxes
+            all[device] = HeldBox(seq: seq, box: box)
+            writePeerFile(all, own: own)
+            return true
+        }
+    }
+
     // MARK: members while locked (docs/APP-PROTOCOL.md "A member, while locked")
 
     /// How many members a locked device keeps beside its main vault's roster.
@@ -472,6 +554,18 @@ enum HeldLog {
     static func cached(_ dir: URL) -> Data? { cache.summaries[dir.path] }
     static func remember(_ dir: URL, _ summary: Data) { cache.summaries[dir.path] = summary }
     static func forget(_ dir: URL) { cache.summaries[dir.path] = nil }
+}
+
+/// A device's activity box as kept here: its bytes and its owner's
+/// sequence number (newer: higher).
+struct HeldBox: Equatable, Sendable {
+    let seq: Int64
+    let box: Data
+}
+
+/// `activity-peers.json` is read and written under one lock.
+enum PeerBoxes {
+    static let lock = NSLock()
 }
 
 /// A phone member of the main vault, public keys only: whom a locked device
@@ -762,6 +856,96 @@ final class RecordsExchange: @unchecked Sendable {
                 try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
                 guard let self, isOpen() else { return }
                 await self.announce()
+            }
+        }
+        lock.withLock { poller?.cancel(); poller = t }
+    }
+
+    func stop() { lock.withLock { poller?.cancel(); poller = nil } }
+}
+
+/// "Activity while locked" (docs/APP-PROTOCOL.md): on the same sessions as
+/// `RecordsExchange`, each side says which devices' activity boxes it holds
+/// and how new (`activity_have`, by device id: the owner's sequence number),
+/// at the start and whenever that changes; the other answers with each box
+/// it holds that is newer (`activity`, one box each). A locked device keeps
+/// the others' boxes and passes them on; an unlocked one reads them into the
+/// vault, so a locked Get or use on one device shows on another before that
+/// device unlocks. `held`: what this side can pass on; `take`: a box that came.
+final class BoxesExchange: @unchecked Sendable {
+    private let send: @Sendable (JSON) -> Void
+    private let held: @Sendable () -> [UInt8: HeldBox]
+    private let take: @Sendable (UInt8, Int64, Data) async -> Void
+    private let lock = NSLock()
+    private var announced: [UInt8: Int64]?
+    /// What this session already sent, by device id: not sent twice.
+    private var sent: [UInt8: Int64] = [:]
+    private var poller: Task<Void, Never>?
+
+    init(send: @escaping @Sendable (JSON) -> Void, held: @escaping @Sendable () -> [UInt8: HeldBox],
+         take: @escaping @Sendable (UInt8, Int64, Data) async -> Void) {
+        self.send = send
+        self.held = held
+        self.take = take
+    }
+
+    /// A locked side (`myId`: its id in the kept roster): it keeps what comes, to pass on.
+    static func locked(_ main: SharedContainer, send: @escaping @Sendable (JSON) -> Void,
+                       myId: @escaping @Sendable () -> UInt8?) -> BoxesExchange {
+        BoxesExchange(send: send, held: { myId().map { main.heldBoxes(myId: $0) } ?? [:] }, take: { id, seq, box in
+            guard let me = myId() else { return }
+            main.keepPeerBox(device: id, seq: seq, box: box, myId: me)
+        })
+    }
+
+    /// `activity_have`, when what this side holds changed since it last said it.
+    func announce() {
+        let now = held().mapValues(\.seq)
+        let fresh: Bool = lock.withLock {
+            if announced == now { return false }
+            announced = now
+            return true
+        }
+        guard fresh else { return }
+        let boxes: JSON = Dictionary(uniqueKeysWithValues: now.map { (String($0.key), NSNumber(value: $0.value) as Any) })
+        send(["t": "activity_have", "boxes": boxes])
+    }
+
+    /// `activity_have` or `activity`: handled here (true), else false.
+    func handle(_ m: JSON) async -> Bool {
+        switch m.t {
+        case "activity_have":
+            var theirs: [UInt8: Int64] = [:]
+            for (k, v) in (m["boxes"] as? [String: Any]) ?? [:] {
+                if let id = UInt8(k), let seq = (v as? NSNumber)?.int64Value { theirs[id] = seq }
+            }
+            for (id, b) in held().sorted(by: { $0.key < $1.key }) {
+                let go: Bool = lock.withLock {
+                    if b.box.isEmpty || b.seq <= (theirs[id] ?? .min) || b.seq <= (sent[id] ?? .min) { return false }
+                    sent[id] = b.seq
+                    return true
+                }
+                if go { send(["t": "activity", "device": Int(id), "seq": NSNumber(value: b.seq), "box": Wire.b64(b.box)]) }
+            }
+        case "activity":
+            if let d = (m["device"] as? NSNumber)?.intValue, (1...255).contains(d),
+               let seq = (m["seq"] as? NSNumber)?.int64Value,
+               let box = try? m.bytes("box"), box.count == Int(activityBoxSize()) {
+                await take(UInt8(d), seq, box)
+            }
+        default:
+            return false
+        }
+        return true
+    }
+
+    /// A locked side checks every `interval` seconds whether what it holds changed.
+    func poll(every interval: TimeInterval, while isOpen: @escaping @Sendable () -> Bool) {
+        let t = Task.detached { [weak self] in
+            while isOpen(), !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
+                guard let self, isOpen() else { return }
+                self.announce()
             }
         }
         lock.withLock { poller?.cancel(); poller = t }
@@ -1077,11 +1261,17 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
                 do { try await vault.receive(delta: delta) } catch { Log.net("auto: records: \(error)") }
             }
         }
+        // "Activity while locked": the others' boxes, kept and read into the
+        // vault at once. Its own is never wanted: it says it has the newest.
+        let boxes = BoxesExchange(send: send, held: { device.heldBoxes() }, take: { d, seq, box in
+            await device.takeActivityBox(device: d, seq: seq, box: box)
+        })
         let coalesce = Coalescer { push(false) }
         // Apart from the packages, so they never wait on the log.
         let announce = Coalescer {
             await flush()
             await records.announce()
+            boxes.announce()
         }
         let watch = device.watch { _ in coalesce.trigger(); announce.trigger() }
         let codes = CodePieces.shared.register(session)
@@ -1089,6 +1279,7 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
             if m.t == "code_piece" { CodePieces.shared.received(m) { session.send($0) }; return true }
             if m.t == "code_piece_ack" { CodePieces.shared.acked(m); return true }
             if await records.handle(m) { return true }
+            if await boxes.handle(m) { return true }
             if await pieces.handle(m) { return true }
             if m.t == "device_done" {
                 // 5. Settings shows it as the device's last sync.
@@ -1106,6 +1297,7 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         pieces.want(Array(await vault.missing))
         push(true)
         await records.announce()
+        boxes.announce()
         CodePieces.shared.opened(codes)
     }
 
@@ -1435,9 +1627,12 @@ final class AutoSyncGuest: @unchecked Sendable {
         // What this device holds of the log: the host sends what it lacks,
         // into the inbox log, and is sent what it lacks ("Records while locked").
         let records = RecordsExchange.locked(main, send: { session.send($0) })
+        // And the activity boxes it holds: the host is sent what it lacks ("Activity while locked").
+        let boxes = BoxesExchange.locked(main, send: { session.send($0) }, myId: { me })
         let codes = CodePieces.shared.register(session)
         session.start(handle: { m in
             if await records.handle(m) { return true }
+            if await boxes.handle(m) { return true }
             switch m.t {
             case "code_piece":
                 CodePieces.shared.received(m) { session.send($0) }
@@ -1491,11 +1686,14 @@ final class AutoSyncGuest: @unchecked Sendable {
             CodePieces.shared.unregister(codes)
             sync.stop()
             records.stop()
+            boxes.stop()
             self?.drop(token)
         })
         CodePieces.shared.opened(codes)
         await records.announce()
         records.poll(every: poll) { session.isOpen }
+        boxes.announce()
+        boxes.poll(every: poll) { session.isOpen }
     }
 
     private func asMember(_ ch: SecureChannel, _ ctx: AutoSyncContext, _ m: Membership) async throws {
@@ -1676,14 +1874,19 @@ extension Totp {
     var isPiece: Bool { piece != 0 }
 }
 
-/// After a Get on one device, its piece of each code goes to the vault's
-/// other devices it has an automatic-sync session with (`code_piece`;
-/// docs/APP-PROTOCOL.md). The other device shows "site · username · 2FA";
-/// "Show code" there joins its own piece with this one. A piece arrived is
-/// kept in memory only, for two minutes.
+/// After a Get or a fill on one device, its piece of each code goes to the
+/// vault's other devices it has an automatic-sync session or a link with
+/// (`code_piece`; docs/APP-PROTOCOL.md). The other device shows
+/// "site · username · 2FA"; "Show code" there joins its own piece with this
+/// one. The sender sends it again on each session that opens, until every
+/// other device of the roster has shown it or set it aside
+/// (`code_piece_ack` with its `device`), for at most `keepFor`. All in
+/// memory only.
 final class CodePieces: @unchecked Sendable {
     static let shared = CodePieces()
-    static let keepFor: TimeInterval = 120
+    /// How long a piece is sent again until acknowledged, and how long its
+    /// id is remembered where it came (SPEC.md 6.23).
+    static let keepFor: TimeInterval = 600
     /// Pieces sent per Get.
     static let maxPerGet = 3
 
@@ -1702,16 +1905,36 @@ final class CodePieces: @unchecked Sendable {
     }
     private var sessions: [UUID: Peer] = [:]
     private var arrivedHandler: (@Sendable (Piece) -> Void)?
-    /// Pieces sent and not yet acknowledged (`code_piece_ack`), by id: sent
-    /// again on each session that opens within `keepFor` of the Get, so a
-    /// device that was locked or closed gets the code when Vulti opens there.
-    private var pending: [String: (m: JSON, at: Date)] = [:]
-    /// Ids of pieces that arrived here (`keepFor`): one sent again shows no
-    /// second ask, only another acknowledgement.
-    private var seen: [String: Date] = [:]
+    /// This device's id in the main vault's roster, and every id of it.
+    private var rosterProvider: (@Sendable () -> (me: UInt8, all: Set<UInt8>)?)?
+    /// A piece sent: its message, when, and the devices still to show it
+    /// (`anyAck`: the roster was not known, so any acknowledgement ends it).
+    private struct Sent {
+        let m: JSON
+        let at: Date
+        var waiting: Set<Int>
+        let anyAck: Bool
+    }
+    /// Pieces sent that some device has not yet shown, by id: sent again on
+    /// each session that opens within `keepFor` of the Get, so a device that
+    /// was locked or closed gets the code when Vulti opens there.
+    private var pending: [String: Sent] = [:]
+    /// Ids of pieces that arrived here (`keepFor`), and whether shown or set
+    /// aside here: one sent again shows no second ask; once shown, it is
+    /// acknowledged again.
+    private var seen: [String: (at: Date, shown: Bool)] = [:]
+    /// Ids that arrived here and are not yet shown, by site and username.
+    private var here: [String: Set<String>] = [:]
 
     /// Called when a piece arrives (on any thread).
     func onArrived(_ f: @escaping @Sendable (Piece) -> Void) { lock.withLock { arrivedHandler = f } }
+
+    /// Where this device's roster id and the other devices' come from (the
+    /// main vault's roster, kept beside it). Without it, a piece sent waits
+    /// for any one acknowledgement, and an acknowledgement names no device.
+    func useRoster(_ f: (@Sendable () -> (me: UInt8, all: Set<UInt8>)?)?) { lock.withLock { rosterProvider = f } }
+
+    private func roster() -> (me: UInt8, all: Set<UInt8>)? { lock.withLock { rosterProvider }?() }
 
     /// A session between two of the owner's devices: pieces go over it
     /// while it is open. Returns the token for `unregister`.
@@ -1730,21 +1953,42 @@ final class CodePieces: @unchecked Sendable {
     func unregister(_ id: UUID) { _ = lock.withLock { sessions.removeValue(forKey: id) } }
 
     /// The session `register` returned `id` for has started: the pieces not
-    /// yet acknowledged go over it.
+    /// yet acknowledged by every other device go over it.
     func opened(_ id: UUID) {
         let (peer, waiting): (Peer?, [JSON]) = lock.withLock {
-            let now = Date()
-            pending = pending.filter { now.timeIntervalSince($0.value.at) < Self.keepFor }
+            dropOld(Date())
             return (sessions[id], pending.values.sorted { $0.at < $1.at }.map(\.m))
         }
         guard let peer, peer.isOpen() else { return }
         for m in waiting { peer.send(m) }
     }
 
-    /// `{"t":"code_piece_ack","id":I}`: a device got piece I; it is not sent again.
+    /// Under `lock`.
+    private func dropOld(_ now: Date) {
+        pending = pending.filter { now.timeIntervalSince($0.value.at) < Self.keepFor }
+    }
+
+    /// How many sent pieces some device has not yet shown (the harness).
+    var unacked: Int { lock.withLock { dropOld(Date()); return pending.count } }
+
+    /// `{"t":"code_piece_ack","id":I,"device":D}`: device D showed piece I
+    /// (or set it aside); once every other device has, it is not sent
+    /// again. Without `device` (an older app): it is not sent again at all.
     func acked(_ m: JSON) {
         guard let id = m["id"] as? String else { return }
-        _ = lock.withLock { pending.removeValue(forKey: id) }
+        let device = (m["device"] as? NSNumber)?.intValue
+        lock.withLock {
+            guard var s = pending[id] else { return }
+            guard let device, !s.anyAck else { pending[id] = nil; return }
+            s.waiting.remove(device)
+            pending[id] = s.waiting.isEmpty ? nil : s
+        }
+    }
+
+    private func ack(_ id: String) -> JSON {
+        var j: JSON = ["t": "code_piece_ack", "id": id]
+        if let me = roster()?.me { j["device"] = Int(me) }
+        return j
     }
 
     /// After a fill from the browser: the same for what `QuickTier.get` found.
@@ -1798,24 +2042,44 @@ final class CodePieces: @unchecked Sendable {
     /// is never sent. Returns whether any session took one.
     @discardableResult func send(_ found: [FoundLogin]) -> Bool {
         let pieces = found.filter { !$0.shared && $0.totp?.isPiece == true }.prefix(Self.maxPerGet)
-        guard !pieces.isEmpty else { return false }
-        let now = Date()
-        let open: [Peer] = lock.withLock {
-            pending = pending.filter { now.timeIntervalSince($0.value.at) < Self.keepFor }
-            return sessions.values.filter { $0.isOpen() }
-        }
+        var any = false
         for f in pieces {
             guard let t = f.totp else { continue }
-            let id = UUID().uuidString
-            let m: JSON = ["t": "code_piece", "id": id, "host": f.site, "username": f.username, "totp": Self.json(t)]
-            lock.withLock { pending[id] = (m, now) }
-            for s in open { s.send(m) }
+            if post(id: UUID().uuidString, host: f.site, username: f.username, totp: t, at: Date()) { any = true }
         }
+        return any
+    }
+
+    /// Pieces a fill in the AutoFill extension left in the shared container
+    /// (`SharedContainer.takeCodesOut`): sent as after a Get here, each
+    /// kept for `keepFor` from its fill. Returns whether any session took one.
+    @discardableResult func send(_ out: [CodeOut]) -> Bool {
+        var any = false
+        for o in out where o.totp.isPiece {
+            if post(id: o.id, host: o.host, username: o.username, totp: o.totp, at: o.at) { any = true }
+        }
+        return any
+    }
+
+    private func post(id: String, host: String, username: String, totp t: Totp, at: Date) -> Bool {
+        guard t.isPiece, Date().timeIntervalSince(at) < Self.keepFor else { return false }
+        let others = roster().map { r in Set(r.all.subtracting([r.me]).map(Int.init)) } ?? []
+        let m: JSON = ["t": "code_piece", "id": id, "host": host, "username": username, "totp": Self.json(t)]
+        let open: [Peer] = lock.withLock {
+            dropOld(Date())
+            pending[id] = Sent(m: m, at: at, waiting: others, anyAck: others.isEmpty)
+            return sessions.values.filter { $0.isOpen() }
+        }
+        for s in open { s.send(m) }
         return !open.isEmpty
     }
 
-    /// An incoming `code_piece`; anything malformed is dropped. `reply`
-    /// sends on the session it came over: the acknowledgement.
+    private static func key(_ host: String, _ username: String) -> String { host + "\u{0}" + username }
+
+    /// An incoming `code_piece`; anything malformed is dropped. It shows
+    /// here once (`onArrived`). It is acknowledged only once shown or set
+    /// aside here (`shown`), so the device that sent it keeps sending it
+    /// until then; `reply` sends on the session it came over.
     func received(_ m: JSON, reply: (JSON) -> Void) {
         guard let host = m["host"] as? String,
               let username = m["username"] as? String, username.count <= 512,
@@ -1823,18 +2087,39 @@ final class CodePieces: @unchecked Sendable {
         // A card's CVV (SPEC.md 6.24): `host` is the card's title, not a site.
         let title = host.trimmingCharacters(in: .whitespaces)
         guard let h = t.fixed ? (title.isEmpty || title.count > 256 ? nil : title) : Sites.lookupHost(host) else { return }
-        if let id = m["id"] as? String, id.count <= 64 {
-            reply(["t": "code_piece_ack", "id": id])
+        if let id = m["id"] as? String, (1...64).contains(id.count) {
             let now = Date()
-            let again: Bool = lock.withLock {
-                seen = seen.filter { now.timeIntervalSince($0.value) < Self.keepFor }
-                defer { seen[id] = now }
-                return seen[id] != nil
+            let before: (at: Date, shown: Bool)? = lock.withLock {
+                seen = seen.filter { now.timeIntervalSince($0.value.at) < Self.keepFor }
+                here = here.mapValues { $0.filter { seen[$0] != nil } }.filter { !$0.value.isEmpty }
+                let b = seen[id]
+                if b == nil {
+                    seen[id] = (now, false)
+                    here[Self.key(h, username), default: []].insert(id)
+                }
+                return b
             }
-            if again { return }
+            if before?.shown == true { reply(ack(id)); return }
+            if before != nil { return }
         }
         let p = Piece(host: h, username: username, totp: t, at: Date())
         lock.withLock { arrivedHandler }?(p)
+    }
+
+    /// "<site> 2FA" for `host` (as `Piece.host`) and `username` was shown
+    /// here, or set aside (Done, dismissed, replaced by another login's):
+    /// each device that sent a piece of it hears so now, on every session
+    /// and link open, and again if it sends the piece once more.
+    func shown(host: String, username: String) {
+        let (ids, open): ([String], [Peer]) = lock.withLock {
+            let ids = here.removeValue(forKey: Self.key(host, username)) ?? []
+            for id in ids { if let s = seen[id] { seen[id] = (s.at, true) } }
+            return (Array(ids), sessions.values.filter { $0.isOpen() })
+        }
+        for id in ids {
+            let a = ack(id)
+            for s in open { s.send(a) }
+        }
     }
 
     static func json(_ t: Totp) -> JSON {

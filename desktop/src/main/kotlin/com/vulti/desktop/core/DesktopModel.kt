@@ -1417,8 +1417,9 @@ class DesktopModel(
         }
         /** Another device of the vault did a Get: its piece of a code, for the 2FA ask. */
         override fun onCodePiece(host: String, username: String, piece: Totp) {
+            // An overlay over any screen (SPEC.md 6.23): it stays until Show code or Done.
             onMain {
-                if (screen !is Screen.Home && screen !is Screen.VaultList) return@onMain
+                codePiece?.let { old -> if (old.host != host || old.username != username) auto { it.codeShown(old.host, old.username) } }
                 codePiece = CodePiece(host, username, piece, System.currentTimeMillis())
                 codeAsk = CodeAskState(host, username, cvv = piece.fixed)
                 publish()
@@ -3050,7 +3051,7 @@ class DesktopModel(
 
     // ------------------------------------------------- codes need two devices
 
-    /** The other device's piece behind the 2FA ask, and when it came (kept two minutes, in memory only). */
+    /** The other device's piece behind the 2FA ask, and when it came (kept ten minutes, in memory only). */
     private class CodePiece(val host: String, val username: String, val theirs: Totp, val atMs: Long)
     private var codePiece: CodePiece? = null
     private var codeAsk: CodeAskState? = null
@@ -3077,23 +3078,30 @@ class DesktopModel(
             else v.contents.entries.firstOrNull {
                 !it.deleted && it.username == p.username && it.totp != null && siteToHost(it.host) == p.host
             }?.totp?.takeIf { it.piece.toInt() == 0 }
-            codeAsk = codeAsk?.copy(code = t, failed = t == null); publish(); return@onMain
+            codeAsk = codeAsk?.copy(code = t, failed = t == null); publish()
+            if (t != null) auto { it.codeShown(p.host, p.username) }
+            return@onMain
         }
         approve("Show the code for ${p.host}", null) {
             val t = try { quick.codeWith(p.host, p.username, p.theirs) } catch (e: Exception) { warn("show code", e); null }
             onMain {
                 if (codePiece === p) { codeAsk = codeAsk?.copy(code = t, failed = t == null); publish() }
+                if (t != null) auto { it.codeShown(p.host, p.username) }
             }
         }
     }
 
-    override fun dismissCode() = onMain { codeAsk = null; codePiece = null; publish() }
+    override fun dismissCode() = onMain {
+        // Done: this computer's acknowledgement; the device that sent the piece stops sending it.
+        codeAsk?.let { c -> auto { it.codeShown(c.host, c.username) } }
+        codeAsk = null; codePiece = null; publish()
+    }
 
     companion object {
         /** At most this many files from one drop. */
         private const val MAX_DROP = 20
         /** How long another device's piece of a code is good for here (SPEC.md 6.23). */
-        private const val PIECE_MS = 120_000L
+        private const val PIECE_MS = 600_000L
         /** Pieces sent per Get. */
         private const val MAX_CODE_PIECES = 3
         /** The extension's id, fixed by the `key` in extension/manifest.json (apple/Mac/BrowserService.swift). */

@@ -1,6 +1,7 @@
 // An unlocked device's vault. Every log operation (local edits, a peer's
 // delta, the summaries and deltas the link sends) goes through this actor,
 // so they never interleave and "did my log change?" is well defined.
+import CryptoKit
 import Foundation
 
 /// Mac: where an unlocked vault's packages for other accounts go.
@@ -153,7 +154,9 @@ actor VaultSession {
         var events = pendingActivity
         if let main = store?.main, let changed = main.activityChanged(), changed != boxRead {
             boxRead = changed
-            if let box = main.activityBox() { events += unlocked.openActivityBox(activityBox: box, device: stored.deviceId) }
+            if let box = main.activityBox() {
+                events += takeUsed(unlocked.openActivityBox(activityBox: box, device: stored.deviceId))
+            }
         }
         pendingActivity = []
         guard !events.isEmpty else { return }
@@ -165,6 +168,52 @@ actor VaultSession {
         } catch {
             Log.net("activity: \(error)")
         }
+    }
+
+    /// Logins used while locked, here or on another device (`used` events),
+    /// by entry id to when: into Recent (`UnlockedDevice`).
+    private var onUsed: (@Sendable ([String: UInt64]) -> Void)?
+
+    func setOnUsed(_ f: (@Sendable ([String: UInt64]) -> Void)?) { onUsed = f }
+
+    /// What a box held: logins used while locked (`EntryList.usedEvent`:
+    /// site and username) go into Recent, never into the activity log;
+    /// returns the rest. A use matches every live login of its site (by
+    /// `normalizeHost`) with that username and a password.
+    private func takeUsed(_ events: [ActivityEvent]) -> [ActivityEvent] {
+        let uses = events.filter { $0.kind == EntryList.usedEvent }
+        guard !uses.isEmpty else { return events }
+        var at: [String: UInt64] = [:]
+        for u in uses {
+            guard let key = try? normalizeHost(host: u.site) else { continue }
+            for e in contents.entries where !e.deleted && e.username == u.name && !e.password.isEmpty
+                && (try? normalizeHost(host: e.host)) == key && (at[e.id] ?? 0) < u.at {
+                at[e.id] = u.at
+            }
+        }
+        if !at.isEmpty { onUsed?(at) }
+        return events.filter { $0.kind != EntryList.usedEvent }
+    }
+
+    /// Other devices' boxes as last read (a hash), by device id: each is
+    /// opened again only when it changed.
+    private var peerBoxRead: [UInt8: Data] = [:]
+
+    /// Another device's activity box, as a session passed it while that
+    /// device was locked (docs/APP-PROTOCOL.md "Activity while locked"):
+    /// what it holds goes into this vault now, as if that device had
+    /// unlocked, and shows only once when it does (events are kept once by
+    /// id). Nothing before the first reconcile: the next upkeep reads it.
+    func takeActivityBox(_ bytes: Data, device: UInt8) {
+        guard reconciled, !closed.isSet, !stored.isDecoy, device >= 1, device != stored.deviceId else { return }
+        let h = Data(SHA256.hash(data: bytes))
+        if peerBoxRead[device] == h { return }
+        peerBoxRead[device] = h
+        guard let box = try? ActivityBox.fromBytes(bytes: bytes) else { return }
+        let rest = takeUsed(unlocked.openActivityBox(activityBox: box, device: device))
+        guard !rest.isEmpty else { return }
+        pendingActivity += rest
+        keepActivity()
     }
 
     // MARK: sharing (docs/APP-PROTOCOL.md "Sharing")

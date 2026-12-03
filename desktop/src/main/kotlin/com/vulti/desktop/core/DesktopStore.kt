@@ -54,6 +54,7 @@ class DesktopStore(val dir: Path) : DeviceStore {
     private val mainRosterFile = dir.resolve("main.roster")
     private val mainLogFile = dir.resolve("main.log")
     private val inboxLogFile = dir.resolve("inbox.log")
+    private val peerActivityFile = dir.resolve("activity-peers.json")
     private val devicePackageFile = dir.resolve("device.bin")
     private val inboxDoneFile = dir.resolve("inbox-done.txt")
     private val peersFile = dir.resolve("peers.json")
@@ -94,7 +95,7 @@ class DesktopStore(val dir: Path) : DeviceStore {
         // A real unlock may write the activity box (the decoy's key and logins) and empties the uses, a decoy
         // unlock never: so they are levelled too.
         // The log copy and the inbox log too: a real unlock writes them, a decoy unlock never.
-        for (f in listOf(quickFile, activityFile, usesFile, lockedRecentFile, mainLogFile, inboxLogFile)) if (f.isRegularFile()) {
+        for (f in listOf(quickFile, activityFile, usesFile, lockedRecentFile, mainLogFile, inboxLogFile, peerActivityFile)) if (f.isRegularFile()) {
             try { Fs.writeAtomic(f, Files.readAllBytes(f)) } catch (e: IOException) {}
             Fs.setTimes(f, now)
         }
@@ -185,6 +186,8 @@ class DesktopStore(val dir: Path) : DeviceStore {
     @Synchronized override fun saveMainLog(bytes: ByteArray?) = put(mainLogFile, bytes)
     @Synchronized override fun loadInboxLog(): ByteArray? = read(inboxLogFile)
     @Synchronized override fun saveInboxLog(bytes: ByteArray?) = put(inboxLogFile, bytes)
+    @Synchronized override fun loadPeerActivity(): ByteArray? = read(peerActivityFile)
+    @Synchronized override fun savePeerActivity(bytes: ByteArray?) = put(peerActivityFile, bytes)
     @Synchronized override fun loadTailcat(): ByteArray? = read(tailcatFile)
     @Synchronized override fun saveTailcat(bytes: ByteArray?) = put(tailcatFile, bytes)
     @Synchronized override fun loadDevicePackage(): ByteArray? = read(devicePackageFile)

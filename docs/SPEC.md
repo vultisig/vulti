@@ -1766,6 +1766,18 @@ right.
   marks (SHA-256 of salt, site, username and password of each decoy login,
   then fillers). Until the first real unlock after the feature arrived, the
   decoy key in the header is a random point.
+- **Boxes travel while locked.** Because the box is sealed to `E`, any
+  unlocked device of the vault can read it, not only its own. Devices pass
+  their boxes on every automatic session between two of the vault's
+  devices, newest wins, and a locked device keeps the others' to pass on;
+  an unlocked one reads each into its vault at once. So a locked Get on one
+  phone is in the vault's activity, on every device, before that phone
+  unlocks; its own unlock adds nothing twice (events are kept once by id).
+  A box carries nothing a locked device can read, and every box is the
+  same size. A locked use of a login (copied, revealed, filled) is recorded
+  in the box too, as `used` with the site and username, and goes into
+  Recent where the box is read; it is never shown as activity
+  (docs/APP-PROTOCOL.md "Activity while locked").
 - **Activity records** hold what the owner reads. Each device writes one
   authenticated record (id `vulti-activity-<device>`) holding the newest
   events of everything it knows, as many as fit. The record is padded to
@@ -2048,19 +2060,26 @@ A piece never enters the vault: sealing an entry with one fails, an
 accepted proposal drops it, and a locked Edit keeps the vault's code.
 Members never get codes (6.11).
 
-**Showing a code.** A Get on device A finds its piece, which shows as "On
-your other device: open Vulti there". A then sends its piece of the
-login's code as `code_piece`: at once when the Get found one login; with
-several, only the one opened from the list (the browser extension: the one
-it fills) over the automatic-sync sessions
+**Showing a code.** A Get or a fill on device A finds its piece, which
+shows as "On your other device: open Vulti there". A then sends its piece
+of the login's code as `code_piece`: at once when the Get found one login;
+with several, only the one opened from the list (the browser extension:
+the one it fills; system AutoFill: the one filled, or on Android each one
+offered, at most 3) over the automatic-sync sessions
 it has with the vault's other devices (pinned to the roster; on the same
 network, with the app open; docs/APP-PROTOCOL.md). Device B shows
 "site · username · 2FA" with **Show code**: one user check (one key
 operation) reads B's own piece from its quick store, and the two join to
-the code, shown in memory only. B keeps A's piece in memory for two
-minutes. A keeps each piece until a device acknowledges it, at most two
+the code, shown in memory only. The ask comes first on B, over whatever is
+open, until it is shown or set aside; only then does B acknowledge it.
+B keeps A's piece in memory for ten minutes. A keeps each piece until
+every other device of the roster has acknowledged it, at most ten
 minutes, and sends it again on each session that starts in that time, so
-a B that was locked gets it when Vulti opens there. An unlocked B shows the vault's code. The same piece twice, or no
+a B (and a C) that was locked or closed gets it when Vulti opens there,
+and one device showing it does not end it for another. An AutoFill
+extension hands its pieces to its app through the shared container
+(docs/APP-PROTOCOL.md); a suspended iPhone app sends them when it next
+comes to the front. An unlocked B shows the vault's code. The same piece twice, or no
 piece for that login on B, is no code.
 
 **Fill.** Browser fill and system AutoFill have no second device at hand:

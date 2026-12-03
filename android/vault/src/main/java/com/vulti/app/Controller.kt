@@ -355,7 +355,8 @@ class Controller private constructor(context: Context) {
         /** A locked phone of the vault: its saves were taken; the next Get uses the package. */
         override fun onCodePiece(host: String, username: String, piece: Totp) {
             pieces[host to username] = Piece(piece, System.currentTimeMillis())
-            // The home screen or the list turns to it; a form or a QR session is not interrupted.
+            // The home screen or the list turns to it; a form or a QR session is not
+            // interrupted: it waits, and shows first when the home screen or the list does.
             onMain {
                 val now = screen
                 if (now is Screen.Home || now == Screen.VaultList || now is Screen.CodeAsk) {
@@ -434,7 +435,31 @@ class Controller private constructor(context: Context) {
         if (Looper.myLooper() == Looper.getMainLooper()) body() else main.post(body)
     }
 
-    private fun show(s: Screen) = onMain {
+    private fun show(s: Screen) = onMain { showNow(codeFirst(s)) }
+
+    /**
+     * "<site> 2FA" comes before the home screen or the list while a piece
+     * that came waits to be shown (SPEC.md 6.23); leaving it (Show code,
+     * Done, back) is this device's acknowledgement, and the device that
+     * sent the piece stops sending it.
+     */
+    private fun codeFirst(s: Screen): Screen {
+        val was = screen as? Screen.CodeAsk
+        if (was != null && !(s is Screen.CodeAsk && s.host == was.host && s.username == was.username)) {
+            pieces.remove(was.host to was.username)
+            auto { it.codeShown(was.host, was.username) }
+        }
+        if (s is Screen.CodeAsk && s.code != null) auto { it.codeShown(s.host, s.username) }
+        val homeLike = (s is Screen.Home && s.found == null) || s == Screen.VaultList
+        if (!homeLike) return s
+        val now = System.currentTimeMillis()
+        val (key, p) = pieces.entries.filter { now - it.value.atMs < PIECE_MS && it.key != (was?.host to was?.username) }
+            .maxByOrNull { it.value.atMs }?.toPair() ?: return s
+        stack.clear(); stack.addLast(base())
+        return Screen.CodeAsk(key.first, key.second, cvv = p.piece.fixed)
+    }
+
+    private fun showNow(s: Screen) {
         // A decrypted preview and a picked file live only as long as their screen.
         if (s !is Screen.Preview) dropPreview()
         if (s !is Screen.AddFile) picked = null
@@ -3067,6 +3092,18 @@ class Controller private constructor(context: Context) {
      * to the vault's other devices that are here now. [sent] (on main): true
      * if one was there.
      */
+    /**
+     * Autofill filled [site] from [found]: each login's piece of its code
+     * goes to the vault's other devices, as after a Get (SPEC.md 6.23), and
+     * a single login counts as used (Recent).
+     */
+    fun filled(site: String, found: List<Credential>) {
+        val host = siteToHost(site) ?: return
+        val withPieces = found.filter { (it.totp?.piece?.toInt() ?: 0) != 0 }.take(MAX_FILL_PIECES)
+        if (withPieces.isNotEmpty()) auto { a -> withPieces.forEach { a.sendCodePiece(host, it.username, it.totp!!) } }
+        found.singleOrNull()?.let { usedLogin(host, it.username) }
+    }
+
     fun pickedLogin(login: FoundLogin, sent: (Boolean) -> Unit) {
         val piece = login.totp?.takeIf { !login.shared && it.piece.toInt() != 0 } ?: return
         auto { a -> val ok = a.sendCodePiece(login.site, login.username, piece); onMain { sent(ok) } }
@@ -3274,7 +3311,9 @@ class Controller private constructor(context: Context) {
         const val SHARE_LIMIT = 20
         const val STALE_KEY = "This key no longer opens the vault"
         /** How long another device's piece of a code waits for Show code. */
-        const val PIECE_MS = 120_000L
+        const val PIECE_MS = com.vulti.engine.CODE_KEEP_MS
+        /** At most this many logins' pieces go out for one fill. */
+        const val MAX_FILL_PIECES = 3
         /** At most this many codes' pieces go out after one Get. */
 
         @Volatile private var instance: Controller? = null

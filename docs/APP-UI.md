@@ -352,7 +352,10 @@ Unlock: Add vault takes its place (Apple devices and Android).
     Get here. A copy from a locked Get is noted sealed to this device's
     quick key (`uses.bin`, the newest 20, no user check) and read into
     Recent at the vault's next unlock, so it moves up from the Get after
-    that; the quick store is rebuilt in Recent's order. Shared logins keep
+    that; the quick store is rebuilt in Recent's order. It also goes into
+    this device's activity box, sealed to the vault, so another device's
+    Recent has it as soon as that device is unlocked and meets this one,
+    or a locked device that met it, before this one unlocks. Shared logins keep
     their order. Clears when leaving the screen;
     copied passwords are cleared from the clipboard after 60 s where the
     platform allows.
@@ -371,12 +374,16 @@ Unlock: Add vault takes its place (Apple devices and Android).
   CVV**; the CVV has no seconds left. No piece here: "No CVV here for this
   card."
 - **2FA ask** (every device, locked or unlocked): when another device of
-  the vault sends its piece after a Get, a sheet shows the site, then
+  the vault sends its piece after a Get or a fill (browser or system
+  AutoFill), a sheet shows, first and over any screen (where a form or
+  another sheet is open, as soon as it closes), the site, then
   "<username> · 2FA", and **Show code** and **Done**. Show code: the user
   check, then the code in large digits, live with its seconds left and **Copy**, in memory
   only. No piece here for that login: "No code here for this login. It
   comes after this device's next unlock." The other device's piece is good
-  for two minutes; it is never stored.
+  for ten minutes; it is never stored. Showing the code, or Done, tells
+  the other device; until then it keeps sending the piece whenever this
+  device is reachable.
 - **Add**: the (+) under Get lists every kind first: Login, Card, ID,
   Wi-Fi, Secure note, SSH key, File (the vault list's icons). Only a login
   can be saved while locked: any other kind asks for the unlock, then

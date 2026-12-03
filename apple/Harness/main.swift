@@ -92,7 +92,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--interop"), i + 1 < CommandLin
     exit(0)
 }
 
-// --two-device, --long-list, --list, --import, --share, --auto, --locked-drop, --files, --tailcat: those sections alone.
+// --two-device, --long-list, --list, --import, --share, --auto, --locked-drop, --files, --tailcat, --codes: those sections alone.
 if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.contains("--one-device")
     || CommandLine.arguments.contains("--long-list")
     || CommandLine.arguments.contains("--list") || CommandLine.arguments.contains("--import")
@@ -100,7 +100,7 @@ if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.conta
     || CommandLine.arguments.contains("--locked-drop") || CommandLine.arguments.contains("--tailcat")
     || CommandLine.arguments.contains("--files") || CommandLine.arguments.contains("--locked-inbox")
     || CommandLine.arguments.contains("--backup")
-    || CommandLine.arguments.contains("--records")
+    || CommandLine.arguments.contains("--records") || CommandLine.arguments.contains("--codes")
     || CommandLine.arguments.contains("--bench") || CommandLine.arguments.contains("--agent") {
     if let i = CommandLine.arguments.firstIndex(of: "--bench") {
         try await BenchTest.run(CommandLine.arguments.dropFirst(i + 1).first.flatMap { Int($0) } ?? 1500)
@@ -125,6 +125,7 @@ if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.conta
     if CommandLine.arguments.contains("--records") { try await setUp(" Main "); try await RecordsTest.run() }
     if CommandLine.arguments.contains("--files") { try await SetupTest.run(); try await FilesTest.run(); try await FilesTest.dropped() }
     if CommandLine.arguments.contains("--tailcat") { try await TailcatTest.run() }
+    if CommandLine.arguments.contains("--codes") { try await AutoSyncTest.codes() }
     if CommandLine.arguments.contains("--agent") {
         try AgentTest.plan()
         try AgentTest.listing()

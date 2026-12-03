@@ -298,6 +298,123 @@ struct SharedContainer: Sendable {
     }
 }
 
+// MARK: - code pieces from the AutoFill extension (SPEC.md 6.23)
+
+/// A piece of a login's code left by a fill in the AutoFill extension, for
+/// the app to send to the vault's other devices (`CodePieces.send(_:)`).
+struct CodeOut: Sendable, Equatable {
+    let id: String
+    let host: String
+    let username: String
+    let totp: Totp
+    let at: Date
+}
+
+/// The AutoFill extension runs in its own process, with no session to
+/// another device: after a fill of a login whose code needs two devices
+/// it leaves this device's piece in the container, and posts a Darwin
+/// notification so a running app sends it at once. The app also takes
+/// them at launch and whenever it becomes active.
+///
+///   codes-out.json  {"v":1,"codes":[{"id","host","username","totp":{code_piece's totp},"at":<Unix seconds>}]}
+extension SharedContainer {
+    var codesOutURL: URL { dir.appendingPathComponent("codes-out.json") }
+    private var codesOutLockURL: URL { dir.appendingPathComponent("codes-out.lock") }
+    /// Pieces kept at most, the newest.
+    static let maxCodesOut = 10
+
+    /// The Darwin notification the extension posts. A sandboxed Mac app
+    /// may only use names that start with its app group.
+    static var codesOutNotification: String? {
+        #if os(macOS)
+        MacShared.appGroup.map { $0 + ".codes-out" }
+        #else
+        "group.com.vulti.shared.codes-out"
+        #endif
+    }
+
+    /// Extension, after a fill of `found` (what was filled): the pieces of
+    /// its codes (at most `CodePieces.maxPerGet`; a shared login's code and
+    /// a whole code never) are left for the app, and the app is told.
+    /// Returns how many were left.
+    @discardableResult func addCodesOut(_ found: [FoundLogin], now: Date = Date(),
+                                        notify: String? = SharedContainer.codesOutNotification) -> Int {
+        let new: [CodeOut] = found.filter { !$0.shared && $0.totp?.isPiece == true }.prefix(CodePieces.maxPerGet).compactMap { f in
+            guard let t = f.totp else { return nil }
+            let host = t.fixed ? f.site : (Sites.lookupHost(f.site) ?? f.site)
+            return CodeOut(id: UUID().uuidString, host: host, username: f.username, totp: t, at: now)
+        }
+        guard !new.isEmpty else { return 0 }
+        withCodesOutLock {
+            let kept = readCodesOut(now: now)
+            writeCodesOut(Array((kept + new).suffix(Self.maxCodesOut)))
+        }
+        if let name = notify {
+            CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+                                                 CFNotificationName(name as CFString), nil, nil, true)
+        }
+        return new.count
+    }
+
+    /// App: calls `f` (on the main queue) whenever the extension posts
+    /// `name`, for as long as the returned object is kept.
+    static func watchCodesOut(_ name: String? = SharedContainer.codesOutNotification,
+                              _ f: @escaping @Sendable () -> Void) -> AnyObject? {
+        guard let name else { return nil }
+        return CodesOutWatch(name: name, f)
+    }
+
+    /// App: the pieces left by the extension within `CodePieces.keepFor`,
+    /// oldest first; the file is deleted.
+    func takeCodesOut(now: Date = Date()) -> [CodeOut] {
+        guard FileManager.default.fileExists(atPath: codesOutURL.path) else { return [] }
+        return withCodesOutLock {
+            let out = readCodesOut(now: now)
+            try? FileManager.default.removeItem(at: codesOutURL)
+            return out
+        }
+    }
+
+    private func readCodesOut(now: Date) -> [CodeOut] {
+        guard let d = try? Data(contentsOf: codesOutURL), let j = try? Wire.parse(d),
+              (j["v"] as? NSNumber)?.intValue == 1, let list = j["codes"] as? [Any] else { return [] }
+        return list.compactMap { v -> CodeOut? in
+            guard let o = v as? JSON, let id = o["id"] as? String, (1...64).contains(id.count),
+                  let host = o["host"] as? String, (1...256).contains(host.count),
+                  let username = o["username"] as? String, username.count <= 512,
+                  let t = CodePieces.totp(o["totp"]), let at = (o["at"] as? NSNumber)?.doubleValue else { return nil }
+            let when = Date(timeIntervalSince1970: at)
+            let age = now.timeIntervalSince(when)
+            guard age < CodePieces.keepFor, age > -60 else { return nil }
+            return CodeOut(id: id, host: host, username: username, totp: t, at: when)
+        }.suffix(Self.maxCodesOut)
+    }
+
+    private func writeCodesOut(_ list: [CodeOut]) {
+        let j: JSON = ["v": 1, "codes": list.map { c -> JSON in
+            ["id": c.id, "host": c.host, "username": c.username, "totp": CodePieces.json(c.totp),
+             "at": c.at.timeIntervalSince1970]
+        }]
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try Wire.json(j).write(to: codesOutURL, options: [.atomic, .completeFileProtectionUnlessOpen])
+        } catch {
+            Log.net("codes out: \(error)")
+        }
+    }
+
+    /// One reader or writer at a time, across the app and the extension.
+    private func withCodesOutLock<T>(_ f: () -> T) -> T {
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let fd = open(codesOutLockURL.path, O_CREAT | O_RDWR, 0o600)
+        guard fd >= 0 else { return f() }
+        defer { close(fd) }
+        flock(fd, LOCK_EX)
+        defer { flock(fd, LOCK_UN) }
+        return f()
+    }
+}
+
 /// One save made while locked that has not joined its vault yet, as the
 /// locked home lists it. Never holds a password.
 struct UnsyncedChange: Identifiable, Equatable, Sendable {
@@ -338,4 +455,26 @@ struct UnsyncedChange: Identifiable, Equatable, Sendable {
 
     /// "1 unsynced change", "3 unsynced changes".
     static func label(_ count: Int) -> String { count == 1 ? "1 unsynced change" : "\(count) unsynced changes" }
+}
+
+/// A Darwin notification observer, removed when released.
+final class CodesOutWatch: @unchecked Sendable {
+    private let name: String
+    private let f: @Sendable () -> Void
+
+    init(name: String, _ f: @escaping @Sendable () -> Void) {
+        self.name = name
+        self.f = f
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), Unmanaged.passUnretained(self).toOpaque(),
+                                        { _, observer, _, _, _ in
+                                            guard let observer else { return }
+                                            let w = Unmanaged<CodesOutWatch>.fromOpaque(observer).takeUnretainedValue()
+                                            DispatchQueue.main.async { w.f() }
+                                        }, name as CFString, nil, .deliverImmediately)
+    }
+
+    deinit {
+        CFNotificationCenterRemoveObserver(CFNotificationCenterGetDarwinNotifyCenter(), Unmanaged.passUnretained(self).toOpaque(),
+                                           CFNotificationName(name as CFString), nil)
+    }
 }

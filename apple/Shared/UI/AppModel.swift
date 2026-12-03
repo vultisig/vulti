@@ -338,22 +338,40 @@ final class AppModel: ObservableObject {
         var code: Totp? = nil
         var failed = false
     }
-    @Published var codeAsk: CodeAsk?
+    /// Shown, or set aside (Done, swiped away, replaced by another
+    /// login's ask): the devices that sent it stop sending it.
+    @Published var codeAsk: CodeAsk? {
+        didSet {
+            guard let old = oldValue else { return }
+            let sameLogin = codeAsk.map { $0.host == old.host && $0.username == old.username } ?? false
+            if !sameLogin || (codeAsk?.code != nil && old.code == nil) {
+                CodePieces.shared.shown(host: old.host, username: old.username)
+            }
+        }
+    }
     /// A login to open in the list (Save 2FA code from the browser): the
     /// vault view shows its detail and clears this.
     @Published var openEntry: String?
 
+    /// Over any screen. A new ask for another login replaces the one open.
     private func codeArrived(_ p: CodePieces.Piece) {
-        switch screen {
-        case .locked, .unlocked: break
-        default: return
-        }
         codeAsk = CodeAsk(id: p.id, host: p.host, username: p.username, theirs: p.totp, at: p.at)
     }
 
+    /// The pieces a fill in the AutoFill extension left (SPEC.md 6.23): to
+    /// the vault's other devices, as after a Get here.
+    func sendCodesOut() {
+        let main = store.main
+        Task.detached {
+            let out = main.takeCodesOut()
+            if !out.isEmpty { CodePieces.shared.send(out) }
+        }
+    }
+    private var codesOutWatch: AnyObject?
+
     /// Show code: unlocked, the vault's own code; locked, one user check
     /// and this device's piece joined with the other's. The other device's
-    /// piece is good for two minutes after it came.
+    /// piece is good for ten minutes after it came.
     func showCode() async {
         guard let ask = codeAsk else { return }
         guard Date().timeIntervalSince(ask.at) < CodePieces.keepFor else { codeAsk?.failed = true; return }
@@ -424,6 +442,13 @@ final class AppModel: ObservableObject {
         autoLockMinutes = [1, 5, 15].contains(saved) ? saved : 5
         // Another device's piece of a code, after its Get (SPEC.md 6.23).
         CodePieces.shared.onArrived { [weak self] p in Task { @MainActor in self?.codeArrived(p) } }
+        let main = platform.store.main
+        CodePieces.shared.useRoster { main.mainRoster().map { ($0.device, Set($0.roster.keys)) } }
+        // Pieces left by the AutoFill extension: at launch, when it posts, and when the app comes to the front.
+        codesOutWatch = SharedContainer.watchCodesOut { [weak self] in
+            Task { @MainActor in self?.sendCodesOut() }
+        }
+        sendCodesOut()
         #if os(iOS)
         // Other devices are found over the local network or Tailscale, or
         // over tailcat from anywhere: mobile data alone is enough once this

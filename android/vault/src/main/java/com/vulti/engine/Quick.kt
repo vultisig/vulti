@@ -732,6 +732,9 @@ class QuickTier(
         if (!vaults.hasMain()) return
         // The next Get, still locked, lists it first and marks it (this process only: nothing on disk names it).
         siteKey(host)?.let { k -> synchronized(lockedUses) { lockedUses[k + "\u0000" + username] = clockS() }; saveLockedUses() }
+        // Into the box too, sealed to the vault: any device's next unlock, or one this
+        // device meets while locked, puts it in Recent (APP-PROTOCOL "Activity while locked").
+        vaults.recordActivity(USED, host, username, now = clockS())
         try {
             val own = publicKey?.invoke() ?: return
             vaults.addUse(sealUnsyncedNote(own, UnsyncedNote(host, username, "used", clockS().toULong())))

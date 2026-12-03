@@ -140,6 +140,12 @@ const val RECENT_SHOWN = 5
 const val RECENT_KEPT = 20
 /** How many uses a device's Recent record keeps (`recentEntry`), so each entry's last use outlives Recent's 20. */
 const val RECORD_USES_KEPT = 500
+/**
+ * The activity event a locked use writes into the device's box (site,
+ * username): read at an unlock, on this device or another, into Recent,
+ * never shown as activity (APP-PROTOCOL "Activity while locked").
+ */
+const val USED = "used"
 /** A reopen of the vault's top Recent entry is written to the vault again only this long (seconds) after its last use. */
 const val REUSE_WRITE_AFTER = 3_600uL
 /** The letter tiles show from this many rows in the sections. */

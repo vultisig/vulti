@@ -67,7 +67,7 @@ interface AutoSyncListener {
 }
 
 /** How long a code piece is sent again until acknowledged, and how long its id is remembered where it came (SPEC.md 6.23). */
-internal const val CODE_KEEP_MS = 120_000L
+internal const val CODE_KEEP_MS = 600_000L
 
 /** The `totp` of a `code_piece` message: a piece only, never a whole code. */
 internal fun codePieceJson(t: Totp): Map<String, Any?> = mapOf(
@@ -169,6 +169,8 @@ class AutoSync(
             }
         }
         refresh(restart = true)
+        // Already ready (its first contents came before this): its upkeep now, not at its next change.
+        if (unlocked?.ready == true) thread(name = "vulti-upkeep", isDaemon = true) { keepUp() }
     }
 
     /**
@@ -194,6 +196,8 @@ class AutoSync(
         try {
             if (!vaults.isMain(s.vaultBytes)) return
             vaults.keepMembers(s.vaultBytes, keptMembers(s))
+            // The others' activity boxes, passed here while locked: into the vault (each read once while it is the same).
+            vaults.peerBoxes().forEach { (id, b) -> s.takeActivityBox(b.box, id) }
             val carried = vaults.memberSaves()
             if (carried.isNotEmpty()) {
                 try { s.takeIn(carried.map { it.second }) } catch (_: Exception) { return }
@@ -271,6 +275,15 @@ class AutoSync(
      * a member's owner devices ([memberKey]), so a member reaches its owner
      * from any network (vulti-agent on a server).
      */
+    /** The main vault's roster and this device's id in it (unlocked: the slot's; locked: the copy); null without one. */
+    private fun rosterAndMe(): Pair<Map<Int, ByteArray>, Int>? {
+        val unlocked = session?.takeIf { !it.isLocked }
+        val roster = unlocked?.slot?.state?.roster ?: vaults.mainRoster()?.roster ?: return null
+        val me = identity.publicKey()
+        val myId = roster.entries.firstOrNull { it.value.contentEquals(me) }?.key ?: return null
+        return roster to myId
+    }
+
     private fun keptAddresses(): Map<Int, String> {
         val out = HashMap<Int, String>()
         vaults.membership()?.let { m -> m.tcs.filterKeys { it in m.roster.keys }.forEach { (id, tc) -> out[memberKey(id)] = tc } }
@@ -742,6 +755,65 @@ class AutoSync(
     }
 
     /**
+     * "Activity while locked" (APP-PROTOCOL): on the same sessions, each side
+     * says which devices' activity boxes it holds and how new
+     * (`activity_have`, by device id: the owner's sequence number), at the
+     * start and whenever that changes; the other answers with each box it
+     * holds newer (`activity`, one box each). A locked device keeps the
+     * others' boxes and passes them on; an unlocked one reads them into the
+     * vault, so a locked Get or use on one device shows on another before
+     * that device unlocks. [held]: what this side can pass on; [take]: a box
+     * that came.
+     */
+    private class Boxes(
+        val send: (JsonObject) -> Unit,
+        val held: () -> Map<Int, Vaults.HeldBox>,
+        val take: (Int, Long, ByteArray) -> Unit,
+    ) {
+        private var announced: Map<Int, Long>? = null
+        /** What this session already sent, by device id: not sent twice. */
+        private val sent = HashMap<Int, Long>()
+
+        fun announce() {
+            val now = try { held().mapValues { it.value.seq } } catch (_: Exception) { return }
+            if (now == announced) return
+            announced = now
+            send(mapOf("t" to "activity_have", "boxes" to now.mapKeys { it.key.toString() }))
+        }
+
+        fun handle(m: JsonObject): Boolean = when (m.type) {
+            "activity_have" -> {
+                val theirs = (m["boxes"] as? Map<*, *>).orEmpty().entries.mapNotNull { (k, v) ->
+                    val id = (k as? String)?.toIntOrNull() ?: return@mapNotNull null
+                    val seq = (v as? Number)?.toLong() ?: return@mapNotNull null
+                    id to seq
+                }.toMap()
+                val mine = try { held() } catch (_: Exception) { emptyMap() }
+                for ((id, b) in mine.toSortedMap()) {
+                    if (b.box.isEmpty() || b.seq <= (theirs[id] ?: Long.MIN_VALUE) || b.seq <= (sent[id] ?: Long.MIN_VALUE)) continue
+                    sent[id] = b.seq
+                    send(mapOf("t" to "activity", "device" to id, "seq" to b.seq, "box" to B64.encode(b.box)))
+                }
+                true
+            }
+            "activity" -> {
+                val id = (m["device"] as? Number)?.toInt()?.takeIf { it in 1..255 }
+                val seq = (m["seq"] as? Number)?.toLong()
+                val box = try { m.bytes("box") } catch (_: Exception) { null }
+                if (id != null && seq != null && box != null && box.size == activityBoxSize().toInt()) try { take(id, seq, box) } catch (_: Exception) {}
+                true
+            }
+            else -> false
+        }
+    }
+
+    /** [Boxes] for this device while locked ([myId]: its id in the roster): it keeps what comes, to pass on. */
+    private fun lockedBoxes(send: (JsonObject) -> Unit, myId: () -> Int?) = Boxes(send, { myId()?.let { vaults.heldBoxes(it) } ?: emptyMap() }) { id, seq, box ->
+        val me = myId() ?: return@Boxes
+        vaults.keepPeerBox(id, seq, box, me)
+    }
+
+    /**
      * "2 changes from your other devices" for a locked device that last saved
      * the vault at [seen] (SPEC.md 6.26): new and edited entries since, and
      * the pending saves made since (a member's edit, another locked device's
@@ -766,16 +838,19 @@ class AutoSync(
     private val codeSessions = CopyOnWriteArrayList<Conn>()
 
     /**
-     * After a Get on this device: its piece of a login's one-time code goes
-     * to every other device of the vault it has a session with now (same
-     * network, app open), which shows "<site> 2FA" (SPEC.md 6.23). A whole
-     * code is never sent. True if at least one device was there to send to.
+     * After a Get or a fill on this device: its piece of a login's one-time
+     * code goes to every other device of the vault (SPEC.md 6.23), now to
+     * those it has a session with, and again on each session that starts
+     * until each of them has shown it ([codeAcked]) or [CODE_KEEP_MS] has
+     * passed. A whole code is never sent. True if at least one device was
+     * there to send to now.
      */
     fun sendCodePiece(host: String, username: String, piece: Totp): Boolean {
         if (piece.piece.toInt() == 0) return false
         val id = java.util.UUID.randomUUID().toString()
         val m = CodePiece(mapOf("t" to "code_piece", "id" to id, "host" to host, "username" to username, "totp" to codePieceJson(piece)))
-        synchronized(codesSent) { dropOldSent(); codesSent[id] = m.message to System.currentTimeMillis() }
+        val others = rosterAndMe()?.let { (r, me) -> r.keys - me }.orEmpty()
+        synchronized(codesSent) { dropOldSent(); codesSent[id] = CodeSent(m.message, System.currentTimeMillis(), others) }
         val to = codeSessions.toList()
         to.forEach { it.sendCode(m) }
         // And an unlocked device linked by automatic sync.
@@ -784,44 +859,97 @@ class AutoSync(
         return to.isNotEmpty() || ls.isNotEmpty()
     }
 
+    /** A piece sent: its message, when, the devices still to show it ([others]; empty: any acknowledgement ends it). */
+    private class CodeSent(val message: JsonObject, val atMs: Long, others: Set<Int>) {
+        val waiting = others.toMutableSet()
+        val anyAck = others.isEmpty()
+    }
+
     /**
-     * Pieces sent and not yet acknowledged (`code_piece_ack`), by id, with
-     * when: sent again on each session with another device of the vault
-     * that starts within [CODE_KEEP_MS] of the Get, so a device that was
-     * locked or had Vulti closed gets the code when Vulti opens there.
-     * In memory only.
+     * Pieces sent that some device has not yet shown, by id: sent again on
+     * each session with another device of the vault that starts within
+     * [CODE_KEEP_MS] of the Get, so a device that was locked or had Vulti
+     * closed gets the code when Vulti opens there. In memory only.
      */
-    private val codesSent = LinkedHashMap<String, Pair<JsonObject, Long>>()
-    /** Ids of pieces that came here ([CODE_KEEP_MS]): one sent again is only acknowledged again. */
-    private val codesSeen = HashMap<String, Long>()
+    private val codesSent = LinkedHashMap<String, CodeSent>()
+    /** Pieces that came here ([CODE_KEEP_MS]), by id: true once shown or set aside here ([codeShown]). */
+    private val codesSeen = HashMap<String, Pair<Long, Boolean>>()
+    /** Ids of the pieces that came here, by site and username, for [codeShown]. */
+    private val codesHere = HashMap<Pair<String, String>, MutableSet<String>>()
 
     /** How many sent pieces wait for an acknowledgement (tests). */
     internal val codesUnacked: Int get() = codesWaiting().size
 
     /** The pieces still waiting for an acknowledgement, oldest first. */
-    private fun codesWaiting(): List<JsonObject> = synchronized(codesSent) { dropOldSent(); codesSent.values.map { it.first } }
+    private fun codesWaiting(): List<JsonObject> = synchronized(codesSent) { dropOldSent(); codesSent.values.map { it.message } }
 
     /** Under codesSent's lock. */
-    private fun dropOldSent() { val now = System.currentTimeMillis(); codesSent.values.removeIf { now - it.second >= CODE_KEEP_MS } }
+    private fun dropOldSent() { val now = System.currentTimeMillis(); codesSent.values.removeIf { now - it.atMs >= CODE_KEEP_MS } }
 
-    /** `{"t":"code_piece_ack","id":I}`: a device got piece I; it is not sent again. */
+    /**
+     * `{"t":"code_piece_ack","id":I,"device":D}`: device D showed piece I (or
+     * set it aside); once every other device has, it is not sent again.
+     * Without `device` (an older app): it is not sent again at all.
+     */
     private fun codeAcked(m: JsonObject) {
         val id = m["id"] as? String ?: return
-        synchronized(codesSent) { codesSent.remove(id) }
+        val device = (m["device"] as? Number)?.toInt()
+        synchronized(codesSent) {
+            val s = codesSent[id] ?: return
+            if (device == null || s.anyAck) { codesSent.remove(id); return }
+            s.waiting.remove(device)
+            if (s.waiting.isEmpty()) codesSent.remove(id)
+        }
     }
 
-    /** An incoming `code_piece`; anything malformed is dropped. [reply]: on the session it came over, for the acknowledgement. */
+    private fun ackFor(id: String): JsonObject? {
+        val me = rosterAndMe()?.second ?: return mapOf("t" to "code_piece_ack", "id" to id)
+        return mapOf("t" to "code_piece_ack", "id" to id, "device" to me)
+    }
+
+    /**
+     * An incoming `code_piece`; anything malformed is dropped. It shows here
+     * ([AutoSyncListener.onCodePiece]) once; it is acknowledged only when
+     * shown or set aside here ([codeShown]), so the device that sent it keeps
+     * sending it until then. [reply]: on the session it came over.
+     */
     private fun takeCodePiece(m: JsonObject, reply: (JsonObject) -> Unit) {
         val host = (m["host"] as? String)?.takeIf { it.length in 1..253 } ?: return
         val username = (m["username"] as? String)?.takeIf { it.length <= 1024 } ?: return
         val piece = codePieceFrom(m["totp"]) ?: return
         val id = (m["id"] as? String)?.takeIf { it.length in 1..64 }
         if (id != null) {
-            try { reply(mapOf("t" to "code_piece_ack", "id" to id)) } catch (_: Exception) {}
-            val again = synchronized(codesSeen) { val now = System.currentTimeMillis(); codesSeen.values.removeIf { now - it >= CODE_KEEP_MS }; codesSeen.put(id, System.currentTimeMillis()) != null }
-            if (again) return
+            val before = synchronized(codesSeen) {
+                val now = System.currentTimeMillis()
+                codesSeen.values.removeIf { now - it.first >= CODE_KEEP_MS }
+                codesHere.values.forEach { ids -> ids.retainAll(codesSeen.keys) }
+                codesHere.values.removeIf { it.isEmpty() }
+                val b = codesSeen[id]
+                if (b == null) { codesSeen[id] = now to false; codesHere.getOrPut(host to username) { mutableSetOf() }.add(id) }
+                b
+            }
+            if (before?.second == true) { ackFor(id)?.let { try { reply(it) } catch (_: Exception) {} }; return }
+            if (before != null) return
         }
         try { listener.onCodePiece(host, username, piece) } catch (_: Exception) {}
+    }
+
+    /**
+     * "<site> 2FA" for [host] and [username] was shown here, or set aside
+     * (Done): each device that sent a piece of it hears so now, on every
+     * session open, and again if it sends the piece once more.
+     */
+    fun codeShown(host: String, username: String) {
+        val ids = synchronized(codesSeen) {
+            val ids = codesHere.remove(host to username).orEmpty()
+            ids.forEach { id -> codesSeen[id]?.let { codesSeen[id] = it.first to true } }
+            ids
+        }
+        for (id in ids) {
+            val ack = ackFor(id) ?: continue
+            codeSessions.toList().forEach { it.sendCode(CodePiece(ack)) }
+            links.toList().forEach { it.sendCodePiece(ack) }
+        }
     }
 
     /** Host while locked, for another locked device of the vault: each carries the other's saves, and each sends the other the records it lacks. */
@@ -830,11 +958,12 @@ class AutoSync(
         override val pipe = BlobPipe(::send, { vaults.blobs.read(it) }, { id, b -> vaults.blobs.write(id, b) })
         private val carrier = Carrier(pipe)
         private val records = lockedRecords(::send)
+        private val boxes = lockedBoxes(::send) { rosterAndMe()?.second }
         private var greeted = false
         private var ticks = 0
 
         override fun handle(m: JsonObject) {
-            if (greeted && records.handle(m)) return
+            if (greeted && (records.handle(m) || boxes.handle(m))) return
             when (m.type) {
                 "device_hello" -> {
                     if (greeted) return
@@ -842,6 +971,7 @@ class AutoSync(
                     carrier.take(m)
                     carrier.next(always = true)?.let { send(it) }
                     records.announce()
+                    boxes.announce()
                     listener.onDeviceSynced(System.currentTimeMillis()) // "Synced <time>"
                 }
                 "inbox" -> if (greeted) carrier.take(m)
@@ -853,6 +983,7 @@ class AutoSync(
             if (!greeted || ++ticks % INBOX_CHECK_TICKS != 0) return
             carrier.next(always = false)?.let { send(it) }
             records.announce()
+            boxes.announce()
         }
     }
 
@@ -894,6 +1025,15 @@ class AutoSync(
             // The first reconcile waits for the whole vault (a link's first delta): until then they wait here.
             if (session.ready) session.applyRecords(delta) else if (early.size < MAX_EARLY_PARTS) early += delta
         }
+        /**
+         * The others' boxes: kept, and read into the vault (at once when it is
+         * ready, else at [keepUp]). Its own is never wanted: it says it has the newest.
+         */
+        private val boxes = Boxes(::send, { vaults.peerBoxes() + (state.deviceId to Vaults.HeldBox(Long.MAX_VALUE, ByteArray(0))) }) { id, seq, box ->
+            if (id == state.deviceId) return@Boxes
+            vaults.keepPeerBox(id, seq, box, state.deviceId)
+            session.takeActivityBox(box, id)
+        }
         private val vl = object : VaultSession.Listener {
             override fun onContents(contents: VaultContents) { changed() }
         }
@@ -901,11 +1041,12 @@ class AutoSync(
         override fun begin() {
             session.listeners.add(vl)
             records.announce()
+            boxes.announce()
         }
         override fun onEnd() { session.listeners.remove(vl) }
 
         override fun handle(m: JsonObject) {
-            if (records.handle(m)) return
+            if (records.handle(m) || boxes.handle(m)) return
             when (m.type) {
                 "device_hello" -> {
                     if (hello != null || key != null) return
@@ -967,6 +1108,7 @@ class AutoSync(
             flushEarly()
             if (hello != null) { serveHello(); return }
             records.announce()
+            boxes.announce()
             val k = key ?: return
             if (answered) sendPackage(k, 0, onlyIfChanged = true)
         }
@@ -1232,6 +1374,7 @@ class AutoSync(
         override val pipe = BlobPipe(::send, { vaults.blobs.read(it) }, { id, b -> vaults.blobs.write(id, b) })
         private val carrier = Carrier(pipe)
         private val records = lockedRecords(::send)
+        private val boxes = lockedBoxes(::send) { myId }
         private var sentIds: List<String>? = null
         /** The host is locked too ("Two locked devices"): it answered with `inbox`. */
         private var peerLocked = false
@@ -1247,6 +1390,7 @@ class AutoSync(
             send(mapOf("t" to "device_hello", "key" to B64.encode(deviceKey!!()), "seq" to vaults.deviceSeq()) + (first - "t") + seen)
             // What this device holds of the log: the host sends what it lacks, into the inbox log.
             records.announce()
+            boxes.announce()
         }
 
         /** `news`: changes on the other devices this one has not seen (SPEC.md 6.26), for the locked home; and the vault's members. */
@@ -1262,13 +1406,14 @@ class AutoSync(
         override fun onTick() {
             if (++ticks % INBOX_CHECK_TICKS != 0) return
             records.announce()
+            boxes.announce()
             if (peerLocked) carrier.next(always = false)?.let { send(it) }
         }
 
         override fun handle(m: JsonObject) {
             // The host's tailcat address comes on its first message: kept beside the main vault's roster.
             Tailcat.parse(m["tc"])?.let { try { vaults.rememberMainTc(hostId, it) } catch (_: Exception) {} }
-            if (records.handle(m)) return
+            if (records.handle(m) || boxes.handle(m)) return
             when (m.type) {
                 "inbox" -> {
                     if (!peerLocked) { peerLocked = true; listener.onDeviceSynced(System.currentTimeMillis()) }
