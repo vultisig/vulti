@@ -6,7 +6,6 @@
 package com.vulti.desktop.core
 
 import com.vulti.engine.Outcome
-import uniffi.vulti_ffi.EmergencyKey
 import uniffi.vulti_ffi.KeyShare
 import java.nio.file.Files
 import java.nio.file.Path
@@ -38,6 +37,7 @@ class TwoDeviceTest : LoopbackHarness() {
         // The phone has the key too (from `done`): the key's share, id 4, of this vault; the flag is set there as well.
         val em = assertNotNull((o as Outcome.SetupDone).emergency, "the phone holds the key's share")
         assertNotNull(o.check, "the phone's key screens end with the check")
+        val picture = assertNotNull(o.picture, "the phone has the setup's picture key too")
         // The guest ends unlocked too: its own share and the key's opened the vault, which reads and writes.
         val opened = assertNotNull(o.vault, "the phone opened the vault with the key's share")
         assertTrue(opened.contents.entries.none { !it.deleted }, "a new vault is empty")
@@ -50,8 +50,13 @@ class TwoDeviceTest : LoopbackHarness() {
             assertEquals(4, em.deviceId().toInt())
             KeyShare.fromBytes(st.share).use { own -> assertTrue(own.vaultPublicKey().contentEquals(em.vaultPublicKey()), "the key is this vault's") }
             assertTrue(st.keyNotChecked(), "the phone's flag is set at setup")
+            // The phone keeps the key's share sealed under the picture key: a picture with it hidden opens there.
+            KeyShare.fromBytes(st.share).use { own ->
+                assertNotNull(own.sealedKey(), "the phone keeps the key's share sealed")
+                keyIn(picture).use { k -> assertTrue(k.isHidden()); k.shareFor(own).destroy() }
+            }
         } finally { at.close() }
-        em.destroy(); o.check!!.close(); opened.lock()
+        em.destroy(); picture.destroy(); o.check!!.close(); opened.lock()
         d.screen<Screen.KeyForm>("save your emergency key")
         // No Not now: back stays on the key screens.
         d.model.back()
@@ -67,10 +72,14 @@ class TwoDeviceTest : LoopbackHarness() {
         d.model.closeHelp()
     }
 
-    /** Make key, Save to Files to [file]: the shown key. */
+    /** Make key (a picture: Upload a picture, gallery picture 1), Save to Files to [file]: the shown key. */
     private fun makeAndSave(d: Desk, picture: Boolean, passphrase: String, file: Path): Screen.KeyShown {
         d.model.makeEmergencyKey(picture, passphrase, passphrase)
-        val shown = d.screen<Screen.KeyShown>("the key") { (it.picture != null) == picture }
+        if (picture) {
+            d.screen<Screen.ChoosePicture>("choose its picture") { !it.hiding && it.check }
+            d.model.hideInPicture(galleryFile(dir))
+        }
+        val shown = d.screen<Screen.KeyShown>("the key", 60_000) { (it.picture != null) == picture }
         d.model.saveKeyImage(file)
         assertTrue(eventually { Files.isRegularFile(file) && Files.size(file) > 0 }, "image saved")
         return shown
@@ -91,16 +100,32 @@ class TwoDeviceTest : LoopbackHarness() {
 
         val file = dir.resolve("picture.png")
         val shown = makeAndSave(d, picture = true, passphrase = "", file = file)
-        assertEquals(uniffi.vulti_ffi.emergencyPictureSize().toInt(), shown.size)
+        // The chosen picture's shape (the core may scale it up to the size it hides a key at).
+        assertEquals(shown.width * TEST_PICTURE_H, shown.height * TEST_PICTURE_W, "the chosen picture's shape: ${shown.width} x ${shown.height}")
         // The PNG holds the image and nothing else.
         val png = Files.readAllBytes(file)
         val chunks = EmergencyImages.chunks(png)
         assertEquals("IHDR", chunks.first()); assertEquals("IEND", chunks.last())
         assertTrue(chunks.all { it in setOf("IHDR", "PLTE", "IDAT", "IEND", "sRGB", "iCCP", "gAMA", "cHRM") }, "chunks $chunks")
-        assertEquals(shown.size, ImageIO.read(file.toFile()).width)
-        // Another: the same key drawn again.
-        d.model.anotherKeyPicture()
-        d.await("another picture") { (it.screen as? Screen.KeyShown)?.let { s -> s !== shown && s.picture != null } == true }
+        assertEquals(shown.width, ImageIO.read(file.toFile()).width)
+        // Choose another picture: back to the choice, Back to the picture shown.
+        d.model.chooseAnotherPicture()
+        d.screen<Screen.ChoosePicture>("choose another") { it.back && it.check }
+        d.model.back()
+        assertTrue(d.screen<Screen.KeyShown>("back to the picture") === shown)
+        d.model.chooseAnotherPicture()
+        d.screen<Screen.ChoosePicture>("choose another again")
+        // Not an image: a line, still choosing.
+        d.model.hideInPicture(dir.resolve("notes.txt").also { Files.writeString(it, "not an image") })
+        d.screen<Screen.ChoosePicture>("not a picture") { it.error == PICTURE_NOT_AN_IMAGE }
+        // A gallery picture, made at 2048 x 1536: the same key in another picture.
+        d.model.hideInGallery(2)
+        val again = d.screen<Screen.KeyShown>("another picture", 120_000) { it !== shown && it.picture != null }
+        assertEquals(DesktopModel.GALLERY_WIDTH to DesktopModel.GALLERY_HEIGHT, again.width to again.height)
+        assertFalse(again.picture!!.contentEquals(shown.picture!!))
+        val againFile = dir.resolve("again.png")
+        d.model.saveKeyImage(againFile)
+        assertTrue(eventually { Files.isRegularFile(againFile) && Files.size(againFile) > 0 }, "image saved")
 
         d.model.checkEmergencyKey()
         d.screen<Screen.CheckKey>("check") { !it.askPassphrase }
@@ -114,7 +139,8 @@ class TwoDeviceTest : LoopbackHarness() {
         d.model.keyImage(otherFile)
         formError(d, "That isn't this vault's key")
         assertTrue(d.state.keyNotSaved, "a failed check keeps the flag")
-        // Back to the key, then the real one (a drop goes the same way).
+        // Back to the key, then the real one (a drop goes the same way): the first picture
+        // passes too, the same key.
         d.model.back()
         d.screen<Screen.KeyShown>("shown again")
         d.model.checkEmergencyKey()
@@ -137,12 +163,13 @@ class TwoDeviceTest : LoopbackHarness() {
         unlockScanned(d, p)
         lockBoth(d, p)
 
-        // The saved picture and either device open the vault: here, the phone's share.
+        // The saved pictures and either device open the vault: here, the phone's share.
         val key = EmergencyImages.read(file) as KeyRead.Picture
+        val key2 = EmergencyImages.read(againFile) as KeyRead.Picture
         p.approve()
         val at = p.vaults.locate("home")
-        KeyShare.fromBytes(at.slot.state!!.share).use { own -> key.key.shareFor(own).destroy() }
-        at.close(); key.key.destroy()
+        KeyShare.fromBytes(at.slot.state!!.share).use { own -> key.key.shareFor(own).destroy(); key2.key.shareFor(own).destroy() }
+        at.close(); key.key.destroy(); key2.key.destroy()
     }
 
     @Test fun keyQrUnderAPassphrase() {
@@ -212,34 +239,33 @@ class TwoDeviceTest : LoopbackHarness() {
         d.model.scanned(qr)
         val made = host.next()
         assertTrue(made is Outcome.EmergencyPictureMade, "exported: $made")
-        // The desktop shows the key too, with Done instead of Check key.
-        val shown = d.screen<Screen.KeyShown>("guest shows the key") { it.picture != null }
-        assertFalse(shown.check, "the host runs the check")
-        val shownPicture = shown.picture!!
+        // A picture key is shown on the host only: the desktop says it is made.
+        assertEquals("Emergency key made", d.screen<Screen.Result>("guest: made") { it.ok }.title)
         assertNull(p.emergencyQrs.poll(), "one guest only")
-        d.model.anotherKeyPicture()
-        val other = d.screen<Screen.KeyShown>("another") { it !== shown && it.picture != null }
-        assertFalse(other.picture!!.contentEquals(shownPicture), "Another draws it anew")
         d.model.done()
 
         // The new key opens with the desktop's new share: both unlock, and the epoch moved on, so no line.
         unlockHosted(d, p)
         assertFalse(d.state.keyNotSaved, "the export moved the epoch on")
         lockBoth(d, p)
-        val picture = made.picture
-        val size = uniffi.vulti_ffi.emergencyPictureSize()
-        val key = EmergencyKey.fromPicture(picture.render(size), size, size)
+        // The phone's share opens a picture with the key hidden in it.
+        val png = pictureFile(dir, made.picture)
+        made.picture.destroy(); made.check?.close()
+        val key = (EmergencyImages.read(png) as KeyRead.Picture).key
         p.approve()
         val at = p.vaults.locate("home")
         KeyShare.fromBytes(at.slot.state!!.share).use { own ->
             assertEquals(listOf(1, 2, 4), own.members().map { it.toInt() })
             key.shareFor(own).destroy()
         }
-        // The picture the desktop showed is the same key.
-        val theirs = EmergencyKey.fromPicture(shownPicture, size, size)
-        KeyShare.fromBytes(at.slot.state!!.share).use { own -> theirs.shareFor(own).destroy() }
-        at.close(); key.destroy(); theirs.destroy()
-        made.check?.close()
+        at.close(); key.destroy()
+        // The desktop kept the key's share sealed under it from `emergency_commit`: the picture opens the vault here.
+        d.model.startScan(); d.screen<Screen.Scan>("scan the picture")
+        d.model.scanImage(png)
+        assertFalse(d.screen<Screen.OpenKey>("the picture key").passphrase)
+        d.model.openWithKey("", "home")
+        assertTrue(d.await("opened with the picture here") { it.unlocked && it.ready }.openedWithKey)
+        d.lock()
     }
 
     /** The phone hosts "Setup with two devices"; the desktop scans and ends unlocked on Save your emergency key. */
@@ -375,8 +401,15 @@ class TwoDeviceTest : LoopbackHarness() {
         assertTrue(eventually { p.link?.linked != true }, "the link ended")
         p.lock()
         val guest = p.scan(code.qr).next()
-        assertFalse(guest is Outcome.Failed, "the phone took part: $guest")
-        val shown = d.screen<Screen.KeyShown>("the new key") { it.picture != null }
+        assertTrue(guest == Outcome.EmergencyMade, "the phone took part, and shows no picture: $guest")
+        // First the picture to hide the key in; no way back from there.
+        val choice = d.screen<Screen.ChoosePicture>("choose the picture")
+        assertTrue(choice.check && !choice.back)
+        d.model.back()
+        Thread.sleep(200)
+        assertTrue(d.state.screen is Screen.ChoosePicture, "back stays on the choice")
+        d.model.hideInPicture(galleryFile(dir))
+        val shown = d.screen<Screen.KeyShown>("the new key", 60_000) { it.picture != null }
         assertTrue(shown.check, "a two-device vault's key is checked")
         val file = dir.resolve("exported.png")
         d.model.saveKeyImage(file)
@@ -400,7 +433,53 @@ class TwoDeviceTest : LoopbackHarness() {
         val at = p.vaults.locate("home")
         KeyShare.fromBytes(at.slot.state!!.share).use { own -> key.key.shareFor(own).destroy() }
         at.close(); key.key.destroy()
-        (guest as? Outcome.EmergencyPictureMade)?.check?.close()
+    }
+
+    /**
+     * Export emergency key from the decoy vault, as a picture: the same
+     * screens, a picture that passes its check, and nothing saved; the
+     * picture opens nothing.
+     */
+    @Test fun aDecoyPictureExportPassesItsCheckAndOpensNothing() {
+        val d = desk(); val p = phone("Pixel")
+        setupTwo(d, p, "home")
+        d.model.done()
+        d.lock()
+        p.approve()
+        val before = p.vaults.locate("home").let { at -> KeyShare.fromBytes(at.slot.state!!.share).use { it.epoch() }.also { at.close() } }
+        // A name that is not the vault's opens the decoy vault.
+        unlockHosted(d, p, name = "not the name")
+
+        d.model.openExportKey()
+        d.screen<Screen.ExportKey>("export form")
+        d.model.makeEmergencyKey(true)
+        val code = d.screen<Screen.ShowCode>("export code") { it.title == "Scan with your other device" }
+        assertTrue(eventually { p.link?.linked != true }, "the link ended")
+        p.lock()
+        val guest = p.scan(code.qr).next()
+        assertFalse(guest is Outcome.Failed, "the phone took part: $guest")
+        d.screen<Screen.ChoosePicture>("choose the picture") { it.check }
+        d.model.hideInPicture(galleryFile(dir))
+        d.screen<Screen.KeyShown>("the decoy key", 60_000) { it.picture != null && it.check }
+        val file = dir.resolve("decoy.png")
+        d.model.saveKeyImage(file)
+        assertTrue(eventually { Files.isRegularFile(file) && Files.size(file) > 0 })
+        d.model.checkEmergencyKey()
+        d.screen<Screen.CheckKey>("check")
+        d.model.keyImage(file)
+        assertEquals("Emergency key checked", d.screen<Screen.Result>("the decoy picture passes its check") { it.ok }.title)
+        d.model.done()
+
+        // Nothing was saved: the real vault keeps its epoch, and the picture opens nothing.
+        p.approve()
+        val at = p.vaults.locate("home")
+        val read = EmergencyImages.read(file) as KeyRead.Picture
+        KeyShare.fromBytes(at.slot.state!!.share).use { own ->
+            assertEquals(before, own.epoch(), "the real vault's share is as it was")
+            assertTrue(try { read.key.shareFor(own).destroy(); false } catch (e: uniffi.vulti_ffi.VultiException) { true },
+                "the decoy picture opens nothing")
+        }
+        at.close(); read.key.destroy()
     }
 
     /** A scanned emergency key's QR, its passphrase and the vault name: the vault opens here alone; then Add device replaces the phone. */

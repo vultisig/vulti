@@ -109,6 +109,8 @@ class DesktopModel(
     private val auth = Executors.newSingleThreadExecutor(named("vulti-auth"))
     private val worker = Executors.newSingleThreadExecutor(named("vulti-worker"))
     private val io = Executors.newSingleThreadExecutor(named("vulti-io"))
+    /** Hiding the picture key in a picture: seconds, so not on [io]. */
+    private val pictures = Executors.newSingleThreadExecutor(named("vulti-picture"))
     private val timers: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor(named("vulti-timer"))
 
     private val store = DesktopStore(platform.dataDir.resolve("store"))
@@ -202,8 +204,12 @@ class DesktopModel(
     private var keyCheck: com.vulti.engine.KeyCheck? = null
     /** The key as last shown (back from the check). Memory only, with [emergencyShare]. */
     private var keyShown: Screen.KeyShown? = null
-    /** The picture key another device's export handed this computer, for Another. Memory only. */
-    @Volatile private var handedPicture: uniffi.vulti_ffi.EmergencyPicture? = null
+    /**
+     * The picture key whose picture is being chosen or shown: a two-device
+     * setup's (null from an older host), or an export's hosted here. Memory
+     * only, gone with the key screens.
+     */
+    @Volatile private var hiddenKey: uniffi.vulti_ffi.HiddenPicture? = null
     /** The check read a QR: its text, until its passphrase is typed. Memory only. */
     private var checkQr: String? = null
 
@@ -346,7 +352,7 @@ class DesktopModel(
         sessionLock?.close()
         idleTimer?.cancel(false)
         stopCamera()
-        listOf(main, auth, worker, io, timers, healthIo).forEach { it.shutdownNow() }
+        listOf(main, auth, worker, io, pictures, timers, healthIo).forEach { it.shutdownNow() }
     }
 
     /** A second launch of the app: bring the window forward, and take its otpauth:// argument if any. */
@@ -515,7 +521,7 @@ class DesktopModel(
         if (s !is Screen.AddFile) picked = null
         if (s !is Screen.NoVault) noVaultName = null
         if (s !is Screen.Scan) stopCamera()
-        if (s !is Screen.KeyForm && s !is Screen.KeyShown && s !is Screen.CheckKey && !(s is Screen.Scan && s.forKey)) dropKey()
+        if (s !is Screen.KeyForm && s !is Screen.KeyShown && s !is Screen.ChoosePicture && s !is Screen.CheckKey && !(s is Screen.Scan && s.forKey)) dropKey()
         if (s !is Screen.OpenKey) dropOpenKey()
         // Backup and export's line and "CSV saved" belong to its page.
         if (s != Screen.Backup) { exportNote = null; csvSaved = null }
@@ -654,6 +660,16 @@ class DesktopModel(
             // Not now: they stay until the key is checked (or saved on the other device).
             is Screen.CheckKey -> keyShown?.let { if (inKeyScreens) { checkQr = null; show(it) } }
             Screen.KeyForm, is Screen.KeyShown -> if (!inKeyScreens) done()
+            // Back to the picture shown before, or to the key form; Cancel without the check.
+            is Screen.ChoosePicture -> {
+                val shown = keyShown
+                when {
+                    s.hiding -> {}
+                    shown?.picture != null && hiddenKey != null -> show(shown)
+                    emergencyShare != null -> show(Screen.KeyForm)
+                    !inKeyScreens -> done()
+                }
+            }
             // Cancel on "Emergency key": back to the locked home.
             is Screen.OpenKey -> done()
             else -> {
@@ -755,9 +771,11 @@ class DesktopModel(
                     hasMain = true
                     enterUnlocked(created.session, null, id)
                     val key = created.emergency
+                    val picture = created.picture
                     if (key == null) return@onMain
-                    if (vault !== created.session) { key.destroy(); return@onMain }
+                    if (vault !== created.session) { key.destroy(); picture?.destroy(); return@onMain }
                     emergencyShare = key
+                    hiddenKey = picture
                     show(Screen.KeyForm)
                 }
             }
@@ -775,49 +793,46 @@ class DesktopModel(
     /** The key screens' secrets go: the key's share, the key shown, a QR read for the check. */
     private fun dropKey() {
         emergencyShare?.let { k -> emergencyShare = null; try { k.destroy() } catch (_: Exception) {} }
-        handedPicture?.let { k -> handedPicture = null; try { k.destroy() } catch (_: Exception) {} }
+        hiddenKey?.let { k -> hiddenKey = null; try { k.destroy() } catch (_: Exception) {} }
         keyCheck?.let { c -> keyCheck = null; try { c.close() } catch (_: Exception) {} }
         keyShown = null
         checkQr = null
     }
 
     /**
-     * Make key on [Screen.KeyForm]: [picture] (no passphrase) or a QR under
-     * [passphrase], typed twice, at least `minPassphraseLength()` and not the
-     * vault's name. Then the key screen.
+     * Make key on [Screen.KeyForm]: [picture] (no passphrase: the picture to
+     * hide the setup's picture key in, next) or a QR under [passphrase], typed
+     * twice, at least `minPassphraseLength()` and not the vault's name. Then
+     * the key screen.
      */
     override fun makeEmergencyKey(picture: Boolean, passphrase: String, again: String) = onMain {
         if (screen == Screen.ExportKey) { exportKey(picture, passphrase, again); return@onMain }
         val key = emergencyShare ?: return@onMain
         if (screen !is Screen.KeyForm) return@onMain
         val name = vault?.slot?.name ?: keyCheck?.vaultName ?: return@onMain
-        if (!picture) {
-            val min = uniffi.vulti_ffi.minPassphraseLength().toInt()
-            when {
-                passphrase.length < min -> { formError("At least $min characters"); return@onMain }
-                passphrase != again -> { formError("Not the same passphrase"); return@onMain }
-                isVaultName(passphrase, name) -> { formError("Use something other than the vault's name"); return@onMain }
-            }
+        if (picture) {
+            // The picture key setup made; an older host sends none.
+            if (hiddenKey == null) { formError("Could not make the key"); return@onMain }
+            show(Screen.ChoosePicture(check = true, back = true))
+            return@onMain
+        }
+        val min = uniffi.vulti_ffi.minPassphraseLength().toInt()
+        when {
+            passphrase.length < min -> { formError("At least $min characters"); return@onMain }
+            passphrase != again -> { formError("Not the same passphrase"); return@onMain }
+            isVaultName(passphrase, name) -> { formError("Use something other than the vault's name"); return@onMain }
         }
         io.execute {
+            // The other device of the setup shows the same key.
             val shown = try {
-                // The other device of the setup shows the same key.
-                if (picture) {
-                    val size = uniffi.vulti_ffi.emergencyPictureSize().toInt()
-                    uniffi.vulti_ffi.EmergencyPicture.fromShare(key).use {
-                        Screen.KeyShown(null, it.render(size.toUInt()), size)
-                    }
-                } else {
-                    val qr = uniffi.vulti_ffi.sealEmergencyKey(key, passphrase, name)
-                    Screen.KeyShown(qr, null, 0)
-                }
+                Screen.KeyShown(uniffi.vulti_ffi.sealEmergencyKey(key, passphrase, name), null, 0)
             } catch (e: Exception) {
                 warn("emergency key", e)
                 null
             }
             onMain {
                 if (emergencyShare !== key || screen !is Screen.KeyForm) return@onMain
-                if (shown == null) { formError(if (picture) "Could not make the key" else "Use something other than the vault's name"); return@onMain }
+                if (shown == null) { formError("Use something other than the vault's name"); return@onMain }
                 keyShown = shown
                 show(shown)
             }
@@ -842,46 +857,74 @@ class DesktopModel(
         }
     }
 
-    /** Another on the key picture: the same key, drawn again in another style. */
-    override fun anotherKeyPicture() = onMain {
+    /** Choose another picture, on the key picture: the same key, in another picture. */
+    override fun chooseAnotherPicture() = onMain {
         val s = screen as? Screen.KeyShown ?: return@onMain
-        if (s.picture == null) return@onMain
-        val handed = handedPicture
-        val key = emergencyShare
-        if (handed == null && key == null) return@onMain
-        io.execute {
-            val again = try {
-                if (handed != null) Screen.KeyShown(null, handed.render(s.size.toUInt()), s.size, check = s.check)
-                else uniffi.vulti_ffi.EmergencyPicture.fromShare(key!!).use { Screen.KeyShown(null, it.render(s.size.toUInt()), s.size) }
-            } catch (e: Exception) { warn("emergency key", e); null } ?: return@execute
-            onMain { if (screen === s && (handedPicture === handed && emergencyShare === key)) { keyShown = again; show(again) } }
+        if (s.picture == null || hiddenKey == null) return@onMain
+        show(Screen.ChoosePicture(check = s.check, back = true))
+    }
+
+    /** Upload a picture, or one dropped on [Screen.ChoosePicture]: the key hidden in it. */
+    override fun hideInPicture(file: Path) = onMain { hideIn { EmergencyImages.pixels(file) } }
+
+    /** A gallery picture: the key hidden in it, made at [GALLERY_WIDTH] x [GALLERY_HEIGHT]. */
+    override fun hideInGallery(index: Int) = onMain {
+        if (index < 0 || index >= uniffi.vulti_ffi.emergencyGalleryCount().toInt()) return@onMain
+        hideIn {
+            EmergencyImages.Pixels(uniffi.vulti_ffi.emergencyGalleryPicture(index.toUInt(), GALLERY_WIDTH.toUInt(), GALLERY_HEIGHT.toUInt()),
+                GALLERY_WIDTH, GALLERY_HEIGHT)
         }
     }
 
     /**
-     * The key an export made. Hosted by another device: the key it handed
-     * over, here too, with Done (the host runs a two-device vault's check).
-     * Hosted here: with [check] in a two-device vault (Check key, then the
-     * check), with Done in a three-device one.
+     * Hides [hiddenKey] in the picture [pixels] reads (seconds, off the main
+     * thread), then shows it; a picture that can't hold the key stays on the
+     * choice with [PICTURE_CANT_HOLD].
      */
-    private fun showHandedKey(qr: String?, picture: uniffi.vulti_ffi.EmergencyPicture?, check: com.vulti.engine.KeyCheck? = null) {
-        dropKey()
-        if (qr != null) { keyCheck = check; val s = Screen.KeyShown(qr, null, 0, check = check != null); keyShown = s; show(s); return }
-        val key = picture ?: run { check?.close(); return }
-        show(Screen.Busy())
-        // After: leaving the key screens drops them.
-        handedPicture = key
-        keyCheck = check
-        io.execute {
-            val size = uniffi.vulti_ffi.emergencyPictureSize().toInt()
-            val shown = try { Screen.KeyShown(null, key.render(size.toUInt()), size, check = check != null) } catch (e: Exception) { warn("emergency key", e); null }
+    private fun hideIn(pixels: () -> EmergencyImages.Pixels?) {
+        val s = screen as? Screen.ChoosePicture ?: return
+        val key = hiddenKey ?: return
+        if (s.hiding) return
+        val busy = s.copy(hiding = true, error = null)
+        show(busy)
+        pictures.execute {
+            var why = PICTURE_CANT_HOLD
+            val shown = try {
+                val px = pixels()
+                if (px == null) { why = PICTURE_NOT_AN_IMAGE; null } else {
+                    val m = key.hide(px.rgba, px.width.toUInt(), px.height.toUInt())
+                    Screen.KeyShown(null, m.rgba, m.width.toInt(), m.height.toInt(), check = s.check)
+                }
+            } catch (e: VultiException.Other) {
+                null
+            } catch (e: Exception) {
+                warn("picture key", e)
+                null
+            }
             onMain {
-                if (handedPicture !== key || screen !is Screen.Busy) return@onMain
-                if (shown == null) { stack.clear(); show(Screen.Result(true, "Emergency key made")); return@onMain }
+                if (screen !== busy || hiddenKey !== key) return@onMain
+                if (shown == null) { show(busy.copy(hiding = false, error = why)); return@onMain }
                 keyShown = shown
                 show(shown)
             }
         }
+    }
+
+    /**
+     * The key an export made. Hosted by another device: a QR it handed
+     * over, here too, with Done (the host runs a two-device vault's check; a
+     * picture key is shown on the host only). Hosted here: a QR, or the
+     * picture to hide the picture key in; with [check] in a two-device vault
+     * (Check key, then the check), with Done in a three-device one.
+     */
+    private fun showHandedKey(qr: String?, picture: uniffi.vulti_ffi.HiddenPicture?, check: com.vulti.engine.KeyCheck? = null) {
+        dropKey()
+        if (qr != null) { keyCheck = check; val s = Screen.KeyShown(qr, null, 0, check = check != null); keyShown = s; show(s); return }
+        val key = picture ?: run { check?.close(); return }
+        // After: leaving the key screens drops them.
+        hiddenKey = key
+        keyCheck = check
+        show(Screen.ChoosePicture(check = check != null))
     }
 
     /** Save image: the key shown, as a PNG with no metadata, to [target] (the "save as" dialog's choice). */
@@ -889,7 +932,7 @@ class DesktopModel(
         val s = screen as? Screen.KeyShown ?: return@onMain
         io.execute {
             val ok = try {
-                val img = if (s.picture != null) EmergencyImages.image(s.picture, s.size) else QrCodes.image(QrCodes.matrix(s.qr!!), 12)
+                val img = if (s.picture != null) EmergencyImages.image(s.picture, s.width, s.height) else QrCodes.image(QrCodes.matrix(s.qr!!), 12)
                 Fs.writeAtomic(target, EmergencyImages.png(img))
                 true
             } catch (e: Exception) {
@@ -1220,7 +1263,7 @@ class DesktopModel(
                 if (id != flow) {
                     // Cancelled or moved on meanwhile: nothing stays unlocked.
                     if (outcome is Outcome.Unlocked) { outcome.link.bye(); outcome.vault.lock() }
-                    if (outcome is Outcome.SetupDone) { outcome.emergency?.destroy(); outcome.check?.close(); outcome.vault?.lock() }
+                    if (outcome is Outcome.SetupDone) { outcome.emergency?.destroy(); outcome.picture?.destroy(); outcome.check?.close(); outcome.vault?.lock() }
                     if (outcome is Outcome.EmergencyKeyMade) outcome.check?.close()
                     if (outcome is Outcome.EmergencyPictureMade) { outcome.check?.close(); outcome.picture.destroy() }
                     publish()
@@ -1266,9 +1309,11 @@ class DesktopModel(
                             // Two devices: its own share and the key's opened the vault here, as on the
                             // host (no link, no emergency line); then this computer shows the key too.
                             enterUnlocked(opened, null, id)
-                            if (vault !== opened) { key.destroy(); check.close(); return@onMain }
+                            if (vault !== opened) { key.destroy(); outcome.picture?.destroy(); check.close(); return@onMain }
                             emergencyShare = key
                             keyCheck = check
+                            // The picture key the host made, should the user pick a picture here.
+                            hiddenKey = outcome.picture
                             show(Screen.KeyForm)
                         } else if (key == null && opened != null && !outcome.twoDevices) {
                             // Three devices: the host's partial and this computer's opened the vault
@@ -1276,7 +1321,7 @@ class DesktopModel(
                             check?.close()
                             enterUnlocked(opened, null, id)
                         } else {
-                            key?.destroy(); check?.close(); opened?.lock()
+                            key?.destroy(); outcome.picture?.destroy(); check?.close(); opened?.lock()
                             // An older host keeps the key to itself.
                             show(Screen.Result(true, "Vault created",
                                 if (outcome.twoDevices && key == null) "Finish on your other device: save the emergency key" else null))
@@ -3114,6 +3159,9 @@ class DesktopModel(
         private const val BREACH_CHECK = "health.breachCheck"
         /** How long Scan waits for the camera before showing its preview with a spinner. */
         internal const val CAMERA_WAIT_MS = 600L
+        /** The size a gallery picture is made at to hide a key in (4:3). */
+        const val GALLERY_WIDTH = 2048
+        const val GALLERY_HEIGHT = 1536
 
         /**
          * The vulti-relay bundled with the app: the `vulti.relay` property

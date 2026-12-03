@@ -26,8 +26,8 @@ enum OneDeviceTest {
               "the QR key's share (4) and the picture key's (5), with the same vault key")
 
         // The keys as the screens make them: a QR under a passphrase, a picture.
-        var qrKey = try EmergencyKeys.seal(r.emergency!, decoyEpoch: 0, passphrase: pass, name: vault)
-        var png = try pictureKey(r.spare!)
+        var qrKey = try EmergencyKeys.sealCode(r.emergency!, spare: r.sealedSpare, decoyEpoch: 0, passphrase: pass, name: vault)
+        var png = try pictureKey(r.picture!)
         let check0 = EmergencyCheck(share: r.stored.share, decoyEpoch: 0)
         let fromQR = try EmergencyKeys.open(qrKey, passphrase: pass), fromPic = try EmergencyKeys.open(picture: png)
         check(try await thrown { try check0.verify(fromQR) } == nil && (fromQR.shareFor(own: r.stored.share).deviceId()) == emergencyDeviceId(),
@@ -71,7 +71,8 @@ enum OneDeviceTest {
         let o = Device("Solo Other")
         let of = try o.find("other solo")
         let other = try SetupHost.prepareAlone(identity: o.identity, name: "other solo", slot: of.slot, decoySlot: of.decoySlot)
-        let otherKey = try EmergencyKeys.seal(other.result.emergency!, decoyEpoch: 0, passphrase: pass, name: "other solo")
+        let otherKey = try EmergencyKeys.sealCode(other.result.emergency!, spare: other.result.sealedSpare, decoyEpoch: 0,
+                                                  passphrase: pass, name: "other solo")
         check(EmergencyTest.replaced { try EmergencyTest.recover(m, otherKey, typed: vault, passphrase: pass) },
               "another vault's key: \"This key no longer opens the vault\"")
         let otherCheck = await thrown { try check0.verify(try EmergencyKeys.open(otherKey, passphrase: pass)) }
@@ -88,8 +89,8 @@ enum OneDeviceTest {
               && made.key.deviceId() == emergencyDeviceId() && made.spare.deviceId() == spareKeyId()
               && made.share.epoch() > q.stored.share.epoch(),
               "Make new keys: a new share and new keys 4 and 5, at a later epoch, with the same vault key")
-        let newQR = try EmergencyKeys.seal(made.key, decoyEpoch: 0, passphrase: pass, name: vault)
-        let newPng = try pictureKey(made.spare)
+        let newQR = try EmergencyKeys.sealCode(made.key, spare: made.sealedSpare, decoyEpoch: 0, passphrase: pass, name: vault)
+        let newPng = try pictureKey(made.picture)
         check(try EmergencyTest.recover(m, qrKey, typed: vault, passphrase: pass).hosts == ["solo.example"],
               "before the check, nothing is saved: the old keys still open the vault")
         let newCheck = EmergencyCheck(share: made.share, decoyEpoch: 0)
@@ -128,8 +129,9 @@ enum OneDeviceTest {
               && prepared.stored.vaultPublicKey == open.stored.vaultPublicKey,
               "restore: the backup and the two keys (picture first) open the vault: its login, as id 1 with two new keys")
         check(try fresh.find(vault).vault == nil, "restore: nothing saved before the new keys are checked")
-        let restoredQR = try EmergencyKeys.seal(prepared.made.key, decoyEpoch: 0, passphrase: pass, name: vault)
-        let restoredPng = try pictureKey(prepared.made.spare)
+        let restoredQR = try EmergencyKeys.sealCode(prepared.made.key, spare: prepared.made.sealedSpare, decoyEpoch: 0,
+                                                    passphrase: pass, name: vault)
+        let restoredPng = try pictureKey(prepared.made.picture)
         let rCheck = EmergencyCheck(share: prepared.made.share, decoyEpoch: 0)
         let r4 = await thrown { try rCheck.verify(try EmergencyKeys.open(restoredQR, passphrase: pass)) }
         let r5 = await thrown { try rCheck.verify(try EmergencyKeys.open(picture: restoredPng)) }
@@ -154,7 +156,7 @@ enum OneDeviceTest {
         check(refused(head, oldK, kPic) == "These keys weren't made together",
               "restore: an old key with a new one: \"These keys weren't made together\"")
         let o4 = try EmergencyKeys.open(otherKey, passphrase: pass)
-        let o5 = try EmergencyKeys.open(picture: try pictureKey(other.result.spare!))
+        let o5 = try EmergencyKeys.open(picture: try pictureKey(other.result.picture!))
         check(refused(head, o4, o5) == "This backup isn't from this vault",
               "restore: another vault's keys: \"This backup isn't from this vault\"")
         check(refused(Data("Title,URL,Username,Password\r\n\(String(repeating: "x", count: 80))".utf8), kQR, kPic)
@@ -233,8 +235,7 @@ enum OneDeviceTest {
         return file.prefix(pre + Int(try backupHeaderLength(preamble: file.prefix(pre))))
     }
 
-    static func pictureKey(_ share: KeyShare) throws -> Data {
-        let pic = try EmergencyKeys.picture(share, decoyEpoch: 0)
-        return PictureCodec.png(rgba: pic.render(size: emergencyPictureSize()), size: Int(emergencyPictureSize()))!
+    static func pictureKey(_ picture: HiddenPicture) throws -> Data {
+        try EmergencyTest.hiddenPNG(picture)
     }
 }

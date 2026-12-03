@@ -54,9 +54,10 @@ enum TwoDeviceTest {
             // The phone has not had the login yet: it opens its own (empty) copy.
             check(!rec.stored.isDecoy && rec.hosts == (dev === m ? ["two.example"] : []), "\(dev.name) and the setup's key open the vault")
         }
-        let pic = try EmergencyKeys.picture(r.emergency!, decoyEpoch: 0)
-        let png = PictureCodec.png(rgba: pic.render(size: emergencyPictureSize()), size: Int(emergencyPictureSize()))!
-        check(try EmergencyTest.recover(m, picture: png, typed: vault) == ["two.example"], "so does its picture")
+        let png = try EmergencyTest.hiddenPNG(r.picture!)
+        check(try EmergencyTest.recover(m, picture: png, typed: vault) == ["two.example"]
+              && EmergencyTest.recover(p, picture: png, typed: vault) == [],
+              "so does a picture with the setup's picture key hidden in it, with either device")
 
         // The check: the key read back against the host's share.
         let check0 = EmergencyCheck(share: r.stored.share, decoyEpoch: 0)
@@ -102,6 +103,11 @@ enum TwoDeviceTest {
         check(try EmergencyTest.recover(m, key1, typed: vault, passphrase: pass).hosts.count == 2, "the real key still works")
         let fakePic = try await exportKey(host: m, typed: "not the name", guests: [p], form: .picture)
         check(try fakePic.check != nil && (m.load(vault)!.share.epoch()) == 1, "a decoy picture export too, saving nothing")
+        guard case .picture(let fk) = fakePic.key else { throw ProtocolError.unexpected("not a picture") }
+        let fakePng = try EmergencyTest.hiddenPNG(fk)
+        check(await thrown { try fakePic.check!.verify(try EmergencyKeys.open(picture: fakePng)) } == nil
+              && EmergencyTest.replaced { _ = try EmergencyTest.recover(m, picture: fakePng, typed: vault) },
+              "its picture passes its check and opens nothing")
 
         // One device lost: the phone and the key bring in a new device, which takes id 1.
         let lostMac = try m.load(vault)!
@@ -124,7 +130,7 @@ enum TwoDeviceTest {
         check(try members(p) == [1, 2, 4] && members(n1) == [1, 2, 4] && made2.check != nil && flagged(p),
               "the export after a recovery: members 1, 2 and 4 again, with the check and the flag")
         guard case .picture(let k2) = made2.key else { throw ProtocolError.unexpected("not a picture") }
-        let png2 = PictureCodec.png(rgba: k2.render(size: emergencyPictureSize()), size: Int(emergencyPictureSize()))!
+        let png2 = try EmergencyTest.hiddenPNG(k2)
         check(try EmergencyTest.recover(n1, picture: png2, typed: vault).count == 2, "and its key opens the vault")
 
         // A third device: Add device with both; it takes id 3 and revokes the key.

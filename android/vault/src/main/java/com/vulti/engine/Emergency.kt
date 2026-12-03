@@ -18,6 +18,9 @@ class WrongPassphraseException : ProtocolException("Wrong passphrase")
 /** "This picture doesn't open a vault": the chosen image holds no key (or is not an image). */
 class NoKeyInPictureException : ProtocolException("This picture doesn't open a vault")
 
+/** "This picture can't hold the key. Try another, or pick one below" ([Emergency.hide]). */
+class PictureCantHoldException : ProtocolException(Emergency.PICTURE_CANT_HOLD)
+
 /** "This key no longer opens the vault": replaced by a later export or Add device, or another vault's. */
 class StaleKeyException : ProtocolException("This key no longer opens the vault")
 
@@ -38,8 +41,36 @@ object Emergency {
         throw WrongPassphraseException()
     }
 
-    /** The side of the picture as saved (`emergencyPictureSize()`). */
-    val pictureSize: Int get() = emergencyPictureSize().toInt()
+    /**
+     * What the decoy vault sends where a real export sends a share sealed
+     * under the picture key: random bytes of the same length (format 1).
+     */
+    internal fun decoySealed(): ByteArray =
+        ByteArray(65).also { java.security.SecureRandom().nextBytes(it); it[0] = 1 }
+
+    /** The gallery of pictures to hide a key in (APP-UI.md): fixed, the same on every device. */
+    val galleryCount: Int get() = emergencyGalleryCount().toInt()
+
+    /** Gallery picture [index] as RGBA at [width] x [height]. */
+    fun galleryPicture(index: Int, width: Int, height: Int): ByteArray =
+        emergencyGalleryPicture(index.toUInt(), width.toUInt(), height.toUInt())
+
+    /** Gallery picture [index]'s style, for its label. */
+    fun galleryStyle(index: Int): String = emergencyGalleryStyle(index.toUInt())
+
+    /** The picture can't hold the key through a print (too dark, or fine repeating lines). */
+    const val PICTURE_CANT_HOLD = "This picture can't hold the key. Try another, or pick one below"
+
+    /**
+     * [key] hidden in [rgba] ([width] x [height]), checked against prints and
+     * screenshots: seconds, so never on the main thread.
+     * [PictureCantHoldException] when no strength survives a print.
+     */
+    fun hide(key: HiddenPicture, rgba: ByteArray, width: Int, height: Int): MarkedPicture = try {
+        key.hide(rgba, width.toUInt(), height.toUInt())
+    } catch (e: VultiException.Other) {
+        throw PictureCantHoldException()
+    }
 
     /**
      * The key in a chosen picture, as opaque RGBA (the app decodes the
@@ -88,14 +119,21 @@ class AloneSetup internal constructor(
     val qrKey: KeyShare,
     /** The picture key's share (id 5). Secret; in memory only. */
     val pictureKey: KeyShare,
+    /** The picture key, which this device (and the code) keep share 5 sealed under. In memory only. */
+    val picture: HiddenPicture,
+    /** Share 5 sealed under [picture], for the code. */
+    internal val sealedSpare: ByteArray,
     internal val vault: Vault,
     internal val decoy: Vault,
     internal val log: VaultLog,
     internal val unlocked: UnlockedVault,
     internal val roster: Map<Int, ByteArray>,
 ) {
-    /** The vault's name (normalised), for the QR key's passphrase rule. */
+    /** The vault's name (normalised), for the QR code's passphrase rule. */
     val vaultName: String get() = at.slot.name
+
+    /** The QR code under [passphrase]: share 4, and share 5 sealed under the picture key. */
+    fun qr(passphrase: String, name: String): String = sealEmergencyCode(qrKey, sealedSpare, passphrase, name)
 
     /**
      * The check of one key read back: 4 (the QR key) or 5 (the picture
@@ -131,16 +169,28 @@ object OneDevice {
         val shares = ids.associateWith { me ->
             sessions.getValue(me).finalize(dealings, ids.associate { d -> d.toUByte() to sessions.getValue(d).shareFor(me.toUByte()) })
         }
-        val share = shares.getValue(1)
-        val key = share.vaultPublicKey()
+        val key = shares.getValue(1).vaultPublicKey()
         if (ids.any { !shares.getValue(it).vaultPublicKey().contentEquals(key) }) throw ProtocolException("vault key mismatch")
+        // The picture key opens share 5, which this device and the code keep
+        // sealed under it (SPEC.md 6.18).
+        val hidden = hidePictureKey(shares.getValue(1), shares.getValue(SPARE_ID))
+        val share = hidden.share
         val created = createVaultUnlocked(share)
         val decoy = created.unlocked.createDecoy(share)
         val log = VaultLog()
         val t = nowSeconds().toULong()
         log.add(created.unlocked.sealEntry(created.vault, decoyEntry(DecoyState(decoy.toBytes(), emptyList(), t, t))))
-        return AloneSetup(at, share, shares.getValue(EMERGENCY_ID), shares.getValue(SPARE_ID), created.vault, decoy, log,
-            created.unlocked, mapOf(1 to myKey))
+        return AloneSetup(at, share, shares.getValue(EMERGENCY_ID), shares.getValue(SPARE_ID), hidden.picture, hidden.sealed,
+            created.vault, decoy, log, created.unlocked, mapOf(1 to myKey))
+    }
+
+    /** A new picture key, [spare] (share 5) sealed under it, and [share] keeping that. */
+    internal class Hidden(val picture: HiddenPicture, val sealed: ByteArray, val share: KeyShare)
+
+    internal fun hidePictureKey(share: KeyShare, spare: KeyShare): Hidden {
+        val picture = HiddenPicture()
+        val sealed = picture.seal(spare)
+        return Hidden(picture, sealed, share.withSealedKey(sealed))
     }
 
     /**
@@ -160,9 +210,11 @@ object OneDevice {
         val current = KeyShare.fromBytes(state.share)
         try {
             if (!current.isOneDevice()) throw ProtocolException("not a one-device vault")
-            if (at.isDecoy) return NewKeys(at, null, null, null, current.epoch() + 1u)
+            // The decoy vault: a picture key of the same kind, sealing nothing.
+            if (at.isDecoy) return NewKeys(at, null, null, null, HiddenPicture.decoy(), null, current.epoch() + 1u)
             val made = reshare(current, key)
-            return NewKeys(at, made[0], made[1], made[2], null)
+            val hidden = hidePictureKey(made[0], made[2])
+            return NewKeys(at, hidden.share, made[1], made[2], hidden.picture, hidden.sealed, null)
         } finally { current.destroy() }
     }
 
@@ -224,24 +276,29 @@ class NewKeys internal constructor(
     internal val share: KeyShare?,
     private val qrKey: KeyShare?,
     private val pictureKey: KeyShare?,
+    /** The new picture key: share 5 sealed under it is kept with [share] and in the code. Decoy: one sealing nothing. */
+    val picture: HiddenPicture,
+    private val sealedSpare: ByteArray?,
     /** Decoy: the epoch its keys show; null for the real vault. */
     private val decoyEpoch: UInt?,
 ) {
-    /** The vault's name, for the QR key's passphrase rule. */
+    /** The vault's name, for the QR code's passphrase rule. */
     val vaultName: String get() = at.slot.name
 
-    /** The new QR key (share 4) under [passphrase]. */
-    fun qr(passphrase: String, name: String): String =
-        qrKey?.let { sealEmergencyKey(it, passphrase, name) } ?: decoyEmergencyKey(decoyEpoch!!, passphrase, name)
-
-    /** The new picture key (share 5). */
-    fun picture(): EmergencyPicture = pictureKey?.let { EmergencyPicture.fromShare(it) } ?: EmergencyPicture.decoy(decoyEpoch!!)
+    /** The new QR code (share 4, and share 5 sealed under [picture]) under [passphrase]. */
+    fun qr(passphrase: String, name: String): String {
+        val k = qrKey
+        val sealed = sealedSpare
+        return if (k != null && sealed != null) sealEmergencyCode(k, sealed, passphrase, name)
+            else decoyEmergencyCode(decoyEpoch!!, passphrase, name)
+    }
 
     /** [NotThisVaultKeyException] unless [key] is one of the new keys. The caller destroys [key]. */
     fun check(key: EmergencyKey) {
         val s = share
         if (s == null) {
-            if (key.epoch() != decoyEpoch) throw NotThisVaultKeyException()
+            val shown = if (key.isHidden()) key.isKeyOf(picture) else key.epoch() == decoyEpoch
+            if (!shown) throw NotThisVaultKeyException()
             return
         }
         try { key.shareFor(s).destroy() } catch (e: VultiException) { throw NotThisVaultKeyException() }
@@ -286,7 +343,9 @@ object RestoreOnNewDevice {
             val opened = r.unlocked.openBackup(r.vault, head)
             val log = VaultLog()
             try { log.apply(r.vault, opened.log.deltaFor(log.summary())) } finally { opened.log.destroy() }
-            val made = OneDevice.reshare(r.key, r.spare)
+            val dealt = OneDevice.reshare(r.key, r.spare)
+            val hidden = OneDevice.hidePictureKey(dealt[0], dealt[2])
+            val made = listOf(hidden.share, dealt[1], dealt[2])
             // The decoy vault: the one the backup names, which starts empty here
             // (its log was the lost device's); a new one if it names none.
             val now = nowSeconds().toULong()
@@ -296,7 +355,8 @@ object RestoreOnNewDevice {
                 log.add(r.unlocked.sealEntry(r.vault, decoyEntry(DecoyState(v.toBytes(), emptyList(), now, now))))
                 v
             }
-            return Prepared(AloneSetup(at, made[0], made[1], made[2], r.vault, decoy, log, r.unlocked, mapOf(1 to myKey)),
+            return Prepared(AloneSetup(at, made[0], made[1], made[2], hidden.picture, hidden.sealed, r.vault, decoy, log,
+                r.unlocked, mapOf(1 to myKey)),
                 opened.blobs.size)
         } finally { r.key.destroy(); r.spare.destroy() }
     }
@@ -322,7 +382,8 @@ class NotThisVaultKeyException : ProtocolException("That isn't this vault's key"
  * they end (it closes the slots an export kept open for it).
  *
  * In the decoy vault (an export from it) the key holds a share of nothing,
- * so the check passes for a key of the epoch shown, and nothing is written:
+ * so the check passes for a code of the epoch shown, or the picture key
+ * shown, and nothing is written:
  * the same screens and answers.
  */
 class KeyCheck internal constructor(
@@ -331,6 +392,8 @@ class KeyCheck internal constructor(
     private val decoyEpoch: UInt?,
     /** What to close with the check (an export's slots); null: they belong to the unlocked vault. */
     private val owned: Located?,
+    /** Decoy: the picture key shown, which seals nothing. */
+    private val decoyPicture: HiddenPicture? = null,
 ) {
     /** The vault's name (as `normalizeVaultName` returns it), for the key's passphrase rule. In memory only. */
     val vaultName: String get() = slot.name
@@ -339,7 +402,8 @@ class KeyCheck internal constructor(
     fun check(key: EmergencyKey) {
         val expected = decoyEpoch
         if (expected != null) {
-            if (key.epoch() != expected) throw NotThisVaultKeyException()
+            val shown = if (key.isHidden()) decoyPicture?.let { key.isKeyOf(it) } == true else key.epoch() == expected
+            if (!shown) throw NotThisVaultKeyException()
             return
         }
         val state = slot.state ?: throw NotThisVaultKeyException()

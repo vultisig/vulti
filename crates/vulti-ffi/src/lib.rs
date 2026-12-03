@@ -1652,6 +1652,23 @@ impl HiddenPicture {
         Self::new()
     }
 
+    /// The key as bytes: a two-device setup's host sends them to the other
+    /// device with share 4 (docs/APP-PROTOCOL.md), so either device makes
+    /// the picture. Secret: never stored.
+    pub fn bytes(&self) -> Vec<u8> {
+        self.0.to_bytes()
+    }
+
+    /// The key from `bytes`. `Malformed` if they are not one.
+    #[uniffi::constructor]
+    pub fn from_bytes(bytes: Vec<u8>) -> Result<Arc<Self>> {
+        vulti_core::emergency::HiddenKey::from_bytes(&bytes)
+            .map(|k| Arc::new(Self(k)))
+            .ok_or_else(|| VultiError::Malformed {
+                reason: "picture key".into(),
+            })
+    }
+
     /// `share` (an emergency share, 4 or 5) sealed under this key: the
     /// bytes every device of the export keeps with its own share
     /// (`KeyShare.with_sealed_key`), or a one-device code carries.

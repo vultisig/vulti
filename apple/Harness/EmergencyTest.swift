@@ -41,9 +41,19 @@ enum EmergencyTest {
 
     /// The same, as a picture: its PNG, as Save image hands it on.
     static func exportPicture(host: Device, typed: String, guests: [Device]) async throws -> Data {
-        guard case .picture(let key) = try await exportKey(host: host, typed: typed, guests: guests, form: .picture).key,
-              let png = PictureCodec.png(rgba: key.render(size: emergencyPictureSize()), size: Int(emergencyPictureSize()))
+        guard case .picture(let key) = try await exportKey(host: host, typed: typed, guests: guests, form: .picture).key
         else { throw ProtocolError.unexpected("not a picture") }
+        return try hiddenPNG(key)
+    }
+
+    /// `key` hidden in a gallery picture, as the picture screen makes it,
+    /// as the PNG Save image hands on.
+    static func hiddenPNG(_ key: HiddenPicture, gallery index: Int = 1) throws -> Data {
+        let (w, h) = (1024, 768)
+        let m = try key.hide(rgba: emergencyGalleryPicture(index: UInt32(index), width: UInt32(w), height: UInt32(h)),
+                             width: UInt32(w), height: UInt32(h))
+        guard let image = PictureCodec.image(rgba: m.rgba, width: Int(m.width), height: Int(m.height)),
+              let png = PictureCodec.png(image) else { throw ProtocolError.unexpected("no PNG") }
         return png
     }
 
@@ -232,8 +242,8 @@ enum EmergencyTest {
               && Set(chunks).isSubset(of: PictureCodec.keptChunks),
               "the PNG holds pixels and colour only, no metadata: \(Set(chunks).sorted())")
         let decoded = PictureCodec.rgba(from: png)
-        check(decoded?.width == Int(emergencyPictureSize()) && decoded?.height == Int(emergencyPictureSize()),
-              "it decodes at \(emergencyPictureSize()) pixels square")
+        check(decoded?.width == 2048 && decoded?.height == 1536,
+              "it decodes at 2048 pixels on its long side, the chosen picture's shape")
         for d in [a, b, c] {
             check(try recover(d, picture: png, typed: "family vault") == ["bank.example", "mail.example"],
                   "the picture and \(d.name) alone open the vault, with no passphrase")

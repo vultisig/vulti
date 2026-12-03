@@ -314,7 +314,6 @@ func exportKey(host: Device, typed: String, guests: [Device], form: EmergencyFor
     func same(_ a: EmergencyExport, _ b: EmergencyExport) -> Bool {
         switch (a, b) {
         case (.qr(let x), .qr(let y)): return x == y
-        case (.picture(let x), .picture(let y)): return x.bytes() == y.bytes()
         default: return false
         }
     }
@@ -323,8 +322,12 @@ func exportKey(host: Device, typed: String, guests: [Device], form: EmergencyFor
         var theirs: [EmergencyExport?] = []
         for s in scans { theirs.append(try await withTimeout(10) { try await s.value }) }
         check(shown.value == Array(1 ... UInt8(guests.count)), "the export showed \(guests.count) QR(s), one per other device")
-        check(theirs.allSatisfy { $0.map { same($0, made.key) } ?? false },
-              "every device that took part got the key the host shows")
+        if case .picture = made.key {
+            check(theirs.allSatisfy { $0 == nil }, "a picture key is shown on the host only")
+        } else {
+            check(theirs.allSatisfy { $0.map { same($0, made.key) } ?? false },
+                  "every device that took part got the key the host shows")
+        }
         return made
     } catch {
         qrs.values.forEach { $0.fail(error) }

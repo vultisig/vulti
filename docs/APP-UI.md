@@ -232,13 +232,15 @@ SSH keys) are never shared.
   key** and **Saved on my other device** (this device drops its "not saved"
   line), with no Not now: the key must be saved. The other device shows
   the same screens at the same time, so the key can be saved on either
-  device or both; each draws its own picture of the same key (another
-  style and colours), and either picture opens the vault. Then **Your
+  device or both; both devices hold the same picture key (the host hands
+  it over with share 4) and keep share 4 sealed under it, so a picture
+  chosen on either device opens the vault with either. A picture is first
+  chosen (the picture screen of "Export emergency key"). Then **Your
   emergency key**: the key, its warning
   (a QR: "With its passphrase and one of your devices, this opens the
   vault. Keep it off your devices."), **Save image** and **Save to Files**
-  side by side (Windows and Linux: Save to Files, and Another for a
-  picture), and **Check key**. Tapping the picture or QR shows it alone,
+  side by side (Windows and Linux: Save to Files, and Choose another
+  picture for a picture), and **Check key**. Tapping the picture or QR shows it alone,
   filling the screen on white with no status bar or buttons, for a
   screenshot (allowed on Android release builds too, which block
   screenshots of the key screen itself); a tap closes it. Then **Check your emergency
@@ -263,8 +265,9 @@ SSH keys) are never shared.
      the key's QR with "With its passphrase and this device, this opens the
      vault. Print it, or keep it on another screen. Not on this device.",
      **Save image**, **Save to Files**, **Next**.
-  2. **Your picture key** / "Your spare, for when the QR key is lost":
-     the picture, **Another**, "With this device, this picture opens the
+  2. **Your picture key** / "Choose a picture to hide it in" (as on the
+     picture screen of "Export emergency key"), then "Your spare, for when
+     the QR code is lost": the picture, **Choose another picture**, "With this device, this picture opens the
      vault, with no passphrase. Keep it off this device, somewhere other
      than the QR key.", **Save image**, **Save to Files**, **Next**.
   3. **Check your QR key**: "Scan the QR you saved, or choose its image"
@@ -1118,16 +1121,23 @@ only add an item, never change or delete one.
   - On Mac and iPad the key's QR or picture can also be **dragged** out of
     the app (to the desktop, a folder or another app): it drops as the same
     PNG Save to Files writes, with the same name.
-  - **The emergency key picture screen** (Picture): "Your emergency key",
-    the picture, the warning of the form, **Another** (a button on the
-    picture) (the same key drawn again in another style
-    and colours), **Save image** (the share sheet with a PNG named
-    Picture.png: Save Image, Save to Files), **Save to Files** (the "save
-    as" dialog with the same PNG) and **Done**.
+  - **The emergency key picture screen** (Picture), on the host only:
+    "Your emergency key", "Choose a picture to hide it in", then
+    **Upload a picture** (Photos or Files; a drop on the Mac) and, under
+    "Or pick one", a grid of the gallery's pictures. A choice shows "Hiding
+    the key in your picture" for a few seconds; a picture that can't carry
+    the key through a print says "This picture can't hold the key. Try
+    another, or pick one below" and the choice stays. Then the picture
+    with the key hidden in it, the warning of the form, **Choose another
+    picture** (a button on the picture: the same key, in another picture),
+    **Save image** (the share sheet with a PNG named Picture.png: Save
+    Image, Save to Files), **Save to Files** (the "save as" dialog with the
+    same PNG) and **Done**. The same screen serves setup's picture key and
+    a one-device vault's picture key.
   - Done returns to the locked home. In a two-device vault Done is
     **Check key** instead on the host, and the host's run ends with the
     check of "Adding a vault"; the other device keeps Done. On Windows and
-    Linux the key screen has **Save to Files**, **Another** for a picture,
+    Linux the key screen has **Save to Files**, **Choose another picture** for a picture,
     and Done (Check key on a two-device vault's host): there is no share
     sheet or printing there.
   - Nothing in Settings says whether a key exists, and the decoy vault

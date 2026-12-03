@@ -5,23 +5,42 @@ import CoreGraphics
 import CoreImage
 import Foundation
 
-/// The emergency key's picture on screen: the key, and one drawing of it.
+/// The emergency key's picture on screen: the picture the user chose, with
+/// the key hidden in it (docs/SPEC.md 6.18, "The hidden picture key").
 struct KeyPicture {
-    let key: EmergencyPicture
     let image: CGImage
     /// The PNG that Save image hands on (no metadata).
     let png: Data
 
-    /// A new drawing of `key`: style, palette and decoration picked anew.
-    static func draw(_ key: EmergencyPicture) async -> KeyPicture? {
-        await Task.detached(priority: .userInitiated) {
-            let size = Int(emergencyPictureSize())
-            let rgba = key.render(size: UInt32(size))
-            guard let image = PictureCodec.image(rgba: rgba, width: size, height: size),
-                  let png = PictureCodec.png(image) else { return nil }
-            return KeyPicture(key: key, image: image, png: png)
+    /// `key` hidden in `rgba`, checked against prints and screenshots.
+    /// Seconds; off the main thread. Throws `pictureCantHold` when no
+    /// strength survives a print.
+    static func hide(_ key: HiddenPicture, rgba: Data, width: Int, height: Int) async throws -> KeyPicture {
+        try await Task.detached(priority: .userInitiated) {
+            let m: MarkedPicture
+            do { m = try key.hide(rgba: rgba, width: UInt32(width), height: UInt32(height)) } catch VultiError.Other {
+                throw EmergencyError.pictureCantHold
+            }
+            guard let image = PictureCodec.image(rgba: m.rgba, width: Int(m.width), height: Int(m.height)),
+                  let png = PictureCodec.png(image) else { throw EmergencyError.pictureCantHold }
+            return KeyPicture(image: image, png: png)
         }.value
     }
+}
+
+/// The gallery of pictures to hide a key in (docs/APP-UI.md): fixed, the
+/// same on every device.
+enum KeyGallery {
+    static var count: Int { Int(emergencyGalleryCount()) }
+    /// The long side the chosen picture is made at; `hide` keeps it.
+    static let side = 2048
+
+    static func thumbnail(_ index: Int, side: Int) -> CGImage? {
+        PictureCodec.image(rgba: emergencyGalleryPicture(index: UInt32(index), width: UInt32(side), height: UInt32(side)),
+                           width: side, height: side)
+    }
+
+    static func style(_ index: Int) -> String { emergencyGalleryStyle(index: UInt32(index)) }
 }
 
 /// One-device setup (docs/APP-UI.md "Adding a vault"): the QR key, then
@@ -87,22 +106,61 @@ extension AppModel {
             shownKeyQR = text
             screen = .emergencyKey(qr: text)
         case .picture(let key):
-            guard let picture = await KeyPicture.draw(key) else { throw EmergencyError.noKeyInPicture }
             guard id == flow else { return false }
             stopFlow()
-            keyPicture = picture
-            screen = .emergencyPicture
+            showPictureChoice(key)
         }
         return true
     }
 
-    /// The emergency key's picture: Another draws the same key anew.
-    func redrawKeyPicture() {
-        guard screen == .emergencyPicture, let current = keyPicture else { return }
+    /// The picture key's screen, first choosing the picture: Upload, or one
+    /// from the gallery.
+    func showPictureChoice(_ key: HiddenPicture) {
+        pictureToHide = key
+        keyPicture = nil
+        pictureError = nil
+        hidingPicture = false
+        screen = .emergencyPicture
+    }
+
+    /// Choose another picture: the same key, in another picture.
+    func chooseAnotherPicture() {
+        guard screen == .emergencyPicture, pictureToHide != nil, !hidingPicture else { return }
+        keyPicture = nil
+        pictureError = nil
+    }
+
+    /// A picture of the user's own (Photos, Files, a drop) for the key.
+    func hideInUploaded(_ data: Data) {
+        guard let px = PictureCodec.rgba(from: data) else {
+            pictureError = "That file isn't a picture"
+            return
+        }
+        hideIn(rgba: px.rgba, width: px.width, height: px.height)
+    }
+
+    /// Gallery picture `index` for the key.
+    func hideInGallery(_ index: Int) {
+        let side = KeyGallery.side, h = side * 3 / 4
+        hideIn(rgba: emergencyGalleryPicture(index: UInt32(index), width: UInt32(side), height: UInt32(h)),
+               width: side, height: h)
+    }
+
+    private func hideIn(rgba: Data, width: Int, height: Int) {
+        guard screen == .emergencyPicture, let key = pictureToHide, keyPicture == nil, !hidingPicture else { return }
+        hidingPicture = true
+        pictureError = nil
         let id = flow
         Task {
-            guard let next = await KeyPicture.draw(current.key), id == self.flow, self.screen == .emergencyPicture else { return }
-            self.keyPicture = next
+            do {
+                let picture = try await KeyPicture.hide(key, rgba: rgba, width: width, height: height)
+                guard id == self.flow, self.screen == .emergencyPicture, self.pictureToHide === key else { return }
+                self.keyPicture = picture
+            } catch {
+                guard id == self.flow, self.pictureToHide === key else { return }
+                self.pictureError = FailureText.describe(error)
+            }
+            if id == self.flow { self.hidingPicture = false }
         }
     }
 
@@ -274,13 +332,10 @@ extension AppModel {
             shownKeyQR = text
             screen = .emergencyKey(qr: text)
         case .picture:
-            Task {
-                guard let p = try? EmergencyKeys.picture(key, decoyEpoch: 0), let picture = await KeyPicture.draw(p),
-                      self.setupKey != nil, self.screen == .emergencyForm(setup: true) else { return }
-                self.keyCheck = check
-                self.keyPicture = picture
-                self.screen = .emergencyPicture
-            }
+            // The picture key setup made (an older host sends none).
+            guard let picture = setupPicture else { return }
+            keyCheck = check
+            showPictureChoice(picture)
         }
     }
 
@@ -289,7 +344,8 @@ extension AppModel {
     private func makeOneQRKey(_ form: EmergencyForm) {
         guard oneStep == .qr, screen == .emergencyForm(setup: true), let stored = checkStored ?? stored,
               case .qr(let passphrase) = form,
-              let text = try? EmergencyKeys.seal(setupKey, decoyEpoch: oneDecoyEpoch, passphrase: passphrase, name: stored.name)
+              let text = try? EmergencyKeys.sealCode(setupKey, spare: setupSealedSpare, decoyEpoch: oneDecoyEpoch,
+                                                      passphrase: passphrase, name: stored.name)
         else { return }
         keyCheck = oneCheck ?? EmergencyCheck(share: stored.share, decoyEpoch: 0)
         shownKeyQR = text
@@ -298,15 +354,9 @@ extension AppModel {
 
     /// One-device key screens, Next on the QR key: the picture key (share 5).
     func showPictureKey() {
-        guard oneStep == .qr, keyCheck != nil else { return }
-        let spare = setupSpare, epoch = oneDecoyEpoch
-        Task {
-            guard let p = try? EmergencyKeys.picture(spare, decoyEpoch: epoch), let picture = await KeyPicture.draw(p),
-                  self.oneStep == .qr else { return }
-            self.keyPicture = picture
-            self.oneStep = .picture
-            self.screen = .emergencyPicture
-        }
+        guard oneStep == .qr, keyCheck != nil, let picture = setupPicture else { return }
+        oneStep = .picture
+        showPictureChoice(picture)
     }
 
     /// Check key, on the key screen: Check your emergency key. One device:
@@ -322,14 +372,14 @@ extension AppModel {
     var checkingPicture: Bool {
         if let restoring { return !restoring.firstPicture }
         if let oneStep { return oneStep == .checkPicture }
-        return keyPicture != nil
+        return pictureToHide != nil
     }
 
     /// Show key again: back to the key as it was shown.
     func showKeyAgain() {
         guard keyCheck != nil else { return }
         checkError = nil
-        if keyPicture != nil { screen = .emergencyPicture } else if let q = shownKeyQR { screen = .emergencyKey(qr: q) }
+        if pictureToHide != nil { screen = .emergencyPicture } else if let q = shownKeyQR { screen = .emergencyKey(qr: q) }
     }
 
     /// Scan, on the check: the camera, for a printed QR key.
@@ -455,9 +505,13 @@ extension AppModel {
                 guard id == self.flow else { return }
                 self.pendingKeys = (stored, made?.share)
                 self.setupKey = made?.key
-                self.setupSpare = made?.spare
+                // The decoy vault: a picture key of the same kind, sealing nothing.
+                let picture = made?.picture ?? HiddenPicture.decoy()
+                self.setupPicture = picture
+                self.setupSealedSpare = made?.sealedSpare
                 self.oneDecoyEpoch = made == nil ? stored.share.epoch() + 1 : 0
-                self.oneCheck = EmergencyCheck(share: made?.share, decoyEpoch: self.oneDecoyEpoch)
+                self.oneCheck = EmergencyCheck(share: made?.share, decoyEpoch: self.oneDecoyEpoch,
+                                               decoyPicture: made == nil ? picture : nil)
                 self.checkStored = stored
                 self.oneStep = .qr
                 self.screen = .emergencyForm(setup: true)
@@ -519,7 +573,10 @@ extension AppModel {
         oneCheck = nil
         oneDecoyEpoch = 0
         setupKey = nil
-        setupSpare = nil
+        setupPicture = nil
+        setupSealedSpare = nil
+        pictureToHide = nil
+        pictureError = nil
         oneStep = nil
         keyCheck = nil
         checkStored = nil
@@ -584,7 +641,8 @@ extension AppModel {
                 self.restoring = nil
                 self.pendingRestore = (p, g, url)
                 self.setupKey = p.made.key
-                self.setupSpare = p.made.spare
+                self.setupPicture = p.made.picture
+                self.setupSealedSpare = p.made.sealedSpare
                 self.oneDecoyEpoch = 0
                 self.oneCheck = EmergencyCheck(share: p.made.share, decoyEpoch: 0)
                 self.checkStored = p.stored

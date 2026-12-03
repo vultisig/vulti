@@ -1,6 +1,7 @@
 // The emergency key of a two-device vault on this computer (docs/SPEC.md
 // 6.21; APP-PROTOCOL.md "Setup with two devices"): the "key not checked"
-// flag, reading a saved key back from an image file, and the PNG the key
+// flag, reading a saved key back from an image file, the picture a key is
+// hidden in (SPEC.md 6.18, "The hidden picture key"), and the PNG the key
 // picture is saved as. The desktop shows a key after a two-device setup
 // (from the key's share that setup left in memory), after Export emergency
 // key, which it hosts or joins, and reads one back to open the vault with it.
@@ -128,14 +129,24 @@ object EmergencyImages {
         return out
     }
 
-    /** Opaque RGBA, [size] x [size] (`EmergencyPicture.render`), as an image. */
-    fun image(rgba: ByteArray, size: Int): BufferedImage {
-        val img = BufferedImage(size, size, BufferedImage.TYPE_INT_RGB)
-        val px = IntArray(size * size) { i ->
+    /** Opaque RGBA, [width] x [height] (a `MarkedPicture`, a gallery picture), as an image. */
+    fun image(rgba: ByteArray, width: Int, height: Int = width): BufferedImage {
+        val img = BufferedImage(width, height, BufferedImage.TYPE_INT_RGB)
+        val px = IntArray(width * height) { i ->
             ((rgba[i * 4].toInt() and 0xff) shl 16) or ((rgba[i * 4 + 1].toInt() and 0xff) shl 8) or (rgba[i * 4 + 2].toInt() and 0xff)
         }
-        img.setRGB(0, 0, size, size, px, 0, size)
+        img.setRGB(0, 0, width, height, px, 0, width)
         return img
+    }
+
+    /** A picture to hide a key in, as RGBA: upright, over white, at most [MAX_SIDE] on its long side. */
+    class Pixels(val rgba: ByteArray, val width: Int, val height: Int)
+
+    /** An image file the user chose for the picture key; null if it is not an image. */
+    fun pixels(file: Path): Pixels? {
+        val img = try { Files.newInputStream(file).use { ImageIO.read(it) } } catch (e: Exception) { null } ?: return null
+        val flat = flatten(img)
+        return Pixels(rgba(flat), flat.width, flat.height)
     }
 
     /** Chunks a saved key may carry: the image and its colour, nothing else (no text, time or software tag). */

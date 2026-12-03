@@ -342,7 +342,14 @@ above:
   id 4 with its own vault key, keeps it in memory only (never saved), and
   saves its vault with the "key not checked" flag, as the host does. A
   `key` in a three-device setup is malformed; a two-device `done` without
-  one (an older host) leaves the key screens to the host.
+  one (an older host) leaves the key screens to the host. Beside `key`,
+  `"picture_key":"<b64 HiddenPicture.bytes()>"`: the picture key, should
+  the user choose a picture. The host saves its own share as
+  `share.withSealedKey(picture.seal(key share))`; the guest does the same
+  with `HiddenPicture.fromBytes(picture_key)` before it saves. Both keep
+  the picture key in memory only, like the key's share, so a picture made
+  on either device opens the vault with either. Without `picture_key` (an
+  older host) the guest offers the QR form only.
   The host saves the flag "key not checked" (epoch 0) with its vault
   state, keeps the key's `KeyShare` in memory, and goes on to the key
   screens (APP-UI.md "Adding a vault") while unlocked. The key share is
@@ -782,22 +789,25 @@ When both guests are ready (ids `a` and `b`; all three deal, participants
    host checks both against its vault key, and computes its own new share
    and the emergency share with `emergencyFinalize(h, ...)` and
    `emergencyFinalize(4, ...)`.
-4. H→both `{"t":"emergency_commit"}`. Each guest saves its new share in its
-   vault's slot and its decoy vault's slot (as `add_commit` does, roster
-   unchanged) and answers `{"t":"saved"}`.
-5. The host saves its new share the same way, then H→both
-   `{"t":"done","key":{"qr":"<the QR text>"}}`, or for a picture
-   `{"t":"done","key":{"picture":"<b64 EmergencyPicture.bytes()>"}}`.
-   Connections close. The host locks (its share changed)
-   and shows `sealEmergencyKey(emergency share, passphrase, vault name)` as
-   a QR, or for a picture `EmergencyPicture.fromShare(emergency share)`
-   drawn with `render(emergencyPictureSize())` (2048). Each guest shows
-   the same key: the QR text as it came, or
-   `EmergencyPicture.fromBytes(picture)` drawn the same way (each device
-   draws its own picture of the one key). A `done` with no `key` (a host
-   from before), or one that does not read, ends in "Emergency key made":
-   the guest has saved already. In the decoy vault the host hands over its
-   decoy key in the same form, so every device's screens match.
+4. H→both `{"t":"emergency_commit"}`, or for a picture
+   `{"t":"emergency_commit","sealed_key":"<b64>"}`: the host made a
+   `HiddenPicture()` and `sealed_key` is `picture.seal(emergency share)`
+   (docs/SPEC.md 6.18, "The hidden picture key"). Each guest, for a
+   picture, takes `share.withSealedKey(sealed_key)`; it saves its new share
+   in its vault's slot and its decoy vault's slot (as `add_commit` does,
+   roster unchanged) and answers `{"t":"saved"}`.
+5. The host saves its new share the same way (with the sealed key for a
+   picture), then H→both `{"t":"done","key":{"qr":"<the QR text>"}}`, or
+   for a picture `{"t":"done"}`. Connections close. The host locks (its
+   share changed) and shows `sealEmergencyKey(emergency share, passphrase,
+   vault name)` as a QR, or for a picture the picture choice ("The
+   picture" below). Each guest shows the QR text as it came; for a picture
+   (no `key`), or a `key` that does not read (an older host's
+   `{"picture":...}`), it ends in "Emergency key made": it has saved
+   already, and the picture is made on the host. In the decoy vault the
+   host hands over its decoy QR in the same form, and for a picture sends
+   65 random bytes (first byte 1) as `sealed_key`, so every device's
+   screens and messages match.
 
 The host holds the emergency share and its own new share, and sees the
 guests' new shares on the way through: it holds two shares of the new set
@@ -820,16 +830,22 @@ Rules:
   save but still answer `saved`; the host saves nothing, computes no
   emergency share, and shows `decoyEmergencyKey(epoch + 1, passphrase,
   name)`: the same kind of text under the same passphrase, holding a share
-  of nothing; or for a picture `EmergencyPicture.decoy(epoch + 1)`, a
-  picture in a random style of a random share. The real vault's emergency
-  key, if there is one, is untouched.
+  of nothing; or for a picture `HiddenPicture.decoy()`, a key that seals
+  nothing; its check passes when the key read back `isKeyOf` it. The real
+  vault's emergency key, if there is one, is untouched.
 - Nothing on any screen says whether a vault has an emergency key.
 
 ### The picture
 
-- `EmergencyPicture.render(size)` returns opaque RGBA, `size` x `size`,
-  drawn anew each call: a new style, palette and decoration of the same key
-  (**Another**). The app turns it into a PNG with the platform's encoder
+- The picture is the user's: **Upload a picture** (Photos or Files; a
+  drop on the Mac) decoded as for reading below, or one of the gallery's
+  `emergencyGalleryCount()` pictures, `emergencyGalleryPicture(index, w,
+  h)` (thumbnails small; the chosen one at 2048 x 1536). The app calls
+  `HiddenPicture.hide(rgba, width, height)` off the main thread (seconds):
+  it returns the picture with the key hidden in it, 2048 on its long side
+  (`MarkedPicture`), or `Other` when no strength survives a print ("This
+  picture can't hold the key. Try another, or pick one below"). **Choose
+  another picture** hides the same key in another. The app turns it into a PNG with the platform's encoder
   and keeps only the image and colour chunks (`IHDR`, `PLTE`, `IDAT`,
   `IEND`, `sRGB`, `iCCP`, `gAMA`, `cHRM`): ImageIO on Apple adds an
   `eXIf` chunk on its own, which is dropped. No text, time, location or

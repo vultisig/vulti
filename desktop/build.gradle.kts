@@ -86,7 +86,8 @@ dependencies {
 tasks.test {
     useJUnitPlatform()
     // The debug core from `cargo build -p vulti-ffi`, which must match bindings/kotlin.
-    systemProperty("jna.library.path", rootDir.resolve("../target/debug").canonicalPath)
+    // Opt in to another build with -Pvulti.core=release (the hidden picture key's hide is slow unoptimised).
+    systemProperty("jna.library.path", rootDir.resolve("../target/${findProperty("vulti.core") ?: "debug"}").canonicalPath)
     // The relay test runs the real binary when it has been built for this Mac.
     systemProperty("vulti.relay", rootDir.resolve("../target/debug/vulti-relay").canonicalPath)
     // DevPlatform records the reminder instead of showing it in the tray.

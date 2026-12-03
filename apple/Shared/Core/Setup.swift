@@ -27,10 +27,15 @@ enum SetupHost {
         /// The host created the vault, so it opens it straight away.
         let unlocked: UnlockedVault
         /// Two devices: the emergency key's share (id 4), in memory only,
-        /// for the key screens. Never saved. One device: the QR key's.
+        /// for the key screens. Never saved. One device: the QR code's.
         let emergency: KeyShare?
         /// One device: the picture key's share (id 5). Never saved.
         var spare: KeyShare? = nil
+        /// The picture key, if the user makes one: the devices keep the
+        /// key's share sealed under it (one device: share 5). In memory only.
+        var picture: HiddenPicture? = nil
+        /// One device: share 5 sealed under `picture`, for the code.
+        var sealedSpare: Data? = nil
     }
 
     /// A one-device vault made but not saved yet: it is saved only once
@@ -62,11 +67,16 @@ enum SetupHost {
             for (dealer, d) in sessions { forMe[dealer] = try d.shareFor(recipient: me) }
             shares[me] = try s.finalize(dealings: ordered(dealings), sharesForMe: forMe)
         }
-        let share = shares[1]!, key = shares[k]!, spare = shares[p]!
-        let vaultKey = share.vaultPublicKey()
+        let key = shares[k]!, spare = shares[p]!
+        let vaultKey = shares[1]!.vaultPublicKey()
         guard key.vaultPublicKey() == vaultKey, spare.vaultPublicKey() == vaultKey else {
             throw ProtocolError.mismatch("vault key")
         }
+        // The picture key opens share 5, which this device and the code keep
+        // sealed under it (docs/SPEC.md 6.18).
+        let picture = HiddenPicture()
+        let sealedSpare = try picture.seal(share: spare)
+        let share = shares[1]!.withSealedKey(sealed: sealedSpare)
         let created = try createVaultUnlocked(share: share)
         let vault = created.vault
         let decoy = try created.unlocked.createDecoy(share: share)
@@ -76,7 +86,8 @@ enum SetupHost {
         log.add(sealed: try created.unlocked.sealEntry(vault: vault, entry: record))
         let stored = StoredVault(name: name, slot: slot, deviceId: 1, roster: [1: try identity.publicKey()], vault: vault,
                                  share: share, log: log, decoySlot: decoySlot)
-        return Alone(result: Result(stored: stored, unlocked: created.unlocked, emergency: key, spare: spare), decoy: decoy)
+        return Alone(result: Result(stored: stored, unlocked: created.unlocked, emergency: key, spare: spare,
+                                    picture: picture, sealedSpare: sealedSpare), decoy: decoy)
     }
 
     /// Saves a one-device vault once its keys are checked.
@@ -200,10 +211,14 @@ enum SetupHost {
             }
 
             // Step 10: finalize and compare vault keys.
-            let share = try me.finalize(dealings: ordered(dealings), sharesForMe: mine)
+            var share = try me.finalize(dealings: ordered(dealings), sharesForMe: mine)
             let vaultKey = share.vaultPublicKey()
             let emergency = try keySession?.finalize(dealings: ordered(dealings), sharesForMe: forKey)
             if let emergency, emergency.vaultPublicKey() != vaultKey { throw ProtocolError.mismatch("vault key") }
+            // Two devices: a picture key, should the user pick a picture;
+            // each device keeps the key's share sealed under it.
+            let picture = emergency == nil ? nil : HiddenPicture()
+            if let picture, let emergency { share = share.withSealedKey(sealed: try picture.seal(share: emergency)) }
             for (_, ch) in guests {
                 let ready = try await ch.next("ready")
                 guard try ready.bytes("vault_key") == vaultKey else { throw ProtocolError.mismatch("vault key") }
@@ -232,14 +247,17 @@ enum SetupHost {
             // Two devices: the key goes to the guest too, which shows it as
             // well (in memory only there, as here).
             var doneMsg: JSON = ["t": "done"]
-            if let emergency { doneMsg["key"] = Wire.b64(try emergency.toBytes()) }
+            if let emergency {
+                doneMsg["key"] = Wire.b64(try emergency.toBytes())
+                if let picture { doneMsg["picture_key"] = Wire.b64(picture.bytes()) }
+            }
             // Three devices: this device's partial unlock instead, so each guest opens the vault too.
             else { doneMsg["partial"] = Wire.b64(try share.partialUnlock(challenge: try vault.unlockChallenge())) }
             for (_, ch) in guests { try ch.send(doneMsg) }
             try store.saveSetup(stored, decoy: decoy)
             guests.forEach { $0.1.closeSoon() }
             hooks.progress(join.completed())
-            return Result(stored: stored, unlocked: created.unlocked, emergency: emergency)
+            return Result(stored: stored, unlocked: created.unlocked, emergency: emergency, picture: picture)
         } catch {
             if let offer { server.withdraw(offer) }
             relays.forEach { $0.cancel() }
@@ -323,6 +341,8 @@ enum SetupGuest {
         /// Three devices: the host's partial unlock for the vault, which with
         /// this device's opens it here. Nil from an older host.
         var hostPartial: Data? = nil
+        /// Two devices: the picture key the host made (`SetupHost.Result`).
+        var picture: HiddenPicture? = nil
     }
 
     static func run(qr: String, name: String, slot: VaultSlot, decoySlot: VaultSlot? = nil, deviceName: String? = nil,
@@ -428,7 +448,7 @@ enum SetupGuest {
             }
 
             // Step 10: finalize, ready.
-            let share = try setup.finalize(dealings: ordered(dealings), sharesForMe: mine)
+            var share = try setup.finalize(dealings: ordered(dealings), sharesForMe: mine)
             try ch.send(["t": "ready", "vault_key": Wire.b64(share.vaultPublicKey())])
 
             // Step 11: vault.
@@ -438,6 +458,7 @@ enum SetupGuest {
             // Step 12: the host's done; with two devices, the key in it.
             let done = try await ch.next("done")
             var emergency: KeyShare?
+            var picture: HiddenPicture?
             if done["key"] != nil {
                 guard two else { throw ProtocolError.malformed("key") }
                 let key = try KeyShare.fromBytes(bytes: try done.bytes("key"))
@@ -445,6 +466,13 @@ enum SetupGuest {
                     throw ProtocolError.mismatch("emergency key")
                 }
                 emergency = key
+                // The picture key, should the user pick a picture here: this
+                // device keeps the key's share sealed under it too.
+                if done["picture_key"] != nil {
+                    let p = try HiddenPicture.fromBytes(bytes: try done.bytes("picture_key"))
+                    share = share.withSealedKey(sealed: try p.seal(share: key))
+                    picture = p
+                }
             }
             // Three devices: the host's partial unlock, which with this device's opens the vault here.
             var hostPartial: Data?
@@ -459,7 +487,7 @@ enum SetupGuest {
                                      keyCheck: KeyCheckFlag(emergency != nil ? share.epoch() : nil))
             ch.close()
             hooks.progress(join.completed())
-            return Result(stored: stored, decoy: decoy, emergency: emergency, hostPartial: hostPartial)
+            return Result(stored: stored, decoy: decoy, emergency: emergency, hostPartial: hostPartial, picture: picture)
         } catch {
             ch.fail(error.reason)
             throw error

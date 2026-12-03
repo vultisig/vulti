@@ -213,8 +213,15 @@ final class AppModel: ObservableObject {
     /// Opened with the emergency key: its share, in memory until lock
     /// (EmergencyModel.swift).
     var emergencyShare: KeyShare?
-    /// Export emergency key as a picture: the key and the picture shown.
+    /// Export emergency key as a picture: the picture shown, the key just
+    /// hidden in it. Nil while the picture is being chosen.
     @Published var keyPicture: KeyPicture?
+    /// The picture key whose picture is being chosen or shown.
+    @Published var pictureToHide: HiddenPicture?
+    /// Hiding the key in the chosen picture (seconds), and why the last
+    /// picture was refused.
+    @Published var hidingPicture = false
+    @Published var pictureError: String?
     /// A chosen picture that holds a key, waiting for the vault name.
     var pictureKey: EmergencyKey?
     @Published var openedWithEmergency = false
@@ -243,9 +250,11 @@ final class AppModel: ObservableObject {
     @Published private(set) var twoDeviceVault = false
     /// The unlocked vault is on this device alone, with two keys (6.27).
     @Published private(set) var oneDeviceVault = false
-    /// One-device setup: the picture key's share (id 5), in memory until
-    /// the key screens end or the vault locks. Never saved.
-    var setupSpare: KeyShare?
+    /// Setup (one device, or two), Make new keys, a restore: the picture
+    /// key, in memory until the key screens end or the vault locks. Never
+    /// saved. One device: share 5 sealed under it, for the code.
+    var setupPicture: HiddenPicture?
+    var setupSealedSpare: Data?
     /// One-device setup: which of its key screens is on.
     @Published var oneStep: OneKeyStep?
     /// One-device setup: the vault made but not saved, until both keys are
@@ -576,6 +585,7 @@ final class AppModel: ObservableObject {
         join = nil
         shareSend = nil
         keyPicture = nil
+        pictureToHide = nil
         pictureKey = nil
         endKeyCheck()
         shareAnswer?.fail(ProtocolError.cancelled)
@@ -684,6 +694,7 @@ final class AppModel: ObservableObject {
                 // Two devices: on to Save your emergency key, while unlocked.
                 if let key = r.emergency, id == self.flow, self.device != nil {
                     self.setupKey = key
+                    self.setupPicture = r.picture
                     self.checkStored = r.stored
                     self.screen = .emergencyForm(setup: true)
                 }
@@ -709,12 +720,13 @@ final class AppModel: ObservableObject {
                 let alone = try await Task.detached(priority: .userInitiated) {
                     try SetupHost.prepareAlone(identity: identity, name: name, slot: slot, decoySlot: decoySlot)
                 }.value
-                guard id == self.flow, let key = alone.result.emergency, let spare = alone.result.spare else {
+                guard id == self.flow, let key = alone.result.emergency, let picture = alone.result.picture else {
                     g.invalidate(); return
                 }
                 self.pendingAlone = (alone, g)
                 self.setupKey = key
-                self.setupSpare = spare
+                self.setupPicture = picture
+                self.setupSealedSpare = alone.result.sealedSpare
                 self.checkStored = alone.result.stored
                 self.oneStep = .qr
                 self.screen = .emergencyForm(setup: true)
@@ -853,6 +865,7 @@ final class AppModel: ObservableObject {
             if id == flow { task = nil }
             guard id == flow, device != nil else { return }
             setupKey = key
+            setupPicture = r.picture
             checkStored = r.stored
             screen = .emergencyForm(setup: true)
             return

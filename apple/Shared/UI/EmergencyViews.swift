@@ -198,8 +198,9 @@ enum KeyArt {
     static let side: CGFloat = 220
 }
 
-/// The key just made, as a picture: Another (on the picture), Save image,
-/// Save to Files, Done.
+/// The picture key: first the picture it goes in (Upload, or one from the
+/// gallery), then that picture with the key hidden in it: Choose another
+/// (on the picture), Save image, Save to Files, Done.
 struct EmergencyPictureScreen: View {
     @ObservedObject var model: AppModel
 
@@ -207,23 +208,24 @@ struct EmergencyPictureScreen: View {
         ScrollView {
             VStack(spacing: 16) {
                 if model.oneStep == .picture {
-                    Guide(title: "Your picture key", hint: "Your spare, for when the QR key is lost")
+                    Guide(title: "Your picture key", hint: model.keyPicture == nil
+                          ? "Choose a picture to hide it in" : "Your spare, for when the QR code is lost")
                 } else {
-                    Guide(title: "Your emergency key")
+                    Guide(title: "Your emergency key", hint: model.keyPicture == nil ? "Choose a picture to hide it in" : nil)
                 }
                 if let picture = model.keyPicture {
                     Image(decorative: picture.image, scale: 1)
                         .resizable()
                         .interpolation(.high)
-                        .aspectRatio(1, contentMode: .fit)
-                        .frame(width: KeyArt.side, height: KeyArt.side)
+                        .aspectRatio(contentMode: .fit)
+                        .frame(maxWidth: KeyArt.side * 1.4, maxHeight: KeyArt.side)
                         .clipShape(RoundedRectangle(cornerRadius: 8))
                         .keyDraggable(picture.png, name: "Picture.png", preview: Image(decorative: picture.image, scale: 1))
                         .fullScreenOnTap(Image(decorative: picture.image, scale: 1).resizable().interpolation(.high))
                         .overlay(alignment: .bottomTrailing) {
-                            // Another: the same key drawn anew.
-                            Button { model.redrawKeyPicture() } label: {
-                                Image(systemName: "shuffle")
+                            // The same key, in another picture.
+                            Button { model.chooseAnotherPicture() } label: {
+                                Image(systemName: "photo.on.rectangle.angled")
                                     .font(.body.weight(.semibold))
                                     .foregroundStyle(Palette.onPrimary)
                                     .frame(width: 40, height: 40)
@@ -231,7 +233,7 @@ struct EmergencyPictureScreen: View {
                             }
                             .buttonStyle(.plain)
                             .padding(8)
-                            .accessibilityLabel("Another")
+                            .accessibilityLabel("Choose another picture")
                         }
                     Warning(model.oneStep == .picture ? EmergencyCopy.onePictureWarning : EmergencyCopy.pictureWarning)
                         .frame(maxWidth: 400)
@@ -243,16 +245,112 @@ struct EmergencyPictureScreen: View {
                         .buttonStyle(KeyActionStyle())
                         SaveKeyFileButton(png: picture.png, name: "Picture.png")
                     }
-                }
-                if model.keyCheck != nil {
-                    CheckKeyButtons(model: model)
+                    if model.keyCheck != nil {
+                        CheckKeyButtons(model: model)
+                    } else {
+                        Primary("Done") { model.done() }
+                    }
                 } else {
-                    Primary("Done") { model.done() }
+                    PictureChoice(model: model)
                 }
             }
             .padding(.horizontal, 24)
             .padding(.vertical, 16)
             .frame(maxWidth: .infinity)
+        }
+    }
+}
+
+/// Choosing the picture the key is hidden in: Upload (Photos, Files), or
+/// one of the gallery's pictures. Hiding takes seconds; a picture that
+/// can't hold the key is refused with a line, and another can be tried.
+struct PictureChoice: View {
+    @ObservedObject var model: AppModel
+    @State private var photos = false
+    @State private var files = false
+    @State private var item: PhotosPickerItem?
+    @State private var thumbs: [Int: CGImage] = [:]
+
+    private static let thumb: CGFloat = 96
+
+    var body: some View {
+        VStack(spacing: 14) {
+            if model.hidingPicture {
+                VStack(spacing: 10) {
+                    ProgressView()
+                    Text("Hiding the key in your picture")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(height: 120)
+            } else {
+                Menu {
+                    Button { photos = true } label: { Label("Photos", systemImage: "photo.on.rectangle") }
+                    Button { files = true } label: { Label("Files", systemImage: "folder") }
+                } label: {
+                    Label("Upload a picture", systemImage: "square.and.arrow.up")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Palette.onPrimary)
+                        .frame(maxWidth: 400, minHeight: 50)
+                        .background(Palette.primary, in: Capsule())
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .frame(maxWidth: 400)
+                if let why = model.pictureError { Hint(why) }
+                Text("Or pick one")
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(.secondary)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: Self.thumb), spacing: 10)], spacing: 10) {
+                    ForEach(0 ..< KeyGallery.count, id: \.self) { i in
+                        Button { model.hideInGallery(i) } label: { tile(i) }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("\(KeyGallery.style(i)) picture \(i + 1)")
+                    }
+                }
+                .frame(maxWidth: 560)
+            }
+            if model.keyCheck != nil, model.oneStep == nil {
+                Quiet("Not now") { model.keyNotNow() }
+            } else if model.oneStep == nil {
+                Quiet("Cancel") { model.done() }
+            }
+        }
+        .photosPicker(isPresented: $photos, selection: $item, matching: .images, preferredItemEncoding: .current)
+        .onChange(of: item) { _, picked in
+            guard let picked else { return }
+            item = nil
+            Task { if let data = try? await picked.loadTransferable(type: Data.self) { model.hideInUploaded(data) } }
+        }
+        .fileImporter(isPresented: $files, allowedContentTypes: [.image]) { result in
+            guard case .success(let url) = result else { return }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            if let data = try? Data(contentsOf: url) { model.hideInUploaded(data) }
+        }
+        .onDrop(of: [.image], isTargeted: nil) { providers in
+            guard let p = providers.first else { return false }
+            _ = p.loadDataRepresentation(for: .image) { data, _ in
+                if let data { Task { @MainActor in model.hideInUploaded(data) } }
+            }
+            return true
+        }
+    }
+
+    @ViewBuilder private func tile(_ i: Int) -> some View {
+        Group {
+            if let image = thumbs[i] {
+                Image(decorative: image, scale: 1).resizable().interpolation(.high)
+            } else {
+                Rectangle().fill(.quaternary)
+            }
+        }
+        .aspectRatio(1, contentMode: .fit)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .task {
+            guard thumbs[i] == nil else { return }
+            let side = Int(Self.thumb * 2)
+            thumbs[i] = await Task.detached(priority: .utility) { KeyGallery.thumbnail(i, side: side) }.value
         }
     }
 }

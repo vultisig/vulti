@@ -187,10 +187,18 @@ sealed class Screen {
     /** "+", Import Passwords, after the picker: what the CSV holds, then Import (Controller.importSheet). */
     object ImportPage : Screen()
     /**
-     * The emergency key just made, as a picture: Another, Save image, Done.
-     * [image] is one drawing of [picture]; Another draws it anew.
+     * The picture key (SPEC.md 6.18, "The hidden picture key"): first the
+     * picture it goes in (Upload a picture, or one from the gallery), then
+     * [image], that picture with [key] hidden in it: Choose another picture,
+     * Save image, Done. [hiding]: hiding it (seconds); [error]: why the last
+     * picture was refused.
      */
-    class KeyPicture(val picture: uniffi.vulti_ffi.EmergencyPicture, val image: android.graphics.Bitmap) : Screen() {
+    class KeyPicture(
+        val key: uniffi.vulti_ffi.HiddenPicture,
+        val image: android.graphics.Bitmap? = null,
+        val hiding: Boolean = false,
+        val error: String? = null,
+    ) : Screen() {
         override fun toString() = "KeyPicture"
     }
     /** A chosen picture that holds a key: Vault name, Open (no passphrase). */
@@ -820,6 +828,8 @@ class Controller private constructor(context: Context) {
     } catch (e: Exception) { false }
     /** Setup with two devices (host and guest): the key's share, in memory until the key screens end or the vault locks. */
     private var setupKey: KeyShare? = null
+    /** Setup with two devices: the picture key the setup made (the devices keep the key's share sealed under it); null from an older host. */
+    private var setupPicture: uniffi.vulti_ffi.HiddenPicture? = null
     /** The check that ends the key screens of a two-device vault; null otherwise. */
     private var keyCheck: com.vulti.engine.KeyCheck? = null
     /** The key screen the check came from (its kind: picture or QR). */
@@ -857,6 +867,7 @@ class Controller private constructor(context: Context) {
         restoreFile = null
         oneStep = null
         setupKey?.destroy(); setupKey = null
+        setupPicture = null
         keyScreen = null
     }
 
@@ -927,26 +938,30 @@ class Controller private constructor(context: Context) {
         val name = vault?.slot?.name ?: keyCheck?.vaultName ?: alone?.vaultName ?: nk?.vaultName ?: return
         // One device: share 4 is always the QR key.
         if ((alone != null || nk != null) && picture) return
-        if (!picture) {
-            if (!passphraseReady(passphrase, repeat)) return
-            val same = asVaultName(passphrase) == name
-            if (same) return error("Use something other than the vault's name")
+        // Two devices: the picture key the setup made, its picture chosen next (an older host makes none).
+        if (picture) {
+            val p = setupPicture ?: return
+            stack.clear()
+            show(Screen.KeyPicture(p))
+            return
         }
+        if (!passphraseReady(passphrase, repeat)) return
+        if (asVaultName(passphrase) == name) return error("Use something other than the vault's name")
         show(Screen.Busy())
+        val a = alone
         io.execute {
-            val made: Any? = try {
+            val made: String? = try {
                 when {
                     nk != null -> nk.qr(passphrase, name)
-                    picture -> uniffi.vulti_ffi.EmergencyPicture.fromShare(key!!)
+                    // One device: the code holds share 5 sealed under the picture key too.
+                    a != null -> a.qr(passphrase, name)
                     else -> uniffi.vulti_ffi.sealEmergencyKey(key!!, passphrase, name)
                 }
             } catch (e: Exception) { null }
             onMain {
                 when {
                     screen !is Screen.Busy || setupKey !== key || newKeys !== nk -> {}
-                    // The other device of the setup shows the same key.
-                    made is uniffi.vulti_ffi.EmergencyPicture -> { drawPicture(made) }
-                    made is String -> { show(Screen.EmergencyKeyCode(made)) }
+                    made != null -> { show(Screen.EmergencyKeyCode(made)) }
                     else -> show(Screen.Result(false, "Could not make the key"))
                 }
             }
@@ -972,6 +987,7 @@ class Controller private constructor(context: Context) {
     fun checkKey() {
         val s = screen
         if (!checking || (s !is Screen.EmergencyKeyCode && s !is Screen.KeyPicture)) return
+        if (s is Screen.KeyPicture && s.image == null) return
         keyScreen = s
         if (alone != null || newKeys != null) oneStep = OneStep.CHECK_QR
         show(Screen.CheckKey())
@@ -983,12 +999,10 @@ class Controller private constructor(context: Context) {
         val nk = newKeys
         if (a == null && nk == null) return
         if (oneStep != OneStep.QR || screen !is Screen.EmergencyKeyCode) return
-        val picture = try {
-            if (a != null) uniffi.vulti_ffi.EmergencyPicture.fromShare(a.pictureKey) else nk!!.picture()
-        } catch (e: Exception) { null } ?: return
+        val picture = a?.picture ?: nk!!.picture
         oneStep = OneStep.PICTURE
-        show(Screen.Busy())
-        drawPicture(picture)
+        stack.clear()
+        show(Screen.KeyPicture(picture))
     }
 
     /** Scan, on the check screen: a printed QR. */
@@ -1281,26 +1295,70 @@ class Controller private constructor(context: Context) {
     /** One-device setup, Not now on Back up your vault (or after saving one). */
     fun backupStepDone() { if (screen == Screen.KeepBackup) show(Screen.SecondDevice) }
 
-    /** Draws [picture] (a new style and palette each time) and shows it. */
-    private fun drawPicture(picture: uniffi.vulti_ffi.EmergencyPicture) {
-        io.execute {
-            val image = try {
-                val size = Emergency.pictureSize
-                com.vulti.app.PictureCodec.bitmap(picture.render(size.toUInt()), size)
-            } catch (e: Exception) { null }
-            onMain {
-                when {
-                    image == null -> show(Screen.Result(false, "Could not draw the picture"))
-                    screen is Screen.KeyPicture || screen is Screen.Busy -> { stack.clear(); show(Screen.KeyPicture(picture, image)) }
-                }
-            }
-        }
-    }
+    /** The long side a gallery picture is made at for the key; `hide` keeps it. */
+    private val gallerySide = 2048
 
-    /** Another, on the picture screen: the same key, drawn anew. */
+    /** Choose another picture, on the picture key's screen: the same key, back to the choice. */
     fun anotherPicture() {
         val s = screen as? Screen.KeyPicture ?: return
-        drawPicture(s.picture)
+        if (s.hiding) return
+        show(Screen.KeyPicture(s.key))
+    }
+
+    /** Upload a picture, on the picture key's screen: the system photo picker. */
+    fun uploadKeyPicture() {
+        val s = screen as? Screen.KeyPicture ?: return
+        if (s.image != null || s.hiding) return
+        val u = ui ?: return
+        inSystemDialog = true
+        if (!u.pickPicture()) inSystemDialog = false
+    }
+
+    /** Gallery picture [index], on the picture key's screen. */
+    fun galleryKeyPicture(index: Int) {
+        val h = gallerySide * 3 / 4
+        hideKey { Emergency.galleryPicture(index, gallerySide, h).let { com.vulti.app.PictureCodec.Pixels(it, gallerySide, h) } }
+    }
+
+    /** The uploaded picture's file, read as for any picked image. */
+    private fun hideKeyInUploaded(bytes: ByteArray?) {
+        inSystemDialog = false
+        if (bytes == null) return
+        hideKey { com.vulti.app.PictureCodec.rgba(bytes) }
+    }
+
+    /**
+     * The key hidden in the picture [pixels] gives (on [io]): seconds, with
+     * "Hiding the key in your picture". A picture that can't hold the key
+     * stays on the choice, saying so.
+     */
+    private fun hideKey(pixels: () -> com.vulti.app.PictureCodec.Pixels?) {
+        val s = screen as? Screen.KeyPicture ?: return
+        if (s.image != null || s.hiding) return
+        val key = s.key
+        val hiding = Screen.KeyPicture(key, hiding = true)
+        show(hiding)
+        io.execute {
+            val result: Any = try {
+                val px = pixels() ?: throw IllegalArgumentException("not a picture")
+                val m = Emergency.hide(key, px.rgba, px.width, px.height)
+                com.vulti.app.PictureCodec.bitmap(m.rgba, m.width.toInt(), m.height.toInt())
+            } catch (e: com.vulti.engine.PictureCantHoldException) {
+                Emergency.PICTURE_CANT_HOLD
+            } catch (e: IllegalArgumentException) {
+                "That file isn't a picture"
+            } catch (e: Exception) {
+                Log.w(TAG, "hide: ${e::class.java.simpleName}")
+                Emergency.PICTURE_CANT_HOLD
+            }
+            onMain {
+                if (screen !== hiding) return@onMain
+                show(when (result) {
+                    is android.graphics.Bitmap -> Screen.KeyPicture(key, result)
+                    else -> Screen.KeyPicture(key, error = result as String)
+                })
+            }
+        }
     }
 
     /** Choose image, on the home screen: the system photo picker. */
@@ -1316,6 +1374,8 @@ class Controller private constructor(context: Context) {
      * the vault name is asked. Holds none (or is not an image): one message.
      */
     fun picturePicked(bytes: ByteArray?) {
+        // Upload a picture, on the picture key's screen: the picture the key is hidden in.
+        (screen as? Screen.KeyPicture)?.let { if (it.image == null && !it.hiding) { hideKeyInUploaded(bytes); return } }
         if (checking && (screen is Screen.CheckKey || screen == Screen.Scan)) { checkPicture(bytes); return }
         if (bytes == null || (vault != null && screen != Screen.Scan)) return
         show(Screen.Busy())
@@ -1431,7 +1491,8 @@ class Controller private constructor(context: Context) {
     }
 
     private fun keyImagePng(s: Screen): ByteArray {
-        val bmp = if (s is Screen.KeyPicture) s.image else com.vulti.app.qrBitmap((s as Screen.EmergencyKeyCode).qr, 1024)
+        val bmp = if (s is Screen.KeyPicture) s.image ?: throw IllegalStateException("no picture yet")
+            else com.vulti.app.qrBitmap((s as Screen.EmergencyKeyCode).qr, 1024)
         return com.vulti.app.PictureCodec.png(bmp)
     }
 
@@ -1509,6 +1570,7 @@ class Controller private constructor(context: Context) {
                             adopt(opened, null)
                             if (outcome.emergency != null && outcome.check != null && foreground) {
                                 setupKey = outcome.emergency
+                                setupPicture = outcome.picture
                                 keyCheck = outcome.check
                                 show(Screen.SaveKey)
                             } else {
@@ -1562,6 +1624,7 @@ class Controller private constructor(context: Context) {
                         adopt(outcome.vault, null)
                         if (outcome.emergency != null && foreground) {
                             setupKey = outcome.emergency
+                            setupPicture = outcome.picture
                             keyCheck = outcome.check
                             show(Screen.SaveKey)
                         } else {
@@ -1621,7 +1684,7 @@ class Controller private constructor(context: Context) {
                     }
                     is Outcome.EmergencyPictureMade -> {
                         stack.clear(); keyCheck = outcome.check
-                        if (foreground) { show(Screen.Busy()); drawPicture(outcome.picture) } else home()
+                        if (foreground) show(Screen.KeyPicture(outcome.picture)) else home()
                     }
                     is Outcome.EmergencyMade -> { stack.clear(); show(Screen.Result(true, "Emergency key made")) }
                     is Outcome.Recovered -> {

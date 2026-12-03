@@ -1,8 +1,9 @@
 // Setup with two devices on this computer (docs/APP-UI.md "Adding a vault"):
 // the Two devices / Three devices choice, and the emergency key screens that
 // follow the setup while the new vault is unlocked: Save your emergency key,
-// the key, Check your emergency key. The same screens serve Export emergency
-// key; and a scanned key's Emergency key form opens the vault with it.
+// the picture to hide the picture key in, the key, Check your emergency key.
+// The same screens serve Export emergency key; and a scanned key's Emergency
+// key form opens the vault with it.
 package com.vulti.desktop.ui
 
 import androidx.compose.foundation.Image
@@ -22,12 +23,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -35,7 +38,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
@@ -48,6 +56,8 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.vulti.desktop.core.CHECK_PICTURE_LINE
+import com.vulti.desktop.core.CHOOSE_PICTURE_LINE
+import com.vulti.desktop.core.HIDING_PICTURE
 import com.vulti.desktop.core.CHECK_QR_LINE
 import com.vulti.desktop.core.KEY_FORM_LINE
 import com.vulti.desktop.core.KEY_QR_WARNING
@@ -151,8 +161,9 @@ fun OpenKeyScreen(s: Screen.OpenKey, formError: String?, a: DesktopActions) = Ce
 }
 
 /**
- * The key: its QR, or the picture; Save to Files and Check key. Save image
- * is the share sheet elsewhere; this computer has none, so its "save as"
+ * The key: its QR, or the picture it is hidden in (any shape); Save to
+ * Files, Choose another picture (the same key) and Check key. Save image is
+ * the share sheet elsewhere; this computer has none, so its "save as"
  * dialog is Save to Files.
  */
 @Composable
@@ -162,11 +173,12 @@ fun KeyShownScreen(s: Screen.KeyShown, a: DesktopActions) = CenteredPage {
     // Clicked, the picture or QR fills the window alone (FullScreenKey); a click closes it.
     var big by remember(s) { mutableStateOf(false) }
     if (s.picture != null) {
-        val bitmap = remember(s) { EmergencyImages.image(s.picture, s.size).toComposeImageBitmap() }
-        Image(bitmap, contentDescription = "Emergency key picture", Modifier.size(320.dp).clip(RoundedCornerShape(20.dp))
-            .clickable(onClickLabel = "Show full screen") { big = true }.testTag("keyPicture"),
+        val bitmap = remember(s) { EmergencyImages.image(s.picture, s.width, s.height).toComposeImageBitmap() }
+        val ratio = if (s.width > 0 && s.height > 0) s.width.toFloat() / s.height else 1f
+        Image(bitmap, contentDescription = "Emergency key picture", Modifier.widthIn(max = 440.dp).heightIn(max = 320.dp).aspectRatio(ratio)
+            .clip(RoundedCornerShape(20.dp)).clickable(onClickLabel = "Show full screen") { big = true }.testTag("keyPicture"),
             filterQuality = FilterQuality.Medium)
-        if (big) FullScreenKey({ big = false }) {
+        if (big) FullScreenKey({ big = false }, ratio) {
             Image(bitmap, contentDescription = "Emergency key picture", Modifier.fillMaxSize(), filterQuality = FilterQuality.High)
         }
         Warning(KEY_PICTURE_WARNING)
@@ -180,7 +192,7 @@ fun KeyShownScreen(s: Screen.KeyShown, a: DesktopActions) = CenteredPage {
         Small("Save to Files", {
             env.saveFile("Save emergency key", if (s.picture != null) "picture.png" else "emergency-key.png")?.let(a::saveKeyImage)
         })
-        if (s.picture != null) Small("Another", { a.anotherKeyPicture() })
+        if (s.picture != null) Small("Choose another picture", { a.chooseAnotherPicture() })
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         // A two-device vault's key must be checked: no Not now.
@@ -190,12 +202,85 @@ fun KeyShownScreen(s: Screen.KeyShown, a: DesktopActions) = CenteredPage {
 }
 
 /**
+ * The picture key's picture, chosen first (docs/APP-UI.md "Export emergency
+ * key"): Upload a picture (an image file, or one dropped on the window), or
+ * one of the gallery's. Hiding the key takes seconds; a picture that can't
+ * hold it is refused with a line, and another can be tried.
+ */
+@Composable
+fun ChoosePictureScreen(s: Screen.ChoosePicture, a: DesktopActions) = CenteredPage {
+    val env = LocalEnv.current
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Badge(Icons.Key)
+        Guide("Your emergency key", CHOOSE_PICTURE_LINE)
+    }
+    if (s.hiding) {
+        Column(Modifier.heightIn(min = 120.dp).testTag("hidingPicture"), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
+            CircularProgressIndicator()
+            Hint(HIDING_PICTURE)
+        }
+    } else {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Primary("Upload a picture", { env.openFile("Upload a picture", picture = true)?.let(a::hideInPicture); Unit },
+                Modifier.testTag("uploadPicture"), icon = Icons.Image)
+            s.error?.let {
+                Text(it, Modifier.testTag("pictureError"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center)
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Hint("Or pick one")
+            Gallery(a)
+        }
+        if (s.back) Secondary("Back", { a.back() })
+        else if (!s.check) Secondary("Cancel", { a.back() })
+    }
+}
+
+/** The gallery's pictures, four to a row, each drawn small off the main thread; a click hides the key in it. */
+@Composable
+private fun Gallery(a: DesktopActions) {
+    val count = remember { try { uniffi.vulti_ffi.emergencyGalleryCount().toInt() } catch (e: Throwable) { 0 } }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        for (row in (0 until count).chunked(GALLERY_COLUMNS)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                for (i in row) GalleryTile(i, a)
+            }
+        }
+    }
+}
+
+@Composable
+private fun GalleryTile(index: Int, a: DesktopActions) {
+    val thumb by produceState<ImageBitmap?>(null, index) {
+        value = withContext(Dispatchers.Default) {
+            try {
+                EmergencyImages.image(uniffi.vulti_ffi.emergencyGalleryPicture(index.toUInt(), THUMB_PX.toUInt(), THUMB_PX.toUInt()), THUMB_PX, THUMB_PX)
+                    .toComposeImageBitmap()
+            } catch (e: Throwable) { null }
+        }
+    }
+    val label = remember(index) {
+        try { "${uniffi.vulti_ffi.emergencyGalleryStyle(index.toUInt())} picture ${index + 1}" } catch (e: Throwable) { "Picture ${index + 1}" }
+    }
+    Box(Modifier.size(96.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+        .clickable(onClickLabel = label) { a.hideInGallery(index) }.semantics { contentDescription = label }.testTag("gallery-$index")) {
+        thumb?.let { Image(it, contentDescription = null, Modifier.fillMaxSize(), filterQuality = FilterQuality.Medium) }
+    }
+}
+
+private const val GALLERY_COLUMNS = 4
+/** A gallery thumbnail's side in pixels: twice its 96 dp. */
+private const val THUMB_PX = 192
+
+/**
  * The key's picture or QR, clicked (docs/APP-UI.md "Adding a vault"): alone
- * over the whole window on white, square with a little padding, with no
+ * over the whole window on white, in its own shape with a little padding, with no
  * bar or buttons; a click (or Escape) closes it.
  */
 @Composable
-private fun FullScreenKey(close: () -> Unit, content: @Composable () -> Unit) = Popup(
+private fun FullScreenKey(close: () -> Unit, ratio: Float = 1f, content: @Composable () -> Unit) = Popup(
     popupPositionProvider = WholeWindow,
     onDismissRequest = close,
     properties = PopupProperties(focusable = true),
@@ -207,7 +292,7 @@ private fun FullScreenKey(close: () -> Unit, content: @Composable () -> Unit) = 
             .padding(24.dp).testTag("keyFullScreen"),
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.aspectRatio(1f)) { content() }
+        Box(Modifier.aspectRatio(ratio)) { content() }
     }
 }
 

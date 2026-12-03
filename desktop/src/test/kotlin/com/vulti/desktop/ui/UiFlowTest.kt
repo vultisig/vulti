@@ -13,6 +13,8 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertIsNotDisplayed
@@ -256,15 +258,52 @@ class UiFlowTest {
     }
 
     @Test
-    fun keyPictureFullScreenAndAnother() = uiTest(Fixtures.unlocked(screen = Screen.KeyShown(null, ByteArray(16 * 16 * 4) { -1 }, 16))) { fake ->
+    fun keyPictureFullScreenAndChooseAnother() = uiTest(Fixtures.unlocked(screen = Screen.KeyShown(null, ByteArray(16 * 12 * 4) { -1 }, 16, 12))) { fake ->
         onNodeWithTag("keyPicture").performClick()
         mainClock.advanceTimeBy(300)
         onNodeWithTag("keyFullScreen").assertExists().performClick()
         mainClock.advanceTimeBy(300)
         onNodeWithTag("keyFullScreen").assertDoesNotExist()
-        onNodeWithText("Another").performClick()
+        onNodeWithText("Another").assertDoesNotExist()
+        onNodeWithText("Choose another picture").performClick()
         mainClock.advanceTimeBy(300)
-        assertTrue("anotherKeyPicture" in fake.calls, "${fake.calls}")
+        assertTrue("chooseAnotherPicture" in fake.calls, "${fake.calls}")
+    }
+
+    /** The picture key's picture: Upload a picture, or one of the gallery's; a refusal's line; the wait while it is hidden. */
+    @Test
+    fun choosingThePictureForTheKey() = uiTest(Fixtures.unlocked(screen = Screen.ChoosePicture(check = true)), PictureEnv, height = 1200) { fake ->
+        onNodeWithText(com.vulti.desktop.core.CHOOSE_PICTURE_LINE).assertExists()
+        onNodeWithText("Back").assertDoesNotExist()
+        onNodeWithText("Cancel").assertDoesNotExist()
+        val count = uniffi.vulti_ffi.emergencyGalleryCount().toInt()
+        assertTrue(count > 1, "a gallery to pick from")
+        for (i in 0 until count) onNodeWithTag("gallery-$i").assertExists()
+        onNodeWithTag("gallery-1").performClick()
+        mainClock.advanceTimeBy(300)
+        assertTrue("hideInGallery:1" in fake.calls, "${fake.calls}")
+        onNodeWithTag("uploadPicture").performClick()
+        mainClock.advanceTimeBy(300)
+        assertTrue("hideInPicture" in fake.calls, "${fake.calls}")
+        fake.state = fake.state.copy(screen = Screen.ChoosePicture(check = true, back = true, error = com.vulti.desktop.core.PICTURE_CANT_HOLD))
+        mainClock.advanceTimeBy(300)
+        onNodeWithTag("pictureError").assertExists()
+        onNodeWithText(com.vulti.desktop.core.PICTURE_CANT_HOLD).assertExists()
+        onNodeWithText("Back").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        mainClock.advanceTimeBy(300)
+        assertTrue("back" in fake.calls, "${fake.calls}")
+        fake.state = fake.state.copy(screen = Screen.ChoosePicture(hiding = true))
+        mainClock.advanceTimeBy(300)
+        onNodeWithText(com.vulti.desktop.core.HIDING_PICTURE).assertExists()
+        onNodeWithTag("uploadPicture").assertDoesNotExist()
+        onNodeWithTag("gallery-1").assertDoesNotExist()
+    }
+
+    /** Upload a picture's dialog, answered with a made-up image file. */
+    private object PictureEnv : UiEnv {
+        override fun now() = Fixtures.NOW
+        override fun openFile(title: String, csv: Boolean, picture: Boolean): java.nio.file.Path? =
+            if (picture) java.nio.file.Path.of("example.png") else null
     }
 
     @Test

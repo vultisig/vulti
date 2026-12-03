@@ -23,6 +23,7 @@ import com.vulti.engine.bytes
 import com.vulti.engine.int
 import com.vulti.engine.nowSeconds
 import uniffi.vulti_ffi.DecoyState
+import uniffi.vulti_ffi.HiddenPicture
 import uniffi.vulti_ffi.IdentityKeyProvider
 import uniffi.vulti_ffi.KeyShare
 import uniffi.vulti_ffi.SessionPurpose
@@ -49,8 +50,12 @@ class SetupHost(
 ) {
     private fun idJson(m: Map<Int, ByteArray>) = m.toSortedMap().entries.associate { it.key.toString() to B64.encode(it.value) }
 
-    /** A finished setup: the new vault, unlocked and not linked; with two devices also the emergency key's share, in memory only. */
-    class Created(val session: VaultSession, val emergency: KeyShare?)
+    /**
+     * A finished setup: the new vault, unlocked and not linked; with two
+     * devices also the emergency key's share and the picture key (whose
+     * picture the user may choose next), in memory only.
+     */
+    class Created(val session: VaultSession, val emergency: KeyShare?, val picture: HiddenPicture? = null)
 
     /**
      * Runs the whole setup of the vault [at] was found for, which must hold
@@ -152,10 +157,14 @@ class SetupHost(
 
             // 10. Every device must have the same vault key; with two devices the key's share too.
             val ordered = members.map { dealings.getValue(it) }
-            val share = me.finalize(ordered, mine)
+            var share = me.finalize(ordered, mine)
             val emergency = key?.finalize(ordered, forKey)
             val vaultKey = share.vaultPublicKey()
             if (emergency != null && !emergency.vaultPublicKey().contentEquals(vaultKey)) throw ProtocolException("vault key mismatch")
+            // Two devices: a picture key, should the user pick a picture; each device keeps
+            // the key's share sealed under it with its own (SPEC.md 6.18).
+            val picture = if (emergency != null) HiddenPicture() else null
+            if (picture != null && emergency != null) share = share.withSealedKey(picture.seal(emergency))
             for (g in phones) {
                 if (!host.expect(g, "ready").bytes("vault_key").contentEquals(vaultKey)) throw ProtocolException("vault key mismatch")
             }
@@ -174,9 +183,11 @@ class SetupHost(
 
             // 12. `done`, then save: the vault in its slot (with two devices flagged "key not checked"),
             // the decoy vault with an empty log in the decoy slot (no flag).
-            // With two devices `done` carries the key's share (id 4), so the other device can show the key too.
+            // With two devices `done` carries the key's share (id 4), so the other device can show the key too,
+            // and the picture key, so it keeps the key's share sealed under it as this computer does.
             // With three, `done` carries this computer's partial unlock instead, so each phone opens the vault too.
-            val done = if (emergency != null) mapOf("t" to "done", "key" to B64.encode(emergency.toBytes()))
+            val done = if (emergency != null) mapOf("t" to "done", "key" to B64.encode(emergency.toBytes()),
+                    "picture_key" to B64.encode(picture!!.bytes()))
                 else mapOf("t" to "done", "partial" to B64.encode(share.partialUnlock(vault.unlockChallenge())))
             phones.forEach { it.send(done) }
             slot.save(VaultState(share.toBytes(), roster, vaultBytes, log.toBytes(), join.heard(1), keyUnchecked = emergency?.let { share.epoch() },
@@ -186,7 +197,7 @@ class SetupHost(
             // Let `done` leave before the connections close.
             Thread.sleep(150)
             host.close()
-            return Created(VaultSession(vault, log, created.unlocked, slot, vaults.blobs, decoySlot, activity = vaults), emergency)
+            return Created(VaultSession(vault, log, created.unlocked, slot, vaults.blobs, decoySlot, activity = vaults), emergency, picture)
         } catch (e: Throwable) {
             host.fail(if (e is CancelledException) "cancelled" else e.message ?: "setup failed")
             host.close()

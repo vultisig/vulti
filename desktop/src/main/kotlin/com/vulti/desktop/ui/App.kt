@@ -186,6 +186,7 @@ private fun Screens(state: UiState, a: DesktopActions) {
             is Screen.AddCode -> AddCodeScreen(s.totp, state.entries, a, state.recent)
             Screen.KeyForm -> KeyFormScreen(state.formError, a)
             is Screen.KeyShown -> KeyShownScreen(s, a)
+            is Screen.ChoosePicture -> ChoosePictureScreen(s, a)
             is Screen.CheckKey -> CheckKeyScreen(s, state.formError, a)
             Screen.Health -> HealthScreen(state, a)
             Screen.Activity -> ActivityScreen(state, a)
@@ -209,19 +210,21 @@ private fun Modifier.touches(a: DesktopActions): Modifier = pointerInput(a) {
 
 /**
  * Files dropped on the window: on the Scan screen a picture holding a code;
- * on Check your emergency key the saved key's image;
+ * on Check your emergency key the saved key's image; on the picture key's
+ * choice, the picture to hide the key in;
  * unlocked, files for the vault ("+", File, without the picker); locked, on
  * the home screen, files saved into the inbox (an unsynced change). A folder
  * brings the files in it.
  */
 private fun Modifier.fileDrops(state: UiState, a: DesktopActions, hovering: (Boolean) -> Unit = {}): Modifier {
     val s = state.screen
-    val takes = s is Screen.Scan || (s is Screen.CheckKey && !s.askPassphrase) ||
+    val takes = s is Screen.Scan || (s is Screen.CheckKey && !s.askPassphrase) || (s is Screen.ChoosePicture && !s.hiding) ||
         (state.unlocked && state.ready && (s == Screen.VaultList || s is Screen.Detail)) ||
         (!state.unlocked && s is Screen.Home)
     if (!takes) return this
     val scan = s is Screen.Scan
     val keyCheck = s is Screen.CheckKey
+    val choosing = s is Screen.ChoosePicture
     return this.then(Modifier.dragAndDropTarget(
         shouldStartDragAndDrop = { e -> e.dragData() is DragData.FilesList },
         target = object : DragAndDropTarget {
@@ -232,11 +235,12 @@ private fun Modifier.fileDrops(state: UiState, a: DesktopActions, hovering: (Boo
                 hovering(false)
                 val paths = (event.dragData() as? DragData.FilesList)?.readFiles().orEmpty().mapNotNull { uri ->
                     try { Paths.get(java.net.URI(uri)) } catch (e: Exception) { null }
-                }.filter { java.nio.file.Files.isRegularFile(it) || (!scan && !keyCheck && java.nio.file.Files.isDirectory(it)) }
+                }.filter { java.nio.file.Files.isRegularFile(it) || (!scan && !keyCheck && !choosing && java.nio.file.Files.isDirectory(it)) }
                 if (paths.isEmpty()) return false
                 when {
                     scan -> a.scanImage(paths[0])
                     keyCheck -> a.keyImage(paths[0])
+                    choosing -> a.hideInPicture(paths[0])
                     else -> a.filesDropped(paths)
                 }
                 return true

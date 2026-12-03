@@ -284,8 +284,12 @@ interface Actions {
     fun saveKeyFile() {}
     /** The export form's Export with Picture chosen: no passphrase. */
     fun exportPicture() {}
-    /** Another, on the picture screen: the same key drawn anew. */
+    /** Choose another picture, on the picture key's screen: the same key, back to the choice of picture. */
     fun anotherPicture() {}
+    /** Upload a picture, on the picture key's screen: the photo picker, for the picture the key is hidden in. */
+    fun uploadKeyPicture() {}
+    /** Gallery picture [index], on the picture key's screen: the key hidden in it. */
+    fun galleryKeyPicture(index: Int) {}
     /** Choose image, on the home screen: the photo picker. */
     fun choosePicture() {}
     /** Open on the picture's "Emergency key" screen: the vault name only. */

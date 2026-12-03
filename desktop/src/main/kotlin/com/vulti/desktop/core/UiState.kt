@@ -252,15 +252,29 @@ sealed class Screen {
     object KeyForm : Screen()
 
     /**
-     * The emergency key: "Emergency key" with [qr] drawn as a QR (the line
-     * [KEY_QR_LINE]) or the [picture] (opaque RGBA, [size] square; the line
-     * [KEY_PICTURE_LINE], the warning [KEY_PICTURE_WARNING], **Another**);
-     * the hint [KEY_REPLACED_HINT]; **Save to Files** (the "save as" dialog,
-     * [DesktopActions.saveKeyImage]) and **Check key** (no Not now; a click on the
-     * picture or QR shows it alone over the whole window); without [check] (a key
-     * another device's export handed over), **Done**. SECRET: memory only.
+     * The emergency key: "Emergency key" with [qr] drawn as a QR or the
+     * [picture] the user chose with the key hidden in it (opaque RGBA,
+     * [width] x [height], any shape; the warning [KEY_PICTURE_WARNING],
+     * **Choose another picture**, [DesktopActions.chooseAnotherPicture]);
+     * **Save to Files** (the "save as" dialog, [DesktopActions.saveKeyImage])
+     * and **Check key** (no Not now; a click on the picture or QR shows it
+     * alone over the whole window); without [check] (a key another device's
+     * export handed over, or a three-device export), **Done**. SECRET: memory only.
      */
-    class KeyShown(val qr: String?, val picture: ByteArray?, val size: Int, val check: Boolean = true) : Screen()
+    class KeyShown(val qr: String?, val picture: ByteArray?, val width: Int, val height: Int = width, val check: Boolean = true) : Screen()
+
+    /**
+     * The picture key, before it is shown (docs/APP-UI.md "Export emergency
+     * key"): the picture it is hidden in. **Upload a picture** (an image
+     * file, or one dropped on the window: [DesktopActions.hideInPicture]) or
+     * one of the gallery's `emergencyGalleryCount()` pictures
+     * ([DesktopActions.hideInGallery]). While [hiding] (seconds) "Hiding the
+     * key in your picture"; a picture that can't hold the key leaves
+     * [PICTURE_CANT_HOLD] in [error]. [check]: as for [KeyShown]. [back]:
+     * Back (to the key form, or the picture shown before); else, without
+     * [check], Cancel.
+     */
+    data class ChoosePicture(val check: Boolean = true, val back: Boolean = false, val hiding: Boolean = false, val error: String? = null) : Screen()
 
     /**
      * "Check your emergency key" with [CHECK_KEY_LINE]: **Choose image**
@@ -780,8 +794,12 @@ interface DesktopActions {
     fun makeEmergencyKey(picture: Boolean, passphrase: String = "", again: String = "")
     /** Saved on my other device on [Screen.KeyForm]: clears this computer's "key not checked" flag, then the resting screen. */
     fun keySavedElsewhere()
-    /** Another on the key picture: the same key in another style. */
-    fun anotherKeyPicture()
+    /** Choose another picture on [Screen.KeyShown]: the same key, back to [Screen.ChoosePicture]. */
+    fun chooseAnotherPicture()
+    /** Upload a picture (or a drop) on [Screen.ChoosePicture]: the key hidden in the image [file]. */
+    fun hideInPicture(file: Path)
+    /** A gallery picture on [Screen.ChoosePicture]: the key hidden in picture [index]. */
+    fun hideInGallery(index: Int)
     /** Save to Files on [Screen.KeyShown]: a PNG (no metadata) to [target], which the "save as" dialog chose. */
     fun saveKeyImage(target: Path)
     /** Check key on [Screen.KeyShown]. */
@@ -827,6 +845,10 @@ const val KEY_PICTURE_WARNING = "With one of your devices, this picture opens th
 const val KEY_PASSPHRASE_WARNING = "You'll need this passphrase to use the key. It can't be recovered."
 const val KEY_QR_WARNING = "With its passphrase and one of your devices, this opens the vault. Keep it off your devices."
 const val KEY_FORM_LINE = "If you lose a device, it gets you back in"
+const val PICTURE_CANT_HOLD = "This picture can't hold the key. Try another, or pick one below"
+const val PICTURE_NOT_AN_IMAGE = "That file isn't a picture"
+const val HIDING_PICTURE = "Hiding the key in your picture"
+const val CHOOSE_PICTURE_LINE = "Choose a picture to hide it in"
 const val CHECK_PICTURE_LINE = "Choose or drop the picture you saved"
 const val CHECK_QR_LINE = "Scan the QR you saved, or choose its image"
 const val NAMES_DIFFER = "Names don't match"

@@ -359,6 +359,16 @@ uint64_t uniffi_vulti_ffi_fn_constructor_emergencykey_open(RustBuffer text, Rust
 uint32_t uniffi_vulti_ffi_fn_method_emergencykey_epoch(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_EMERGENCYKEY_IS_HIDDEN
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_EMERGENCYKEY_IS_HIDDEN
+int8_t uniffi_vulti_ffi_fn_method_emergencykey_is_hidden(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_EMERGENCYKEY_IS_KEY_OF
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_EMERGENCYKEY_IS_KEY_OF
+int8_t uniffi_vulti_ffi_fn_method_emergencykey_is_key_of(uint64_t ptr, uint64_t picture, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_EMERGENCYKEY_SHARE_FOR
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_EMERGENCYKEY_SHARE_FOR
 uint64_t uniffi_vulti_ffi_fn_method_emergencykey_share_for(uint64_t ptr, uint64_t own, RustCallStatus *_Nonnull out_status
@@ -397,6 +407,48 @@ RustBuffer uniffi_vulti_ffi_fn_method_emergencypicture_bytes(uint64_t ptr, RustC
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_EMERGENCYPICTURE_RENDER
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_EMERGENCYPICTURE_RENDER
 RustBuffer uniffi_vulti_ffi_fn_method_emergencypicture_render(uint64_t ptr, uint32_t size, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_HIDDENPICTURE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_HIDDENPICTURE
+uint64_t uniffi_vulti_ffi_fn_clone_hiddenpicture(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FREE_HIDDENPICTURE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FREE_HIDDENPICTURE
+void uniffi_vulti_ffi_fn_free_hiddenpicture(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_HIDDENPICTURE_DECOY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_HIDDENPICTURE_DECOY
+uint64_t uniffi_vulti_ffi_fn_constructor_hiddenpicture_decoy(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_HIDDENPICTURE_FROM_BYTES
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_HIDDENPICTURE_FROM_BYTES
+uint64_t uniffi_vulti_ffi_fn_constructor_hiddenpicture_from_bytes(RustBuffer bytes, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_HIDDENPICTURE_NEW
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_HIDDENPICTURE_NEW
+uint64_t uniffi_vulti_ffi_fn_constructor_hiddenpicture_new(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_HIDDENPICTURE_BYTES
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_HIDDENPICTURE_BYTES
+RustBuffer uniffi_vulti_ffi_fn_method_hiddenpicture_bytes(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_HIDDENPICTURE_HIDE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_HIDDENPICTURE_HIDE
+RustBuffer uniffi_vulti_ffi_fn_method_hiddenpicture_hide(uint64_t ptr, RustBuffer rgba, uint32_t width, uint32_t height, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_HIDDENPICTURE_SEAL
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_HIDDENPICTURE_SEAL
+RustBuffer uniffi_vulti_ffi_fn_method_hiddenpicture_seal(uint64_t ptr, uint64_t share, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_IDENTITYKEYPROVIDER
@@ -474,6 +526,11 @@ RustBuffer uniffi_vulti_ffi_fn_method_keyshare_partial_unlock(uint64_t ptr, Rust
 RustBuffer uniffi_vulti_ffi_fn_method_keyshare_public_shares(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_KEYSHARE_SEALED_KEY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_KEYSHARE_SEALED_KEY
+RustBuffer uniffi_vulti_ffi_fn_method_keyshare_sealed_key(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_KEYSHARE_TO_BYTES
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_KEYSHARE_TO_BYTES
 RustBuffer uniffi_vulti_ffi_fn_method_keyshare_to_bytes(uint64_t ptr, RustCallStatus *_Nonnull out_status
@@ -482,6 +539,11 @@ RustBuffer uniffi_vulti_ffi_fn_method_keyshare_to_bytes(uint64_t ptr, RustCallSt
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_KEYSHARE_VAULT_PUBLIC_KEY
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_KEYSHARE_VAULT_PUBLIC_KEY
 RustBuffer uniffi_vulti_ffi_fn_method_keyshare_vault_public_key(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_KEYSHARE_WITH_SEALED_KEY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_KEYSHARE_WITH_SEALED_KEY
+uint64_t uniffi_vulti_ffi_fn_method_keyshare_with_sealed_key(uint64_t ptr, RustBuffer sealed, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_QUICKKEYMEMO
@@ -1046,6 +1108,11 @@ uint32_t uniffi_vulti_ffi_fn_func_changed_since(RustBuffer entries, uint64_t see
 RustBuffer uniffi_vulti_ffi_fn_func_create_vault_unlocked(uint64_t share, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DECOY_EMERGENCY_CODE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DECOY_EMERGENCY_CODE
+RustBuffer uniffi_vulti_ffi_fn_func_decoy_emergency_code(uint32_t epoch, RustBuffer passphrase, RustBuffer vault_name, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DECOY_EMERGENCY_KEY
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DECOY_EMERGENCY_KEY
 RustBuffer uniffi_vulti_ffi_fn_func_decoy_emergency_key(uint32_t epoch, RustBuffer passphrase, RustBuffer vault_name, RustCallStatus *_Nonnull out_status
@@ -1088,6 +1155,22 @@ uint8_t uniffi_vulti_ffi_fn_func_emergency_device_id(RustCallStatus *_Nonnull ou
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_EMERGENCY_FINALIZE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_EMERGENCY_FINALIZE
 uint64_t uniffi_vulti_ffi_fn_func_emergency_finalize(uint8_t device_id, RustBuffer old_public_shares, RustBuffer participants, RustBuffer dealings, RustBuffer shares_for_me, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_EMERGENCY_GALLERY_COUNT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_EMERGENCY_GALLERY_COUNT
+uint32_t uniffi_vulti_ffi_fn_func_emergency_gallery_count(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_EMERGENCY_GALLERY_PICTURE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_EMERGENCY_GALLERY_PICTURE
+RustBuffer uniffi_vulti_ffi_fn_func_emergency_gallery_picture(uint32_t index, uint32_t width, uint32_t height, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_EMERGENCY_GALLERY_STYLE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_EMERGENCY_GALLERY_STYLE
+RustBuffer uniffi_vulti_ffi_fn_func_emergency_gallery_style(uint32_t index, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_EMERGENCY_MEMBERS
@@ -1314,6 +1397,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_roster_fingerprint(RustBuffer devices, RustB
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SEAL_DEVICE_PACKAGE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SEAL_DEVICE_PACKAGE
 RustBuffer uniffi_vulti_ffi_fn_func_seal_device_package(RustBuffer device_key, RustBuffer package, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SEAL_EMERGENCY_CODE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SEAL_EMERGENCY_CODE
+RustBuffer uniffi_vulti_ffi_fn_func_seal_emergency_code(uint64_t share, RustBuffer spare, RustBuffer passphrase, RustBuffer vault_name, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SEAL_EMERGENCY_KEY
@@ -1776,6 +1864,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_create_vault_unlocked(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_DECOY_EMERGENCY_CODE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_DECOY_EMERGENCY_CODE
+uint16_t uniffi_vulti_ffi_checksum_func_decoy_emergency_code(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_DECOY_EMERGENCY_KEY
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_DECOY_EMERGENCY_KEY
 uint16_t uniffi_vulti_ffi_checksum_func_decoy_emergency_key(void
@@ -1821,6 +1915,24 @@ uint16_t uniffi_vulti_ffi_checksum_func_emergency_device_id(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_EMERGENCY_FINALIZE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_EMERGENCY_FINALIZE
 uint16_t uniffi_vulti_ffi_checksum_func_emergency_finalize(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_EMERGENCY_GALLERY_COUNT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_EMERGENCY_GALLERY_COUNT
+uint16_t uniffi_vulti_ffi_checksum_func_emergency_gallery_count(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_EMERGENCY_GALLERY_PICTURE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_EMERGENCY_GALLERY_PICTURE
+uint16_t uniffi_vulti_ffi_checksum_func_emergency_gallery_picture(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_EMERGENCY_GALLERY_STYLE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_EMERGENCY_GALLERY_STYLE
+uint16_t uniffi_vulti_ffi_checksum_func_emergency_gallery_style(void
     
 );
 #endif
@@ -2088,6 +2200,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_seal_device_package(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SEAL_EMERGENCY_CODE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SEAL_EMERGENCY_CODE
+uint16_t uniffi_vulti_ffi_checksum_func_seal_emergency_code(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SEAL_EMERGENCY_KEY
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SEAL_EMERGENCY_KEY
 uint16_t uniffi_vulti_ffi_checksum_func_seal_emergency_key(void
@@ -2262,6 +2380,18 @@ uint16_t uniffi_vulti_ffi_checksum_method_emergencykey_epoch(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_EMERGENCYKEY_IS_HIDDEN
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_EMERGENCYKEY_IS_HIDDEN
+uint16_t uniffi_vulti_ffi_checksum_method_emergencykey_is_hidden(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_EMERGENCYKEY_IS_KEY_OF
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_EMERGENCYKEY_IS_KEY_OF
+uint16_t uniffi_vulti_ffi_checksum_method_emergencykey_is_key_of(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_EMERGENCYKEY_SHARE_FOR
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_EMERGENCYKEY_SHARE_FOR
 uint16_t uniffi_vulti_ffi_checksum_method_emergencykey_share_for(void
@@ -2277,6 +2407,24 @@ uint16_t uniffi_vulti_ffi_checksum_method_emergencypicture_bytes(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_EMERGENCYPICTURE_RENDER
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_EMERGENCYPICTURE_RENDER
 uint16_t uniffi_vulti_ffi_checksum_method_emergencypicture_render(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_HIDDENPICTURE_BYTES
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_HIDDENPICTURE_BYTES
+uint16_t uniffi_vulti_ffi_checksum_method_hiddenpicture_bytes(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_HIDDENPICTURE_HIDE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_HIDDENPICTURE_HIDE
+uint16_t uniffi_vulti_ffi_checksum_method_hiddenpicture_hide(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_HIDDENPICTURE_SEAL
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_HIDDENPICTURE_SEAL
+uint16_t uniffi_vulti_ffi_checksum_method_hiddenpicture_seal(void
     
 );
 #endif
@@ -2334,6 +2482,12 @@ uint16_t uniffi_vulti_ffi_checksum_method_keyshare_public_shares(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_KEYSHARE_SEALED_KEY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_KEYSHARE_SEALED_KEY
+uint16_t uniffi_vulti_ffi_checksum_method_keyshare_sealed_key(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_KEYSHARE_TO_BYTES
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_KEYSHARE_TO_BYTES
 uint16_t uniffi_vulti_ffi_checksum_method_keyshare_to_bytes(void
@@ -2343,6 +2497,12 @@ uint16_t uniffi_vulti_ffi_checksum_method_keyshare_to_bytes(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_KEYSHARE_VAULT_PUBLIC_KEY
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_KEYSHARE_VAULT_PUBLIC_KEY
 uint16_t uniffi_vulti_ffi_checksum_method_keyshare_vault_public_key(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_KEYSHARE_WITH_SEALED_KEY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_KEYSHARE_WITH_SEALED_KEY
+uint16_t uniffi_vulti_ffi_checksum_method_keyshare_with_sealed_key(void
     
 );
 #endif
@@ -2733,6 +2893,24 @@ uint16_t uniffi_vulti_ffi_checksum_constructor_emergencypicture_from_bytes(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_EMERGENCYPICTURE_FROM_SHARE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_EMERGENCYPICTURE_FROM_SHARE
 uint16_t uniffi_vulti_ffi_checksum_constructor_emergencypicture_from_share(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_HIDDENPICTURE_DECOY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_HIDDENPICTURE_DECOY
+uint16_t uniffi_vulti_ffi_checksum_constructor_hiddenpicture_decoy(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_HIDDENPICTURE_FROM_BYTES
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_HIDDENPICTURE_FROM_BYTES
+uint16_t uniffi_vulti_ffi_checksum_constructor_hiddenpicture_from_bytes(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_HIDDENPICTURE_NEW
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_HIDDENPICTURE_NEW
+uint16_t uniffi_vulti_ffi_checksum_constructor_hiddenpicture_new(void
     
 );
 #endif

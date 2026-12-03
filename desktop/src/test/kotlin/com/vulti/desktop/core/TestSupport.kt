@@ -251,6 +251,35 @@ class Phone(val name: String, net: LocalNet) {
     fun entries(): List<Entry> = vault?.contents?.entries ?: emptyList()
 }
 
+/** The picture key's test picture: gallery picture 1 at 1024 x 768 (the app makes the gallery's at 2048 x 1536). */
+const val TEST_PICTURE_W = 1024
+const val TEST_PICTURE_H = 768
+
+/** Gallery picture [index] at the test size, as an image file in [dir]: what Upload a picture reads. */
+fun galleryFile(dir: Path, index: Int = 1): Path {
+    val rgba = uniffi.vulti_ffi.emergencyGalleryPicture(index.toUInt(), TEST_PICTURE_W.toUInt(), TEST_PICTURE_H.toUInt())
+    val file = dir.resolve("gallery-$index.png")
+    javax.imageio.ImageIO.write(EmergencyImages.image(rgba, TEST_PICTURE_W, TEST_PICTURE_H), "png", file.toFile())
+    return file
+}
+
+/** [key] hidden in gallery picture [index] at the test size, as the picture screen makes it. */
+fun hidden(key: uniffi.vulti_ffi.HiddenPicture, index: Int = 1): uniffi.vulti_ffi.MarkedPicture =
+    key.hide(uniffi.vulti_ffi.emergencyGalleryPicture(index.toUInt(), TEST_PICTURE_W.toUInt(), TEST_PICTURE_H.toUInt()),
+        TEST_PICTURE_W.toUInt(), TEST_PICTURE_H.toUInt())
+
+/** [key] hidden in a gallery picture, read back as a key. */
+fun keyIn(key: uniffi.vulti_ffi.HiddenPicture, index: Int = 1): uniffi.vulti_ffi.EmergencyKey =
+    hidden(key, index).let { m -> uniffi.vulti_ffi.EmergencyKey.fromPicture(m.rgba, m.width, m.height) }
+
+/** [key] hidden in a gallery picture, saved as Save to Files saves it, in [dir]. */
+fun pictureFile(dir: Path, key: uniffi.vulti_ffi.HiddenPicture, index: Int = 1): Path {
+    val m = hidden(key, index)
+    val file = Files.createTempFile(dir, "picture", ".png")
+    Files.write(file, EmergencyImages.png(EmergencyImages.image(m.rgba, m.width.toInt(), m.height.toInt())))
+    return file
+}
+
 fun <T> LinkedBlockingQueue<T>.next(seconds: Long = 30): T = poll(seconds, TimeUnit.SECONDS) ?: error("timed out waiting")
 
 fun eventually(timeoutMs: Long = 15_000, cond: () -> Boolean): Boolean {

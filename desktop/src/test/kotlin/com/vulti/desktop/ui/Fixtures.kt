@@ -213,7 +213,7 @@ object Fixtures {
         "58-key-form" to emptyTwoDevices(Screen.KeyForm),
         "59-key-form-error" to emptyTwoDevices(Screen.KeyForm).copy(formError = "Use something other than the vault's name"),
         "60-key-qr" to emptyTwoDevices(Screen.KeyShown("VULTIK1:EXAMPLE-ONLY-NOT-A-REAL-KEY", null, 0)),
-        "61-key-picture" to emptyTwoDevices(Screen.KeyShown(null, examplePicture, 64)),
+        "61-key-picture" to emptyTwoDevices(Screen.KeyShown(null, examplePicture, 64, 48)),
         "62-check-key" to emptyTwoDevices(Screen.CheckKey()).copy(formError = "That isn't this vault's key"),
         "63-check-key-passphrase" to emptyTwoDevices(Screen.CheckKey(askPassphrase = true)),
         "64-key-checked" to emptyTwoDevices(Screen.Result(true, "Emergency key checked", "Your vault is ready")),
@@ -237,6 +237,9 @@ object Fixtures {
         "81-list-opened-with-key" to unlocked().copy(openedWithKey = true, linkedTo = null, devices = twoDevices),
         "82-list-items" to withItems(),
         "83-new-card" to withItems(Screen.Edit(null, kind = "card")),
+        "85-key-choose-picture" to emptyTwoDevices(Screen.ChoosePicture(back = true)),
+        "86-key-picture-cant-hold" to emptyTwoDevices(Screen.ChoosePicture(error = com.vulti.desktop.core.PICTURE_CANT_HOLD)),
+        "87-key-hiding-picture" to emptyTwoDevices(Screen.ChoosePicture(hiding = true)),
         "84-detail-wifi" to withItems(Screen.Detail("i2")),
     )
 
@@ -354,7 +357,9 @@ class FakeActions(initial: UiState) : DesktopActions {
     override fun closeImport() = note("closeImport")
     override fun makeEmergencyKey(picture: Boolean, passphrase: String, again: String) = note("makeEmergencyKey:$picture")
     override fun keySavedElsewhere() = note("keySavedElsewhere")
-    override fun anotherKeyPicture() = note("anotherKeyPicture")
+    override fun chooseAnotherPicture() = note("chooseAnotherPicture")
+    override fun hideInPicture(file: Path) = note("hideInPicture")
+    override fun hideInGallery(index: Int) = note("hideInGallery:$index")
     override fun saveKeyImage(target: Path) = note("saveKeyImage")
     override fun checkEmergencyKey() = note("checkEmergencyKey")
     override fun scanForCheck() = note("scanForCheck")

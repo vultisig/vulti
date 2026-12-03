@@ -14,8 +14,11 @@ object PictureCodec {
     class Pixels(val rgba: ByteArray, val width: Int, val height: Int)
 
     /** Opaque RGBA from the core as a Bitmap of [size] x [size]. */
-    fun bitmap(rgba: ByteArray, size: Int): Bitmap {
-        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    fun bitmap(rgba: ByteArray, size: Int): Bitmap = bitmap(rgba, size, size)
+
+    /** Opaque RGBA from the core as a Bitmap of [width] x [height]. */
+    fun bitmap(rgba: ByteArray, width: Int, height: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         bmp.copyPixelsFromBuffer(ByteBuffer.wrap(rgba)) // ARGB_8888 is laid out R, G, B, A in memory
         return bmp
     }

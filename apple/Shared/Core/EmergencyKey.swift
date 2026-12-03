@@ -19,9 +19,13 @@ enum EmergencyError: Error, LocalizedError, Equatable {
     case noKeyInPicture
     /// The check of a two-device key: the key read back is not this vault's.
     case notThisVault
+    /// The picture chosen for the key can't hold it through a print (too
+    /// dark, or fine repeating lines): pick another, or one from the gallery.
+    case pictureCantHold
 
     var errorDescription: String? {
         switch self {
+        case .pictureCantHold: return "This picture can't hold the key. Try another, or pick one below"
         case .wrongPassphrase: return "Wrong passphrase"
         case .replaced: return "This key no longer opens the vault"
         case .sameDevice: return "Scan with your third device"
@@ -41,18 +45,22 @@ enum EmergencyForm: Equatable, Sendable {
 /// The key just exported, in the form asked for.
 enum EmergencyExport {
     case qr(String)
-    case picture(EmergencyPicture)
+    /// The hidden picture key: the user picks or uploads the picture it
+    /// goes in next (docs/APP-UI.md "Export emergency key").
+    case picture(HiddenPicture)
 
     /// The key as the host hands it to the devices that took part, in its
-    /// `done` (docs/APP-PROTOCOL.md "Exporting"), so they show it too.
-    var wire: JSON {
+    /// `done` (docs/APP-PROTOCOL.md "Exporting"), so they show it too. A
+    /// picture key is shown on the host only: nil.
+    var wire: JSON? {
         switch self {
         case .qr(let text): return ["qr": text]
-        case .picture(let key): return ["picture": Wire.b64(key.bytes())]
+        case .picture: return nil
         }
     }
 
-    /// The key in a host's `done`; nil from a host that sends none.
+    /// The key in a host's `done`; nil from a host that sends none (a
+    /// picture key, or an older host's drawn picture).
     init?(wire: Any?) throws {
         guard let k = wire as? JSON else {
             if wire == nil { return nil }
@@ -61,7 +69,7 @@ enum EmergencyExport {
         if let text = k["qr"] as? String, isEmergencyKey(text: text) {
             self = .qr(text)
         } else if k["picture"] != nil {
-            self = .picture(try EmergencyPicture.fromBytes(bytes: try k.bytes("picture")))
+            return nil
         } else {
             throw ProtocolError.malformed("key")
         }
@@ -90,11 +98,23 @@ enum EmergencyKeys {
         return try decoyEmergencyKey(epoch: decoyEpoch, passphrase: passphrase, vaultName: name)
     }
 
-    /// The picture a real export draws, or in the decoy vault a picture of
-    /// a share of nothing.
-    static func picture(_ share: KeyShare?, decoyEpoch: UInt32) throws -> EmergencyPicture {
-        if let share { return try EmergencyPicture.fromShare(share: share) }
-        return EmergencyPicture.decoy(epoch: decoyEpoch)
+    /// A one-device vault's code: share 4 and share 5 sealed under the
+    /// picture's key (`spare`), so the code and the picture restore with no
+    /// device; in the decoy vault, a code of the same length holding nothing.
+    static func sealCode(_ share: KeyShare?, spare: Data?, decoyEpoch: UInt32, passphrase: String, name: String) throws -> String {
+        if let why = problem(passphrase, name: name) { throw EmergencyError.passphrase(why) }
+        if let share, let spare {
+            return try sealEmergencyCode(share: share, spare: spare, passphrase: passphrase, vaultName: name)
+        }
+        return try decoyEmergencyCode(epoch: decoyEpoch, passphrase: passphrase, vaultName: name)
+    }
+
+    /// What the decoy vault sends where a real export sends a sealed share:
+    /// random bytes of the same length (format 1).
+    static func decoySealed() -> Data {
+        var d = Wire.random(65)
+        d[d.startIndex] = 1
+        return d
     }
 
     /// The key in a picture the user chose (any image file), with no
@@ -137,12 +157,17 @@ struct EmergencyCheck: @unchecked Sendable {
     let share: KeyShare?
     /// The decoy vault: the epoch of the key it showed.
     let decoyEpoch: UInt32
+    /// The decoy vault: the picture key it showed, which seals nothing.
+    var decoyPicture: HiddenPicture? = nil
 
     /// Throws `notThisVault` unless `key` is the key just made. In the
-    /// decoy vault a key at the epoch shown passes, so the screens match.
+    /// decoy vault a code at the epoch shown, or the picture key shown,
+    /// passes, so the screens match.
     func verify(_ key: EmergencyKey) throws {
         if let share {
             do { _ = try key.shareFor(own: share) } catch VultiError.StaleShare { throw EmergencyError.notThisVault }
+        } else if key.isHidden() {
+            guard let decoyPicture, key.isKeyOf(picture: decoyPicture) else { throw EmergencyError.notThisVault }
         } else if key.epoch() != decoyEpoch {
             throw EmergencyError.notThisVault
         }
@@ -247,26 +272,39 @@ enum EmergencyHost {
                 key = try finalize(emergencyDeviceId())
                 guard mine?.vaultPublicKey() == stored.vaultPublicKey else { throw ProtocolError.mismatch("vault key") }
             }
-            // Sealed (or drawn) before anything is saved, so nothing can fail after.
+            // Sealed before anything is saved, so nothing can fail after. A
+            // picture key: the key's share sealed under it, which every
+            // device keeps with its own (docs/SPEC.md 6.18).
             let made: EmergencyExport
+            var commit: JSON = ["t": "emergency_commit"]
+            var decoyPicture: HiddenPicture?
             switch form {
             case .qr(let passphrase):
                 made = .qr(try EmergencyKeys.seal(key, decoyEpoch: stored.share.epoch() + 1, passphrase: passphrase,
                                                   name: stored.name))
             case .picture:
-                made = .picture(try EmergencyKeys.picture(key, decoyEpoch: stored.share.epoch() + 1))
+                let picture = HiddenPicture()
+                let sealed = try key.map { try picture.seal(share: $0) } ?? EmergencyKeys.decoySealed()
+                commit["sealed_key"] = Wire.b64(sealed)
+                mine = mine?.withSealedKey(sealed: sealed)
+                if mine == nil { decoyPicture = picture }
+                made = .picture(picture)
             }
 
             // 4-5. The guests save, then this device. Two devices: the key is
             // not checked yet.
             let two = ids.count == 2
-            for g in guests { try g.ch.send(["t": "emergency_commit"]) }
+            for g in guests { try g.ch.send(commit) }
             for g in guests { _ = try await g.ch.next("saved") }
             if let mine { try store.reshared(stored, share: mine, roster: stored.roster, keyUnchecked: two) }
-            // Every device that took part shows the key too.
-            for g in guests { try g.ch.send(["t": "done", "key": made.wire]) }
+            // Every device that took part shows a QR key too; a picture key
+            // only here.
+            var done: JSON = ["t": "done"]
+            if let wire = made.wire { done["key"] = wire }
+            for g in guests { try g.ch.send(done) }
             guests.forEach { $0.ch.closeSoon() }
-            return EmergencyMade(key: made, check: two ? EmergencyCheck(share: mine, decoyEpoch: stored.share.epoch() + 1) : nil)
+            return EmergencyMade(key: made, check: two ? EmergencyCheck(share: mine, decoyEpoch: stored.share.epoch() + 1,
+                                                                       decoyPicture: decoyPicture) : nil)
         } catch {
             if let offer { server.withdraw(offer) }
             let reason = error.reason
@@ -322,12 +360,14 @@ enum EmergencyGuest {
         guard Set(dealings.keys) == Set(ids), dealings[me] == myDealing,
               Set(mine.keys) == Set(ids).subtracting([me]) else { throw ProtocolError.mismatch("dealings") }
         mine[me] = try session.shareFor(recipient: me)
-        let share = try emergencyFinalize(deviceId: me, oldPublicShares: oldPublic, participants: participants,
+        var share = try emergencyFinalize(deviceId: me, oldPublicShares: oldPublic, participants: participants,
                                           dealings: ordered(dealings), sharesForMe: mine)
         try ch.send(["t": "ready", "vault_key": Wire.b64(share.vaultPublicKey())])
 
-        // 4. Save on the host's word; the decoy vault saves nothing.
-        _ = try await ch.next("emergency_commit")
+        // 4. Save on the host's word; the decoy vault saves nothing. A
+        // picture key: the key's share sealed under it, kept with this one.
+        let commit = try await ch.next("emergency_commit")
+        if commit["sealed_key"] != nil { share = share.withSealedKey(sealed: try commit.bytes("sealed_key")) }
         if !stored.isDecoy { try hooks.store.reshared(stored, share: share, roster: stored.roster) }
         try ch.send(["t": "saved"])
         let done = try await ch.next("done")
@@ -446,10 +486,14 @@ extension AddDeviceHost {
 /// checked: the old share and keys keep working until then.
 enum OneDeviceKeys {
     struct Made: @unchecked Sendable {
+        /// This device's new share, keeping share 5 sealed under `picture`.
         let share: KeyShare
-        /// The new QR key's share (4) and picture key's (5). Never saved.
+        /// The new QR code's share (4) and the picture key's (5). Never saved.
         let key: KeyShare
         let spare: KeyShare
+        /// The new picture key, and share 5 sealed under it (also in the code).
+        let picture: HiddenPicture
+        let sealedSpare: Data
     }
 
     static func reshare(_ stored: StoredVault, key: KeyShare) throws -> Made {
@@ -469,11 +513,13 @@ enum OneDeviceKeys {
             try newKeysFinalize(deviceId: id, oldPublicShares: old, participants: participants, dealings: ordered(dealings),
                                 sharesForMe: [x: try sa.shareFor(recipient: id), y: try sb.shareFor(recipient: id)])
         }
-        let made = Made(share: try finalize(1), key: try finalize(emergencyDeviceId()), spare: try finalize(spareKeyId()))
-        guard [made.share, made.key, made.spare].allSatisfy({ $0.vaultPublicKey() == a.vaultPublicKey() }) else {
+        let share = try finalize(1), key = try finalize(emergencyDeviceId()), spare = try finalize(spareKeyId())
+        guard [share, key, spare].allSatisfy({ $0.vaultPublicKey() == a.vaultPublicKey() }) else {
             throw ProtocolError.mismatch("vault key")
         }
-        return made
+        let picture = HiddenPicture()
+        let sealed = try picture.seal(share: spare)
+        return Made(share: share.withSealedKey(sealed: sealed), key: key, spare: spare, picture: picture, sealedSpare: sealed)
     }
 
     /// Both new keys are checked: this device's new share replaces the old

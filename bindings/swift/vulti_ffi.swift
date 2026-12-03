@@ -1047,11 +1047,26 @@ public func FfiConverterTypeDeviceKeyProvider_lift(_ handle: UInt64) throws -> D
 
 
 /**
- * A scanned emergency key, opened with its passphrase.
+ * An emergency key: a code opened with its passphrase, an older drawn
+ * picture, or a hidden picture key.
  */
 public protocol EmergencyKeyProtocol: AnyObject, Sendable {
     
+    /**
+     * The key's epoch; 0 for a hidden picture key, which carries none.
+     */
     func epoch()  -> UInt32
+    
+    /**
+     * A hidden picture key (as opposed to a code or a drawn picture).
+     */
+    func isHidden()  -> Bool
+    
+    /**
+     * Whether this is the hidden key `picture` holds: the decoy vault's
+     * check, where nothing is sealed under it.
+     */
+    func isKeyOf(picture: HiddenPicture)  -> Bool
     
     /**
      * The emergency share, as a `KeyShare` of the vault `own` belongs to.
@@ -1062,7 +1077,8 @@ public protocol EmergencyKeyProtocol: AnyObject, Sendable {
     
 }
 /**
- * A scanned emergency key, opened with its passphrase.
+ * An emergency key: a code opened with its passphrase, an older drawn
+ * picture, or a hidden picture key.
  */
 open class EmergencyKey: EmergencyKeyProtocol, @unchecked Sendable {
     fileprivate let handle: UInt64
@@ -1116,9 +1132,11 @@ open class EmergencyKey: EmergencyKeyProtocol, @unchecked Sendable {
 
     
     /**
-     * The key drawn in a picture (RGBA, `width` x `height`), with no
-     * passphrase. `Other` ("no key in this picture") when none is found;
-     * the message is the same for any image that holds no key.
+     * The key in a picture (RGBA, `width` x `height`), with no
+     * passphrase: a hidden key, or an older drawn one. Slow (about a
+     * second): call it off the main thread. `Other` ("no key in this
+     * picture") when none is found; the message is the same for any image
+     * that holds no key.
      */
 public static func fromPicture(rgba: Data, width: UInt32, height: UInt32)throws  -> EmergencyKey  {
     return try  FfiConverterTypeEmergencyKey_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
@@ -1147,11 +1165,40 @@ public static func `open`(text: String, passphrase: String)throws  -> EmergencyK
     
 
     
+    /**
+     * The key's epoch; 0 for a hidden picture key, which carries none.
+     */
 open func epoch() -> UInt32  {
     return try!  FfiConverterUInt32.lift(try! rustCall() {
         uniffiCallStatus in
     uniffi_vulti_ffi_fn_method_emergencykey_epoch(
             self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * A hidden picture key (as opposed to a code or a drawn picture).
+     */
+open func isHidden() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_emergencykey_is_hidden(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Whether this is the hidden key `picture` holds: the decoy vault's
+     * check, where nothing is sealed under it.
+     */
+open func isKeyOf(picture: HiddenPicture) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_emergencykey_is_key_of(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeHiddenPicture_lower(picture),uniffiCallStatus
     )
 })
 }
@@ -1406,6 +1453,233 @@ public func FfiConverterTypeEmergencyPicture_lift(_ handle: UInt64) throws -> Em
 #endif
 @Sendable public func FfiConverterTypeEmergencyPicture_lower(_ value: EmergencyPicture) -> UInt64 {
     return FfiConverterTypeEmergencyPicture.lower(value)
+}
+
+
+
+
+
+
+/**
+ * The emergency key as a hidden picture (docs/SPEC.md 6.18, "The hidden
+ * picture key"): 128 random bits hidden in a picture the user uploads or
+ * picks from the gallery. It opens the share the devices keep sealed
+ * under it (`seal`, `KeyShare.with_sealed_key`) or, for a one-device
+ * vault, the one its code carries (`seal_emergency_code`). Only the host
+ * of an export holds it, and only until the picture is saved.
+ */
+public protocol HiddenPictureProtocol: AnyObject, Sendable {
+    
+    /**
+     * The key as bytes: a two-device setup's host sends them to the other
+     * device with share 4 (docs/APP-PROTOCOL.md), so either device makes
+     * the picture. Secret: never stored.
+     */
+    func bytes()  -> Data
+    
+    /**
+     * This key hidden in `rgba` (`width` x `height`, any size; the result
+     * is 2048 px on its long side). Slow (seconds; up to a minute on an
+     * old phone): call it off the main thread. `Other` ("this picture
+     * can't hold a key") when no strength survives a print: offer the
+     * gallery.
+     */
+    func hide(rgba: Data, width: UInt32, height: UInt32) throws  -> MarkedPicture
+    
+    /**
+     * `share` (an emergency share, 4 or 5) sealed under this key: the
+     * bytes every device of the export keeps with its own share
+     * (`KeyShare.with_sealed_key`), or a one-device code carries.
+     */
+    func seal(share: KeyShare) throws  -> Data
+    
+}
+/**
+ * The emergency key as a hidden picture (docs/SPEC.md 6.18, "The hidden
+ * picture key"): 128 random bits hidden in a picture the user uploads or
+ * picks from the gallery. It opens the share the devices keep sealed
+ * under it (`seal`, `KeyShare.with_sealed_key`) or, for a one-device
+ * vault, the one its code carries (`seal_emergency_code`). Only the host
+ * of an export holds it, and only until the picture is saved.
+ */
+open class HiddenPicture: HiddenPictureProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_vulti_ffi_fn_clone_hiddenpicture(self.handle, $0) }
+    }
+    /**
+     * A new key, for an export.
+     */
+public convenience init() {
+    let handle =
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_constructor_hiddenpicture_new(uniffiCallStatus
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_vulti_ffi_fn_free_hiddenpicture(handle, $0) }
+    }
+
+    
+    /**
+     * The decoy vault's: made the same way; it seals nothing anyone keeps.
+     */
+public static func decoy() -> HiddenPicture  {
+    return try!  FfiConverterTypeHiddenPicture_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_constructor_hiddenpicture_decoy(uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The key from `bytes`. `Malformed` if they are not one.
+     */
+public static func fromBytes(bytes: Data)throws  -> HiddenPicture  {
+    return try  FfiConverterTypeHiddenPicture_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_constructor_hiddenpicture_from_bytes(
+        FfiConverterData.lower(bytes),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+    /**
+     * The key as bytes: a two-device setup's host sends them to the other
+     * device with share 4 (docs/APP-PROTOCOL.md), so either device makes
+     * the picture. Secret: never stored.
+     */
+open func bytes() -> Data  {
+    return try!  FfiConverterData.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_hiddenpicture_bytes(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * This key hidden in `rgba` (`width` x `height`, any size; the result
+     * is 2048 px on its long side). Slow (seconds; up to a minute on an
+     * old phone): call it off the main thread. `Other` ("this picture
+     * can't hold a key") when no strength survives a print: offer the
+     * gallery.
+     */
+open func hide(rgba: Data, width: UInt32, height: UInt32)throws  -> MarkedPicture  {
+    return try  FfiConverterTypeMarkedPicture_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_hiddenpicture_hide(
+            self.uniffiCloneHandle(),
+        FfiConverterData.lower(rgba),
+        FfiConverterUInt32.lower(width),
+        FfiConverterUInt32.lower(height),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * `share` (an emergency share, 4 or 5) sealed under this key: the
+     * bytes every device of the export keeps with its own share
+     * (`KeyShare.with_sealed_key`), or a one-device code carries.
+     */
+open func seal(share: KeyShare)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_hiddenpicture_seal(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeKeyShare_lower(share),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHiddenPicture: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = HiddenPicture
+
+    public static func lift(_ handle: UInt64) throws -> HiddenPicture {
+        return HiddenPicture(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: HiddenPicture) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HiddenPicture {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: HiddenPicture, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHiddenPicture_lift(_ handle: UInt64) throws -> HiddenPicture {
+    return try FfiConverterTypeHiddenPicture.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeHiddenPicture_lower(_ value: HiddenPicture) -> UInt64 {
+    return FfiConverterTypeHiddenPicture.lower(value)
 }
 
 
@@ -1718,6 +1992,13 @@ public protocol KeyShareProtocol: AnyObject, Sendable {
      */
     func publicShares() throws  -> Data
     
+    /**
+     * The emergency key's share sealed under a hidden picture key
+     * (`HiddenPicture.seal`), kept with this share; nil when the key is a
+     * code or an older drawn picture, or there is none.
+     */
+    func sealedKey()  -> Data?
+    
     func toBytes() throws  -> Data
     
     /**
@@ -1725,6 +2006,12 @@ public protocol KeyShareProtocol: AnyObject, Sendable {
      * the value in the pairing QR before accepting a reshare.
      */
     func vaultPublicKey()  -> Data
+    
+    /**
+     * This share keeping `sealed` (from `HiddenPicture.seal`, sent by the
+     * host of an export), to save in its place.
+     */
+    func withSealedKey(sealed: Data)  -> KeyShare
     
 }
 /**
@@ -1881,6 +2168,20 @@ open func publicShares()throws  -> Data  {
 })
 }
     
+    /**
+     * The emergency key's share sealed under a hidden picture key
+     * (`HiddenPicture.seal`), kept with this share; nil when the key is a
+     * code or an older drawn picture, or there is none.
+     */
+open func sealedKey() -> Data?  {
+    return try!  FfiConverterOptionData.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_keyshare_sealed_key(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
 open func toBytes()throws  -> Data  {
     return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
         uniffiCallStatus in
@@ -1899,6 +2200,20 @@ open func vaultPublicKey() -> Data  {
         uniffiCallStatus in
     uniffi_vulti_ffi_fn_method_keyshare_vault_public_key(
             self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * This share keeping `sealed` (from `HiddenPicture.seal`, sent by the
+     * host of an export), to save in its place.
+     */
+open func withSealedKey(sealed: Data) -> KeyShare  {
+    return try!  FfiConverterTypeKeyShare_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_keyshare_with_sealed_key(
+            self.uniffiCloneHandle(),
+        FfiConverterData.lower(sealed),uniffiCallStatus
     )
 })
 }
@@ -6605,6 +6920,67 @@ public func FfiConverterTypeLoginHealth_lift(_ buf: RustBuffer) throws -> LoginH
 
 
 /**
+ * A picture with the key hidden in it, RGBA.
+ */
+public struct MarkedPicture: Equatable, Hashable {
+    public var rgba: Data
+    public var width: UInt32
+    public var height: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(rgba: Data, width: UInt32, height: UInt32) {
+        self.rgba = rgba
+        self.width = width
+        self.height = height
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MarkedPicture: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMarkedPicture: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MarkedPicture {
+        return
+            try MarkedPicture(
+                rgba: FfiConverterData.read(from: &buf), 
+                width: FfiConverterUInt32.read(from: &buf), 
+                height: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MarkedPicture, into buf: inout [UInt8]) {
+        FfiConverterData.write(value.rgba, into: &buf)
+        FfiConverterUInt32.write(value.width, into: &buf)
+        FfiConverterUInt32.write(value.height, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMarkedPicture_lift(_ buf: RustBuffer) throws -> MarkedPicture {
+    return try FfiConverterTypeMarkedPicture.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeMarkedPicture_lower(_ value: MarkedPicture) -> RustBuffer {
+    return FfiConverterTypeMarkedPicture.lower(value)
+}
+
+
+/**
  * What one owner device last knew of one member: the tracking fields of
  * `SharedMember`. Each device writes its own record of these, never the
  * sharing record, so two devices noting the same member at once cannot
@@ -9521,6 +9897,30 @@ fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionData: FfiConverterRustBuffer {
+    typealias SwiftType = Data?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterData.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterData.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeDecoyState: FfiConverterRustBuffer {
     typealias SwiftType = DecoyState?
 
@@ -10536,6 +10936,20 @@ public func createVaultUnlocked(share: KeyShare)throws  -> NewVault  {
 })
 }
 /**
+ * `decoy_emergency_key` for a one-device vault: as long as
+ * `seal_emergency_code`'s text.
+ */
+public func decoyEmergencyCode(epoch: UInt32, passphrase: String, vaultName: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_decoy_emergency_code(
+        FfiConverterUInt32.lower(epoch),
+        FfiConverterString.lower(passphrase),
+        FfiConverterString.lower(vaultName),uniffiCallStatus
+    )
+})
+}
+/**
  * What Export emergency key shows in the decoy vault: the same kind of
  * text, under the same rules, holding a share of nothing. `epoch` is the
  * epoch a real export would have given (the current one + 1).
@@ -10635,6 +11049,44 @@ public func emergencyFinalize(deviceId: UInt8, oldPublicShares: Data, participan
         FfiConverterData.lower(participants),
         FfiConverterSequenceData.lower(dealings),
         FfiConverterDictionaryUInt8Data.lower(sharesForMe),uniffiCallStatus
+    )
+})
+}
+/**
+ * How many pictures the gallery offers for a hidden key.
+ */
+public func emergencyGalleryCount() -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_emergency_gallery_count(uniffiCallStatus
+    )
+})
+}
+/**
+ * Gallery picture `index` (0 to `emergency_gallery_count() - 1`),
+ * `width` x `height` RGBA (16 to 4096 each): the same picture at any size.
+ * Render thumbnails small and the chosen one at 2048 on its long side
+ * before `HiddenPicture.hide`.
+ */
+public func emergencyGalleryPicture(index: UInt32, width: UInt32, height: UInt32) -> Data  {
+    return try!  FfiConverterData.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_emergency_gallery_picture(
+        FfiConverterUInt32.lower(index),
+        FfiConverterUInt32.lower(width),
+        FfiConverterUInt32.lower(height),uniffiCallStatus
+    )
+})
+}
+/**
+ * The style of gallery picture `index`, for its label ("Watercolour",
+ * "Landscape", ...).
+ */
+public func emergencyGalleryStyle(index: UInt32) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_emergency_gallery_style(
+        FfiConverterUInt32.lower(index),uniffiCallStatus
     )
 })
 }
@@ -11209,6 +11661,23 @@ public func sealDevicePackage(deviceKey: Data, package: DevicePackage)throws  ->
 })
 }
 /**
+ * The code of a one-device vault: share 4 (`share`) and share 5 sealed
+ * under the picture's key (`spare`, from `HiddenPicture.seal`), so the
+ * code, its passphrase and the picture restore with no device. Same
+ * passphrase rules as `seal_emergency_key`.
+ */
+public func sealEmergencyCode(share: KeyShare, spare: Data, passphrase: String, vaultName: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_seal_emergency_code(
+        FfiConverterTypeKeyShare_lower(share),
+        FfiConverterData.lower(spare),
+        FfiConverterString.lower(passphrase),
+        FfiConverterString.lower(vaultName),uniffiCallStatus
+    )
+})
+}
+/**
  * The QR text of an emergency share (id 4 or 5) under `passphrase`. Refuses a
  * passphrase shorter than `min_passphrase_length()` or equal to the
  * vault's name.
@@ -11591,6 +12060,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_create_vault_unlocked() != 35366) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_func_decoy_emergency_code() != 36258) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_func_decoy_emergency_key() != 44028) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -11613,6 +12085,15 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_emergency_finalize() != 39695) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_emergency_gallery_count() != 63315) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_emergency_gallery_picture() != 40033) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_emergency_gallery_style() != 53515) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_emergency_members() != 38934) {
@@ -11747,6 +12228,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_seal_device_package() != 49486) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_func_seal_emergency_code() != 13826) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_func_seal_emergency_key() != 8114) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -11831,7 +12315,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_method_devicekeyprovider_ecdh() != 11916) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_method_emergencykey_epoch() != 36059) {
+    if (uniffi_vulti_ffi_checksum_method_emergencykey_epoch() != 25009) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_emergencykey_is_hidden() != 25108) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_emergencykey_is_key_of() != 42961) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_emergencykey_share_for() != 38780) {
@@ -11841,6 +12331,15 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_emergencypicture_render() != 21145) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_hiddenpicture_bytes() != 35575) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_hiddenpicture_hide() != 10942) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_hiddenpicture_seal() != 44783) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_identitykeyprovider_public_key() != 45599) {
@@ -11870,10 +12369,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_method_keyshare_public_shares() != 7068) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_method_keyshare_sealed_key() != 43614) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_method_keyshare_to_bytes() != 4951) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_keyshare_vault_public_key() != 20060) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_keyshare_with_sealed_key() != 33042) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_quickkeymemo_clear() != 11052) {
@@ -12056,7 +12561,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_constructor_activitybox_new() != 28486) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_constructor_emergencykey_from_picture() != 45321) {
+    if (uniffi_vulti_ffi_checksum_constructor_emergencykey_from_picture() != 5498) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_constructor_emergencykey_open() != 39675) {
@@ -12069,6 +12574,15 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_constructor_emergencypicture_from_share() != 7789) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_constructor_hiddenpicture_decoy() != 19616) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_constructor_hiddenpicture_from_bytes() != 1486) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_constructor_hiddenpicture_new() != 32214) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_constructor_keyshare_from_bytes() != 62368) {

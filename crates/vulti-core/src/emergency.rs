@@ -542,6 +542,17 @@ impl HiddenKey {
         HiddenKey(k)
     }
 
+    /// The key as bytes, for a two-device setup's host to hand to the
+    /// other device with share 4, so either can make the picture. Secret.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.0.to_vec()
+    }
+
+    /// The key from [`HiddenKey::to_bytes`]. `None` if it is not one.
+    pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        Some(HiddenKey(bytes.try_into().ok()?))
+    }
+
     fn aead(&self) -> ChaCha20Poly1305 {
         let mut key = [0u8; 32];
         hkdf::Hkdf::<Sha256>::new(None, &self.0)

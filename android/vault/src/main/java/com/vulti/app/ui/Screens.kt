@@ -217,7 +217,7 @@ fun VultiApp(
                 Screen.BackupPage -> BackupScreen(state, a)
                 is Screen.HelpPage -> HelpScreen(s.kind, s.topic, a)
                 Screen.ImportPage -> ImportScreen(state.importSheet, a)
-                is Screen.KeyPicture -> KeyPictureScreen(s.image, state.checkingKey, a, state.oneStep)
+                is Screen.KeyPicture -> KeyPictureScreen(s, state.checkingKey, a, state.oneStep)
                 is Screen.OpenPicture -> OpenPictureScreen(a)
                 is Screen.RestoreOffer -> RestoreOfferScreen(s.error, a)
             }
@@ -1434,20 +1434,31 @@ private fun EmergencyKeyScreen(qr: String, checking: Boolean, a: Actions, one: C
     if (one != null) Primary("Next", { a.nextKey() }) else KeyDone(checking, a)
 }
 
-/** The emergency key as a picture: shown once, after the device locked. */
+/**
+ * The picture key: first the picture it goes in (Upload a picture, or one
+ * from the gallery), then that picture with the key hidden in it, shown once,
+ * after the device locked: Choose another picture (on the picture), Save
+ * image, Save to Files, Done.
+ */
 @Composable
-private fun KeyPictureScreen(image: android.graphics.Bitmap, checking: Boolean, a: Actions, one: Controller.OneStep? = null) = CenteredPage {
-    if (one != null) Guide("Your picture key", "Your spare, for when the QR key is lost") else Guide("Your emergency key")
+private fun KeyPictureScreen(s: Screen.KeyPicture, checking: Boolean, a: Actions, one: Controller.OneStep? = null) = CenteredPage {
+    val image = s.image
+    val choose = "Choose a picture to hide it in"
+    if (one != null) Guide("Your picture key", if (image == null) choose else "Your spare, for when the QR code is lost")
+    else Guide("Your emergency key", if (image == null) choose else null)
+    if (image == null) { PictureChoice(s, checking, a, one); return@CenteredPage }
     var big by remember { mutableStateOf(false) }
-    Box(Modifier.size(KeyArt)) {
+    // Any shape: the picture the user chose, at most KeyArt high.
+    val ratio = (image.width.toFloat() / image.height).coerceIn(0.5f, 2f)
+    Box(Modifier.heightIn(max = KeyArt).widthIn(max = KeyArt * 1.4f).aspectRatio(ratio)) {
         androidx.compose.foundation.Image(
             bitmap = image.asImageBitmap(), contentDescription = null,
             modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "Show full screen") { big = true },
         )
-        // Another: the same key drawn anew.
+        // The same key, in another picture.
         FilledIconButton(onClick = { a.anotherPicture() }, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).size(40.dp)
-            .semantics { contentDescription = "Another" }) {
-            Icon(Icons.Shuffle, contentDescription = null, Modifier.size(20.dp))
+            .semantics { contentDescription = "Choose another picture" }) {
+            Icon(Icons.Gallery, contentDescription = null, Modifier.size(20.dp))
         }
     }
     if (big) FullScreenKey({ big = false }) {
@@ -1457,6 +1468,63 @@ private fun KeyPictureScreen(image: android.graphics.Bitmap, checking: Boolean, 
     KeyWarning(if (one != null) ONE_PICTURE_WARNING else PICTURE_WARNING)
     KeySaveRow(a)
     if (one != null) Primary("Check keys", { a.checkKey() }) else KeyDone(checking, a)
+}
+
+/** The gallery's thumbnails, made once: fixed pictures, the same on every device, holding nothing secret. */
+private val galleryThumbs = java.util.concurrent.ConcurrentHashMap<Int, androidx.compose.ui.graphics.ImageBitmap>()
+private val GalleryTile = 96.dp
+
+/**
+ * Choosing the picture the key is hidden in: Upload a picture (the system
+ * photo picker), or one of the gallery's. Hiding takes seconds; a picture
+ * that can't hold the key is refused with a line, and another can be tried.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PictureChoice(s: Screen.KeyPicture, checking: Boolean, a: Actions, one: Controller.OneStep?) {
+    if (s.hiding) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            CircularProgressIndicator()
+            Hint("Hiding the key in your picture")
+        }
+        return
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Primary("Upload a picture", { a.uploadKeyPicture() }, Icons.Gallery)
+        s.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center) }
+        Hint("Or pick one")
+        androidx.compose.foundation.layout.FlowRow(
+            Modifier.widthIn(max = 560.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            val count = remember { try { com.vulti.engine.Emergency.galleryCount } catch (e: Exception) { 0 } }
+            for (i in 0 until count) GalleryThumb(i, a)
+        }
+        // Not checked yet in a two-device vault: no way out but the key.
+        if (!checking && one == null) CancelButton { a.home() }
+    }
+}
+
+@Composable
+private fun GalleryThumb(i: Int, a: Actions) {
+    val px = with(LocalDensity.current) { GalleryTile.roundToPx() }
+    val thumb by androidx.compose.runtime.produceState(galleryThumbs[i], i) {
+        if (value == null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            try {
+                com.vulti.app.PictureCodec.bitmap(com.vulti.engine.Emergency.galleryPicture(i, px, px), px, px).asImageBitmap()
+                    .also { galleryThumbs[i] = it }
+            } catch (e: Exception) { null }
+        }
+    }
+    val label = remember(i) { try { com.vulti.engine.Emergency.galleryStyle(i) } catch (e: Exception) { "" } }
+    Box(
+        Modifier.size(GalleryTile).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+            .clickable(onClickLabel = "$label picture ${i + 1}") { a.galleryKeyPicture(i) }
+            .semantics { contentDescription = "$label picture ${i + 1}" },
+    ) {
+        thumb?.let { androidx.compose.foundation.Image(it, contentDescription = null, Modifier.fillMaxSize(), filterQuality = FilterQuality.High) }
+    }
 }
 
 /**
