@@ -81,7 +81,7 @@ fun filesTest(hub: TestHub, a: Device, b: Device) {
         "files: logins saved on both sides in the middle of an incoming blob still sync")
     Thread.sleep(fast.deadMs + 300)
     check(b.link!!.linked && link.ended == null && !b.store.blobs.containsKey(slow.file!!.blob),
-        "files: the link stays up past the lost-after time (1.2 s here) with a blob half received")
+        "files: the link stays up past the lost-after time (${fast.deadMs / 1000.0} s here) with a blob half received")
     link.resume.countDown()
     check(eventually { b.entry(slow.id)?.let { b.vault!!.hasFile(it) } == true } &&
         b.vault!!.readFile(b.entry(slow.id)!!)!!.contentEquals(slowBytes) && b.link!!.linked,

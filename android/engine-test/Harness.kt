@@ -268,7 +268,9 @@ class LocalNet {
 }
 
 // Local network only: the tailcat checks (TailcatTests.kt) turn it on for their own devices.
-val fast = EngineConfig(helloTimeoutMs = 5_000, pingMs = 300, deadMs = 1_200, bindAddress = InetAddress.getLoopbackAddress(), autoYieldMs = 300, autoRetryMs = 500,
+// deadMs: a link's thread pings between messages, and a slow CI runner can spend over a
+// second on one (the first reconcile makes the decoy), so a link lasts 5 s without a frame.
+val fast = EngineConfig(helloTimeoutMs = 5_000, pingMs = 300, deadMs = 5_000, bindAddress = InetAddress.getLoopbackAddress(), autoYieldMs = 300, autoRetryMs = 500,
     tailcat = false)
 
 /** One phone: identity, store, engine, a scripted user, quick tier. */

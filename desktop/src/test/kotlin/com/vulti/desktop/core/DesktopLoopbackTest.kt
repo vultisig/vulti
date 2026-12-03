@@ -47,7 +47,8 @@ class DesktopLoopbackTest : LoopbackHarness() {
         d.model.openDetail(pf.id)
         d.model.openFile(pf.id)
         d.screen<Screen.Preview>("preview")
-        assertTrue(d.state.preview is FilePreview.Image)
+        // The image is decoded off the main thread: the screen can come first.
+        assertTrue(eventually { d.state.preview is FilePreview.Image }, "preview decoded")
         d.model.back()
         d.screen<Screen.Detail>("back to detail")
         assertNull(d.state.preview)
