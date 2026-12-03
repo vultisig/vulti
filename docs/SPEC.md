@@ -1802,34 +1802,34 @@ stays with whatever the key is used with: a device, or the code.
   open nothing without a device or the code. Nothing in it names Vulti, the
   vault or the owner.
 - **Measured** (prototype in `crates/vulti-core/src/picture/hidden/`,
-  `tests.rs` `measure`; six 2048 px pictures: a lake photo, four smooth
-  abstract wallpapers, one near-flat gradient). Damage: saved PNG, JPEG 60,
-  a phone screenshot, that screenshot shrunk to 75% and JPEG 70, shrunk to
+  `tests.rs` `measure`; seven 2048 px pictures: a lake photo, four smooth
+  abstract wallpapers, one dark wallpaper of dense radial lines, a truly
+  flat sky; and eleven gallery pictures). Damage: saved PNG, JPEG 60, a
+  phone screenshot, that screenshot shrunk to 75% and JPEG 70, shrunk to
   800 px and JPEG 70, and printed (inkjet: error diffusion; laser: 4x4
   clustered dots) then photographed at 1800 px across with a 0.2 lean and
   4° turn, and at 1100 px with a 0.3 lean and 8°. Margin is the soft-bit
-  SNR; Viterbi needs about 1.4, and a margin `m` would carry about
-  `160 (m / 1.4)^2` bits.
+  SNR after the worst damage; Viterbi needs about 1.4, and a margin `m`
+  would carry about `160 (m / 1.4)^2` bits. Tile 32 x 10 px.
 
-  | Tile | Boost step (PSNR) | Digital only, worst | Printed and photographed |
-  |---|---|---|---|
-  | 64 x 6 px | 0 (34-37 dB, invisible) | 1.9-2.6 (~300-550 bits) | fails |
-  | 64 x 6 px | 2-4 (27-32 dB, grain) | 3.0-4.4 | 5 of 6 read, worst 1.2-2.3 |
-  | 32 x 10 px | 2 (32 dB, fine grain) | 1.7-2.8 | 4 of 6 read, worst 1.5-2.4 (~190-480 bits) |
-  | 32 x 10 px | 4 (27 dB, styled) | 2.0-3.1 | 5 of 6 read, worst 1.2-2.7 (~120-600 bits) |
+  | Picture | Step 0 (37-45 dB) | Step 2 (31-37 dB) | Step 4 (25-31 dB) | Step 6 (22-24 dB, textured) |
+  |---|---|---|---|---|
+  | Lake photo | print fails | 0 (laser) | 2.9 | 2.5 |
+  | Wallpapers (4) | print fails | 1.2-2.5 | 2.8-3.8 | 2.7-3.2 |
+  | Flat sky | print fails | 2.4 | 3.4 | 3.1 |
+  | Dark radial lines | print fails | print fails | print fails | print fails |
+  | Gallery: landscape, cubist, marble | 0-2.4 | 2.5-3.0 | 2.9-3.7 | |
+  | Gallery: watercolour, mosaic, pointillist | print fails | print fails | far print fails | 2.6-2.9 |
 
-  So: the 160-bit payload fits; the old 320-bit share would not survive
-  print. Digital damage alone is easy at no visible cost. Print needs big
-  cells (10 px at 2048) and a visible boost. The prototype's default is
-  32 x 10 px.
-  **Open:** the near-flat gradient never read after print at any step
-  (digital is fine): a flat picture needs a real style pass (texture,
-  paint), not only grain and contrast, or the app refuses it and offers a
-  style. The reader's tile lock sometimes fails where a weaker step
-  succeeded (results are not monotonic in the step), so it needs more
-  robust candidates. Timing: about 1 s per read on a Mac (release);
-  phones not measured. Real printers and cameras not tested; all damage is
-  simulated.
+  Digital damage alone reads at step 0 everywhere (worst 0.9-4.4; the
+  dark radial picture at step 2). Every picture except the dark radial
+  one reads after all damage by step 4, most at a margin near 3 (~700
+  bits, four times the payload). The busy gallery styles carry their own
+  texture against the mark and read at the first textured step;
+  `embed_checked` climbs to it. The dark radial picture is refused and the gallery
+  offered. Timing: 7-25 s for a check of all eight damages on a Mac
+  (release), about 1 s per read; phones not measured. Real printers and
+  cameras not tested; all damage is simulated.
 
 Limits:
 
