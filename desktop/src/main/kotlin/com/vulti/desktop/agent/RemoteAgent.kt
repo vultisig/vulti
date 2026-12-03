@@ -5,6 +5,7 @@
 // gets 2FA codes (SPEC.md 6.23) or anything that is not shared.
 package com.vulti.desktop.agent
 
+import uniffi.vulti_ffi.SecondFactor
 import com.vulti.desktop.core.DesktopStore
 import com.vulti.desktop.core.Fs
 import com.vulti.desktop.core.JmdnsAdvertiser
@@ -118,19 +119,20 @@ class RemoteAgent(
     }
 
     /** A new login in the shared list, for the owner to take in. */
-    fun add(site: String, username: String, password: String): AgentLogin = synchronized(lock) {
+    fun add(site: String, username: String, password: String, secondFactor: SecondFactor? = null): AgentLogin = synchronized(lock) {
         requireMember()
         val host = siteToHost(site) ?: throw AgentException("not a site: $site")
         if (password.isEmpty()) throw AgentException("empty password")
         approve()
         if (find(host).any { it.username == username }) throw AgentException("$username on $host is already shared: use vulti_edit")
         approve()
-        quick.saveLocked(host, username, password, toShared = true)
+        quick.saveLocked(host, username, password, toShared = true, secondFactor = secondFactor)
         AgentLogin(host, username, password)
     }
 
     /** A new password (or username) for a shared login; the owner keeps it or not. */
-    fun edit(site: String, username: String, password: String, newUsername: String? = null): AgentLogin = synchronized(lock) {
+    fun edit(site: String, username: String, password: String, newUsername: String? = null,
+             secondFactor: SecondFactor? = null): AgentLogin = synchronized(lock) {
         requireMember()
         if (password.isEmpty()) throw AgentException("empty password")
         approve()
@@ -138,7 +140,7 @@ class RemoteAgent(
             ?: throw AgentException("no shared login for $username on $site: vulti_get lists them, vulti_add adds one")
         val user = newUsername?.takeIf { it.isNotBlank() } ?: username
         approve()
-        quick.saveLocked(found.site, user, password, editOf = username, toShared = true)
+        quick.saveLocked(found.site, user, password, editOf = username, toShared = true, secondFactor = secondFactor)
         AgentLogin(found.site, user, password)
     }
 

@@ -882,11 +882,30 @@ struct FoundLogins: View {
         }
     }
 
+    /// Recent as its own card apart from the rest (docs/APP-UI.md "Recent
+    /// groups"), when Get found both.
     private var list: some View {
+        let rows = Array(logins.enumerated())
+        let recent = rows.filter { $0.element.recent }
+        let rest = rows.filter { !$0.element.recent }
+        return VStack(alignment: .leading, spacing: 8) {
+            if recent.isEmpty || rest.isEmpty {
+                foundCard(rows)
+            } else {
+                RecentMark.header.font(.subheadline).foregroundStyle(Palette.onSurfaceVariant).padding(.leading, 6)
+                foundCard(recent)
+                Text("All").font(.subheadline).foregroundStyle(Palette.onSurfaceVariant).padding(.leading, 6).padding(.top, 12)
+                foundCard(rest)
+            }
+        }
+    }
+
+    private func foundCard(_ rows: [(offset: Int, element: FoundLogin)]) -> some View {
         let sites = Set(logins.map(\.site)).count > 1
+        let first = rows.first?.offset
         return VStack(spacing: 0) {
-            ForEach(Array(logins.enumerated()), id: \.offset) { i, c in
-                if i > 0 { Divider().overlay(Palette.outlineVariant).padding(.horizontal, 18) }
+            ForEach(rows, id: \.offset) { i, c in
+                if i != first { Divider().overlay(Palette.outlineVariant).padding(.horizontal, 18) }
                 Button {
                     withAnimation(.easeOut(duration: 0.2)) { picked = i }
                     CodePieces.shared.sendHeld(c) // its code to the other device (SPEC.md 6.23)

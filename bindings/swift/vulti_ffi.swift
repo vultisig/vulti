@@ -5308,6 +5308,66 @@ public func FfiConverterTypeDeviceSeen_lift(_ buf: RustBuffer) throws -> DeviceS
 }
 
 
+public struct DeviceUses: Equatable, Hashable {
+    /**
+     * The device's id (`VaultContents.devices` names it).
+     */
+    public var device: UInt8
+    public var count: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The device's id (`VaultContents.devices` names it).
+         */device: UInt8, count: UInt32) {
+        self.device = device
+        self.count = count
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DeviceUses: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDeviceUses: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DeviceUses {
+        return
+            try DeviceUses(
+                device: FfiConverterUInt8.read(from: &buf), 
+                count: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DeviceUses, into buf: inout [UInt8]) {
+        FfiConverterUInt8.write(value.device, into: &buf)
+        FfiConverterUInt32.write(value.count, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDeviceUses_lift(_ buf: RustBuffer) throws -> DeviceUses {
+    return try FfiConverterTypeDeviceUses.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeDeviceUses_lower(_ value: DeviceUses) -> RustBuffer {
+    return FfiConverterTypeDeviceUses.lower(value)
+}
+
+
 public struct Entry: Equatable, Hashable {
     /**
      * Random unique id, stable across edits. Used to merge on sync.
@@ -5386,6 +5446,18 @@ public struct Entry: Equatable, Hashable {
      * that a code is needed, never a code. Always false in a vault.
      */
     public var ownerCode: Bool
+    /**
+     * Retired (SPEC.md 6.28): put away at these Unix seconds, 0 when not.
+     * A retired entry leaves the list, Get, fill and health; the list's
+     * Retired filter shows it, with Restore (set 0).
+     */
+    public var retiredAt: UInt64
+    /**
+     * The login's second factor when it is not a code Vulti holds: SMS,
+     * email, a security key (SPEC.md 6.28). Keep it on an edit that does
+     * not touch it.
+     */
+    public var secondFactor: SecondFactor?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -5449,7 +5521,17 @@ public struct Entry: Equatable, Hashable {
          * A login shared with this device (`SharePackage.logins`) that has a
          * one-time code: the owner has the code, this device never does. Show
          * that a code is needed, never a code. Always false in a vault.
-         */ownerCode: Bool = false) {
+         */ownerCode: Bool = false, 
+        /**
+         * Retired (SPEC.md 6.28): put away at these Unix seconds, 0 when not.
+         * A retired entry leaves the list, Get, fill and health; the list's
+         * Retired filter shows it, with Restore (set 0).
+         */retiredAt: UInt64 = UInt64(0), 
+        /**
+         * The login's second factor when it is not a code Vulti holds: SMS,
+         * email, a security key (SPEC.md 6.28). Keep it on an edit that does
+         * not touch it.
+         */secondFactor: SecondFactor? = nil) {
         self.id = id
         self.host = host
         self.username = username
@@ -5467,6 +5549,8 @@ public struct Entry: Equatable, Hashable {
         self.item = item
         self.loginUrl = loginUrl
         self.ownerCode = ownerCode
+        self.retiredAt = retiredAt
+        self.secondFactor = secondFactor
     }
 
     
@@ -5501,7 +5585,9 @@ public struct FfiConverterTypeEntry: FfiConverterRustBuffer {
                 passwordHistory: FfiConverterSequenceTypePastPassword.read(from: &buf), 
                 item: FfiConverterOptionTypeItem.read(from: &buf), 
                 loginUrl: FfiConverterOptionString.read(from: &buf), 
-                ownerCode: FfiConverterBool.read(from: &buf)
+                ownerCode: FfiConverterBool.read(from: &buf), 
+                retiredAt: FfiConverterUInt64.read(from: &buf), 
+                secondFactor: FfiConverterOptionTypeSecondFactor.read(from: &buf)
         )
     }
 
@@ -5523,6 +5609,8 @@ public struct FfiConverterTypeEntry: FfiConverterRustBuffer {
         FfiConverterOptionTypeItem.write(value.item, into: &buf)
         FfiConverterOptionString.write(value.loginUrl, into: &buf)
         FfiConverterBool.write(value.ownerCode, into: &buf)
+        FfiConverterUInt64.write(value.retiredAt, into: &buf)
+        FfiConverterOptionTypeSecondFactor.write(value.secondFactor, into: &buf)
     }
 }
 
@@ -5539,6 +5627,105 @@ public func FfiConverterTypeEntry_lift(_ buf: RustBuffer) throws -> Entry {
 #endif
 @Sendable public func FfiConverterTypeEntry_lower(_ value: Entry) -> RustBuffer {
     return FfiConverterTypeEntry.lower(value)
+}
+
+
+/**
+ * What a login's detail says about its uses (SPEC.md 6.28).
+ */
+public struct EntryUsage: Equatable, Hashable {
+    /**
+     * Uses in the last two years, every device.
+     */
+    public var total: UInt32
+    /**
+     * Uses in the last 90 days.
+     */
+    public var recent: UInt32
+    /**
+     * Its last use, Unix seconds; 0 for none counted.
+     */
+    public var lastUsed: UInt64
+    /**
+     * Uses per month, 12, the current month last.
+     */
+    public var months: [UInt32]
+    /**
+     * Uses per device, most first.
+     */
+    public var devices: [DeviceUses]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Uses in the last two years, every device.
+         */total: UInt32, 
+        /**
+         * Uses in the last 90 days.
+         */recent: UInt32, 
+        /**
+         * Its last use, Unix seconds; 0 for none counted.
+         */lastUsed: UInt64, 
+        /**
+         * Uses per month, 12, the current month last.
+         */months: [UInt32], 
+        /**
+         * Uses per device, most first.
+         */devices: [DeviceUses]) {
+        self.total = total
+        self.recent = recent
+        self.lastUsed = lastUsed
+        self.months = months
+        self.devices = devices
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension EntryUsage: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEntryUsage: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EntryUsage {
+        return
+            try EntryUsage(
+                total: FfiConverterUInt32.read(from: &buf), 
+                recent: FfiConverterUInt32.read(from: &buf), 
+                lastUsed: FfiConverterUInt64.read(from: &buf), 
+                months: FfiConverterSequenceUInt32.read(from: &buf), 
+                devices: FfiConverterSequenceTypeDeviceUses.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: EntryUsage, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.total, into: &buf)
+        FfiConverterUInt32.write(value.recent, into: &buf)
+        FfiConverterUInt64.write(value.lastUsed, into: &buf)
+        FfiConverterSequenceUInt32.write(value.months, into: &buf)
+        FfiConverterSequenceTypeDeviceUses.write(value.devices, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEntryUsage_lift(_ buf: RustBuffer) throws -> EntryUsage {
+    return try FfiConverterTypeEntryUsage.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeEntryUsage_lower(_ value: EntryUsage) -> RustBuffer {
+    return FfiConverterTypeEntryUsage.lower(value)
 }
 
 
@@ -6304,6 +6491,15 @@ public struct LoginHealth: Equatable, Hashable {
      * checked).
      */
     public var breaches: UInt64
+    /**
+     * Uses in the last 90 days, every device (SPEC.md 6.28).
+     */
+    public var uses: UInt32
+    /**
+     * Not used or edited for half a year: its last use or edit (Unix
+     * seconds); 0 otherwise, and until the vault has counted half a year.
+     */
+    public var unusedSince: UInt64
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -6326,13 +6522,22 @@ public struct LoginHealth: Equatable, Hashable {
         /**
          * Times the password is in Have I Been Pwned's list (0: not found or not
          * checked).
-         */breaches: UInt64) {
+         */breaches: UInt64, 
+        /**
+         * Uses in the last 90 days, every device (SPEC.md 6.28).
+         */uses: UInt32, 
+        /**
+         * Not used or edited for half a year: its last use or edit (Unix
+         * seconds); 0 otherwise, and until the vault has counted half a year.
+         */unusedSince: UInt64) {
         self.id = id
         self.reused = reused
         self.weak = weak
         self.noTotp = noTotp
         self.old = old
         self.breaches = breaches
+        self.uses = uses
+        self.unusedSince = unusedSince
     }
 
     
@@ -6356,7 +6561,9 @@ public struct FfiConverterTypeLoginHealth: FfiConverterRustBuffer {
                 weak: FfiConverterOptionString.read(from: &buf), 
                 noTotp: FfiConverterBool.read(from: &buf), 
                 old: FfiConverterBool.read(from: &buf), 
-                breaches: FfiConverterUInt64.read(from: &buf)
+                breaches: FfiConverterUInt64.read(from: &buf), 
+                uses: FfiConverterUInt32.read(from: &buf), 
+                unusedSince: FfiConverterUInt64.read(from: &buf)
         )
     }
 
@@ -6367,6 +6574,8 @@ public struct FfiConverterTypeLoginHealth: FfiConverterRustBuffer {
         FfiConverterBool.write(value.noTotp, into: &buf)
         FfiConverterBool.write(value.old, into: &buf)
         FfiConverterUInt64.write(value.breaches, into: &buf)
+        FfiConverterUInt32.write(value.uses, into: &buf)
+        FfiConverterUInt64.write(value.unusedSince, into: &buf)
     }
 }
 
@@ -7024,6 +7233,10 @@ public struct PasswordHealth: Equatable, Hashable {
     public var old: UInt32
     public var breached: UInt32
     /**
+     * Not used for half a year: Retire them (SPEC.md 6.28).
+     */
+    public var unused: UInt32
+    /**
      * Logins looked at (live, not files, with a password).
      */
     public var checked: UInt32
@@ -7040,6 +7253,9 @@ public struct PasswordHealth: Equatable, Hashable {
          * Flagged logins only, in the order the entries were given.
          */logins: [LoginHealth], reused: UInt32, weak: UInt32, noTotp: UInt32, old: UInt32, breached: UInt32, 
         /**
+         * Not used for half a year: Retire them (SPEC.md 6.28).
+         */unused: UInt32, 
+        /**
          * Logins looked at (live, not files, with a password).
          */checked: UInt32, 
         /**
@@ -7052,6 +7268,7 @@ public struct PasswordHealth: Equatable, Hashable {
         self.noTotp = noTotp
         self.old = old
         self.breached = breached
+        self.unused = unused
         self.checked = checked
         self.atRisk = atRisk
     }
@@ -7078,6 +7295,7 @@ public struct FfiConverterTypePasswordHealth: FfiConverterRustBuffer {
                 noTotp: FfiConverterUInt32.read(from: &buf), 
                 old: FfiConverterUInt32.read(from: &buf), 
                 breached: FfiConverterUInt32.read(from: &buf), 
+                unused: FfiConverterUInt32.read(from: &buf), 
                 checked: FfiConverterUInt32.read(from: &buf), 
                 atRisk: FfiConverterUInt32.read(from: &buf)
         )
@@ -7090,6 +7308,7 @@ public struct FfiConverterTypePasswordHealth: FfiConverterRustBuffer {
         FfiConverterUInt32.write(value.noTotp, into: &buf)
         FfiConverterUInt32.write(value.old, into: &buf)
         FfiConverterUInt32.write(value.breached, into: &buf)
+        FfiConverterUInt32.write(value.unused, into: &buf)
         FfiConverterUInt32.write(value.checked, into: &buf)
         FfiConverterUInt32.write(value.atRisk, into: &buf)
     }
@@ -7562,6 +7781,75 @@ public func FfiConverterTypeSealedFile_lift(_ buf: RustBuffer) throws -> SealedF
 #endif
 @Sendable public func FfiConverterTypeSealedFile_lower(_ value: SealedFile) -> RustBuffer {
     return FfiConverterTypeSealedFile.lower(value)
+}
+
+
+/**
+ * How a site asks for a second factor (SPEC.md 6.28).
+ */
+public struct SecondFactor: Equatable, Hashable {
+    /**
+     * One of `second_factor_methods()`: "app", "sms", "email", "key", "other".
+     */
+    public var method: String
+    /**
+     * Where it goes: a phone number, an address, which key. May be empty.
+     */
+    public var detail: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * One of `second_factor_methods()`: "app", "sms", "email", "key", "other".
+         */method: String, 
+        /**
+         * Where it goes: a phone number, an address, which key. May be empty.
+         */detail: String) {
+        self.method = method
+        self.detail = detail
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SecondFactor: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSecondFactor: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SecondFactor {
+        return
+            try SecondFactor(
+                method: FfiConverterString.read(from: &buf), 
+                detail: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SecondFactor, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.method, into: &buf)
+        FfiConverterString.write(value.detail, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSecondFactor_lift(_ buf: RustBuffer) throws -> SecondFactor {
+    return try FfiConverterTypeSecondFactor.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSecondFactor_lower(_ value: SecondFactor) -> RustBuffer {
+    return FfiConverterTypeSecondFactor.lower(value)
 }
 
 
@@ -8411,6 +8699,64 @@ public func FfiConverterTypeUnsyncedNote_lift(_ buf: RustBuffer) throws -> Unsyn
 
 
 /**
+ * One device's use history record (SPEC.md 6.28), as `VaultContents.usage`
+ * carries it. Pass it back; never shown.
+ */
+public struct UsageRecord: Equatable, Hashable {
+    public var device: UInt8
+    public var notes: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(device: UInt8, notes: String) {
+        self.device = device
+        self.notes = notes
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension UsageRecord: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeUsageRecord: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UsageRecord {
+        return
+            try UsageRecord(
+                device: FfiConverterUInt8.read(from: &buf), 
+                notes: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: UsageRecord, into buf: inout [UInt8]) {
+        FfiConverterUInt8.write(value.device, into: &buf)
+        FfiConverterString.write(value.notes, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeUsageRecord_lift(_ buf: RustBuffer) throws -> UsageRecord {
+    return try FfiConverterTypeUsageRecord.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeUsageRecord_lower(_ value: UsageRecord) -> RustBuffer {
+    return FfiConverterTypeUsageRecord.lower(value)
+}
+
+
+/**
  * Result of `UnlockedVault.reconcile`.
  */
 public struct VaultContents: Equatable, Hashable {
@@ -8451,6 +8797,11 @@ public struct VaultContents: Equatable, Hashable {
      * entry never used, or not among any device's last 500 uses, is not here.
      */
     public var lastUsed: [RecentUse]
+    /**
+     * Every device's use history record (SPEC.md 6.28), for `entry_usage`,
+     * `uses_entry` and `password_health`. Opaque.
+     */
+    public var usage: [UsageRecord]
     /**
      * What this vault shares and with whom. `None` until something is
      * shared for the first time.
@@ -8511,6 +8862,10 @@ public struct VaultContents: Equatable, Hashable {
          * entry never used, or not among any device's last 500 uses, is not here.
          */lastUsed: [RecentUse] = [], 
         /**
+         * Every device's use history record (SPEC.md 6.28), for `entry_usage`,
+         * `uses_entry` and `password_health`. Opaque.
+         */usage: [UsageRecord] = [], 
+        /**
          * What this vault shares and with whom. `None` until something is
          * shared for the first time.
          */shared: SharedState? = nil, 
@@ -8539,6 +8894,7 @@ public struct VaultContents: Equatable, Hashable {
         self.devices = devices
         self.recent = recent
         self.lastUsed = lastUsed
+        self.usage = usage
         self.shared = shared
         self.shareStatus = shareStatus
         self.activity = activity
@@ -8570,6 +8926,7 @@ public struct FfiConverterTypeVaultContents: FfiConverterRustBuffer {
                 devices: FfiConverterSequenceTypeDeviceSeen.read(from: &buf), 
                 recent: FfiConverterSequenceTypeRecentUse.read(from: &buf), 
                 lastUsed: FfiConverterSequenceTypeRecentUse.read(from: &buf), 
+                usage: FfiConverterSequenceTypeUsageRecord.read(from: &buf), 
                 shared: FfiConverterOptionTypeSharedState.read(from: &buf), 
                 shareStatus: FfiConverterSequenceTypeShareStatus.read(from: &buf), 
                 activity: FfiConverterSequenceTypeActivityEvent.read(from: &buf), 
@@ -8587,6 +8944,7 @@ public struct FfiConverterTypeVaultContents: FfiConverterRustBuffer {
         FfiConverterSequenceTypeDeviceSeen.write(value.devices, into: &buf)
         FfiConverterSequenceTypeRecentUse.write(value.recent, into: &buf)
         FfiConverterSequenceTypeRecentUse.write(value.lastUsed, into: &buf)
+        FfiConverterSequenceTypeUsageRecord.write(value.usage, into: &buf)
         FfiConverterOptionTypeSharedState.write(value.shared, into: &buf)
         FfiConverterSequenceTypeShareStatus.write(value.shareStatus, into: &buf)
         FfiConverterSequenceTypeActivityEvent.write(value.activity, into: &buf)
@@ -9097,6 +9455,30 @@ fileprivate struct FfiConverterOptionTypeDecoyState: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeEntry: FfiConverterRustBuffer {
+    typealias SwiftType = Entry?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeEntry.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeEntry.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeFileRef: FfiConverterRustBuffer {
     typealias SwiftType = FileRef?
 
@@ -9217,6 +9599,30 @@ fileprivate struct FfiConverterOptionTypePasskey: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeSecondFactor: FfiConverterRustBuffer {
+    typealias SwiftType = SecondFactor?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSecondFactor.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSecondFactor.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeSharedState: FfiConverterRustBuffer {
     typealias SwiftType = SharedState?
 
@@ -9283,6 +9689,31 @@ fileprivate struct FfiConverterOptionSequenceData: FfiConverterRustBuffer {
         case 1: return try FfiConverterSequenceData.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceUInt32: FfiConverterRustBuffer {
+    typealias SwiftType = [UInt32]
+
+    public static func write(_ value: [UInt32], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterUInt32.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [UInt32] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [UInt32]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterUInt32.read(from: &buf))
+        }
+        return seq
     }
 }
 
@@ -9431,6 +9862,31 @@ fileprivate struct FfiConverterSequenceTypeDeviceSeen: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeDeviceSeen.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeDeviceUses: FfiConverterRustBuffer {
+    typealias SwiftType = [DeviceUses]
+
+    public static func write(_ value: [DeviceUses], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeDeviceUses.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DeviceUses] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [DeviceUses]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeDeviceUses.read(from: &buf))
         }
         return seq
     }
@@ -9764,6 +10220,31 @@ fileprivate struct FfiConverterSequenceTypeSharedMember: FfiConverterRustBuffer 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeUsageRecord: FfiConverterRustBuffer {
+    typealias SwiftType = [UsageRecord]
+
+    public static func write(_ value: [UsageRecord], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeUsageRecord.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [UsageRecord] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [UsageRecord]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeUsageRecord.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterDictionaryUInt8Data: FfiConverterRustBuffer {
     public static func write(_ value: [UInt8: Data], into buf: inout [UInt8]) {
         let len = Int32(value.count)
@@ -10068,6 +10549,19 @@ public func emergencyPictureSize() -> UInt32  {
     return try!  FfiConverterUInt32.lift(try! rustCall() {
         uniffiCallStatus in
     uniffi_vulti_ffi_fn_func_emergency_picture_size(uniffiCallStatus
+    )
+})
+}
+/**
+ * Entry `id`'s uses on every device, at `now`.
+ */
+public func entryUsage(usage: [UsageRecord], id: String, now: UInt64) -> EntryUsage  {
+    return try!  FfiConverterTypeEntryUsage_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_entry_usage(
+        FfiConverterSequenceTypeUsageRecord.lower(usage),
+        FfiConverterString.lower(id),
+        FfiConverterUInt64.lower(now),uniffiCallStatus
     )
 })
 }
@@ -10649,6 +11143,28 @@ public func sealUnsyncedNote(deviceKey: Data, note: UnsyncedNote)throws  -> Data
 })
 }
 /**
+ * A method's words: "Authenticator app", "Text message", "Email",
+ * "Security key", "Other"; the method itself when unknown.
+ */
+public func secondFactorLabel(method: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_second_factor_label(
+        FfiConverterString.lower(method),uniffiCallStatus
+    )
+})
+}
+/**
+ * The second-factor methods, in menu order.
+ */
+public func secondFactorMethods() -> [String]  {
+    return try!  FfiConverterSequenceString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_second_factor_methods(uniffiCallStatus
+    )
+})
+}
+/**
  * The record that stores `status` in the vault: save it like any edited
  * entry (seal with a newer `updated_at`, add, reconcile).
  */
@@ -10781,6 +11297,37 @@ public func totpJoin(mine: Totp, theirs: Totp)throws  -> Totp  {
 })
 }
 /**
+ * "Used 23 times · mostly on iPhone": the detail's line, from `entry_usage`
+ * and the devices' names (`VaultContents.devices`); `None` with no uses.
+ * "mostly on" only with more than one device and one that has over half.
+ */
+public func usageLine(usage: EntryUsage, devices: [DeviceSeen]) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_usage_line(
+        FfiConverterTypeEntryUsage_lower(usage),
+        FfiConverterSequenceTypeDeviceSeen.lower(devices),uniffiCallStatus
+    )
+})
+}
+/**
+ * The record that adds device `device`'s own uses (`own`: its own Recent,
+ * entry id to when) to its use history, at `at` (newer than its last
+ * record). `None` when nothing is new: write nothing. Write it when the
+ * Recent record is written, and save it the same way.
+ */
+public func usesEntry(device: UInt8, usage: [UsageRecord], own: [RecentUse], at: UInt64) -> Entry?  {
+    return try!  FfiConverterOptionTypeEntry.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_uses_entry(
+        FfiConverterUInt8.lower(device),
+        FfiConverterSequenceTypeUsageRecord.lower(usage),
+        FfiConverterSequenceTypeRecentUse.lower(own),
+        FfiConverterUInt64.lower(at),uniffiCallStatus
+    )
+})
+}
+/**
  * A Wi-Fi item from a join-network QR code's text (a router's sticker,
  * Android's or iOS's "Share Wi-Fi"), or `None` when the text is not one.
  */
@@ -10858,15 +11405,18 @@ public func healthOldAfterDays() -> UInt32  {
 /**
  * The health of the unlocked vault's logins at `now` (Unix seconds).
  * `ranges`: the breach check's replies by prefix (`breach_prefixes`); empty
- * when the check is off. A missing prefix counts as not breached.
+ * when the check is off. A missing prefix counts as not breached. `usage`:
+ * `VaultContents.usage`, for each login's uses and the unused ones; the
+ * logins whose password wants changing come first, most used first.
  */
-public func passwordHealth(entries: [Entry], now: UInt64, ranges: [String: String]) -> PasswordHealth  {
+public func passwordHealth(entries: [Entry], now: UInt64, ranges: [String: String], usage: [UsageRecord] = []) -> PasswordHealth  {
     return try!  FfiConverterTypePasswordHealth_lift(try! rustCall() {
         uniffiCallStatus in
     uniffi_vulti_ffi_fn_func_password_health(
         FfiConverterSequenceTypeEntry.lower(entries),
         FfiConverterUInt64.lower(now),
-        FfiConverterDictionaryStringString.lower(ranges),uniffiCallStatus
+        FfiConverterDictionaryStringString.lower(ranges),
+        FfiConverterSequenceTypeUsageRecord.lower(usage),uniffiCallStatus
     )
 })
 }
@@ -10947,6 +11497,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_emergency_picture_size() != 63974) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_entry_usage() != 10042) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_file_blob_id() != 50096) {
@@ -11081,6 +11634,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_seal_unsynced_note() != 8486) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_func_second_factor_label() != 11053) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_second_factor_methods() != 63372) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_func_share_status_entry() != 28987) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -11111,6 +11670,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_totp_join() != 34353) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_func_usage_line() != 33751) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_uses_entry() != 45058) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_func_wifi_from_qr() != 27584) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -11129,7 +11694,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_health_old_after_days() != 22037) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_func_password_health() != 45878) {
+    if (uniffi_vulti_ffi_checksum_func_password_health() != 62667) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_activitybox_record() != 32472) {

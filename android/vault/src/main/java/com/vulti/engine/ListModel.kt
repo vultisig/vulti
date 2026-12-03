@@ -29,10 +29,12 @@ enum class Kind(val label: String, val item: String? = null) {
     WIFI("Wi-Fi", "wifi"),
     NOTES("Notes", "note"),
     SSH("SSH keys", "ssh"),
-    ALL("All");
+    ALL("All"),
+    /** Put away (SPEC.md 6.28): only here, never under the others. */
+    RETIRED("Retired");
 
-    /** A login with a password (a code alone is 2FA only), a file, anything with a one-time code, or an item of one kind. */
-    fun matches(e: Entry): Boolean = when (this) {
+    /** A login with a password (a code alone is 2FA only), a file, anything with a one-time code, or an item of one kind. Retired ones only under Retired. */
+    fun matches(e: Entry): Boolean = if (this == RETIRED) e.retiredAt > 0uL else e.retiredAt == 0uL && when (this) {
         ALL -> true
         PASSWORDS -> e.file == null && e.item == null && !(e.password.isEmpty() && e.username.isEmpty() && e.totp != null)
         FILES -> e.file != null
@@ -41,9 +43,9 @@ enum class Kind(val label: String, val item: String? = null) {
     }
 }
 
-/** The options the filter lists: the login kinds always, an item kind only while the vault holds one (or it is chosen). */
+/** The options the filter lists: the login kinds always, an item kind or Retired only while the vault holds one (or it is chosen). */
 fun shownKinds(entries: List<Entry>, current: Kind): List<Kind> =
-    Kind.entries.filter { k -> k.item == null || k == current || entries.any(k::matches) }
+    Kind.entries.filter { k -> (k.item == null && k != Kind.RETIRED) || k == current || entries.any(k::matches) }
 
 /** What a row is called: a file's label, an item's title, a login's site. */
 fun titleOf(e: Entry): String = e.file?.label ?: e.item?.let(Items::title) ?: shownSite(e.host)
@@ -120,7 +122,7 @@ fun visibleEntries(entries: List<Entry>, query: String, sort: Sort, kind: Kind =
 }
 
 /** The filter is offered only when there is more than one kind to choose from. */
-fun hasFiles(entries: List<Entry>): Boolean = entries.any { it.file != null || it.totp != null || it.item != null }
+fun hasFiles(entries: List<Entry>): Boolean = entries.any { it.file != null || it.totp != null || it.item != null || it.retiredAt > 0uL }
 
 /** The pending-saves banner and page title (the same words as the iPhone). */
 fun pendingTitle(n: Int): String = if (n == 1) "1 saved login to review" else "$n saved logins to review"

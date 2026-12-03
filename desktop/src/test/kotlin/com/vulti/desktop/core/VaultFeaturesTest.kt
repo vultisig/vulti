@@ -91,6 +91,31 @@ class VaultFeaturesTest : LoopbackHarness() {
         assertEquals("https://example.com/login", d.state.entries.first { it.id == e.id }.loginUrl)
     }
 
+    /** SPEC.md 6.28: a second factor is kept and quiets "No one-time code"; Retire hides a login everywhere but Retired, Restore brings it back. */
+    @Test fun secondFactorAndRetire() {
+        val (d, _, _) = newVault()
+        d.model.saveEntry(null, "example.com", "alex", "fake-password-1", "", true, null, "",
+            uniffi.vulti_ffi.SecondFactor("sms", "+1 555 0100"))
+        val shown = d.screen<Screen.Detail>("detail")
+        val e = d.await("saved") { s -> s.entries.any { it.id == shown.id } }.entries.first { it.id == shown.id }
+        assertEquals("sms", e.secondFactor?.method)
+        assertEquals("+1 555 0100", e.secondFactor?.detail)
+        val r = d.await("health") { s -> (s.health?.checked ?: 0u) == 1u }.health!!
+        assertEquals(0u, r.noTotp, "a text-message second factor is two-factor")
+        // An edit without a change keeps it.
+        d.model.saveEntry(e.id, "example.com", "alex", "fake-password-2", "", true, null, "", e.secondFactor)
+        d.await("edited") { s -> s.entries.any { it.id == e.id && it.password == "fake-password-2" && it.secondFactor?.method == "sms" } }
+
+        d.model.setRetired(e.id, true)
+        d.await("retired") { s -> s.entries.any { it.id == e.id && it.retiredAt != 0uL } && s.visible.none { it.id == e.id } }
+        assertEquals(0u, d.await("health again") { (it.health?.checked ?: 1u) == 0u }.health?.checked ?: 0u, "health leaves out a retired login")
+        d.model.setKind(com.vulti.engine.Kind.RETIRED)
+        d.await("under Retired") { s -> s.visible.any { it.id == e.id } }
+        d.model.setRetired(e.id, false)
+        d.model.setKind(com.vulti.engine.Kind.ALL)
+        d.await("restored") { s -> s.visible.any { it.id == e.id && it.retiredAt == 0uL } }
+    }
+
     private fun sha1(s: String) = MessageDigest.getInstance("SHA-1").digest(s.toByteArray()).joinToString("") { "%02X".format(it) }
 
     @Test fun passwordHealthAndTheBreachCheck() {

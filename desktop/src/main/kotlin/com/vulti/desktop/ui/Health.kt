@@ -4,6 +4,10 @@
 // The same words as the Apple and Android apps.
 package com.vulti.desktop.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -44,6 +48,11 @@ object HealthWords {
     const val OLD = "Unchanged for over a year"
     const val NO_TOTP = "No one-time code"
     const val TURN_ON = "Turn on the breach check in Settings."
+    const val RETIRE = "Retire"
+
+    /** "Not used since March 2026" (SPEC.md 6.28). */
+    fun unused(since: ULong): String =
+        "Not used since " + java.text.SimpleDateFormat("MMMM yyyy", java.util.Locale.getDefault()).format(java.util.Date(since.toLong() * 1000))
 
     fun breached(n: ULong) = if (n == 1uL) "Seen once in leaked password lists" else "Seen ${"%,d".format(n.toLong())} times in leaked password lists"
     fun reused(n: UInt) = if (n == 2u) "Also used on 1 other login" else "Also used on ${n - 1u} other logins"
@@ -55,6 +64,7 @@ object HealthWords {
         h.weak?.let { add("Weak. $it" to true) }
         if (h.old) add(OLD to false)
         if (h.noTotp) add(NO_TOTP to false)
+        if (h.unusedSince > 0uL) add(unused(h.unusedSince) to false)
     }
 
     fun summary(r: PasswordHealth): String = when (r.atRisk) {
@@ -66,7 +76,7 @@ object HealthWords {
 
 /** The page's issues, in its order. */
 enum class HealthIssue(val title: String) {
-    BREACHED("Breached"), REUSED("Reused"), WEAK("Weak"), OLD("Old"), NO_TOTP("No one-time code");
+    BREACHED("Breached"), REUSED("Reused"), WEAK("Weak"), OLD("Old"), NO_TOTP("No one-time code"), UNUSED("Not used in 6 months");
 
     fun has(h: LoginHealth): Boolean = when (this) {
         BREACHED -> h.breaches > 0uL
@@ -74,6 +84,7 @@ enum class HealthIssue(val title: String) {
         WEAK -> h.weak != null
         OLD -> h.old
         NO_TOTP -> h.noTotp
+        UNUSED -> h.unusedSince > 0uL
     }
 
     fun count(r: PasswordHealth): UInt = when (this) {
@@ -82,6 +93,7 @@ enum class HealthIssue(val title: String) {
         WEAK -> r.weak
         OLD -> r.old
         NO_TOTP -> r.noTotp
+        UNUSED -> r.unused
     }
 }
 
@@ -147,8 +159,10 @@ private fun HealthRow(e: Entry, h: LoginHealth, issue: HealthIssue, a: DesktopAc
     val extra = when (issue) {
         HealthIssue.BREACHED -> HealthWords.breached(h.breaches)
         HealthIssue.REUSED -> HealthWords.reused(h.reused)
+        HealthIssue.UNUSED -> HealthWords.unused(h.unusedSince)
         else -> null
     }
+    var retiring by remember { mutableStateOf(false) }
     val sub = listOfNotNull(e.username.ifEmpty { null }, extra).joinToString(" · ")
     Column(Modifier.fillMaxWidth().clickable { a.openDetail(e.id) }.padding(start = Gutter, end = 8.dp, top = 12.dp, bottom = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -158,8 +172,13 @@ private fun HealthRow(e: Entry, h: LoginHealth, issue: HealthIssue, a: DesktopAc
             }
             Icon(Icons.Chevron, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (issue != HealthIssue.NO_TOTP) ChangePasswordButton(e, a, Modifier.padding(top = 2.dp))
+        // Unused: suggest Retire (SPEC.md 6.28), confirmed first.
+        if (issue == HealthIssue.UNUSED) TextButton(onClick = { retiring = true }, Modifier.padding(top = 2.dp).testTag("retire:${e.id}"),
+            contentPadding = PaddingValues(horizontal = 8.dp)) { Text(HealthWords.RETIRE) }
+        else if (issue != HealthIssue.NO_TOTP) ChangePasswordButton(e, a, Modifier.padding(top = 2.dp))
     }
+    if (retiring) Confirm("Retire ${shownSite(e.host)}?", RETIRE_LINE, "Retire", destructive = false,
+        onConfirm = { retiring = false; a.setRetired(e.id, true) }, onDismiss = { retiring = false })
 }
 
 /** On a login's detail: what is wrong with it, and "Change password on site". */

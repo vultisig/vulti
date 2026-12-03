@@ -1237,3 +1237,59 @@ fun oneDeviceTest(net: LocalNet) {
         "one device: the two devices unlock together, and the new one gets the login")
     n.lock(); m.lock()
 }
+
+/** Use history, Retired and the second factor (SPEC.md 6.28), across two phones. */
+fun historyTest(net: LocalNet) {
+    val hub = net.hub("History Mac")
+    val a = Device("Pixel H1", net); val b = Device("Pixel H2", net)
+    check(setupVault(hub, a, b, "main") && unlockBoth(a, b), "history: two phones unlocked and linked")
+    val x = a.vault!!.add("hist.example", "x", "Tr0ub4dor&3-long-enough", "")
+    val old = a.vault!!.add("gone.example", "y", "pw", "")
+    check(eventually { b.entry(x.id) != null && b.entry(old.id) != null }, "history: two logins on both")
+
+    // A use on A is counted, reaches B, and counts once however often it is written.
+    a.vault!!.noteUsed(x.id)
+    check(a.vault!!.shareRecent(), "history: an open on A writes its records")
+    check(eventually { b.vault!!.usage(x.id)?.total == 1u }, "history: B counts A's use (${b.vault!!.usage(x.id)})")
+    a.vault!!.noteUsed(x.id)
+    check(!a.vault!!.shareRecent() && a.vault!!.usage(x.id)?.total == 1u, "history: opening it again within the hour is the same use")
+    b.vault!!.noteUsedAt(mapOf(x.id to System.currentTimeMillis() / 1000 + 5))
+    check(b.vault!!.shareRecent(), "history: an open on B writes B's records")
+    val u = eventually { a.vault!!.usage(x.id)?.total == 2u }
+    val line = usageLine(a.vault!!.usage(x.id)!!, a.vault!!.contents.devices)
+    check(u && a.vault!!.usage(x.id)!!.devices.size == 2 && a.vault!!.usage(x.id)!!.months.last() == 2u && line == "Used 2 times",
+        "history: A sees both devices' uses, this month, with no device over half ($line)")
+    check(a.entries().none { it.id.startsWith("vulti-uses-") }, "history: the records are not entries")
+    val h = passwordHealth(a.entries(), System.currentTimeMillis().toULong() / 1000u, emptyMap(), a.vault!!.contents.usage)
+    check(h.logins.firstOrNull { it.id == x.id }?.uses == 2u && h.unused == 0u,
+        "history: health has each login's uses, and nothing unused before half a year of counting")
+
+    // Retired: out of the list, Get and health; under Retired on both; Restore brings it back.
+    a.vault!!.setRetired(a.entry(old.id)!!, true)
+    check(eventually { (b.entry(old.id)?.retiredAt ?: 0u) > 0u }, "history: Retire syncs")
+    val all = b.entries()
+    check(visibleEntries(all, "", Sort.NAME).none { it.id == old.id } && visibleEntries(all, "", Sort.NAME, Kind.RETIRED).map { it.id } == listOf(old.id) &&
+        Kind.RETIRED in shownKinds(all, Kind.ALL) && visibleEntries(all, "gone", Sort.NAME, Kind.PASSWORDS).isEmpty(),
+        "history: a retired login shows only under Retired")
+    check(passwordHealth(all, 0u, emptyMap()).logins.none { it.id == old.id }, "history: health leaves a retired login out")
+    b.rebuildQuick()
+    b.biometrics()
+    val gone = b.quick.find("gone.example")
+    b.biometrics()
+    val kept = b.quick.find("hist.example")
+    check(gone.isEmpty() && kept.isNotEmpty(), "history: Get does not find a retired login, and still finds the others (${gone.size}, ${kept.size})")
+    b.vault!!.setRetired(b.entry(old.id)!!, false)
+    check(eventually { a.entry(old.id)?.retiredAt == 0uL } && visibleEntries(a.entries(), "", Sort.NAME).any { it.id == old.id },
+        "history: Restore brings it back to the list on both")
+
+    // The second factor: kept through an edit, syncs, and counts as two-factor for health.
+    val sf = SecondFactor("sms", "+64 21 555 0142")
+    val withSf = a.vault!!.setSecondFactor(a.entry(x.id)!!, sf)
+    val edited = a.vault!!.edit(withSf, withSf.host, withSf.username, "N3w-passw0rd-long-enough", "", true)
+    check(edited.secondFactor == sf && eventually { b.entry(x.id)?.secondFactor == sf && b.entry(x.id)?.password == edited.password },
+        "history: the second factor syncs and an edit keeps it")
+    check(passwordHealth(b.entries(), 0u, emptyMap()).logins.none { it.id == x.id && it.noTotp }, "history: with a second factor it is not \"No one-time code\"")
+    check(secondFactorMethods() == listOf("app", "sms", "email", "key", "other") && secondFactorLabel("sms") == "Text message",
+        "history: the methods and their words")
+    a.lock(); b.lock()
+}

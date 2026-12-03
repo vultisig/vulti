@@ -2300,6 +2300,47 @@ Limits:
 - **Every full unlock costs a scan and, for a QR, a passphrase**, about a
   second of PBKDF2 (6.18) each time.
 
+### 6.28 Use history, retired logins and other second factors
+
+**Use history.** Each device writes, beside its Recent record, one record
+of how often it used each entry: `vulti-uses-<device>`, sealed and saved
+like any edited entry, kept out of `entries` (`VaultContents.usage`). Its
+notes are `{"v":1,"since":<day>,"u":{<id>:[<last use, Unix seconds>,
+<day>,<count>,...]}}`, days counted from 1970-01-01 UTC. A use is what
+Recent counts (a detail opened, a Copy on a locked Get, a fill), at most
+one an hour for an entry. Days older than 730 are dropped, and at most
+20,000 day cells are kept, oldest first. `since` is the first day the
+device counted. The device rewrites the record only from its own uses;
+every device's records are merged when read (`entry_usage`): the total,
+the last 90 days, a count for each of the last 12 months and each
+device's share ("Used 23 times · mostly on iPhone", the device named when
+it has more than half and the vault has more than one).
+
+**Unused.** Password health marks a login **unused** when the vault has
+counted uses for 180 days or more (its oldest `since`) and the login's
+last use, change and creation are all more than 180 days ago. Health
+lists such logins under "Not used in 6 months" with Retire; an unused
+login is not "at risk" (it wants cleaning up, not a new password). At-risk
+logins are ordered by their uses in the last 90 days, busiest first, so
+a busy weak password comes before a forgotten one.
+
+**Retired.** `Entry.retired_at` (Unix seconds; 0 or absent: not retired)
+puts a login aside, by the user's choice, confirmed: it leaves the list,
+Get, AutoFill, the quick store, Recent and health on every device, and
+shows only under the list's **Retired** filter, where **Restore** sets it
+back to 0. It is an edit like any other, so it syncs and wins by
+`updated_at`. Nothing is deleted.
+
+**Second factor.** `Entry.second_factor` (`{"method", "detail"}`, absent
+when none) records how a site asks for a second factor when it is not a
+code Vulti holds: `app`, `sms`, `email`, `key` or `other`, and where it
+goes (a phone number or address as the site shows it). With one set,
+health does not say "No one-time code". An agent may set it: the Mac's
+MCP has `vulti_set_second_factor` for a login the user allowed, and a
+member agent passes `second_factor` with `vulti_add` or `vulti_edit`; a
+locked edit that names one replaces the login's when the owner keeps it
+(none keeps the login's).
+
 ## 7. Data formats and storage
 
 All serialised objects are JSON via serde unless stated.

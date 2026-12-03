@@ -114,7 +114,37 @@ pub struct Entry {
     /// older records, which open unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub login_url: Option<String>,
+    /// Retired (SPEC.md 6.28): the user found the account lost or unused
+    /// and put it away, at these Unix seconds; 0 when not. A retired entry
+    /// stays in the vault but leaves the list, Get, fill and health. Absent
+    /// on older records.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub retired_at: u64,
+    /// How the site asks for a second factor when it is not a code Vulti
+    /// holds (SPEC.md 6.28): SMS, email, a security key. Absent when not
+    /// known, and on older records.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second_factor: Option<SecondFactor>,
 }
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
+/// A login's second factor, as known (SPEC.md 6.28).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SecondFactor {
+    /// One of [`SECOND_FACTOR_METHODS`].
+    pub method: String,
+    /// Where it goes, as the user or agent gave it: "+1 555 0142",
+    /// "me@example.com", "YubiKey on keychain". May be empty.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub detail: String,
+}
+
+/// The second-factor methods, in menu order: an authenticator app (a code
+/// kept elsewhere), a text message, an email, a security key, anything else.
+pub const SECOND_FACTOR_METHODS: [&str; 5] = ["app", "sms", "email", "key", "other"];
 
 /// How many earlier passwords a login keeps.
 pub const PASSWORD_HISTORY: usize = 10;
@@ -128,6 +158,11 @@ pub struct PastPassword {
 }
 
 impl Entry {
+    /// Not deleted and not retired: in the list, Get, fill and health.
+    pub fn is_live(&self) -> bool {
+        !self.deleted && self.retired_at == 0
+    }
+
     /// Make `self` (an edit of `previous`) carry the password history:
     /// `previous`'s history, plus `previous.password` (replaced `now`) if
     /// the password changed. Whatever history `self` already had is

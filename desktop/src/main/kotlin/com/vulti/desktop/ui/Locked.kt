@@ -436,10 +436,24 @@ private fun FoundItemCard(c: FoundLogin, item: uniffi.vulti_ffi.FoundItem, a: De
 /** Several logins Get found: one row each, the username (and the site when they differ); a click opens its card. */
 @Composable
 private fun FoundList(logins: List<FoundLogin>, open: (Int) -> Unit) {
+    // Recent on its own card, a gap, then All (docs/APP-UI.md "Recent groups"), when Get found both.
+    val rows = logins.withIndex().toList()
+    val recent = rows.filter { it.value.recent }
+    if (recent.isEmpty() || recent.size == rows.size) { FoundCard(logins, rows, open); return }
+    Column {
+        RecentGroupHeader(true)
+        FoundCard(logins, recent, open)
+        RecentGroupHeader(false, Modifier.padding(top = RECENT_GROUP_GAP))
+        FoundCard(logins, rows.filter { !it.value.recent }, open)
+    }
+}
+
+@Composable
+private fun FoundCard(logins: List<FoundLogin>, rows: List<IndexedValue<FoundLogin>>, open: (Int) -> Unit) {
     val sites = logins.map { it.site }.distinct().size > 1
     VCard {
-        logins.forEachIndexed { i, c ->
-            if (i > 0) CardDivider()
+        rows.forEachIndexed { n, (i, c) ->
+            if (n > 0) CardDivider()
             val card = c.card
             val item = c.item
             val name = if (card != null || item != null) c.site else c.file ?: c.username.ifEmpty { if (c.totp != null && c.password.isEmpty()) "2FA code" else "(no username)" }

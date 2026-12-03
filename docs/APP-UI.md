@@ -512,9 +512,31 @@ Unlock: Add vault takes its place (Apple devices and Android).
     last ones) adds 100 at a time. A new search, sort, filter or pill
     starts again from 50 (Mac and iPhone: the Mac's list draws every row at
     once, so a short search in a big vault would draw thousands per key).
+- **Recent groups.** Every list that shows more than one result and has
+  some in Recent (the vault's flat list, a site's page, a locked Get's
+  results, AutoFill's and the share sheet's lists, the browser
+  extension's) shows them as their own group: a **Recent** header with
+  the clock, those rows, a gap (20 points), then an **All** header and
+  the rest. With only Recent rows, or none, it is one list with no
+  headers.
+- **Retired** (SPEC.md 6.28): the kind filter has **Retired** while the
+  vault holds a retired login. Retired logins show only there; everywhere
+  else (All, Passwords, 2FA, Get, AutoFill, health) they are gone.
 - Row: site, username. Tap/click: detail with username, password (masked,
   reveal), Copy buttons, notes, "Added <date> · Last used <when>", **Edit**,
-  **Delete** (confirm).
+  **Retire** (confirm: "Retire it if the account is gone or you no longer
+  use it. It leaves the list, Get and AutoFill, and stays under Retired."),
+  **Delete** (confirm). A retired login's detail starts with a **Retired**
+  card and **Restore**.
+- **Use** (SPEC.md 6.28): a login's detail has a card "Use": "Used 23
+  times · mostly on iPhone", "N in the last 90 days" (or "None in the last
+  90 days"), and a bar for each of the last 12 months, the current one
+  last. Not shown before the first counted use.
+- **Other two-factor**: the form has, under the one-time code, a method
+  (None, Authenticator app, Text message, Email, Security key, Other) and,
+  once one is chosen, where it goes (Phone number, Email address, Which
+  app, Which key, How). The detail shows "Other two-factor: Text message ·
+  +1 555 0100". Not on a locked Add.
 - **Last used**: the detail of a login, item or file says when it was last
   used before this open, on any device of the vault: "Last used today
   14:05", "yesterday 09:30", or the day and time; left out when it never
@@ -628,6 +650,13 @@ never see it). The decoy vault shows the same on what it holds.
   `<vault name>` segment of the pill), with the number of logins whose
   password wants changing (breached, reused, weak or old; a missing code
   alone does not count). Shown once the vault holds a login.
+- **Unused and order** (SPEC.md 6.28): logins not used in 6 months (once
+  the vault has counted that long) are listed under **Not used in 6
+  months** ("Not used since March 2026"), each with **Retire** (confirmed),
+  and a login's detail says the same with Retire. They do not count as
+  wanting a new password. Logins that do are listed busiest first (uses
+  in the last 90 days). A login with another second factor is not "No
+  one-time code".
 - **The page on the Mac**: no list of logins (each login's detail still
   says what is wrong with it). Three sections:
   - **Reused and weak passwords**: **Reused** "12 logins share 4

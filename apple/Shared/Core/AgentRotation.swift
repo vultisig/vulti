@@ -38,11 +38,14 @@ struct AgentLogin: Sendable, Equatable {
     let reused: Bool
     let old: Bool
     let changeUrl: String?
+    /// Its 2FA when not a code Vulti holds (SPEC.md 6.28).
+    var secondFactor: SecondFactor? = nil
 
     var json: JSON {
         var out: JSON = ["login_id": id, "site": site, "username": username, "password_age_days": ageDays,
                          "weak": weak, "reused": reused, "old": old]
         if let changeUrl { out["start_url"] = changeUrl }
+        if let f = secondFactor { out["second_factor"] = f.method; out["second_factor_detail"] = f.detail }
         return out
     }
 
@@ -250,7 +253,7 @@ actor AgentRotations {
 
     /// Logins with a site and a password: not files, items, notes, codes alone or passkeys.
     static func logins(_ entries: [Entry], now: Date) -> [AgentLogin] {
-        let live = entries.filter { !$0.deleted && $0.file == nil && $0.item == nil && $0.passkey == nil
+        let live = entries.filter { $0.isLive && $0.file == nil && $0.item == nil && $0.passkey == nil
             && !$0.host.isEmpty && !$0.password.isEmpty }
         let t = UInt64(now.timeIntervalSince1970)
         let health = Dictionary(passwordHealth(entries: live, now: t, ranges: [:]).logins.map { ($0.id, $0) },
@@ -260,8 +263,31 @@ actor AgentRotations {
             return AgentLogin(id: e.id, site: e.host, username: e.username,
                               ageDays: Int((t > e.updatedAt ? t - e.updatedAt : 0) / 86_400),
                               weak: h?.weak != nil, reused: (h?.reused ?? 0) > 1, old: h?.old ?? false,
-                              changeUrl: e.loginUrl ?? changePasswordUrl(host: e.host))
+                              changeUrl: e.loginUrl ?? changePasswordUrl(host: e.host), secondFactor: e.secondFactor)
         }.sorted { ($0.site, $0.username, $0.id) < ($1.site, $1.username, $1.id) }
+    }
+
+    /// The 2FA a site uses when it is not a code Vulti holds (SPEC.md 6.28):
+    /// set on an allowed login; an empty method clears it.
+    func setSecondFactor(loginId: String, method: String, detail: String) async throws -> JSON {
+        let (s, g) = try await granted()
+        guard g.ids.contains(loginId) else { throw AgentFailure("That login is not one the user allowed.") }
+        guard var e = await s.contents.entries.first(where: { $0.id == loginId && !$0.deleted }) else {
+            throw AgentFailure("No such login.")
+        }
+        if method.isEmpty {
+            e.secondFactor = nil
+        } else {
+            guard secondFactorMethods().contains(method) else {
+                throw AgentFailure("second_factor is one of " + secondFactorMethods().joined(separator: ", "))
+            }
+            e.secondFactor = SecondFactor(method: method, detail: detail.trimmingCharacters(in: .whitespaces))
+        }
+        e.updatedAt = max(UInt64(clock().timeIntervalSince1970), e.updatedAt + 1)
+        try await s.save(e)
+        var out: JSON = ["login_id": loginId]
+        if let f = e.secondFactor { out["second_factor"] = f.method; out["second_factor_detail"] = f.detail }
+        return out
     }
 
     // MARK: rotation

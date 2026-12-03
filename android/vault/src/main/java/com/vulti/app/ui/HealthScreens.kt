@@ -58,6 +58,12 @@ object HealthWords {
     const val AFTER_CHANGE = "After changing it on the site, Edit this login to save the new password."
     const val OLD = "Unchanged for over a year"
     const val NO_TOTP = "No one-time code"
+    const val RETIRE = "Retire"
+    const val RETIRE_LINE = "Retire it if the account is gone or you no longer use it. It leaves the list, Get and AutoFill, and stays under Retired."
+
+    /** "Not used since March 2026" (SPEC.md 6.28). */
+    fun unused(since: ULong): String =
+        "Not used since " + java.text.SimpleDateFormat("MMMM yyyy", java.util.Locale.getDefault()).format(java.util.Date(since.toLong() * 1000))
 
     fun breached(n: ULong) = if (n == 1uL) "Seen once in leaked password lists" else "Seen ${"%,d".format(n.toLong())} times in leaked password lists"
     fun reused(n: UInt) = if (n == 2u) "Also used on 1 other login" else "Also used on ${n - 1u} other logins"
@@ -69,6 +75,7 @@ object HealthWords {
         h.weak?.let { add("Weak. $it" to true) }
         if (h.old) add(OLD to false)
         if (h.noTotp) add(NO_TOTP to false)
+        if (h.unusedSince > 0uL) add(unused(h.unusedSince) to false)
     }
 
     fun summary(r: PasswordHealth): String = when (r.atRisk) {
@@ -80,7 +87,7 @@ object HealthWords {
 
 /** The page's issues, in its order. */
 enum class HealthIssue(val title: String) {
-    BREACHED("Breached"), REUSED("Reused"), WEAK("Weak"), OLD("Old"), NO_TOTP("No one-time code");
+    BREACHED("Breached"), REUSED("Reused"), WEAK("Weak"), OLD("Old"), NO_TOTP("No one-time code"), UNUSED("Not used in 6 months");
 
     fun has(h: LoginHealth): Boolean = when (this) {
         BREACHED -> h.breaches > 0uL
@@ -88,6 +95,7 @@ enum class HealthIssue(val title: String) {
         WEAK -> h.weak != null
         OLD -> h.old
         NO_TOTP -> h.noTotp
+        UNUSED -> h.unusedSince > 0uL
     }
 
     fun count(r: PasswordHealth): UInt = when (this) {
@@ -96,6 +104,7 @@ enum class HealthIssue(val title: String) {
         WEAK -> r.weak
         OLD -> r.old
         NO_TOTP -> r.noTotp
+        UNUSED -> r.unused
     }
 }
 
@@ -176,6 +185,7 @@ private fun HealthRow(e: Entry, h: LoginHealth, issue: HealthIssue, a: Actions) 
     val extra = when (issue) {
         HealthIssue.BREACHED -> HealthWords.breached(h.breaches)
         HealthIssue.REUSED -> HealthWords.reused(h.reused)
+        HealthIssue.UNUSED -> HealthWords.unused(h.unusedSince)
         else -> null
     }
     val sub = listOfNotNull(e.username.ifEmpty { null }, extra).joinToString(" · ")
@@ -187,7 +197,9 @@ private fun HealthRow(e: Entry, h: LoginHealth, issue: HealthIssue, a: Actions) 
             }
             Icon(Icons.Chevron, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (issue != HealthIssue.NO_TOTP) ChangePasswordButton(e, a, Modifier.padding(top = 2.dp))
+        if (issue == HealthIssue.UNUSED) TextButton(onClick = { a.retire(e.id) }, Modifier.padding(top = 2.dp),
+            contentPadding = PaddingValues(horizontal = 8.dp)) { Text(HealthWords.RETIRE) }
+        else if (issue != HealthIssue.NO_TOTP) ChangePasswordButton(e, a, Modifier.padding(top = 2.dp))
     }
 }
 
@@ -211,6 +223,10 @@ fun HealthCard(e: Entry, h: LoginHealth?, a: Actions) {
             if (url != null) {
                 ChangePasswordButton(e, a)
                 Text(HealthWords.AFTER_CHANGE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if ((h?.unusedSince ?: 0uL) > 0uL) {
+                TextButton(onClick = { a.retire(e.id) }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(HealthWords.RETIRE) }
+                Text(HealthWords.RETIRE_LINE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

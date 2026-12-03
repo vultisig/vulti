@@ -143,6 +143,9 @@ internal fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String,
     var error by remember(key) { mutableStateOf<String?>(null) }
     // The one-time code, if any. Held as its parsed form across recomposition.
     var totp by remember(key) { mutableStateOf(old?.totp ?: (key as? Screen.Edit)?.totp) }
+    // Another second factor (SPEC.md 6.28): a text message, an email, a key. "" method: none.
+    var factorMethod by rememberSaveable(key) { mutableStateOf(old?.secondFactor?.method ?: "") }
+    var factorDetail by rememberSaveable(key) { mutableStateOf(old?.secondFactor?.detail ?: "") }
     var addingCode by remember(key) { mutableStateOf(false) }
     var scanning by remember(key) { mutableStateOf(false) }
     // Locked Edit: username, password and notes; the site stays (another
@@ -159,7 +162,8 @@ internal fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String,
                 a.saveLocked(site, username, password, notes, if (saveToChoice != null) toShared else null,
                     if (lockedEdit) "" else site) { error = it }
             }
-            else a.saveEntry((key as? Screen.Edit)?.id, site, username, password, notes, quick, totp, site) { error = it }
+            else a.saveEntry((key as? Screen.Edit)?.id, site, username, password, notes, quick, totp, site,
+                factorMethod.takeIf { it.isNotEmpty() }?.let { uniffi.vulti_ffi.SecondFactor(it, factorDetail.trim()) }) { error = it }
         }
     }
     Scaffold(
@@ -270,6 +274,7 @@ internal fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String,
                         TextButton(onClick = { addingCode = true }, modifier = Modifier.weight(1f)) { Text("Enter key") }
                     }
                 }
+                SecondFactorFields(factorMethod, factorDetail, { factorMethod = it }, { factorDetail = it })
             }
         }
     }
@@ -281,6 +286,34 @@ internal fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String,
             if (username.isBlank() && t.account.isNotBlank()) username = t.account
         }
     }
+}
+
+/**
+ * "Other two-factor" (SPEC.md 6.28): how the site asks when it is not a code
+ * Vulti holds. A menu (None, Authenticator app, Text message, Email,
+ * Security key, Other) and, once one is picked, where it goes.
+ */
+@Composable
+private fun SecondFactorFields(method: String, detail: String, onMethod: (String) -> Unit, onDetail: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Text("Other two-factor", style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+    Box {
+        OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
+            Text(if (method.isEmpty()) "None" else uniffi.vulti_ffi.secondFactorLabel(method), Modifier.weight(1f))
+            Icon(Icons.Chevron, contentDescription = null, Modifier.rotate(90f))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(text = { Text("None") }, onClick = { onMethod(""); open = false })
+            uniffi.vulti_ffi.secondFactorMethods().forEach { m ->
+                DropdownMenuItem(text = { Text(uniffi.vulti_ffi.secondFactorLabel(m)) }, onClick = { onMethod(m); open = false })
+            }
+        }
+    }
+    if (method.isNotEmpty()) OutlinedTextField(
+        value = detail, onValueChange = onDetail, singleLine = true, modifier = Modifier.fillMaxWidth(),
+        label = { Text(when (method) { "sms" -> "Phone number"; "email" -> "Email address"; "key" -> "Which key"; "app" -> "Which app"; else -> "Details" }) },
+    )
 }
 
 /**
@@ -468,7 +501,19 @@ internal fun EntryDetail(e: Entry?, inDecoy: Boolean?, confirmOpen: Boolean, a: 
                     TotpRow(code, a)
                 }
             }
+            // Retired (SPEC.md 6.28): said first, with Restore.
+            if (e.retiredAt > 0u) RowCard {
+                Row(Modifier.padding(start = Gutter, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Retired " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(e.retiredAt.toLong() * 1000)),
+                        Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    TextButton(onClick = { a.restore(e.id) }) { Text("Restore") }
+                }
+            }
+            e.secondFactor?.let { f ->
+                RowCard { InfoRow("Other two-factor", listOf(uniffi.vulti_ffi.secondFactorLabel(f.method), f.detail).filter { it.isNotBlank() }.joinToString(" · ")) }
+            }
             if (e.password.isNotEmpty()) HealthCard(e, health, a)
+            UsageCard(e.id, a)
             // The login page, if the login has one, and Open site: that page, or https://<site>/.
             val open = if (passkey == null || e.password.isNotEmpty()) openSiteUrl(e.host, e.loginUrl) else null
             if (open != null) {
@@ -517,6 +562,11 @@ internal fun EntryDetail(e: Entry?, inDecoy: Boolean?, confirmOpen: Boolean, a: 
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Spacer(Modifier.height(8.dp))
+            // Retire (SPEC.md 6.28): the account is gone or unused; it leaves the list, Get and AutoFill.
+            if (e.retiredAt == 0uL && passkey == null) OutlinedButton(
+                onClick = { a.retire(e.id) },
+                modifier = Modifier.align(Alignment.CenterHorizontally).then(PageButton),
+            ) { Text("Retire") }
             OutlinedButton(
                 onClick = { confirm = true },
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
@@ -539,6 +589,47 @@ internal fun EntryDetail(e: Entry?, inDecoy: Boolean?, confirmOpen: Boolean, a: 
             },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
         )
+    }
+}
+
+/**
+ * A login's uses (SPEC.md 6.28): "Used 23 times · mostly on Pixel", how
+ * many in the last 90 days, and a bar a month for the last 12. Nothing
+ * when no use was counted.
+ */
+@Composable
+private fun UsageCard(id: String, a: Actions) {
+    val (u, line) = a.usageOf(id) ?: return
+    if (u.total == 0u || line == null) return
+    RowCard {
+        Column(Modifier.padding(horizontal = Gutter, vertical = 12.dp)) {
+            Text("Use", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(4.dp))
+            Text(line, style = MaterialTheme.typography.bodyLarge)
+            Text(if (u.recent == 0u) "None in the last 90 days" else "${u.recent} in the last 90 days",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(10.dp))
+            UsageBars(u.months.map { it.toInt() })
+        }
+    }
+}
+
+/** A bar a month, the current month last, scaled to the busiest; months without a use are a thin line. */
+@Composable
+internal fun UsageBars(months: List<Int>) {
+    val top = (months.maxOrNull() ?: 0).coerceAtLeast(1)
+    val bar = MaterialTheme.colorScheme.primary
+    val empty = MaterialTheme.colorScheme.outlineVariant
+    val label = months.joinToString(", ")
+    Canvas(Modifier.fillMaxWidth().height(40.dp).semantics { contentDescription = "Uses per month, last 12 months: $label" }) {
+        val n = months.size.coerceAtLeast(1)
+        val gap = 4.dp.toPx()
+        val w = (size.width - gap * (n - 1)) / n
+        months.forEachIndexed { i, c ->
+            val h = if (c == 0) 2.dp.toPx() else (size.height * c / top).coerceAtLeast(3.dp.toPx())
+            drawRect(if (c == 0) empty else bar, topLeft = androidx.compose.ui.geometry.Offset(i * (w + gap), size.height - h),
+                size = androidx.compose.ui.geometry.Size(w, h))
+        }
     }
 }
 

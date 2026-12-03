@@ -447,11 +447,25 @@ pub struct LoginHealth {
     /// Times the password appears in Have I Been Pwned's list; 0 when not
     /// found or not checked.
     pub breaches: u64,
+    /// Uses in the last 90 days, on every device (SPEC.md 6.28).
+    pub uses: u32,
+    /// Not used or edited for half a year: when it last was (Unix seconds);
+    /// 0 when it was, or when the vault has not counted uses that long.
+    pub unused_since: u64,
 }
 
 impl LoginHealth {
     pub fn flagged(&self) -> bool {
-        self.reused > 0 || self.weak.is_some() || self.no_totp || self.old || self.breaches > 0
+        self.reused > 0
+            || self.weak.is_some()
+            || self.no_totp
+            || self.old
+            || self.breaches > 0
+            || self.unused_since > 0
+    }
+
+    fn at_risk(&self) -> bool {
+        self.reused > 0 || self.weak.is_some() || self.old || self.breaches > 0
     }
 }
 
@@ -464,6 +478,8 @@ pub struct Report {
     pub no_totp: u32,
     pub old: u32,
     pub breached: u32,
+    /// Not used for half a year (SPEC.md 6.28).
+    pub unused: u32,
     /// Logins looked at (live, not a file, with a password).
     pub checked: u32,
     /// Flagged logins whose password itself wants changing (breached,
@@ -475,7 +491,7 @@ pub struct Report {
 /// The logins health looks at: live, not a file, with a password (a code
 /// saved alone and a note have none).
 fn is_login(e: &Entry) -> bool {
-    !e.deleted && e.file.is_none() && !e.password.is_empty()
+    e.is_live() && e.file.is_none() && !e.password.is_empty()
 }
 
 /// The prefixes a breach check asks for, one per distinct password, sorted.
@@ -493,6 +509,23 @@ pub fn breach_prefixes(entries: &[Entry]) -> Vec<String> {
 /// `ranges` holds the breach check's replies by prefix; a prefix that is
 /// missing (check off, or its fetch failed) counts as not breached.
 pub fn analyze(entries: &[Entry], now: u64, ranges: &HashMap<String, String>) -> Report {
+    analyze_with_usage(entries, now, ranges, &crate::usage::Summary::default())
+}
+
+/// [`analyze`] with the use history (SPEC.md 6.28): each login's uses in the
+/// last 90 days, the logins not used for half a year flagged as unused, and
+/// the flagged logins whose password wants changing ordered by those uses,
+/// most first, ahead of the rest.
+pub fn analyze_with_usage(
+    entries: &[Entry],
+    now: u64,
+    ranges: &HashMap<String, String>,
+    usage: &crate::usage::Summary,
+) -> Report {
+    // Unused needs half a year of counting first.
+    let counting = usage
+        .since
+        .is_some_and(|s| now.saturating_sub(s) >= crate::usage::UNUSED_AFTER_SECS);
     let logins: Vec<&Entry> = entries.iter().filter(|e| is_login(e)).collect();
     let mut uses: HashMap<&str, u32> = HashMap::new();
     for e in &logins {
@@ -516,7 +549,8 @@ pub fn analyze(entries: &[Entry], now: u64, ranges: &HashMap<String, String>) ->
             id: e.id.clone(),
             reused: if n > 1 { n } else { 0 },
             weak,
-            no_totp: e.totp.is_none(),
+            // A second factor by SMS, email or key counts as one.
+            no_totp: e.totp.is_none() && e.second_factor.is_none(),
             // When the password itself last changed: the history says so
             // once it has changed (6.15); before that, the last edit.
             old: now.saturating_sub(
@@ -525,6 +559,21 @@ pub fn analyze(entries: &[Entry], now: u64, ranges: &HashMap<String, String>) ->
                     .map_or(e.updated_at, |p| p.replaced_at),
             ) > OLD_AFTER_SECS,
             breaches,
+            uses: usage.recent.get(&e.id).copied().unwrap_or(0),
+            unused_since: {
+                let last = usage
+                    .last_used
+                    .get(&e.id)
+                    .copied()
+                    .unwrap_or(0)
+                    .max(e.updated_at)
+                    .max(e.created_at);
+                if counting && now.saturating_sub(last) > crate::usage::UNUSED_AFTER_SECS {
+                    last
+                } else {
+                    0
+                }
+            },
         };
         if !h.flagged() {
             continue;
@@ -534,9 +583,20 @@ pub fn analyze(entries: &[Entry], now: u64, ranges: &HashMap<String, String>) ->
         report.no_totp += h.no_totp as u32;
         report.old += h.old as u32;
         report.breached += (h.breaches > 0) as u32;
-        report.at_risk += (h.reused > 0 || h.weak.is_some() || h.old || h.breaches > 0) as u32;
+        report.unused += (h.unused_since > 0) as u32;
+        report.at_risk += h.at_risk() as u32;
         report.logins.push(h);
     }
+    // Busy first: the ones to change by uses, most first; then the rest, as given.
+    report.logins.sort_by(|a, b| {
+        b.at_risk().cmp(&a.at_risk()).then_with(|| {
+            if a.at_risk() {
+                b.uses.cmp(&a.uses)
+            } else {
+                std::cmp::Ordering::Equal
+            }
+        })
+    });
     report
 }
 

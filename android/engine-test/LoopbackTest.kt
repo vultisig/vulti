@@ -34,6 +34,8 @@ fun main(args: Array<String>) {
         else if (args.firstOrNull() == "drop") lockedDropTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `recent`: only Recent and last used across devices.
         else if (args.firstOrNull() == "recent") recentSyncTest(LocalNet())
+        // `history`: only use history, Retired and the second factor (SPEC.md 6.28).
+        else if (args.firstOrNull() == "history") historyTest(LocalNet())
         else if (args.firstOrNull() == "share") shareTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `recent`: only Recent shared between the devices of a vault.
         else if (args.firstOrNull() == "recent") recentSyncTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
@@ -438,6 +440,7 @@ fun runAll() {
     emergencyTest(net)
     twoDeviceTest(net)
     oneDeviceTest(net)
+    historyTest(net)
 }
 
 /** What a browser sends through Credential Manager and what it gets back (WebAuthn.kt), for the passkey [pk] that sign-in [found]. */

@@ -11,7 +11,7 @@ extension HealthModel {
     convenience init(model: AppModel) {
         self.init()
         sub = model.$contents.sink { [weak self, weak model] c in
-            self?.update(c.entries, unlocked: model?.isUnlocked ?? false)
+            self?.update(c.entries, unlocked: model?.isUnlocked ?? false, usage: c.usage)
         }
     }
 }
@@ -32,6 +32,12 @@ enum HealthWords {
     }
     static let old = "Unchanged for over a year"
     static let noTotp = "No one-time code"
+    static let retire = "Retire"
+    static let retireLine = "Retire it if the account is gone or you no longer use it. It leaves the list, Get and AutoFill, and stays under Retired."
+    /// "Not used since March 2026" (SPEC.md 6.28).
+    static func unused(_ since: UInt64) -> String {
+        "Not used since " + Date(timeIntervalSince1970: TimeInterval(since)).formatted(.dateTime.month(.wide).year())
+    }
 
     /// Every line for one login, most serious first.
     static func lines(_ h: LoginHealth) -> [(icon: String, text: String, serious: Bool)] {
@@ -41,13 +47,14 @@ enum HealthWords {
         if let w = h.weak { out.append(("lock.open", "Weak. \(w)", true)) }
         if h.old { out.append(("clock", old, false)) }
         if h.noTotp { out.append(("number.circle", noTotp, false)) }
+        if h.unusedSince > 0 { out.append(("moon.zzz", unused(h.unusedSince), false)) }
         return out
     }
 }
 
 /// The issues of the page, in its order.
 enum HealthIssue: CaseIterable, Identifiable {
-    case breached, reused, weak, old, noTotp
+    case breached, reused, weak, old, noTotp, unused
     var id: Self { self }
     var title: String {
         switch self {
@@ -56,6 +63,7 @@ enum HealthIssue: CaseIterable, Identifiable {
         case .weak: "Weak"
         case .old: "Old"
         case .noTotp: "No one-time code"
+        case .unused: "Not used in 6 months"
         }
     }
     func has(_ h: LoginHealth) -> Bool {
@@ -65,6 +73,7 @@ enum HealthIssue: CaseIterable, Identifiable {
         case .weak: h.weak != nil
         case .old: h.old
         case .noTotp: h.noTotp
+        case .unused: h.unusedSince > 0
         }
     }
     func count(_ r: PasswordHealth) -> UInt32 {
@@ -74,6 +83,7 @@ enum HealthIssue: CaseIterable, Identifiable {
         case .weak: r.weak
         case .old: r.old
         case .noTotp: r.noTotp
+        case .unused: r.unused
         }
     }
 }
@@ -169,6 +179,28 @@ struct HealthPage: View {
                 Text("Reused and weak passwords")
             } footer: {
                 Text("Each login shows what is wrong with it on its own page.")
+            }
+            let unused = r.logins.filter { $0.unusedSince > 0 }
+            if !unused.isEmpty {
+                Section {
+                    ForEach(unused, id: \.id) { h in
+                        if let e = byId[h.id] {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(e.host.isEmpty ? "—" : Sites.shown(e.host))
+                                    Text([e.username.isEmpty ? nil : e.username, HealthWords.unused(h.unusedSince)].compactMap { $0 }.joined(separator: " · "))
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Button(HealthWords.retire) { model.setRetired(e, true) }
+                            }
+                        }
+                    }
+                } header: {
+                    Text("Not used in 6 months (\(r.unused))")
+                } footer: {
+                    Text(HealthWords.retireLine)
+                }
             }
             if plan.toChange > 0 {
                 Section("Estimated time to change") {
@@ -279,7 +311,10 @@ struct HealthPage: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            if issue != .noTotp { ChangePasswordButton(entry: e, small: true) }
+            if issue == .unused {
+                Button(HealthWords.retire) { model.setRetired(e, true) }
+                    .buttonStyle(.borderless).font(.caption).foregroundStyle(Palette.primary)
+            } else if issue != .noTotp { ChangePasswordButton(entry: e, small: true) }
         }
     }
 
@@ -287,6 +322,7 @@ struct HealthPage: View {
         let extra: String? = switch issue {
         case .breached: HealthWords.breached(h.breaches)
         case .reused: HealthWords.reused(h.reused)
+        case .unused: HealthWords.unused(h.unusedSince)
         default: nil
         }
         return [e.username.isEmpty ? nil : e.username, extra].compactMap { $0 }.joined(separator: " · ")
@@ -297,6 +333,8 @@ struct HealthPage: View {
 struct HealthSection: View {
     @ObservedObject var health: HealthModel
     let entry: Entry
+    /// Retire, shown when the login is unused (SPEC.md 6.28).
+    var retire: (() -> Void)? = nil
 
     var body: some View {
         let lines = health.health(of: entry.id).map(HealthWords.lines) ?? []
@@ -309,6 +347,10 @@ struct HealthSection: View {
                         .foregroundStyle(l.serious ? Palette.error : Palette.onSurfaceVariant)
                 }
                 ChangePasswordButton(entry: entry)
+                if let retire, (health.health(of: entry.id)?.unusedSince ?? 0) > 0 {
+                    Button(HealthWords.retire, systemImage: "archivebox", action: retire)
+                        .buttonStyle(.borderless).foregroundStyle(Palette.primary)
+                }
             } footer: {
                 if opens { Text(HealthWords.afterChange) }
             }

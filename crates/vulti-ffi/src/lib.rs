@@ -716,6 +716,58 @@ pub struct Entry {
     /// that a code is needed, never a code. Always false in a vault.
     #[uniffi(default = false)]
     pub owner_code: bool,
+    /// Retired (SPEC.md 6.28): put away at these Unix seconds, 0 when not.
+    /// A retired entry leaves the list, Get, fill and health; the list's
+    /// Retired filter shows it, with Restore (set 0).
+    #[uniffi(default = 0)]
+    pub retired_at: u64,
+    /// The login's second factor when it is not a code Vulti holds: SMS,
+    /// email, a security key (SPEC.md 6.28). Keep it on an edit that does
+    /// not touch it.
+    #[uniffi(default = None)]
+    pub second_factor: Option<SecondFactor>,
+}
+
+/// How a site asks for a second factor (SPEC.md 6.28).
+#[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]
+pub struct SecondFactor {
+    /// One of `second_factor_methods()`: "app", "sms", "email", "key", "other".
+    pub method: String,
+    /// Where it goes: a phone number, an address, which key. May be empty.
+    pub detail: String,
+}
+
+impl From<SecondFactor> for vault::SecondFactor {
+    fn from(f: SecondFactor) -> Self {
+        Self { method: f.method, detail: f.detail }
+    }
+}
+
+impl From<vault::SecondFactor> for SecondFactor {
+    fn from(f: vault::SecondFactor) -> Self {
+        Self { method: f.method, detail: f.detail }
+    }
+}
+
+/// The second-factor methods, in menu order.
+#[uniffi::export]
+pub fn second_factor_methods() -> Vec<String> {
+    vault::SECOND_FACTOR_METHODS.iter().map(|s| s.to_string()).collect()
+}
+
+/// A method's words: "Authenticator app", "Text message", "Email",
+/// "Security key", "Other"; the method itself when unknown.
+#[uniffi::export]
+pub fn second_factor_label(method: String) -> String {
+    match method.as_str() {
+        "app" => "Authenticator app",
+        "sms" => "Text message",
+        "email" => "Email",
+        "key" => "Security key",
+        "other" => "Other",
+        _ => return method,
+    }
+    .to_string()
 }
 
 /// One earlier password of a login.
@@ -1009,6 +1061,8 @@ impl From<Entry> for vault::Entry {
             edit_of: e.edit_of,
             password_history: e.password_history.into_iter().map(Into::into).collect(),
             item: e.item.map(Into::into),
+            retired_at: e.retired_at,
+            second_factor: e.second_factor.map(Into::into),
         }
     }
 }
@@ -1036,6 +1090,8 @@ impl From<vault::Entry> for Entry {
             password_history: e.password_history.into_iter().map(Into::into).collect(),
             item: e.item.map(Into::into),
             login_url: e.login_url,
+            retired_at: e.retired_at,
+            second_factor: e.second_factor.map(Into::into),
         }
     }
 }
@@ -2005,6 +2061,13 @@ impl UnlockedVault {
             }
         }
         got.entries.retain(|e| recent_of(&e.id).is_none());
+        // Use history records (SPEC.md 6.28): each device's, newest winning.
+        let usage: Vec<UsageRecord> = got
+            .entries
+            .iter()
+            .filter_map(|e| Some(UsageRecord { device: uses_of(&e.id)?, notes: e.notes.clone() }))
+            .collect();
+        got.entries.retain(|e| uses_of(&e.id).is_none());
         // Activity records: what happened, never logins.
         let activity = activity::events_of(&got.entries)
             .into_iter()
@@ -2071,7 +2134,7 @@ impl UnlockedVault {
             let live: std::collections::HashSet<&str> = got
                 .entries
                 .iter()
-                .filter(|e| !e.deleted && device_of(&e.id).is_none())
+                .filter(|e| !e.deleted && e.retired_at == 0 && device_of(&e.id).is_none())
                 .map(|e| e.id.as_str())
                 .collect();
             let mut r: Vec<RecentUse> = used
@@ -2089,6 +2152,7 @@ impl UnlockedVault {
             activity,
             recent,
             last_used,
+            usage,
             decoy,
             devices,
             shared,
@@ -2180,6 +2244,100 @@ const RECENT_KEPT: usize = 20;
 /// How many uses a device's Recent record keeps: its newest, so each entry's
 /// last use (`VaultContents.last_used`) outlives Recent's 20.
 const USES_KEPT: usize = 500;
+
+const USES_ENTRY_PREFIX: &str = "vulti-uses-";
+
+/// The device id a use history record is for, or None for any other entry.
+fn uses_of(id: &str) -> Option<u8> {
+    id.strip_prefix(USES_ENTRY_PREFIX)?.parse().ok()
+}
+
+/// One device's use history record (SPEC.md 6.28), as `VaultContents.usage`
+/// carries it. Pass it back; never shown.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct UsageRecord {
+    pub device: u8,
+    pub notes: String,
+}
+
+fn usage_records(usage: &[UsageRecord]) -> Vec<(u8, vulti_core::usage::Record)> {
+    usage
+        .iter()
+        .filter_map(|u| Some((u.device, vulti_core::usage::Record::parse(&u.notes)?)))
+        .collect()
+}
+
+/// The record that adds device `device`'s own uses (`own`: its own Recent,
+/// entry id to when) to its use history, at `at` (newer than its last
+/// record). `None` when nothing is new: write nothing. Write it when the
+/// Recent record is written, and save it the same way.
+#[uniffi::export]
+pub fn uses_entry(device: u8, usage: Vec<UsageRecord>, own: Vec<RecentUse>, at: u64) -> Option<Entry> {
+    let prev = usage_records(&usage).into_iter().find(|(d, _)| *d == device).map(|(_, r)| r);
+    let own: Vec<(String, u64)> = own.into_iter().map(|u| (u.id, u.used_at)).collect();
+    let r = vulti_core::usage::add(prev, &own, at)?;
+    Some(Entry {
+        id: format!("{USES_ENTRY_PREFIX}{device}"),
+        notes: r.to_notes(),
+        created_at: at,
+        updated_at: at,
+        ..Entry::default()
+    })
+}
+
+/// What a login's detail says about its uses (SPEC.md 6.28).
+#[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]
+pub struct EntryUsage {
+    /// Uses in the last two years, every device.
+    pub total: u32,
+    /// Uses in the last 90 days.
+    pub recent: u32,
+    /// Its last use, Unix seconds; 0 for none counted.
+    pub last_used: u64,
+    /// Uses per month, 12, the current month last.
+    pub months: Vec<u32>,
+    /// Uses per device, most first.
+    pub devices: Vec<DeviceUses>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct DeviceUses {
+    /// The device's id (`VaultContents.devices` names it).
+    pub device: u8,
+    pub count: u32,
+}
+
+/// Entry `id`'s uses on every device, at `now`.
+#[uniffi::export]
+pub fn entry_usage(usage: Vec<UsageRecord>, id: String, now: u64) -> EntryUsage {
+    let u = vulti_core::usage::entry_usage(&usage_records(&usage), &id, now);
+    EntryUsage {
+        total: u.total,
+        recent: u.recent,
+        last_used: u.last_used,
+        months: u.months,
+        devices: u.devices.into_iter().map(|(device, count)| DeviceUses { device, count }).collect(),
+    }
+}
+
+/// "Used 23 times · mostly on iPhone": the detail's line, from `entry_usage`
+/// and the devices' names (`VaultContents.devices`); `None` with no uses.
+/// "mostly on" only with more than one device and one that has over half.
+#[uniffi::export]
+pub fn usage_line(usage: EntryUsage, devices: Vec<DeviceSeen>) -> Option<String> {
+    if usage.total == 0 {
+        return None;
+    }
+    let mut s = if usage.total == 1 { "Used once".to_string() } else { format!("Used {} times", usage.total) };
+    if usage.devices.len() > 1 {
+        if let Some(top) = usage.devices.first().filter(|d| d.count * 2 > usage.total) {
+            if let Some(name) = devices.iter().find(|d| d.id == top.device).map(|d| d.name.trim()).filter(|n| !n.is_empty()) {
+                s.push_str(&format!(" · mostly on {name}"));
+            }
+        }
+    }
+    Some(s)
+}
 
 /// The device id a Recent record is for, or None for any other entry.
 fn recent_of(id: &str) -> Option<u8> {
@@ -3458,6 +3616,10 @@ pub struct VaultContents {
     /// entry never used, or not among any device's last 500 uses, is not here.
     #[uniffi(default = [])]
     pub last_used: Vec<RecentUse>,
+    /// Every device's use history record (SPEC.md 6.28), for `entry_usage`,
+    /// `uses_entry` and `password_health`. Opaque.
+    #[uniffi(default = [])]
+    pub usage: Vec<UsageRecord>,
     /// What this vault shares and with whom. `None` until something is
     /// shared for the first time.
     #[uniffi(default = None)]

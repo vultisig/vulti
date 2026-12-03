@@ -1639,6 +1639,18 @@ of the vault.
   used" (`docs/APP-UI.md`). The app takes the newer of that and its own list.
 - **The decoy vault** has its own records in its own log, like everything
   else in it.
+- **Use history** (SPEC.md 6.28). With its Recent record, a device writes
+  `usesEntry(device, usage: VaultContents.usage, own: <its Recent uses>,
+  at)` when its own counts changed: one record per device
+  (`vulti-uses-<id>`), uses per day for two years, at most one an hour
+  for an entry. `reconcile` keeps it out of `entries`; `VaultContents.usage`
+  holds every device's. `entryUsage(usage, id, now)` merges them for a
+  detail, `usageLine` words it, and `passwordHealth(..., usage)` uses
+  them for "unused" and the order.
+- **Retired and second factor** (SPEC.md 6.28): `Entry.retiredAt` (0 =
+  not retired) and `Entry.secondFactor` (`method`, `detail`) are ordinary
+  entry fields. A retired entry is left out of Recent, the quick store and
+  health; the apps filter it from the list but under Retired.
 
 ## Activity
 

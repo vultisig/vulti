@@ -132,11 +132,11 @@ object Fixtures {
     /** Two of five logins need a new password: one breached and reused, one weak and reused. */
     val health = uniffi.vulti_ffi.PasswordHealth(
         logins = listOf(
-            uniffi.vulti_ffi.LoginHealth("a2", 2u, null, true, false, 3uL),
-            uniffi.vulti_ffi.LoginHealth("a3", 2u, "Too short.", true, true, 0uL),
-            uniffi.vulti_ffi.LoginHealth("a1", 0u, null, false, false, 0uL),
+            uniffi.vulti_ffi.LoginHealth("a2", 2u, null, true, false, 3uL, 0u, 0uL),
+            uniffi.vulti_ffi.LoginHealth("a3", 2u, "Too short.", true, true, 0uL, 0u, 0uL),
+            uniffi.vulti_ffi.LoginHealth("a1", 0u, null, false, false, 0uL, 0u, 0uL),
         ),
-        reused = 2u, weak = 1u, noTotp = 2u, old = 1u, breached = 1u, checked = 5u, atRisk = 2u,
+        reused = 2u, weak = 1u, noTotp = 2u, old = 1u, breached = 1u, checked = 5u, atRisk = 2u, unused = 0u,
     )
 
     val activity = listOf(
@@ -295,7 +295,7 @@ class FakeActions(initial: UiState) : DesktopActions {
     override fun openSettings() = note("openSettings")
     override fun openRename() = note("openRename")
     override fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?,
-                           loginPage: String) = note("saveEntry:$site" + if (loginPage.isEmpty()) "" else ":$loginPage")
+                           loginPage: String, secondFactor: uniffi.vulti_ffi.SecondFactor?) = note("saveEntry:$site" + if (loginPage.isEmpty()) "" else ":$loginPage")
     override fun openAddItem(kind: String) = note("openAddItem:$kind")
     override fun saveItem(id: String?, kind: String, title: String, fields: Map<String, String>, notes: String) =
         note("saveItem:$id:$kind:$title:${fields.toSortedMap()}")

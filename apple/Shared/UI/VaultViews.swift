@@ -296,9 +296,7 @@ struct VaultList: View {
             if !recent.isEmpty {
                 Section {
                     ForEach(recent, id: \.id) { e in entryRow(e).id("recent:" + e.id) }
-                } header: {
-                    Label("Recent", systemImage: RecentMark.symbol)
-                }
+                } header: { RecentMark.header }
             }
             if list.letters.isEmpty {
                 ForEach(list.sections) { sec in section(sec) }
@@ -317,10 +315,18 @@ struct VaultList: View {
             // The Mac's grouped form draws every row at once: a short search in a big
             // vault would draw thousands at each keystroke. The first ones, then Show more.
             // Those in Recent first, each with the clock.
+            // Recent is its own group, apart from the rest (docs/APP-UI.md "Recent groups").
             let all = list.flat
             let recentIds = list.recentIds
+            let rows = Array(all.prefix(flatShown))
+            let recentRows = rows.filter { recentIds.contains($0.id) }
+            if !recentRows.isEmpty {
+                Section {
+                    ForEach(recentRows, id: \.id) { e in entryRow(e, recent: true).id("recent:" + e.id) }
+                } header: { RecentMark.header }
+            }
             Section {
-                ForEach(all.prefix(flatShown), id: \.id) { e in entryRow(e, recent: recentIds.contains(e.id)) }
+                ForEach(rows.filter { !recentIds.contains($0.id) }, id: \.id) { e in entryRow(e) }
                 if all.count > flatShown {
                     Button {
                         flatShown += EntryList.flatMore
@@ -331,6 +337,8 @@ struct VaultList: View {
                     .buttonStyle(.borderless)
                     #endif
                 }
+            } header: {
+                if !recentRows.isEmpty { Text("All") }
             }
         }
     }
@@ -630,6 +638,10 @@ struct RecentMark: View {
             .accessibilityLabel("Recent")
     }
 
+    /// The Recent group's header (docs/APP-UI.md "Recent groups"): every
+    /// list that shows Recent shows it as its own group, apart from All.
+    static var header: some View { Label("Recent", systemImage: symbol) }
+
     /// `text` with the clock after it when `recent`.
     @ViewBuilder static func after<T: View>(_ recent: Bool, @ViewBuilder _ text: () -> T) -> some View {
         if recent {
@@ -865,6 +877,16 @@ struct EntryDetail: View {
 
     var body: some View {
         Form { Group {
+            // Retired (SPEC.md 6.28): said first, with Restore.
+            if entry.retiredAt > 0 {
+                Section {
+                    HStack {
+                        Text("Retired \(Date(timeIntervalSince1970: TimeInterval(entry.retiredAt)).formatted(date: .abbreviated, time: .omitted))")
+                        Spacer()
+                        Button("Restore") { model.setRetired(entry, false) }.vultiAction()
+                    }
+                }
+            }
             if let pk = entry.passkey {
                 Section {
                     LabeledContent("Account", value: pk.userName.isEmpty ? "—" : pk.userName)
@@ -884,7 +906,14 @@ struct EntryDetail: View {
             if let totp = entry.totp {
                 Section { TotpRow(totp: totp) }
             }
-            HealthSection(health: model.health, entry: entry)
+            if let f = entry.secondFactor {
+                Section {
+                    LabeledContent("Other two-factor",
+                                   value: [secondFactorLabel(method: f.method), f.detail].filter { !$0.isEmpty }.joined(separator: " · "))
+                }
+            }
+            HealthSection(health: model.health, entry: entry, retire: { retire() })
+            UsageSection(model: model, id: entry.id)
             if entry.passkey == nil || !entry.password.isEmpty { OpenSiteSection(entry: entry) }
             if !entry.notes.isEmpty {
                 Section("Notes") { Text(entry.notes).textSelection(.enabled) }
@@ -912,6 +941,10 @@ struct EntryDetail: View {
                 }
             }
             Section {
+                // Retire (SPEC.md 6.28): the account is gone or unused; it leaves the list, Get and AutoFill.
+                if entry.retiredAt == 0 && entry.passkey == nil {
+                    Button("Retire", systemImage: "archivebox") { retire() }.vultiAction()
+                }
                 Button("Delete", role: .destructive) { confirmDelete = true }.vultiDestructive()
             }
         }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
@@ -930,6 +963,56 @@ struct EntryDetail: View {
                 if !path.isEmpty { path.removeLast() }
             }
         }
+    }
+}
+
+extension EntryDetail {
+    /// Retire, then back to the list, where it no longer shows.
+    func retire() {
+        model.setRetired(entry, true)
+        if !path.isEmpty { path.removeLast() }
+    }
+}
+
+/// A login's uses (SPEC.md 6.28): "Used 23 times · mostly on iPhone", how
+/// many in the last 90 days, and a bar a month for the last 12. Nothing
+/// when no use was counted.
+struct UsageSection: View {
+    @ObservedObject var model: AppModel
+    let id: String
+
+    var body: some View {
+        if let (u, line) = model.usage(id), u.total > 0, let line {
+            Section("Use") {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(line)
+                    Text(u.recent == 0 ? "None in the last 90 days" : "\(u.recent) in the last 90 days")
+                        .font(.callout).foregroundStyle(.secondary)
+                    UsageBars(months: u.months.map(Int.init)).padding(.top, 6)
+                }
+            }
+        }
+    }
+}
+
+/// A bar a month, the current month last, scaled to the busiest; months without a use are a thin line.
+struct UsageBars: View {
+    let months: [Int]
+    var body: some View {
+        let top = max(months.max() ?? 0, 1)
+        GeometryReader { g in
+            HStack(alignment: .bottom, spacing: 4) {
+                ForEach(Array(months.enumerated()), id: \.offset) { _, c in
+                    RoundedRectangle(cornerRadius: 1.5)
+                        .fill(c == 0 ? Palette.outlineVariant : Palette.primary)
+                        .frame(height: c == 0 ? 2 : max(3, g.size.height * CGFloat(c) / CGFloat(top)))
+                }
+            }
+            .frame(maxHeight: .infinity, alignment: .bottom)
+        }
+        .frame(height: 40)
+        .accessibilityElement()
+        .accessibilityLabel("Uses per month, last 12 months: \(months.map(String.init).joined(separator: ", "))")
     }
 }
 
@@ -993,6 +1076,9 @@ struct EntryForm: View {
     @State private var saving = false
     @State private var answered = false
     @State private var totp: Totp?
+    /// Two-factor that is not a code here (SPEC.md 6.28): "" for none.
+    @State private var factorMethod = ""
+    @State private var factorDetail = ""
     @State private var addingCode = false
     @State private var codeError: String?
     #if os(iOS)
@@ -1073,6 +1159,16 @@ struct EntryForm: View {
                 if !locked {
                     Toggle("Quick access", isOn: $quick)
                     Section("One-time code") { oneTimeCodeSection }
+                    Section("Other two-factor") {
+                        Picker("Method", selection: $factorMethod) {
+                            Text("None").tag("")
+                            ForEach(secondFactorMethods(), id: \.self) { m in Text(secondFactorLabel(method: m)).tag(m) }
+                        }
+                        if !factorMethod.isEmpty {
+                            TextField(factorDetailLabel, text: $factorDetail)
+                                .autocorrectionDisabled()
+                        }
+                    }
                 }
                 if lockedEdit {
                     Section { EmptyView() } footer: { Text("Approve at next unlock.") }
@@ -1153,7 +1249,23 @@ struct EntryForm: View {
         return locked ? hasSite && !password.isEmpty : hasSite || !notes.isEmpty
     }
 
+    private var factorDetailLabel: String {
+        switch factorMethod {
+        case "sms": "Phone number"
+        case "email": "Email address"
+        case "app": "Which app"
+        case "key": "Which key"
+        default: "How"
+        }
+    }
+
+    private var secondFactor: SecondFactor? {
+        factorMethod.isEmpty ? nil
+            : SecondFactor(method: factorMethod, detail: factorDetail.trimmingCharacters(in: .whitespaces))
+    }
+
     private func fill() {
+        if let f = editing?.secondFactor { factorMethod = f.method; factorDetail = f.detail }
         if let e = editing {
             // The full login address when there is one: Site is where the login is.
             site = e.loginUrl ?? e.host; username = e.username; password = e.password; notes = e.notes; quick = e.quick; totp = e.totp
@@ -1166,8 +1278,10 @@ struct EntryForm: View {
 
     private func save() {
         if let e = editing {
-            model.save(EntryList.edited(e, site: site, username: username, password: password, notes: notes,
-                                        quick: quick, totp: totp, loginPage: site))
+            var x = EntryList.edited(e, site: site, username: username, password: password, notes: notes,
+                                     quick: quick, totp: totp, loginPage: site)
+            x.secondFactor = secondFactor
+            model.save(x)
             close(saved: true)
             return
         }
@@ -1178,7 +1292,8 @@ struct EntryForm: View {
                                      totp: locked ? (lockedEdit ? totp : nil) : totp,
                                      editOf: lockedEdit ? draft?.username : nil,
                                      toShared: lockedEdit ? draft?.shared == true : (saveToChoice != nil ? saveToShared : nil),
-                                     loginPage: lockedEdit ? "" : site)
+                                     loginPage: lockedEdit ? "" : site,
+                                     secondFactor: locked ? nil : secondFactor)
             saving = false
             if ok { close(saved: true) }
         }
@@ -1889,12 +2004,30 @@ struct SitePage: View {
     }
 
     @ViewBuilder private var content: some View {
-        if !logins.isEmpty {
+        // Recent as its own group, apart from All (docs/APP-UI.md "Recent groups").
+        let recent = logins.filter { model.recentUsed[$0.id] != nil }
+        let rest = logins.filter { model.recentUsed[$0.id] == nil }
+        if recent.isEmpty || rest.isEmpty {
+            if !logins.isEmpty {
+                Section {
+                    ForEach(logins, id: \.id) { e in row(e) }
+                        .listRowBackground(Palette.surfaceContainerHigh)
+                } header: {
+                    header
+                }
+            }
+        } else {
             Section {
-                ForEach(logins, id: \.id) { e in row(e) }
+                ForEach(recent, id: \.id) { e in row(e) }
                     .listRowBackground(Palette.surfaceContainerHigh)
             } header: {
-                header
+                VStack(alignment: .leading, spacing: 4) { header; RecentMark.header }
+            }
+            Section {
+                ForEach(rest, id: \.id) { e in row(e) }
+                    .listRowBackground(Palette.surfaceContainerHigh)
+            } header: {
+                Text("All")
             }
         }
     }

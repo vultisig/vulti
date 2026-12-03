@@ -574,7 +574,7 @@ actor QuickTier {
     /// logins, or puts a login in or out of Recent, is a new store; one
     /// that only moves sites is not.
     static func order(_ entries: [Entry], recent: Set<String> = []) -> [String] {
-        entries.filter { $0.quick && !$0.deleted }
+        entries.filter { $0.quick && $0.isLive }
             .compactMap { (e: Entry) -> (String, String)? in
                 guard let host = try? normalizeHost(host: e.passkey?.rpId ?? e.host) else { return nil }
                 let mark = recent.contains(e.id) ? "\u{0}recent" : ""
@@ -589,14 +589,14 @@ actor QuickTier {
 
     /// A card the core's rebuild writes: live, of kind "card", with a number.
     static func isQuickCard(_ e: Entry) -> Bool {
-        !e.deleted && e.item?.kind == "card"
+        e.isLive && e.item?.kind == "card"
             && !(e.item?.fields["number"]?.trimmingCharacters(in: .whitespaces).isEmpty ?? true)
     }
 
     /// Any item the core's rebuild writes: a card, an ID, a Wi-Fi network, a
     /// secure note or an SSH key (SPEC.md 6.25).
     static func isQuickItem(_ e: Entry) -> Bool {
-        isQuickCard(e) || (!e.deleted && ["identity", "wifi", "note", "ssh"].contains(e.item?.kind ?? ""))
+        isQuickCard(e) || (e.isLive && ["identity", "wifi", "note", "ssh"].contains(e.item?.kind ?? ""))
     }
 
     /// The word each kind is also found by.
@@ -668,9 +668,9 @@ actor QuickTier {
     /// Must match what the core's rebuild writes (a site with only a code
     /// still takes a slot and a key operation).
     static func quickSites(_ entries: [Entry]) -> Int {
-        let sites = Set(entries.filter { $0.quick && !$0.deleted && (!$0.password.isEmpty || $0.totp != nil || $0.passkey != nil) }
+        let sites = Set(entries.filter { $0.quick && $0.isLive && (!$0.password.isEmpty || $0.totp != nil || $0.passkey != nil) }
             .compactMap { try? normalizeHost(host: $0.passkey?.rpId ?? $0.host) })
-        let files = Set(entries.filter { !$0.deleted }.compactMap { $0.file?.label }
+        let files = Set(entries.filter { $0.isLive }.compactMap { $0.file?.label }
             .map { $0.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ") }
             .filter { !$0.isEmpty && !$0.contains(".") })
         // Items: a name slot per title, one per kind's word, and an ID's kind of document
@@ -893,4 +893,10 @@ private final class RootCache: @unchecked Sendable {
 enum AddedCode: Equatable, Sendable {
     case saved(username: String, locked: Bool)
     case pick([String])
+}
+
+extension Entry {
+    /// Not deleted and not retired (SPEC.md 6.28): what quick access, Get,
+    /// AutoFill and health see.
+    var isLive: Bool { !deleted && retiredAt == 0 }
 }

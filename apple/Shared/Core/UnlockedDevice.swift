@@ -329,6 +329,9 @@ final class UnlockedDevice: @unchecked Sendable {
     /// This device's Recent as it last wrote its record, and that record's time.
     private var sharedUses: [RecentUse]?
     private var sharedAt: UInt64 = 0
+    /// This device's use history record as it last wrote it (SPEC.md 6.28):
+    /// newer than the contents' until that save comes back.
+    private var sharedHistory: UsageRecord?
 
     /// After an open (`VaultStore.noteUsed`): this device's Recent (`mine`,
     /// entry id to when it was opened here) into the vault as its own record
@@ -342,26 +345,43 @@ final class UnlockedDevice: @unchecked Sendable {
     func shareRecent(_ mine: [String: UInt64]) {
         guard !mine.isEmpty else { return }
         let me = session.stored.deviceId
-        let at: (UInt64, [RecentUse])? = lock.withLock {
+        let at: (UInt64, [RecentUse]?, Entry?)? = lock.withLock {
+            let at = max(UInt64(Date().timeIntervalSince1970), sharedAt + 1)
+            // Its use history (SPEC.md 6.28): its own uses, one an hour per entry; nil when none is new.
+            var usage = _state.contents.usage.filter { $0.device != me }
+            if let mineNow = sharedHistory ?? _state.contents.usage.first(where: { $0.device == me }) { usage.append(mineNow) }
+            let history = usesEntry(device: me, usage: usage,
+                                    own: mine.map { RecentUse(id: $0.key, usedAt: $0.value) }, at: at)
+            if let history { sharedHistory = UsageRecord(device: me, notes: history.notes) }
             // Its own uses with every use the vault knows of, so the record
             // keeps each entry's last use (`lastUsed`).
             let known = Dictionary(_state.contents.lastUsed.map { ($0.id, $0.usedAt) }, uniquingKeysWith: max)
             let all = known.merging(mine, uniquingKeysWith: max)
             let uses = Array(all.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
                 .prefix(EntryList.usesKept).map { RecentUse(id: $0.key, usedAt: $0.value) })
-            guard uses != sharedUses else { return nil }
             // Uses the vault has only older (or none) of; a reopen of its top
             // login within the hour changes nothing shown.
             let newer = mine.filter { (known[$0.key] ?? 0) < $0.value }
             let top = _state.contents.recent.first
-            if newer.isEmpty { return nil }
-            if let top, newer.count == 1, let t = newer[top.id], t < top.usedAt + EntryList.reuseWriteAfter { return nil }
-            let at = max(UInt64(Date().timeIntervalSince1970), sharedAt + 1)
-            sharedUses = uses; sharedAt = at
-            return (at, uses)
+            var recentToo = uses != sharedUses && !newer.isEmpty
+            if recentToo, let top, newer.count == 1, let t = newer[top.id], t < top.usedAt + EntryList.reuseWriteAfter { recentToo = false }
+            guard recentToo || history != nil else { return nil }
+            if recentToo { sharedUses = uses }
+            sharedAt = at
+            return (at, recentToo ? uses : nil, history)
         }
-        guard let (at, uses) = at else { return }
-        Task { try? await session.save(try recentEntry(device: me, uses: uses, at: at)) }
+        guard let (at, uses, history) = at else { return }
+        Task {
+            if let uses { try? await session.save(try recentEntry(device: me, uses: uses, at: at)) }
+            if let history { try? await session.save(history) }
+        }
+    }
+
+    /// What entry `id`'s detail says about its uses (SPEC.md 6.28), and its line.
+    func usage(_ id: String) -> (EntryUsage, String?) {
+        let (records, devices) = lock.withLock { (_state.contents.usage, _state.contents.devices) }
+        let u = entryUsage(usage: records, id: id, now: UInt64(Date().timeIntervalSince1970))
+        return (u, usageLine(usage: u, devices: devices))
     }
 
     /// When entry `id` was last used (detail opened, login copied or

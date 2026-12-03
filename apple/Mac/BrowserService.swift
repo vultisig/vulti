@@ -174,7 +174,7 @@ extension AppModel {
         do {
             if let device {
                 let logins = contents.entries.filter {
-                    !$0.deleted && $0.file == nil && Sites.lookupHost($0.host) == h && (username.isEmpty || $0.username == username)
+                    $0.isLive && $0.file == nil && Sites.lookupHost($0.host) == h && (username.isEmpty || $0.username == username)
                 }
                 guard let e = logins.first else { return .failure(none) }
                 if logins.count > 1 { return .success(.pick(logins.map(\.username))) }

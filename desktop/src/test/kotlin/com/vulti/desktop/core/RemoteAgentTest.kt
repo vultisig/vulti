@@ -88,11 +88,15 @@ class RemoteAgentTest : LoopbackHarness() {
         assertEquals(24, chars.length)
 
         // Edit and Add, saved here first; Get gives the new password at once.
-        val (edited, editErr) = call(mcp, "vulti_edit", mapOf("site" to "mail.example", "username" to "bot@mail.example", "password" to chars))
+        val (edited, editErr) = call(mcp, "vulti_edit", mapOf("site" to "mail.example", "username" to "bot@mail.example", "password" to chars,
+            "second_factor" to "email", "second_factor_detail" to "bot@mail.example"))
         assertFalse(editErr, edited)
+        assertTrue(call(mcp, "vulti_edit", mapOf("site" to "mail.example", "username" to "bot@mail.example", "password" to chars,
+            "second_factor" to "pigeon")).second, "an unknown second factor is refused")
         assertTrue(call(mcp, "vulti_get", mapOf("site" to "mail.example")).first.contains(chars))
         assertTrue(call(mcp, "vulti_edit", mapOf("site" to "mail.example", "username" to "nobody", "password" to "x")).second, "no such login")
-        assertFalse(call(mcp, "vulti_add", mapOf("site" to "https://new.example/signup", "username" to "bot", "password" to "n3w-pw")).second)
+        assertFalse(call(mcp, "vulti_add", mapOf("site" to "https://new.example/signup", "username" to "bot", "password" to "n3w-pw",
+            "second_factor" to "sms", "second_factor_detail" to "+1 555 0100")).second)
         assertTrue(call(mcp, "vulti_add", mapOf("site" to "new.example", "username" to "bot", "password" to "again")).second, "already there: use edit")
         assertEquals(2, agent.unsynced())
 
@@ -100,6 +104,7 @@ class RemoteAgentTest : LoopbackHarness() {
         agent.startSync()
         val taken = d.await("the add is taken in") { login(it.entries, "new.example") != null }
         assertTrue(login(taken.entries, "new.example")!!.id in taken.sharedIds, "and shared")
+        assertEquals("sms", login(taken.entries, "new.example")!!.secondFactor?.method, "an added login keeps its second factor")
         val pending = d.await("the edit waits for the owner") { s -> s.pending.any { it.host == "mail.example" } }
             .pending.single { it.host == "mail.example" }
         assertEquals("bot@mail.example", pending.editOf)
@@ -108,7 +113,9 @@ class RemoteAgentTest : LoopbackHarness() {
 
         // The owner keeps it (Update): the old password goes to history, and the agent gets the update.
         d.model.resolve(pending, SaveResolution.Update(mail.id))
-        d.await("updated") { login(it.entries, "mail.example")?.password == chars }
+        val kept = d.await("updated") { login(it.entries, "mail.example")?.password == chars }
+        assertEquals(uniffi.vulti_ffi.SecondFactor("email", "bot@mail.example"), login(kept.entries, "mail.example")!!.secondFactor,
+            "a kept edit brings its second factor")
         assertTrue(eventually(20_000) { call(mcp, "vulti_list").first.contains("new.example") }, "the new login comes back in a package")
         assertTrue(call(mcp, "vulti_get", mapOf("site" to "mail.example")).first.contains(chars))
         assertTrue(call(mcp, "vulti_status").first.startsWith("Shared by Test PC"))

@@ -166,7 +166,17 @@ enum AgentTest {
         check(((ini?["result"] as? JSON)?["serverInfo"] as? JSON)?["name"] as? String == "vulti", "mcp: initialize")
         check(await rpc(["jsonrpc": "2.0", "method": "notifications/initialized"]) == nil, "mcp: a notification has no reply")
         let tools = ((await rpc(["jsonrpc": "2.0", "id": 2, "method": "tools/list"]))?["result"] as? JSON)?["tools"] as? [JSON]
-        check(tools?.count == 8 && tools?.allSatisfy { $0["inputSchema"] != nil } == true, "mcp: eight tools, each with a schema")
+        check(tools?.count == 9 && tools?.allSatisfy { $0["inputSchema"] != nil } == true, "mcp: nine tools, each with a schema")
+        // SPEC.md 6.28: the site's 2FA path on an allowed login, then in its listing.
+        let factor = (await rpc(["jsonrpc": "2.0", "id": "f", "method": "tools/call",
+                                 "params": ["name": "vulti_set_second_factor",
+                                            "arguments": ["login_id": weak.id, "second_factor": "sms", "second_factor_detail": "+1 555 0100"]]]))?["result"] as? JSON
+        check(factor?["isError"] as? Bool == false, "mcp: set_second_factor")
+        let withFactor = try await agent.logins().first { $0.id == weak.id }
+        check(withFactor?.secondFactor == SecondFactor(method: "sms", detail: "+1 555 0100"), "mcp: the login lists its second factor")
+        let pigeon = (await rpc(["jsonrpc": "2.0", "id": "g", "method": "tools/call",
+                                  "params": ["name": "vulti_set_second_factor", "arguments": ["login_id": weak.id, "second_factor": "pigeon"]]]))?["result"] as? JSON
+        check(pigeon?["isError"] as? Bool == true, "mcp: an unknown second factor is refused")
         let list = (await rpc(["jsonrpc": "2.0", "id": "a", "method": "tools/call",
                                "params": ["name": "vulti_list_logins", "arguments": [:]]]))?["result"] as? JSON
         check(list?["isError"] as? Bool == false && ((list?["structuredContent"] as? JSON)?["logins"] as? [JSON])?.count == 1,

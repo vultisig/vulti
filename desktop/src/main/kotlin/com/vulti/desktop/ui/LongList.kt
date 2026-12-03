@@ -70,6 +70,8 @@ internal fun LazyListScope.longListItems(recent: List<Entry>, sections: List<Lis
     if (recent.isNotEmpty()) {
         stickyHeader(key = "header:recent") { ListHeader("Recent", "header-recent", recent = true) }
         items(recent, key = { "recent:" + it.id }) { e -> row(e) }
+        // Recent apart from the rest (docs/APP-UI.md "Recent groups").
+        item(key = "recent-gap") { Spacer(Modifier.padding(top = RECENT_GROUP_GAP)) }
     }
     if (rowCount(sections) < INDEX_FROM) {
         for (s in sections) section(s, row, openSite)
@@ -178,8 +180,17 @@ fun SitePage(host: String, state: UiState, a: DesktopActions) {
                     }
                 }
             }
-            // The accounts on one rounded card, inset like the main list.
-            items(logins.size, key = { logins[it].id }) { i ->
+            // The accounts on one rounded card, inset like the main list; Recent on its own card
+            // above the rest when there are both (docs/APP-UI.md "Recent groups").
+            val recentOnes = logins.filter { it.id in state.recent }
+            val groups = if (recentOnes.isEmpty() || recentOnes.size == logins.size) listOf(null to logins)
+                else listOf(true to recentOnes, false to logins.filter { it.id !in state.recent })
+            for ((isRecent, group) in groups) {
+              if (isRecent != null) item(key = "group:$isRecent") {
+                  RecentGroupHeader(isRecent, if (isRecent) Modifier else Modifier.padding(top = RECENT_GROUP_GAP))
+              }
+              items(group.size, key = { group[it].id }) { i ->
+                val logins = group
                 val e = logins[i]
                 val shared = e.passkey == null && e.id in state.sharedIds
                 val inDecoy = e.id in state.decoyIds
@@ -210,6 +221,7 @@ fun SitePage(host: String, state: UiState, a: DesktopActions) {
                     }
                     if (i != logins.lastIndex) HorizontalDivider(Modifier.padding(start = 60.dp), color = c.outlineVariant.copy(alpha = 0.5f))
                 }
+              }
             }
         }
     }

@@ -45,6 +45,7 @@ pub mod sharing;
 pub mod sync;
 pub mod totp;
 pub mod unlock;
+pub mod usage;
 pub mod vault;
 pub mod vaults;
 

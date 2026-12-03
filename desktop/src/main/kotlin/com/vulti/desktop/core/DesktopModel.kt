@@ -1506,13 +1506,13 @@ class DesktopModel(
     private fun refreshHealth(v: VaultSession) {
         if (vault !== v) return
         val entries = v.contents.entries
-        healthReport = try { health.report(entries) } catch (e: Exception) { warn("health", e); null }
+        healthReport = try { health.report(entries, v.contents.usage) } catch (e: Exception) { warn("health", e); null }
         if (!prefs.bool(BREACH_CHECK, false)) return
         try {
             healthIo.execute {
                 if (vault !== v || !prefs.bool(BREACH_CHECK, false)) return@execute
                 val got = try { health.check(entries) } catch (e: Exception) { false }
-                if (got && vault === v) { healthReport = health.report(entries); onMain { publish() } }
+                if (got && vault === v) { healthReport = health.report(entries, v.contents.usage); onMain { publish() } }
             }
         } catch (_: java.util.concurrent.RejectedExecutionException) {}
     }
@@ -1581,7 +1581,7 @@ class DesktopModel(
     override fun openRename() = onMain { if (vault != null) push(Screen.Rename) }
 
     override fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?,
-                           loginPage: String) = onMain {
+                           loginPage: String, secondFactor: uniffi.vulti_ffi.SecondFactor?) = onMain {
         val v = vault ?: return@onMain
         // A new login is kept without a leading "www."; an edit keeps its site as typed.
         val host = siteToHost(site)?.let { if (id == null) withoutWww(it) else it } ?: run { formError("Not a site"); return@onMain }
@@ -1595,8 +1595,8 @@ class DesktopModel(
                 // Save never uses the decoy vault: the login also waits for the main vault (no key needed).
                 if (alsoForMain) try { this.quick.saveForMain(host, username, password) } catch (e: Exception) {}
                 val old = id?.let { v.entry(it) }
-                val saved = if (old != null) v.edit(old, host, username, password, notes, quick, totp, page)
-                else v.add(host, username, password, notes, quick, totp, page)
+                val saved = if (old != null) v.edit(old, host, username, password, notes, quick, totp, page, secondFactor)
+                else v.add(host, username, password, notes, quick, totp, page, secondFactor)
                 onMain {
                     if (vault !== v) return@onMain
                     if (fromBrowser) answerBrowser(true)
@@ -1865,6 +1865,21 @@ class DesktopModel(
                 false
             }
             if (!ok) onMain { val s = screen; if (vault === v && s is Screen.Detail && s.id == id) show(Screen.Detail(id, "Not exported")) }
+        }
+    }
+
+    override fun usageOf(id: String): Pair<uniffi.vulti_ffi.EntryUsage, String?>? {
+        val v = vault ?: return null
+        val u = try { v.usage(id) } catch (e: Exception) { null } ?: return null
+        return u to uniffi.vulti_ffi.usageLine(u, v.contents.devices)
+    }
+
+    /** Retire or Restore (SPEC.md 6.28). Retire goes back to the list, where the login no longer shows. */
+    override fun setRetired(id: String, retired: Boolean) {
+        val v = vault ?: return
+        io.execute {
+            try { v.entry(id)?.let { v.setRetired(it, retired) } } catch (e: Exception) { warn("retire", e) }
+            onMain { if (vault === v && retired) home() else publish() }
         }
     }
 

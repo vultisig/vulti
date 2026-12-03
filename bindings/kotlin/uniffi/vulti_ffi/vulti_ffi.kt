@@ -825,6 +825,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_emergency_picture_size(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_entry_usage(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_file_blob_id(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_folder_path(
@@ -913,6 +915,10 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_seal_unsynced_note(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_second_factor_label(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_second_factor_methods(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_share_status_entry(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_shared_digest(
@@ -932,6 +938,10 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_vulti_ffi_checksum_func_totp_from_secret(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_totp_join(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_usage_line(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_uses_entry(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_wifi_from_qr(
     ): Int
@@ -1496,6 +1506,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_emergency_picture_size(uniffi_out_err: Pointer, 
     ): Int
+    external fun uniffi_vulti_ffi_fn_func_entry_usage(`usage`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_file_blob_id(`blob`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_folder_path(`folder`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1584,6 +1596,10 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_seal_unsynced_note(`deviceKey`: RustBuffer.ByValue,`note`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_second_factor_label(`method`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_second_factor_methods(uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_share_status_entry(`status`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_shared_digest(`state`: RustBuffer.ByValue,`entries`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1604,6 +1620,10 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_totp_join(`mine`: RustBuffer.ByValue,`theirs`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_usage_line(`usage`: RustBuffer.ByValue,`devices`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_uses_entry(`device`: Byte,`usage`: RustBuffer.ByValue,`own`: RustBuffer.ByValue,`at`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_wifi_from_qr(`text`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_wifi_qr(`item`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1616,7 +1636,7 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_health_old_after_days(uniffi_out_err: Pointer, 
     ): Int
-    external fun uniffi_vulti_ffi_fn_func_password_health(`entries`: RustBuffer.ByValue,`now`: Long,`ranges`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    external fun uniffi_vulti_ffi_fn_func_password_health(`entries`: RustBuffer.ByValue,`now`: Long,`ranges`: RustBuffer.ByValue,`usage`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun ffi_vulti_ffi_rustbuffer_alloc(`size`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1800,6 +1820,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_emergency_picture_size() and 0xFFFF) != 63974) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_func_entry_usage() and 0xFFFF) != 10042) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_func_file_blob_id() and 0xFFFF) != 50096) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1932,6 +1955,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_seal_unsynced_note() and 0xFFFF) != 8486) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_func_second_factor_label() and 0xFFFF) != 11053) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_second_factor_methods() and 0xFFFF) != 63372) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_func_share_status_entry() and 0xFFFF) != 28987) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1962,6 +1991,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_totp_join() and 0xFFFF) != 34353) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_func_usage_line() and 0xFFFF) != 33751) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_uses_entry() and 0xFFFF) != 45058) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_func_wifi_from_qr() and 0xFFFF) != 27584) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1980,7 +2015,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_health_old_after_days() and 0xFFFF) != 22037) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_func_password_health() and 0xFFFF) != 45878) {
+    if ((lib.uniffi_vulti_ffi_checksum_func_password_health() and 0xFFFF) != 62667) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_activitybox_record() and 0xFFFF) != 32472) {
@@ -9863,6 +9898,47 @@ public object FfiConverterTypeDeviceSeen: FfiConverterRustBuffer<DeviceSeen> {
 
 
 
+data class DeviceUses (
+    /**
+     * The device's id (`VaultContents.devices` names it).
+     */
+    var `device`: kotlin.UByte
+    , 
+    var `count`: kotlin.UInt
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDeviceUses: FfiConverterRustBuffer<DeviceUses> {
+    override fun read(buf: ByteBuffer): DeviceUses {
+        return DeviceUses(
+            FfiConverterUByte.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DeviceUses) = (
+            FfiConverterUByte.allocationSize(value.`device`) +
+            FfiConverterUInt.allocationSize(value.`count`)
+    )
+
+    override fun write(value: DeviceUses, buf: ByteBuffer) {
+            FfiConverterUByte.write(value.`device`, buf)
+            FfiConverterUInt.write(value.`count`, buf)
+    }
+}
+
+
+
 data class Entry (
     /**
      * Random unique id, stable across edits. Used to merge on sync.
@@ -9957,6 +10033,20 @@ data class Entry (
      * that a code is needed, never a code. Always false in a vault.
      */
     var `ownerCode`: kotlin.Boolean = false 
+    , 
+    /**
+     * Retired (SPEC.md 6.28): put away at these Unix seconds, 0 when not.
+     * A retired entry leaves the list, Get, fill and health; the list's
+     * Retired filter shows it, with Restore (set 0).
+     */
+    var `retiredAt`: kotlin.ULong = 0uL 
+    , 
+    /**
+     * The login's second factor when it is not a code Vulti holds: SMS,
+     * email, a security key (SPEC.md 6.28). Keep it on an edit that does
+     * not touch it.
+     */
+    var `secondFactor`: SecondFactor? = null 
     
 ){
     
@@ -9990,6 +10080,8 @@ public object FfiConverterTypeEntry: FfiConverterRustBuffer<Entry> {
             FfiConverterOptionalTypeItem.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterOptionalTypeSecondFactor.read(buf),
         )
     }
 
@@ -10010,7 +10102,9 @@ public object FfiConverterTypeEntry: FfiConverterRustBuffer<Entry> {
             FfiConverterSequenceTypePastPassword.allocationSize(value.`passwordHistory`) +
             FfiConverterOptionalTypeItem.allocationSize(value.`item`) +
             FfiConverterOptionalString.allocationSize(value.`loginUrl`) +
-            FfiConverterBoolean.allocationSize(value.`ownerCode`)
+            FfiConverterBoolean.allocationSize(value.`ownerCode`) +
+            FfiConverterULong.allocationSize(value.`retiredAt`) +
+            FfiConverterOptionalTypeSecondFactor.allocationSize(value.`secondFactor`)
     )
 
     override fun write(value: Entry, buf: ByteBuffer) {
@@ -10031,6 +10125,79 @@ public object FfiConverterTypeEntry: FfiConverterRustBuffer<Entry> {
             FfiConverterOptionalTypeItem.write(value.`item`, buf)
             FfiConverterOptionalString.write(value.`loginUrl`, buf)
             FfiConverterBoolean.write(value.`ownerCode`, buf)
+            FfiConverterULong.write(value.`retiredAt`, buf)
+            FfiConverterOptionalTypeSecondFactor.write(value.`secondFactor`, buf)
+    }
+}
+
+
+
+/**
+ * What a login's detail says about its uses (SPEC.md 6.28).
+ */
+data class EntryUsage (
+    /**
+     * Uses in the last two years, every device.
+     */
+    var `total`: kotlin.UInt
+    , 
+    /**
+     * Uses in the last 90 days.
+     */
+    var `recent`: kotlin.UInt
+    , 
+    /**
+     * Its last use, Unix seconds; 0 for none counted.
+     */
+    var `lastUsed`: kotlin.ULong
+    , 
+    /**
+     * Uses per month, 12, the current month last.
+     */
+    var `months`: List<kotlin.UInt>
+    , 
+    /**
+     * Uses per device, most first.
+     */
+    var `devices`: List<DeviceUses>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeEntryUsage: FfiConverterRustBuffer<EntryUsage> {
+    override fun read(buf: ByteBuffer): EntryUsage {
+        return EntryUsage(
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterSequenceUInt.read(buf),
+            FfiConverterSequenceTypeDeviceUses.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: EntryUsage) = (
+            FfiConverterUInt.allocationSize(value.`total`) +
+            FfiConverterUInt.allocationSize(value.`recent`) +
+            FfiConverterULong.allocationSize(value.`lastUsed`) +
+            FfiConverterSequenceUInt.allocationSize(value.`months`) +
+            FfiConverterSequenceTypeDeviceUses.allocationSize(value.`devices`)
+    )
+
+    override fun write(value: EntryUsage, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`total`, buf)
+            FfiConverterUInt.write(value.`recent`, buf)
+            FfiConverterULong.write(value.`lastUsed`, buf)
+            FfiConverterSequenceUInt.write(value.`months`, buf)
+            FfiConverterSequenceTypeDeviceUses.write(value.`devices`, buf)
     }
 }
 
@@ -10613,6 +10780,17 @@ data class LoginHealth (
      * checked).
      */
     var `breaches`: kotlin.ULong
+    , 
+    /**
+     * Uses in the last 90 days, every device (SPEC.md 6.28).
+     */
+    var `uses`: kotlin.UInt
+    , 
+    /**
+     * Not used or edited for half a year: its last use or edit (Unix
+     * seconds); 0 otherwise, and until the vault has counted half a year.
+     */
+    var `unusedSince`: kotlin.ULong
     
 ){
     
@@ -10635,6 +10813,8 @@ public object FfiConverterTypeLoginHealth: FfiConverterRustBuffer<LoginHealth> {
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterULong.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterULong.read(buf),
         )
     }
 
@@ -10644,7 +10824,9 @@ public object FfiConverterTypeLoginHealth: FfiConverterRustBuffer<LoginHealth> {
             FfiConverterOptionalString.allocationSize(value.`weak`) +
             FfiConverterBoolean.allocationSize(value.`noTotp`) +
             FfiConverterBoolean.allocationSize(value.`old`) +
-            FfiConverterULong.allocationSize(value.`breaches`)
+            FfiConverterULong.allocationSize(value.`breaches`) +
+            FfiConverterUInt.allocationSize(value.`uses`) +
+            FfiConverterULong.allocationSize(value.`unusedSince`)
     )
 
     override fun write(value: LoginHealth, buf: ByteBuffer) {
@@ -10654,6 +10836,8 @@ public object FfiConverterTypeLoginHealth: FfiConverterRustBuffer<LoginHealth> {
             FfiConverterBoolean.write(value.`noTotp`, buf)
             FfiConverterBoolean.write(value.`old`, buf)
             FfiConverterULong.write(value.`breaches`, buf)
+            FfiConverterUInt.write(value.`uses`, buf)
+            FfiConverterULong.write(value.`unusedSince`, buf)
     }
 }
 
@@ -11173,6 +11357,11 @@ data class PasswordHealth (
     var `breached`: kotlin.UInt
     , 
     /**
+     * Not used for half a year: Retire them (SPEC.md 6.28).
+     */
+    var `unused`: kotlin.UInt
+    , 
+    /**
      * Logins looked at (live, not files, with a password).
      */
     var `checked`: kotlin.UInt
@@ -11206,6 +11395,7 @@ public object FfiConverterTypePasswordHealth: FfiConverterRustBuffer<PasswordHea
             FfiConverterUInt.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
         )
     }
 
@@ -11216,6 +11406,7 @@ public object FfiConverterTypePasswordHealth: FfiConverterRustBuffer<PasswordHea
             FfiConverterUInt.allocationSize(value.`noTotp`) +
             FfiConverterUInt.allocationSize(value.`old`) +
             FfiConverterUInt.allocationSize(value.`breached`) +
+            FfiConverterUInt.allocationSize(value.`unused`) +
             FfiConverterUInt.allocationSize(value.`checked`) +
             FfiConverterUInt.allocationSize(value.`atRisk`)
     )
@@ -11227,6 +11418,7 @@ public object FfiConverterTypePasswordHealth: FfiConverterRustBuffer<PasswordHea
             FfiConverterUInt.write(value.`noTotp`, buf)
             FfiConverterUInt.write(value.`old`, buf)
             FfiConverterUInt.write(value.`breached`, buf)
+            FfiConverterUInt.write(value.`unused`, buf)
             FfiConverterUInt.write(value.`checked`, buf)
             FfiConverterUInt.write(value.`atRisk`, buf)
     }
@@ -11560,6 +11752,53 @@ public object FfiConverterTypeSealedFile: FfiConverterRustBuffer<SealedFile> {
             FfiConverterByteArray.write(value.`blob`, buf)
             FfiConverterString.write(value.`blobId`, buf)
             FfiConverterString.write(value.`key`, buf)
+    }
+}
+
+
+
+/**
+ * How a site asks for a second factor (SPEC.md 6.28).
+ */
+data class SecondFactor (
+    /**
+     * One of `second_factor_methods()`: "app", "sms", "email", "key", "other".
+     */
+    var `method`: kotlin.String
+    , 
+    /**
+     * Where it goes: a phone number, an address, which key. May be empty.
+     */
+    var `detail`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSecondFactor: FfiConverterRustBuffer<SecondFactor> {
+    override fun read(buf: ByteBuffer): SecondFactor {
+        return SecondFactor(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SecondFactor) = (
+            FfiConverterString.allocationSize(value.`method`) +
+            FfiConverterString.allocationSize(value.`detail`)
+    )
+
+    override fun write(value: SecondFactor, buf: ByteBuffer) {
+            FfiConverterString.write(value.`method`, buf)
+            FfiConverterString.write(value.`detail`, buf)
     }
 }
 
@@ -12188,6 +12427,48 @@ public object FfiConverterTypeUnsyncedNote: FfiConverterRustBuffer<UnsyncedNote>
 
 
 /**
+ * One device's use history record (SPEC.md 6.28), as `VaultContents.usage`
+ * carries it. Pass it back; never shown.
+ */
+data class UsageRecord (
+    var `device`: kotlin.UByte
+    , 
+    var `notes`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeUsageRecord: FfiConverterRustBuffer<UsageRecord> {
+    override fun read(buf: ByteBuffer): UsageRecord {
+        return UsageRecord(
+            FfiConverterUByte.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: UsageRecord) = (
+            FfiConverterUByte.allocationSize(value.`device`) +
+            FfiConverterString.allocationSize(value.`notes`)
+    )
+
+    override fun write(value: UsageRecord, buf: ByteBuffer) {
+            FfiConverterUByte.write(value.`device`, buf)
+            FfiConverterString.write(value.`notes`, buf)
+    }
+}
+
+
+
+/**
  * Result of `UnlockedVault.reconcile`.
  */
 data class VaultContents (
@@ -12235,6 +12516,12 @@ data class VaultContents (
      * entry never used, or not among any device's last 500 uses, is not here.
      */
     var `lastUsed`: List<RecentUse> = listOf() 
+    , 
+    /**
+     * Every device's use history record (SPEC.md 6.28), for `entry_usage`,
+     * `uses_entry` and `password_health`. Opaque.
+     */
+    var `usage`: List<UsageRecord> = listOf() 
     , 
     /**
      * What this vault shares and with whom. `None` until something is
@@ -12290,6 +12577,7 @@ public object FfiConverterTypeVaultContents: FfiConverterRustBuffer<VaultContent
             FfiConverterSequenceTypeDeviceSeen.read(buf),
             FfiConverterSequenceTypeRecentUse.read(buf),
             FfiConverterSequenceTypeRecentUse.read(buf),
+            FfiConverterSequenceTypeUsageRecord.read(buf),
             FfiConverterOptionalTypeSharedState.read(buf),
             FfiConverterSequenceTypeShareStatus.read(buf),
             FfiConverterSequenceTypeActivityEvent.read(buf),
@@ -12307,6 +12595,7 @@ public object FfiConverterTypeVaultContents: FfiConverterRustBuffer<VaultContent
             FfiConverterSequenceTypeDeviceSeen.allocationSize(value.`devices`) +
             FfiConverterSequenceTypeRecentUse.allocationSize(value.`recent`) +
             FfiConverterSequenceTypeRecentUse.allocationSize(value.`lastUsed`) +
+            FfiConverterSequenceTypeUsageRecord.allocationSize(value.`usage`) +
             FfiConverterOptionalTypeSharedState.allocationSize(value.`shared`) +
             FfiConverterSequenceTypeShareStatus.allocationSize(value.`shareStatus`) +
             FfiConverterSequenceTypeActivityEvent.allocationSize(value.`activity`) +
@@ -12323,6 +12612,7 @@ public object FfiConverterTypeVaultContents: FfiConverterRustBuffer<VaultContent
             FfiConverterSequenceTypeDeviceSeen.write(value.`devices`, buf)
             FfiConverterSequenceTypeRecentUse.write(value.`recent`, buf)
             FfiConverterSequenceTypeRecentUse.write(value.`lastUsed`, buf)
+            FfiConverterSequenceTypeUsageRecord.write(value.`usage`, buf)
             FfiConverterOptionalTypeSharedState.write(value.`shared`, buf)
             FfiConverterSequenceTypeShareStatus.write(value.`shareStatus`, buf)
             FfiConverterSequenceTypeActivityEvent.write(value.`activity`, buf)
@@ -12837,6 +13127,38 @@ public object FfiConverterOptionalTypeDecoyState: FfiConverterRustBuffer<DecoySt
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeEntry: FfiConverterRustBuffer<Entry?> {
+    override fun read(buf: ByteBuffer): Entry? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeEntry.read(buf)
+    }
+
+    override fun allocationSize(value: Entry?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeEntry.allocationSize(value)
+        }
+    }
+
+    override fun write(value: Entry?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeEntry.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeFileRef: FfiConverterRustBuffer<FileRef?> {
     override fun read(buf: ByteBuffer): FileRef? {
         if (buf.get().toInt() == 0) {
@@ -12997,6 +13319,38 @@ public object FfiConverterOptionalTypePasskey: FfiConverterRustBuffer<Passkey?> 
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeSecondFactor: FfiConverterRustBuffer<SecondFactor?> {
+    override fun read(buf: ByteBuffer): SecondFactor? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeSecondFactor.read(buf)
+    }
+
+    override fun allocationSize(value: SecondFactor?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeSecondFactor.allocationSize(value)
+        }
+    }
+
+    override fun write(value: SecondFactor?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeSecondFactor.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeSharedState: FfiConverterRustBuffer<SharedState?> {
     override fun read(buf: ByteBuffer): SharedState? {
         if (buf.get().toInt() == 0) {
@@ -13083,6 +13437,34 @@ public object FfiConverterOptionalSequenceByteArray: FfiConverterRustBuffer<List
         } else {
             buf.put(1)
             FfiConverterSequenceByteArray.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceUInt: FfiConverterRustBuffer<List<kotlin.UInt>> {
+    override fun read(buf: ByteBuffer): List<kotlin.UInt> {
+        val len = buf.getInt()
+        return List<kotlin.UInt>(len) {
+            FfiConverterUInt.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<kotlin.UInt>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterUInt.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<kotlin.UInt>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterUInt.write(it, buf)
         }
     }
 }
@@ -13251,6 +13633,34 @@ public object FfiConverterSequenceTypeDeviceSeen: FfiConverterRustBuffer<List<De
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeDeviceSeen.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeDeviceUses: FfiConverterRustBuffer<List<DeviceUses>> {
+    override fun read(buf: ByteBuffer): List<DeviceUses> {
+        val len = buf.getInt()
+        return List<DeviceUses>(len) {
+            FfiConverterTypeDeviceUses.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DeviceUses>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDeviceUses.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DeviceUses>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDeviceUses.write(it, buf)
         }
     }
 }
@@ -13615,6 +14025,34 @@ public object FfiConverterSequenceTypeSharedMember: FfiConverterRustBuffer<List<
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeSharedMember.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeUsageRecord: FfiConverterRustBuffer<List<UsageRecord>> {
+    override fun read(buf: ByteBuffer): List<UsageRecord> {
+        val len = buf.getInt()
+        return List<UsageRecord>(len) {
+            FfiConverterTypeUsageRecord.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<UsageRecord>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeUsageRecord.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<UsageRecord>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeUsageRecord.write(it, buf)
         }
     }
 }
@@ -14018,6 +14456,22 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     UniffiLib.uniffi_vulti_ffi_fn_func_emergency_picture_size(
     
         _status)
+}
+    )
+    }
+    
+
+        /**
+         * Entry `id`'s uses on every device, at `now`.
+         */ fun `entryUsage`(`usage`: List<UsageRecord>, `id`: kotlin.String, `now`: kotlin.ULong): EntryUsage {
+            return FfiConverterTypeEntryUsage.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_entry_usage(
+    
+        
+        FfiConverterSequenceTypeUsageRecord.lower(`usage`),
+        FfiConverterString.lower(`id`),
+        FfiConverterULong.lower(`now`),_status)
 }
     )
     }
@@ -14758,6 +15212,34 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
+         * A method's words: "Authenticator app", "Text message", "Email",
+         * "Security key", "Other"; the method itself when unknown.
+         */ fun `secondFactorLabel`(`method`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_second_factor_label(
+    
+        
+        FfiConverterString.lower(`method`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The second-factor methods, in menu order.
+         */ fun `secondFactorMethods`(): List<kotlin.String> {
+            return FfiConverterSequenceString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_second_factor_methods(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
          * The record that stores `status` in the vault: save it like any edited
          * entry (seal with a newer `updated_at`, add, reconcile).
          */
@@ -14926,6 +15408,43 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
+         * "Used 23 times · mostly on iPhone": the detail's line, from `entry_usage`
+         * and the devices' names (`VaultContents.devices`); `None` with no uses.
+         * "mostly on" only with more than one device and one that has over half.
+         */ fun `usageLine`(`usage`: EntryUsage, `devices`: List<DeviceSeen>): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_usage_line(
+    
+        
+        FfiConverterTypeEntryUsage.lower(`usage`),
+        FfiConverterSequenceTypeDeviceSeen.lower(`devices`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The record that adds device `device`'s own uses (`own`: its own Recent,
+         * entry id to when) to its use history, at `at` (newer than its last
+         * record). `None` when nothing is new: write nothing. Write it when the
+         * Recent record is written, and save it the same way.
+         */ fun `usesEntry`(`device`: kotlin.UByte, `usage`: List<UsageRecord>, `own`: List<RecentUse>, `at`: kotlin.ULong): Entry? {
+            return FfiConverterOptionalTypeEntry.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_uses_entry(
+    
+        
+        FfiConverterUByte.lower(`device`),
+        FfiConverterSequenceTypeUsageRecord.lower(`usage`),
+        FfiConverterSequenceTypeRecentUse.lower(`own`),
+        FfiConverterULong.lower(`at`),_status)
+}
+    )
+    }
+    
+
+        /**
          * A Wi-Fi item from a join-network QR code's text (a router's sticker,
          * Android's or iOS's "Share Wi-Fi"), or `None` when the text is not one.
          */ fun `wifiFromQr`(`text`: kotlin.String): Item? {
@@ -15021,8 +15540,10 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         /**
          * The health of the unlocked vault's logins at `now` (Unix seconds).
          * `ranges`: the breach check's replies by prefix (`breach_prefixes`); empty
-         * when the check is off. A missing prefix counts as not breached.
-         */ fun `passwordHealth`(`entries`: List<Entry>, `now`: kotlin.ULong, `ranges`: Map<kotlin.String, kotlin.String>): PasswordHealth {
+         * when the check is off. A missing prefix counts as not breached. `usage`:
+         * `VaultContents.usage`, for each login's uses and the unused ones; the
+         * logins whose password wants changing come first, most used first.
+         */ fun `passwordHealth`(`entries`: List<Entry>, `now`: kotlin.ULong, `ranges`: Map<kotlin.String, kotlin.String>, `usage`: List<UsageRecord> = listOf()): PasswordHealth {
             return FfiConverterTypePasswordHealth.lift(
     uniffiRustCall() { _status ->
     UniffiLib.uniffi_vulti_ffi_fn_func_password_health(
@@ -15030,7 +15551,8 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         
         FfiConverterSequenceTypeEntry.lower(`entries`),
         FfiConverterULong.lower(`now`),
-        FfiConverterMapStringString.lower(`ranges`),_status)
+        FfiConverterMapStringString.lower(`ranges`),
+        FfiConverterSequenceTypeUsageRecord.lower(`usage`),_status)
 }
     )
     }

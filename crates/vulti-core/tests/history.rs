@@ -221,3 +221,39 @@ fn a_locked_device_cannot_write_history_and_an_approved_update_records_the_old_p
     assert_eq!(bank.password, "two");
     assert_eq!(past(&bank.password_history), [("one", 30)]);
 }
+
+#[test]
+fn an_approved_locked_edit_brings_its_second_factor() {
+    use vulti_core::vault::SecondFactor;
+    let (vault, u) = setup();
+    let mut log = VaultLog::default();
+    save(&vault, &u, &mut log, &login("a", "one", 10));
+    u.reconcile(&vault, &mut log, 11, &mut OsRng).unwrap();
+    let sms = SecondFactor {
+        method: "sms".into(),
+        detail: "+1 555 0100".into(),
+    };
+    let change = Entry {
+        edit_of: Some("alice".into()),
+        second_factor: Some(sms.clone()),
+        ..login("y", "two", 13)
+    };
+    assert!(log.add(&vault.seal_entry(&change, &mut OsRng).unwrap()));
+    let got = u.reconcile(&vault, &mut log, 20, &mut OsRng).unwrap();
+    let p = &got.pending[0];
+    u.resolve(
+        &vault,
+        &mut log,
+        &p.record,
+        Resolution::Update {
+            entry_id: "a".into(),
+        },
+        30,
+        &mut OsRng,
+    )
+    .unwrap();
+    let got = u.reconcile(&vault, &mut log, 31, &mut OsRng).unwrap();
+    let bank = got.entries.iter().find(|e| e.id == "a").unwrap();
+    assert_eq!(bank.password, "two");
+    assert_eq!(bank.second_factor, Some(sms));
+}

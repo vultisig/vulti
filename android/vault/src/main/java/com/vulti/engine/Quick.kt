@@ -327,7 +327,8 @@ class QuickTier(
      * never into the quick store.
      */
     fun saveLocked(site: String, username: String, password: String, totp: Totp? = null,
-                   notes: String = "", editOf: String? = null, toShared: Boolean? = null, loginUrl: String? = null): Entry {
+                   notes: String = "", editOf: String? = null, toShared: Boolean? = null, loginUrl: String? = null,
+                   secondFactor: SecondFactor? = null): Entry {
         val host = siteToHost(site) ?: throw ProtocolException("not a site")
         if (password.isEmpty()) throw ProtocolException("empty password")
         val own = vaults.mainVault()
@@ -340,7 +341,7 @@ class QuickTier(
         // A locked Edit ([editOf]: the login's username before) may change
         // the username and notes too, once approved at the next unlock.
         val entry = Entry(newEntryId(), host, username, password, notes, true, t, t, false, totp = totp, editOf = editOf,
-            loginUrl = if (editOf == null) loginUrl else null)
+            loginUrl = if (editOf == null) loginUrl else null, secondFactor = secondFactor)
         queue(main, Vault.fromBytes(main).sealEntry(entry), UnsyncedNote(host, username, if (editOf == null) "add" else "edit", t))
         val quick = if (shared) loadShared() ?: QuickStore() else loadStore()
         // Two operations: the site's slot and its name slot.
@@ -812,7 +813,8 @@ class QuickTier(
     }
 
     /** What the core's rebuild writes: a login, a one-time code alone, or a passkey. */
-    private fun inQuick(e: Entry) = e.password.isNotEmpty() || e.totp != null || e.passkey != null
+    // A retired entry is never in the store (SPEC.md 6.28).
+    private fun inQuick(e: Entry) = e.retiredAt == 0uL && (e.password.isNotEmpty() || e.totp != null || e.passkey != null)
 
     /** Where the core puts a login: a passkey under its rpId's site, anything else under its host's. */
     private fun quickSite(e: Entry): String? = siteKey(e.passkey?.rpId ?: e.host)
@@ -842,7 +844,7 @@ class QuickTier(
     private fun isQuickCard(e: Entry) = !e.deleted && e.item?.kind == "card" && !e.item?.fields?.get("number")?.trim().isNullOrEmpty()
 
     /** Any item the store holds: a card (above), an ID, a Wi-Fi network, a secure note or an SSH key (SPEC.md 6.25). */
-    private fun isQuickItem(e: Entry) = isQuickCard(e) || (!e.deleted && e.item?.kind in QUICK_ITEM_KINDS)
+    private fun isQuickItem(e: Entry) = e.retiredAt == 0uL && (isQuickCard(e) || (!e.deleted && e.item?.kind in QUICK_ITEM_KINDS))
 
     /**
      * Everything the quick store holds per site, so adding or changing a code
@@ -863,7 +865,7 @@ class QuickTier(
         .filter { it.quick && !it.deleted && inQuick(it) && quickSite(it) != null }
         .map { listOf(quickSite(it)!!, it.username, it.password, it.totp?.let { t -> "${t.secret}|${t.digits}|${t.period}|${t.algorithm}" } ?: "", it.notes,
                 it.passkey?.let { p -> B64.encode(p.credentialId) } ?: "") } +
-        entries.filter { !it.deleted }.mapNotNull { e -> e.file?.let { listOf("file", it.label, it.name) } } +
+        entries.filter { !it.deleted && it.retiredAt == 0uL }.mapNotNull { e -> e.file?.let { listOf("file", it.label, it.name) } } +
         // An item: its kind, title, fields, text and CVV piece, so adding or changing one rebuilds the store.
         entries.filter { isQuickItem(it) }.map { e -> val i = e.item!!
             listOf("item", i.kind, i.title) + i.fields.toSortedMap().map { (k, v) -> "$k=$v" } +

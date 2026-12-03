@@ -22,6 +22,11 @@ pub struct LoginHealth {
     /// Times the password is in Have I Been Pwned's list (0: not found or not
     /// checked).
     pub breaches: u64,
+    /// Uses in the last 90 days, every device (SPEC.md 6.28).
+    pub uses: u32,
+    /// Not used or edited for half a year: its last use or edit (Unix
+    /// seconds); 0 otherwise, and until the vault has counted half a year.
+    pub unused_since: u64,
 }
 
 /// `password_health`'s result: the flagged logins and how many have each
@@ -35,6 +40,8 @@ pub struct PasswordHealth {
     pub no_totp: u32,
     pub old: u32,
     pub breached: u32,
+    /// Not used for half a year: Retire them (SPEC.md 6.28).
+    pub unused: u32,
     /// Logins looked at (live, not files, with a password).
     pub checked: u32,
     /// Flagged for the password itself (breached, reused, weak or old; not
@@ -44,15 +51,20 @@ pub struct PasswordHealth {
 
 /// The health of the unlocked vault's logins at `now` (Unix seconds).
 /// `ranges`: the breach check's replies by prefix (`breach_prefixes`); empty
-/// when the check is off. A missing prefix counts as not breached.
-#[uniffi::export]
+/// when the check is off. A missing prefix counts as not breached. `usage`:
+/// `VaultContents.usage`, for each login's uses and the unused ones; the
+/// logins whose password wants changing come first, most used first.
+#[uniffi::export(default(usage = []))]
 pub fn password_health(
     entries: Vec<Entry>,
     now: u64,
     ranges: HashMap<String, String>,
+    usage: Vec<crate::UsageRecord>,
 ) -> PasswordHealth {
     let entries: Vec<vault::Entry> = entries.into_iter().map(Into::into).collect();
-    let r = health::analyze(&entries, now, &ranges);
+    let records = crate::usage_records(&usage);
+    let summary = vulti_core::usage::summary(&records, now);
+    let r = health::analyze_with_usage(&entries, now, &ranges, &summary);
     PasswordHealth {
         logins: r
             .logins
@@ -64,6 +76,8 @@ pub fn password_health(
                 no_totp: l.no_totp,
                 old: l.old,
                 breaches: l.breaches,
+                uses: l.uses,
+                unused_since: l.unused_since,
             })
             .collect(),
         reused: r.reused,
@@ -71,6 +85,7 @@ pub fn password_health(
         no_totp: r.no_totp,
         old: r.old,
         breached: r.breached,
+        unused: r.unused,
         checked: r.checked,
         at_risk: r.at_risk,
     }

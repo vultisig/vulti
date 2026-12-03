@@ -19,6 +19,8 @@ enum EntryFilter: String, CaseIterable, Identifiable, Sendable {
     case wifi = "wifi"
     case notes = "note"
     case ssh = "ssh"
+    /// Logins put aside (SPEC.md 6.28): shown only here.
+    case retired = "Retired"
     case all = "All"
     var id: String { rawValue }
 
@@ -31,7 +33,8 @@ enum EntryFilter: String, CaseIterable, Identifiable, Sendable {
     /// The kind of `e`: a login with a password (a code alone is 2FA only),
     /// a file, anything with a one-time code, or an item of one kind.
     func matches(_ e: Entry) -> Bool {
-        switch self {
+        if self == .retired || e.retiredAt != 0 { return self == .retired && e.retiredAt != 0 }
+        return switch self {
         case .all: true
         case .passwords: e.file == nil && e.item == nil && !(e.password.isEmpty && e.username.isEmpty && e.totp != nil)
         case .files: e.file != nil
@@ -42,13 +45,13 @@ enum EntryFilter: String, CaseIterable, Identifiable, Sendable {
 
     /// The filter is offered once there is more than one kind to choose from.
     static func offered(_ entries: [Entry]) -> Bool {
-        entries.contains { $0.file != nil || $0.totp != nil || $0.item != nil }
+        entries.contains { $0.file != nil || $0.totp != nil || $0.item != nil || $0.retiredAt != 0 }
     }
 
     /// The options the menu lists: the login kinds always, an item kind
     /// only while the vault holds one (or it is the current choice).
     static func shown(_ entries: [Entry], current: EntryFilter) -> [EntryFilter] {
-        allCases.filter { f in f.itemKind == nil || f == current || entries.contains(where: f.matches) }
+        allCases.filter { f in (f.itemKind == nil && f != .retired) || f == current || entries.contains(where: f.matches) }
     }
 }
 

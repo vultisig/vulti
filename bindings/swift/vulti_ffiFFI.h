@@ -1096,6 +1096,11 @@ uint32_t uniffi_vulti_ffi_fn_func_emergency_picture_size(RustCallStatus *_Nonnul
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ENTRY_USAGE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ENTRY_USAGE
+RustBuffer uniffi_vulti_ffi_fn_func_entry_usage(RustBuffer usage, RustBuffer id, uint64_t now, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_FILE_BLOB_ID
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_FILE_BLOB_ID
 RustBuffer uniffi_vulti_ffi_fn_func_file_blob_id(RustBuffer blob, RustCallStatus *_Nonnull out_status
@@ -1321,6 +1326,17 @@ RustBuffer uniffi_vulti_ffi_fn_func_seal_share_package(RustBuffer member_key, Ru
 RustBuffer uniffi_vulti_ffi_fn_func_seal_unsynced_note(RustBuffer device_key, RustBuffer note, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SECOND_FACTOR_LABEL
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SECOND_FACTOR_LABEL
+RustBuffer uniffi_vulti_ffi_fn_func_second_factor_label(RustBuffer method, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SECOND_FACTOR_METHODS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SECOND_FACTOR_METHODS
+RustBuffer uniffi_vulti_ffi_fn_func_second_factor_methods(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SHARE_STATUS_ENTRY
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SHARE_STATUS_ENTRY
 RustBuffer uniffi_vulti_ffi_fn_func_share_status_entry(RustBuffer status, RustCallStatus *_Nonnull out_status
@@ -1372,6 +1388,16 @@ RustBuffer uniffi_vulti_ffi_fn_func_totp_from_secret(RustBuffer secret, RustBuff
 RustBuffer uniffi_vulti_ffi_fn_func_totp_join(RustBuffer mine, RustBuffer theirs, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_USAGE_LINE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_USAGE_LINE
+RustBuffer uniffi_vulti_ffi_fn_func_usage_line(RustBuffer usage, RustBuffer devices, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_USES_ENTRY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_USES_ENTRY
+RustBuffer uniffi_vulti_ffi_fn_func_uses_entry(uint8_t device, RustBuffer usage, RustBuffer own, uint64_t at, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_WIFI_FROM_QR
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_WIFI_FROM_QR
 RustBuffer uniffi_vulti_ffi_fn_func_wifi_from_qr(RustBuffer text, RustCallStatus *_Nonnull out_status
@@ -1405,7 +1431,7 @@ uint32_t uniffi_vulti_ffi_fn_func_health_old_after_days(RustCallStatus *_Nonnull
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PASSWORD_HEALTH
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PASSWORD_HEALTH
-RustBuffer uniffi_vulti_ffi_fn_func_password_health(RustBuffer entries, uint64_t now, RustBuffer ranges, RustCallStatus *_Nonnull out_status
+RustBuffer uniffi_vulti_ffi_fn_func_password_health(RustBuffer entries, uint64_t now, RustBuffer ranges, RustBuffer usage, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_FFI_VULTI_FFI_RUSTBUFFER_ALLOC
@@ -1794,6 +1820,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_emergency_picture_size(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ENTRY_USAGE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ENTRY_USAGE
+uint16_t uniffi_vulti_ffi_checksum_func_entry_usage(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_FILE_BLOB_ID
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_FILE_BLOB_ID
 uint16_t uniffi_vulti_ffi_checksum_func_file_blob_id(void
@@ -2058,6 +2090,18 @@ uint16_t uniffi_vulti_ffi_checksum_func_seal_unsynced_note(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SECOND_FACTOR_LABEL
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SECOND_FACTOR_LABEL
+uint16_t uniffi_vulti_ffi_checksum_func_second_factor_label(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SECOND_FACTOR_METHODS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SECOND_FACTOR_METHODS
+uint16_t uniffi_vulti_ffi_checksum_func_second_factor_methods(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SHARE_STATUS_ENTRY
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SHARE_STATUS_ENTRY
 uint16_t uniffi_vulti_ffi_checksum_func_share_status_entry(void
@@ -2115,6 +2159,18 @@ uint16_t uniffi_vulti_ffi_checksum_func_totp_from_secret(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_TOTP_JOIN
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_TOTP_JOIN
 uint16_t uniffi_vulti_ffi_checksum_func_totp_join(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_USAGE_LINE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_USAGE_LINE
+uint16_t uniffi_vulti_ffi_checksum_func_usage_line(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_USES_ENTRY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_USES_ENTRY
+uint16_t uniffi_vulti_ffi_checksum_func_uses_entry(void
     
 );
 #endif

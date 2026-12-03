@@ -77,6 +77,9 @@ fun EntryForm(key: Screen, old: Entry?, locked: Boolean, state: UiState, a: Desk
     var reveal by remember(key) { mutableStateOf(false) }
     var totp by remember(key) { mutableStateOf(old?.totp ?: editForm?.totp) }
     var addingCode by remember(key) { mutableStateOf(false) }
+    // Two-factor that is not a code here (SPEC.md 6.28): "" for none.
+    var factorMethod by remember(key) { mutableStateOf(old?.secondFactor?.method ?: "") }
+    var factorDetail by remember(key) { mutableStateOf(old?.secondFactor?.detail ?: "") }
     // Locked Edit: username, password and notes; the site stays (another site would be another login).
     val lockedEdit = lockedForm?.edit == true
     // Locked Add with a vault of its own and shared logins: "Save to" My vault or theirs.
@@ -88,7 +91,8 @@ fun EntryForm(key: Screen, old: Entry?, locked: Boolean, state: UiState, a: Desk
         if (canSave) {
             if (locked) a.saveLocked(site, username, password, notes, if (saveToChoice != null) toShared else null,
                 if (lockedEdit) "" else site)
-            else a.saveEntry(editForm?.id, site, username, password, notes, quick, totp, site)
+            else a.saveEntry(editForm?.id, site, username, password, notes, quick, totp, site,
+                factorMethod.takeIf { it.isNotEmpty() }?.let { uniffi.vulti_ffi.SecondFactor(it, factorDetail.trim()) })
         }
     }
     val error = state.formError
@@ -144,6 +148,22 @@ fun EntryForm(key: Screen, old: Entry?, locked: Boolean, state: UiState, a: Desk
                     Small("Remove code", { totp = null }, color = MaterialTheme.colorScheme.error)
                 } else {
                     Small("Enter key", { addingCode = true })
+                }
+                Text("Other two-factor", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp))
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    (listOf("") + uniffi.vulti_ffi.secondFactorMethods()).forEach { m ->
+                        FilterChip(selected = factorMethod == m, onClick = { factorMethod = m },
+                            label = { Text(if (m.isEmpty()) "None" else uniffi.vulti_ffi.secondFactorLabel(m)) },
+                            modifier = Modifier.testTag("factor-${m.ifEmpty { "none" }}"))
+                    }
+                }
+                if (factorMethod.isNotEmpty()) {
+                    val label = when (factorMethod) {
+                        "sms" -> "Phone number"; "email" -> "Email address"; "app" -> "Which app"; "key" -> "Which key"; else -> "How"
+                    }
+                    OutlinedTextField(value = factorDetail, onValueChange = { factorDetail = it }, label = { Text(label) }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("factorDetail"))
                 }
             }
         }

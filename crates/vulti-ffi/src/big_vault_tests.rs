@@ -39,6 +39,8 @@ fn login(i: usize) -> Entry {
         item: None,
         login_url: None,
         owner_code: false,
+        retired_at: 0,
+        second_factor: None,
     }
 }
 

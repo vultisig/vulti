@@ -58,7 +58,7 @@ pub fn quick_view(entries: &[Entry]) -> Vec<Entry> {
     entries
         .iter()
         .filter(|e| {
-            !e.deleted
+            e.is_live()
                 && ((e.quick && in_quick(e))
                     || e.file.is_some()
                     || card_of(e).is_some()

@@ -658,6 +658,12 @@ impl UnlockedVault {
                     } else {
                         current.notes.clone()
                     },
+                    // A second factor an edit names (an agent's, SPEC.md 6.28) replaces the login's; none keeps it.
+                    second_factor: if edit && proposal.entry.second_factor.is_some() {
+                        proposal.entry.second_factor.clone()
+                    } else {
+                        current.second_factor.clone()
+                    },
                     updated_at: now.max(current.updated_at + 1),
                     ..current.clone()
                 };

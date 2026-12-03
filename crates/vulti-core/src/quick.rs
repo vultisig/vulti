@@ -158,7 +158,7 @@ fn group(
     // entries that have either even without one.
     for e in entries
         .iter()
-        .filter(|e| e.quick && !e.deleted && in_quick(e))
+        .filter(|e| e.quick && e.is_live() && in_quick(e))
     {
         // A passkey's slot is its rpId's site, whatever the entry's host.
         let site = e
@@ -188,7 +188,7 @@ fn group(
         }
     }
     // Files by label, names only, so Get can say "Unlock to open".
-    for e in entries.iter().filter(|e| !e.deleted) {
+    for e in entries.iter().filter(|e| e.is_live()) {
         let Some(f) = &e.file else { continue };
         let key = name_key(&f.label);
         if key.is_empty() || key.contains('.') {
@@ -208,7 +208,7 @@ fn group(
     }
     // Cards by title, and every card under "card": the number, holder and
     // expiry, and the CVV only as this device's piece (from `code_pieces`).
-    for e in entries.iter().filter(|e| !e.deleted) {
+    for e in entries.iter().filter(|e| e.is_live()) {
         let Some(item) = e.item.as_ref().filter(|i| i.kind == crate::item::CARD) else {
             continue;
         };
@@ -256,7 +256,7 @@ fn group(
     // IDs, Wi-Fi networks, secure notes and SSH keys by title, and by their
     // kind's word ("id", "wifi", "note", "ssh"); an ID also by its kind of
     // document ("passport").
-    for e in entries.iter().filter(|e| !e.deleted) {
+    for e in entries.iter().filter(|e| e.is_live()) {
         let Some(it) = e.item.as_ref() else { continue };
         let Some(q) = quick_item(it) else { continue };
         let title = it.display_title();

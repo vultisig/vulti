@@ -63,22 +63,18 @@ struct FillView: View {
                         Text(codes ? "No one-time code found. Try the site's name, e.g. westpac."
                                    : "None found. Try the site's name, e.g. westpac.").foregroundStyle(.secondary)
                     } else {
+                        // Recent as its own group, apart from All (docs/APP-UI.md "Recent groups").
+                        let recent = found.filter(\.recent)
+                        let rest = found.filter { !$0.recent }
+                        if !recent.isEmpty && !rest.isEmpty {
+                            Section {
+                                ForEach(Array(recent.enumerated()), id: \.offset) { _, c in row(c) }
+                            } header: { Label("Recent", systemImage: "clock.arrow.circlepath") }
+                        }
                         Section {
-                            ForEach(Array(found.enumerated()), id: \.offset) { _, c in
-                                Button { done(c) } label: {
-                                    VStack(alignment: .leading) {
-                                        HStack(spacing: 6) {
-                                            Text(FillLabel.title(c, codes: codes))
-                                            // In Recent: listed first, with the small clock.
-                                            if c.recent {
-                                                Image(systemName: "clock.arrow.circlepath").font(.caption)
-                                                    .accessibilityLabel("Recent")
-                                            }
-                                        }
-                                        Text(c.site).font(.caption).foregroundStyle(.secondary)
-                                    }
-                                }
-                            }
+                            ForEach(Array((recent.isEmpty || rest.isEmpty ? found : rest).enumerated()), id: \.offset) { _, c in row(c) }
+                        } header: {
+                            if !recent.isEmpty && !rest.isEmpty { Text("All") }
                         } footer: {
                             if similar {
                                 Text("Saved for other sites named like \(asked). Check this page really is that site before you fill.")
@@ -96,6 +92,22 @@ struct FillView: View {
         .task {
             // Straight to Face ID for the site the system asked about.
             if asked.isEmpty, !site.isEmpty { asked = site; lookUpAsked() }
+        }
+    }
+
+    private func row(_ c: FoundLogin) -> some View {
+        Button { done(c) } label: {
+            VStack(alignment: .leading) {
+                HStack(spacing: 6) {
+                    Text(FillLabel.title(c, codes: codes))
+                    // In Recent: with the small clock.
+                    if c.recent {
+                        Image(systemName: "clock.arrow.circlepath").font(.caption)
+                            .accessibilityLabel("Recent")
+                    }
+                }
+                Text(c.site).font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 

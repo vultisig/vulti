@@ -8,7 +8,7 @@ import Foundation
 @MainActor
 final class HealthModel: ObservableObject {
     static let breachKey = "breachCheck"
-    static let empty = PasswordHealth(logins: [], reused: 0, weak: 0, noTotp: 0, old: 0, breached: 0, checked: 0, atRisk: 0)
+    static let empty = PasswordHealth(logins: [], reused: 0, weak: 0, noTotp: 0, old: 0, breached: 0, unused: 0, checked: 0, atRisk: 0)
 
     @Published private(set) var report = HealthModel.empty
     /// Settings: the breach check (off by default). A device setting, the
@@ -42,10 +42,13 @@ final class HealthModel: ObservableObject {
     }
 
     func health(of id: String) -> LoginHealth? { report.logins.first { $0.id == id } }
+    private var usage: [UsageRecord] = []
 
     /// New contents of the unlocked vault, or `unlocked: false` at lock.
-    func update(_ entries: [Entry], unlocked: Bool) {
+    /// `usage`: the vault's use history records (SPEC.md 6.28), for each login's uses and the unused ones.
+    func update(_ entries: [Entry], unlocked: Bool, usage: [UsageRecord] = []) {
         self.unlocked = unlocked
+        self.usage = usage
         guard unlocked else {
             generation += 1
             fetching?.cancel()
@@ -63,7 +66,7 @@ final class HealthModel: ObservableObject {
     func settle() async { await fetching?.value }
 
     private func analyse() {
-        report = passwordHealth(entries: entries, now: UInt64(now().timeIntervalSince1970), ranges: ranges)
+        report = passwordHealth(entries: entries, now: UInt64(now().timeIntervalSince1970), ranges: ranges, usage: usage)
     }
 
     private func recompute() {

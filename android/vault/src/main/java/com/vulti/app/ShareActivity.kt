@@ -114,9 +114,15 @@ class ShareActivity : FragmentActivity() {
             title = { Text(site) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    logins.forEachIndexed { i, c ->
-                        if (i > 0) HorizontalDivider()
-                        if (c.recent) Row(verticalAlignment = Alignment.CenterVertically) {
+                    // Recent as a group of its own, then a space and the rest under "All" (APP-UI.md "Recent groups").
+                    val grouped = logins.any { it.recent } && logins.any { !it.recent }
+                    val ordered = logins.sortedByDescending { it.recent }
+                    ordered.forEachIndexed { i, c ->
+                        val firstOfRest = grouped && !c.recent && (i == 0 || ordered[i - 1].recent)
+                        if (grouped && i == 0) com.vulti.app.ui.RecentGroupHeader(true)
+                        if (firstOfRest) com.vulti.app.ui.RecentGroupHeader(false, Modifier.padding(top = com.vulti.app.ui.RECENT_GROUP_GAP))
+                        else if (i > 0) HorizontalDivider()
+                        if (c.recent && !grouped) Row(verticalAlignment = Alignment.CenterVertically) {
                             com.vulti.app.ui.RecentMark()
                             Text("Recent", Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                         }

@@ -76,6 +76,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -216,7 +217,14 @@ internal fun VaultList(state: UiState, a: Actions) {
                     if (showHealth) state.health?.let { h -> item(key = "health") { HealthBanner(h, a) } }
                     val row: @Composable (Entry) -> Unit = { e -> VaultRow(e, state, a, firstId = visible.firstOrNull()?.id) }
                     if (long) longListItems(recent, secs, row) { site -> a.openSitePage(site.host) }
-                    else items(flat, key = { it.id }) { e -> VaultRow(e, state, a, firstId = flat.firstOrNull()?.id, recent = e.id in recentIds) }
+                    else if (recent.isEmpty() || recent.size == flat.size) items(flat, key = { it.id }) { e -> VaultRow(e, state, a, firstId = flat.firstOrNull()?.id, recent = e.id in recentIds) }
+                    else {
+                        // Recent as a group of its own, a space, then the rest under "All".
+                        item(key = "group:recent") { RecentGroupHeader(true, Modifier.padding(horizontal = 16.dp)) }
+                        items(recent, key = { it.id }) { e -> VaultRow(e, state, a, firstId = flat.firstOrNull()?.id, recent = true) }
+                        item(key = "group:all") { RecentGroupHeader(false, Modifier.padding(start = 16.dp, end = 16.dp, top = RECENT_GROUP_GAP)) }
+                        items(flat.drop(recent.size), key = { it.id }) { e -> VaultRow(e, state, a, firstId = flat.firstOrNull()?.id) }
+                    }
                     if (visible.isEmpty()) item(key = "none") {
                         Text("None found", Modifier.fillMaxWidth().padding(top = 48.dp), textAlign = TextAlign.Center,
                             style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -394,6 +402,21 @@ internal fun SharedLabel() = RowLabel(SHARED, linkedGreen)
 @Composable
 internal fun RecentMark(modifier: Modifier = Modifier) =
     Icon(Icons.Recent, contentDescription = "Recent", tint = MaterialTheme.colorScheme.primary, modifier = modifier.size(16.dp))
+
+/** The space between a list's Recent group and the rest (APP-UI.md "Recent groups"). */
+internal val RECENT_GROUP_GAP = 20.dp
+
+/** The header over a list's Recent group ("Recent", with the clock) or over the rest ("All"). */
+@Composable
+internal fun RecentGroupHeader(recent: Boolean, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 6.dp)
+        .semantics(mergeDescendants = true) { heading() }, verticalAlignment = Alignment.CenterVertically) {
+        if (recent) Icon(Icons.Recent, contentDescription = null, tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(end = 6.dp).size(16.dp))
+        Text(if (recent) "Recent" else "All", style = MaterialTheme.typography.titleSmall,
+            color = if (recent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
 
 /** A login's name with the Recent clock after it when [recent]. */
 @Composable

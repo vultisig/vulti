@@ -61,6 +61,12 @@ enum AgentMCP {
         tool("vulti_abort_rotation",
              "The site still has the old password: Vulti drops the new one. Only when you are sure the change did not happen.",
              ["rotation_id": ["type": "string"]], required: ["rotation_id"]),
+        tool("vulti_set_second_factor",
+             "Records how this login's site asks for a second factor when it is not a one-time code Vulti holds: an authenticator app, a text message, an email, a security key or other. Shown to the user on the login. An empty second_factor clears it.",
+             ["login_id": ["type": "string"],
+              "second_factor": ["type": "string", "enum": [""] + secondFactorMethods()],
+              "second_factor_detail": ["type": "string", "description": "Where it goes, e.g. the phone number or email address as the site shows it (often partly hidden)."]],
+             required: ["login_id", "second_factor"]),
         tool("vulti_end_session", "Ends your access. Open rotations stay as pending saves for the user.", [:]),
     ]
 
@@ -217,6 +223,9 @@ enum AgentMCP {
             return try await agent.commit(try string("rotation_id")).json
         case "vulti_abort_rotation":
             return try await agent.abort(try string("rotation_id")).json
+        case "vulti_set_second_factor":
+            return try await agent.setSecondFactor(loginId: try string("login_id"), method: args["second_factor"] as? String ?? "",
+                                                   detail: args["second_factor_detail"] as? String ?? "")
         case "vulti_end_session":
             await agent.end()
             return ["ended": true]

@@ -1072,13 +1072,32 @@ private fun OwnerCodeRow() {
 /** A list row's line for a shared login that needs the owner's one-time code. */
 private const val OWNER_CODE_LINE = "Needs a 2FA code from the owner"
 
-/** Several logins Get found: one row each, the username (and the site when they differ); a tap opens its card. */
+/**
+ * Several logins Get found: one row each, the username (and the site when
+ * they differ); a tap opens its card. Those in Recent are a group of their
+ * own, "Recent", with a space before "All" and the rest (APP-UI.md "Recent groups").
+ */
 @Composable
 private fun FoundList(logins: List<FoundLogin>, open: (Int) -> Unit) {
     val sites = logins.map { it.site }.distinct().size > 1
+    val recent = logins.indices.filter { logins[it].recent }
+    val rest = logins.indices.filter { !logins[it].recent }
+    if (recent.isEmpty() || rest.isEmpty()) return FoundCard(logins, logins.indices.toList(), sites, open)
+    Column {
+        RecentGroupHeader(recent = true)
+        FoundCard(logins, recent, sites, open)
+        Spacer(Modifier.height(RECENT_GROUP_GAP))
+        RecentGroupHeader(recent = false)
+        FoundCard(logins, rest, sites, open)
+    }
+}
+
+@Composable
+private fun FoundCard(logins: List<FoundLogin>, shown: List<Int>, sites: Boolean, open: (Int) -> Unit) {
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
-        logins.forEachIndexed { i, c ->
-            if (i > 0) RowDivider()
+        shown.forEachIndexed { n, i ->
+            val c = logins[i]
+            if (n > 0) RowDivider()
             val card = c.card
             val item = c.item
             val name = if (card != null || item != null) c.site else c.file ?: c.username.ifEmpty { if (c.totp != null && c.password.isEmpty()) "2FA code" else "(no username)" }

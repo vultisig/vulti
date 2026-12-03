@@ -65,6 +65,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
@@ -194,9 +195,21 @@ private fun PasswordRows(state: UiState, a: DesktopActions) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
         }
         if (long) longListItems(recent, secs, row) { site -> a.openSitePage(site.host) }
-        else items(flat, key = { it.id }) { e ->
+        else if (recent.isEmpty() || recent.size == flat.size) items(flat, key = { it.id }) { e ->
             EntryRow(e, state, a, recent = e.id in recentIds)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        } else {
+            // Recent as its own group, a gap, then All (docs/APP-UI.md "Recent groups").
+            item(key = "group:recent") { RecentGroupHeader(true, Modifier.testTag("group-recent")) }
+            items(flat.take(recent.size), key = { "recent:" + it.id }) { e ->
+                EntryRow(e, state, a, recent = true)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            }
+            item(key = "group:all") { RecentGroupHeader(false, Modifier.padding(top = RECENT_GROUP_GAP).testTag("group-all")) }
+            items(flat.drop(recent.size), key = { it.id }) { e ->
+                EntryRow(e, state, a)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            }
         }
         if (state.visible.isEmpty()) item(key = "none") {
             Text("None found", Modifier.fillMaxWidth().padding(top = 48.dp), textAlign = TextAlign.Center,
@@ -436,6 +449,21 @@ internal fun FileIcon() {
 internal fun RecentMark(modifier: Modifier = Modifier) =
     Icon(Icons.Recent, contentDescription = "Recent", tint = MaterialTheme.colorScheme.primary, modifier = modifier.size(16.dp))
 
+/** The gap between a list's Recent group and the rest (docs/APP-UI.md "Recent groups"). */
+internal val RECENT_GROUP_GAP = 20.dp
+
+/** The header over a list's Recent group ("Recent", with the clock) or over the rest ("All"). */
+@Composable
+internal fun RecentGroupHeader(recent: Boolean, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 6.dp)
+        .semantics(mergeDescendants = true) { heading() }, verticalAlignment = Alignment.CenterVertically) {
+        if (recent) Icon(Icons.Recent, contentDescription = null, tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(end = 6.dp).size(16.dp))
+        Text(if (recent) "Recent" else "All", style = MaterialTheme.typography.titleSmall,
+            color = if (recent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
 /** A login's name with the Recent clock after it when [recent]. */
 @Composable
 internal fun WithRecent(recent: Boolean, text: @Composable () -> Unit) {
@@ -609,6 +637,7 @@ fun SwitchRow(title: String, on: Boolean, enabled: Boolean = true, detail: Strin
 @Composable
 fun EntryDetail(e: Entry?, state: UiState, a: DesktopActions) {
     var confirm by remember { mutableStateOf(false) }
+    var retiring by remember { mutableStateOf(false) }
     val health: LoginHealth? = e?.let { x -> state.health?.logins?.firstOrNull { it.id == x.id } }
     BarPage(
         title = e?.host?.let(::shownSite)?.ifEmpty { DASH } ?: "",
@@ -622,13 +651,26 @@ fun EntryDetail(e: Entry?, state: UiState, a: DesktopActions) {
                 Spacer(Modifier.width(16.dp))
                 Text(shownSite(e.host).ifEmpty { DASH }, style = MaterialTheme.typography.headlineSmall)
             }
+            // Retired (SPEC.md 6.28): out of the list, Get and AutoFill until restored.
+            if (e.retiredAt != 0uL) VCard {
+                Column(Modifier.padding(horizontal = Gutter, vertical = 12.dp)) {
+                    Text("Retired", style = MaterialTheme.typography.titleSmall)
+                    Text("Not in the list, Get or AutoFill.", style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Small("Restore", { a.setRetired(e.id, false) }, Modifier.padding(horizontal = 4.dp).testTag("restore"))
+            }
             if (!(e.username.isEmpty() && e.password.isEmpty())) VCard {
                 ValueRow("Username", e.username, secret = false, a)
                 CardDivider()
                 ValueRow("Password", e.password, secret = true, a)
             }
             e.totp?.let { VCard { TotpRow(it, a, LocalEnv.current::now) } }
+            e.secondFactor?.let { f ->
+                VCard { InfoRow("Other two-factor", uniffi.vulti_ffi.secondFactorLabel(f.method) + if (f.detail.isBlank()) "" else " · ${f.detail}") }
+            }
             if (e.password.isNotEmpty()) HealthCard(e, health, a)
+            UsageCard(e.id, a)
             // The login page, if the login has one, and Open site: that page, or https://<site>/.
             openSiteUrl(e.host, e.loginUrl)?.let { open ->
                 VCard {
@@ -650,12 +692,56 @@ fun EntryDetail(e: Entry?, state: UiState, a: DesktopActions) {
             }
             Hint("The decoy vault opens when any other vault name is typed.", Modifier.padding(horizontal = 4.dp), align = TextAlign.Start)
             addedAndUsed(e, state.usedBefore[e.id] ?: 0L)?.let { Hint(it, Modifier.padding(horizontal = 4.dp), align = TextAlign.Start) }
-            Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
+                if (e.retiredAt == 0uL) Secondary("Retire", { retiring = true }, Modifier.testTag("retire"))
                 Secondary("Delete", { confirm = true }, icon = Icons.Delete, color = MaterialTheme.colorScheme.error)
             }
         }
     }
     if (confirm && e != null) Confirm("Delete ${shownSite(e.host)}?", confirm = "Delete", onConfirm = { confirm = false; a.delete(e.id) }, onDismiss = { confirm = false })
+    if (retiring && e != null) Confirm("Retire ${shownSite(e.host)}?", RETIRE_LINE, "Retire", destructive = false,
+        onConfirm = { retiring = false; a.setRetired(e.id, true) }, onDismiss = { retiring = false })
+}
+
+/** What Retire does (SPEC.md 6.28). */
+internal const val RETIRE_LINE = "Retire it if the account is gone or you no longer use it. It leaves the list, Get and AutoFill, and stays under Retired."
+
+/** "Use": how often and where the login is used (SPEC.md 6.28), with a bar a month for the last 12. */
+@Composable
+private fun UsageCard(id: String, a: DesktopActions) {
+    val (u, line) = a.usageOf(id) ?: return
+    if (u.total == 0u || line == null) return
+    VCard {
+        Column(Modifier.padding(horizontal = Gutter, vertical = 12.dp)) {
+            Text("Use", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(4.dp))
+            Text(line, style = MaterialTheme.typography.bodyLarge)
+            Text(if (u.recent == 0u) "None in the last 90 days" else "${u.recent} in the last 90 days",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(10.dp))
+            UsageBars(u.months.map { it.toInt() })
+        }
+    }
+}
+
+/** A bar a month, the current month last, scaled to the busiest; months without a use are a thin line. */
+@Composable
+internal fun UsageBars(months: List<Int>) {
+    val top = (months.maxOrNull() ?: 0).coerceAtLeast(1)
+    val bar = MaterialTheme.colorScheme.primary
+    val empty = MaterialTheme.colorScheme.outlineVariant
+    val label = months.joinToString(", ")
+    androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(40.dp)
+        .semantics { contentDescription = "Uses per month, last 12 months: $label" }) {
+        val n = months.size.coerceAtLeast(1)
+        val gap = 4.dp.toPx()
+        val w = (size.width - gap * (n - 1)) / n
+        months.forEachIndexed { i, c ->
+            val h = if (c == 0) 2.dp.toPx() else (size.height * c / top).coerceAtLeast(3.dp.toPx())
+            drawRect(if (c == 0) empty else bar, topLeft = androidx.compose.ui.geometry.Offset(i * (w + gap), size.height - h),
+                size = androidx.compose.ui.geometry.Size(w, h))
+        }
+    }
 }
 
 /**

@@ -76,6 +76,7 @@ import uniffi.vulti_ffi.PendingSave
 import uniffi.vulti_ffi.SaveResolution
 import uniffi.vulti_ffi.SessionPurpose
 import uniffi.vulti_ffi.SharedMember
+import uniffi.vulti_ffi.SecondFactor
 import uniffi.vulti_ffi.Totp
 import uniffi.vulti_ffi.VaultContents
 import uniffi.vulti_ffi.VultiException
@@ -1639,6 +1640,24 @@ class Controller private constructor(context: Context) {
     fun openEdit(id: String?) = push(Screen.Edit(id))
     /** "+", Card / ID / Wi-Fi / Secure note / SSH key. */
     fun openNewItem(kind: String) = push(Screen.Edit(null, kind = kind))
+
+    /** A login's uses for its detail (SPEC.md 6.28), and its line ("Used 23 times · mostly on Pixel"); null while locked. */
+    fun usageOf(id: String): Pair<uniffi.vulti_ffi.EntryUsage, String?>? {
+        val v = vault ?: return null
+        val u = v.usage(id) ?: return null
+        return u to uniffi.vulti_ffi.usageLine(u, v.contents.devices)
+    }
+
+    /** Retire or Restore (SPEC.md 6.28). Retire leaves the detail for the list, where it no longer shows. */
+    fun setRetired(id: String, retired: Boolean) {
+        val v = vault ?: return
+        val old = v.entry(id) ?: return
+        io.execute {
+            try { v.setRetired(old, retired) } catch (e: Exception) { Log.w(TAG, "retire: ${e::class.java.simpleName}") }
+            data()
+        }
+        if (retired && (screen as? Screen.Detail)?.id == id) back()
+    }
     fun openPending() = push(Screen.Pending)
     fun openSettings() = push(Screen.SettingsPage)
     fun openHealth() = push(Screen.Health)
@@ -1664,12 +1683,12 @@ class Controller private constructor(context: Context) {
     /** After every change of contents (io or link thread). Never while locked. */
     private fun refreshHealth(v: VaultSession, entries: List<Entry>) {
         if (vault !== v) return
-        healthReport = health.report(entries)
+        healthReport = health.report(entries, v.contents.usage)
         if (!breachCheck) return
         healthIo.execute {
             // Network failures are quiet: the report stays as it is.
             if (vault !== v || !breachCheck) return@execute
-            if (health.check(entries) && vault === v) { healthReport = health.report(entries); data() }
+            if (health.check(entries) && vault === v) { healthReport = health.report(entries, v.contents.usage); data() }
         }
     }
     fun openActivity() = push(Screen.ActivityPage)
@@ -1684,7 +1703,7 @@ class Controller private constructor(context: Context) {
 
     /** Save from the entry form ("+" or Edit). [loginPage]: the Login page field; only what `normalizeLoginUrl` keeps is stored. */
     fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quickAccess: Boolean, totp: Totp?,
-                  loginPage: String, error: (String) -> Unit) {
+                  loginPage: String, secondFactor: SecondFactor? = null, error: (String) -> Unit) {
         val v = vault ?: return
         // A new login is kept without a leading "www."; an edit keeps its site as typed.
         val host = siteToHost(site)?.let { if (id == null) withoutWww(it) else it } ?: return error("Not a site")
@@ -1695,8 +1714,8 @@ class Controller private constructor(context: Context) {
                 // Save never uses the decoy vault: the login also waits for the main vault (no key needed).
                 if (alsoForMain) try { quick.saveForMain(host, username, password); Reminder.update(app) } catch (e: Exception) {}
                 val old = id?.let { v.entry(it) }
-                val saved = if (old != null) v.edit(old, host, username, password, notes, quickAccess, totp, page)
-                else v.add(host, username, password, notes, quickAccess, totp, page)
+                val saved = if (old != null) v.edit(old, host, username, password, notes, quickAccess, totp, page, secondFactor)
+                else v.add(host, username, password, notes, quickAccess, totp, page, secondFactor)
                 onMain { stack.clear(); stack.addLast(Screen.VaultList); show(Screen.Detail(saved.id)) }
             } catch (e: Exception) {
                 onMain { error(e.message ?: "Not saved") }
@@ -1743,7 +1762,7 @@ class Controller private constructor(context: Context) {
     /** Puts the code on login [id], replacing any code it had. */
     fun addCode(id: String, totp: Totp) {
         val old = vault?.entry(id) ?: return
-        saveEntry(id, old.host, old.username, old.password, old.notes, old.quick, totp, old.loginUrl ?: "") {}
+        saveEntry(id, old.host, old.username, old.password, old.notes, old.quick, totp, old.loginUrl ?: "", old.secondFactor) {}
     }
 
     /** The + form, with the code and what the link says filled in. */

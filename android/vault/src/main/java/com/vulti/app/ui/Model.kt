@@ -178,11 +178,17 @@ interface Actions {
     fun openBackup() {}
     /** Settings, About: Docs, Privacy or Terms; [topic] a Docs topic. */
     fun openHelp(kind: com.vulti.engine.HelpPages.Kind, topic: String? = null) {}
-    /** [loginPage]: the form's Login page field, as typed ("" for none). */
+    /** [loginPage]: the form's Login page field, as typed ("" for none). [secondFactor]: the form's other two-factor, null for none. */
     fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?,
-                  loginPage: String, error: (String) -> Unit)
+                  loginPage: String, secondFactor: uniffi.vulti_ffi.SecondFactor? = null, error: (String) -> Unit)
     /** "+", Card / ID / Wi-Fi / Secure note / SSH key: the item form for [kind]. */
     fun openNewItem(kind: String) {}
+    /** Login [id]'s uses and their line, for its detail (SPEC.md 6.28); null while locked. */
+    fun usageOf(id: String): Pair<uniffi.vulti_ffi.EntryUsage, String?>? = null
+    /** Retire login [id] (SPEC.md 6.28): out of the list, Get and AutoFill, kept under Retired. */
+    fun retire(id: String) {}
+    /** Restore a retired login to the list. */
+    fun restore(id: String) {}
     /** Save from an item's form: id == null adds a new item of [kind]; otherwise Edit (title, fields, notes). */
     fun saveItem(id: String?, kind: String, title: String, fields: Map<String, String>, notes: String, error: (String) -> Unit) {}
     /** "+", File: the system file picker; then the Add form (or "Too large. 16 MB at most"). */

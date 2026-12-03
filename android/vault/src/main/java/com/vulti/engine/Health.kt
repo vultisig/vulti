@@ -8,6 +8,7 @@ package com.vulti.engine
 
 import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.PasswordHealth
+import uniffi.vulti_ffi.UsageRecord
 import uniffi.vulti_ffi.breachPrefixes
 import uniffi.vulti_ffi.passwordHealth
 import java.net.HttpURLConnection
@@ -66,8 +67,9 @@ class Health(
 
     val held: Int get() = synchronized(lock) { ranges.size }
 
-    fun report(entries: List<Entry>): PasswordHealth =
-        passwordHealth(entries, now().toULong(), synchronized(lock) { ranges })
+    /** [usage]: `VaultContents.usage`, for each login's uses and the unused ones (SPEC.md 6.28). */
+    fun report(entries: List<Entry>, usage: List<UsageRecord> = emptyList()): PasswordHealth =
+        passwordHealth(entries, now().toULong(), synchronized(lock) { ranges }, usage)
 
     /**
      * The breach check for [entries]: fetches the prefixes not held yet.

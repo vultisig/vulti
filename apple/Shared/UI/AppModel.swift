@@ -366,7 +366,7 @@ final class AppModel: ObservableObject {
                 return
             }
             let e = device.state.contents.entries.first {
-                !$0.deleted && $0.username == ask.username && $0.totp != nil && Sites.lookupHost($0.host) == ask.host
+                $0.isLive && $0.username == ask.username && $0.totp != nil && Sites.lookupHost($0.host) == ask.host
             }
             if let t = e?.totp, !t.isPiece { codeAsk?.code = t } else { codeAsk?.failed = true }
             return
@@ -1286,9 +1286,11 @@ final class AppModel: ObservableObject {
 
     /// Locked Add, or a normal save when unlocked. Returns true when saved.
     func add(site: String, username: String, password: String, notes: String = "", quick isQuick: Bool = true,
-             totp: Totp? = nil, editOf: String? = nil, toShared: Bool? = nil, loginPage: String = "") async -> Bool {
+             totp: Totp? = nil, editOf: String? = nil, toShared: Bool? = nil, loginPage: String = "",
+             secondFactor: SecondFactor? = nil) async -> Bool {
         var entry = EntryList.new(site: site, username: username, password: password, notes: notes, quick: isQuick, totp: totp,
                                   loginPage: loginPage)
+        entry.secondFactor = secondFactor
         if let device {
             do { try await device.save(entry); noteSaved(entry.id); return true } catch {
                 self.error = FailureText.describe(error)
@@ -1322,6 +1324,19 @@ final class AppModel: ObservableObject {
             do { try await device.save(e); noteSaved(e.id) } catch { self.error = FailureText.describe(error) }
         }
     }
+
+    /// Retire `e`, or restore it (SPEC.md 6.28): it leaves the list, Get and
+    /// AutoFill, and waits under Retired. Nothing else changes.
+    func setRetired(_ e: Entry, _ retired: Bool) {
+        var x = e
+        let now = UInt64(Date().timeIntervalSince1970)
+        x.retiredAt = retired ? now : 0
+        x.updatedAt = max(now, e.updatedAt + 1)
+        save(x)
+    }
+
+    /// Entry `id`'s uses and their line ("Used 23 times · mostly on iPhone"), for its detail; nil while locked.
+    func usage(_ id: String) -> (EntryUsage, String?)? { device?.usage(id) }
 
     func delete(_ e: Entry) {
         guard let device else { return }

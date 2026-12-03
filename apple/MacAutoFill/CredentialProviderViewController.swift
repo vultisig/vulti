@@ -204,22 +204,21 @@ private struct MacFillView: View {
                             Text("Saved for other sites named like \(asked). Check this page really is that site before you fill.")
                                 .font(.caption).foregroundStyle(.orange)
                         }
-                        List(Array(found.enumerated()), id: \.offset) { _, c in
-                            Button { done(c) } label: {
-                                VStack(alignment: .leading) {
-                                    HStack(spacing: 6) {
-                                        Text(FillLabel.title(c, codes: codes))
-                                        // In Recent: listed first, with the small clock.
-                                        if c.recent {
-                                            Image(systemName: "clock.arrow.circlepath").font(.caption)
-                                                .foregroundStyle(Color.accentColor)
-                                                .accessibilityLabel("Recent")
-                                        }
-                                    }
-                                    Text(c.site).font(.caption).foregroundStyle(.secondary)
+                        // Recent as its own group, apart from All (docs/APP-UI.md "Recent groups").
+                        let rows = Array(found.enumerated())
+                        let recent = rows.filter { $0.element.recent }
+                        let rest = rows.filter { !$0.element.recent }
+                        List {
+                            if recent.isEmpty || rest.isEmpty {
+                                ForEach(rows, id: \.offset) { _, c in row(c) }
+                            } else {
+                                Section {
+                                    ForEach(recent, id: \.offset) { _, c in row(c) }
+                                } header: { Label("Recent", systemImage: "clock.arrow.circlepath") }
+                                Section("All") {
+                                    ForEach(rest, id: \.offset) { _, c in row(c) }
                                 }
                             }
-                            .buttonStyle(.plain)
                         }
                         .frame(minHeight: 120)
                     }
@@ -237,6 +236,24 @@ private struct MacFillView: View {
             // Straight to Touch ID for the site the system asked about.
             if asked.isEmpty, !site.isEmpty, quick != nil { asked = site; lookUpAsked() }
         }
+    }
+
+    private func row(_ c: FoundLogin) -> some View {
+                            Button { done(c) } label: {
+                                VStack(alignment: .leading) {
+                                    HStack(spacing: 6) {
+                                        Text(FillLabel.title(c, codes: codes))
+                                        // In Recent: listed first, with the small clock.
+                                        if c.recent {
+                                            Image(systemName: "clock.arrow.circlepath").font(.caption)
+                                                .foregroundStyle(Color.accentColor)
+                                                .accessibilityLabel("Recent")
+                                        }
+                                    }
+                                    Text(c.site).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                            .buttonStyle(.plain)
     }
 
     /// The system's site: exact, else similar sites (never filled at once).

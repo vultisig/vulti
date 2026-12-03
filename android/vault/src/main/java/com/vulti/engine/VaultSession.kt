@@ -307,9 +307,10 @@ class VaultSession(
      * [loginUrl]: the login page (SPEC.md 6.20), already through `normalizeLoginUrl`.
      */
     fun add(host: String, username: String, password: String, notes: String, quick: Boolean = true,
-            totp: Totp? = null, loginUrl: String? = null): Entry {
+            totp: Totp? = null, loginUrl: String? = null, secondFactor: SecondFactor? = null): Entry {
         val t = now()
-        val e = Entry(newEntryId(), host, username, password, notes, quick, t, t, false, totp = totp, loginUrl = loginUrl)
+        val e = Entry(newEntryId(), host, username, password, notes, quick, t, t, false, totp = totp, loginUrl = loginUrl,
+            secondFactor = secondFactor)
         mutate { log.add(unlocked.sealEntry(vault, e)) }
         return e
     }
@@ -329,10 +330,26 @@ class VaultSession(
      * The login page stays as it is unless [loginUrl] is given (null removes it).
      */
     fun edit(old: Entry, host: String, username: String, password: String, notes: String, quick: Boolean,
-             totp: Totp? = null, loginUrl: String? = old.loginUrl): Entry {
+             totp: Totp? = null, loginUrl: String? = old.loginUrl, secondFactor: SecondFactor? = old.secondFactor): Entry {
         val t = now()
         val e = withPasswordHistory(old, old.copy(host = host, username = username, password = password, notes = notes, quick = quick,
-            totp = totp, loginUrl = loginUrl, updatedAt = maxOf(t, old.updatedAt + 1u), deleted = false), t)
+            totp = totp, loginUrl = loginUrl, secondFactor = secondFactor, updatedAt = maxOf(t, old.updatedAt + 1u), deleted = false), t)
+        mutate { log.add(unlocked.sealEntry(vault, e)) }
+        return e
+    }
+
+    /** Retire [old] now, or restore it ([retired] false) (SPEC.md 6.28). Nothing else changes. */
+    fun setRetired(old: Entry, retired: Boolean): Entry {
+        val t = now()
+        val e = old.copy(retiredAt = if (retired) t else 0u, updatedAt = maxOf(t, old.updatedAt + 1u))
+        mutate { log.add(unlocked.sealEntry(vault, e)) }
+        return e
+    }
+
+    /** A login's second factor, set or cleared (SPEC.md 6.28). Nothing else changes. */
+    fun setSecondFactor(old: Entry, f: SecondFactor?): Entry {
+        val t = now()
+        val e = old.copy(secondFactor = f, updatedAt = maxOf(t, old.updatedAt + 1u))
         mutate { log.add(unlocked.sealEntry(vault, e)) }
         return e
     }
@@ -847,24 +864,31 @@ class VaultSession(
         if (isLocked || !ready) return false
         val mine = slot.recent()
         if (mine.isEmpty()) return false
+        val me = slot.state?.deviceId ?: return false
+        val at = maxOf(now(), sharedAt + 1u)
+        // Its use history (SPEC.md 6.28): its own uses, one an hour per entry; null when none is new.
+        val history = usesEntry(me.toUByte(), contents.usage, mine.map { RecentUse(it.key, it.value.toULong()) }, at)
         // Its own uses with every use the vault knows of, so the record keeps each entry's last use (`lastUsed`).
         val known = contents.lastUsed.associate { it.id to it.usedAt }
         val all = HashMap(known)
         for ((id, t) in mine) if ((all[id] ?: 0u) < t.toULong()) all[id] = t.toULong()
         val uses = all.entries.sortedWith(compareByDescending<Map.Entry<String, ULong>> { it.value }.thenBy { it.key })
             .take(RECORD_USES_KEPT).map { RecentUse(it.key, it.value) }
-        if (uses == sharedUses) return false
         // Uses the vault has only older (or none) of; a reopen of its top login within the hour changes nothing shown.
         val newer = mine.filter { (known[it.key] ?: 0u) < it.value.toULong() }
         val top = contents.recent.firstOrNull()
-        if (newer.isEmpty() || (newer.keys == setOf(top?.id) && newer.values.first().toULong() < top!!.usedAt + REUSE_WRITE_AFTER)) return false
-        val me = slot.state?.deviceId ?: return false
+        val recentToo = uses != sharedUses && newer.isNotEmpty() &&
+            !(newer.keys == setOf(top?.id) && newer.values.first().toULong() < top!!.usedAt + REUSE_WRITE_AFTER)
+        if (!recentToo && history == null) return false
         return mutate {
-            val at = maxOf(now(), sharedAt + 1u)
-            log.add(unlocked.sealEntry(vault, recentEntry(me.toUByte(), uses, at)))
-            sharedUses = uses; sharedAt = at
+            if (recentToo) { log.add(unlocked.sealEntry(vault, recentEntry(me.toUByte(), uses, at))); sharedUses = uses }
+            if (history != null) log.add(unlocked.sealEntry(vault, history))
+            sharedAt = at
         }
     }
+
+    /** What entry [id]'s detail says about its uses (SPEC.md 6.28); null while locked. */
+    fun usage(id: String): EntryUsage? = if (isLocked) null else entryUsage(contents.usage, id, now())
 
     /**
      * When entry [id] was last used (detail opened, login copied or filled),

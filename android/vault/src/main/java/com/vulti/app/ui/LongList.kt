@@ -7,6 +7,7 @@
 package com.vulti.app.ui
 
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,6 +75,8 @@ internal fun LazyListScope.longListItems(recent: List<Entry>, sections: List<Lis
     if (recent.isNotEmpty()) {
         stickyHeader(key = "header:recent") { ListHeader("Recent", recent = true) }
         items(recent, key = { "recent:" + it.id }) { e -> row(e) }
+        // A space between Recent and the rest (APP-UI.md "Recent groups").
+        item(key = "gap:recent") { Spacer(Modifier.height(RECENT_GROUP_GAP)) }
     }
     if (rowCount(sections) < INDEX_FROM) {
         for (s in sections) section(s, row, openSite)
@@ -180,12 +183,21 @@ internal fun SitePage(host: String, state: UiState, a: Actions) {
                 }
             }
             // The accounts on one rounded card, inset like the main list.
-            items(logins.size, key = { logins[it].id }) { i ->
+            // Recent (first, by use) as a group of its own, a space, then the rest under "All".
+            val nRecent = logins.count { it.id in state.recent }
+            val grouped = nRecent in 1 until logins.size
+            val groups = if (grouped) listOf(0 until nRecent, nRecent until logins.size) else listOf(logins.indices)
+            for ((g, range) in groups.withIndex()) {
+            if (grouped) item(key = "group:$g") {
+                RecentGroupHeader(g == 0, if (g == 1) Modifier.padding(top = RECENT_GROUP_GAP) else Modifier)
+            }
+            items(range.count(), key = { logins[range.first + it].id }) { n ->
+                val i = range.first + n
                 val e = logins[i]
                 val shared = e.passkey == null && e.id in state.sharedIds
                 val inDecoy = e.id in state.decoyIds
-                val top = if (i == 0) 16.dp else 0.dp
-                val bottom = if (i == logins.lastIndex) 16.dp else 0.dp
+                val top = if (i == range.first) 16.dp else 0.dp
+                val bottom = if (i == range.last) 16.dp else 0.dp
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(top, top, bottom, bottom)).background(c.surfaceContainerHigh)) {
                     Row(
                         Modifier.fillMaxWidth().clickable { a.openDetail(e.id) }.padding(horizontal = 14.dp, vertical = 12.dp).testTag("login-${e.id}"),
@@ -209,8 +221,9 @@ internal fun SitePage(host: String, state: UiState, a: Actions) {
                             if (inDecoy) DecoyLabel()
                         }
                     }
-                    if (i != logins.lastIndex) HorizontalDivider(Modifier.padding(start = 60.dp), color = c.outlineVariant.copy(alpha = 0.5f))
+                    if (i != range.last) HorizontalDivider(Modifier.padding(start = 60.dp), color = c.outlineVariant.copy(alpha = 0.5f))
                 }
+            }
             }
         }
     }
