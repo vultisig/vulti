@@ -54,7 +54,7 @@ fun recordsTest(net: LocalNet) {
 
     // ---- C unlocks: the inbox log joins its vault and goes ----
     a.auto.stop(); c.auto.stop()
-    check(unlockBoth(c, a, "records") && eventually { c.vault!!.ready }, "records: C and A unlock")
+    check(unlockBoth(c, a, "records") && eventually { c.vault!!.ready && a.vault!!.ready && a.entry(x.id) != null }, "records: C and A unlock")
     check(c.store.inboxLog == null && c.entry(x.id) != null && c.entry(y.id) != null,
         "records: C's unlock merged its inbox log ($held records) into the vault, and it is gone")
     check(eventually { c.vaults.news() == 0 }, "records: nothing is news after the unlock")
