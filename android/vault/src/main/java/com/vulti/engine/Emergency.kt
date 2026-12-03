@@ -107,7 +107,7 @@ object Emergency {
 
 /**
  * A one-device vault made but not saved yet (APP-PROTOCOL.md "Setup on one
- * device"): it is saved ([OneDevice.commit]) only once both keys are
+ * device"): it is saved ([OneDevice.commit]) only once the code and the key are
  * checked, since nothing else could open it. In memory only; [discard] if
  * the key screens end before that.
  */
@@ -115,7 +115,7 @@ class AloneSetup internal constructor(
     /** What the new name found here: empty. Closed by [discard], kept by the session after [OneDevice.commit]. */
     val at: Located,
     internal val share: KeyShare,
-    /** The QR key's share (id 4). Secret; in memory only. */
+    /** The QR code's share (id 4). Secret; in memory only. */
     val qrKey: KeyShare,
     /** The picture key's share (id 5). Secret; in memory only. */
     val pictureKey: KeyShare,
@@ -136,7 +136,7 @@ class AloneSetup internal constructor(
     fun qr(passphrase: String, name: String): String = sealEmergencyCode(qrKey, sealedSpare, passphrase, name)
 
     /**
-     * The check of one key read back: 4 (the QR key) or 5 (the picture
+     * The check of one key read back: 4 (the QR code) or 5 (the picture
      * key), or [NotThisVaultKeyException]. The caller destroys [key].
      */
     fun keyId(key: EmergencyKey): Int = try {
@@ -146,7 +146,7 @@ class AloneSetup internal constructor(
         id
     } catch (e: VultiException) { throw NotThisVaultKeyException() }
 
-    /** Leaving before both keys are checked: nothing was saved, and nothing is. */
+    /** Leaving before the code and the key are checked: nothing was saved, and nothing is. */
     fun discard() {
         qrKey.destroy(); pictureKey.destroy(); share.destroy()
         at.close()
@@ -200,7 +200,7 @@ object OneDevice {
      * caller's, as the share the vault is open with (Add device needs it).
      */
     /**
-     * Make new keys: this device's share and [key] (the share of the key the
+     * Make a new code and key: this device's share and [key] (the share of the key the
      * vault was opened with, 4 or 5) each deal, and 1, 4 and 5 get new
      * shares of the same vault key, here with no network. Nothing is saved.
      * [at] is the vault found again under the approval; kept by the result.
@@ -220,7 +220,7 @@ object OneDevice {
 
     /**
      * Two shares of a one-device vault, both held here, deal to 1, 4 and 5:
-     * this device's new share and two new keys, all at a new epoch, with
+     * this device's new share and a new code and key, all at a new epoch, with
      * the same vault key. In that order.
      */
     internal fun reshare(a: KeyShare, b: KeyShare): List<KeyShare> {
@@ -241,7 +241,7 @@ object OneDevice {
         return made
     }
 
-    /** Both new keys checked: this device's new share replaces the old one, and the old keys stop working. */
+    /** Both new keys checked: this device's new share replaces the old one, and the old code and key stop working. */
     fun commitNewKeys(vaults: Vaults, k: NewKeys) {
         try {
             val s = k.share
@@ -262,10 +262,10 @@ object OneDevice {
 }
 
 /**
- * Make new keys (a one-device vault, SPEC.md 6.27): this device and the key
- * it was opened with made a new share and two new keys, in memory only.
+ * Make a new code and key (a one-device vault, SPEC.md 6.27): this device and the key
+ * it was opened with made a new share and a new code and key, in memory only.
  * The new share is saved ([OneDevice.commitNewKeys]) only once both new
- * keys are checked; until then the old keys still open the vault. In the
+ * keys are checked; until then the old code and key still open the vault. In the
  * decoy vault the keys are of the same look and hold a share of nothing
  * (at [decoyEpoch]), and nothing is saved. [discard] when the key screens
  * end otherwise.
@@ -279,7 +279,7 @@ class NewKeys internal constructor(
     /** The new picture key: share 5 sealed under it is kept with [share] and in the code. Decoy: one sealing nothing. */
     val picture: HiddenPicture,
     private val sealedSpare: ByteArray?,
-    /** Decoy: the epoch its keys show; null for the real vault. */
+    /** Decoy: the epoch its code and key show; null for the real vault. */
     private val decoyEpoch: UInt?,
 ) {
     /** The vault's name, for the QR code's passphrase rule. */
@@ -304,7 +304,7 @@ class NewKeys internal constructor(
         try { key.shareFor(s).destroy() } catch (e: VultiException) { throw NotThisVaultKeyException() }
     }
 
-    /** The key screens ended before both keys were checked: nothing is saved. */
+    /** The key screens ended before the code and the key were checked: nothing is saved. */
     fun discard() {
         qrKey?.destroy(); pictureKey?.destroy(); share?.destroy()
         at.close()
@@ -313,11 +313,11 @@ class NewKeys internal constructor(
 
 /**
  * Restore on a new device (SPEC.md 6.27, APP-PROTOCOL.md "A one-device
- * vault"): a one-device vault from a backup (format 2) and its two keys, on
+ * vault"): a one-device vault from a backup (format 2) and its code and key, on
  * a device with no vault. It is made as a one-device setup is ([AloneSetup],
  * saved by [OneDevice.commit]) with the backup's log, and a new share and
- * two new keys; nothing is saved until those are checked, so until then the
- * old keys and the backup can do it again anywhere.
+ * a new code and key; nothing is saved until those are checked, so until then the
+ * old code and key and the backup can do it again anywhere.
  */
 object RestoreOnNewDevice {
     /** The backup's preamble and head, as `openBackup` and [prepare] take them; the files follow in [input]. */
@@ -332,7 +332,7 @@ object RestoreOnNewDevice {
     class Prepared(val setup: AloneSetup, val files: Int)
 
     /**
-     * [head] from [head]; [a] and [b] the two keys, in either order (the
+     * [head] from [head]; [a] and [b] the code and the key, in either order (the
      * caller destroys them). [at] is what the name found: it must be empty.
      * [myKey]: this device's identity key, the roster's only one (id 1).
      */

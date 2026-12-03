@@ -454,7 +454,7 @@ private fun DeviceCountChoice(devices: Int, hint: String? = null, onPick: (Int) 
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(when (devices) {
-                1 -> "Plus a QR key and a picture key. Use one each time you open the vault"
+                1 -> "Plus a QR code and a picture key. Use one each time you open the vault"
                 2 -> "Plus an emergency key, if one is lost"
                 else -> "Recommended. Any two of them open the vault"
             },
@@ -1354,7 +1354,7 @@ private fun SecretField(value: String, onChange: (String) -> Unit, placeholder: 
 const val PICTURE_WARNING = "With one of your devices, this picture opens the vault. Keep it off your devices."
 const val QR_WARNING = "With its passphrase and one of your devices, this opens the vault. Keep it off your devices."
 const val ONE_QR_WARNING = "With its passphrase and this device, this opens the vault. Print it, or keep it on another screen. Not on this device."
-const val ONE_PICTURE_WARNING = "With this device, this picture opens the vault, with no passphrase. Keep it off this device, somewhere other than the QR key."
+const val ONE_PICTURE_WARNING = "With this device, this picture opens the vault, with no passphrase. Keep it off this device, somewhere other than the QR code."
 
 /**
  * Settings, Export emergency key (APP-UI.md "Export emergency key"):
@@ -1362,7 +1362,7 @@ const val ONE_PICTURE_WARNING = "With this device, this picture opens the vault,
  */
 @Composable
 private fun ExportKeyScreen(minPassphrase: Int, a: Actions, setup: Boolean = false, one: Boolean = false) = CenteredPage {
-    // One device: the QR key first (the picture key follows); no choice.
+    // One device: the QR code first (the picture key follows); no choice.
     var picture by remember { mutableStateOf(!one) }
     var pass by remember { mutableStateOf("") }
     var repeat by remember { mutableStateOf("") }
@@ -1377,7 +1377,7 @@ private fun ExportKeyScreen(minPassphrase: Int, a: Actions, setup: Boolean = fal
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Badge(Icons.Key)
-        Guide(if (one) "Your QR key" else if (setup) "Make an emergency key" else "Export emergency key",
+        Guide(if (one) "Your QR code" else if (setup) "Make an emergency key" else "Export emergency key",
             when {
                 one -> "You'll scan it each time you open the vault"
                 setup -> "If you lose a device, it gets you back in"
@@ -1423,7 +1423,7 @@ private fun KeySaveRow(a: Actions) = Row(horizontalArrangement = Arrangement.spa
 /** The emergency key: shown once, after the device locked. */
 @Composable
 private fun EmergencyKeyScreen(qr: String, checking: Boolean, a: Actions, one: Controller.OneStep? = null) = CenteredPage {
-    Guide(if (one != null) "Your QR key" else "Your emergency key")
+    Guide(if (one != null) "Your QR code" else "Your emergency key")
     var big by remember { mutableStateOf(false) }
     Box(Modifier.size(KeyArt).clickable(onClickLabel = "Show full screen") { big = true }) { QrCard(qr, max = KeyArt) }
     if (big) FullScreenKey({ big = false }) {
@@ -1467,7 +1467,7 @@ private fun KeyPictureScreen(s: Screen.KeyPicture, checking: Boolean, a: Actions
     }
     KeyWarning(if (one != null) ONE_PICTURE_WARNING else PICTURE_WARNING)
     KeySaveRow(a)
-    if (one != null) Primary("Check keys", { a.checkKey() }) else KeyDone(checking, a)
+    if (one != null) Primary("Check both", { a.checkKey() }) else KeyDone(checking, a)
 }
 
 /** The gallery's thumbnails, made once: fixed pictures, the same on every device, holding nothing secret. */
@@ -1771,17 +1771,17 @@ private fun RestoreOfferScreen(error: String?, a: Actions) = CenteredPage {
     }
 }
 
-/** The check screens' title: in one-device setup, which of the two keys. */
+/** The check screens' title: in one-device setup, which of the code and the key. */
 private fun checkTitle(one: Controller.OneStep?) = when (one) {
     Controller.OneStep.CHECK_PICTURE -> "Check your picture key"
     Controller.OneStep.RESTORE_PICTURE -> "Your picture key"
-    Controller.OneStep.RESTORE_QR -> "Your QR key"
+    Controller.OneStep.RESTORE_QR -> "Your QR code"
     null -> "Check your emergency key"
-    else -> "Check your QR key"
+    else -> "Check your QR code"
 }
 
 /**
- * One-device setup, after the keys are checked (APP-UI.md "Adding a vault"):
+ * One-device setup, after the code and key are checked (APP-UI.md "Adding a vault"):
  * the keys open the vault but hold none of it. Saved, or Not now: Add a second device.
  */
 @Composable
@@ -1810,7 +1810,7 @@ private fun SecondDeviceScreen(a: Actions) = CenteredPage {
     }
 }
 
-/** The check of a QR key: its passphrase. */
+/** The check of a QR code: its passphrase. */
 @Composable
 private fun CheckPassphraseScreen(text: String, a: Actions, one: Controller.OneStep? = null) = CenteredPage {
     var pass by remember { mutableStateOf("") }

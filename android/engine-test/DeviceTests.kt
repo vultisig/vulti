@@ -659,7 +659,7 @@ fun emergencyTest(net: LocalNet) {
     val picture = (pH as? Outcome.EmergencyPictureMade)?.picture ?: error("picture export failed: $pH / $p1 / $p2")
     check(p1 == Outcome.EmergencyMade && p2 == Outcome.EmergencyMade && listOf(a, b, c).all { epochsOf(it) == listOf(epoch0 + 2u, epoch0 + 2u) },
         "picture export: the same three-device export, every share moves on; the picture key is shown on the host only ($pH / $p1 / $p2)")
-    check(listOf(a, b, c).all { d -> throws<StaleKeyException> { recoverOn(d, qr1, pass) } }, "picture export: it replaces the QR key")
+    check(listOf(a, b, c).all { d -> throws<StaleKeyException> { recoverOn(d, qr1, pass) } }, "picture export: it replaces the QR code")
     val image = hiddenImage(picture)
     val png = pngOf(image)
     check(pngChunks(png).toSet().all { it in setOf("IHDR", "IDAT", "IEND", "sRGB", "iCCP", "gAMA", "cHRM") },
@@ -1121,10 +1121,10 @@ fun recentSyncTest(net: LocalNet) {
 
 /**
  * One-device vaults (SPEC.md 6.27, APP-PROTOCOL.md "Setup on one device"):
- * made alone with no network, nothing saved until both keys are checked, the
- * QR key (4) and the picture key (5) each opening the vault on that device,
+ * made alone with no network, nothing saved until the code and the key are checked, the
+ * QR code (4) and the picture key (5) each opening the vault on that device,
  * another vault's key refused, a wrong name opening the decoy, and Add device
- * with the picture key, which makes it a two-device vault and spends both keys.
+ * with the picture key, which makes it a two-device vault and spends the code and the key.
  */
 fun oneDeviceTest(net: LocalNet) {
     val vault = "solo vault"
@@ -1139,14 +1139,14 @@ fun oneDeviceTest(net: LocalNet) {
         "one device: members 1, 4 and 5; the roster is this device alone")
     check(a.qrKey.deviceId().toInt() == EMERGENCY_ID && a.pictureKey.deviceId().toInt() == SPARE_ID &&
         a.qrKey.vaultPublicKey().contentEquals(a.share.vaultPublicKey()) && a.pictureKey.vaultPublicKey().contentEquals(a.share.vaultPublicKey()),
-        "one device: the QR key's share (4) and the picture key's (5), with the same vault key")
+        "one device: the QR code's share (4) and the picture key's (5), with the same vault key")
 
     // The keys as the screens make them, and the checks that end those screens.
     var qr = a.qr(pass, a.vaultName)
     var png = hiddenPng(a.picture)
     fun pictureKey(file: ByteArray): EmergencyKey = keyOfPicture(file)
     check(a.share.sealedKey() != null, "one device: this device's share keeps the picture key's share sealed under the picture key")
-    check(a.keyId(Emergency.open(qr, pass)) == EMERGENCY_ID, "one device: the QR key passes its check, as key 4")
+    check(a.keyId(Emergency.open(qr, pass)) == EMERGENCY_ID, "one device: the QR code passes its check, as key 4")
     check(a.keyId(pictureKey(png)) == SPARE_ID, "one device: the picture key passes its check, as key 5")
 
     // Another one-device vault's key fails the check and opens nothing here.
@@ -1183,7 +1183,7 @@ fun oneDeviceTest(net: LocalNet) {
     // Each key opens it on this device; a wrong passphrase does not.
     recoverOn(m, qr, pass, vault).let { r ->
         check(!r.vault.isDecoy && r.vault.entry(e.id)?.password == "pw-solo" && r.emergency.deviceId().toInt() == EMERGENCY_ID,
-            "one device: the QR key opens the vault")
+            "one device: the QR code opens the vault")
         r.vault.lock()
     }
     recoverFromPicture(m, png, vault).let { r ->
@@ -1195,14 +1195,14 @@ fun oneDeviceTest(net: LocalNet) {
     check(runCatching { recoverOn(m, otherQr, pass, vault).also { it.vault.lock() } }.isFailure,
         "one device: another vault's key opens nothing")
 
-    // Any other name opens the decoy, with either key.
+    // Any other name opens the decoy, with the code or the key.
     recoverOn(m, qr, pass, "not the name").let { r ->
         check(r.vault.isDecoy && r.vault.entry(e.id) == null, "one device: a wrong name and a key open the empty decoy vault")
         r.vault.lock()
     }
 
-    // Make new keys (a key was lost): this device and the QR key make a new
-    // share and two new keys. Nothing is saved until both are checked.
+    // Make a new code and key (the code or key was lost): this device and the QR code make a new
+    // share and a new code and key. Nothing is saved until both are checked.
     val opened = recoverOn(m, qr, pass, vault)
     opened.vault.lock()
     val before = m.stored(vault)!!
@@ -1220,7 +1220,7 @@ fun oneDeviceTest(net: LocalNet) {
         KeyShare.fromBytes(renewed.share).epoch() > KeyShare.fromBytes(before.share).epoch() && renewed.roster.keys == setOf(1),
         "make new keys: saved, a new share of members 1, 4 and 5 at a later epoch, still on one device")
     recoverOn(m, newQr, pass, vault).let { r2 ->
-        check(!r2.vault.isDecoy && r2.vault.entry(e.id)?.password == "pw-solo", "make new keys: the new QR key opens the vault")
+        check(!r2.vault.isDecoy && r2.vault.entry(e.id)?.password == "pw-solo", "make new keys: the new QR code opens the vault")
         r2.vault.lock()
     }
     recoverFromPicture(m, newPng, vault).let { r2 ->
@@ -1245,7 +1245,7 @@ fun oneDeviceTest(net: LocalNet) {
     png = newPng
 
     // Restore on a new device: a backup (version 2, with the vault's public
-    // part) and both keys; this device is lost.
+    // part) and the code and the key; this device is lost.
     val file = recoverOn(m, qr, pass, vault).let { r2 ->
         val out = java.io.ByteArrayOutputStream()
         r2.vault.writeBackup(out, true)
@@ -1284,7 +1284,7 @@ fun oneDeviceTest(net: LocalNet) {
     check(hosts.toSet() == setOf("solo.example", "later.example") && ra.share.isOneDevice() && ra.share.deviceId().toInt() == 1 && ra.roster.keys == setOf(1) &&
         ra.share.members().map { it.toInt() } == listOf(1, EMERGENCY_ID, SPARE_ID) &&
         ra.share.vaultPublicKey().contentEquals(KeyShare.fromBytes(renewed.share).vaultPublicKey()),
-        "restore: the backup and the two keys (picture first) open the vault: its logins, as id 1 with two new keys")
+        "restore: the backup and the code and the key (picture first) open the vault: its logins, as id 1 with a new code and key")
     fresh.biometrics()
     check(fresh.stored(vault) == null, "restore: nothing saved before the new keys are checked")
     val restoredQr = ra.qr(pass, ra.vaultName)
@@ -1295,7 +1295,7 @@ fun oneDeviceTest(net: LocalNet) {
     OneDevice.commit(fresh.vaults, ra).lock()
     ra.qrKey.destroy()
     recoverOn(fresh, restoredQr, pass, vault).let { r2 ->
-        check(!r2.vault.isDecoy && r2.vault.entry(e.id)?.password == "pw-solo", "restore: saved; the new QR key opens it on the new device")
+        check(!r2.vault.isDecoy && r2.vault.entry(e.id)?.password == "pw-solo", "restore: saved; the new QR code opens it on the new device")
         r2.vault.lock()
     }
     recoverFromPicture(fresh, restoredPng, vault).let { r2 ->
@@ -1321,7 +1321,7 @@ fun oneDeviceTest(net: LocalNet) {
         locateIsDecoy(vault) && m.stored(vault) == null,
         "rename: the new name opens it (still one device); the old name opens only the decoy")
     recoverOn(m, qr, pass, renamed).let { r2 ->
-        check(!r2.vault.isDecoy && r2.vault.entry(e.id)?.password == "pw-solo", "rename: the QR key opens it under the new name")
+        check(!r2.vault.isDecoy && r2.vault.entry(e.id)?.password == "pw-solo", "rename: the QR code opens it under the new name")
         r2.vault.lock()
     }
     check(renameAlone(renamed, vault) == vault && m.stored(vault) != null && m.store.slotCount == slotsBefore,

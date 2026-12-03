@@ -304,11 +304,11 @@ interface Actions {
     fun savedOnOtherDevice() {}
     /** Check key, on the key screen of a two-device vault. */
     fun checkKey() {}
-    /** One-device setup, Next on the QR key: the picture key. */
+    /** One-device setup, Next on the QR code: the picture key. */
     fun nextKey() {}
     /** One-device setup, Not now on Back up your vault. */
     fun backupStepDone() {}
-    /** Settings, Make new keys (one-device vault). */
+    /** Settings, Make a new code and key (one-device vault). */
     fun makeNewKeys() {}
     /** The backup line, Not now: hidden until the next unlock. */
     fun backupNotNow() {}
@@ -320,7 +320,7 @@ interface Actions {
     fun checkScan() {}
     /** Choose image, on the check screen. */
     fun checkChoosePicture() {}
-    /** The check's passphrase for a scanned QR key. */
+    /** The check's passphrase for a scanned QR code. */
     fun checkPassphrase(text: String, passphrase: String) {}
     fun copy(text: String, secret: Boolean)
     /** Send code…: [text] through the share sheet. */

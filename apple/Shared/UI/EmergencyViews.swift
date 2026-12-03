@@ -34,7 +34,7 @@ struct ExportEmergencyView: View {
     @FocusState private var focused: Bool
     @FocusState private var focusedAgain: Bool
 
-    /// One-device setup: the QR key, always; no choice of form.
+    /// One-device setup: the QR code, always; no choice of form.
     private var one: Bool { setup && model.oneStep != nil }
 
     var body: some View {
@@ -42,7 +42,7 @@ struct ExportEmergencyView: View {
             VStack(spacing: 14) {
                 Badge(systemImage: "key.fill")
                 if one {
-                    Guide(title: "Your QR key",
+                    Guide(title: "Your QR code",
                           hint: "You'll scan it each time you open the vault")
                 } else if setup {
                     Guide(title: "Make an emergency key",
@@ -116,7 +116,7 @@ enum EmergencyCopy {
     static let oneQRWarning =
         "With its passphrase and this device, this opens the vault. Print it, or keep it on another screen. Not on this device."
     static let onePictureWarning =
-        "With this device, this picture opens the vault, with no passphrase. Keep it off this device, somewhere other than the QR key."
+        "With this device, this picture opens the vault, with no passphrase. Keep it off this device, somewhere other than the QR code."
 }
 
 /// A line that must be read: a warning sign and the text, tinted.
@@ -425,13 +425,13 @@ struct ChoosePictureButton: View {
 
 /// Two-device vaults: Check key instead of Done. The key must be checked
 /// (or, at setup, saved on the other device); there is no Not now. One
-/// device: Next on the QR key, Check keys on the picture key.
+/// device: Next on the QR code, Check both on the picture key.
 struct CheckKeyButtons: View {
     @ObservedObject var model: AppModel
     var body: some View {
         switch model.oneStep {
         case .qr: Primary("Next") { model.showPictureKey() }
-        case .picture: Primary("Check keys") { model.startKeyCheck() }
+        case .picture: Primary("Check both") { model.startKeyCheck() }
         default: Primary("Check key") { model.startKeyCheck() }
         }
     }
@@ -446,7 +446,7 @@ struct EmergencyKeyScreen: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
-                Guide(title: model.oneStep == .qr ? "Your QR key" : "Your emergency key")
+                Guide(title: model.oneStep == .qr ? "Your QR code" : "Your emergency key")
                 let image = EmergencyImage.render(qr)
                 let png = image.flatMap(EmergencyImage.png)
                 QRImage(text: qr)
@@ -529,9 +529,9 @@ struct CheckKeyView: View {
     private var restoring: Bool { model.restoring != nil }
 
     private var title: String {
-        if restoring { return picture ? "Your picture key" : "Your QR key" }
+        if restoring { return picture ? "Your picture key" : "Your QR code" }
         switch model.oneStep {
-        case .checkQR: return "Check your QR key"
+        case .checkQR: return "Check your QR code"
         case .checkPicture: return "Check your picture key"
         default: return "Check your emergency key"
         }
@@ -696,7 +696,7 @@ extension View {
     func fullScreenOnTap<Big: View>(_ big: Big) -> some View { modifier(FullScreenOnTap(big: big)) }
 }
 
-/// One-device setup, after the keys are checked: Back up your vault. The
+/// One-device setup, after the code and key are checked: Back up your vault. The
 /// keys open the vault but hold none of it (docs/APP-UI.md "Adding a
 /// vault", step 4).
 struct KeepBackupView: View {

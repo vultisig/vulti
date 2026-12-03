@@ -1,6 +1,6 @@
 // One-device vaults (docs/SPEC.md 6.27, docs/APP-PROTOCOL.md "Setup on one
 // device"), with the real engines: setup on one device with no network,
-// nothing saved until the keys are checked, the QR key (4) and the picture
+// nothing saved until the code and key are checked, the QR code (4) and the picture
 // key (5) each opening the vault on that device, another vault's key
 // refused, the decoy, and Add device with the picture key, which makes it
 // a two-device vault with a new key, shown on both, and revokes both old keys. Its own devices and vaults.
@@ -11,7 +11,7 @@ enum OneDeviceTest {
     static let pass = "copper lantern 42"
 
     static func run() async throws {
-        print("-- one-device vaults: setup alone, the QR key and the picture key, Add device")
+        print("-- one-device vaults: setup alone, the QR code and the picture key, Add device")
         let m = Device("Solo Phone")
         let found = try m.find(vault)
         check(found.vault == nil, "no vault of that name yet")
@@ -23,7 +23,7 @@ enum OneDeviceTest {
               "members 1, 4 and 5; the roster is this device alone")
         check(r.emergency?.deviceId() == emergencyDeviceId() && r.spare?.deviceId() == spareKeyId()
               && r.emergency?.vaultPublicKey() == r.stored.vaultPublicKey && r.spare?.vaultPublicKey() == r.stored.vaultPublicKey,
-              "the QR key's share (4) and the picture key's (5), with the same vault key")
+              "the QR code's share (4) and the picture key's (5), with the same vault key")
 
         // The keys as the screens make them: a QR under a passphrase, a picture.
         var qrKey = try EmergencyKeys.sealCode(r.emergency!, spare: r.sealedSpare, decoyEpoch: 0, passphrase: pass, name: vault)
@@ -31,7 +31,7 @@ enum OneDeviceTest {
         let check0 = EmergencyCheck(share: r.stored.share, decoyEpoch: 0)
         let fromQR = try EmergencyKeys.open(qrKey, passphrase: pass), fromPic = try EmergencyKeys.open(picture: png)
         check(try await thrown { try check0.verify(fromQR) } == nil && (fromQR.shareFor(own: r.stored.share).deviceId()) == emergencyDeviceId(),
-              "the QR key passes its check, as key 4")
+              "the QR code passes its check, as key 4")
         check(try await thrown { try check0.verify(fromPic) } == nil && (fromPic.shareFor(own: r.stored.share).deviceId()) == spareKeyId(),
               "the picture key passes its check, as key 5")
 
@@ -62,7 +62,7 @@ enum OneDeviceTest {
               "changed since: due only once the backup is more than 7 days old")
 
         let q = try EmergencyTest.recover(m, qrKey, typed: vault, passphrase: pass)
-        check(!q.stored.isDecoy && q.hosts == ["solo.example"] && q.key.deviceId() == emergencyDeviceId(), "the QR key opens the vault")
+        check(!q.stored.isDecoy && q.hosts == ["solo.example"] && q.key.deviceId() == emergencyDeviceId(), "the QR code opens the vault")
         check(try EmergencyTest.recover(m, picture: png, typed: vault) == ["solo.example"], "so does the picture key")
         let wrong = await thrown { _ = try EmergencyKeys.open(qrKey, passphrase: "not the passphrase") }
         check(wrong.map(FailureText.describe) == "Wrong passphrase", "a wrong passphrase: \"Wrong passphrase\"")
@@ -78,17 +78,17 @@ enum OneDeviceTest {
         let otherCheck = await thrown { try check0.verify(try EmergencyKeys.open(otherKey, passphrase: pass)) }
         check(otherCheck.map(FailureText.describe) == "That isn't this vault's key", "and fails the check")
 
-        // Any other name opens the decoy, with either key, as anywhere.
+        // Any other name opens the decoy, with the code or the key, as anywhere.
         let decoy = try EmergencyTest.recover(m, qrKey, typed: "not the name", passphrase: pass)
         check(decoy.stored.isDecoy && decoy.hosts.isEmpty, "a wrong name and a key open the empty decoy vault")
 
-        // Make new keys (a key was lost): this device and the QR key make a
-        // new share and two new keys. Nothing is saved until both are checked.
+        // Make a new code and key (the code or key was lost): this device and the QR code make a
+        // new share and a new code and key. Nothing is saved until both are checked.
         let made = try OneDeviceKeys.reshare(q.stored, key: q.key)
         check([UInt8](made.share.members()) == [1, emergencyDeviceId(), spareKeyId()]
               && made.key.deviceId() == emergencyDeviceId() && made.spare.deviceId() == spareKeyId()
               && made.share.epoch() > q.stored.share.epoch(),
-              "Make new keys: a new share and new keys 4 and 5, at a later epoch, with the same vault key")
+              "Make a new code and key: a new share and new keys 4 and 5, at a later epoch, with the same vault key")
         let newQR = try EmergencyKeys.sealCode(made.key, spare: made.sealedSpare, decoyEpoch: 0, passphrase: pass, name: vault)
         let newPng = try pictureKey(made.picture)
         check(try EmergencyTest.recover(m, qrKey, typed: vault, passphrase: pass).hosts == ["solo.example"],
@@ -101,7 +101,7 @@ enum OneDeviceTest {
         try OneDeviceKeys.commit(q.stored, share: made.share, store: m.store)
         check(try EmergencyTest.recover(m, newQR, typed: vault, passphrase: pass).hosts == ["solo.example"]
               && EmergencyTest.recover(m, picture: newPng, typed: vault) == ["solo.example"],
-              "saved: the new QR key and the new picture key open the vault")
+              "saved: the new QR code and the new picture key open the vault")
         check(EmergencyTest.replaced { try EmergencyTest.recover(m, qrKey, typed: vault, passphrase: pass) }
               && EmergencyTest.replaced { try EmergencyTest.recover(m, picture: png, typed: vault) },
               "the old keys: \"This key no longer opens the vault\"")
@@ -111,7 +111,7 @@ enum OneDeviceTest {
         png = newPng
 
         // Restore on a new device: a backup (version 2, with the vault's
-        // public part) and both keys; this device is lost.
+        // public part) and the code and the key; this device is lost.
         let open = try EmergencyTest.recover(m, qrKey, typed: vault, passphrase: pass)
         let file = try open.unlocked.backupHeader(vault: open.stored.vault, share: open.stored.share, log: open.stored.log,
                                                   blobs: [], withFiles: true, now: VaultOps.now())
@@ -127,7 +127,7 @@ enum OneDeviceTest {
         check(restoredHosts == ["solo.example"] && prepared.stored.isOneDevice && prepared.stored.deviceId == 1
               && [UInt8](prepared.made.share.members()) == [1, emergencyDeviceId(), spareKeyId()]
               && prepared.stored.vaultPublicKey == open.stored.vaultPublicKey,
-              "restore: the backup and the two keys (picture first) open the vault: its login, as id 1 with two new keys")
+              "restore: the backup and the code and the key (picture first) open the vault: its login, as id 1 with a new code and key")
         check(try fresh.find(vault).vault == nil, "restore: nothing saved before the new keys are checked")
         let restoredQR = try EmergencyKeys.sealCode(prepared.made.key, spare: prepared.made.sealedSpare, decoyEpoch: 0,
                                                     passphrase: pass, name: vault)

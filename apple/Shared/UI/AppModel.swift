@@ -107,7 +107,7 @@ final class AppModel: ObservableObject {
         /// Export emergency key from the list's banner.
         case emergencyForm(setup: Bool)
         /// Check your emergency key (two-device vaults). `text`: a scanned
-        /// QR key, waiting for its passphrase.
+        /// QR code, waiting for its passphrase.
         case checkKey(text: String?)
         /// The camera, for the check.
         case checkScan
@@ -173,7 +173,7 @@ final class AppModel: ObservableObject {
         didSet { mainOneDevice = hasMain && store.mainIsOneDevice }
     }
     /// The main vault is on this device alone (docs/SPEC.md 6.27): Unlock
-    /// reads one of its keys.
+    /// reads its code or its key.
     @Published private(set) var mainOneDevice = false
     /// Known to hold no vault (`VaultStore.hasNoVault`): the locked home
     /// shows only Scan and Add vault.
@@ -233,7 +233,7 @@ final class AppModel: ObservableObject {
     @Published var keyCheck: EmergencyCheck?
     /// The vault whose "key not checked" flag a passing check clears.
     var checkStored: StoredVault?
-    /// The QR key on screen, for Show key again.
+    /// The QR code on screen, for Show key again.
     var shownKeyQR: String?
     /// Why the last check failed, on the check screen.
     @Published var checkError: String?
@@ -248,23 +248,23 @@ final class AppModel: ObservableObject {
     @Published var usedBefore: [String: UInt64] = [:]
     /// The unlocked vault has two devices (docs/SPEC.md 6.21).
     @Published private(set) var twoDeviceVault = false
-    /// The unlocked vault is on this device alone, with two keys (6.27).
+    /// The unlocked vault is on this device alone, with a code and a key (6.27).
     @Published private(set) var oneDeviceVault = false
-    /// Setup (one device, or two), Make new keys, a restore: the picture
+    /// Setup (one device, or two), Make a new code and key, a restore: the picture
     /// key, in memory until the key screens end or the vault locks. Never
     /// saved. One device: share 5 sealed under it, for the code.
     var setupPicture: HiddenPicture?
     var setupSealedSpare: Data?
     /// One-device setup: which of its key screens is on.
     @Published var oneStep: OneKeyStep?
-    /// One-device setup: the vault made but not saved, until both keys are
+    /// One-device setup: the vault made but not saved, until the code and the key are
     /// checked, and the user check that made it.
     var pendingAlone: (SetupHost.Alone, AuthGrant)?
-    /// Make new keys (one-device vault): the vault and its new share (nil in
-    /// the decoy vault), saved only once both new keys are checked.
+    /// Make a new code and key (one-device vault): the vault and its new share (nil in
+    /// the decoy vault), saved only once the new code and key are checked.
     var pendingKeys: (stored: StoredVault, share: KeyShare?)?
     /// One-device key screens: what the keys read back must match, and in
-    /// the decoy vault the epoch its keys show (they hold shares of nothing).
+    /// the decoy vault the epoch its code and key show (they hold shares of nothing).
     var oneCheck: EmergencyCheck?
     var oneDecoyEpoch: UInt32 = 0
     /// One-device vaults: Not now on the backup line, for this unlock (the
@@ -624,7 +624,7 @@ final class AppModel: ObservableObject {
     /// Unlock (Mac and phone): asks which vault. Never prefilled.
     func askUnlock() {
         guard device == nil else { return }
-        // A one-device vault opens with one of its keys: Scan reads it.
+        // A one-device vault opens with its code or its key: Scan reads it.
         if mainOneDevice { scan(); return }
         _ = begin()
         notice = nil
@@ -706,7 +706,7 @@ final class AppModel: ObservableObject {
     }
 
     /// One device (docs/SPEC.md 6.27): no QR and no other device. The vault
-    /// is made here, then the key screens: the QR key, the picture key, and
+    /// is made here, then the key screens: the QR code, the picture key, and
     /// their checks. It is saved, and opens, only when both checks pass;
     /// leaving before that leaves nothing behind.
     private func createAlone(_ name: String, identity: IdentityKeyProvider) {
@@ -737,7 +737,7 @@ final class AppModel: ObservableObject {
     }
 
     /// Both keys of a one-device setup are checked: the vault is saved and
-    /// opens here, with the QR key in memory (Add device needs a key), then
+    /// opens here, with the QR code in memory (Add device needs a key), then
     /// Back up your vault.
     func commitAlone() {
         guard let (alone, grant) = pendingAlone, device == nil else { return }

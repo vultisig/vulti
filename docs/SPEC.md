@@ -41,7 +41,7 @@ The owner's requirements are:
 4. **Lost device.** Two remaining shares (two devices, or one device and the
    emergency key) run a reshare that brings in a new device and makes the
    lost device's key share useless. A one-device vault comes back from a
-   backup and both its keys (6.27).
+   backup and its code and key (6.27).
 5. **Browser extensions** for fast fill and fast save, and the platforms'
    own AutoFill.
 
@@ -76,7 +76,7 @@ These words are used with one meaning throughout.
   one-device vault has a second, id 5 (6.27). The
   bindings fix the threshold at 2; the members are `[1, 2, 3]` (three
   devices), `[1, 2, 3, 4]` (three devices and a key), `[1, 2, 4]` (two
-  devices and a key) or `[1, 4, 5]` (one device and two keys)
+  devices and a key) or `[1, 4, 5]` (one device, a code and a key)
   (`crates/vulti-ffi/src/lib.rs`).
 - **Key share**: a device's Shamir share `s_i` of the threshold secret.
 - **Threshold key**: the vault's 2-of-3 public key `P = x·G`. The secret `x`
@@ -2293,8 +2293,8 @@ nothing shows.
 ### 6.27 One-device vaults
 
 **Partly built.** Built (core, Apple, Android): setup on one
-device, the two keys and their checks, opening with either key, Add device
-with either key (as built: to `[1, 2, 3]`, below), Make new keys, the
+device, the code and the key and their checks, opening with either, Add device
+with the code or the key (as built: to `[1, 2, 3]`, below), Make a new code and key, the
 backup reminder and "Last backup", the one-device wording of the locked home's hint and a locked Get's codes and
 CVVs, backup version 2 and Restore on a new device, Rename. Not built:
 the camera reading the picture (Restore reads the picture key from its
@@ -2316,7 +2316,7 @@ the emergency key", "Settings".
 A vault can be set up on one device, for someone who has only one. The
 other two shares are two emergency keys (6.18), made at setup and not
 optional: one **QR code under a passphrase** and one **picture**, always
-one of each. The device and either key open the whole vault; the device
+one of each. The device and the code or the key open the whole vault; the device
 alone is the quick tier, as in every vault. The keys hold no vault data,
 only shares: the vault's contents live on the device and in the backups
 the user exports. It is a way to start, not a lesser copy of the others:
@@ -2327,7 +2327,7 @@ Setup offers **3 devices** (first, chosen, "Recommended"), **2 devices**
 and **1 device**. Three becomes the default; two was before (6.21).
 
 - **The sharing.** Still 2-of-3, the same polynomial and threshold, over
-  members 1, 4 and 5: the device, the QR key (4) and the picture key (5,
+  members 1, 4 and 5: the device, the QR code (4) and the picture key (5,
   `SPARE_ID`). Id 5 is a key in every way id 4 is: either one with the
   device opens the vault. Nothing else in the vault differs: `P`, `E`, the
   decoy vault, the roster (one device).
@@ -2336,12 +2336,12 @@ and **1 device**. Three becomes the default; two was before (6.21).
   with a fresh `setup_id` as context, hands each its dealings and shares,
   and finalizes all three; the threshold key must be the same in all three.
   It keeps share 1, creates the vault unlocked (as the host does in 6.3) and
-  holds shares 4 and 5 in memory until both keys are shown and checked.
+  holds shares 4 and 5 in memory until the code and the key are shown and checked.
   A setup on one device has no threshold to protect at that moment: the
   device holds every share. That is the same as the setup host of any
   vault, which holds `e` (4.2), so it adds nothing. **[inferred]**
-- **One QR key, one picture key.** There is no choice of form. Share 4 is
-  made into the QR key, under a passphrase (6.18: at least 8 characters,
+- **One QR code, one picture key.** There is no choice of form. Share 4 is
+  made into the QR code, under a passphrase (6.18: at least 8 characters,
   typed twice, not the vault's name); share 5 into the picture key. The QR
   is the everyday key: it is printed or kept on another screen and scanned
   with the camera, and its passphrase means the paper alone, found next to
@@ -2358,28 +2358,28 @@ and **1 device**. Three becomes the default; two was before (6.21).
   (a frame that fails costs nothing). Once built, Scan reads a picture key
   in every vault, not only one-device vaults, and the "can't be scanned"
   line goes.
-  Two different forms also mean the two keys cannot be lost the same way
-  (a forgotten passphrase, a deleted photo library). Either key opens with
+  Two different forms also mean the code and the key cannot be lost the same way
+  (a forgotten passphrase, a deleted photo library). The code or the key opens with
   the device; the ids only fix which form each share is drawn as.
-- **Both keys must be kept.** Setup shows the QR key, then the picture key,
+- **Both keys must be kept.** Setup shows the QR code, then the picture key,
   then checks each: the saved key reads back, `share_for` matches it, and
   it combines with the device's share. A picture offered for the QR's check
   (or the other way round) is refused: "That's your picture key. Check your
-  QR key here." **Nothing is saved until both checks pass**: with no other
-  device, a vault saved before its keys exist could never be opened again
+  QR code here." **Nothing is saved until both checks pass**: with no other
+  device, a vault saved before its code and key exist could never be opened again
   (the app closing, or locking, drops the shares in memory). Leaving the
   key screens leaves nothing behind, and the name stays free. So unlike
-  6.21 there is no "key not checked" flag. Make new keys works the same
-  way: the new share is saved only after both new keys are checked, so
-  the old keys open the vault until then.
-- **`share_for` matches either key.** A key's QR and picture carry no id
+  6.21 there is no "key not checked" flag. Make a new code and key works the same
+  way: the new share is saved only after the new code and key are checked, so
+  the old code and key open the vault until then.
+- **`share_for` matches the code or the key.** A QR code and a picture key carry no id
   (6.18). `share_for` checks `scalar · G` against the device's
   verification share for each key id it has (4, and 5 in a one-device
   vault) and returns the share with the id that matches; none is
   `EpochMismatch` as before. No format changes, and keys made before this
   read the same way. In a one-device vault the form tells the id too (QR
   4, picture 5); the check is still by `scalar · G`.
-- **What opens it.** The device and either key: a full unlock on the
+- **What opens it.** The device and the code or the key: a full unlock on the
   device alone, as in the recovery of 6.18, but it is the normal unlock
   here, not a recovery. The key's share stays in memory until the vault
   locks (it is needed for Add device and for making new keys); it is never
@@ -2394,8 +2394,8 @@ and **1 device**. Three becomes the default; two was before (6.21).
   lost or was seen). The device and the key in memory are the
   participants (`[1, k]`, `k` the key it was opened with) and deal to
   `[1, 4, 5]`: a reshare as in 6.8, run on this device alone. The epoch
-  moves on and both old keys stop working, the one in hand too. Then the
-  same key screens and checks as at setup: a new QR key (with a passphrase,
+  moves on and the old code and key stop working, the one in hand too. Then the
+  same key screens and checks as at setup: a new QR code (with a passphrase,
   which may be the old one) and a new picture key. Cancelling before the
   commit changes nothing.
 - **Add device** (the way up). As built, it is Add device with the
@@ -2406,21 +2406,21 @@ and **1 device**. Three becomes the default; two was before (6.21).
   `[1, 2, 4]`, and the new emergency key (4) is made in the host's memory
   and sent to the new device, so both show it, as a two-device setup ends
   (Save your emergency key, its check, and the "key not checked" flag on
-  both until a check passes or "Saved on my other device"). Both old keys
+  both until a check passes or "Saved on my other device"). The old code and key
   stop working. The key is never saved on either device.
 - **Losing the device.** The device holds the only copy of the vault's
-  log. The two keys together are the threshold, so they can open the
+  log. The code and the key together are the threshold, so they can open the
   vault, but they store nothing: without a backup (6.17) there is nothing
   for them to open, and what changed after the last backup is gone. The
   user must export backups regularly. For this:
   - **Backups carry the vault's public part** (backup version 2, 6.17):
     `P` and `e` sealed to `P`, in the clear, before the sealed header.
-  - **Restore on a new device.** With a backup and both keys, on a device
+  - **Restore on a new device.** With a backup and the code and the key, on a device
     with no slot for that name: the keys carry no id, so of the orders
     (4, 5) and (5, 4) the one whose Lagrange combination of the keys'
     points `s·G` is `P` is right (`restore_pair`); the same interpolation,
     as points, gives the device's verification share (1). `x` is never
-    computed. The two keys then make their partials for the sealed `e`
+    computed. The code and the key then make their partials for the sealed `e`
     (6.4) and open it; the AEAD on `e` is the last check
     (`VaultPublic::restore`, which rebuilds the entry and retire keys from
     `e`). Two keys of different epochs are not a pair and open nothing
@@ -2429,14 +2429,14 @@ and **1 device**. Three becomes the default; two was before (6.21).
     vault". Then the
     header opens under `e` as in any restore, and the device saves the
     vault as id 1 after a local reshare from `[4, 5]` to `[1, 4, 5]`:
-    two new keys, shown and checked as at setup; **nothing is saved
-    until both are checked** (until then the backup and the old keys can
-    do it again). The old keys stop working (for this device; see issue
+    a new code and key, shown and checked as at setup; **nothing is saved
+    until both are checked** (until then the backup and the old code and key can
+    do it again). The old code and key stop working (for this device; see issue
     7). The decoy vault starts empty (the one the backup's log names, or
     a new one). The backup's files are restored once the vault is open.
-    Any backup of the vault works with any pair of its keys: `P` and `e`
+    Any backup of the vault works with its code and key: `P` and `e`
     never change (6.8).
-  - **Backup at setup.** After the keys are checked, setup offers the
+  - **Backup at setup.** After the code and key are checked, setup offers the
     first backup (empty but for the vault's public part, which is what a
     restore needs to start from).
   - **Reminders.** The device keeps, with the vault's state, when the last
@@ -2448,7 +2448,7 @@ and **1 device**. Three becomes the default; two was before (6.21).
     has changed since the last backup and that backup is more than 7 days
     old (or there is none), the list's top line asks for one. Saving a
     backup clears it. The keys never change this: they hold no data.
-  - Restore needs both keys: the QR (with its passphrase) and the picture.
+  - Restore needs the code and the key: the QR (with its passphrase) and the picture.
 - **One-time codes and CVVs** (6.23, 6.24). There is no second device to
   send a piece to. A locked Get shows "Open the vault with your key to see
   it" in place of "On your other device"; the unlocked vault shows codes
@@ -2481,8 +2481,8 @@ Limits:
 - **The device and a key are the whole vault.** That is the threshold, as
   for one device and the key of any vault, but here the key is used every
   day, so it tends to live near the device. Someone who has the device, its
-  passcode, and the QR key with its passphrase (or the picture key alone)
-  has everything. The key screens say to keep both keys away from the
+  passcode, and the QR code with its passphrase (or the picture key alone)
+  has everything. The key screens say to keep the code and the key away from the
   device, and the picture somewhere other than the QR.
 - **Both keys (and the QR's passphrase) and a backup are the whole
   vault**, with no device. Keep them in different places.
@@ -3072,7 +3072,7 @@ local network during setup; a name slot left stale by `put`.
     "Automatic sync"); scanning again still works.
 20. **One shared vault per device.** A device can hold its own vault and be
     a member, but a member of one vault only (10.6). Enough for now?
-21. **One-device vaults** (6.27). Decided: two keys, one QR code under a
+21. **One-device vaults** (6.27). Decided: a code and a key, one QR code under a
     passphrase and one picture, never a choice of form; the keys hold no
     data, so the user exports backups regularly (asked after an unlock
     once the vault has changed and the last backup is over 7 days old);

@@ -20,7 +20,7 @@
       ]
      },
      {
-      "p": "**One device** (iPhone, Mac and Android) needs no other device. Vulti makes two keys: a **QR key** with a passphrase, which you scan each time you open the vault, and a **picture key** as its spare. Save both away from the device; the vault is saved only once Vulti has checked both. Then back up the vault, since the keys hold none of it, and add a second device when you can."
+      "p": "**One device** (iPhone, Mac and Android) needs no other device. Vulti makes a **QR code** with a passphrase, which you scan each time you open the vault, and a **picture key** as its spare. Save both away from the device; the vault is saved only once Vulti has checked both. Then back up the vault, since the keys hold none of it, and add a second device when you can."
      },
      {
       "p": "Do this somewhere private. Setup has no confirmation code, so it can't catch someone on the same network at that moment."
@@ -42,7 +42,7 @@
       "p": "A two-device vault uses members 1, 2 and 4, where 4 is the emergency key. The host computes share 4 in memory and sends it to the other device. Neither stores it."
      },
      {
-      "p": "A one-device vault uses members 1, 4 and 5: the device, the QR key and the picture key. Either key opens it with the device, and Add device works with either."
+      "p": "A one-device vault uses members 1, 4 and 5: the device, the QR code and the picture key. The code or the key opens it with the device, and Add device works with either."
      },
      {
       "p": "The QR code carries the host's identity key, an ephemeral key and a 16-byte secret. The devices do an ephemeral ECDH, sign the transcript with their identity keys and encrypt with ChaCha20-Poly1305. Identity keys are pinned at setup."
@@ -480,7 +480,7 @@
       "p": "**Making it.** A two-device vault makes one at setup. Otherwise use Settings, Backup and export, **Export emergency key**, with every device present. A new key replaces the old one."
      },
      {
-      "p": "**One-device vaults** have two keys, a QR key and a picture key, made at setup. If one is lost, Settings, Backup, **Make new keys** replaces both."
+      "p": "**One-device vaults** have a QR code and a picture key, made at setup. If either is lost, Settings, Backup, **Make a new code and key** replaces both."
      },
      {
       "ol": [
@@ -531,7 +531,7 @@
       "ul": [
        "In a two-device vault this adds a third device and voids the emergency key. Export a new one.",
        "With only one device left, open the vault with the [emergency key](#emergency) first.",
-       "A one-device vault whose device is lost comes back from a backup and both keys: on the new device, open it with one key, choose **Choose backup**, then give the other key. Vulti makes two new keys, and the old ones stop working.",
+       "A one-device vault whose device is lost comes back from a backup and the code and the key: on the new device, open it with the code or the key, choose **Choose backup**, then give the other. Vulti makes a new code and key, and the old ones stop working.",
        "Change your important passwords. The lost device still has its Get table, which works with its passcode."
       ]
      }
@@ -793,7 +793,7 @@
       "p": "A one-device vault reminds you to back up when it has changed and the last backup is over a week old."
      },
      {
-      "p": "A backup opens only in its own vault, unlocked with two devices, or on a new device with both keys of a one-device vault. It doesn't replace your devices or the emergency key."
+      "p": "A backup opens only in its own vault, unlocked with two devices, or on a new device with the code and the key of a one-device vault. It doesn't replace your devices or the emergency key."
      }
     ],
     "image": null,

@@ -379,7 +379,7 @@ passes each the three dealings and the shares addressed to it, finalizes
 all three and checks they give the same vault key. Then as step 11 for the
 host alone: the vault (roster: device 1 only, members 1, 4 and 5) and the
 decoy (a one-device vault too), in memory (`SetupHost.prepareAlone`).
-They are saved (`commit`) only once both keys are checked, with no flags;
+They are saved (`commit`) only once the code and the key are checked, with no flags;
 before that nothing is on disk. Share 4 is always shown
 as the QR (`sealEmergencyKey` under the passphrase), share 5 always as the
 picture (`EmergencyPicture`). Shares 4 and 5 are dropped when the vault
@@ -896,11 +896,11 @@ id 4 or 5, whichever matches. Unlock on the locked home (name first, then
 the approval, then the scanner) runs the same steps. The key's share stays
 in memory until lock.
 
-- **Make new keys**: on this device alone, `ReshareSession(share, [1, k])`
+- **Make a new code and key**: on this device alone, `ReshareSession(share, [1, k])`
   and `ReshareSession(key, [1, k])` deal to `[1, 4, 5]`
   (`newKeysFinalize` for each, checked against the vault key), in memory;
-  show the two new keys and check each as at setup; only then save share 1
-  (`reshared`), which makes the old keys stale. Leaving before that saves
+  show a new code and key and check each as at setup; only then save share 1
+  (`reshared`), which makes the old code and key stale. Leaving before that saves
   nothing. The decoy vault shows keys at its epoch + 1 and saves nothing.
 - **Add device**: "Add device with the emergency key" below, with
   participants `[1, k]`; the new device takes 2. When `k` is 5 (opened with
@@ -915,7 +915,7 @@ in memory until lock.
   share's epoch with the same vault key and keeps it in memory (one that
   does not read is not shown; the vault is saved already). Both then show
   the key screens, as at the end of "Setup with two devices".
-- **Restore on a new device**: a backup of version 2 and two keys, in
+- **Restore on a new device**: a backup of version 2 and its code and key, in
   either order: `restoreUnlock(head, keyA, keyB)` returns `RestoredPair`
   (`key` 4, `spare` 5, `vault`, `unlocked`) or fails ("these keys weren't
   made together", "another vault, or it was changed", "an older Vulti",

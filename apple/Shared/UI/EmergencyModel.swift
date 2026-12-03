@@ -43,7 +43,7 @@ enum KeyGallery {
     static func style(_ index: Int) -> String { emergencyGalleryStyle(index: UInt32(index)) }
 }
 
-/// One-device setup (docs/APP-UI.md "Adding a vault"): the QR key, then
+/// One-device setup (docs/APP-UI.md "Adding a vault"): the QR code, then
 /// the picture key, then a check of each, in this order.
 enum OneKeyStep: Equatable {
     case qr, picture, checkQR, checkPicture
@@ -165,7 +165,7 @@ extension AppModel {
     }
 
     /// Choose image, or an image dropped on Scan: a Vulti QR in it (a
-    /// screenshot of another device's code, a saved QR key) goes on as if
+    /// screenshot of another device's code, a saved QR code) goes on as if
     /// the camera had read it; otherwise it is read as a picture key. On the
     /// check of a two-device key, it is the key read back.
     func scanImage(_ data: Data) {
@@ -290,7 +290,7 @@ extension AppModel {
                     return
                 }
                 self.screen = .finished(title: "Device added",
-                                        hint: one ? "Your vault is on two devices now, and your old keys no longer open it"
+                                        hint: one ? "Your vault is on two devices now, and your old code and key no longer open it"
                                             : two ? "Your vault has two devices again. Export a new emergency key with both of them"
                                                   : "Add your third device the same way, then export a new emergency key")
             } catch {
@@ -323,7 +323,7 @@ extension AppModel {
         // Open after setup on the host; still locked on the guest.
         guard let key = setupKey, let stored = checkStored ?? stored, screen == .emergencyForm(setup: true) else { return }
         let check = EmergencyCheck(share: stored.share, decoyEpoch: 0)
-        // One device: share 4 is always the QR key.
+        // One device: share 4 is always the QR code.
         if oneStep != nil, case .picture = form { return }
         switch form {
         case .qr(let passphrase):
@@ -339,7 +339,7 @@ extension AppModel {
         }
     }
 
-    /// One-device key screens, Make key: share 4 as the QR key under the
+    /// One-device key screens, Make key: share 4 as the QR code under the
     /// passphrase (in the decoy vault, a QR of the same kind holding nothing).
     private func makeOneQRKey(_ form: EmergencyForm) {
         guard oneStep == .qr, screen == .emergencyForm(setup: true), let stored = checkStored ?? stored,
@@ -352,7 +352,7 @@ extension AppModel {
         screen = .emergencyKey(qr: text)
     }
 
-    /// One-device key screens, Next on the QR key: the picture key (share 5).
+    /// One-device key screens, Next on the QR code: the picture key (share 5).
     func showPictureKey() {
         guard oneStep == .qr, keyCheck != nil, let picture = setupPicture else { return }
         oneStep = .picture
@@ -360,7 +360,7 @@ extension AppModel {
     }
 
     /// Check key, on the key screen: Check your emergency key. One device:
-    /// the QR key first, then the picture key.
+    /// the QR code first, then the picture key.
     func startKeyCheck() {
         guard keyCheck != nil else { return }
         checkError = nil
@@ -382,7 +382,7 @@ extension AppModel {
         if pictureToHide != nil { screen = .emergencyPicture } else if let q = shownKeyQR { screen = .emergencyKey(qr: q) }
     }
 
-    /// Scan, on the check: the camera, for a printed QR key.
+    /// Scan, on the check: the camera, for a printed QR code.
     func scanForCheck() {
         guard readingKey else { return }
         checkError = nil
@@ -422,7 +422,7 @@ extension AppModel {
         }
     }
 
-    /// The scanned QR key's passphrase, on the check.
+    /// The scanned QR code's passphrase, on the check.
     func checkPassphrase(_ text: String, passphrase: String) {
         guard readingKey, screen == .checkKey(text: text) else { return }
         checkError = nil
@@ -459,15 +459,15 @@ extension AppModel {
         screen = .finished(title: "Emergency key checked", hint: "Your vault is ready")
     }
 
-    /// One device: the key read back must be the one asked for (the QR key,
+    /// One device: the key read back must be the one asked for (the QR code,
     /// then the picture key). Each clears its own flag; after both, Back up
     /// your vault.
     /// The kind is how the key was read: a picture is the picture key, a QR
-    /// (scanned, or its image) the QR key; the decoy's keys too.
+    /// (scanned, or its image) the QR code; the decoy's keys too.
     private func passOneDeviceCheck(picture spare: Bool, step: OneKeyStep) {
         guard spare == (step == .checkPicture) else {
-            checkError = spare ? "That's your picture key. Check your QR key here."
-                               : "That's your QR key. Check your picture key here."
+            checkError = spare ? "That's your picture key. Check your QR code here."
+                               : "That's your QR code. Check your picture key here."
             screen = .checkKey(text: nil)
             return
         }
@@ -484,10 +484,10 @@ extension AppModel {
         if pendingKeys != nil { commitNewKeys() } else if pendingRestore != nil { commitRestore() } else { commitAlone() }
     }
 
-    /// Settings, Make new keys (one-device vault; docs/APP-UI.md "Settings"):
-    /// this device and the key it was opened with make two new keys, here.
+    /// Settings, Make a new code and key (one-device vault; docs/APP-UI.md "Settings"):
+    /// this device and the key it was opened with make a new code and key, here.
     /// The vault locks first (its open copy would save the old share over
-    /// the new one); the new share is saved only once both new keys are
+    /// the new one); the new share is saved only once the new code and key are
     /// checked. The decoy vault shows keys of the same look and saves nothing.
     func makeNewKeys() {
         guard let stored, let key = emergencyShare, device != nil, stored.isOneDevice else { return }
@@ -497,7 +497,7 @@ extension AppModel {
         screen = .working(title: "Making new keys", hint: nil, done: false)
         task = Task {
             do {
-                let g = try await auth.authenticate(reason: "Make new keys")
+                let g = try await auth.authenticate(reason: "Make a new code and key")
                 g.invalidate()
                 let made = stored.isDecoy ? nil : try await Task.detached(priority: .userInitiated) {
                     try OneDeviceKeys.reshare(stored, key: key)
@@ -522,7 +522,7 @@ extension AppModel {
     }
 
     /// Both new keys are checked: the new share is saved (nothing in the
-    /// decoy vault) and the old keys stop working.
+    /// decoy vault) and the old code and key stop working.
     func commitNewKeys() {
         guard let (stored, share) = pendingKeys else { return }
         pendingKeys = nil
@@ -532,7 +532,7 @@ extension AppModel {
                 return
             }
         }
-        screen = .finished(title: "New keys checked", hint: "Your old keys no longer open the vault")
+        screen = .finished(title: "New code and key checked", hint: "Your old code and key no longer open the vault")
     }
 
     /// One-device setup, Not now (or after saving) on Back up your vault.
@@ -615,13 +615,13 @@ extension AppModel {
     }
 
     /// The other key is read: the approval, then the vault opens from the
-    /// backup and the two keys, and is reshared to two new keys, all in
+    /// backup and the code and the key, and is reshared to a new code and key, all in
     /// memory. The one-device setup's key screens follow; the vault is
-    /// saved only once both new keys are checked (`commitRestore`).
+    /// saved only once the new code and key are checked (`commitRestore`).
     private func restoreWith(_ key: EmergencyKey, picture: Bool) {
         guard let r = restoring, let head = r.head, let url = r.backup, let identity, device == nil else { return }
         guard picture != r.firstPicture else {
-            checkError = picture ? "That's the same key. Use your QR key" : "That's the same key. Use your picture key"
+            checkError = picture ? "That's the same key. Use your QR code" : "That's the same code. Use your picture key"
             screen = .checkKey(text: nil)
             return
         }
@@ -664,7 +664,7 @@ extension AppModel {
     }
 
     /// Both new keys are checked: the vault is saved as id 1 and opens here,
-    /// with the new QR key in memory (as after setup); then the backup's
+    /// with the new QR code in memory (as after setup); then the backup's
     /// files, then the list.
     func commitRestore() {
         guard let (p, grant, url) = pendingRestore, device == nil else { return }

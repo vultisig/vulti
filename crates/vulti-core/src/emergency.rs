@@ -42,7 +42,7 @@ pub const EMERGENCY_ID: DeviceId = 4;
 pub const SPARE_ID: DeviceId = 5;
 /// Every id an emergency key can have.
 pub const KEY_IDS: [DeviceId; 2] = [EMERGENCY_ID, SPARE_ID];
-/// The members of a one-device vault: the device and its two keys.
+/// The members of a one-device vault: the device and its code and key.
 pub const ONE_DEVICE_MEMBERS: [DeviceId; 3] = [1, EMERGENCY_ID, SPARE_ID];
 
 /// Whether `id` is an emergency key's (4, or 5 in a one-device vault).
@@ -344,7 +344,7 @@ impl OpenedKey {
     }
 }
 
-/// Restore on a new device (docs/SPEC.md 6.27): the two keys of a
+/// Restore on a new device (docs/SPEC.md 6.27): the code and the key of a
 /// one-device vault, with nothing else of the vault but its threshold key
 /// `group_public` (from a version 2 backup), become its shares 4 and 5.
 /// The keys carry no id: of the two orders, (4, 5) and (5, 4), the one

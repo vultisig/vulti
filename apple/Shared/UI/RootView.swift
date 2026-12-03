@@ -323,7 +323,7 @@ struct DeviceCountChoice: View {
 
     static func line(_ devices: Int) -> String {
         switch devices {
-        case 1: return "Plus a QR key and a picture key. Use one each time you open the vault"
+        case 1: return "Plus a QR code and a picture key. Use one each time you open the vault"
         case 2: return "Plus an emergency key, if one is lost"
         default: return "Recommended. Any two of them open the vault"
         }

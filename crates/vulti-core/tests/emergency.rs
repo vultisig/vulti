@@ -399,7 +399,7 @@ fn a_one_device_vault_opens_with_its_device_and_either_key() {
     let vault = VaultPublic::create(&device.public.group_public, &mut OsRng).unwrap();
     let sealed = vault.seal_entry(&entry(), &mut OsRng).unwrap();
 
-    // The QR key (4) and the picture key (5) each open it with the device,
+    // The QR code (4) and the picture key (5) each open it with the device,
     // and each reads back as its own id.
     let qr = seal_emergency_key(&key, PASS, &mut OsRng).unwrap();
     let from_qr = open_emergency_key(&qr, PASS)
@@ -418,7 +418,7 @@ fn a_one_device_vault_opens_with_its_device_and_either_key() {
     for k in [&from_qr, &from_picture] {
         assert_eq!(opens(&vault, &device, k, &sealed).unwrap().password, "pw");
     }
-    // A key alone is one share; the two keys are two.
+    // A key alone is one share; the code and the key are two.
     assert!(opens(&vault, &from_qr, &from_picture, &sealed).is_ok());
 
     // Add device with the picture key: the device and key 5 deal to 1, 2
@@ -450,7 +450,7 @@ fn new_keys_on_one_device_replace_both_old_keys() {
     let vault = VaultPublic::create(&device.public.group_public, &mut OsRng).unwrap();
     let sealed = vault.seal_entry(&entry(), &mut OsRng).unwrap();
 
-    // The QR key is lost: the device and the picture key deal to 1, 4 and 5.
+    // The QR code is lost: the device and the picture key deal to 1, 4 and 5.
     let k5 = open_emergency_key(&spare, PASS)
         .unwrap()
         .share_for(&device)
@@ -509,7 +509,7 @@ fn a_one_device_vault_restores_on_a_new_device_from_a_backup_and_both_keys() {
     // The vault opens as usual from its own backup.
     assert!(u.open_backup(&vault, head).is_ok());
 
-    // The device is lost: the file and the two keys are all there is.
+    // The device is lost: the file and the code and the key are all there is.
     let public = backup_public(head).unwrap();
     assert_eq!(
         (public.p, &public.sealed_e),

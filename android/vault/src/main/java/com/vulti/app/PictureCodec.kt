@@ -32,7 +32,7 @@ object PictureCodec {
      * orientation applied), at most 4096 pixels on the long side. Null if
      * it is not an image.
      */
-    /** The text of a QR code in [px] (a screenshot of a device's code, a saved QR key), or null. */
+    /** The text of a QR code in [px] (a screenshot of a device's code, a saved QR code), or null. */
     fun qrText(px: Pixels): String? = try {
         val argb = IntArray(px.width * px.height) { i ->
             val o = i * 4

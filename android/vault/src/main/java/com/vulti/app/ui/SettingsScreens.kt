@@ -191,15 +191,15 @@ internal fun BackupScreen(state: UiState, a: Actions) {
                 "Last backup " + android.text.format.DateUtils.formatDateTime(androidx.compose.ui.platform.LocalContext.current, at * 1000,
                     android.text.format.DateUtils.FORMAT_SHOW_DATE or android.text.format.DateUtils.FORMAT_ABBREV_MONTH)
             } ?: "No backup yet", Modifier.padding(horizontal = 24.dp, vertical = 4.dp), style = MaterialTheme.typography.bodyMedium)
-            // One device: its two keys are made at setup, and made anew with Make new keys.
+            // One device: its code and key are made at setup, and made anew with Make a new code and key.
             if (!state.oneDevice) ListItem(
                 headlineContent = { Text("Export emergency key", color = MaterialTheme.colorScheme.primary) },
                 supportingContent = { Text(if (state.twoDevices) "For when one of your devices is lost. Needs both devices."
                     else "For when two of your devices are lost. Needs all three devices.") },
                 modifier = Modifier.clickable(role = Role.Button) { a.openExportKey() }.padding(horizontal = 8.dp),
             ) else ListItem(
-                headlineContent = { Text("Make new keys", color = MaterialTheme.colorScheme.primary) },
-                supportingContent = { Text("For when a key is lost. Both keys are replaced.") },
+                headlineContent = { Text("Make a new code and key", color = MaterialTheme.colorScheme.primary) },
+                supportingContent = { Text("For when the code or key is lost. Both are replaced.") },
                 modifier = Modifier.clickable(role = Role.Button) { a.makeNewKeys() }.padding(horizontal = 8.dp),
             )
         }

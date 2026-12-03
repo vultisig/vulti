@@ -297,7 +297,7 @@ enum EmergencyHost {
             for g in guests { try g.ch.send(commit) }
             for g in guests { _ = try await g.ch.next("saved") }
             if let mine { try store.reshared(stored, share: mine, roster: stored.roster, keyUnchecked: two) }
-            // Every device that took part shows a QR key too; a picture key
+            // Every device that took part shows a QR code too; a picture key
             // only here.
             var done: JSON = ["t": "done"]
             if let wire = made.wire { done["key"] = wire }
@@ -480,9 +480,9 @@ extension AddDeviceHost {
     }
 }
 
-/// Make new keys, in a one-device vault (docs/APP-PROTOCOL.md "A one-device
+/// Make a new code and key, in a one-device vault (docs/APP-PROTOCOL.md "A one-device
 /// vault"): the device and the key it was opened with deal to 1, 4 and 5,
-/// all here. Nothing is saved until `commit`, after both new keys are
+/// all here. Nothing is saved until `commit`, after the new code and key are
 /// checked: the old share and keys keep working until then.
 enum OneDeviceKeys {
     struct Made: @unchecked Sendable {
@@ -501,7 +501,7 @@ enum OneDeviceKeys {
     }
 
     /// Two shares of a one-device vault, both held here, deal to 1, 4 and
-    /// 5: this device's new share and two new keys, all at a new epoch.
+    /// 5: this device's new share and a new code and key, all at a new epoch.
     static func reshare(_ a: KeyShare, _ b: KeyShare) throws -> Made {
         let (x, y) = (a.deviceId(), b.deviceId())
         let participants = Data([x, y].sorted())
@@ -523,16 +523,16 @@ enum OneDeviceKeys {
     }
 
     /// Both new keys are checked: this device's new share replaces the old
-    /// one (in the vault's slot and its decoy's), and the old keys stop working.
+    /// one (in the vault's slot and its decoy's), and the old code and key stop working.
     static func commit(_ stored: StoredVault, share: KeyShare, store: VaultStore) throws {
         try store.reshared(stored, share: share, roster: stored.roster)
     }
 }
 
 /// Restore on a new device (docs/SPEC.md 6.27, docs/APP-PROTOCOL.md "A
-/// one-device vault"): a one-device vault from a backup and its two keys,
+/// one-device vault"): a one-device vault from a backup and its code and key,
 /// on a device with no vault of that name. Nothing is saved until the new
-/// keys are checked (`commit`); until then the old keys and the backup can
+/// keys are checked (`commit`); until then the old code and key and the backup can
 /// do it again anywhere.
 enum RestoreOnNewDevice {
     struct Prepared: @unchecked Sendable {
@@ -548,7 +548,7 @@ enum RestoreOnNewDevice {
     }
 
     /// `head` is the backup's preamble and head (`VaultBackup.head`); `a`
-    /// and `b` the two keys, in either order.
+    /// and `b` the code and the key, in either order.
     static func prepare(head: Data, _ a: EmergencyKey, _ b: EmergencyKey, identity: IdentityKeyProvider,
                         name: String, slot: VaultSlot, decoySlot: VaultSlot?) throws -> Prepared {
         let r = try restoreUnlock(head: head, a: a, b: b)

@@ -212,7 +212,7 @@ SSH keys) are never shared.
   recovered". Then the device count, a three-way switch: **3 devices**
   (first, chosen) / **2 devices** / **1 device**, with one line under it
   for the one chosen: "Recommended. Any two of them open the vault", "Plus
-  an emergency key, if one is lost", or "Plus a QR key and a picture key.
+  an emergency key, if one is lost", or "Plus a QR code and a picture key.
   Use one each time you open the vault". Then **Create vault** and **Cancel**. (Before
   one-device vaults: **Two devices**, first and chosen, and **Three
   devices**. Windows and Linux keep showing two choices, 3 devices first,
@@ -257,9 +257,9 @@ SSH keys) are never shared.
   one is lost." with **Export emergency key**.
 - One device (SPEC.md 6.27; built on Apple and Android, except
   as marked): no QR and no other device,
-  and no choice of key form: always one QR key and one picture key.
+  and no choice of key form: always one QR code and one picture key.
   "Creating vault", then:
-  1. **Your QR key** / "You'll scan it each time you open the vault":
+  1. **Your QR code** / "You'll scan it each time you open the vault":
      **Passphrase**, **Repeat passphrase**, the warning "You'll need this
      passphrase to use the key. It can't be recovered.", **Make key**. Then
      the key's QR with "With its passphrase and this device, this opens the
@@ -269,11 +269,11 @@ SSH keys) are never shared.
      picture screen of "Export emergency key"), then "Your spare, for when
      the QR code is lost": the picture, **Choose another picture**, "With this device, this picture opens the
      vault, with no passphrase. Keep it off this device, somewhere other
-     than the QR key.", **Save image**, **Save to Files**, **Next**.
-  3. **Check your QR key**: "Scan the QR you saved, or choose its image"
+     than the QR code.", **Save image**, **Save to Files**, **Next**.
+  3. **Check your QR code**: "Scan the QR you saved, or choose its image"
      (**Scan** first), then "Enter its passphrase". Then **Check your
      picture key**: "Scan the picture you saved, or choose its image"
-     (**Scan** first). The wrong kind: "That's your picture key. Check your QR key
+     (**Scan** first). The wrong kind: "That's your picture key. Check your QR code
      here." (or the other way round). A tick "Keys checked".
   4. **Back up your vault** / "Your keys open the vault but hold none of
      it. If this device is lost, only a backup brings your passwords
@@ -282,7 +282,7 @@ SSH keys) are never shared.
      end, and you won't need a key to open the vault.": **Add device** (Add
      device as in Settings) and **Not now**, to the unlocked, empty vault
      list.
-  There is no "Saved on my other device". **Your QR key** has **Cancel**.
+  There is no "Saved on my other device". **Your QR code** has **Cancel**.
   Cancel, locking or the app closing before both checks pass leaves
   nothing: the vault is saved only then (it opens with nothing else), and
   opens at that moment, unlocked, before step 4. Steps 4 and 5 run with it
@@ -1035,7 +1035,7 @@ only add an item, never change or delete one.
   one. The lost device can no longer unlock the vault." (in
   a two-device vault: "Adds a third device. Needs your other device and the
   new one. Your emergency key stops working."; in a one-device vault: "Adds
-  a second device. Needs only the new one. Your two keys stop working.",
+  a second device. Needs only the new one. Your code and key stop working.",
   which skips "Scan with your other device", as Add device after opening
   with the emergency key: the tick says "Your vault is on two devices
   now, and your keys no longer open it. Export an emergency key with both
@@ -1061,7 +1061,7 @@ only add an item, never change or delete one.
   Footer: "A backup is encrypted. It opens only in this vault, unlocked with
   two of your devices. Restoring adds what is missing and never undoes a
   newer change." (one-device vault: "… unlocked with this device and a
-  key, or on a new device with both keys. …", and above the rows "Last
+  key, or on a new device with the code and the key. …", and above the rows "Last
   backup <date>" or "No backup yet").
   - **Include files** (a switch, on; only while the vault holds a file on
     this device), "N files, 12.3 MB".
@@ -1089,12 +1089,12 @@ only add an item, never change or delete one.
   with the line "For when two of your devices are lost. Needs all three
   devices." (two-device vault: "For when one of your
   devices is lost. Needs both devices."). In a one-device vault the row is
-  **Make new keys**, "For when a key is lost. Both keys are replaced.": no
+  **Make a new code and key**, "For when the code or key is lost. Both are replaced.": no
   QR and no other device; the approval, "Making new keys", then the one-device
-  setup's steps 1 to 3 (a new QR key and a new picture key, and their
+  setup's steps 1 to 3 (a new QR code and a new picture key, and their
   checks; Adding a vault). The vault locks first; nothing is saved until
-  both new keys are checked (Cancel keeps the old keys), then "New keys
-  checked", "Your old keys no longer open the vault". The decoy vault
+  the new code and key are checked (Cancel keeps the old code and key), then "New code and key
+  checked", "Your old code and key no longer open the vault". The decoy vault
   shows keys of the same kind and saves nothing.
   - **The form**: "Export emergency key" / "Replaces the current key.
     Needs both devices" (three devices: "… all three
@@ -1151,7 +1151,7 @@ only add an item, never change or delete one.
   them. Line under it and in the confirmation: "Your other two devices keep
   the vault." (two-device vault: "Your other device keeps the vault.";
   one-device vault: "This is the vault's only device. Only a backup and
-  both keys bring it back.").
+  the code and the key bring it back.").
 - **About** (the last section, every device): rows **Docs**, **Privacy**
   and **Terms**, each with a chevron, and **Version** with the app's version
   and build ("1.0 (1)"), not tappable. The three pages are the site's own
@@ -1223,13 +1223,13 @@ on the "Emergency key" screen, instead of "No vault on this device":
 **Choose backup** and Cancel. Then the file picker, then the other key:
 after the QR, **Your picture key**, "Choose its image" (Mac: "Choose or
 drop its image"; the camera does not read pictures yet); after the
-picture, **Your QR key**, "Scan the QR you saved, or choose its image",
+picture, **Your QR code**, "Scan the QR you saved, or choose its image",
 then its passphrase; Cancel on each. The same kind of key again: "That's
-the same key. Use your picture key" (or QR key). Then the approval
+the same key. Use your picture key" (or QR code). Then the approval
 ("Restore <vault>?"), then "Restoring", then the one-device setup's key
-screens from **Your QR key**; nothing is saved until both new keys are
+screens from **Your QR code**; nothing is saved until the new code and key are
 checked, then the vault opens, the backup's files are restored, and the
-list shows (both old keys stop working). A refusal shows on the other
+list shows (the old code and key stop working). A refusal shows on the other
 key's screen. Refused: "These keys weren't made together" (two
 keys of different epochs), "This backup isn't from this vault" (the keys
 don't open it), "This file is not a Vulti backup", "This backup is from an

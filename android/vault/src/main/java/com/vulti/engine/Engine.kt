@@ -136,11 +136,11 @@ sealed class Outcome {
      * share (id 4), in memory for the key screens until they end or the vault
      * locks (destroy it then); null with three. [check] goes with it.
      */
-    /** Add vault with 1 device ([Engine.prepareAlone]): made, not saved until both keys are checked. */
+    /** Add vault with 1 device ([Engine.prepareAlone]): made, not saved until the code and the key are checked. */
     class AlonePrepared(val setup: AloneSetup) : Outcome() { override fun toString() = "AlonePrepared" }
-    /** Make new keys (one-device vault): made, not saved until both new keys are checked. */
+    /** Make a new code and key (one-device vault): made, not saved until the new code and key are checked. */
     class NewKeysMade(val keys: NewKeys) : Outcome() { override fun toString() = "NewKeysMade" }
-    /** Restore on a new device (one-device vault): made from the backup, not saved until both new keys are checked. */
+    /** Restore on a new device (one-device vault): made from the backup, not saved until the new code and key are checked. */
     class RestorePrepared(val restored: RestoreOnNewDevice.Prepared) : Outcome() { override fun toString() = "RestorePrepared" }
     class SetupHosted(
         val vault: VaultSession, val emergency: KeyShare?, val check: KeyCheck?,
@@ -1927,7 +1927,7 @@ class Engine(
             for (g in byId.values) g.send(commit)
             for (g in byId.values) expect(g, "saved", cancellable = false)
             newShare?.let { vaults.reshared(at, it.toBytes(), state.roster, if (two) it.epoch() else null) }
-            // Every device that took part shows a QR key too; a picture key only here.
+            // Every device that took part shows a QR code too; a picture key only here.
             val done = mutableMapOf<String, Any>("t" to "done")
             if (made is Outcome.EmergencyKeyMade) done["key"] = mapOf("qr" to made.qr)
             for (g in byId.values) { try { g.send(done) } catch (_: Exception) {} }
@@ -1980,7 +1980,7 @@ class Engine(
             send(mapOf("t" to "saved"))
             do { m = next(cancellable = false) } while (m.type != "done")
             conn?.close()
-            // The QR key the host made, to show here too (with no check: the
+            // The QR code the host made, to show here too (with no check: the
             // host runs that). None for a picture key, from an older host, or
             // one that does not read: saved already, so the tick.
             return handedKey(m["key"]) ?: Outcome.EmergencyMade

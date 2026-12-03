@@ -1167,7 +1167,7 @@ impl KeyShare {
 
     /// The ids that hold a share, devices and the emergency key alike:
     /// [1, 2, 3], [1, 2, 3, 4] (three devices and a key), [1, 2, 4] (two
-    /// devices and their key) or [1, 4, 5] (one device and two keys). An id may be in it with no device yet (after
+    /// devices and their key) or [1, 4, 5] (one device, a code and a key). An id may be in it with no device yet (after
     /// a recovery, before the third device is added).
     pub fn members(&self) -> Vec<u8> {
         self.0.public.verification_shares.keys().copied().collect()
@@ -1394,7 +1394,7 @@ pub fn emergency_device_id() -> u8 {
 }
 
 /// The id of a one-device vault's second key (docs/SPEC.md 6.27): 5. The
-/// apps draw it as the picture key, and 4 as the QR key.
+/// apps draw it as the picture key, and 4 as the QR code.
 #[uniffi::export]
 pub fn spare_key_id() -> u8 {
     vulti_core::emergency::SPARE_ID
@@ -1414,8 +1414,8 @@ pub fn emergency_members(participants: Vec<u8>) -> Vec<u8> {
     vulti_core::emergency::export_members(&participants)
 }
 
-/// Make new keys, in a one-device vault (docs/SPEC.md 6.27): like
-/// `reshare_finalize`, but the new set is the device and its two keys
+/// Make a new code and key, in a one-device vault (docs/SPEC.md 6.27): like
+/// `reshare_finalize`, but the new set is the device and its code and key
 /// (1, 4 and 5). The participants are the device and the key it was opened
 /// with (`[1, 4]` or `[1, 5]`); the device runs every part, so it calls this
 /// for 1, 4 and 5 in turn. Both old keys stop working.
@@ -4350,12 +4350,70 @@ impl QuickStore {
 /// `P256.Signing`, or an Android Keystore EC key). Unlike the quick-tier key
 /// it should NOT require biometrics per use: approval is asked by the app
 /// before it answers a session, not by the key.
+///
+/// The post-quantum half (ML-DSA-65, docs/PQ-HYBRID.md 4) is a software key:
+/// the app keeps its 32-byte seed (`new_pq_identity_seed`) wrapped beside
+/// the hardware key, with the same access policy, and hands it over here.
 #[uniffi::export(with_foreign)]
 pub trait IdentityKeyProvider: Send + Sync {
     /// X9.63 uncompressed public key, 65 bytes.
     fn public_key(&self) -> Result<Vec<u8>>;
     /// ECDSA P-256 over SHA-256 of `message`, DER-encoded.
     fn sign(&self, message: Vec<u8>) -> Result<Vec<u8>>;
+    /// The ML-DSA seed, 32 bytes. `None` only on a device that has none
+    /// yet; it then makes version 2 codes, and devices that pinned its
+    /// ML-DSA key refuse it.
+    fn pq_seed(&self) -> Result<Option<Vec<u8>>>;
+}
+
+/// A device identity as pins, rosters and `peer_identity` carry it: the
+/// P-256 key (X9.63, 65 bytes), then the ML-DSA-65 key (1952 bytes) once the
+/// device has one. 65 bytes alone is a pin from before step 3: it still
+/// links, by ECDSA alone, until the one-shot migration.
+fn identity_bytes(pin: &pairing::Pin) -> Vec<u8> {
+    let mut out = x963(&pin.ec);
+    if let Some(pq) = &pin.pq {
+        out.extend_from_slice(&pq.0);
+    }
+    out
+}
+
+fn parse_identity(bytes: &[u8]) -> Result<pairing::Pin> {
+    let bad = || VultiError::Malformed {
+        reason: "bad identity key".into(),
+    };
+    let (ec, pq) = match bytes.len() {
+        65 => (bytes, None),
+        n if n == 65 + vulti_core::pq_identity::PUBLIC_LEN => {
+            let (ec, pq) = bytes.split_at(65);
+            (
+                ec,
+                Some(vulti_core::pq_identity::PqPublic::from_bytes(pq).map_err(|_| bad())?),
+            )
+        }
+        _ => return Err(bad()),
+    };
+    Ok(pairing::Pin {
+        ec: PublicKey::from_sec1_bytes(ec).map_err(|_| bad())?,
+        pq,
+    })
+}
+
+/// A fresh ML-DSA seed for this device's identity, made once and kept
+/// wrapped by the app (`IdentityKeyProvider::pq_seed`).
+#[uniffi::export]
+pub fn new_pq_identity_seed() -> Vec<u8> {
+    vulti_core::pq_identity::PqIdentity::generate(&mut OsRng)
+        .seed()
+        .to_vec()
+}
+
+/// This device's own identity as its peers pin it (see `identity_bytes`).
+#[uniffi::export]
+pub fn own_identity(identity: Arc<dyn IdentityKeyProvider>) -> Result<Vec<u8>> {
+    Ok(identity_bytes(&pairing::Pin::from_identity(
+        &IdentityAdapter(identity.as_ref()),
+    )?))
 }
 
 struct IdentityAdapter<'a>(&'a dyn IdentityKeyProvider);
@@ -4799,7 +4857,7 @@ impl From<vulti_core::backup::BackupBlob> for BackupBlob {
 }
 
 /// Restore on a new device (docs/SPEC.md 6.27): a one-device vault from a
-/// backup's head (preamble and head, as for `open_backup`) and its two keys,
+/// backup's head (preamble and head, as for `open_backup`) and its code and key,
 /// in either order. The keys become shares 4 and 5; with them the entry
 /// key opens and the vault's public material is rebuilt. Then open the
 /// head with `unlocked.open_backup(vault, head)`, and reshare locally from
@@ -4811,7 +4869,7 @@ impl From<vulti_core::backup::BackupBlob> for BackupBlob {
 /// file is not a Vulti backup".
 #[derive(uniffi::Record)]
 pub struct RestoredPair {
-    /// The QR key's share (4) and the picture key's (5), whichever key was which.
+    /// The QR code's share (4) and the picture key's (5), whichever was which.
     pub key: Arc<KeyShare>,
     pub spare: Arc<KeyShare>,
     pub vault: Arc<Vault>,
@@ -4889,7 +4947,7 @@ impl UnlockedVault {
     ///
     /// `share` is this device's share: the file carries the vault's public
     /// part (its threshold key and sealed entry key, version 2), for a
-    /// restore on a new device with two keys (`restore_unlock`).
+    /// restore on a new device with a code and a key (`restore_unlock`).
     #[allow(clippy::too_many_arguments)]
     pub fn backup_header(
         &self,

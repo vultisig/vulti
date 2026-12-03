@@ -12332,7 +12332,7 @@ public object FfiConverterTypeRecentUse: FfiConverterRustBuffer<RecentUse> {
  */
 data class RestoredPair (
     /**
-     * The QR key's share (4) and the picture key's (5), whichever key was which.
+     * The QR code's share (4) and the picture key's (5), whichever was which.
      */
     var `key`: KeyShare
     , 
@@ -15514,7 +15514,7 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
-         * Make new keys, in a one-device vault (docs/SPEC.md 6.27): like
+         * Make a new code and key, in a one-device vault (docs/SPEC.md 6.27): like
          * `reshare_finalize`, but the new set is the device and its two keys
          * (1, 4 and 5). The participants are the device and the key it was opened
          * with (`[1, 4]` or `[1, 5]`); the device runs every part, so it calls this
@@ -16212,7 +16212,7 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
 
         /**
          * The id of a one-device vault's second key (docs/SPEC.md 6.27): 5. The
-         * apps draw it as the picture key, and 4 as the QR key.
+         * apps draw it as the picture key, and 4 as the QR code.
          */ fun `spareKeyId`(): kotlin.UByte {
             return FfiConverterUByte.lift(
     uniffiRustCall() { _status ->

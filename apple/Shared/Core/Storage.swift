@@ -268,7 +268,7 @@ struct StoredVault: @unchecked Sendable {
     /// been read back yet (`keyNotChecked`).
     var keyCheck = KeyCheckFlag()
     /// One-device vaults (docs/SPEC.md 6.27): the same for the picture key
-    /// (id 5); `keyCheck` is the QR key's (id 4).
+    /// (id 5); `keyCheck` is the QR code's (id 4).
     var spareCheck = KeyCheckFlag()
     /// One-device vaults: the last backup (docs/SPEC.md 6.27, "Reminders").
     var backup = BackupMark()
@@ -277,7 +277,7 @@ struct StoredVault: @unchecked Sendable {
     var keyNotChecked: Bool { !isDecoy && keyCheck.epoch == share.epoch() }
     /// One-device vaults: the picture key is not checked yet.
     var spareNotChecked: Bool { !isDecoy && spareCheck.epoch == share.epoch() }
-    /// A one-device vault (docs/SPEC.md 6.27): this device and two keys.
+    /// A one-device vault (docs/SPEC.md 6.27): this device, a code and a key.
     var isOneDevice: Bool { share.isOneDevice() }
     /// The ids of the vault's devices (docs/APP-PROTOCOL.md "Exporting"):
     /// the roster's ids that hold a share, without the emergency key.
@@ -662,7 +662,7 @@ final class VaultStore: @unchecked Sendable {
     /// `reload`: the vault is not open here (after an export, which locks),
     /// so its slot is read again and only the flag changes; otherwise `v` is
     /// the open vault and is saved as it is. Nothing for the decoy vault.
-    /// `spare`: the picture key of a one-device vault (id 5), not the QR key.
+    /// `spare`: the picture key of a one-device vault (id 5), not the QR code.
     /// A backup of `v` was saved, holding `entries`: the reminder waits for
     /// the next change, and 7 days. The decoy vault keeps its own, the same.
     func setBackedUp(_ v: StoredVault, entries: [Entry], at: UInt64) throws {

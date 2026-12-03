@@ -209,7 +209,7 @@ sealed class Screen {
     object RenameVault : Screen()
     /** Setup with two devices, host and guest: "Make an emergency key", the export form's choice, Make key. */
     object SaveKey : Screen()
-    /** One-device setup, after the keys are checked: Back up your vault. */
+    /** One-device setup, after the code and key are checked: Back up your vault. */
     object KeepBackup : Screen()
     /** Opening with a key found no vault here (SPEC.md 6.27): restore it from a backup and the other key. */
     data class RestoreOffer(val error: String? = null) : Screen()
@@ -217,7 +217,7 @@ sealed class Screen {
     object SecondDevice : Screen()
     /** "Check your emergency key": Choose image, Scan; [error] the last check's answer. */
     data class CheckKey(val error: String? = null) : Screen()
-    /** The check, a scanned QR key: its passphrase. Not a data class: the key must never be logged. */
+    /** The check, a scanned QR code: its passphrase. Not a data class: the key must never be logged. */
     class CheckPassphrase(val text: String) : Screen() { override fun toString() = "CheckPassphrase" }
 }
 
@@ -678,7 +678,7 @@ class Controller private constructor(context: Context) {
 
     /** Unlock (host): first the vault's name, on its own screen. */
     fun startUnlock() {
-        // A one-device main vault opens with one of its keys: Scan reads it (SPEC.md 6.27).
+        // A one-device main vault opens with its code or its key: Scan reads it (SPEC.md 6.27).
         if (mainOneDevice) { startScan(); return }
         stack.clear(); show(Screen.VaultName)
     }
@@ -808,21 +808,21 @@ class Controller private constructor(context: Context) {
     /** The Add device running now is on a one-device vault (for its result line). */
     @Volatile private var addingToOne = false
 
-    /** One-device setup (SPEC.md 6.27): the QR key, the picture key, then a check of each. */
+    /** One-device setup (SPEC.md 6.27): the QR code, the picture key, then a check of each. */
     enum class OneStep { QR, PICTURE, CHECK_QR, CHECK_PICTURE, RESTORE_QR, RESTORE_PICTURE }
-    /** One-device setup: the vault made but not saved, until both keys are checked. */
+    /** One-device setup: the vault made but not saved, until the code and the key are checked. */
     private var alone: com.vulti.engine.AloneSetup? = null
     /** One-device setup: which key screen is on. */
     var oneStep: OneStep? = null
         private set
 
-    /** Make new keys (one-device vault): the new share and keys, in memory until both are checked. */
+    /** Make a new code and key (one-device vault): the new share and keys, in memory until both are checked. */
     private var newKeys: com.vulti.engine.NewKeys? = null
 
-    /** On a key screen that ends with a check: a two-device vault's, a one-device setup, or Make new keys. */
+    /** On a key screen that ends with a check: a two-device vault's, a one-device setup, or Make a new code and key. */
     private val checking: Boolean get() = keyCheck != null || alone != null || newKeys != null || restoreRead?.head != null
 
-    /** The unlocked vault is on this device alone, with two keys. */
+    /** The unlocked vault is on this device alone, with a code and a key. */
     val oneDevice: Boolean get() = try {
         vault?.slot?.state?.let { KeyShare.fromBytes(it.share).isOneDevice() } == true
     } catch (e: Exception) { false }
@@ -860,9 +860,9 @@ class Controller private constructor(context: Context) {
         // A one-device vault whose keys were not both checked was never saved: nothing is left.
         val a = alone
         if (a != null) { setupKey = null; alone = null; a.discard() }
-        // Make new keys not finished: the old keys still open the vault.
+        // Make a new code and key not finished: the old code and key still open the vault.
         newKeys?.let { newKeys = null; it.discard() }
-        // Restore on a new device left before its keys were checked: nothing was saved.
+        // Restore on a new device left before its code and key were checked: nothing was saved.
         restoreRead?.let { restoreRead = null; it.first.destroy() }
         restoreFile = null
         oneStep = null
@@ -910,7 +910,7 @@ class Controller private constructor(context: Context) {
     /**
      * Create vault: one approval ("Add vault <name>?"), then this device
      * hosts the setup (id 1) and shows the code(s). [devices] 2 or 3; 1:
-     * made here, then the key screens, saved only once both keys are checked.
+     * made here, then the key screens, saved only once the code and the key are checked.
      */
     fun addVault(typed: String, devices: Int, error: (String) -> Unit) {
         val name = asVaultName(typed) ?: return error("Not a vault name")
@@ -936,7 +936,7 @@ class Controller private constructor(context: Context) {
         val key = setupKey
         if (key == null && nk == null) return
         val name = vault?.slot?.name ?: keyCheck?.vaultName ?: alone?.vaultName ?: nk?.vaultName ?: return
-        // One device: share 4 is always the QR key.
+        // One device: share 4 is always the QR code.
         if ((alone != null || nk != null) && picture) return
         // Two devices: the picture key the setup made, its picture chosen next (an older host makes none).
         if (picture) {
@@ -993,7 +993,7 @@ class Controller private constructor(context: Context) {
         show(Screen.CheckKey())
     }
 
-    /** One-device setup, Next on the QR key: the picture key (share 5). */
+    /** One-device setup, Next on the QR code: the picture key (share 5). */
     fun nextKey() {
         val a = alone
         val nk = newKeys
@@ -1068,8 +1068,8 @@ class Controller private constructor(context: Context) {
 
     /**
      * On [io], one-device setup: the key read back must be the one asked for
-     * (the QR key, then the picture key). After both, the vault is saved and
-     * opens here with the QR key's share held (Add device needs a key), then
+     * (the QR code, then the picture key). After both, the vault is saved and
+     * opens here with the QR code's share held (Add device needs a key), then
      * Back up your vault.
      */
     private fun runOneCheck(a: com.vulti.engine.AloneSetup, key: uniffi.vulti_ffi.EmergencyKey) {
@@ -1078,8 +1078,8 @@ class Controller private constructor(context: Context) {
         val picture = id == com.vulti.engine.SPARE_ID
         val line = when {
             id == null -> com.vulti.engine.NotThisVaultKeyException().message
-            picture && step == OneStep.CHECK_QR -> "That's your picture key. Check your QR key here."
-            !picture && step == OneStep.CHECK_PICTURE -> "That's your QR key. Check your picture key here."
+            picture && step == OneStep.CHECK_QR -> "That's your picture key. Check your QR code here."
+            !picture && step == OneStep.CHECK_PICTURE -> "That's your QR code. Check your picture key here."
             else -> null
         }
         if (line != null || !picture) {
@@ -1095,7 +1095,7 @@ class Controller private constructor(context: Context) {
         }
         onMain {
             if (alone !== a) return@onMain
-            // Saved: the key screens end without discarding it; the QR key's share stays as the open vault's key.
+            // Saved: the key screens end without discarding it; the QR code's share stays as the open vault's key.
             alone = null; setupKey = null; oneStep = null; keyScreen = null
             if (session == null) { a.qrKey.destroy(); show(Screen.Result(false, "Could not save the vault")); return@onMain }
             stack.clear()
@@ -1113,11 +1113,11 @@ class Controller private constructor(context: Context) {
     }
 
     /**
-     * Settings, Make new keys (one-device vault; APP-UI.md "Settings"): this
-     * device and the key the vault was opened with make two new keys, here.
+     * Settings, Make a new code and key (one-device vault; APP-UI.md "Settings"): this
+     * device and the key the vault was opened with make a new code and key, here.
      * The vault locks first (its open copy would save the old share over the
      * new one) and is found again under its name, under the approval. The new
-     * share is saved only once both new keys are checked.
+     * share is saved only once the new code and key are checked.
      */
     fun makeNewKeys() {
         val v = vault ?: return
@@ -1125,7 +1125,7 @@ class Controller private constructor(context: Context) {
         if (!oneDevice) return
         val name = v.slot.name
         val u = ui ?: return
-        u.authenticate("Make new keys") { ok ->
+        u.authenticate("Make a new code and key") { ok ->
             if (!ok || vault !== v) return@authenticate
             quick.approved()
             // A copy: the vault's lock destroys the share it was opened with.
@@ -1142,17 +1142,17 @@ class Controller private constructor(context: Context) {
     }
 
     /**
-     * On [io], Make new keys: the key read back must be a new one, of the kind
+     * On [io], Make a new code and key: the key read back must be a new one, of the kind
      * asked for, told by how it was read (a picture, or a QR), as in the decoy
-     * vault too. After both, the new share is saved and the old keys stop working.
+     * vault too. After both, the new share is saved and the old code and key stop working.
      */
     private fun runNewKeysCheck(nk: com.vulti.engine.NewKeys, key: uniffi.vulti_ffi.EmergencyKey, picture: Boolean) {
         val step = oneStep
         val ok = try { nk.check(key); true } catch (e: Exception) { false } finally { key.destroy() }
         val line = when {
             !ok -> com.vulti.engine.NotThisVaultKeyException().message
-            picture && step == OneStep.CHECK_QR -> "That's your picture key. Check your QR key here."
-            !picture && step == OneStep.CHECK_PICTURE -> "That's your QR key. Check your picture key here."
+            picture && step == OneStep.CHECK_QR -> "That's your picture key. Check your QR code here."
+            !picture && step == OneStep.CHECK_PICTURE -> "That's your QR code. Check your picture key here."
             else -> null
         }
         if (line != null || !picture) {
@@ -1170,7 +1170,7 @@ class Controller private constructor(context: Context) {
             if (newKeys !== nk) return@onMain
             newKeys = null; oneStep = null; keyScreen = null
             stack.clear()
-            show(if (saved) Screen.Result(true, "New keys checked", "Your old keys no longer open the vault")
+            show(if (saved) Screen.Result(true, "New code and key checked", "Your old code and key no longer open the vault")
                  else Screen.Result(false, "Could not save the new keys"))
         }
     }
@@ -1256,15 +1256,15 @@ class Controller private constructor(context: Context) {
 
     /**
      * On [io], the other key read: "Restore <vault>?", then the vault opens
-     * from the backup and the two keys and is reshared to two new keys, all in
+     * from the backup and the code and the key and is reshared to a new code and key, all in
      * memory. The one-device setup's key screens follow; it is saved only once
-     * both new keys are checked. A refusal goes back to the other key, saying why.
+     * the new code and key are checked. A refusal goes back to the other key, saying why.
      */
     private fun restoreWith(r: RestoreRead, key: uniffi.vulti_ffi.EmergencyKey, picture: Boolean) {
         if (picture == r.firstPicture) {
             key.destroy()
             onMain {
-                if (restoreRead === r) show(Screen.CheckKey(if (picture) "That's the same key. Use your QR key" else "That's the same key. Use your picture key"))
+                if (restoreRead === r) show(Screen.CheckKey(if (picture) "That's the same key. Use your QR code" else "That's the same code. Use your picture key"))
             }
             return
         }
@@ -1587,7 +1587,7 @@ class Controller private constructor(context: Context) {
                         }
                     }
                     is Outcome.AlonePrepared -> {
-                        // One device: the key screens; nothing is saved until both keys are checked.
+                        // One device: the key screens; nothing is saved until the code and the key are checked.
                         if (foreground) {
                             alone = outcome.setup
                             setupKey = outcome.setup.qrKey
@@ -1611,7 +1611,7 @@ class Controller private constructor(context: Context) {
                         } else outcome.restored.setup.discard()
                     }
                     is Outcome.NewKeysMade -> {
-                        // Make new keys: the key screens; nothing is saved until both new keys are checked.
+                        // Make a new code and key: the key screens; nothing is saved until the new code and key are checked.
                         if (foreground) {
                             newKeys = outcome.keys
                             oneStep = OneStep.QR
@@ -1653,7 +1653,7 @@ class Controller private constructor(context: Context) {
                         newKey?.destroy(); newCheck?.close()
                         show(Screen.Result(true, "Device added", when {
                             // A two-device vault has its two devices again: the next export makes its key.
-                            addingWithKey && addingToOne -> "Your vault is on two devices now, and your old keys no longer open it"
+                            addingWithKey && addingToOne -> "Your vault is on two devices now, and your old code and key no longer open it"
                             addingWithKey && addingToTwo -> "Now export a new emergency key with both devices"
                             addingWithKey -> "Add your third device the same way, then export a new emergency key"
                             addingToTwo -> "Your vault now has three devices. Export a new emergency key if you want one"

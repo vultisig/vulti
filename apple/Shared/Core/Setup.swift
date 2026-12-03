@@ -39,7 +39,7 @@ enum SetupHost {
     }
 
     /// A one-device vault made but not saved yet: it is saved only once
-    /// both keys are checked, since without them nothing could open it.
+    /// the code and the key are checked, since without them nothing could open it.
     struct Alone: @unchecked Sendable {
         let result: Result
         let decoy: Vault
@@ -48,7 +48,7 @@ enum SetupHost {
     /// One-device setup (docs/APP-PROTOCOL.md "Setup on one device"): no
     /// pairing and no network. This device runs the sessions of 1, 4 and 5
     /// itself and creates the vault (open here). Nothing is saved: `commit`
-    /// does that, after the keys are checked. The two keys' shares are in
+    /// does that, after the code and key are checked. The code's and the key's shares are in
     /// memory only.
     static func prepareAlone(identity: IdentityKeyProvider, name: String, slot: VaultSlot, decoySlot: VaultSlot? = nil) throws -> Alone {
         let name = try normalizeVaultName(name: name)
@@ -90,7 +90,7 @@ enum SetupHost {
                                     picture: picture, sealedSpare: sealedSpare), decoy: decoy)
     }
 
-    /// Saves a one-device vault once its keys are checked.
+    /// Saves a one-device vault once its code and key are checked.
     static func commit(_ alone: Alone, store: VaultStore) throws {
         try store.saveSetup(alone.result.stored, decoy: alone.decoy)
     }

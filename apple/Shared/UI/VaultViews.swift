@@ -1652,7 +1652,7 @@ struct SettingsView: View {
 /// backup, restore, the CSV, and the emergency key, on a page of their own.
 struct BackupPage: View {
     @ObservedObject var model: AppModel
-    /// One-device vault, Make new keys: Settings closes and the key screens run.
+    /// One-device vault, Make a new code and key: Settings closes and the key screens run.
     var newKeys: () -> Void = {}
     /// Export on the emergency key form: Settings closes and the export runs.
     let exportKey: (EmergencyForm) -> Void
@@ -1663,9 +1663,9 @@ struct BackupPage: View {
             ExportSection(model: model)
             if model.oneDeviceVault {
                 Section {
-                    Button("Make new keys", action: newKeys)
+                    Button("Make a new code and key", action: newKeys)
                 } footer: {
-                    Text("For when a key is lost. Both keys are replaced.")
+                    Text("For when the code or key is lost. Both are replaced.")
                 }
             } else {
                 EmergencySettingsSection(twoDevices: model.twoDeviceVault) { exporting = true }
