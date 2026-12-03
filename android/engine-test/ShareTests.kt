@@ -450,8 +450,8 @@ fun autoSyncTest(net: LocalNet) {
     c.biometrics()
     c.quick.saveLocked("locked.example", "c", "l0cked")
     check(c.vaults.unsyncedCount() == 1 && c.store.noteCount == 1, "auto: it is one unsynced change, with its note")
-    check(c.vaults.seenAndMine()?.second?.size == 1 && c.vaults.news() == 0,
-        "news: the locked phone keeps the id its save will have, and has no count yet")
+    check(c.vaults.seenAndMine()?.second?.size == 2 && c.vaults.news() == 0,
+        "news: the locked phone keeps the entry id and record id its save will have, and has no count yet")
     check(unlockBoth(a, b, "auto") && eventually { a.vault!!.ready && b.vault!!.ready }, "auto: A and B unlock with each other")
     Thread.sleep(1_100) // a change in the second C last saved its vault counts as seen
     val kept = a.vault!!.add("kept.example", "k", "k33p", "")

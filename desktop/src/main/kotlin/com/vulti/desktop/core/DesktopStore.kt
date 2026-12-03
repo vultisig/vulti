@@ -52,6 +52,8 @@ class DesktopStore(val dir: Path) : DeviceStore {
     private val packageFile = memberDir.resolve("package.bin")
     private val waitingShareFile = memberDir.resolve("waiting.bin")
     private val mainRosterFile = dir.resolve("main.roster")
+    private val mainLogFile = dir.resolve("main.log")
+    private val inboxLogFile = dir.resolve("inbox.log")
     private val devicePackageFile = dir.resolve("device.bin")
     private val inboxDoneFile = dir.resolve("inbox-done.txt")
     private val peersFile = dir.resolve("peers.json")
@@ -91,7 +93,8 @@ class DesktopStore(val dir: Path) : DeviceStore {
         if (slots.isDirectory()) Fs.setTimes(slots, now)
         // A real unlock may write the activity box (the decoy's key and logins) and empties the uses, a decoy
         // unlock never: so they are levelled too.
-        for (f in listOf(quickFile, activityFile, usesFile, lockedRecentFile)) if (f.isRegularFile()) {
+        // The log copy and the inbox log too: a real unlock writes them, a decoy unlock never.
+        for (f in listOf(quickFile, activityFile, usesFile, lockedRecentFile, mainLogFile, inboxLogFile)) if (f.isRegularFile()) {
             try { Fs.writeAtomic(f, Files.readAllBytes(f)) } catch (e: IOException) {}
             Fs.setTimes(f, now)
         }
@@ -178,6 +181,10 @@ class DesktopStore(val dir: Path) : DeviceStore {
     // Automatic sync, beside the main vault (Vaults clears both with it).
     @Synchronized override fun loadMainRoster(): ByteArray? = read(mainRosterFile)
     @Synchronized override fun saveMainRoster(bytes: ByteArray?) = put(mainRosterFile, bytes)
+    @Synchronized override fun loadMainLog(): ByteArray? = read(mainLogFile)
+    @Synchronized override fun saveMainLog(bytes: ByteArray?) = put(mainLogFile, bytes)
+    @Synchronized override fun loadInboxLog(): ByteArray? = read(inboxLogFile)
+    @Synchronized override fun saveInboxLog(bytes: ByteArray?) = put(inboxLogFile, bytes)
     @Synchronized override fun loadTailcat(): ByteArray? = read(tailcatFile)
     @Synchronized override fun saveTailcat(bytes: ByteArray?) = put(tailcatFile, bytes)
     @Synchronized override fun loadDevicePackage(): ByteArray? = read(devicePackageFile)

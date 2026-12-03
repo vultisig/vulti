@@ -15,6 +15,7 @@
 // browses for `auto=1` and connects to each host once per appearance. A
 // locked device and a member store what they are sent; the next Get opens
 // it under its own approval (`PendingPackages`, used by `QuickTier`).
+import CryptoKit
 import Foundation
 import Network
 
@@ -77,6 +78,9 @@ enum AutoSync {
 ///
 ///   roster.json   {"v":1,"device":N,"roster":{"1":"<b64>",...},"tcs":{"1":"<tailcat address>",...}}
 ///                 public keys, and the other devices' tailcat addresses
+///                 also "members":[{"id","identity","key"}] (the vault's phone members, public keys only)
+///   main.log      VaultLog.toBytes() of the main vault's log, written at every save of it
+///   inbox.log     records of the main vault that came while locked, merged at the next unlock
 ///   device.bin    the last device package, still sealed
 ///   device.json   {"v":1,"mark":"<main mark when device.bin came>","used":<seq>,"usedMark":"<mark>"}
 ///   member/pending.bin   the newest share package, still sealed, after "VWS1", its version and seq
@@ -103,11 +107,14 @@ extension SharedContainer {
         let all = kept.merging(tcs.filter { $0.key != device && roster[$0.key] != nil }) { _, new in new }
         var j: JSON = ["v": 1, "device": Int(device), "roster": Wire.idMap(roster)]
         if !all.isEmpty { j["tcs"] = Tailcat.wire(all) }
+        let old = rosterJSON()
         if seen {
             j["seen"] = Int(VaultOps.now())
-        } else if let old = rosterJSON() {
+        } else if let old {
             for k in ["seen", "mine", "news"] { if let v = old[k] { j[k] = v } }
         }
+        // The vault's phone members stay until the unlocked vault lists them again ("A member, while locked").
+        if let m = old?["members"] { j["members"] = m }
         let data = try Wire.json(j)
         if (try? Data(contentsOf: rosterURL)) == data { return }
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -123,16 +130,23 @@ extension SharedContainer {
         do { try Wire.json(j).write(to: rosterURL, options: .atomic) } catch { Log.net("auto: roster: \(error)") }
     }
 
-    /// A locked save for the main vault: the id its entry will have, so an
-    /// unlocked device does not count it among the changes from the other
-    /// devices (SPEC.md 6.26). At most 256, newest last.
-    func noteMine(_ id: String) {
-        guard var j = rosterJSON(), j["seen"] != nil else { return }
-        var mine = ((j["mine"] as? [Any]) ?? []).compactMap { $0 as? String }.filter { $0 != id }
-        mine.append(id)
-        j["mine"] = Array(mine.suffix(256))
+    /// How many ids of its own locked saves a device keeps (`mine`): two per save.
+    static let mineKept = 512
+
+    /// A locked save for the main vault: the id its entry will have and its
+    /// record id, so an unlocked device does not count it, as an entry or as
+    /// a pending save, among the changes from the other devices (SPEC.md
+    /// 6.26). At most `mineKept`, newest last.
+    func noteMine(_ ids: [String]) {
+        guard var j = rosterJSON(), j["seen"] != nil, !ids.isEmpty else { return }
+        var mine = ((j["mine"] as? [Any]) ?? []).compactMap { $0 as? String }.filter { !ids.contains($0) }
+        mine.append(contentsOf: ids)
+        j["mine"] = Array(mine.suffix(Self.mineKept))
         writeRosterJSON(j)
     }
+
+    /// The record id `VaultLog.add` gives a sealed entry: a pending save's `record`.
+    static func recordId(_ sealed: Data) -> String { Wire.hex(Data(SHA256.hash(data: sealed))) }
 
     /// For `device_hello` (SPEC.md 6.26): when this device last saved the
     /// main vault, and the ids of its locked saves since. Nil: not known.
@@ -229,7 +243,155 @@ extension SharedContainer {
     func dropDevicePackage() { try? FileManager.default.removeItem(at: devicePackageURL) }
 
     func clearSyncFiles() {
-        for u in [rosterURL, devicePackageURL, deviceSyncURL, peersURL] { try? FileManager.default.removeItem(at: u) }
+        HeldLog.lock.withLock {
+            for u in [rosterURL, devicePackageURL, deviceSyncURL, peersURL, mainLogURL, inboxLogURL] {
+                try? FileManager.default.removeItem(at: u)
+            }
+            HeldLog.forget(dir)
+        }
+    }
+
+    // MARK: records while locked (docs/APP-PROTOCOL.md "Records while locked")
+
+    /// The main vault's log as a plain copy (ciphertext, hashes and
+    /// signatures only), so a locked device sends the other devices what
+    /// they lack of it. The decoy vault never has one.
+    var mainLogURL: URL { dir.appendingPathComponent("main.log") }
+    /// Records of the main vault that came from the other devices while
+    /// this one was locked: merged into the vault at the next unlock, then
+    /// deleted.
+    var inboxLogURL: URL { dir.appendingPathComponent("inbox.log") }
+
+    /// At every save of the main vault's slot: the copy beside it, if its log changed.
+    func keepLogCopy(_ log: Data) {
+        HeldLog.lock.withLock {
+            if (try? Data(contentsOf: mainLogURL)) == log { return }
+            do {
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                try log.write(to: mainLogURL, options: [.atomic, .completeFileProtectionUnlessOpen])
+            } catch { Log.net("auto: log copy: \(error)") }
+            HeldLog.forget(dir)
+        }
+    }
+
+    /// A vault just set up holds nothing yet: its copy says so, and the
+    /// other devices send it what it lacks. Nothing when there is one.
+    func keepEmptyLogCopy() {
+        guard !FileManager.default.fileExists(atPath: mainLogURL.path), let empty = try? VaultLog().toBytes() else { return }
+        keepLogCopy(empty)
+    }
+
+    /// What this device holds of the main vault while locked: the copy of
+    /// its log with the inbox log merged in. Under `HeldLog.lock`.
+    private func heldLogLocked() -> (vault: Vault, log: VaultLog)? {
+        guard let vault = vault() else { return nil }
+        let log = (try? Data(contentsOf: mainLogURL)).flatMap { try? VaultLog.fromBytes(bytes: $0) } ?? VaultLog()
+        if let inbox = (try? Data(contentsOf: inboxLogURL)).flatMap({ try? VaultLog.fromBytes(bytes: $0) }),
+           let delta = try? inbox.deltaFor(theirSummary: try log.summary()) {
+            _ = try? log.apply(vault: vault, delta: delta)
+        }
+        return (vault, log)
+    }
+
+    /// The summary of what this device holds (`log_summary`). Nil before the
+    /// first save that writes the copy (an older install): otherwise the
+    /// other devices would send it the whole vault.
+    func heldSummary() -> Data? {
+        HeldLog.lock.withLock {
+            guard FileManager.default.fileExists(atPath: mainLogURL.path) else { return nil }
+            if let s = HeldLog.cached(dir) { return s }
+            guard let s = try? heldLogLocked()?.log.summary() else { return nil }
+            HeldLog.remember(dir, s)
+            return s
+        }
+    }
+
+    /// What the device with `theirs` lacks of what this one holds, as delta
+    /// parts that each fit a frame (`records`).
+    func heldParts(_ theirs: Data) -> [Data] {
+        HeldLog.lock.withLock {
+            guard let held = heldLogLocked() else { return [] }
+            return (try? held.log.deltaPartsFor(theirSummary: theirs, maxBytes: UInt64(Wire.maxFrame / 2))) ?? []
+        }
+    }
+
+    /// A delta of the main vault from another device, while locked: what is
+    /// new here goes into the inbox log, for the next unlock (a retirement
+    /// only with a valid signature, as on a link). Returns how many records
+    /// were new.
+    @discardableResult func takeRecords(_ delta: Data) -> Int {
+        HeldLog.lock.withLock {
+            guard let held = heldLogLocked() else { return 0 }
+            let came = VaultLog()
+            guard (try? came.apply(vault: held.vault, delta: delta)) != nil,
+                  let fresh = try? came.deltaFor(theirSummary: try held.log.summary()) else { return 0 }
+            let inbox = (try? Data(contentsOf: inboxLogURL)).flatMap { try? VaultLog.fromBytes(bytes: $0) } ?? VaultLog()
+            let before = inbox.version()
+            guard let added = try? inbox.apply(vault: held.vault, delta: fresh), inbox.version() != before,
+                  let bytes = try? inbox.toBytes() else { return 0 }
+            do {
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                try bytes.write(to: inboxLogURL, options: [.atomic, .completeFileProtectionUnlessOpen])
+            } catch {
+                Log.net("auto: inbox log: \(error)")
+                return 0
+            }
+            HeldLog.forget(dir)
+            return Int(added.recordsAdded)
+        }
+    }
+
+    /// At an unlock of the main vault, before its first reconcile: the
+    /// inbox log's records join `log`. True if there was one (the caller
+    /// saves the vault, then `dropInboxLog`).
+    func mergeInboxLog(into log: VaultLog, vault: Vault) -> Bool {
+        HeldLog.lock.withLock {
+            guard let bytes = try? Data(contentsOf: inboxLogURL) else { return false }
+            if let inbox = try? VaultLog.fromBytes(bytes: bytes),
+               let delta = try? inbox.deltaFor(theirSummary: try log.summary()) {
+                _ = try? log.apply(vault: vault, delta: delta)
+            }
+            return true
+        }
+    }
+
+    /// The inbox log is in the vault now.
+    func dropInboxLog() {
+        HeldLog.lock.withLock {
+            try? FileManager.default.removeItem(at: inboxLogURL)
+            HeldLog.forget(dir)
+        }
+    }
+
+    /// How many records the inbox log holds (tests).
+    var inboxLogCount: Int {
+        (try? Data(contentsOf: inboxLogURL)).flatMap { try? VaultLog.fromBytes(bytes: $0) }.map { Int($0.count()) } ?? 0
+    }
+
+    // MARK: members while locked (docs/APP-PROTOCOL.md "A member, while locked")
+
+    /// How many members a locked device keeps beside its main vault's roster.
+    static let maxKeptMembers = 64
+
+    /// The vault's phone members as the unlocked vault last listed them.
+    func keptMembers() -> [KeptMember] {
+        ((rosterJSON()?["members"] as? [Any]) ?? []).prefix(Self.maxKeptMembers).compactMap(KeptMember.parse)
+    }
+
+    /// The unlocked main vault's phone members (or an unlocked host's list),
+    /// kept beside its roster so the locked device lets them in. Only when
+    /// they changed.
+    func keepMembers(_ members: [KeptMember]) {
+        let list = Array(members.prefix(Self.maxKeptMembers))
+        guard var j = rosterJSON(), keptMembers() != list else { return }
+        if list.isEmpty { j["members"] = nil } else { j["members"] = list.map(\.json) }
+        writeRosterJSON(j)
+    }
+
+    /// The same from a `device_package` / `device_same` (`members`).
+    func keepMembers(from any: Any?) {
+        guard let l = any as? [Any] else { return }
+        keepMembers(l.prefix(Self.maxKeptMembers).compactMap(KeptMember.parse))
     }
 
     /// Inbox items for the published vault, oldest first, with their
@@ -296,6 +458,51 @@ extension SharedContainer {
     func noteUpdated(_ at: Date = Date()) {
         guard FileManager.default.fileExists(atPath: membershipURL.path) else { return }
         try? Wire.json(["v": 1, "at": UInt64(at.timeIntervalSince1970)]).write(to: updatedURL, options: .atomic)
+    }
+}
+
+/// The copy of the main vault's log and the inbox log are written and read
+/// under one lock; their joint summary (`log_summary`) is cached per
+/// folder, dropped whenever either is written.
+enum HeldLog {
+    static let lock = NSLock()
+    private final class Cache: @unchecked Sendable { var summaries: [String: Data] = [:] }
+    private static let cache = Cache()
+    /// Under `lock`.
+    static func cached(_ dir: URL) -> Data? { cache.summaries[dir.path] }
+    static func remember(_ dir: URL, _ summary: Data) { cache.summaries[dir.path] = summary }
+    static func forget(_ dir: URL) { cache.summaries[dir.path] = nil }
+}
+
+/// A phone member of the main vault, public keys only: whom a locked device
+/// of the vault lets in (docs/APP-PROTOCOL.md "A member, while locked").
+/// `{"id":"<member id>","identity":"<b64>","key":"<b64>"}`; never a name.
+struct KeptMember: Equatable, Sendable {
+    let id: String
+    let identity: Data
+    let key: Data
+
+    var json: JSON { ["id": id, "identity": Wire.b64(identity), "key": Wire.b64(key)] }
+
+    static func parse(_ any: Any?) -> KeptMember? {
+        guard let o = any as? [String: Any], let id = o["id"] as? String, isMemberId(id),
+              let identity = (o["identity"] as? String).flatMap({ Data(base64Encoded: $0) }), identity.count == 65,
+              let key = (o["key"] as? String).flatMap({ Data(base64Encoded: $0) }), key.count == 65 else { return nil }
+        return KeptMember(id: id, identity: identity, key: key)
+    }
+
+    /// The unlocked vault's phone members as a locked device keeps them.
+    static func of(_ contents: VaultContents) -> [KeptMember] {
+        Array(ShareOps.state(contents).members
+            .filter { $0.kind == "phone" && $0.identity.count == 65 && $0.key.count == 65 && isMemberId($0.id) }
+            .map { KeptMember(id: $0.id, identity: $0.identity, key: $0.key) }
+            .prefix(SharedContainer.maxKeptMembers))
+    }
+
+    /// A member id as it may be kept beside an inbox item: 1 to 128
+    /// letters, digits, `-` or `_`, nothing that could make a path.
+    static func isMemberId(_ s: String) -> Bool {
+        (1...128).contains(s.count) && s.allSatisfy { ($0.isLetter || $0.isNumber) && $0.isASCII || $0 == "-" || $0 == "_" }
     }
 }
 
@@ -483,6 +690,96 @@ private final class Coalescer: @unchecked Sendable {
     }
 }
 
+/// "Records while locked" (docs/APP-PROTOCOL.md): on every session between
+/// two devices of the vault that is not a link, each side says what it
+/// holds of the main vault's log (`log_summary`) at the start and whenever
+/// that changes, and the other answers with what it lacks (`records`, one
+/// delta part each). `mine`: this side's summary (nil: nothing to say yet);
+/// `partsFor`: what a summary lacks; `take`: a part that came.
+final class RecordsExchange: @unchecked Sendable {
+    private let send: @Sendable (JSON) -> Void
+    private let mine: @Sendable () async -> Data?
+    private let partsFor: @Sendable (Data) async -> [Data]
+    private let take: @Sendable (Data) async -> Void
+    private let lock = NSLock()
+    private var announced: Data?
+    private var poller: Task<Void, Never>?
+
+    init(send: @escaping @Sendable (JSON) -> Void, mine: @escaping @Sendable () async -> Data?,
+         partsFor: @escaping @Sendable (Data) async -> [Data], take: @escaping @Sendable (Data) async -> Void) {
+        self.send = send
+        self.mine = mine
+        self.partsFor = partsFor
+        self.take = take
+    }
+
+    /// A locked side: what it holds beside its main vault, and the inbox log
+    /// for what comes (nothing on the locked home shows it: the next unlock
+    /// merges it).
+    static func locked(_ main: SharedContainer, send: @escaping @Sendable (JSON) -> Void) -> RecordsExchange {
+        RecordsExchange(send: send, mine: { main.heldSummary() }, partsFor: { main.heldParts($0) },
+                        take: { main.takeRecords($0) })
+    }
+
+    /// `log_summary`, when this side's summary changed since it last said it.
+    func announce() async {
+        guard let now = await mine() else { return }
+        let fresh: Bool = lock.withLock {
+            if announced == now { return false }
+            announced = now
+            return true
+        }
+        if fresh { send(["t": "log_summary", "summary": Wire.b64(now)]) }
+    }
+
+    /// `log_summary` or `records`: handled here (true), else false.
+    func handle(_ m: JSON) async -> Bool {
+        switch m.t {
+        case "log_summary":
+            if let theirs = try? m.bytes("summary") {
+                for part in await partsFor(theirs) { send(["t": "records", "delta": Wire.b64(part)]) }
+            }
+        case "records":
+            // An empty part (nothing lacking) changes nothing: not even a reconcile.
+            if let delta = try? m.bytes("delta"), !Self.isEmpty(delta) { await take(delta) }
+        default:
+            return false
+        }
+        return true
+    }
+
+    /// `{"records":[],"retired":...}` with nothing in it.
+    static func isEmpty(_ delta: Data) -> Bool {
+        guard delta.count <= 256, let j = try? Wire.parse(delta) else { return false }
+        func none(_ v: Any?) -> Bool { v == nil || (v as? [Any])?.isEmpty == true || (v as? [String: Any])?.isEmpty == true }
+        return none(j["records"]) && none(j["retired"])
+    }
+
+    /// A locked side checks every `interval` seconds whether what it holds changed.
+    func poll(every interval: TimeInterval, while isOpen: @escaping @Sendable () -> Bool) {
+        let t = Task.detached { [weak self] in
+            while isOpen(), !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
+                guard let self, isOpen() else { return }
+                await self.announce()
+            }
+        }
+        lock.withLock { poller?.cancel(); poller = t }
+    }
+
+    func stop() { lock.withLock { poller?.cancel(); poller = nil } }
+}
+
+/// "2 changes from your other devices" for a locked device that last saved
+/// the vault at `seen` (SPEC.md 6.26): new and edited entries since, and the
+/// pending saves made since (a member's edit, another locked device's
+/// change), less `mine`, its own (entry ids and record ids).
+func newsFor(_ c: VaultContents, seen: UInt64, mine: [String]) -> Int {
+    let mineSet = Set(mine)
+    return Int(changedSince(entries: c.entries, seen: seen, mine: mine))
+        + c.pending.filter { $0.savedAt > seen && !mineSet.contains($0.record) }.count
+}
+
 // MARK: - host
 
 /// The automatic-sync host of one unlocked vault (docs/APP-PROTOCOL.md
@@ -625,7 +922,8 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
                     try await serveDevice(ch, id, first: mine)
                 }
             } else if ShareOps.state(device.state.contents).members.contains(where: { $0.kind == "phone" && $0.identity == peer }) {
-                try await serveMember(ch, peer)
+                // A member keeps our tailcat address too, to reach this device from any network.
+                try await serveMember(ch, peer, tc: tailcat?.address)
             } else {
                 ch.close()
             }
@@ -664,13 +962,28 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         let held = min((dh["seq"] as? NSNumber)?.uint64Value ?? 0, VaultOps.now() + 3600)
         // When it last saved the vault, and its own saves since: what is new to it is counted (SPEC.md 6.26).
         let seenAt = (dh["seen"] as? NSNumber)?.uint64Value
-        let mine = Array(((dh["mine"] as? [Any]) ?? []).compactMap { $0 as? String }.prefix(256))
-        // 2. Its locked saves join the log, as at an unlock.
-        let items = ((dh["saves"] as? [Any]) ?? []).prefix(ShareOps.maxSaves)
-            .compactMap { ($0 as? String).flatMap { Data(base64Encoded: $0) } }
+        let mine = Array(((dh["mine"] as? [Any]) ?? []).compactMap { $0 as? String }.prefix(SharedContainer.mineKept))
+        // 2. Its locked saves join the log, as at an unlock. A member's save
+        // it carries (`members` beside `saves`) joins through the member
+        // checks, as the member's own would ("A member, while locked").
+        let raw = Array(((dh["saves"] as? [Any]) ?? []).prefix(ShareOps.maxSaves))
+        let members = (dh["members"] as? [Any]) ?? []
+        let mark = SharedContainer.inboxMark(try device.session.stored.vault.toBytes())
+        var items: [Data] = [], forMembers: [Data] = []
+        for (i, v) in raw.enumerated() {
+            guard let item = (v as? String).flatMap({ Data(base64Encoded: $0) }), !item.isEmpty else { continue }
+            if (i < members.count ? members[i] as? String ?? "" : "").isEmpty {
+                items.append(item)
+            } else if item.count > mark.count, item.prefix(mark.count) == mark {
+                forMembers.append(Data(item.dropFirst(mark.count)))
+            }
+        }
         // A save already in the vault, or retired there, changes nothing
         // (`VaultLog.add` never fails): the others still count.
         try await device.takeInInbox(items)
+        if !forMembers.isEmpty {
+            do { try await device.takeIn(forMembers) } catch { Log.net("auto: member saves: \(error)") }
+        }
         let session = KeptSession(channel: ch, timing: timing)
         // Then the blobs the reconcile left missing, from the guest's blob
         // store, as on a link.
@@ -693,6 +1006,8 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
             if let e = extraFirst.value { m.merge(e) { a, _ in a }; extraFirst.value = nil }
             session.send(m)
         }
+        /// What went with the last package or `device_same` (`news`, `members`).
+        let lastNews = Box<NSDictionary>()
         /// 3. A package, or `device_same` when it would hold what the
         /// device has.
         let push: @Sendable (_ first: Bool) -> Void = { [weak self] first in
@@ -700,16 +1015,27 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
             // The logins in the vault's Recent order, those in Recent marked,
             // so the device's locked Get lists them as this one's does.
             let used = device.recentUses()
-            let now = PackageContents(entries: EntryList.byRecent(device.state.contents.entries, used: used),
+            let contents = device.state.contents
+            let now = PackageContents(entries: EntryList.byRecent(contents.entries, used: used),
                                       recent: used.keys.sorted())
             let entries = now.entries
-            // How many changes the guest has not seen, beside the package, in the session only.
-            var news: JSON = [:]
-            if let seenAt { news["news"] = Int(changedSince(entries: device.state.contents.entries, seen: seenAt, mine: mine)) }
-            if !first, sent.value == now { return }
+            // How many changes the guest has not seen (entries and pending
+            // saves), beside the package, in the session only; and the
+            // vault's phone members, so it lets them in while locked.
+            var news: JSON = ["members": KeptMember.of(contents).map(\.json)]
+            if let seenAt { news["news"] = newsFor(contents, seen: seenAt, mine: mine) }
+            if !first, sent.value == now {
+                // Only the count changed (a pending save came), or the members: `device_same` with them.
+                if lastNews.value != NSDictionary(dictionary: news) {
+                    lastNews.value = NSDictionary(dictionary: news)
+                    send(["t": "device_same"].merging(news) { a, _ in a })
+                }
+                return
+            }
             let last = self.lock.withLock { self.lastSent[id] }
             if first, let last, last.seq == held, last.contents == now {
                 sent.value = now
+                lastNews.value = NSDictionary(dictionary: news)
                 send(["t": "device_same"].merging(news) { a, _ in a })
                 return
             }
@@ -721,18 +1047,48 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
                     entries: try device.session.unlocked.codePieces(entries: entries, me: id), recent: now.recent))
                 sent.value = now
                 self.lock.withLock { self.lastSent[id] = (seq, now) }
+                lastNews.value = NSDictionary(dictionary: news)
                 send(["t": "device_package", "package": Wire.b64(sealed)].merging(news) { a, _ in a })
             } catch {
                 Log.net("auto: device package: \(error)")
                 session.close()
             }
         }
+        // "Records while locked": what this vault's log has and the device
+        // lacks, and back. Records that come before the first reconcile (a
+        // link's first delta) wait for it, as a link's would.
+        let early = Box<[Data]>()
+        early.value = []
+        let records = RecordsExchange(send: send, mine: {
+            if device.isLocked { return nil }
+            return try? await vault.summary()
+        }, partsFor: { (try? await vault.deltaParts(for: $0)) ?? [] }, take: { delta in
+            if await vault.reconciled {
+                do { try await vault.receive(delta: delta) } catch { Log.net("auto: records: \(error)") }
+            } else if (early.value ?? []).count < Self.maxEarlyParts {
+                early.value = (early.value ?? []) + [delta]
+            }
+        })
+        /// The records that came before the vault was reconciled, once it is.
+        let flush: @Sendable () async -> Void = {
+            guard await vault.reconciled, let waiting = early.value, !waiting.isEmpty else { return }
+            early.value = []
+            for delta in waiting {
+                do { try await vault.receive(delta: delta) } catch { Log.net("auto: records: \(error)") }
+            }
+        }
         let coalesce = Coalescer { push(false) }
-        let watch = device.watch { _ in coalesce.trigger() }
+        // Apart from the packages, so they never wait on the log.
+        let announce = Coalescer {
+            await flush()
+            await records.announce()
+        }
+        let watch = device.watch { _ in coalesce.trigger(); announce.trigger() }
         let codes = CodePieces.shared.register(session)
         session.start(handle: { [weak self] m in
             if m.t == "code_piece" { CodePieces.shared.received(m) { session.send($0) }; return true }
             if m.t == "code_piece_ack" { CodePieces.shared.acked(m); return true }
+            if await records.handle(m) { return true }
             if await pieces.handle(m) { return true }
             if m.t == "device_done" {
                 // 5. Settings shows it as the device's last sync.
@@ -749,12 +1105,16 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         })
         pieces.want(Array(await vault.missing))
         push(true)
+        await records.announce()
         CodePieces.shared.opened(codes)
     }
 
+    /// Delta parts a host keeps while its vault is not reconciled yet, at most.
+    static let maxEarlyParts = 64
+
     // MARK: a phone member
 
-    private func serveMember(_ ch: SecureChannel, _ peer: Data) async throws {
+    private func serveMember(_ ch: SecureChannel, _ peer: Data, tc: String? = nil) async throws {
         let sh = try await withTimeout(15) { try await ch.next("share_hello") }
         let memberId = sh["member"] as? String ?? ""
         let key = (try? sh.bytes("key")) ?? Data()
@@ -773,6 +1133,14 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         let session = KeptSession(channel: ch, timing: timing)
         guard let token = keep(session) else { ch.close(); return }
         let device = self.device, from = self.from
+        /// This host's `tc`, on the first message.
+        let tcFirst = Box<String>()
+        tcFirst.value = tc
+        let send: @Sendable (JSON) -> Void = { m in
+            var m = m
+            if let tc = tcFirst.value { m["tc"] = tc; tcFirst.value = nil }
+            session.send(m)
+        }
         /// Digests and versions of the packages sent and not yet answered, oldest first.
         let waiting = Box<[(digest: String, version: UInt64)]>()
         waiting.value = []
@@ -783,7 +1151,7 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
             guard let m = ShareOps.state(contents).members.first(where: { $0.id == memberId }),
                   m.identity == peer, m.key == key else {
                 // Removed while connected.
-                session.send(["t": "share_removed"])
+                send(["t": "share_removed"])
                 session.close()
                 return
             }
@@ -793,8 +1161,8 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
                 let sealed = try await device.session.sealShare(for: m, from: from, after: held)
                 lastDigest.value = sealed.digest
                 waiting.value = (waiting.value ?? []) + [(sealed.digest, sealed.version)]
-                session.send(["t": "share_package", "package": Wire.b64(sealed.bytes),
-                              "version": sealed.version, "seq": sealed.seq])
+                send(["t": "share_package", "package": Wire.b64(sealed.bytes),
+                      "version": sealed.version, "seq": sealed.seq])
             } catch {
                 Log.net("auto: share package: \(error)")
                 session.close()
@@ -1064,8 +1432,12 @@ final class AutoSyncGuest: @unchecked Sendable {
         let delivered = Box<Bool>()
         let polling = Box<Bool>()
         let poll = ctx.pollInterval
+        // What this device holds of the log: the host sends what it lacks,
+        // into the inbox log, and is sent what it lacks ("Records while locked").
+        let records = RecordsExchange.locked(main, send: { session.send($0) })
         let codes = CodePieces.shared.register(session)
         session.start(handle: { m in
+            if await records.handle(m) { return true }
             switch m.t {
             case "code_piece":
                 CodePieces.shared.received(m) { session.send($0) }
@@ -1093,7 +1465,8 @@ final class AutoSyncGuest: @unchecked Sendable {
                 main.rememberTailcat(m["tc"] as? String, for: host)
                 // H took the saves before it answered (its own and the
                 // copies carried here): they are in the vault now.
-                if delivered.value != true {
+                let first = delivered.value != true
+                if first {
                     delivered.value = true
                     main.removeItems(items.map(\.url))
                     main.addDone(items.map(\.hash))
@@ -1102,8 +1475,12 @@ final class AutoSyncGuest: @unchecked Sendable {
                     guard let sealed = try? m.bytes("package"),
                           (try? main.storeDevicePackage(sealed)) != nil else { return false }
                 }
+                // The vault's phone members, let in while locked ("A member, while locked").
+                main.keepMembers(from: m["members"])
                 // What the other devices changed that this one has not seen (SPEC.md 6.26).
                 if let n = (m["news"] as? NSNumber)?.intValue { main.saveNews(min(max(n, 0), 1_000_000)) }
+                // A new count alone (a pending save came) is not answered again.
+                if m.t == "device_same", !first, m["news"] != nil { events(.synced); return true }
                 session.send(["t": "device_done"])
                 events(.synced)
                 return true
@@ -1113,9 +1490,12 @@ final class AutoSyncGuest: @unchecked Sendable {
         }, end: { [weak self] in
             CodePieces.shared.unregister(codes)
             sync.stop()
+            records.stop()
             self?.drop(token)
         })
         CodePieces.shared.opened(codes)
+        await records.announce()
+        records.poll(every: poll) { session.isOpen }
     }
 
     private func asMember(_ ch: SecureChannel, _ ctx: AutoSyncContext, _ m: Membership) async throws {
@@ -1128,11 +1508,19 @@ final class AutoSyncGuest: @unchecked Sendable {
         guard let token = keep(session, host: ch.session.peerIdentity()) else { ch.close(); return }
         let delivered = Box<Bool>()
         let events = self.events
+        let host = ch.session.peerIdentity()
         session.start(handle: { msg in
+            // The owner device's tailcat address comes on its first message:
+            // dialed from any network from then on ("A member, while locked").
+            if let tc = msg["tc"] as? String { member.rememberMemberTc(tc, identity: host) }
             switch msg.t {
             case "sync_none":
                 member.noteUpdated()
                 events(.updated)
+                return false
+            case "share_held":
+                // A locked owner device keeps a copy; this device keeps its
+                // own until an unlocked one takes them (`share_package`).
                 return false
             case "share_package":
                 if delivered.value != true {
@@ -1206,6 +1594,8 @@ final class AutoSyncBrowser: @unchecked Sendable {
 /// locked), so a device on the local network is linked there first, then
 /// every 60 s for a device it has no link or session with. A device already
 /// in a session by either way is left alone: one link per pair of devices.
+/// A member dials its owner's devices the same way, at the addresses kept
+/// in its membership ("A member, while locked"), one session per device.
 final class AutoSyncDialer: @unchecked Sendable {
     let node: TailcatNode
     let guest: AutoSyncGuest
@@ -1215,7 +1605,9 @@ final class AutoSyncDialer: @unchecked Sendable {
     private let connected: @Sendable (_ id: UInt8) -> Bool
     private let lock = NSLock()
     private var loop: Task<Void, Never>?
-    private var dialing: Set<UInt8> = []
+    /// Device ids being dialed; a member's owner devices above `memberKeys`.
+    private var dialing: Set<Int> = []
+    private static let memberKeys = 1000
 
     /// The local network's head start before the first round.
     let after: TimeInterval
@@ -1250,16 +1642,28 @@ final class AutoSyncDialer: @unchecked Sendable {
 
     /// One round: a dial for each device with an address and no session.
     func round() {
-        guard let r = main.mainRoster(), !node.disabled else { return }
-        for (id, tc) in r.tcs.sorted(by: { $0.key < $1.key }) {
-            guard let identity = r.roster[id], id != r.device, !connected(id), !guest.isConnected(to: identity) else { continue }
-            let claimed: Bool = lock.withLock { dialing.insert(id).inserted }
-            guard claimed else { continue }
-            Task.detached { [weak self] in
-                guard let self else { return }
-                await self.guest.connect(tailcat: tc, node: self.node)
-                _ = self.lock.withLock { self.dialing.remove(id) }
+        guard !node.disabled else { return }
+        if let r = main.mainRoster() {
+            for (id, tc) in r.tcs.sorted(by: { $0.key < $1.key }) {
+                guard let identity = r.roster[id], id != r.device, !connected(id), !guest.isConnected(to: identity) else { continue }
+                dial(Int(id), tc)
             }
+        }
+        if let m = main.member.membership() {
+            for (id, tc) in m.tcs.sorted(by: { $0.key < $1.key }) {
+                guard let identity = m.roster[id], !guest.isConnected(to: identity) else { continue }
+                dial(Self.memberKeys + Int(id), tc)
+            }
+        }
+    }
+
+    private func dial(_ key: Int, _ tc: String) {
+        let claimed: Bool = lock.withLock { dialing.insert(key).inserted }
+        guard claimed else { return }
+        Task.detached { [weak self] in
+            guard let self else { return }
+            await self.guest.connect(tailcat: tc, node: self.node)
+            _ = self.lock.withLock { self.dialing.remove(key) }
         }
     }
 }

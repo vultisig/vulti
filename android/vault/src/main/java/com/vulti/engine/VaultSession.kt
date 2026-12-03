@@ -812,6 +812,18 @@ class VaultSession(
         return changed
     }
 
+    /**
+     * Records from a locked device of the vault (APP-PROTOCOL "Records while
+     * locked"): applied as a link's delta is, and then, since they came from
+     * outside every link, the links are told the log changed.
+     */
+    fun applyRecords(delta: ByteArray) {
+        val before = synchronized(lock) { log.summary() }
+        applyDelta(delta)
+        val changed = synchronized(lock) { !before.contentEquals(log.summary()) }
+        if (changed) listeners.forEach { it.onLogChanged() }
+    }
+
     /** `Vault.toBytes()`: which vault this is (compared with the main vault's). */
     val vaultBytes: ByteArray get() = slot.state!!.vault
 

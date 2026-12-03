@@ -8,7 +8,8 @@
 //
 // Wire (inner messages of an automatic session):
 //   device_hello  {"t":"device_hello","key":..,"seq":..,"saves":[b64 item],"blobs":[id or ""],"notes":[{key id: b64 note}],"done":[hash],"keys":[b64 key],"name":"<own name>"}
-//   inbox         {"t":"inbox","saves":[b64 item],"blobs":[id or ""],"notes":[{key id: b64 note}],"done":[hash],"keys":[b64 key],"name":"<own name>"}
+//   inbox         {"t":"inbox","saves":[b64 item],"blobs":[id or ""],"notes":[{key id: b64 note}],"members":[member id or ""],"done":[hash],"keys":[b64 key],"name":"<own name>"}
+//   (device_hello carries "members" beside "saves" too: a member's save, carried for it.)
 //   blob_want / blob / blob_none as on a link ("Blobs over the link").
 import CryptoKit
 import Foundation
@@ -18,10 +19,14 @@ import Network
 
 /// What the sidecar of an inbox item says, in the clear: the blob of a
 /// file save, and whether the item is a copy of another device's save.
-/// `<uuid>.meta`: {"blob":"<blob id>","carried":true} (fields left out when empty / false).
+/// `<uuid>.meta`: {"blob":"<blob id>","carried":true,"member":"<member id>"} (fields left out when empty / false).
+/// `member`: a member's save a locked device of the vault keeps for it
+/// (docs/APP-PROTOCOL.md "A member, while locked"); it joins the vault only
+/// through an unlocked device's member checks.
 struct InboxMeta: Equatable, Sendable {
     var blob: String = ""
     var carried: Bool = false
+    var member: String = ""
 }
 
 /// One inbox item with what is kept beside it.
@@ -137,13 +142,16 @@ extension SharedContainer {
     func meta(of item: URL) -> InboxMeta {
         guard let d = try? Data(contentsOf: Self.metaURL(item)), let j = try? Wire.parse(d) else { return InboxMeta() }
         let blob = j["blob"] as? String ?? ""
-        return InboxMeta(blob: isFileBlobId(id: blob) ? blob : "", carried: j["carried"] as? Bool == true)
+        let member = j["member"] as? String ?? ""
+        return InboxMeta(blob: isFileBlobId(id: blob) ? blob : "", carried: j["carried"] as? Bool == true,
+                         member: KeptMember.isMemberId(member) ? member : "")
     }
 
     func writeMeta(_ m: InboxMeta, for item: URL) {
         var j: JSON = [:]
         if !m.blob.isEmpty { j["blob"] = m.blob }
         if m.carried { j["carried"] = true }
+        if !m.member.isEmpty { j["member"] = m.member }
         guard !j.isEmpty else { return }
         do {
             try Wire.json(j).write(to: Self.metaURL(item), options: [.atomic, .completeFileProtectionUnlessOpen])
@@ -192,10 +200,11 @@ extension SharedContainer {
     /// it: its blob id and "carried" in the clear, and its note: the one the
     /// saving device sealed to this device's quick key when `notes` has it,
     /// else `UnsyncedNote(site: <from>, kind: "carried")` sealed to it here.
-    /// `notes` is kept beside it too, for the next device. True: kept.
+    /// `notes` is kept beside it too, for the next device. `member`: the
+    /// member whose save it is ("" for the vault's own devices). True: kept.
     @discardableResult
     func keepCopy(_ item: Data, blob: String, from name: String, noteKey: Data?, notes: [String: String] = [:],
-                  held: Set<String>) -> Bool {
+                  held: Set<String>, member: String = "") -> Bool {
         guard let bytes = vaultBytes() else { return false }
         let prefix = Self.inboxMark(bytes)
         guard item.count > prefix.count, item.prefix(prefix.count) == prefix,
@@ -206,7 +215,10 @@ extension SharedContainer {
             try FileManager.default.createDirectory(at: inboxURL, withIntermediateDirectories: true)
             let url = inboxURL.appendingPathComponent("\(UUID().uuidString).bin")
             try item.write(to: url, options: [.atomic, .completeFileProtectionUnlessOpen])
-            writeMeta(InboxMeta(blob: isFileBlobId(id: blob) ? blob : "", carried: true), for: url)
+            let member = KeptMember.isMemberId(member) ? member : ""
+            // A member's save has no file of its own here.
+            let blob = member.isEmpty && isFileBlobId(id: blob) ? blob : ""
+            writeMeta(InboxMeta(blob: blob, carried: true, member: member), for: url)
             writePeerNotes(notes, for: url)
             if let noteKey, let mine = notes[Self.keyId(noteKey)].flatMap({ Data(base64Encoded: $0) }) {
                 do {
@@ -227,10 +239,47 @@ extension SharedContainer {
         }
     }
 
-    /// `saves`, `blobs`, `notes`, `done` and `keys` as `device_hello` and `inbox` send them.
+    /// `saves`, `blobs`, `notes`, `members`, `done` and `keys` as `device_hello` and `inbox` send them.
     func inboxFields(_ entries: [InboxEntry], done: [String], ownKey: Data?) -> JSON {
         ["saves": entries.map { Wire.b64($0.item) }, "blobs": entries.map(\.meta.blob),
-         "notes": entries.map { peerNotes(of: $0.url) }, "done": done, "keys": knownKeys(own: ownKey)]
+         "notes": entries.map { peerNotes(of: $0.url) }, "members": entries.map(\.meta.member),
+         "done": done, "keys": knownKeys(own: ownKey)]
+    }
+
+    /// A member's saves that a locked device of the vault took
+    /// (docs/APP-PROTOCOL.md "A member, while locked"): each kept as a
+    /// carried copy marked with the member, unless it is here already or
+    /// done, its note "Saved on <name>". They join the vault only through an
+    /// unlocked device's member checks. Returns how many were kept.
+    @discardableResult
+    func keepMemberSaves(_ saves: [Data], member: String, name: String, noteKey: Data?) -> Int {
+        guard let bytes = vaultBytes(), KeptMember.isMemberId(member) else { return 0 }
+        let mark = Self.inboxMark(bytes)
+        var held = Set(inboxEntries(limit: Int.max).map(\.hash))
+        var kept = 0
+        for save in saves.prefix(ShareOps.maxSaves) where !save.isEmpty && save.count <= ShareOps.maxSave {
+            let item = mark + save
+            if keepCopy(item, blob: "", from: name, noteKey: noteKey, held: held, member: member) {
+                held.insert(Self.itemHash(item))
+                kept += 1
+            }
+        }
+        return kept
+    }
+
+    /// The main vault's carried member saves: the item, the save without
+    /// its mark, the member's id.
+    func memberSaves() -> [(entry: InboxEntry, save: Data, member: String)] {
+        inboxEntries(limit: Int.max).compactMap { e in
+            e.meta.member.isEmpty ? nil : (e, Data(e.item.dropFirst(8)), e.meta.member)
+        }
+    }
+
+    /// Saves known to be in the vault now: gone here, and on the done list
+    /// so the devices that carry copies let theirs go.
+    func settle(_ entries: [InboxEntry]) {
+        removeItems(entries.map(\.url))
+        addDone(entries.map(\.hash))
     }
 }
 
@@ -463,6 +512,8 @@ final class LockedInboxSync: @unchecked Sendable {
         let saves = ((m["saves"] as? [Any]) ?? []).prefix(ShareOps.maxSaves).map { ($0 as? String).flatMap { Data(base64Encoded: $0) } }
         let ids = (m["blobs"] as? [Any]) ?? []
         let notes = (m["notes"] as? [Any]) ?? []
+        // A member's save, carried for it ("A member, while locked").
+        let members = (m["members"] as? [Any]) ?? []
         // Its keys first: this device's own saves are sealed to them from now on.
         main.rememberPeerKeys(((m["keys"] as? [Any]) ?? []).prefix(SharedContainer.peerLimit + 1)
             .compactMap { ($0 as? String).flatMap { Data(base64Encoded: $0) } }, own: noteKey)
@@ -481,10 +532,11 @@ final class LockedInboxSync: @unchecked Sendable {
             guard let item = s else { continue }
             let blob = i < ids.count ? (ids[i] as? String ?? "") : ""
             let n = SharedContainer.cleanPeerNotes(i < notes.count ? notes[i] : nil)
-            if main.keepCopy(item, blob: blob, from: from, noteKey: noteKey, notes: n, held: held) {
+            let member = i < members.count ? (members[i] as? String ?? "") : ""
+            if main.keepCopy(item, blob: blob, from: from, noteKey: noteKey, notes: n, held: held, member: member) {
                 held.insert(SharedContainer.itemHash(item))
                 touched = true
-                if isFileBlobId(id: blob) { want.append(blob) }
+                if member.isEmpty, isFileBlobId(id: blob) { want.append(blob) }
             } else if held.contains(SharedContainer.itemHash(item)), isFileBlobId(id: blob) {
                 want.append(blob) // held already, its blob perhaps not yet
             }
@@ -529,9 +581,11 @@ protocol SyncHosting: AnyObject, Sendable {
 
 /// An owner device that is locked, in the foreground, with a main vault and
 /// the roster kept beside it hosts automatic sync too (docs/APP-PROTOCOL.md
-/// "Who advertises, who connects"): it pins the kept roster minus itself,
-/// answers anything but a locked owner device of its main vault with
-/// `sync_none`, and swaps inboxes with one that is ("Two locked devices").
+/// "Who advertises, who connects"): it pins the kept roster minus itself and
+/// the members kept beside it, answers anything but a locked owner device of
+/// its main vault or a kept member with `sync_none`, swaps inboxes and
+/// records with an owner device ("Two locked devices", "Records while
+/// locked"), and keeps a member's saves for it ("A member, while locked").
 final class LockedSyncHost: SyncHosting, @unchecked Sendable {
     let identity: IdentityKeyProvider
     let main: SharedContainer
@@ -617,6 +671,7 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
                 guard let self, !self.isStopped, !self.paused, let r = self.main.mainRoster() else { conn.close(); return }
                 let me = r.roster[r.device]
                 let peers = r.roster.sorted { $0.key < $1.key }.map(\.value).filter { $0 != me }
+                    + self.main.keptMembers().map(\.identity)
                 guard let ch = try await AutoSync.handshake(conn, identity: self.identity, allowedPeers: peers) else { return }
                 await self.serve(ch, r)
             } catch {
@@ -630,6 +685,15 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
         do {
             let hello = try await withTimeout(15) { try await ch.next("sync_hello") }
             let peer = ch.session.peerIdentity()
+            if r.roster.id(of: peer) == nil, let member = main.keptMembers().first(where: { $0.identity == peer }) {
+                guard let mark = main.mainMark, hello["mark"] as? String == mark, hello["member"] as? String == member.id else {
+                    try? ch.send(["t": "sync_none"])
+                    ch.closeSoon()
+                    return
+                }
+                try await serveMember(ch, member)
+                return
+            }
             // 4. Only a locked owner device of this main vault.
             guard let mark = main.mainMark, hello["mark"] as? String == mark, hello["unlocked"] as? Bool == false,
                   let id = r.roster.id(of: peer), id != r.device, (try? hello.int("device")) == Int(id) else {
@@ -649,6 +713,8 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
             let changed = self.changed
             let sync = LockedInboxSync(session: session, main: main, blobs: blobs, noteKey: noteKey, name: name,
                                        timing: timing, changed: changed)
+            // Each sends the other the records it lacks ("Records while locked").
+            let records = RecordsExchange.locked(main, send: { session.send($0) })
             // 2. What G holds and has done, then ours (with `tc`, our first message).
             let wanted = sync.take(dh)
             var first = sync.next(always: true) ?? [:]
@@ -657,10 +723,12 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
             session.start(handle: { m in
                 if m.t == "code_piece" { CodePieces.shared.received(m) { session.send($0) }; return true }
                 if m.t == "code_piece_ack" { CodePieces.shared.acked(m); return true }
+                if await records.handle(m) { return true }
                 return await sync.handle(m)
             }, end: { [weak self] in
                 CodePieces.shared.unregister(codes)
                 sync.stop()
+                records.stop()
                 self?.lock.withLock { if self?.sessions[id] === session { self?.sessions[id] = nil } }
             })
             session.send(first)
@@ -669,9 +737,35 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
             sync.pieces.want(wanted)
             lock.withLock { served += 1 }
             sync.poll(every: pollInterval)
+            await records.announce()
+            records.poll(every: pollInterval) { session.isOpen }
         } catch {
             Log.net("auto: locked: \(error)")
             ch.close()
         }
+    }
+
+    /// A member the unlocked vault listed: its saves are kept as carried
+    /// copies marked as the member's, passed to the vault's other devices
+    /// like this device's own; an unlocked one takes them in through the
+    /// member checks. The member keeps its own until then (`share_held`).
+    /// Never a package.
+    private func serveMember(_ ch: SecureChannel, _ member: KeptMember) async throws {
+        let sh = try await withTimeout(15) { try await ch.next("share_hello") }
+        guard sh["member"] as? String == member.id, (try? sh.bytes("key")) == member.key else {
+            try? ch.send(["t": "sync_none"])
+            ch.closeSoon()
+            return
+        }
+        let name = DeviceNames.clean(sh["name"] as? String) ?? "a member"
+        let saves = ((sh["saves"] as? [Any]) ?? []).prefix(ShareOps.maxSaves)
+            .compactMap { ($0 as? String).flatMap { Data(base64Encoded: $0) } }
+        if main.keepMemberSaves(saves, member: member.id, name: name, noteKey: noteKey) > 0 { changed() }
+        // Our tailcat address: the member dials it from any network.
+        var held: JSON = ["t": "share_held"]
+        if let tc = tailcat?.address { held["tc"] = tc }
+        try? ch.send(held)
+        ch.closeSoon()
+        lock.withLock { served += 1 }
     }
 }

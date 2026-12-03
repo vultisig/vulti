@@ -70,9 +70,14 @@ vulti-agent status            # who shares with it, sites, unsynced saves
 
 **Reaching the owner.** The share code carries the owner device's tailcat
 address (APP-PROTOCOL.md "Over tailcat"), so `join` works from any network.
-`mcp` runs automatic sync as a member, over the local network and tailcat:
-whenever one of the owner's devices is unlocked with the app open, the
-agent's saves go to it and a newer package comes back.
+`mcp` runs automatic sync as a member, over the local network and tailcat
+(the agent keeps each owner device's tailcat address, from the share code
+and from each device it meets, and dials them every minute). Its saves
+go to every owner device with the app open, locked or not, again and
+again until an unlocked one has taken them: a locked one keeps a copy and
+passes it to the owner's other devices, so an edit reaches the owner at
+whichever device is next unlocked (APP-PROTOCOL.md "A member, while
+locked"). A newer package comes back from an unlocked one.
 
 **MCP tools.**
 

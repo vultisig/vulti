@@ -83,6 +83,12 @@ class MemoryStore : DeviceStore {
     @Volatile var waitingShare: ByteArray? = null
     override fun loadMainRoster() = mainRoster
     override fun saveMainRoster(bytes: ByteArray?) { mainRoster = bytes }
+    var mainLog: ByteArray? = null
+    var inboxLog: ByteArray? = null
+    override fun loadMainLog() = mainLog
+    override fun saveMainLog(bytes: ByteArray?) { mainLog = bytes }
+    override fun loadInboxLog() = inboxLog
+    override fun saveInboxLog(bytes: ByteArray?) { inboxLog = bytes }
     override fun loadDevicePackage() = devicePackage
     override fun saveDevicePackage(bytes: ByteArray?) { devicePackage = bytes }
     override fun loadWaitingShare() = waitingShare

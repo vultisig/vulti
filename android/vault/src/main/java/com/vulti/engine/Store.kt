@@ -181,6 +181,8 @@ class Membership(
     val owner: Long? = null,
     /** The `version` (the owner's vault log version) of the package it holds; 0 from an older owner app. */
     val version: Long = 0,
+    /** The owner's devices' tailcat addresses, by device id, as they sent them: a member dials them from any network. */
+    val tcs: Map<Int, String> = emptyMap(),
 ) {
     /** A package of [version] and [seq] holds newer content than this one: version first, then seq. */
     fun older(version: Long, seq: Long): Boolean = version > this.version || (version == this.version && seq > this.seq)
@@ -197,6 +199,7 @@ class Membership(
         put("roster", roster.toSortedMap().mapKeys { it.key.toString() }.mapValues { B64.encode(it.value) })
         if (owner != null) put("owner", owner)
         if (version > 0) put("version", version)
+        if (tcs.isNotEmpty()) put("tcs", Tailcat.wire(tcs))
         put("mark", mark)
     }).toByteArray(Charsets.UTF_8)
 
@@ -208,6 +211,7 @@ class Membership(
                 j.str("member"), j.str("from"), (j["seq"] as? Number)?.toLong() ?: 0L, j.bytes("key"),
                 j.obj("roster").map { (k, v) -> (k.toIntOrNull() ?: throw ProtocolException("bad roster")) to B64.decode(v as? String ?: "") }.toMap(),
                 j.str("mark"), (j["owner"] as? Number)?.toLong(), (j["version"] as? Number)?.toLong() ?: 0L,
+                Tailcat.parseAll(j["tcs"]),
             )
         }
     }
@@ -217,20 +221,24 @@ class Membership(
  * Automatic sync: the main vault's roster (public identity keys only), kept
  * beside the main vault and written whenever the main vault is saved, so a
  * locked device knows whom to pin; and the `seq` of the last device package
- * a Get used. `{"v":1,"roster":{"1":"<b64>",...},"seq":<seq>}`. Also, for
- * "2 changes from your other devices" (SPEC.md 6.26): `seen`, when this
- * device last saved the main vault (unix seconds); `mine`, the entry ids
- * its locked saves since then will have; `news`, the count an unlocked
- * device last sent. None of it says what the vault holds.
+ * a Get used. `{"v":1,"roster":{"1":"<b64>",...},"seq":<seq>}`. Also the
+ * vault's phone members ([members], `"members"`), written while unlocked,
+ * so a locked device takes a member's saves too ("A member, while locked").
+ * None of it says what the vault holds.
  */
 data class MainRoster(
     val roster: Map<Int, ByteArray>,
     val seq: Long = 0,
     /** A copy of the other devices' tailcat addresses, for automatic sync while locked: `"tcs"`. */
     val tcs: Map<Int, String> = emptyMap(),
+    /** The vault's phone members (id, identity key, device key), as the unlocked vault last listed them. */
+    val members: List<KeptMember> = emptyList(),
     /** When this device last saved the main vault, unix seconds; 0: not known (an older copy). */
     val seen: Long = 0,
-    /** The entry ids this device's locked saves since [seen] will have (`acceptedEntryId`), newest last. */
+    /**
+     * This device's locked saves since [seen]: the entry id each will have
+     * (`acceptedEntryId`) and its record id (a pending save's), newest last.
+     */
     val mine: List<String> = emptyList(),
     /** Changes on the other devices since [seen], as an unlocked one last counted them; -1: none counted. */
     val news: Int = -1,
@@ -240,6 +248,7 @@ data class MainRoster(
         "roster" to roster.toSortedMap().mapKeys { it.key.toString() }.mapValues { B64.encode(it.value) },
         "seq" to seq,
     ) + (if (tcs.isEmpty()) emptyMap() else mapOf("tcs" to Tailcat.wire(tcs))) +
+        (if (members.isEmpty()) emptyMap() else mapOf("members" to members.map { it.toJson() })) +
         (if (seen > 0) mapOf("seen" to seen) else emptyMap()) +
         (if (mine.isEmpty()) emptyMap() else mapOf("mine" to mine)) +
         (if (news >= 0) mapOf("news" to news) else emptyMap())).toByteArray(Charsets.UTF_8)
@@ -247,12 +256,16 @@ data class MainRoster(
     /** This device's id in the roster, or null. */
     fun idOf(key: ByteArray): Int? = roster.entries.firstOrNull { it.value.contentEquals(key) }?.key
 
+    /** The kept member whose identity key is [identity], or null. */
+    fun memberOf(identity: ByteArray): KeptMember? = members.firstOrNull { it.identity.contentEquals(identity) }
+
     companion object {
         fun fromBytes(bytes: ByteArray): MainRoster? = try {
             val j = Json.parseObject(String(bytes, Charsets.UTF_8))
             if ((j["v"] as? Number)?.toInt() != 1) null
             else MainRoster(j.obj("roster").map { (k, v) -> k.toInt() to B64.decode(v as String) }.toMap(),
                 (j["seq"] as? Number)?.toLong() ?: 0L, Tailcat.parseAll(j["tcs"]),
+                (j["members"] as? List<*>).orEmpty().take(MAX_KEPT_MEMBERS).mapNotNull { KeptMember.from(it) },
                 (j["seen"] as? Number)?.toLong() ?: 0L,
                 (j["mine"] as? List<*>).orEmpty().filterIsInstance<String>(),
                 (j["news"] as? Number)?.toInt() ?: -1)
@@ -267,8 +280,57 @@ data class MainRoster(
                 val merged = old?.tcs.orEmpty().filterKeys { id -> old!!.roster[id]?.contentEquals(roster[id]) == true } + tcs
                 // The main vault was saved: this device has seen it all now (SPEC.md 6.26), so the
                 // time moves on and its own saves and the count from another device are done with.
-                files.saveMainRoster(MainRoster(roster, old?.seq ?: 0, merged, seen = nowSeconds()).toBytes())
+                files.saveMainRoster(MainRoster(roster, old?.seq ?: 0, merged, old?.members.orEmpty(), seen = nowSeconds()).toBytes())
             }
+        }
+    }
+}
+
+/** How many ids of its own locked saves a device keeps ([MainRoster.mine]): two per save. */
+const val MINE_KEPT = 512
+
+/** The record id `VaultLog.add` gives a sealed entry: a pending save's `record`. */
+fun recordId(sealed: ByteArray): String = hex(java.security.MessageDigest.getInstance("SHA-256").digest(sealed))
+
+/** How many members a locked device keeps beside its main vault's roster. */
+const val MAX_KEPT_MEMBERS = 64
+
+/** A phone member of the main vault, public keys only: whom a locked device of the vault lets in ("A member, while locked"). */
+class KeptMember(val id: String, val identity: ByteArray, val key: ByteArray) {
+    fun toJson(): Map<String, Any?> = mapOf("id" to id, "identity" to B64.encode(identity), "key" to B64.encode(key))
+
+    companion object {
+        fun from(v: Any?): KeptMember? = try {
+            val o = v as Map<*, *>
+            val id = (o["id"] as String).takeIf { it.length in 1..128 }
+            val identity = B64.decode(o["identity"] as String)
+            val key = B64.decode(o["key"] as String)
+            if (id == null || identity.size != 65 || key.size != 65) null else KeptMember(id, identity, key)
+        } catch (_: Exception) { null }
+    }
+}
+
+/**
+ * The main vault's records as a locked device holds them (APP-PROTOCOL
+ * "Records while locked"): the plain copy of its log, written at every
+ * save of it, and the inbox log of records that came while locked. Both
+ * are ciphertext only. Their joint summary is cached per store, dropped
+ * whenever either is written.
+ */
+internal object HeldLog {
+    private val cache = java.util.WeakHashMap<DeviceStore, ByteArray>()
+
+    @Synchronized fun cached(files: DeviceStore): ByteArray? = cache[files]
+    @Synchronized fun remember(files: DeviceStore, summary: ByteArray) { cache[files] = summary }
+    @Synchronized fun forget(files: DeviceStore) { cache.remove(files) }
+
+    /** At every save of [vault]'s slot: the copy beside it, if it is the main vault and its log changed. */
+    fun keep(files: DeviceStore, vault: ByteArray, log: ByteArray) {
+        synchronized(files) {
+            if (files.loadMain()?.contentEquals(vault) != true) return
+            if (files.loadMainLog()?.contentEquals(log) == true) return
+            files.saveMainLog(log)
+            forget(files)
         }
     }
 }
@@ -402,6 +464,21 @@ interface DeviceStore {
     /** The main vault's roster as [MainRoster.toBytes], beside the main vault; null: none yet. */
     fun loadMainRoster(): ByteArray? = null
     fun saveMainRoster(bytes: ByteArray?) {}
+    /**
+     * The main vault's log as a plain copy (`VaultLog.toBytes()`: ciphertext,
+     * hashes and signatures only), written at every save of the main vault,
+     * so a locked device can send the other devices what they lack of it
+     * (APP-PROTOCOL "Records while locked"). Null: none yet.
+     */
+    fun loadMainLog(): ByteArray? = null
+    fun saveMainLog(bytes: ByteArray?) {}
+    /**
+     * The inbox log: records of the main vault that came from the other
+     * devices while this one was locked (`VaultLog.toBytes()`), merged into
+     * the vault at the next unlock and then removed. Null: none.
+     */
+    fun loadInboxLog(): ByteArray? = null
+    fun saveInboxLog(bytes: ByteArray?) {}
     /** A device package as it came (sealed to this device's key), beside the main vault, waiting for the next Get. */
     fun loadDevicePackage(): ByteArray? = null
     fun saveDevicePackage(bytes: ByteArray?) {}
@@ -489,6 +566,8 @@ class Slot internal constructor(
         files.setNoVaultMark(false)
         // Automatic sync: a locked device pins its main vault's roster, kept beside it (and the tailcat addresses).
         try { MainRoster.keep(files, s.vault, s.roster, s.tcs) } catch (e: Exception) {}
+        // And sends the other devices what they lack of its log, from a plain copy ("Records while locked").
+        try { HeldLog.keep(files, s.vault, s.log) } catch (e: Exception) {}
     }
 
     @Synchronized
@@ -723,6 +802,9 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
             files.saveMain(null)
             files.saveQuick(null)
             files.saveMainRoster(null)
+            files.saveMainLog(null)
+            files.saveInboxLog(null)
+            HeldLog.forget(files)
             files.saveDevicePackage(null)
             files.savePasskeys(null)
             files.saveActivity(null)
@@ -794,6 +876,9 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
             files.savePasskeys(null)
             files.saveMain(vault)
             files.saveMainRoster(null)
+            files.saveMainLog(null)
+            files.saveInboxLog(null)
+            HeldLog.forget(files)
             files.saveDevicePackage(null)
             files.savePeers(null)
             // There from the start, so its being there says nothing.
@@ -806,6 +891,9 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         files.saveMain(null)
         files.saveQuick(null)
         files.saveMainRoster(null)
+        files.saveMainLog(null)
+        files.saveInboxLog(null)
+        HeldLog.forget(files)
         files.saveDevicePackage(null)
         files.savePasskeys(null)
         files.saveActivity(null)
@@ -818,6 +906,8 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
     internal fun setMainIfNone(vault: ByteArray, roster: Map<Int, ByteArray>? = null) = synchronized(files) {
         if (!hasMain()) setMain(vault)
         if (roster != null) MainRoster.keep(files, vault, roster)
+        // A vault just set up holds nothing yet: its copy says so, and the other devices send it what it lacks.
+        if (isMain(vault) && files.loadMainLog() == null) { files.saveMainLog(VaultLog().toBytes()); HeldLog.forget(files) }
     }
 
     fun loadQuick(): ByteArray? = files.loadQuick()
@@ -941,15 +1031,16 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
     }
 
     /**
-     * A locked save for the main vault: the id its entry will have, so an
-     * unlocked device does not count it among the changes from the other
-     * devices (SPEC.md 6.26). At most [MINE_KEPT], newest last.
+     * A locked save for the main vault: the id its entry will have and its
+     * record id, so an unlocked device does not count it, as an entry or as
+     * a pending save, among the changes from the other devices (SPEC.md
+     * 6.26). At most [MINE_KEPT], newest last.
      */
     private fun noteMine(vault: ByteArray, sealedEntry: ByteArray) = synchronized(files) {
         if (files.loadMain()?.contentEquals(vault) != true) return@synchronized
         val r = files.loadMainRoster()?.let { MainRoster.fromBytes(it) } ?: return@synchronized
-        val id = try { acceptedEntryId(sealedEntry) } catch (e: Exception) { return@synchronized }
-        files.saveMainRoster(r.copy(mine = (r.mine - id + id).takeLast(MINE_KEPT)).toBytes())
+        val ids = listOfNotNull(try { acceptedEntryId(sealedEntry) } catch (e: Exception) { null }, recordId(sealedEntry))
+        files.saveMainRoster(r.copy(mine = (r.mine - ids.toSet() + ids).takeLast(MINE_KEPT)).toBytes())
     }
 
     /** For `device_hello` (SPEC.md 6.26): when this device last saved the main vault, and its locked saves since. Null: not known. */
@@ -962,8 +1053,136 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         files.saveMainRoster(r.copy(news = count).toBytes())
     }
 
-    /** "2 changes from your other devices"; 0: none or not known. */
+    // ------------------------------------- records while locked (APP-PROTOCOL "Records while locked")
+
+    /**
+     * The main vault's records this device holds while locked: the copy of
+     * its log with the inbox log merged in. Null without a main vault.
+     */
+    private fun heldLog(): Pair<Vault, VaultLog>? {
+        val main = files.loadMain() ?: return null
+        val vault = Vault.fromBytes(main)
+        val log = files.loadMainLog()?.let { try { VaultLog.fromBytes(it) } catch (_: VultiException) { null } } ?: VaultLog()
+        val inbox = files.loadInboxLog()?.let { try { VaultLog.fromBytes(it) } catch (_: VultiException) { null } }
+        if (inbox != null) try { log.apply(vault, inbox.deltaFor(log.summary())) } catch (_: VultiException) {}
+        return vault to log
+    }
+
+    /** The summary of what this device holds of the main vault ([heldLog]), for `log_summary`; null without a main vault. */
+    fun heldSummary(): ByteArray? = synchronized(files) {
+        // Before the first save that writes the copy (an older install), nothing: else the other devices would send it all.
+        if (files.loadMainLog() == null) return@synchronized null
+        HeldLog.cached(files)?.let { return@synchronized it }
+        val (_, log) = heldLog() ?: return@synchronized null
+        log.summary().also { HeldLog.remember(files, it) }
+    }
+
+    /** What the device with [theirSummary] lacks of the main vault's records held here, as delta parts that each fit a frame. */
+    fun heldParts(theirSummary: ByteArray): List<ByteArray> = synchronized(files) {
+        val (_, log) = heldLog() ?: return@synchronized emptyList()
+        log.deltaPartsFor(theirSummary, (MAX_FRAME / 2).toULong())
+    }
+
+    /**
+     * A delta of the main vault from another device, while locked: what it
+     * has that is not here yet goes into the inbox log, for the next unlock
+     * (retirements only with a valid signature, as on a link). Returns how
+     * many records were new here; 0 also when it was not for the main vault.
+     */
+    fun takeRecords(delta: ByteArray): Int = synchronized(files) {
+        val (vault, held) = heldLog() ?: return@synchronized 0
+        val came = VaultLog()
+        try { came.apply(vault, delta) } catch (_: VultiException) { return@synchronized 0 }
+        val fresh = came.deltaFor(held.summary())
+        val inbox = files.loadInboxLog()?.let { try { VaultLog.fromBytes(it) } catch (_: VultiException) { null } } ?: VaultLog()
+        val before = inbox.version()
+        val added = try { inbox.apply(vault, fresh) } catch (_: VultiException) { return@synchronized 0 }
+        if (inbox.version() == before) return@synchronized 0
+        files.saveInboxLog(inbox.toBytes())
+        HeldLog.forget(files)
+        added.recordsAdded.toInt()
+    }
+
+    /**
+     * At an unlock of the main vault, before its first reconcile: the inbox
+     * log's records join [log] and the inbox log goes. [slot]'s vault must
+     * be the main vault; nothing happens otherwise.
+     */
+    internal fun importInboxLog(slot: Slot, log: VaultLog) {
+        val state = slot.state ?: return
+        synchronized(files) {
+            if (!isMain(state.vault)) return
+            val bytes = files.loadInboxLog() ?: return
+            try {
+                val inbox = VaultLog.fromBytes(bytes)
+                log.apply(Vault.fromBytes(state.vault), inbox.deltaFor(log.summary()))
+            } catch (_: VultiException) {}
+        }
+        slot.saveLog(log.toBytes()) // in the blob before the inbox log goes
+        synchronized(files) { files.saveInboxLog(null); HeldLog.forget(files) }
+    }
+
+    /**
+     * "2 changes from your other devices" (SPEC.md 6.26): what an unlocked
+     * device last counted for this one, new and edited entries and pending
+     * saves since it last saved the vault. 0: none or not known.
+     */
     fun news(): Int = mainRoster()?.news?.coerceAtLeast(0) ?: 0
+
+    // ------------------------------------- members while locked (APP-PROTOCOL "A member, while locked")
+
+    /**
+     * The unlocked main vault's phone members, kept beside its roster so a
+     * locked device of the vault lets them in. Only for the main vault, and
+     * only when they changed.
+     */
+    fun keepMembers(vault: ByteArray, members: List<KeptMember>) = synchronized(files) {
+        if (!isMain(vault)) return@synchronized
+        val r = files.loadMainRoster()?.let { MainRoster.fromBytes(it) } ?: return@synchronized
+        val next = r.copy(members = members.take(MAX_KEPT_MEMBERS))
+        if (!next.toBytes().contentEquals(r.toBytes())) files.saveMainRoster(next.toBytes())
+    }
+
+    /**
+     * A member's saves that a locked device of the vault took ([member]: its
+     * id, [note]: the copy's unsynced note): kept as carried items marked
+     * with the member, unless here already or done. They join the vault only
+     * through an unlocked device's member checks ([memberSaves]).
+     */
+    fun keepMemberSaves(saves: List<ByteArray>, member: String, note: () -> ByteArray?): Int = synchronized(files) {
+        val main = files.loadMain() ?: return@synchronized 0
+        val mark = inboxMark(main)
+        val have = files.inbox().values.mapTo(HashSet()) { itemHash(it) }
+        have.addAll(readDone())
+        // At most [MAX_SHARE_SAVES] kept for one member, however often it comes: it cannot fill the device.
+        val held = files.inboxMeta().values.count { InboxMeta.from(it)?.member == member }
+        var kept = 0
+        for (save in saves.take(MAX_SHARE_SAVES)) {
+            if (held + kept >= MAX_SHARE_SAVES) break
+            if (save.isEmpty() || save.size > MAX_SHARE_SAVE) continue
+            val item = mark + save
+            if (!have.add(itemHash(item))) continue
+            files.addInbox(item, note(), InboxMeta("", true, member).toBytes(), null)
+            kept++
+        }
+        kept
+    }
+
+    /** The main vault's carried member saves: (item id, the save without its mark, the member's id). */
+    fun memberSaves(): List<Triple<String, ByteArray, String>> = synchronized(files) {
+        val main = files.loadMain() ?: return@synchronized emptyList()
+        val mark = inboxMark(main)
+        val meta = files.inboxMeta()
+        files.inbox().mapNotNull { (id, item) ->
+            val m = meta[id]?.let { InboxMeta.from(it) }?.member?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            if (!item.startsWith(mark) || item.size <= mark.size) null else Triple(id, item.copyOfRange(mark.size, item.size), m)
+        }
+    }
+
+    /** The member each of the main vault's inbox items was saved by, by item id ("" for the vault's own devices). */
+    fun inboxMembers(): Map<String, String> = synchronized(files) {
+        files.inboxMeta().mapValues { (_, m) -> InboxMeta.from(m)?.member ?: "" }
+    }
 
     // ------------------------------- notes for the other devices (APP-PROTOCOL "Two locked devices")
 
@@ -1007,7 +1226,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
     // ------------------------------------- carrying saves (APP-PROTOCOL "Two locked devices")
 
     /** A main-vault save as it goes out: item id, the whole item, its blob id ("" for none). */
-    class OutSave(val id: String, val item: ByteArray, val blob: String, val notes: Map<String, String> = emptyMap()) {
+    class OutSave(val id: String, val item: ByteArray, val blob: String, val notes: Map<String, String> = emptyMap(), val member: String = "") {
         val hash: String get() = itemHash(item)
     }
 
@@ -1038,6 +1257,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         ids.forEach { files.removeInbox(it) }
     }
 
+
     /**
      * Copies another locked device of the vault carried here ([saves]: whole
      * items with their blob ids): kept unless the hash is here already or on
@@ -1054,6 +1274,14 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
      * copy's note without one. All of them are kept, to pass on.
      */
     fun keepCarried(saves: List<Triple<ByteArray, String, Map<String, String>>>, ownKey: ByteArray?,
+                    note: () -> ByteArray?): List<String> = keepCarried(saves, ownKey, emptyList(), note)
+
+    /**
+     * The same, [members] running beside [saves]: the member a carried save
+     * came from ("" for the vault's own devices), kept with the copy so the
+     * save still joins the vault only through the member checks.
+     */
+    fun keepCarried(saves: List<Triple<ByteArray, String, Map<String, String>>>, ownKey: ByteArray?, members: List<String>,
                     note: () -> ByteArray?): List<String> = synchronized(files) {
         val main = files.loadMain() ?: return@synchronized emptyList()
         val mark = inboxMark(main)
@@ -1061,14 +1289,16 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         have.addAll(readDone())
         val mine = ownKey?.let(::keyId)
         val wanted = ArrayList<String>()
-        for ((item, blob, notes) in saves.take(MAX_SHARE_SAVES)) {
+        for ((i, save) in saves.take(MAX_SHARE_SAVES).withIndex()) {
+            val (item, blob, notes) = save
             if (!item.startsWith(mark) || item.size <= mark.size || item.size > MAX_SHARE_SAVE + mark.size) continue
             if (!have.add(itemHash(item))) continue
-            val b = blob.takeIf { isFileBlobId(it) } ?: ""
+            val member = members.getOrNull(i)?.takeIf { isMemberId(it) } ?: ""
+            val b = if (member.isNotEmpty()) "" else blob.takeIf { isFileBlobId(it) } ?: ""
             val kept = cleanNotes(notes)
             val forMe = mine?.let { kept[it] }?.let { try { B64.decode(it) } catch (_: ProtocolException) { null } }
                 ?.takeIf { it.isNotEmpty() && it.size <= MAX_NOTE }
-            files.addInbox(item, forMe ?: note(), InboxMeta(b, true).toBytes(),
+            files.addInbox(item, forMe ?: note(), InboxMeta(b, true, member).toBytes(),
                 if (kept.isEmpty()) null else Json.write(kept).toByteArray(Charsets.UTF_8))
             if (b.isNotEmpty()) wanted += b
         }
@@ -1118,8 +1348,12 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
      * into its log. Returns how many were added.
      */
     internal fun importInbox(slot: Slot, log: VaultLog): Int {
+        // What the other devices sent while this one was locked, first ("Records while locked").
+        importInboxLog(slot, log)
         val mark = inboxMark(slot.state!!.vault)
-        val mine = files.inbox().filterValues { it.startsWith(mark) }
+        // A member's saves wait for the unlocked session's member checks ([memberSaves]).
+        val members = inboxMembers()
+        val mine = files.inbox().filter { (id, item) -> item.startsWith(mark) && members[id].isNullOrEmpty() }
         if (mine.isEmpty()) return 0
         var added = 0
         for (item in mine.values) {
@@ -1184,7 +1418,17 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         files.savePackage(sealed)
         files.saveMembership(Membership(pkg.member, pkg.from, pkg.seq.toLong(), ownKey,
             // [owner]: a desktop account's owner, pinned at Use and kept from then on.
-            pkg.roster.mapKeys { it.key.toInt() }, vaultMark(pkg.vault), owner ?: membership()?.owner, pkg.version.toLong()).toBytes())
+            pkg.roster.mapKeys { it.key.toInt() }, vaultMark(pkg.vault), owner ?: membership()?.owner, pkg.version.toLong(),
+            // The addresses already learned stay, for owner devices whose key did not change.
+            membership()?.let { old -> old.tcs.filterKeys { id -> old.roster[id]?.contentEquals(pkg.roster[id.toUByte()]) == true } }.orEmpty()).toBytes())
+    }
+
+    /** An owner device's tailcat address, as it sent it to this member (automatic sync, or the share code). */
+    fun rememberMemberTc(identity: ByteArray, tc: String) = synchronized(files) {
+        val m = membership() ?: return@synchronized
+        val id = m.roster.entries.firstOrNull { it.value.contentEquals(identity) }?.key ?: return@synchronized
+        if (m.tcs[id] == tc) return@synchronized
+        files.saveMembership(Membership(m.member, m.from, m.seq, m.key, m.roster, m.mark, m.owner, m.version, m.tcs + (id to tc)).toBytes())
     }
 
     /** Leaving: the membership, the shared vault, its quick store, package and saves go. */
@@ -1308,7 +1552,8 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
             val encoded = (item.size + 2) / 3 * 4 + 3 + 70 + notes.entries.sumOf { it.key.length + it.value.length + 6 }
             if (out.size >= MAX_SHARE_SAVES || size + encoded > maxEncoded) continue
             size += encoded
-            out += OutSave(id, item, meta[id]?.let { InboxMeta.from(it) }?.blob ?: "", notes)
+            val m = meta[id]?.let { InboxMeta.from(it) }
+            out += OutSave(id, item, m?.blob ?: "", notes, m?.member ?: "")
         }
         out
     }
@@ -1427,8 +1672,6 @@ const val MAX_UNSYNCED_LISTED = 50
 /** Locked Get uses kept for the next unlock ([Vaults.addUse]); one key operation each when read. */
 const val USES_KEPT = 20
 
-/** How many of its own locked saves a device keeps the ids of (MainRoster.mine). */
-const val MINE_KEPT = 256
 
 /**
  * One save made while locked that has not joined its vault yet, as the
@@ -1465,13 +1708,18 @@ fun newsLabel(count: Int): String = if (count == 1) "1 change from your other de
  * locked devices"): a file save's blob id, and whether the item is a copy
  * carried for another device. JSON `{"blob":"<id>","carried":true}`.
  */
-data class InboxMeta(val blob: String, val carried: Boolean) {
-    fun toBytes(): ByteArray = Json.write(mapOf("blob" to blob, "carried" to carried)).toByteArray(Charsets.UTF_8)
+data class InboxMeta(val blob: String, val carried: Boolean, val member: String = "") {
+    fun toBytes(): ByteArray = Json.write(mapOf("blob" to blob, "carried" to carried) +
+        (if (member.isEmpty()) emptyMap() else mapOf("member" to member))).toByteArray(Charsets.UTF_8)
 
     companion object {
         fun from(bytes: ByteArray): InboxMeta? = try {
             val o = Json.parseObject(String(bytes, Charsets.UTF_8))
-            InboxMeta((o["blob"] as? String)?.takeIf { isFileBlobId(it) } ?: "", o["carried"] == true)
+            InboxMeta((o["blob"] as? String)?.takeIf { isFileBlobId(it) } ?: "", o["carried"] == true,
+                (o["member"] as? String)?.takeIf { isMemberId(it) } ?: "")
         } catch (_: Exception) { null }
     }
 }
+
+/** A member id as it may be kept beside an inbox item: 1 to 128 characters, nothing that could make a path. */
+fun isMemberId(s: String): Boolean = s.length in 1..128 && s.all { it.isLetterOrDigit() || it == '-' || it == '_' }

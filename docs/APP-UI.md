@@ -404,7 +404,9 @@ Unlock: Add vault takes its place (Apple devices and Android).
   added". A copy this device carries for another locked device of the
   vault (APP-PROTOCOL "Two locked devices") shows the same row as on the
   device that saved it: the saving device seals its note to the devices it
-  has met. One saved before the two first met shows "Saved on <that
+  has met. A member's save a locked owner device keeps for it (APP-PROTOCOL "A
+  member, while locked") shows "Saved on <the member's name>" and "Not in
+  the vault yet", like a copy saved before two devices met. One saved before the two first met shows "Saved on <that
   device's name>" and "Not in the vault yet", with no site. Copies count in the label like
   the device's own saves, but not in the daily reminder. Never a password. A save without a note (from a
   version before notes) is the row "Saved change". At most 50 are listed,
@@ -421,9 +423,12 @@ Unlock: Add vault takes its place (Apple devices and Android).
   back arrow.
 - **Changes from the other devices**: under the unsynced label, while
   locked, when an automatic sync has said how many entries the other
-  devices added or changed since this device last saved its vault (SPEC.md
-  6.26): a quiet grey "1 change from your other devices" / "2 changes from
-  your other devices". Its own locked saves are not counted. Hidden while
+  devices added or changed since this device last saved its vault, and how
+  many saves wait for review there (a member's edit, SPEC.md 6.26): a quiet
+  grey "1 change from your other devices" / "2 changes from your other
+  devices". Its own locked saves are not counted. The changes themselves
+  are already on this device (its inbox log), so the unlock needs no other
+  device to have them. Hidden while
   Get lists results. A tap asks for the unlock; the unlock saves the vault
   and the line goes.
 - **Unlock** (host the QR for another device) and **Scan** (scan another

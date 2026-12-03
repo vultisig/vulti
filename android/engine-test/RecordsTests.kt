@@ -1,0 +1,115 @@
+// "Records while locked" and "A member, while locked" (APP-PROTOCOL.md):
+// every change keeps going from device to device, locked or not, until all
+// of the vault's devices hold it; a locked device keeps what came in its
+// inbox log, and its next unlock merges it; a member's saves reach a locked
+// owner device, which carries them to an unlocked one.
+import com.vulti.engine.*
+import uniffi.vulti_ffi.*
+
+/** How many records of [log] the holder of [summary] lacks. */
+private fun lacking(log: ByteArray?, summary: ByteArray?): Int {
+    val l = VaultLog.fromBytes(log ?: return -1)
+    val d = l.deltaFor(summary ?: return -1)
+    return (Json.parseObject(String(d, Charsets.UTF_8))["records"] as? List<*>)?.size ?: -1
+}
+
+private fun inboxRecords(d: Device): Int = d.store.inboxLog?.let { VaultLog.fromBytes(it).count().toInt() } ?: 0
+
+fun recordsTest(net: LocalNet) {
+    val hub = net.hub("Records Mac")
+    val a = Device("Rec A", net)
+    val b = Device("Rec B", net)
+    val c = Device("Rec C", net)
+    val setUp = setupVault(hub, a, b, "records")
+    val (hH, hS, hN) = phoneAddDevice(a, b, c, "records")
+    check(setUp && hH == Outcome.AddedDevice(1) && hS == Outcome.Added && hN == Outcome.AddedHere(1),
+        "records: a vault on three phones ($hH / $hS / $hN)")
+    check(listOf(a, b, c).all { it.store.mainLog != null },
+        "records: each phone keeps a plain copy of its main vault's log, written when the vault is saved")
+    listOf(a, b, c).forEach { it.lock() }
+
+    // ---- a change on an unlocked phone reaches a locked one, into its inbox log ----
+    check(unlockBoth(a, b, "records") && eventually { a.vault!!.ready && b.vault!!.ready }, "records: A and B unlock")
+    Thread.sleep(1_100) // a change in the second C last saved its vault counts as seen
+    val x = a.vault!!.add("first.example", "x", "f1rst", "")
+    waitFor("B has it") { b.entry(x.id) != null }
+    listOf(a, b, c).forEach { it.auto.start() }
+    check(eventually { inboxRecords(c) > 0 && lacking(a.store.mainLog, c.vaults.heldSummary()) == 0 },
+        "records: locked C took what it lacked of the log into its inbox log (${inboxRecords(c)} records)")
+    check(eventually { c.vaults.news() == 1 }, "records: and the host counts the new login for C's locked home (${c.vaults.news()})")
+
+    // ---- A and B lock: A still sends what it holds, from its copy, to locked C ----
+    c.auto.stop()
+    Thread.sleep(300)
+    val y = a.vault!!.add("second.example", "y", "s3cond", "")
+    waitFor("B has the second") { b.entry(y.id) != null }
+    b.auto.stop()
+    a.lock(); b.lock()
+    check(lacking(a.store.mainLog, c.vaults.heldSummary()) > 0, "records: C lacks A's latest change while it is away")
+    c.auto.start()
+    check(eventually { lacking(a.store.mainLog, c.vaults.heldSummary()) == 0 },
+        "records: two locked phones: A sends C what C lacks, from the copy of its log")
+    check(lacking(c.store.mainLog, a.vaults.heldSummary()) == 0, "records: and A lacks nothing of C's")
+    val held = inboxRecords(c)
+
+    // ---- C unlocks: the inbox log joins its vault and goes ----
+    a.auto.stop(); c.auto.stop()
+    check(unlockBoth(c, a, "records") && eventually { c.vault!!.ready }, "records: C and A unlock")
+    check(c.store.inboxLog == null && c.entry(x.id) != null && c.entry(y.id) != null,
+        "records: C's unlock merged its inbox log ($held records) into the vault, and it is gone")
+    check(eventually { c.vaults.news() == 0 }, "records: nothing is news after the unlock")
+
+    // ---- a member reaches a locked owner phone, which carries its save to an unlocked one ----
+    val m = Device("Rec M", net, windowMs = 14_000)
+    a.vault!!.setShared(a.entry(x.id)!!, true)
+    val (hm, gm, askedM) = shareWith(a, m)
+    check(askedM == "Rec M" && hm is Outcome.SharedWith && gm is Outcome.SharedBy, "member: M joins ($hm / $gm)")
+    val mId = m.vaults.membership()!!.member
+    check(eventually { a.vaults.mainRoster()?.members?.any { it.id == mId } == true },
+        "member: the unlocked main vault keeps its phone members beside the roster")
+    b.auto.start(); a.auto.start(); c.auto.start()
+    check(eventually { b.vaults.mainRoster()?.members?.any { it.id == mId } == true },
+        "member: locked B learned the member from an unlocked host's package")
+    a.auto.stop(); c.auto.stop()
+    a.lock(); c.lock()
+    m.biometrics()
+    m.quick.saveLocked("member.example", "mm", "m3mber")
+    m.auto.start()
+    check(eventually { b.vaults.memberSaves().size == 1 } && b.vaults.unsyncedCount() == 1,
+        "member: M's save reached locked B, kept as the member's (${b.vaults.memberSaves().size})")
+    Thread.sleep(1_000)
+    check(m.store.inboxCount == 1, "member: M keeps its own until an unlocked owner phone takes it (share_held)")
+    m.auto.stop()
+    b.biometrics()
+    check(b.quick.unsynced().changes.any { it.title == "Saved on Rec M" }, "member: B's locked home lists it as saved on M")
+
+    check(unlockBoth(a, c, "records") && eventually { a.vault!!.ready && c.vault!!.ready }, "member: A and C unlock, M away")
+    a.auto.start(); c.auto.start()
+    check(eventually { a.entries().any { it.host == "member.example" && it.password == "m3mber" } },
+        "member: B handed the member's save to unlocked A, which took it in through the member checks")
+    check(eventually { b.store.inboxCount == 0 }, "member: and B is done with it")
+    val taken = a.entries().first { it.host == "member.example" }
+    check(eventually { a.vault!!.sharedState().ids.contains(taken.id) }, "member: the new login is shared at once, as a member's Add is")
+    m.auto.start()
+    check(eventually { m.store.inboxCount == 0 && m.vaults.unsyncedCount() == 0 },
+        "member: M meets an unlocked owner phone and lets its save go")
+
+    // ---- a member's edit is news for a locked owner phone ----
+    m.biometrics()
+    val shared = m.quick.lookup("first.example").single()
+    check(shared.password == "f1rst", "member: M has the shared login")
+    b.auto.start()
+    Thread.sleep(500)
+    m.biometrics()
+    m.quick.saveLocked("first.example", "x", "ch4nged")
+    m.auto.stop(); m.auto.start()
+    check(eventually { a.vault!!.contents.pending.any { it.host == "first.example" && it.password == "ch4nged" } },
+        "member: M's edit waits on A as a pending save")
+    check(eventually { b.vaults.news() >= 1 }, "member: and locked B's count of changes includes it (${b.vaults.news()})")
+
+    // ---- the membership keeps its owner's tailcat addresses ----
+    val ms = m.vaults.membership()!!
+    val withTc = Membership(ms.member, ms.from, ms.seq, ms.key, ms.roster, ms.mark, ms.owner, ms.version, mapOf(2 to "tc1example"))
+    check(Membership.fromBytes(withTc.toBytes()).tcs == mapOf(2 to "tc1example"), "member: a membership keeps the owner's tailcat addresses")
+    listOf(a, b, c, m).forEach { it.auto.stop() }
+}

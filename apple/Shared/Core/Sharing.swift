@@ -119,6 +119,10 @@ struct Membership: Equatable, Sendable {
     /// The `version` (the owner's vault log version) of the package it
     /// holds; 0 from an older owner app.
     var version: UInt64 = 0
+    /// The owner's devices' tailcat addresses, by device id, as they sent
+    /// them (the share code's, and each one's first message): a member dials
+    /// them from any network (docs/APP-PROTOCOL.md "A member, while locked").
+    var tcs: [UInt8: String] = [:]
 
     /// A package of `version` and `seq` holds newer content than this one:
     /// version first, then seq.
@@ -131,6 +135,7 @@ struct Membership: Equatable, Sendable {
                        "roster": Wire.idMap(roster), "mark": mark]
         if let owner { j["owner"] = owner }
         if version > 0 { j["version"] = version }
+        if !tcs.isEmpty { j["tcs"] = Tailcat.wire(tcs) }
         return try Wire.json(j)
     }
 
@@ -142,7 +147,8 @@ struct Membership: Equatable, Sendable {
         else { return nil }
         return Membership(member: member, from: from, seq: seq, key: key, roster: roster,
                           owner: (j["owner"] as? NSNumber)?.uint32Value, mark: mark,
-                          version: (j["version"] as? NSNumber)?.uint64Value ?? 0)
+                          version: (j["version"] as? NSNumber)?.uint64Value ?? 0,
+                          tcs: Tailcat.addresses(j["tcs"]).filter { roster[$0.key] != nil })
     }
 }
 
@@ -160,6 +166,15 @@ extension SharedContainer {
     func saveMembership(_ m: Membership) throws {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try m.json().write(to: membershipURL, options: [.atomic, .completeFileProtectionUnlessOpen])
+    }
+
+    /// An owner device's tailcat address, as it sent it to this member
+    /// (automatic sync, or the share code). Only for a device in the roster.
+    func rememberMemberTc(_ tc: String?, identity: Data) {
+        guard let tc = Tailcat.address(tc), var m = membership(),
+              let id = m.roster.first(where: { $0.value == identity })?.key, m.tcs[id] != tc else { return }
+        m.tcs[id] = tc
+        do { try saveMembership(m) } catch { Log.net("share: tcs: \(error)") }
     }
 
     /// The locked saves queued for the published vault, oldest first, each
@@ -197,8 +212,10 @@ enum MemberOps {
             guard p.member == current.member, current.isOlder(than: p.version, p.seq) else { return nil }
         }
         let vault = try Vault.fromBytes(bytes: p.vault)
+        // The addresses already learned stay, for owner devices whose key did not change.
+        let tcs = (current?.tcs ?? [:]).filter { current?.roster[$0.key] == p.roster[$0.key] && p.roster[$0.key] != nil }
         let m = Membership(member: p.member, from: p.from, seq: p.seq, key: ownKey, roster: p.roster,
-                           owner: owner ?? current?.owner, mark: ShareOps.mark(p.vault), version: p.version)
+                           owner: owner ?? current?.owner, mark: ShareOps.mark(p.vault), version: p.version, tcs: tcs)
         return Accepted(entries: p.logins, membership: m, vault: vault, sealed: sealed)
     }
 

@@ -153,7 +153,9 @@ class AutoSync(
      */
     fun setUnlocked(unlocked: VaultSession?, link: Link? = null) {
         synchronized(lock) {
+            session?.listeners?.remove(upkeep)
             session = unlocked
+            unlocked?.listeners?.add(upkeep)
             if (unlocked == null) { linked.clear(); sent.clear() }
             links.forEach { it.bye() }
             links.clear()
@@ -167,6 +169,42 @@ class AutoSync(
             }
         }
         refresh(restart = true)
+    }
+
+    /**
+     * While the main vault is unlocked (APP-PROTOCOL "A member, while
+     * locked"): its phone members are kept beside its roster, so a locked
+     * device of the vault lets them in, and the member saves a locked device
+     * carried here join the vault through the member checks.
+     */
+    private val upkeep = object : VaultSession.Listener {
+        override fun onContents(contents: VaultContents) { keepUp() }
+    }
+    private val keepingUp = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** The unlocked vault's phone members as a locked device keeps them. */
+    private fun keptMembers(s: VaultSession): List<KeptMember> = try {
+        s.sharedState().members.filter { it.kind == "phone" && it.identity.size == 65 && it.key.size == 65 && isMemberId(it.id) }
+            .map { KeptMember(it.id, it.identity, it.key) }.take(MAX_KEPT_MEMBERS)
+    } catch (_: Exception) { emptyList() }
+
+    private fun keepUp() {
+        val s = session ?: return
+        if (s.isLocked || s.isDecoy || !s.ready || !keepingUp.compareAndSet(false, true)) return
+        try {
+            if (!vaults.isMain(s.vaultBytes)) return
+            vaults.keepMembers(s.vaultBytes, keptMembers(s))
+            val carried = vaults.memberSaves()
+            if (carried.isNotEmpty()) {
+                try { s.takeIn(carried.map { it.second }) } catch (_: Exception) { return }
+                vaults.settleInbox(carried.map { it.first })
+                listener.onDeviceSynced(System.currentTimeMillis())
+            }
+        } catch (e: Exception) {
+            note("upkeep: ${e::class.java.simpleName}")
+        } finally {
+            keepingUp.set(false)
+        }
     }
 
     /** Re-read what the device has (a membership or main vault appeared or went) and browse or not accordingly. */
@@ -227,15 +265,26 @@ class AutoSync(
 
     private fun lost(name: String) { synchronized(lock) { seen.remove(name) } }
 
-    /** The tailcat addresses kept for the vault's other devices (unlocked: the slot's; locked: the copy beside the roster). */
+    /**
+     * The tailcat addresses to dial, by session key: the vault's other
+     * devices (unlocked: the slot's; locked: the copy beside the roster), and
+     * a member's owner devices ([memberKey]), so a member reaches its owner
+     * from any network (vulti-agent on a server).
+     */
     private fun keptAddresses(): Map<Int, String> {
+        val out = HashMap<Int, String>()
+        vaults.membership()?.let { m -> m.tcs.filterKeys { it in m.roster.keys }.forEach { (id, tc) -> out[memberKey(id)] = tc } }
         val unlocked = session?.takeIf { !it.isLocked }
-        val (roster, tcs) = if (unlocked != null) unlocked.slot.state?.let { it.roster to it.tcs } ?: return emptyMap()
-            else vaults.mainRoster()?.let { it.roster to it.tcs } ?: return emptyMap()
+        val (roster, tcs) = if (unlocked != null) unlocked.slot.state?.let { it.roster to it.tcs } ?: return out
+            else vaults.mainRoster()?.let { it.roster to it.tcs } ?: return out
         val me = identity.publicKey()
-        val myId = roster.entries.firstOrNull { it.value.contentEquals(me) }?.key ?: return emptyMap()
-        return tcs.filterKeys { it != myId && it in roster.keys }
+        val myId = roster.entries.firstOrNull { it.value.contentEquals(me) }?.key ?: return out
+        out.putAll(tcs.filterKeys { it != myId && it in roster.keys })
+        return out
     }
+
+    /** The key in [sessions] and [dialingIds] of a member's session with its owner's device [ownerId], apart from the vault's own device ids. */
+    private fun memberKey(ownerId: Int) = MEMBER_KEYS + ownerId
 
     /** One round of tailcat dialing per call, until the state changes; each kept device with no link or session is dialed. */
     private fun startDialing() {
@@ -387,12 +436,18 @@ class AutoSync(
                     }
                 }
             } else {
+                // A member keeps it too, to dial from any network.
+                tc?.address()?.let { ch.addToNext(mapOf("tc" to it)) }
                 MemberHost(ch, q, session, peer).also { conns.add(it); if (stopped) it.end(); it.run(); conns.remove(it) }
             }
         }
     }
 
-    /** Host while locked: only another locked owner device of the same vault is served. */
+    /**
+     * Host while locked: another locked owner device of the same vault, and a
+     * phone member the unlocked vault listed ([MainRoster.members]), whose
+     * saves it carries ("A member, while locked").
+     */
     private fun Hosting.serveLockedImpl(c: FrameConnection, isStopped: () -> Boolean, track: (Conn) -> Unit, untrack: (Conn) -> Unit) {
         if (paused || isStopped()) { c.close(); return }
         val kept = vaults.mainRoster()
@@ -410,7 +465,7 @@ class AutoSync(
             c.send(mapOf("t" to "error", "reason" to "unknown session")); c.close(); return
         }
         val result = try {
-            initiator.finish(hello.bytes("response"), kept.roster.filterKeys { it != myId }.toSortedMap().values.toList())
+            initiator.finish(hello.bytes("response"), kept.roster.filterKeys { it != myId }.toSortedMap().values.toList() + kept.members.map { it.identity })
         } catch (e: VultiException) {
             c.send(mapOf("t" to "error", "reason" to "unknown device")); c.close(); return
         }
@@ -421,6 +476,13 @@ class AutoSync(
         ch.startReader()
         val sh = firstInner(ch, q)
         if (sh == null || sh.type != "sync_hello" || isStopped()) { c.close(); return }
+        val member = kept.memberOf(result.session.peerIdentity())
+        if (kept.idOf(result.session.peerIdentity()) == null && member != null) {
+            if (sh["mark"] != vaultMark(main) || sh["member"] != member.id) { lastWord(ch, q, mapOf("t" to "sync_none")); return }
+            tc?.address()?.let { ch.addToNext(mapOf("tc" to it)) }
+            LockedMemberHost(ch, q, member).also { track(it); if (isStopped()) it.end(); it.run(); untrack(it) }
+            return
+        }
         val gid = kept.idOf(result.session.peerIdentity())
         // Another vault, an unlocked device (it hosts and serves this one) or not an owner device: nothing.
         if (sh["mark"] != vaultMark(main) || gid == null || gid == myId || sh["unlocked"] != false) {
@@ -592,8 +654,14 @@ class AutoSync(
                     ?.takeIf { it.isNotEmpty() && it.size <= MAX_SHARE_SAVE + 8 } ?: return@mapIndexedNotNull null
                 Triple(item, blobs.getOrNull(i) ?: "", (notes.getOrNull(i) as? Map<*, *>)?.let(Vaults::cleanNotes).orEmpty())
             }
+            // `members` runs beside `saves` too: a member's save, carried for it ("A member, while locked").
+            val members = strings(m["members"])
+            val withMembers = raw.indices.filter { i ->
+                (raw[i] as? String)?.let { try { B64.decode(it) } catch (_: ProtocolException) { null } }
+                    ?.let { it.isNotEmpty() && it.size <= MAX_SHARE_SAVE + 8 } == true
+            }.map { members.getOrNull(it) ?: "" }
             val wanted = try {
-                vaults.keepCarried(withNotes, own) { carriedNote(from) }
+                vaults.keepCarried(withNotes, own, withMembers) { carriedNote(from) }
             } catch (_: Exception) { emptyList() }
             pipe.want(wanted.filter { !vaults.blobs.has(it) })
             if (try { vaults.unsyncedCount() } catch (_: Exception) { -1 } != before) listener.onDeviceSynced(System.currentTimeMillis())
@@ -619,7 +687,7 @@ class AutoSync(
             // This device's quick key and those it knows, so the other side notes its saves for all of them.
             val keys = listOfNotNull(ownKey()) + (try { vaults.peerKeys() } catch (_: Exception) { emptyList() })
             return mapOf("t" to "inbox", "saves" to saves.map { B64.encode(it.item) }, "blobs" to saves.map { it.blob },
-                "notes" to saves.map { it.notes }, "keys" to keys.map { B64.encode(it) },
+                "notes" to saves.map { it.notes }, "members" to saves.map { it.member }, "keys" to keys.map { B64.encode(it) },
                 "done" to done, "name" to myName)
         }
     }
@@ -631,6 +699,64 @@ class AutoSync(
     private fun carriedNote(from: String): ByteArray? = try {
         deviceKey?.let { sealUnsyncedNote(it(), UnsyncedNote(from, "", "carried", nowSeconds().toULong())) }
     } catch (_: Exception) { null }
+
+    /**
+     * "Records while locked" (APP-PROTOCOL): on every session between two
+     * devices of the vault that is not a link, each side says what it holds
+     * of the main vault's log (`log_summary`) at the start and whenever that
+     * changes, and the other answers with what it lacks (`records`, one delta
+     * part each). [mine]: this side's summary (null: nothing to say yet);
+     * [partsFor]: what a summary lacks; [take]: a part that came.
+     */
+    private class Records(
+        val send: (JsonObject) -> Unit,
+        val mine: () -> ByteArray?,
+        val partsFor: (ByteArray) -> List<ByteArray>,
+        val take: (ByteArray) -> Unit,
+    ) {
+        private var announced: ByteArray? = null
+
+        /** `log_summary`, when this side's summary changed since it last said it. */
+        fun announce() {
+            val now = try { mine() } catch (_: Exception) { null } ?: return
+            if (announced?.contentEquals(now) == true) return
+            announced = now
+            send(mapOf("t" to "log_summary", "summary" to B64.encode(now)))
+        }
+
+        /** True when [m] was one of these messages. */
+        fun handle(m: JsonObject): Boolean = when (m.type) {
+            "log_summary" -> {
+                val theirs = try { m.bytes("summary") } catch (_: Exception) { null }
+                if (theirs != null) (try { partsFor(theirs) } catch (_: Exception) { emptyList() })
+                    .forEach { send(mapOf("t" to "records", "delta" to B64.encode(it))) }
+                true
+            }
+            "records" -> {
+                val delta = try { m.bytes("delta") } catch (_: Exception) { null }
+                if (delta != null) try { take(delta) } catch (_: Exception) {}
+                true
+            }
+            else -> false
+        }
+    }
+
+    /**
+     * "2 changes from your other devices" for a locked device that last saved
+     * the vault at [seen] (SPEC.md 6.26): new and edited entries since, and
+     * the pending saves made since (a member's edit, another locked device's
+     * save), less [mine], its own.
+     */
+    private fun newsFor(c: VaultContents, seen: Long, mine: Set<String>): Long {
+        val entries = changedSince(c.entries, seen.coerceAtLeast(0).toULong(), mine.toList()).toLong()
+        val pending = c.pending.count { it.savedAt.toLong() > seen && it.record !in mine }
+        return entries + pending
+    }
+
+    /** [Records] for this device while locked: the main vault's records it holds, and the inbox log for what comes. */
+    private fun lockedRecords(send: (JsonObject) -> Unit) = Records(send, { vaults.heldSummary() }, { vaults.heldParts(it) }) { delta ->
+        if (vaults.takeRecords(delta) > 0) listener.onDeviceSynced(System.currentTimeMillis())
+    }
 
     // ------------------------------------------- codes need two devices
 
@@ -698,21 +824,24 @@ class AutoSync(
         try { listener.onCodePiece(host, username, piece) } catch (_: Exception) {}
     }
 
-    /** Host while locked, for another locked device of the vault: each carries the other's saves. */
+    /** Host while locked, for another locked device of the vault: each carries the other's saves, and each sends the other the records it lacks. */
     private inner class LockedHost(ch: Channel, q: LinkedBlockingQueue<Any>) : Conn(ch, q) {
         override val ownDevices = true
         override val pipe = BlobPipe(::send, { vaults.blobs.read(it) }, { id, b -> vaults.blobs.write(id, b) })
         private val carrier = Carrier(pipe)
+        private val records = lockedRecords(::send)
         private var greeted = false
         private var ticks = 0
 
         override fun handle(m: JsonObject) {
+            if (greeted && records.handle(m)) return
             when (m.type) {
                 "device_hello" -> {
                     if (greeted) return
                     greeted = true
                     carrier.take(m)
                     carrier.next(always = true)?.let { send(it) }
+                    records.announce()
                     listener.onDeviceSynced(System.currentTimeMillis()) // "Synced <time>"
                 }
                 "inbox" -> if (greeted) carrier.take(m)
@@ -723,6 +852,28 @@ class AutoSync(
         override fun onTick() {
             if (!greeted || ++ticks % INBOX_CHECK_TICKS != 0) return
             carrier.next(always = false)?.let { send(it) }
+            records.announce()
+        }
+    }
+
+    /**
+     * Host while locked, for a member the unlocked vault listed: its saves
+     * are kept as carried copies, marked as the member's, and passed to the
+     * vault's other devices like this device's own; an unlocked one takes
+     * them in through the member checks. The member keeps its own until
+     * then (`share_held`).
+     */
+    private inner class LockedMemberHost(ch: Channel, q: LinkedBlockingQueue<Any>, val member: KeptMember) : Conn(ch, q) {
+        override fun handle(m: JsonObject) {
+            if (m.type != "share_hello") return
+            val key = try { m.bytes("key") } catch (_: Exception) { ByteArray(0) }
+            if (m["member"] != member.id || !key.contentEquals(member.key)) { finish(mapOf("t" to "sync_none")); return }
+            val name = (m["name"] as? String)?.trim()?.take(64)?.ifEmpty { null } ?: "a member"
+            val kept = try {
+                vaults.keepMemberSaves(decodeAll(m["saves"]).filter { it.size <= MAX_SHARE_SAVE }, member.id) { carriedNote(name) }
+            } catch (_: Exception) { 0 }
+            if (kept > 0) listener.onDeviceSynced(System.currentTimeMillis())
+            finish(mapOf("t" to "share_held"))
         }
     }
 
@@ -736,14 +887,25 @@ class AutoSync(
         private var answered = false
         /** The guest's `seen` and `mine` (SPEC.md 6.26); null: it sent none (a device from before this). */
         private var seen: Pair<Long, Set<String>>? = null
+        private var lastNews: Map<String, Any?>? = null
+        /** Records the guest sent before the vault had its first contents: applied once it has. */
+        private val early = ArrayList<ByteArray>()
+        private val records = Records(::send, { if (session.isLocked) null else session.summary() }, { session.deltaPartsFor(it) }) { delta ->
+            // The first reconcile waits for the whole vault (a link's first delta): until then they wait here.
+            if (session.ready) session.applyRecords(delta) else if (early.size < MAX_EARLY_PARTS) early += delta
+        }
         private val vl = object : VaultSession.Listener {
             override fun onContents(contents: VaultContents) { changed() }
         }
 
-        override fun begin() { session.listeners.add(vl) }
+        override fun begin() {
+            session.listeners.add(vl)
+            records.announce()
+        }
         override fun onEnd() { session.listeners.remove(vl) }
 
         override fun handle(m: JsonObject) {
+            if (records.handle(m)) return
             when (m.type) {
                 "device_hello" -> {
                     if (hello != null || key != null) return
@@ -770,7 +932,21 @@ class AutoSync(
             (h["seen"] as? Number)?.takeIf { it !is Double }?.toLong()?.let { at ->
                 seen = at to strings(h["mine"]).take(MINE_KEPT).toSet()
             }
-            try { session.takeInInbox(decodeAll(h["saves"])) } catch (_: Exception) {}
+            flushEarly()
+            // A member's saves, carried by the guest, join through the member checks; the vault's own as at an unlock.
+            val raw = (h["saves"] as? List<*>).orEmpty().take(MAX_SHARE_SAVES)
+            val members = strings(h["members"])
+            val mark = Vaults.inboxMark(session.vaultBytes)
+            val own = ArrayList<ByteArray>()
+            val forMembers = ArrayList<ByteArray>()
+            raw.forEachIndexed { i, v ->
+                val item = (v as? String)?.let { try { B64.decode(it) } catch (_: ProtocolException) { null } }
+                    ?.takeIf { it.isNotEmpty() && it.size <= MAX_SHARE_SAVE + 8 } ?: return@forEachIndexed
+                if (members.getOrNull(i).isNullOrEmpty()) own += item
+                else if (item.size > mark.size && mark.indices.all { j -> item[j] == mark[j] }) forMembers += item.copyOfRange(mark.size, item.size)
+            }
+            try { session.takeInInbox(own) } catch (_: Exception) {}
+            if (forMembers.isNotEmpty()) try { session.takeIn(forMembers) } catch (_: Exception) {}
             sendPackage(k, heldSeq(h), onlyIfChanged = false)
             answered = true
             // The files among them: their blobs are on the guest only.
@@ -778,9 +954,19 @@ class AutoSync(
             try { pipe.want(session.missingBlobs().filter { it in named }) } catch (_: Exception) {}
         }
 
+        /** The records that came before the vault was ready, once it is. */
+        private fun flushEarly() {
+            if (!session.ready || early.isEmpty()) return
+            val all = early.toList()
+            early.clear()
+            all.forEach { try { session.applyRecords(it) } catch (_: Exception) {} }
+        }
+
         override fun onChanged() {
             if (session.isLocked) { end(); return }
+            flushEarly()
             if (hello != null) { serveHello(); return }
+            records.announce()
             val k = key ?: return
             if (answered) sendPackage(k, 0, onlyIfChanged = true)
         }
@@ -795,18 +981,18 @@ class AutoSync(
             val id = hex(k)
             val last = sent[id]
             // How many changes the guest has not seen (SPEC.md 6.26): sent beside the package, in the session only.
-            val news = seen?.let { (at, mine) ->
-                try { mapOf("news" to changedSince(session.contents.entries, at.coerceAtLeast(0).toULong(), mine.toList()).toLong()) }
-                catch (_: Exception) { null }
-            } ?: emptyMap()
+            // And the vault's phone members, public keys only, so the guest lets them in while locked.
+            val news = (seen?.let { (at, mine) -> try { mapOf("news" to newsFor(session.contents, at, mine)) } catch (_: Exception) { null } } ?: emptyMap()) +
+                mapOf("members" to keptMembers(session).map { it.toJson() })
             if (last != null && last.second == now) {
-                if (onlyIfChanged) return
-                if (guestSeq == last.first) { send(mapOf("t" to "device_same") + news); return }
+                if (onlyIfChanged) { if (news.isNotEmpty() && news != lastNews) { send(mapOf("t" to "device_same") + news); lastNews = news }; return }
+                if (guestSeq == last.first) { send(mapOf("t" to "device_same") + news); lastNews = news; return }
             }
             val seq = maxOf(nowSeconds(), guestSeq + 1, (last?.first ?: 0L) + 1)
             // The guest's piece of each code, never a whole one (SPEC.md 6.23).
             val sealed = sealDevicePackage(k, DevicePackage(vaultMark(session.vaultBytes), seq.toULong(), session.codePieces(entries, gid), recent))
             send(mapOf("t" to "device_package", "package" to B64.encode(sealed)) + news)
+            lastNews = news
             sent[id] = seq to now
         }
     }
@@ -998,9 +1184,17 @@ class AutoSync(
                 if (sessions.putIfAbsent(hostId, t) != null) return
                 sessionClaim = t
             }
+            // A member: one session per owner device too, whichever way it came (the local network, tailcat).
+            val ownerId = if (!asOwner && m != null) m.roster.entries.firstOrNull { it.value.contentEquals(info.identity) }?.key else null
+            if (ownerId != null) {
+                val t = Any()
+                if (sessions.putIfAbsent(memberKey(ownerId), t) != null) return
+                sessionClaim = t
+                hostId = memberKey(ownerId)
+            }
             val conn: Conn = when {
                 asOwner && deviceKey != null -> DeviceGuest(ch, q, ownVault!!, myId!!, hostId)
-                !asOwner && m != null && m.roster.values.any { it.contentEquals(info.identity) } -> MemberGuest(ch, q, m, unlocked != null)
+                ownerId != null -> MemberGuest(ch, q, m!!, unlocked != null, info.identity)
                 else -> return
             }
             guestEnds.remove(closeIt)
@@ -1023,6 +1217,12 @@ class AutoSync(
     /** Ticks (about a second each) between checks for new saves to carry. */
     private val INBOX_CHECK_TICKS = 5
 
+    /** Delta parts a host keeps while its vault has no contents yet, at most. */
+    private val MAX_EARLY_PARTS = 64
+
+    /** [memberKey]: above every device id (1 to 255). */
+    private val MEMBER_KEYS = 1000
+
     /** This device's tailcat address as a `tc` field (sync_hello), or nothing. */
     private fun tcField(): Map<String, Any?> = tc?.address()?.let { mapOf("tc" to it) } ?: emptyMap()
 
@@ -1031,6 +1231,7 @@ class AutoSync(
         override val ownDevices = true
         override val pipe = BlobPipe(::send, { vaults.blobs.read(it) }, { id, b -> vaults.blobs.write(id, b) })
         private val carrier = Carrier(pipe)
+        private val records = lockedRecords(::send)
         private var sentIds: List<String>? = null
         /** The host is locked too ("Two locked devices"): it answered with `inbox`. */
         private var peerLocked = false
@@ -1044,10 +1245,13 @@ class AutoSync(
             // When this device last saved the vault, and its own saves since: the host counts what is new to it (SPEC.md 6.26).
             val seen = vaults.seenAndMine()?.let { (at, mine) -> mapOf("seen" to at, "mine" to mine) } ?: emptyMap()
             send(mapOf("t" to "device_hello", "key" to B64.encode(deviceKey!!()), "seq" to vaults.deviceSeq()) + (first - "t") + seen)
+            // What this device holds of the log: the host sends what it lacks, into the inbox log.
+            records.announce()
         }
 
-        /** `news`: changes on the other devices this one has not seen (SPEC.md 6.26), for the locked home. */
+        /** `news`: changes on the other devices this one has not seen (SPEC.md 6.26), for the locked home; and the vault's members. */
         private fun takeNews(m: JsonObject) {
+            (m["members"] as? List<*>)?.let { l -> try { vaults.keepMembers(main, l.take(MAX_KEPT_MEMBERS).mapNotNull { KeptMember.from(it) }) } catch (_: Exception) {} }
             val n = (m["news"] as? Number)?.takeIf { it !is Double }?.toLong() ?: return
             try { vaults.saveNews(n.coerceIn(0, 1_000_000).toInt()) } catch (_: Exception) {}
         }
@@ -1056,13 +1260,15 @@ class AutoSync(
         private fun took() { sentIds?.let { vaults.settleInbox(it) }; sentIds = null }
 
         override fun onTick() {
-            if (!peerLocked || ++ticks % INBOX_CHECK_TICKS != 0) return
-            carrier.next(always = false)?.let { send(it) }
+            if (++ticks % INBOX_CHECK_TICKS != 0) return
+            records.announce()
+            if (peerLocked) carrier.next(always = false)?.let { send(it) }
         }
 
         override fun handle(m: JsonObject) {
             // The host's tailcat address comes on its first message: kept beside the main vault's roster.
             Tailcat.parse(m["tc"])?.let { try { vaults.rememberMainTc(hostId, it) } catch (_: Exception) {} }
+            if (records.handle(m)) return
             when (m.type) {
                 "inbox" -> {
                     if (!peerLocked) { peerLocked = true; listener.onDeviceSynced(System.currentTimeMillis()) }
@@ -1077,8 +1283,11 @@ class AutoSync(
                     listener.onDeviceSynced(System.currentTimeMillis())
                 }
                 "device_same" -> {
+                    val first = sentIds != null
                     takeNews(m)
                     took()
+                    // A new count alone (a pending save came) is not answered again.
+                    if (!first && m["news"] != null) { listener.onDeviceSynced(System.currentTimeMillis()); return }
                     send(mapOf("t" to "device_done"))
                     listener.onDeviceSynced(System.currentTimeMillis())
                 }
@@ -1087,8 +1296,14 @@ class AutoSync(
         }
     }
 
-    /** Guest: a member. The package is stored sealed; the next Get opens it. */
-    private inner class MemberGuest(ch: Channel, q: LinkedBlockingQueue<Any>, val m: Membership, val unlocked: Boolean) : Conn(ch, q) {
+    /**
+     * Guest: a member. The package is stored sealed; the next Get opens it.
+     * Its saves stay until an unlocked owner device has taken them (its
+     * `share_package`): a locked one only carries them (`share_held`), so
+     * they go again to every owner device it reaches ("A member, while
+     * locked").
+     */
+    private inner class MemberGuest(ch: Channel, q: LinkedBlockingQueue<Any>, val m: Membership, val unlocked: Boolean, val host: ByteArray) : Conn(ch, q) {
         private var sentIds: List<String>? = null
 
         override fun begin() {
@@ -1100,8 +1315,12 @@ class AutoSync(
         }
 
         override fun handle(msg: JsonObject) {
+            // The owner device's tailcat address comes on its first message: dialed from any network from then on.
+            Tailcat.parse(msg["tc"])?.let { try { vaults.rememberMemberTc(host, it) } catch (_: Exception) {} }
             when (msg.type) {
                 "sync_none" -> finish()
+                // A locked owner device keeps a copy; this device keeps its own until an unlocked one takes them.
+                "share_held" -> finish()
                 "share_removed" -> {
                     vaults.leave()
                     finish()

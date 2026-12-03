@@ -1392,7 +1392,8 @@ and "Share with <name>?".
    - The host: `P` = the other devices of the unlocked vault's roster,
      plus the `identity` of every `"phone"` member of its `SharedState`.
      A locked host: the roster kept beside its main vault, minus its own
-     key (no members).
+     key, plus the identity of every member kept beside it ("A member,
+     while locked").
    A handshake that fails closes the connection with nothing shown. (A
    real-vault member reaching a host in its decoy ends here, since the
    decoy's members do not include it; to the guest that looks the same as
@@ -1440,7 +1441,7 @@ device's next unlock, as before.
    its blob store with `blob` pieces or `blob_none`. A guest from before
    this answers neither, and the file shows as not on the device yet, as
    before.
-3. H→G `{"t":"device_package","package":"<b64 sealDevicePackage(key, DevicePackage(mark, seq: now, entries, recent))>"}`,
+3. H→G `{"t":"device_package","package":"<b64 sealDevicePackage(key, DevicePackage(mark, seq: now, entries, recent))>","members":[...]}`,
    where `entries` is what H's own quick store is rebuilt from for this
    vault, in the vault's Recent order (`sealDevicePackage` keeps only what
    the quick store uses: the opened entries have no ids or dates and go to
@@ -1457,8 +1458,14 @@ device's next unlock, as before.
    package. (A guest cannot read the seq of a package still waiting
    sealed, so a host may resend one it already sent.) When the hello had
    `seen`, both carry `"news":<n>`, the count of `changed_since(entries,
-   seen, mine)` over the vault (SPEC.md 6.26); the guest keeps it for its
-   locked home.
+   seen, mine)` over the vault plus the pending saves whose `saved_at`
+   is after `seen` and whose `record` is not in `mine` (SPEC.md 6.26); the
+   guest keeps it for its locked home. While connected, a host whose count
+   changes with nothing else (a pending save came) sends `device_same`
+   with the new `news`, and a guest that already answered once does not
+   answer it again. Both also carry `members`, the vault's phone members
+   (`{"id","identity","key"}`, public keys only, at most 64), which the
+   guest keeps beside its roster ("A member, while locked").
 4. The guest stores the sealed package beside its main vault, replacing
    the one it had, and answers `{"t":"device_done"}` (after `device_same` too). The **next Get** (or
    Fill, or locked save) opens it and rebuilds the quick store with
@@ -1553,6 +1560,91 @@ with a peer note as the saving device does, one without as "Saved on <name>", wi
 Get: it is sealed to the vault, and the device that made it is the only
 one whose quick store has it.
 
+### Records while locked
+
+Every change reaches every device of the vault, locked or not, by any path
+between them: a device keeps sending what another lacks for as long as it
+is online. A locked device cannot open its slot, but the log is only
+ciphertext, hashes and signatures, so it keeps two plain copies beside its
+main vault, outside the slot:
+
+- **Log copy** (`main.log`): `VaultLog.toBytes()` of the main vault's log,
+  written whenever the main vault's slot is saved (an empty log when the
+  vault is set up). It says nothing the vault's slot file does not, except
+  how many records there are and their sizes, which the device package and
+  the quick store already show roughly. The decoy vault never has one.
+- **Inbox log** (`inbox.log`): the records of the main vault that came
+  while locked, `VaultLog.toBytes()`. Added to with `VaultLog.apply`, which
+  checks every retirement's signature against the vault's public key, as
+  on a link; a part with a bad one is dropped whole. At an unlock of the
+  main vault it is merged into the slot's log (`apply` of its delta for
+  the slot's summary) before the first reconcile, with the locked saves,
+  and then deleted.
+
+What a device **holds** is the log copy with the inbox log merged in
+(unlocked: the session's log). On every session between two of the
+vault's own devices that is not a link (a locked device with an unlocked
+host, either side; two locked devices, either side), each side sends
+
+`{"t":"log_summary","summary":"<b64 VaultLog.summary() of what it holds>"}`
+
+after its first message (the guest after `device_hello`, a locked host
+after its `inbox`, an unlocked host as it starts), and again whenever
+that changes (unlocked: at every reconcile; locked: checked every few
+seconds). The other side answers with what that summary lacks:
+
+`{"t":"records","delta":"<b64 delta part>"}`, one per part of
+`deltaPartsFor(summary, MAX_FRAME / 2)`.
+
+A locked side keeps what is new to it in its inbox log; an unlocked host
+applies it to its log (as a link's delta, waiting until its first
+reconcile when the session is not ready yet) and its links pass it on. A
+device whose log copy was never written (an install from before this)
+sends no `log_summary` until its next unlock writes one, so it is not
+sent the whole vault. An older device ignores both messages.
+
+So a change made on an unlocked device reaches a device that was away when
+any device that holds it, locked or not, next meets it; and a locked
+device's next unlock has it at once, with or without the device that made
+it.
+
+### A member, while locked
+
+A member's saves reach a locked owner device too, which carries them to an
+unlocked one:
+
+- **Kept members.** An unlocked main vault writes its phone members (id,
+  identity key, device key; never a name) into the roster copy beside the
+  main vault (`"members"`), and an unlocked host sends them to a locked
+  guest with every `device_package` / `device_same`. A locked host pins
+  them with its roster. A Mac account member goes through the shared
+  folder as before and is not kept.
+- **A locked host.** After `sync_hello` from a kept member (`mark` the main
+  vault's, `member` its id), it takes `share_hello` (the `key` must be the
+  kept one, else `sync_none`), keeps each save in `saves` that is neither
+  in its inbox (by item hash) nor on its done list as a carried copy
+  marked with the member's id (in the item's meta, `"member":"<id>"`, with
+  a note "Saved on <the hello's name>"), answers `{"t":"share_held"}` and
+  closes. It never sends a package.
+- **Carrying.** A member's copy travels between locked devices like any
+  carried save, with `members` beside `saves` in `device_hello` and
+  `inbox` (the member id, or `""` for the vault's own devices).
+- **Taking in.** An unlocked host takes a guest's saves marked with a
+  member through the member checks ("The owner taking in a member's
+  saves": `memberSaveAllowed`, then the shared ids), the others as before.
+  At an unlock the device's own member copies wait for the session's first
+  reconcile and are then taken in the same way, and settled (done list).
+- **The member** keeps every save until an unlocked owner device takes it
+  (its `share_package`, as before). `share_held` only ends the session; it
+  sends them again at its next session with any owner device.
+- **Any network.** A member keeps its owner devices' tailcat addresses in
+  its membership (`"tcs"`, by device id): the share code's, and the `tc` an
+  owner device sends on its first message (every host does, to a member
+  too). It dials them like an owner device dials its peers
+  (`autoDialMs`), one session per owner device. So vulti-agent, always on,
+  reaches each owner device whenever that device has Vulti open, on any
+  network.
+
 ### One-time code pieces
 
 A one-time code shows only with two of the vault's devices (SPEC.md 6.23).
@@ -1590,7 +1682,8 @@ older device just never shows the ask.
 
 ### A member
 
-The same as steps 1, 3 and 4 of the `share` session (`share_hello`,
+For a locked owner device as host, see "A member, while locked". With an
+unlocked one: the same as steps 1, 3 and 4 of the `share` session (`share_hello`,
 `share_package`, `share_done`), sent inside this session, with two
 differences: a host never asks a question (a guest whose `member` is not a
 current member, or whose identity or key differ, gets `share_removed` as

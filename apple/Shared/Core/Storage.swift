@@ -363,8 +363,10 @@ final class VaultStore: @unchecked Sendable {
         // Times only: the quick store and the activity box have their own
         // writers (QuickTier, AutoFill), and a real unlock may rewrite the box.
         // A real unlock empties the uses (logins copied while locked), a
-        // decoy unlock never: their times follow too.
-        for u in [main.quickURL, main.activityURL, main.usesURL] where fm.fileExists(atPath: u.path) {
+        // decoy unlock never: their times follow too. The same for the copy
+        // of the main vault's log (written) and its inbox log (deleted).
+        for u in [main.quickURL, main.activityURL, main.usesURL, main.mainLogURL, main.inboxLogURL]
+        where fm.fileExists(atPath: u.path) {
             try? fm.setAttributes(same, ofItemAtPath: u.path)
         }
     }
@@ -503,10 +505,11 @@ final class VaultStore: @unchecked Sendable {
             if let used = recents[v.slot.tag()], !used.isEmpty { j["recent"] = used.mapValues { Int($0) } }
             let sealed = try v.slot.seal(plaintext: try Wire.json(j))
             try sealed.write(to: url(v.slot), options: .atomic)
+            // Before the levelling: the copy of the log beside the main vault gets the slots' times.
+            noteMain(v)
             levelLocked()
         }
         markNoVault(false)
-        noteMain(v)
     }
 
     /// Recent of `v`'s slot: entry id to when it was opened here.
@@ -558,9 +561,12 @@ final class VaultStore: @unchecked Sendable {
     /// The main vault's roster, kept beside its files for automatic sync
     /// while locked (docs/APP-PROTOCOL.md "Opening an automatic session"):
     /// written whenever the main vault is saved or becomes the main vault.
+    /// And the plain copy of its log, so a locked device sends the other
+    /// devices what they lack ("Records while locked").
     func noteMain(_ v: StoredVault) {
         guard !v.isDecoy, isMain(v.vault) else { return }
         do { try main.saveRoster(device: v.deviceId, roster: v.roster, tcs: v.tcs.all, seen: true) } catch { Log.net("storage: roster: \(error)") }
+        do { main.keepLogCopy(try v.log.toBytes()) } catch { Log.net("storage: log copy: \(error)") }
     }
 
     /// The log changed. The slot is one blob, so this writes all of it.
@@ -752,6 +758,8 @@ final class VaultStore: @unchecked Sendable {
         // The roster and packages were the previous main vault's.
         main.clearSyncFiles()
         try main.publish(vault)
+        // A vault just set up holds nothing yet: the other devices send it what it lacks.
+        main.keepEmptyLogCopy()
     }
 
     /// `setMain`, and the roster beside it.

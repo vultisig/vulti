@@ -2107,19 +2107,31 @@ Recent in the store, as a login is.
 
 ### 6.26 Changes from the other devices, while locked
 
-A locked device gets only its device package, so what another device
-adds (a Wi-Fi network, a login) is in its locked Get but not in its vault.
-The locked home says how many there are: "2 changes from your other
-devices". The device keeps, beside its main vault's roster, `seen` (Unix
-seconds of its last save of the main vault), `mine` (the entry ids its
-locked saves since then will have, at most 256) and `news` (the last
-count it was told). Its `device_hello` carries `seen` and `mine`; the
-unlocked host answers with `news` beside `device_package` or
-`device_same`: the entries not deleted whose last change is after `seen`,
-less those in `mine` (`changed_since`). A deletion is not counted, nor a
-change in the same second as `seen`. Saving the main vault (an unlock)
-moves `seen` to now and clears `mine` and `news`. A host from before this
-sends no count, and nothing shows.
+Every change reaches every device of the vault, locked or not: a device
+keeps sending the others what they lack while it is online, from its own
+log or, while locked, from a plain copy of it (APP-PROTOCOL.md "Records
+while locked"). A locked device keeps what comes in an inbox log beside
+its main vault, and its next unlock merges it into the vault and deletes
+it. A member's saves reach a locked owner device too, which carries them
+to an unlocked one ("A member, while locked"). The log is ciphertext only,
+so neither copy tells more than the vault's slot already does, except how
+many records there are and their sizes, which the device package and the
+quick store already show roughly.
+
+A locked device cannot read what came, so the locked home's count comes
+from an unlocked device: "2 changes from your other devices". The device
+keeps, beside its main vault's roster, `seen` (Unix seconds of its last
+save of the main vault), `mine` (for each locked save since, the entry id
+it will have and its record id; at most 512) and `news` (the last count it
+was told). Its `device_hello` carries `seen` and `mine`; the unlocked host
+answers with `news` beside `device_package` or `device_same`: the entries
+not deleted whose last change is after `seen`, less those in `mine`
+(`changed_since`), plus the pending saves (a member's edit, a locked
+device's change to an existing login) saved after `seen` whose record is
+not in `mine`. A deletion is not counted, nor a change in the same second
+as `seen`. Saving the main vault (an unlock) moves `seen` to now and
+clears `mine` and `news`. A host from before this sends no count, and
+nothing shows.
 
 ### 6.27 One-device vaults
 

@@ -122,8 +122,8 @@ struct SharedContainer: Sendable {
         try FileManager.default.createDirectory(at: inboxURL, withIntermediateDirectories: true)
         let item = inboxURL.appendingPathComponent("\(UUID().uuidString).bin")
         try (Self.inboxMark(bytes) + sealed).write(to: item, options: [.atomic, .completeFileProtectionUnlessOpen])
-        // Its future entry id, so it does not count as a change from the other devices (SPEC.md 6.26).
-        noteMine(acceptedEntryId(sealed: sealed))
+        // Its future entry id and its record id, so it does not count as a change from the other devices (SPEC.md 6.26).
+        noteMine([acceptedEntryId(sealed: sealed), Self.recordId(sealed)])
         // The save stands without its note.
         if let noteKey {
             let note = Self.note(entry)
@@ -141,14 +141,20 @@ struct SharedContainer: Sendable {
     }
 
     /// At unlock: moves the proposals queued for this vault into its log
-    /// (and saves it). Returns how many.
+    /// (and saves it). Returns how many. First the records the other devices
+    /// sent while it was locked (its inbox log, docs/APP-PROTOCOL.md
+    /// "Records while locked"), which then goes. A member's saves wait for
+    /// the unlocked session's member checks (`UnlockedDevice`).
     @discardableResult func importProposals(into stored: StoredVault, store: VaultStore) throws -> Int {
-        let mark = Self.inboxMark(try stored.vault.toBytes())
+        let vaultBytes = try stored.vault.toBytes()
+        let mark = Self.inboxMark(vaultBytes)
+        let merged = !stored.isDecoy && self.vaultBytes() == vaultBytes && mergeInboxLog(into: stored.log, vault: stored.vault)
         let files = (try? FileManager.default.contentsOfDirectory(at: inboxURL, includingPropertiesForKeys: nil)) ?? []
         var mine: [URL] = []
         var hashes: [String] = []
         for f in files where f.pathExtension == "bin" {
-            guard let d = try? Data(contentsOf: f), d.count > mark.count, d.prefix(mark.count) == mark else { continue }
+            guard let d = try? Data(contentsOf: f), d.count > mark.count, d.prefix(mark.count) == mark,
+                  meta(of: f).member.isEmpty else { continue }
             stored.log.add(sealed: Data(d.dropFirst(mark.count)))
             mine.append(f)
             hashes.append(Self.itemHash(d))
@@ -158,8 +164,13 @@ struct SharedContainer: Sendable {
             && !FileManager.default.fileExists(atPath: f.deletingPathExtension().appendingPathExtension("bin").path) {
             try? FileManager.default.removeItem(at: f)
         }
-        guard !mine.isEmpty else { return 0 }
+        guard !mine.isEmpty else {
+            // In the slot before the inbox log goes; kept for the next unlock if the save fails.
+            if merged { try store.saveLog(stored); dropInboxLog() }
+            return 0
+        }
         try store.saveLog(stored)
+        if merged { dropInboxLog() }
         removeItems(mine)
         // In the vault now: a locked device of the vault that still carries
         // a copy deletes it when it hears this.

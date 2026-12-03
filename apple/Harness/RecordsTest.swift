@@ -1,0 +1,205 @@
+// "Records while locked" and "A member, while locked" (docs/APP-PROTOCOL.md),
+// as android/engine-test/RecordsTests.kt runs them: every change keeps going
+// from device to device, locked or not; a locked device keeps what came in
+// its inbox log, and its next unlock merges it; a member's saves reach a
+// locked owner device, which carries them to an unlocked one.
+import Foundation
+import Network
+
+enum RecordsTest {
+    /// How many records of `log` the holder of `summary` lacks; -1: not known.
+    static func lacking(_ log: Data?, _ summary: Data?) -> Int {
+        guard let log, let summary, let l = try? VaultLog.fromBytes(bytes: log),
+              let d = try? l.deltaFor(theirSummary: summary), let j = try? Wire.parse(d) else { return -1 }
+        return (j["records"] as? [Any])?.count ?? -1
+    }
+
+    /// The same for an unlocked device's log.
+    static func lacking(_ d: UnlockedDevice, _ summary: Data?) async -> Int {
+        guard let summary, let delta = try? await d.session.delta(for: summary), let j = try? Wire.parse(delta) else { return -1 }
+        return (j["records"] as? [Any])?.count ?? -1
+    }
+
+    static func mainLog(_ d: Device) -> Data? { try? Data(contentsOf: d.store.main.mainLogURL) }
+    static func has(_ d: UnlockedDevice, _ site: String) async -> Bool { await AutoSyncTest.hosts(d).contains(site) }
+
+    static func run() async throws {
+        print("-- records while locked")
+        for d in [mac, phone, android] {
+            try d.reload()
+            try d.store.setMain(d.stored)
+            d.store.main.removeItems(d.store.main.inboxEntries(limit: Int.max).map(\.url))
+            d.store.main.dropInboxLog()
+        }
+        check([mac, phone, android].allSatisfy { d in
+            let s = try? d.stored.log.summary()
+            return lacking(try? d.stored.log.toBytes(), d.store.main.heldSummary()) == 0
+                && lacking(mainLog(d), s) == 0 && (try? d.stored.log.count()) == (try? VaultLog.fromBytes(bytes: mainLog(d)!).count())
+        },
+              "each device keeps a plain copy of its main vault's log, written when the vault is saved")
+        let fresh = Device("Records Fresh")
+        try fresh.store.setMain(mac.stored.vault)
+        check(mainLog(fresh).flatMap { try? VaultLog.fromBytes(bytes: $0).count() } == 0 && fresh.store.main.heldSummary() != nil,
+              "a vault that just became the main vault has an empty copy")
+        fresh.store.main.clearSyncFiles()
+        check(fresh.store.main.heldSummary() == nil, "a device with no copy (an older install) sends no log_summary")
+
+        // ---- a change on an unlocked device reaches a locked one, into its inbox log ----
+        let a = try await unlock(host: mac, guest: phone)
+        check(await settled(a), "the Mac and the phone unlock")
+        try await Task.sleep(nanoseconds: 1_100_000_000) // a change in the second the Android last saved counts as seen
+        let x = EntryList.new(site: "records-first.example", username: "x", password: "f1rst")
+        try await a.host.save(x)
+        check(await settled(a), "the phone has it")
+        let (h, hAt) = try await AutoSyncTest.host(a.host, mac)
+        let (ag, _) = LockedInboxTest.lockedGuest(android)
+        await ag.connect(hAt)
+        check(await eventually {
+            let lack = await lacking(a.host, android.store.main.heldSummary())
+            return android.store.main.inboxLogCount > 0 && lack == 0
+        }, "the locked Android took what it lacked of the log into its inbox log (\(android.store.main.inboxLogCount) records)")
+        check(await eventually { android.store.main.news >= 1 },
+              "and the host counts the new login for its locked home (\(android.store.main.news))")
+        ag.closeAll()
+
+        // ---- the Mac and the phone lock: the Mac still sends what it holds, from its copy ----
+        let y = EntryList.new(site: "records-second.example", username: "y", password: "s3cond")
+        try await a.host.save(y)
+        check(await settled(a), "the phone has the second")
+        h.stop()
+        a.lock()
+        try mac.reload(); try phone.reload()
+        check(lacking(mainLog(mac), android.store.main.heldSummary()) > 0,
+              "the Android lacks the Mac's latest change while it is away")
+        let (mh, mAt) = try await LockedInboxTest.lockedHost(mac)
+        let (ag2, _) = LockedInboxTest.lockedGuest(android)
+        await ag2.connect(mAt)
+        check(await eventually { lacking(mainLog(mac), android.store.main.heldSummary()) == 0 },
+              "two locked devices: the Mac sends the Android what it lacks, from the copy of its log")
+        check(await eventually { lacking(mainLog(android), mac.store.main.heldSummary()) == 0 },
+              "and the Mac lacks nothing of the Android's")
+        let held = android.store.main.inboxLogCount
+        ag2.closeAll()
+        mh.stop()
+        try await Task.sleep(nanoseconds: 200_000_000)
+
+        // ---- the Android unlocks: the inbox log joins its vault and goes ----
+        let b = try await unlock(host: phone, guest: android)
+        check(await settled(b), "the phone and the Android unlock")
+        check(!AutoSyncTest.exists(android.store.main.inboxLogURL), "the Android's unlock merged its inbox log (\(held) records) and deleted it")
+        let first = await has(b.guest, "records-first.example"), second = await has(b.guest, "records-second.example")
+        check(first && second, "both changes are in its vault")
+        check(android.store.main.news == 0, "nothing is news after the unlock")
+        b.lock()
+        try await Task.sleep(nanoseconds: 300_000_000)
+        android.store.level()
+        let times = [android.store.main.mainLogURL, android.store.main.activityURL]
+            .map { (try? FileManager.default.attributesOfItem(atPath: $0.path))?[.modificationDate] as? Date }
+        check(times[0] != nil && times[0] == times[1], "the copy of the log is levelled with the other files beside the main vault")
+        try phone.reload(); try android.reload()
+
+        try await members(x)
+    }
+
+    /// "A member, while locked".
+    static func members(_ x: Entry) async throws {
+        print("-- a member, while locked")
+        let a = try await unlock(host: mac, guest: android)
+        check(await settled(a), "the Mac and the Android unlock")
+        let owner = a.host
+        let m = Device("Rec Member")
+        let join = try await ShareTest.scan(owner, identity: mac.identity, m)
+        if case .success(.shared) = join.guest {} else { check(false, "a phone joins by the share QR (\(join.guest))") }
+        let shared = await owner.session.contents.entries.first { $0.host == x.host && !$0.deleted }!
+        try await owner.setShared(shared.id, true)
+        let mId = m.store.member.membership()!.member
+        check(await eventually { mac.store.main.keptMembers().contains { $0.id == mId } },
+              "the unlocked main vault keeps its phone members beside the roster")
+        let rosterJSON = try Wire.parse(try Data(contentsOf: mac.store.main.rosterURL))
+        let kept = (rosterJSON["members"] as? [[String: Any]])?.first
+        check(kept.map { Set($0.keys) } == ["id", "identity", "key"], "id, identity and key only: never a name")
+        let (h, hAt) = try await AutoSyncTest.host(owner, mac)
+        let (pg, _) = LockedInboxTest.lockedGuest(phone)
+        await pg.connect(hAt)
+        check(await eventually { phone.store.main.keptMembers().contains { $0.id == mId } },
+              "the locked phone learned the member from the unlocked host's package")
+        pg.closeAll()
+        h.stop()
+        a.lock()
+        try mac.reload(); try android.reload()
+
+        // A member's save reaches the locked phone, which keeps it as the member's.
+        let (ph, pAt) = try await LockedInboxTest.lockedHost(phone)
+        try await m.quick.lockedAdd(EntryList.new(site: "member.example", username: "mm", password: "m3mber"), main: m.store.main)
+        let (mg, me) = AutoSyncTest.guest(m)
+        await mg.connect(pAt)
+        check(await eventually { phone.store.main.memberSaves().count == 1 } && phone.store.unsyncedCount() == 1,
+              "the member's save reached the locked phone, kept as the member's (\(phone.store.main.memberSaves().count))")
+        check(phone.store.main.memberSaves().first?.member == mId && phone.store.main.inboxEntries().first?.meta.carried == true,
+              "marked with the member's id, as a carried copy")
+        try await Task.sleep(nanoseconds: 500_000_000)
+        check(m.store.member.queuedSaves().count == 1 && me.count(.removed) == 0 && mg.openSessions == 0,
+              "the member keeps its own until an unlocked owner device takes it (share_held ends the session)")
+        let rows = try await phone.quick.unsynced(main: phone.store.main).changes.map { "\($0.title)|\($0.what)" }
+        check(rows.contains("Saved on Rec Member|Not in the vault yet"), "the phone's locked home lists it as saved on the member: \(rows)")
+        ph.stop()
+
+        // At the phone's unlock the member's save waits for the member checks, then joins.
+        let b = try await unlock(host: mac, guest: phone)
+        check(await settled(b), "the Mac and the phone unlock")
+        check(await eventually { await has(b.host, "member.example") && phone.store.main.memberSaves().isEmpty },
+              "the phone's unlock takes the member's save in through the member checks, once the session is ready")
+        let taken = await b.host.session.contents.entries.first { $0.host == "member.example" }
+        check(await eventually {
+            let s = ShareOps.state(await b.host.session.contents)
+            return taken.map { s.all || s.ids.contains($0.id) } == true
+        }, "the new login is shared at once, as a member's Add is")
+        check(phone.store.unsyncedCount() == 0 && phone.store.main.doneList().count > 0, "and it is settled (done list)")
+        b.lock()
+        try mac.reload(); try phone.reload()
+
+        // Carried by a locked device to an unlocked host.
+        let (ah, aAt) = try await LockedInboxTest.lockedHost(android)
+        try await m.quick.lockedAdd(EntryList.new(site: "member2.example", username: "m2", password: "m2-pw"), main: m.store.main)
+        let (mg2, _) = AutoSyncTest.guest(m)
+        await mg2.connect(aAt)
+        // The member sends its first save again too: only an unlocked owner device's package lets it go.
+        check(await eventually { android.store.main.memberSaves().count == 2 }, "a locked Android keeps the member's saves")
+        check(m.store.member.queuedSaves().count == 2, "the member still has both")
+        ah.stop()
+        let c = try await unlock(host: mac, guest: phone)
+        check(await settled(c), "the Mac and the phone unlock again")
+        let (h2, h2At) = try await AutoSyncTest.host(c.host, mac)
+        let (ag, _) = LockedInboxTest.lockedGuest(android)
+        await ag.connect(h2At)
+        check(await eventually { await has(c.host, "member2.example") && android.store.main.inboxEntries().isEmpty },
+              "the locked Android hands the member's save to the unlocked host, which takes it in through the member checks")
+        let (mg3, me3) = AutoSyncTest.guest(m)
+        await mg3.connect(h2At)
+        check(await eventually { me3.count(.updated) >= 1 && m.store.member.queuedSaves().isEmpty && m.store.unsyncedCount() == 0 },
+              "the member meets an unlocked owner device and lets its saves go")
+
+        // A member's edit is news for a locked owner device (a pending save).
+        let before = android.store.main.news
+        try await m.quick.lockedAdd(EntryList.new(site: x.host, username: x.username, password: "ch4nged"), main: m.store.main)
+        mg3.closeAll()
+        let (mg4, _) = AutoSyncTest.guest(m)
+        await mg4.connect(h2At)
+        check(await eventually { await c.host.session.contents.pending.contains { $0.host == x.host && $0.password == "ch4nged" } },
+              "the member's edit waits on the Mac as a pending save")
+        check(await eventually { android.store.main.news >= before + 1 },
+              "and the locked Android's count of changes includes it (\(before) to \(android.store.main.news))")
+        check(ag.openSessions == 1, "a new count alone is not answered with device_done, and the session stays open")
+        mg4.closeAll(); ag.closeAll()
+        h2.stop()
+        c.lock()
+        try mac.reload(); try phone.reload(); try android.reload()
+
+        // The membership keeps its owner's tailcat addresses.
+        var ms = m.store.member.membership()!
+        ms.tcs = [2: "tc1example"]
+        check(Membership.parse(try ms.json())?.tcs == [2: "tc1example"], "a membership keeps the owner's tailcat addresses")
+        m.store.member.rememberMemberTc("tc2example", identity: try phone.identity.publicKey())
+        check(m.store.member.membership()?.tcs[2] == "tc2example", "an owner device's tc is kept by its device id")
+    }
+}

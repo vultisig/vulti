@@ -261,7 +261,39 @@ final class UnlockedDevice: @unchecked Sendable {
         emit()
         if entriesChanged || orderStale() { scheduleRebuild() }
         keepDecoy()
+        keepUp(c)
         lock.withLock { Array(watchers.values) }.forEach { $0(c) }
+    }
+
+    /// A `keepUp` is running.
+    private var keepingUp = false
+
+    /// While the main vault is unlocked (docs/APP-PROTOCOL.md "A member,
+    /// while locked"): its phone members are kept beside its roster, so a
+    /// locked device of the vault lets them in; and the member saves a
+    /// locked device carried here join the vault through the member checks,
+    /// then are settled (done list). After every change, so after the first
+    /// reconcile too.
+    private func keepUp(_ c: VaultContents) {
+        guard let store, !session.stored.isDecoy, store.isMain(session.stored.vault) else { return }
+        let start: Bool = lock.withLock {
+            if keepingUp || locked { return false }
+            keepingUp = true
+            return true
+        }
+        guard start else { return }
+        store.main.keepMembers(KeptMember.of(c))
+        let carried = store.main.memberSaves()
+        guard !carried.isEmpty else { lock.withLock { keepingUp = false }; return }
+        let session = self.session
+        Task.detached { [weak self] in
+            defer { self?.lock.withLock { self?.keepingUp = false } }
+            do { try await session.takeIn(carried.map(\.save)) } catch {
+                Log.net("auto: member saves: \(error)")
+                return
+            }
+            store.main.settle(carried.map(\.entry))
+        }
     }
 
     /// After every change: the decoy vault follows. The session runs these

@@ -208,6 +208,8 @@ enum ShareGuest {
             }
             // The host took them in before it sent the package (not when moving: it ignored them).
             if !moving { member.removeItems(queued.map(\.url)) }
+            // The share code's tailcat address: automatic sync dials it from any network.
+            member.rememberMemberTc(locator.tailcat?.address, identity: info.identity)
             try ch.send(["t": "share_done"])
             ch.closeSoon()
             return membership == nil || moving ? .shared(from: package.from) : .updated(from: package.from)
