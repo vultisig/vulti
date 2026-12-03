@@ -631,3 +631,100 @@ fn a_one_device_vault_restores_on_a_new_device_from_a_backup_and_both_keys() {
     v1.extend_from_slice(&[0u8; 64]);
     assert_eq!(backup_public(&v1).err(), Some(Error::OldBackup));
 }
+
+// ------------------------------------------------------- hidden picture (6.18)
+
+#[test]
+fn the_hidden_key_opens_the_share_its_devices_keep() {
+    use vulti_core::emergency::HiddenKey;
+    let old = shares();
+    let vault = VaultPublic::create(&old[0].public.group_public, &mut OsRng).unwrap();
+    let sealed = vault.seal_entry(&entry(), &mut OsRng).unwrap();
+    let (mut devices, key) = export(&old);
+    let k = HiddenKey::random(&mut OsRng);
+    let locked = k.seal(&key, &mut OsRng).unwrap();
+    assert_eq!(locked.len(), 65);
+    // A device keeps nothing yet: the key opens nothing.
+    assert_eq!(k.share_for(&devices[0]).err(), Some(Error::EpochMismatch));
+    for d in devices.iter_mut() {
+        d.sealed_key = Some(locked.clone());
+    }
+    for d in &devices {
+        let share = k.share_for(d).unwrap();
+        assert_eq!(opens(&vault, d, &share, &sealed).unwrap().password, "pw");
+    }
+    // Saved and read back, the sealed share stays; a share without one
+    // saves as before.
+    let back: KeyShare =
+        serde_json::from_slice(&serde_json::to_vec(&devices[1]).unwrap()).unwrap();
+    assert_eq!(back.sealed_key.as_deref(), Some(&locked[..]));
+    assert!(!serde_json::to_string(&old[0]).unwrap().contains("sealed_key"));
+    // Another key (another picture, a decoy) opens nothing.
+    let other = HiddenKey::random(&mut OsRng);
+    assert_eq!(other.share_for(&devices[0]).err(), Some(Error::EpochMismatch));
+    // Only a key's share is sealed.
+    assert_eq!(k.seal(&devices[0], &mut OsRng).err(), Some(Error::BadDeviceId));
+    // A second export makes shares with nothing sealed: the old picture is revoked.
+    let (second, _) = export(&devices);
+    assert!(second.iter().all(|d| d.sealed_key.is_none()));
+    assert_eq!(k.share_for(&second[0]).err(), Some(Error::EpochMismatch));
+}
+
+#[test]
+fn a_one_device_code_and_its_picture_restore_with_no_device() {
+    use vulti_core::emergency::{
+        decoy_emergency_code, restore_pair, seal_emergency_code, HiddenKey, ONE_DEVICE_MEMBERS,
+        SPARE_ID,
+    };
+    let mut all: BTreeMap<u8, KeyShare> = dkg(&ONE_DEVICE_MEMBERS)
+        .into_iter()
+        .map(|s| (s.id, s))
+        .collect();
+    let (spare, key, mut device) = (
+        all.remove(&SPARE_ID).unwrap(),
+        all.remove(&EMERGENCY_ID).unwrap(),
+        all.remove(&1).unwrap(),
+    );
+    let p = device.public.group_public;
+    let vault = VaultPublic::create(&p, &mut OsRng).unwrap();
+    let sealed = vault.seal_entry(&entry(), &mut OsRng).unwrap();
+    let k = HiddenKey::random(&mut OsRng);
+    let locked = k.seal(&spare, &mut OsRng).unwrap();
+    device.sealed_key = Some(locked.clone());
+
+    let code = seal_emergency_code(&key, &locked, PASS, &mut OsRng).unwrap();
+    assert!(
+        code.starts_with("VULTIK1:") && code.len() == 8 + 2 * 147,
+        "{}",
+        code.len()
+    );
+    assert!(is_emergency_key(&code));
+    let decoy = decoy_emergency_code(1, PASS, &mut OsRng).unwrap();
+    assert_eq!(decoy.len(), code.len());
+    // With its passphrase the code gives share 4 and carries 5, sealed.
+    let opened = open_emergency_key(&code, PASS).unwrap();
+    assert_eq!(opened.spare.as_deref(), Some(&locked[..]));
+    // Code and picture, no device.
+    let five = k.spare_from(&opened).unwrap();
+    let (k4, k5) = restore_pair(&opened, &five, &p).unwrap();
+    assert_eq!((k4.id, k5.id), (EMERGENCY_ID, SPARE_ID));
+    assert_eq!(opens(&vault, &k4, &k5, &sealed).unwrap().password, "pw");
+    // Device and picture.
+    let s5 = k.share_for(&device).unwrap();
+    assert_eq!(s5.id, SPARE_ID);
+    assert!(opens(&vault, &device, &s5, &sealed).is_ok());
+    // Device and code, as before.
+    let s4 = opened.share_for(&device).unwrap();
+    assert!(opens(&vault, &device, &s4, &sealed).is_ok());
+    // Another picture opens nothing in the code.
+    let other = HiddenKey::random(&mut OsRng);
+    assert_eq!(other.spare_from(&opened).err(), Some(Error::NotAPair));
+    // An old code (no sealed share) has nothing for the picture.
+    let old = open_emergency_key(&seal_emergency_key(&key, PASS, &mut OsRng).unwrap(), PASS)
+        .unwrap();
+    assert!(old.spare.is_none());
+    assert_eq!(k.spare_from(&old).err(), Some(Error::NotAPair));
+    // Only share 4 goes in a code, with a well-formed sealed share.
+    assert!(seal_emergency_code(&spare, &locked, PASS, &mut OsRng).is_err());
+    assert!(seal_emergency_code(&key, &locked[..10], PASS, &mut OsRng).is_err());
+}

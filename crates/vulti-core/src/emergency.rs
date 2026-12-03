@@ -72,6 +72,9 @@ pub const MIN_PASSPHRASE: usize = 8;
 
 const PREFIX: &str = "VULTIK1:";
 const VERSION: u8 = 1;
+/// A one-device vault's code: the body also holds the picture key's
+/// sealed share (5), so the code and the picture restore with no device.
+const VERSION_WITH_SPARE: u8 = 2;
 const LOG2_ITERATIONS: u8 = 20;
 const AAD: &[u8] = b"vulti/emergency/v1";
 const SALT: usize = 16;
@@ -152,17 +155,20 @@ fn stretch(passphrase: &[u8], salt: &[u8], log2_iterations: u8) -> [u8; 32] {
 fn seal_scalar(
     epoch: u32,
     secret: &Scalar,
+    spare: Option<&[u8]>,
     passphrase: &str,
     rng: &mut impl CryptoRngCore,
 ) -> Result<String> {
     let pass = passphrase_bytes(passphrase)?;
-    let mut header = vec![VERSION, LOG2_ITERATIONS];
+    let version = if spare.is_some() { VERSION_WITH_SPARE } else { VERSION };
+    let mut header = vec![version, LOG2_ITERATIONS];
     let mut salt = [0u8; SALT];
     let mut nonce = [0u8; NONCE];
     rng.fill_bytes(&mut salt);
     rng.fill_bytes(&mut nonce);
     let mut key = stretch(pass, &salt, LOG2_ITERATIONS);
-    let mut body = body_of(epoch, secret);
+    let mut body = body_of(epoch, secret).to_vec();
+    body.extend_from_slice(spare.unwrap_or_default());
     header.extend_from_slice(&salt);
     header.extend_from_slice(&nonce);
     let aad = [AAD, &header[..2]].concat();
@@ -190,7 +196,23 @@ pub fn seal_emergency_key(
     if !is_key_id(share.id) {
         return Err(Error::BadDeviceId);
     }
-    seal_scalar(share.public.epoch, &share.secret, passphrase, rng)
+    seal_scalar(share.public.epoch, &share.secret, None, passphrase, rng)
+}
+
+/// The code of a one-device vault (docs/SPEC.md 6.18, "The one-device
+/// code"): share 4 and, beside it, share 5 sealed under the picture's key
+/// (`spare`, from [`HiddenKey::seal`]), all under `passphrase`. The code,
+/// its passphrase and the picture restore the vault with no device.
+pub fn seal_emergency_code(
+    share: &KeyShare,
+    spare: &[u8],
+    passphrase: &str,
+    rng: &mut impl CryptoRngCore,
+) -> Result<String> {
+    if share.id != EMERGENCY_ID || spare.len() != SEALED_LEN || spare[0] != SEALED_FORMAT {
+        return Err(Error::BadDeviceId);
+    }
+    seal_scalar(share.public.epoch, &share.secret, Some(spare), passphrase, rng)
 }
 
 /// What the decoy vault shows for Export emergency key: the same text, of
@@ -202,7 +224,23 @@ pub fn decoy_emergency_key(
     rng: &mut impl CryptoRngCore,
 ) -> Result<String> {
     let mut s = Scalar::random(&mut *rng);
-    let out = seal_scalar(epoch, &s, passphrase, rng);
+    let out = seal_scalar(epoch, &s, None, passphrase, rng);
+    s.zeroize();
+    out
+}
+
+/// [`decoy_emergency_key`] for a one-device vault: the same length as
+/// [`seal_emergency_code`], its sealed share random.
+pub fn decoy_emergency_code(
+    epoch: u32,
+    passphrase: &str,
+    rng: &mut impl CryptoRngCore,
+) -> Result<String> {
+    let mut s = Scalar::random(&mut *rng);
+    let mut spare = vec![0u8; SEALED_LEN];
+    rng.fill_bytes(&mut spare);
+    spare[0] = SEALED_FORMAT;
+    let out = seal_scalar(epoch, &s, Some(&spare), passphrase, rng);
     s.zeroize();
     out
 }
@@ -216,7 +254,12 @@ pub fn is_emergency_key(text: &str) -> bool {
 fn parse(text: &str) -> Result<Vec<u8>> {
     let hex_part = text.trim().strip_prefix(PREFIX).ok_or(Error::Malformed)?;
     let bytes = hex::decode(hex_part).map_err(|_| Error::Malformed)?;
-    if bytes.len() != LEN || bytes[0] != VERSION || !(10..=24).contains(&bytes[1]) {
+    let size_ok = match bytes.first() {
+        Some(&VERSION) => bytes.len() == LEN,
+        Some(&VERSION_WITH_SPARE) => bytes.len() == LEN + SEALED_LEN,
+        _ => false,
+    };
+    if !size_ok || !(10..=24).contains(&bytes[1]) {
         return Err(Error::Malformed);
     }
     Ok(bytes)
@@ -227,6 +270,9 @@ fn parse(text: &str) -> Result<Vec<u8>> {
 pub struct OpenedKey {
     pub epoch: u32,
     secret: Scalar,
+    /// From a one-device vault's code: share 5, sealed under the picture's
+    /// key ([`HiddenKey::open`]).
+    pub spare: Option<Vec<u8>>,
 }
 
 impl Drop for OpenedKey {
@@ -250,11 +296,22 @@ pub fn open_emergency_key(text: &str, passphrase: &str) -> Result<OpenedKey> {
         .map_err(|_| Error::Decrypt);
     key.zeroize();
     let mut body = body?;
-    let epoch = u32::from_be_bytes(body[..4].try_into().expect("4 bytes"));
-    let repr: [u8; 32] = body[4..].try_into().map_err(|_| Error::Malformed)?;
+    let spare = (body.len() > BODY).then(|| body[BODY..].to_vec());
+    let opened = opened_of(&body[..BODY], spare);
     body.zeroize();
-    let secret = Option::<Scalar>::from(Scalar::from_repr(repr.into())).ok_or(Error::Malformed)?;
-    Ok(OpenedKey { epoch, secret })
+    opened
+}
+
+fn opened_of(body: &[u8], spare: Option<Vec<u8>>) -> Result<OpenedKey> {
+    let epoch = u32::from_be_bytes(body[..4].try_into().map_err(|_| Error::Malformed)?);
+    let mut repr: [u8; 32] = body[4..BODY].try_into().map_err(|_| Error::Malformed)?;
+    let secret = Option::<Scalar>::from(Scalar::from_repr(repr.into()));
+    repr.zeroize();
+    Ok(OpenedKey {
+        epoch,
+        secret: secret.ok_or(Error::Malformed)?,
+        spare,
+    })
 }
 
 impl OpenedKey {
@@ -282,6 +339,7 @@ impl OpenedKey {
             id,
             secret: self.secret,
             public: own.public.clone(),
+            sealed_key: None,
         })
     }
 }
@@ -327,6 +385,7 @@ pub fn restore_pair(
             id,
             secret,
             public: public.clone(),
+            sealed_key: None,
         };
         let (ka, kb) = (share(ia, a.secret), share(ib, b.secret));
         return Ok(if ia == EMERGENCY_ID {
@@ -422,7 +481,157 @@ pub fn open_picture(rgba: &[u8], width: usize, height: usize) -> Option<OpenedKe
     let repr: [u8; 32] = body[4..].try_into().expect("32 bytes");
     body.zeroize();
     let secret = Option::<Scalar>::from(Scalar::from_repr(repr.into()))?;
-    Some(OpenedKey { epoch, secret })
+    Some(OpenedKey {
+        epoch,
+        secret,
+        spare: None,
+    })
+}
+
+// --------------------------------------------------------- the hidden picture
+
+/// The label of a share sealed under a hidden picture key: HKDF info and
+/// the start of the AEAD's associated data.
+const SEALED_LABEL: &[u8] = b"vulti/emergency/key/v2";
+/// The sealed body's format: 1 is `epoch (4) || scalar (32)` (P-256).
+const SEALED_FORMAT: u8 = 1;
+/// `format (1) || nonce (12) || ciphertext (36) || tag (16)`: 65 bytes.
+const SEALED_LEN: usize = 1 + NONCE + BODY + 16;
+
+/// The emergency key as a hidden picture (docs/SPEC.md 6.18, "The hidden
+/// picture key"): 128 random bits hidden in a picture the user picks. It
+/// holds no share: it opens a share sealed under it ([`HiddenKey::seal`])
+/// that the devices keep with their own shares, or that a one-device
+/// vault's code carries. So the picture alone opens nothing, and the
+/// devices alone hold only ciphertext.
+pub struct HiddenKey([u8; crate::picture::hidden::KEY]);
+
+impl Drop for HiddenKey {
+    fn drop(&mut self) {
+        self.0.zeroize();
+    }
+}
+
+/// How many pictures the gallery offers for a hidden key.
+pub const GALLERY: usize = crate::picture::hidden::gallery::GALLERY;
+
+/// Gallery picture `index` (below [`GALLERY`]), `w x h` RGBA: the same
+/// picture at any size.
+pub fn gallery_picture(index: usize, w: usize, h: usize) -> Vec<u8> {
+    crate::picture::hidden::gallery::gallery(index % GALLERY, w, h)
+}
+
+/// The style of gallery picture `index`, for its label.
+pub fn gallery_style(index: usize) -> &'static str {
+    crate::picture::hidden::gallery::style_of(index % GALLERY).name()
+}
+
+/// In constant time.
+impl PartialEq for HiddenKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.iter().zip(other.0.iter()).fold(0u8, |d, (a, b)| d | (a ^ b)) == 0
+    }
+}
+
+impl HiddenKey {
+    /// A new key. A decoy vault's export makes one the same way; it seals
+    /// nothing anyone keeps.
+    pub fn random(rng: &mut impl CryptoRngCore) -> Self {
+        let mut k = [0u8; crate::picture::hidden::KEY];
+        rng.fill_bytes(&mut k);
+        HiddenKey(k)
+    }
+
+    fn aead(&self) -> ChaCha20Poly1305 {
+        let mut key = [0u8; 32];
+        hkdf::Hkdf::<Sha256>::new(None, &self.0)
+            .expand(SEALED_LABEL, &mut key)
+            .expect("32 bytes");
+        let c = ChaCha20Poly1305::new((&key).into());
+        key.zeroize();
+        c
+    }
+
+    fn aad(id: DeviceId, format: u8) -> Vec<u8> {
+        [SEALED_LABEL, &[id, format]].concat()
+    }
+
+    /// `share` (an emergency share, id 4 or 5) sealed under this key, for
+    /// the devices to keep with their own shares (`KeyShare::sealed_key`)
+    /// or for a one-device code ([`seal_emergency_code`]).
+    pub fn seal(&self, share: &KeyShare, rng: &mut impl CryptoRngCore) -> Result<Vec<u8>> {
+        if !is_key_id(share.id) {
+            return Err(Error::BadDeviceId);
+        }
+        let mut nonce = [0u8; NONCE];
+        rng.fill_bytes(&mut nonce);
+        let mut body = body_of(share.public.epoch, &share.secret);
+        let ct = self.aead().encrypt(
+            Nonce::from_slice(&nonce),
+            Payload {
+                msg: &body,
+                aad: &Self::aad(share.id, SEALED_FORMAT),
+            },
+        );
+        body.zeroize();
+        let ct = ct.map_err(|_| Error::Malformed)?;
+        Ok([&[SEALED_FORMAT][..], &nonce, &ct].concat())
+    }
+
+    /// The share sealed in `sealed`. [`Error::Decrypt`] when this is not
+    /// its key (another picture, or an export since).
+    pub fn open(&self, sealed: &[u8]) -> Result<OpenedKey> {
+        if sealed.len() != SEALED_LEN || sealed[0] != SEALED_FORMAT {
+            return Err(Error::Malformed);
+        }
+        let (nonce, ct) = sealed[1..].split_at(NONCE);
+        let aead = self.aead();
+        for id in KEY_IDS {
+            let aad = Self::aad(id, SEALED_FORMAT);
+            if let Ok(mut body) =
+                aead.decrypt(Nonce::from_slice(nonce), Payload { msg: ct, aad: &aad })
+            {
+                let opened = opened_of(&body, None);
+                body.zeroize();
+                return opened;
+            }
+        }
+        Err(Error::Decrypt)
+    }
+
+    /// The emergency share of the vault `own` belongs to: the share `own`
+    /// keeps sealed under this key, checked as [`OpenedKey::share_for`]
+    /// checks. [`Error::EpochMismatch`] when `own` keeps none or this key
+    /// does not open it (another picture, or an export since).
+    pub fn share_for(&self, own: &KeyShare) -> Result<KeyShare> {
+        let sealed = own.sealed_key.as_deref().ok_or(Error::EpochMismatch)?;
+        self.open(sealed)
+            .map_err(|_| Error::EpochMismatch)?
+            .share_for(own)
+    }
+
+    /// The other key of a one-device vault's code, `code` (opened with its
+    /// passphrase): share 5, which the code keeps sealed under this key.
+    /// [`Error::NotAPair`] when the code carries none or this key does not
+    /// open it.
+    pub fn spare_from(&self, code: &OpenedKey) -> Result<OpenedKey> {
+        let sealed = code.spare.as_deref().ok_or(Error::NotAPair)?;
+        self.open(sealed).map_err(|_| Error::NotAPair)
+    }
+
+    /// The key hidden in `rgba` (`w x h`), if any. Slow (about a second on
+    /// a Mac): run it off the main thread.
+    pub fn find(rgba: &[u8], w: usize, h: usize) -> Option<Self> {
+        crate::picture::hidden::find(rgba, w, h).map(HiddenKey)
+    }
+
+    /// This key hidden in `rgba` (any size), scaled to 2048 px on its long
+    /// side and checked against prints, screenshots and JPEG. `None` when
+    /// the picture cannot carry it at any strength: offer the gallery.
+    /// Slow (seconds to a minute): run it off the main thread.
+    pub fn hide(&self, rgba: &[u8], w: usize, h: usize) -> Option<crate::picture::hidden::Hidden> {
+        crate::picture::hidden::hide(rgba, w, h, &self.0)
+    }
 }
 
 #[cfg(test)]

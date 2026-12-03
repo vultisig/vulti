@@ -1728,18 +1728,23 @@ stays with whatever the key is used with: a device, or the code.
   `epoch (4) || s_4 (48, P-384) || k_4 (32)`, 84 bytes: 113 in all. A
   reader takes the body's length from the format byte. It goes to every member device in the
   export's last message, inside the session's encryption, and each keeps it
-  in its vault slot (6.9) beside its own share. A one-device vault's code
-  carries it too (below). `K` itself is only in the picture.
+  with its own share (`KeyShare.sealed_key`, in the same keychain item,
+  6.9). Any reshare makes shares without it. A one-device vault's device
+  keeps the sealed share for 5, and its code carries it too (below). `K`
+  itself is only in the picture.
 - **What the picture holds.** `K (16) || check (4)`, the check being the
   first bytes of SHA-256(`"vulti/emergency/key/check/v2"` || `K`): 160
   bits. Coded with a rate-1/3 convolutional code (constraint length 7,
   generators 133, 171, 165 octal, 6 zero tail bits): 498 coded bits.
-- **The code in a one-device vault** (6.27) carries, under its passphrase
-  as in "Format" above: share 4, the sealed share for 5, and the vault's
-  public data (epoch, group key, the verification shares of 1, 4 and 5):
-  about 280 bytes, a QR of version 12 to 17. So the code, its passphrase
-  and the key make a new device with no device left. The vault's contents
-  still come from a backup (6.17): the code holds keys, not contents.
+- **The code in a one-device vault** (6.27) is version 2 of "Format"
+  above: the encrypted body is share 4 (`epoch || scalar`) followed by the
+  sealed share for 5, 101 bytes, so 147 bytes in all and 302 characters
+  (a QR of version 10 to 12). With its passphrase it gives share 4; the key
+  opens the sealed share for 5; `restore_pair` takes the two with the group
+  key from a version 2 backup (6.27), which also rebuilds the verification
+  shares. So the code, its passphrase and the key make a new device with
+  no device left. The vault's contents come from that backup (6.17): the
+  code holds keys, not contents. The decoy code is the same length.
 - **Choosing the picture** (a step of the export, before the key is made).
   Two choices on one screen: **Upload a picture** (from Photos or Files),
   or **pick one** from the gallery: 36 generated pictures, six each of
@@ -1762,19 +1767,21 @@ stays with whatever the key is used with: a device, or the code.
   pattern (a share of the energy) for finding the tile. Cells are drawn
   with a smooth kernel, not as squares. The strength in each place
   follows a visibility mask: more where the picture is busy, less where it
-  is flat. The prototype's tile is 32 x 32 cells of 10 px (at 2048).
+  is flat. The tile is 32 x 32 cells of 10 px (at 2048).
 - **Boost** (`BOOST`, 8 steps). Steps 0 to 5 raise the mark's strength
   (least and most amplitude) and add local contrast: 0 is invisible, 2 a
   fine grain, 4 and 5 a clearly styled, contrasty look. Steps 6 and 7 are
   the **textured style** for flat or dark pictures: a strong mark under a
   soft wash, so it reads as watercolour paper, not noise. The wash is too
   coarse for the reader, which removes everything that slow.
-- **Check before saving** (`embed_checked`). The app embeds at each step
-  in turn and runs the reader after each simulated damage (a screenshot,
-  JPEG, shrinking, a print photographed with a phone: halftone, ink
-  spread, tilt, uneven light, blur, noise); it keeps the first step that
-  reads with margin after all of them and shows that picture. If none
-  does, the picture is refused (the gallery is offered).
+- **Check before saving** (`hidden::hide`). The app embeds at each step
+  in turn from step 2 (0 and 1 never survive a print) and runs the reader
+  after each simulated damage (a print photographed with a phone:
+  halftone, ink spread, tilt, uneven light, blur, noise; a screenshot,
+  JPEG, shrinking), the prints first so a weak step stops early. It keeps
+  the first step that reads with a margin of 2 (soft-bit SNR) after all
+  of them and shows that picture. If none does, the picture is refused
+  (the gallery is offered). Seconds on a Mac; run off the main thread.
 - **Reading (upload, not scan).** There is no camera reader for the key.
   The user chooses an image: the saved picture, a screenshot of it, or a
   photo of a print. With time to spend on one image the reader whitens it
@@ -1792,9 +1799,9 @@ stays with whatever the key is used with: a device, or the code.
   with Viterbi; the check decides. Then, per vault on the device, it tries to open that
   vault's sealed share with `K`; one that opens gives the share, and
   `share_for` and the rest are as for the QR code.
-- **Decoy.** The decoy vault shows a picture with a random `K`; the decoy
-  vault keeps a sealed share of nothing under it. It reads as a key and
-  opens nothing.
+- **Decoy.** The decoy vault shows a picture with a random `K` and seals
+  nothing. It reads as a key and opens nothing; the decoy's check after an
+  export passes when the key read back is the one shown.
 - **Revocation.** A new export draws a new `K` and replaces the sealed
   share on every device, so an old key opens no box.
 - **A found picture.** Anyone with the open-source reader can tell that a

@@ -92,6 +92,29 @@ fn reads_a_photographed_print() {
     assert_eq!(read_gray(&p, &SMALL).expect("print photo").key, k);
 }
 
+/// What the app does: a gallery picture of any size is scaled to 2048,
+/// checked, and the key read back from a far photo of its print and from
+/// a small screenshot. Slow without optimisation.
+#[test]
+#[cfg_attr(debug_assertions, ignore)]
+fn hide_then_find_after_print_and_screenshot() {
+    let k = key(9);
+    let (w, h) = (900, 600);
+    let src = gallery::gallery(1, w, h);
+    let out = hide(&src, w, h, &k).expect("a gallery picture carries a key");
+    assert_eq!((out.width, out.height), (2048, 1365));
+    assert!((2..8).contains(&out.step));
+    assert_eq!(find(&out.rgba, out.width, out.height), Some(k));
+    let g = Gray::from_rgba(&out.rgba, out.width, out.height);
+    let far = attack::print_photo(&g, Printer::Inkjet, 1100.0, 0.3, 8.0, 7);
+    assert_eq!(find(&far.to_rgba(), far.w, far.h), Some(k));
+    let shot = attack::screenshot(&g);
+    assert_eq!(find(&shot.to_rgba(), shot.w, shot.h), Some(k));
+    // Refused: too small, wrong size, or a picture with no key.
+    assert!(hide(&src[..100], w, h, &k).is_none());
+    assert_eq!(find(&src, w, h), None);
+}
+
 #[test]
 fn a_plain_photo_reads_nothing() {
     let (w, h) = (512, 512);

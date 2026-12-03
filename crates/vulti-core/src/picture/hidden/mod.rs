@@ -2,8 +2,8 @@
 //! a 128-bit key hidden in the luminance of a picture the user chooses,
 //! to survive screenshots, JPEG, shrinking and a photographed print.
 //!
-//! **Prototype.** Not wired to the vault yet; it exists to measure how
-//! much a picture can carry and what it survives.
+//! [`hide`] and [`find`] are what the vault uses (`emergency::HiddenKey`);
+//! the rest is also exercised by `tests.rs` `measure`.
 //!
 //! * **Payload.** `K (16) || check (4)`: 160 bits, convolutional code rate
 //!   1/3, 498 coded bits.
@@ -15,7 +15,7 @@
 //!   autocorrelation, the pilot's offset and orientation, refine a
 //!   perspective map patch by patch, fold all copies, Viterbi, check.
 
-// Prototype: not wired to the vault yet, so most of it is unused.
+// Some damage and measuring helpers are only used by the tests.
 #![allow(dead_code, unused_imports)]
 
 pub mod attack;
@@ -131,4 +131,87 @@ impl Layout {
 
 fn coded_of(key: &[u8; KEY]) -> Vec<u8> {
     conv::encode(&message_bits(key))
+}
+
+/// Long side, in pixels, of a picture with a key hidden in it.
+pub const SIDE: usize = 2048;
+
+/// The soft-bit SNR a picture must keep after every check damage before it
+/// is used; Viterbi needs about 1.4.
+pub const MARGIN: f32 = 2.0;
+
+/// A picture with a key hidden in it, `width x height` RGBA.
+pub struct Hidden {
+    pub rgba: Vec<u8>,
+    pub width: usize,
+    pub height: usize,
+    /// The boost step used (0 to 7; 6 and 7 are textured).
+    pub step: usize,
+}
+
+/// `rgba` scaled so its long side is [`SIDE`].
+fn to_side(rgba: &[u8], w: usize, h: usize) -> (Vec<u8>, usize, usize) {
+    let f = SIDE as f32 / w.max(h) as f32;
+    let (nw, nh) = (
+        ((w as f32 * f).round() as usize).max(1),
+        ((h as f32 * f).round() as usize).max(1),
+    );
+    if (nw, nh) == (w, h) {
+        return (rgba.to_vec(), w, h);
+    }
+    let chans: Vec<image::Gray> = (0..4)
+        .map(|c| {
+            let mut g = image::Gray::new(w, h, 0.0);
+            for (o, p) in g.px.iter_mut().zip(rgba.chunks_exact(4)) {
+                *o = p[c] as f32 / 255.0;
+            }
+            g.resize(nw, nh)
+        })
+        .collect();
+    let mut out = vec![0u8; nw * nh * 4];
+    for (i, px) in out.chunks_exact_mut(4).enumerate() {
+        for c in 0..4 {
+            px[c] = (chans[c].px[i].clamp(0.0, 1.0) * 255.0).round() as u8;
+        }
+    }
+    (out, nw, nh)
+}
+
+/// Hide `key` in `rgba` (`w x h`, any size; scaled to [`SIDE`] on its long
+/// side). Climbs the boost steps from 2 until the picture still reads with
+/// [`MARGIN`] after every damage in [`attack::suite`], the hardest first so
+/// a weak step stops early. `None`: no step survives (a dark picture of
+/// fine repeating lines, say); offer the gallery.
+pub fn hide(rgba: &[u8], w: usize, h: usize, key: &[u8; KEY]) -> Option<Hidden> {
+    if w < 16 || h < 16 || rgba.len() != w * h * 4 {
+        return None;
+    }
+    let (src, w, h) = to_side(rgba, w, h);
+    let p = DEFAULT;
+    let mut suite = attack::suite();
+    suite.reverse(); // the prints first
+    for (step, s) in BOOST.iter().enumerate().skip(2) {
+        let out = embed(&src, w, h, key, &p, s);
+        let g = image::Gray::from_rgba(&out, w, h);
+        let ok = suite.iter().all(|(_, f)| {
+            read_gray(&f(&g), &p).is_some_and(|r| &r.key == key && r.snr >= MARGIN)
+        });
+        if ok {
+            return Some(Hidden {
+                rgba: out,
+                width: w,
+                height: h,
+                step,
+            });
+        }
+    }
+    None
+}
+
+/// The key hidden in `rgba` (`w x h`), if any.
+pub fn find(rgba: &[u8], w: usize, h: usize) -> Option<[u8; KEY]> {
+    if rgba.len() != w * h * 4 || w < 16 || h < 16 {
+        return None;
+    }
+    read(rgba, w, h, &DEFAULT).map(|r| r.key)
 }

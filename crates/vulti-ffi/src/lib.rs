@@ -1192,6 +1192,21 @@ impl KeyShare {
             .eq(vulti_core::emergency::ONE_DEVICE_MEMBERS)
     }
 
+    /// The emergency key's share sealed under a hidden picture key
+    /// (`HiddenPicture.seal`), kept with this share; nil when the key is a
+    /// code or an older drawn picture, or there is none.
+    pub fn sealed_key(&self) -> Option<Vec<u8>> {
+        self.0.sealed_key.clone()
+    }
+
+    /// This share keeping `sealed` (from `HiddenPicture.seal`, sent by the
+    /// host of an export), to save in its place.
+    pub fn with_sealed_key(&self, sealed: Vec<u8>) -> Arc<KeyShare> {
+        let mut s = self.0.clone();
+        s.sealed_key = Some(sealed);
+        Arc::new(KeyShare(s))
+    }
+
     /// Public description of the sharing. Not secret; sync it freely.
     pub fn public_shares(&self) -> Result<Vec<u8>> {
         to_blob(&self.0.public)
@@ -1507,6 +1522,38 @@ pub fn seal_emergency_key(
     )?)
 }
 
+/// The code of a one-device vault: share 4 (`share`) and share 5 sealed
+/// under the picture's key (`spare`, from `HiddenPicture.seal`), so the
+/// code, its passphrase and the picture restore with no device. Same
+/// passphrase rules as `seal_emergency_key`.
+#[uniffi::export]
+pub fn seal_emergency_code(
+    share: &KeyShare,
+    spare: Vec<u8>,
+    passphrase: String,
+    vault_name: String,
+) -> Result<String> {
+    passphrase_ok(&passphrase, &vault_name)?;
+    Ok(vulti_core::emergency::seal_emergency_code(
+        &share.0,
+        &spare,
+        &passphrase,
+        &mut OsRng,
+    )?)
+}
+
+/// `decoy_emergency_key` for a one-device vault: as long as
+/// `seal_emergency_code`'s text.
+#[uniffi::export]
+pub fn decoy_emergency_code(epoch: u32, passphrase: String, vault_name: String) -> Result<String> {
+    passphrase_ok(&passphrase, &vault_name)?;
+    Ok(vulti_core::emergency::decoy_emergency_code(
+        epoch,
+        &passphrase,
+        &mut OsRng,
+    )?)
+}
+
 /// What Export emergency key shows in the decoy vault: the same kind of
 /// text, under the same rules, holding a share of nothing. `epoch` is the
 /// epoch a real export would have given (the current one + 1).
@@ -1574,15 +1621,112 @@ impl EmergencyPicture {
     }
 }
 
+/// A picture with the key hidden in it, RGBA.
+#[derive(uniffi::Record)]
+pub struct MarkedPicture {
+    pub rgba: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// The emergency key as a hidden picture (docs/SPEC.md 6.18, "The hidden
+/// picture key"): 128 random bits hidden in a picture the user uploads or
+/// picks from the gallery. It opens the share the devices keep sealed
+/// under it (`seal`, `KeyShare.with_sealed_key`) or, for a one-device
+/// vault, the one its code carries (`seal_emergency_code`). Only the host
+/// of an export holds it, and only until the picture is saved.
+#[derive(uniffi::Object)]
+pub struct HiddenPicture(vulti_core::emergency::HiddenKey);
+
+#[uniffi::export]
+impl HiddenPicture {
+    /// A new key, for an export.
+    #[uniffi::constructor]
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self(vulti_core::emergency::HiddenKey::random(&mut OsRng)))
+    }
+
+    /// The decoy vault's: made the same way; it seals nothing anyone keeps.
+    #[uniffi::constructor]
+    pub fn decoy() -> Arc<Self> {
+        Self::new()
+    }
+
+    /// `share` (an emergency share, 4 or 5) sealed under this key: the
+    /// bytes every device of the export keeps with its own share
+    /// (`KeyShare.with_sealed_key`), or a one-device code carries.
+    pub fn seal(&self, share: &KeyShare) -> Result<Vec<u8>> {
+        Ok(self.0.seal(&share.0, &mut OsRng)?)
+    }
+
+    /// This key hidden in `rgba` (`width` x `height`, any size; the result
+    /// is 2048 px on its long side). Slow (seconds; up to a minute on an
+    /// old phone): call it off the main thread. `Other` ("this picture
+    /// can't hold a key") when no strength survives a print: offer the
+    /// gallery.
+    pub fn hide(&self, rgba: Vec<u8>, width: u32, height: u32) -> Result<MarkedPicture> {
+        let (w, h) = (width as usize, height as usize);
+        if rgba.len() != w * h * 4 {
+            return Err(VultiError::Malformed {
+                reason: "RGBA size".into(),
+            });
+        }
+        self.0
+            .hide(&rgba, w, h)
+            .map(|m| MarkedPicture {
+                rgba: m.rgba,
+                width: m.width as u32,
+                height: m.height as u32,
+            })
+            .ok_or_else(|| VultiError::Other {
+                reason: "this picture can't hold a key".into(),
+            })
+    }
+}
+
+/// How many pictures the gallery offers for a hidden key.
+#[uniffi::export]
+pub fn emergency_gallery_count() -> u32 {
+    vulti_core::emergency::GALLERY as u32
+}
+
+/// Gallery picture `index` (0 to `emergency_gallery_count() - 1`),
+/// `width` x `height` RGBA (16 to 4096 each): the same picture at any size.
+/// Render thumbnails small and the chosen one at 2048 on its long side
+/// before `HiddenPicture.hide`.
+#[uniffi::export]
+pub fn emergency_gallery_picture(index: u32, width: u32, height: u32) -> Vec<u8> {
+    vulti_core::emergency::gallery_picture(
+        index as usize,
+        width.clamp(16, 4096) as usize,
+        height.clamp(16, 4096) as usize,
+    )
+}
+
+/// The style of gallery picture `index`, for its label ("Watercolour",
+/// "Landscape", ...).
+#[uniffi::export]
+pub fn emergency_gallery_style(index: u32) -> String {
+    vulti_core::emergency::gallery_style(index as usize).to_string()
+}
+
 /// Whether scanned text is an emergency key.
 #[uniffi::export]
 pub fn is_emergency_key(text: String) -> bool {
     vulti_core::emergency::is_emergency_key(&text)
 }
 
-/// A scanned emergency key, opened with its passphrase.
+/// An emergency key: a code opened with its passphrase, an older drawn
+/// picture, or a hidden picture key.
 #[derive(uniffi::Object)]
-pub struct EmergencyKey(vulti_core::emergency::OpenedKey);
+pub struct EmergencyKey(Opened);
+
+enum Opened {
+    /// A code, or an older drawn picture: a share's scalar and epoch.
+    Share(vulti_core::emergency::OpenedKey),
+    /// A hidden picture: opens a share sealed under it.
+    Hidden(vulti_core::emergency::HiddenKey),
+}
 
 #[uniffi::export]
 impl EmergencyKey {
@@ -1591,7 +1735,7 @@ impl EmergencyKey {
     #[uniffi::constructor]
     pub fn open(text: String, passphrase: String) -> Result<Arc<Self>> {
         match vulti_core::emergency::open_emergency_key(&text, &passphrase) {
-            Ok(k) => Ok(Arc::new(Self(k))),
+            Ok(k) => Ok(Arc::new(Self(Opened::Share(k)))),
             Err(vulti_core::Error::Decrypt) => Err(VultiError::Other {
                 reason: "wrong passphrase".into(),
             }),
@@ -1599,9 +1743,11 @@ impl EmergencyKey {
         }
     }
 
-    /// The key drawn in a picture (RGBA, `width` x `height`), with no
-    /// passphrase. `Other` ("no key in this picture") when none is found;
-    /// the message is the same for any image that holds no key.
+    /// The key in a picture (RGBA, `width` x `height`), with no
+    /// passphrase: a hidden key, or an older drawn one. Slow (about a
+    /// second): call it off the main thread. `Other` ("no key in this
+    /// picture") when none is found; the message is the same for any image
+    /// that holds no key.
     #[uniffi::constructor]
     pub fn from_picture(rgba: Vec<u8>, width: u32, height: u32) -> Result<Arc<Self>> {
         let (w, h) = (width as usize, height as usize);
@@ -1611,21 +1757,45 @@ impl EmergencyKey {
             });
         }
         vulti_core::emergency::open_picture(&rgba, w, h)
+            .map(Opened::Share)
+            .or_else(|| vulti_core::emergency::HiddenKey::find(&rgba, w, h).map(Opened::Hidden))
             .map(|k| Arc::new(Self(k)))
             .ok_or_else(|| VultiError::Other {
                 reason: "no key in this picture".into(),
             })
     }
 
+    /// The key's epoch; 0 for a hidden picture key, which carries none.
     pub fn epoch(&self) -> u32 {
-        self.0.epoch
+        match &self.0 {
+            Opened::Share(k) => k.epoch,
+            Opened::Hidden(_) => 0,
+        }
+    }
+
+    /// A hidden picture key (as opposed to a code or a drawn picture).
+    pub fn is_hidden(&self) -> bool {
+        matches!(self.0, Opened::Hidden(_))
+    }
+
+    /// Whether this is the hidden key `picture` holds: the decoy vault's
+    /// check, where nothing is sealed under it.
+    pub fn is_key_of(&self, picture: &HiddenPicture) -> bool {
+        match &self.0 {
+            Opened::Hidden(k) => k == &picture.0,
+            Opened::Share(_) => false,
+        }
     }
 
     /// The emergency share, as a `KeyShare` of the vault `own` belongs to.
     /// `StaleShare` if the key was replaced (a later export, Add device) or
     /// is another vault's.
     pub fn share_for(&self, own: &KeyShare) -> Result<Arc<KeyShare>> {
-        Ok(Arc::new(KeyShare(self.0.share_for(&own.0)?)))
+        let share = match &self.0 {
+            Opened::Share(k) => k.share_for(&own.0)?,
+            Opened::Hidden(k) => k.share_for(&own.0)?,
+        };
+        Ok(Arc::new(KeyShare(share)))
     }
 }
 
@@ -4634,7 +4804,17 @@ pub struct RestoredPair {
 #[uniffi::export]
 pub fn restore_unlock(head: Vec<u8>, a: &EmergencyKey, b: &EmergencyKey) -> Result<RestoredPair> {
     let public = vulti_core::backup::backup_public(&head)?;
-    let (k4, k5) = vulti_core::emergency::restore_pair(&a.0, &b.0, &public.p)?;
+    // A hidden picture opens share 5, which the code carries sealed.
+    let spare;
+    let (a, b) = match (&a.0, &b.0) {
+        (Opened::Share(x), Opened::Share(y)) => (x, y),
+        (Opened::Share(code), Opened::Hidden(k)) | (Opened::Hidden(k), Opened::Share(code)) => {
+            spare = k.spare_from(code)?;
+            (code, &spare)
+        }
+        (Opened::Hidden(_), Opened::Hidden(_)) => return Err(vulti_core::Error::NotAPair.into()),
+    };
+    let (k4, k5) = vulti_core::emergency::restore_pair(a, b, &public.p)?;
     let (vault, unlocked) = vault::VaultPublic::restore(&k4, &k5, &public.sealed_e, &mut OsRng)?;
     Ok(RestoredPair {
         key: Arc::new(KeyShare(k4)),

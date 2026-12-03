@@ -90,6 +90,13 @@ pub struct KeyShare<C: VaultCurve = NistP256> {
     pub id: DeviceId,
     pub(crate) secret: C::Scalar,
     pub public: PublicShares<C>,
+    /// The emergency key's share, sealed under the key hidden in its
+    /// picture (docs/SPEC.md 6.18, "The hidden picture key"): kept with
+    /// this share so that this device and the picture open the vault. Set
+    /// by an export; a reshare makes a share without it, as the key no
+    /// longer opens anything.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sealed_key: Option<Vec<u8>>,
 }
 
 impl<C: VaultCurve> Drop for KeyShare<C> {
@@ -253,6 +260,7 @@ pub fn dkg_finalize<C: VaultCurve>(
     Ok(KeyShare {
         id: me,
         secret: got.secret,
+        sealed_key: None,
         public: PublicShares {
             epoch: 0,
             threshold,
@@ -338,6 +346,7 @@ pub fn reshare_finalize<C: VaultCurve>(
     Ok(KeyShare {
         id: me,
         secret: got.secret,
+        sealed_key: None,
         public: PublicShares {
             epoch: old_public.epoch + 1,
             threshold: new_threshold,
