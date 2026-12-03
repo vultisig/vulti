@@ -7,6 +7,10 @@ description = "Vulti crypto core: 2-of-3 threshold vault key, sealed entries, bl
 
 [dependencies]
 p256 = { version = "0.13", features = ["arithmetic", "ecdsa", "hash2curve", "serde"] }
+# Hybrid post-quantum (docs/PQ-HYBRID.md): P-384 for software-held keys,
+# ML-KEM-768 from libcrux (formally verified). Pinned exactly.
+p384 = { version = "=0.13.1", features = ["arithmetic", "ecdsa", "serde"] }
+libcrux-ml-kem = { version = "=0.0.12", default-features = false, features = ["mlkem768"] }
 sha2 = { version = "0.10", features = ["compress"] }  # compress256: the emergency key's PBKDF2 loop
 sha1 = "0.10"
 hkdf = "0.12"
@@ -23,3 +27,5 @@ thiserror = "1"
 
 [dev-dependencies]
 ciborium = "0.2"
+# An independent ML-KEM implementation, only to cross-check libcrux in tests.
+ml-kem = { version = "=0.2.3", features = ["deterministic"] }

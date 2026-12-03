@@ -98,8 +98,10 @@ enum AutoSyncTest {
         let rb = EntryList.new(site: "auto-recent.example", username: "bob", password: "r-b")
         try await owner.save(ra)
         try await owner.save(rb)
-        check(await eventually { exists(android.store.main.devicePackageURL) }, "recent: the new logins send a package")
-        _ = try await ShareTest.found(android, "auto-recent.example")
+        // Both, however the two saves fall into packages: a package that
+        // arrives while a Get uses the one before must not be lost.
+        check(await eventually { (try? await ShareTest.found(android, "auto-recent.example"))?.count == 2 },
+              "recent: the new logins send a package")
         owner.shareRecent([rb.id: VaultOps.now()])
         check(await eventually { exists(android.store.main.devicePackageURL) }, "recent: a Recent change alone sends a new package")
         let byRecent = try await ShareTest.found(android, "auto-recent.example")

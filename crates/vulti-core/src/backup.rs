@@ -20,10 +20,18 @@
 //! Layout (all integers big-endian):
 //!
 //! ```text
-//! "VULTIBAK" (8) | version u32 (4) | header length u32 (4)   = the preamble
-//! sealed header (header length bytes)
+//! "VULTIBAK" (8) | version u32 (4) | head length u32 (4)     = the preamble
+//! head (head length bytes)
 //! blob 1 | blob 2 | ...                                        as listed in the header
 //! ```
+//!
+//! Version 1's head is the sealed header. Version 2's (written since
+//! one-device vaults, docs/SPEC.md 6.27) is `public length u32 | public |
+//! sealed header`, where `public` is the vault's public part in the clear,
+//! JSON [`BackupPublic`]: its threshold key and its entry key sealed to it.
+//! With two shares of the vault they open the entry key, and so the header,
+//! on a device that never held the vault (restore on a new device). The
+//! header's AAD covers the public part. Readers take 1 and 2.
 //!
 //! The header is JSON: `created_at`, `vault` ([`VaultPublic`]), `log`
 //! ([`VaultLog`]), `with_files`, and `blobs`, the id and size of each blob
@@ -48,6 +56,7 @@ use crate::blob::{is_blob_id, MAX_BLOB};
 use crate::error::{Error, Result};
 use crate::sync::{Applied, VaultLog};
 use crate::vault::{UnlockedVault, VaultPublic};
+use p256::PublicKey;
 use rand_core::CryptoRngCore;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -55,12 +64,32 @@ use std::collections::BTreeSet;
 /// The first bytes of every backup.
 const MAGIC: &[u8; 8] = b"VULTIBAK";
 /// The format written by this version.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 /// Magic, version and header length.
 pub const PREAMBLE_LEN: usize = 16;
 /// Largest header a reader accepts. The header holds the vault log.
 const MAX_HEADER: usize = 256 * 1024 * 1024;
 const AAD: &[u8] = b"vulti/backup/v1";
+
+/// A version 2 backup's public part (`{p, sealed_e}`): the vault's
+/// threshold key and its entry key sealed to it, as in the vault blob.
+/// Public material: it opens nothing alone.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BackupPublic {
+    pub p: PublicKey,
+    #[serde(with = "hex_bytes")]
+    pub sealed_e: Vec<u8>,
+}
+
+mod hex_bytes {
+    use serde::{Deserialize, Deserializer, Serializer};
+    pub fn serialize<S: Serializer>(b: &[u8], s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&hex::encode(b))
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<u8>, D::Error> {
+        hex::decode(String::deserialize(d)?).map_err(serde::de::Error::custom)
+    }
+}
 
 /// One blob in the file, in the order they follow the header.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,37 +128,72 @@ impl Backup {
 }
 
 /// The header's AAD: its purpose and the format version, so a header
-/// cannot be moved under another version's preamble.
-fn aad() -> Vec<u8> {
-    [AAD, MAGIC.as_slice(), &VERSION.to_be_bytes()].concat()
+/// cannot be moved under another version's preamble; in version 2 also the
+/// public part, so it cannot be swapped.
+fn aad(version: u32, public: &[u8]) -> Vec<u8> {
+    [AAD, MAGIC.as_slice(), &version.to_be_bytes(), public].concat()
 }
 
-fn preamble(header_len: usize) -> Result<[u8; PREAMBLE_LEN]> {
-    let len = u32::try_from(header_len).map_err(|_| Error::Malformed)?;
-    let mut p = [0u8; PREAMBLE_LEN];
-    p[..8].copy_from_slice(MAGIC);
-    p[8..12].copy_from_slice(&VERSION.to_be_bytes());
-    p[12..].copy_from_slice(&len.to_be_bytes());
-    Ok(p)
-}
+/// Largest public part a reader accepts: a point and a sealed scalar, as JSON.
+const MAX_PUBLIC: usize = 4096;
 
-/// The length of the sealed header, read from the first [`PREAMBLE_LEN`]
-/// bytes of a file. Refuses anything that is not a Vulti backup of a
-/// version this code reads.
-pub fn header_len(preamble: &[u8]) -> Result<usize> {
+fn version_of(preamble: &[u8]) -> Result<u32> {
     if preamble.len() < PREAMBLE_LEN || &preamble[..8] != MAGIC {
         return Err(Error::NotBackup);
     }
-    let version = u32::from_be_bytes(preamble[8..12].try_into().expect("4 bytes"));
-    if version != VERSION {
-        return Err(Error::BackupVersion);
+    match u32::from_be_bytes(preamble[8..12].try_into().expect("4 bytes")) {
+        v @ (1 | 2) => Ok(v),
+        _ => Err(Error::BackupVersion),
     }
+}
+
+/// The length of the head (version 1: the sealed header; version 2: the
+/// public part and the sealed header), read from the first
+/// [`PREAMBLE_LEN`] bytes of a file. Refuses anything that is not a Vulti
+/// backup of a version this code reads.
+pub fn header_len(preamble: &[u8]) -> Result<usize> {
+    version_of(preamble)?;
     let len = u32::from_be_bytes(preamble[12..16].try_into().expect("4 bytes")) as usize;
     // A sealed header is at least an ephemeral key, a tag and some JSON.
-    if !(64..=MAX_HEADER).contains(&len) {
+    if !(64..=MAX_HEADER + 4 + MAX_PUBLIC).contains(&len) {
         return Err(Error::NotBackup);
     }
     Ok(len)
+}
+
+/// The parts of a head: version, the public part's bytes (empty in
+/// version 1) and the sealed header.
+fn parts(head: &[u8]) -> Result<(u32, &[u8], &[u8])> {
+    let len = header_len(head)?;
+    let version = version_of(head)?;
+    if head.len() != PREAMBLE_LEN + len {
+        return Err(Error::NotBackup);
+    }
+    let rest = &head[PREAMBLE_LEN..];
+    if version == 1 {
+        return Ok((1, &[], rest));
+    }
+    let n = u32::from_be_bytes(
+        rest.get(..4)
+            .ok_or(Error::NotBackup)?
+            .try_into()
+            .expect("4 bytes"),
+    ) as usize;
+    if n > MAX_PUBLIC || rest.len() < 4 + n + 64 {
+        return Err(Error::NotBackup);
+    }
+    Ok((2, &rest[4..4 + n], &rest[4 + n..]))
+}
+
+/// A backup's public part, for restore on a new device: from the head
+/// (`PREAMBLE_LEN + header_len(..)` bytes). A version 1 backup has none:
+/// [`Error::OldBackup`].
+pub fn backup_public(head: &[u8]) -> Result<BackupPublic> {
+    let (version, public, _) = parts(head)?;
+    if version == 1 {
+        return Err(Error::OldBackup);
+    }
+    serde_json::from_slice(public).map_err(|_| Error::NotBackup)
 }
 
 fn check_blobs(blobs: &[BackupBlob]) -> Result<()> {
@@ -152,6 +216,7 @@ impl UnlockedVault {
     pub fn backup_header(
         &self,
         vault: &VaultPublic,
+        group_public: &PublicKey,
         log: &VaultLog,
         blobs: &[BackupBlob],
         with_files: bool,
@@ -170,9 +235,21 @@ impl UnlockedVault {
             blobs: blobs.to_vec(),
         };
         let body = serde_json::to_string(&header).map_err(|_| Error::Malformed)?;
-        let sealed = self.seal_authored(vault, body, &aad(), rng)?;
-        let pre = preamble(sealed.len())?;
-        let mut out = pre.to_vec();
+        let public = serde_json::to_vec(&BackupPublic {
+            p: *group_public,
+            sealed_e: vault.wrapped_entry_secret.clone(),
+        })
+        .map_err(|_| Error::Malformed)?;
+        let sealed = self.seal_authored(vault, body, &aad(VERSION, &public), rng)?;
+        let public_len = u32::try_from(public.len()).map_err(|_| Error::Malformed)?;
+        let head_len =
+            u32::try_from(4 + public.len() + sealed.len()).map_err(|_| Error::Malformed)?;
+        let mut out = Vec::with_capacity(PREAMBLE_LEN + head_len as usize);
+        out.extend_from_slice(MAGIC);
+        out.extend_from_slice(&VERSION.to_be_bytes());
+        out.extend_from_slice(&head_len.to_be_bytes());
+        out.extend_from_slice(&public_len.to_be_bytes());
+        out.extend_from_slice(&public);
         out.extend_from_slice(&sealed);
         Ok(out)
     }
@@ -182,16 +259,12 @@ impl UnlockedVault {
     /// [`Error::OtherVault`] unless an unlocked session of `vault` wrote it
     /// and nothing in it was changed.
     pub fn open_backup(&self, vault: &VaultPublic, head: &[u8]) -> Result<Backup> {
-        let len = header_len(head)?;
-        if head.len() != PREAMBLE_LEN + len {
-            return Err(Error::NotBackup);
-        }
+        let (version, public, sealed) = parts(head)?;
         if !self.owns(vault) {
             return Err(Error::OtherVault);
         }
-        let sealed = &head[PREAMBLE_LEN..];
         let body = self
-            .open_authored(sealed, &aad())
+            .open_authored(sealed, &aad(version, public))
             .map_err(|_| Error::OtherVault)?;
         let header: Header = serde_json::from_str(&body).map_err(|_| Error::Malformed)?;
         // Sealed to this vault's entry key and tagged by its author key, so
@@ -253,4 +326,50 @@ pub fn read_blobs<'a>(backup: &Backup, rest: &'a [u8]) -> Result<Vec<(String, &'
         return Err(Error::NotBackup);
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use p256::elliptic_curve::Field;
+    use p256::{ProjectivePoint, Scalar};
+    use rand_core::OsRng;
+
+    /// A version 1 file (before the public part) still opens and restores;
+    /// only a restore on a new device needs version 2.
+    #[test]
+    fn a_version_1_backup_still_opens() {
+        let p = crate::group::pk(ProjectivePoint::GENERATOR * Scalar::random(&mut OsRng)).unwrap();
+        let (vault, u) = VaultPublic::create_unlocked(&p, &mut OsRng).unwrap();
+        let log = VaultLog::default();
+        let header = Header {
+            created_at: 7,
+            vault: vault.clone(),
+            log: log.clone(),
+            with_files: true,
+            blobs: vec![],
+        };
+        let body = serde_json::to_string(&header).unwrap();
+        let sealed = u
+            .seal_authored(&vault, body, &aad(1, &[]), &mut OsRng)
+            .unwrap();
+        let mut head = MAGIC.to_vec();
+        head.extend_from_slice(&1u32.to_be_bytes());
+        head.extend_from_slice(&(sealed.len() as u32).to_be_bytes());
+        head.extend_from_slice(&sealed);
+        assert_eq!(u.open_backup(&vault, &head).unwrap().created_at, 7);
+        assert_eq!(backup_public(&head).unwrap_err(), Error::OldBackup);
+        // Version 2 of the same vault opens too, and carries its public part.
+        let v2 = u
+            .backup_header(&vault, &p, &log, &[], true, 8, &mut OsRng)
+            .unwrap();
+        assert_eq!(u.open_backup(&vault, &v2).unwrap().created_at, 8);
+        assert_eq!(
+            backup_public(&v2).unwrap(),
+            BackupPublic {
+                p,
+                sealed_e: vault.wrapped_entry_secret.clone()
+            }
+        );
+    }
 }

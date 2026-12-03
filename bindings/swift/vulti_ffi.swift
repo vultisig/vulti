@@ -3469,8 +3469,12 @@ public protocol UnlockedVaultProtocol: AnyObject, Sendable {
      * blob of `blobs` unchanged and in that order. `blobs` are the blobs
      * this device holds of `VaultContents.blobs`, or none with
      * `with_files = false`. `now` is Unix seconds.
+     *
+     * `share` is this device's share: the file carries the vault's public
+     * part (its threshold key and sealed entry key, version 2), for a
+     * restore on a new device with two keys (`restore_unlock`).
      */
-    func backupHeader(vault: Vault, log: VaultLog, blobs: [BackupBlob], withFiles: Bool, now: UInt64) throws  -> Data
+    func backupHeader(vault: Vault, share: KeyShare, log: VaultLog, blobs: [BackupBlob], withFiles: Bool, now: UInt64) throws  -> Data
     
     /**
      * [entries] as device [me] (its roster id) puts them in its quick
@@ -3653,13 +3657,18 @@ open func addActivity(vault: Vault, log: VaultLog, device: UInt8, events: [Activ
      * blob of `blobs` unchanged and in that order. `blobs` are the blobs
      * this device holds of `VaultContents.blobs`, or none with
      * `with_files = false`. `now` is Unix seconds.
+     *
+     * `share` is this device's share: the file carries the vault's public
+     * part (its threshold key and sealed entry key, version 2), for a
+     * restore on a new device with two keys (`restore_unlock`).
      */
-open func backupHeader(vault: Vault, log: VaultLog, blobs: [BackupBlob], withFiles: Bool, now: UInt64)throws  -> Data  {
+open func backupHeader(vault: Vault, share: KeyShare, log: VaultLog, blobs: [BackupBlob], withFiles: Bool, now: UInt64)throws  -> Data  {
     return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
         uniffiCallStatus in
     uniffi_vulti_ffi_fn_method_unlockedvault_backup_header(
             self.uniffiCloneHandle(),
         FfiConverterTypeVault_lower(vault),
+        FfiConverterTypeKeyShare_lower(share),
         FfiConverterTypeVaultLog_lower(log),
         FfiConverterSequenceTypeBackupBlob.lower(blobs),
         FfiConverterBool.lower(withFiles),
@@ -7634,6 +7643,87 @@ public func FfiConverterTypeRecentUse_lift(_ buf: RustBuffer) throws -> RecentUs
 
 
 /**
+ * Restore on a new device (docs/SPEC.md 6.27): a one-device vault from a
+ * backup's head (preamble and head, as for `open_backup`) and its two keys,
+ * in either order. The keys become shares 4 and 5; with them the entry
+ * key opens and the vault's public material is rebuilt. Then open the
+ * head with `unlocked.open_backup(vault, head)`, and reshare locally from
+ * `[4, 5]` to `[1, 4, 5]` (`ReshareSession` for each key,
+ * `new_keys_finalize` for 1, 4 and 5). Errors (`Other`): "these keys
+ * weren't made together" (different epochs), "this backup is from another
+ * vault, or it was changed" (the keys don't open it), "this backup is from
+ * an older Vulti and can't be restored on a new device" (version 1), "this
+ * file is not a Vulti backup".
+ */
+public struct RestoredPair {
+    /**
+     * The QR key's share (4) and the picture key's (5), whichever key was which.
+     */
+    public var key: KeyShare
+    public var spare: KeyShare
+    public var vault: Vault
+    public var unlocked: UnlockedVault
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The QR key's share (4) and the picture key's (5), whichever key was which.
+         */key: KeyShare, spare: KeyShare, vault: Vault, unlocked: UnlockedVault) {
+        self.key = key
+        self.spare = spare
+        self.vault = vault
+        self.unlocked = unlocked
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension RestoredPair: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRestoredPair: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RestoredPair {
+        return
+            try RestoredPair(
+                key: FfiConverterTypeKeyShare.read(from: &buf), 
+                spare: FfiConverterTypeKeyShare.read(from: &buf), 
+                vault: FfiConverterTypeVault.read(from: &buf), 
+                unlocked: FfiConverterTypeUnlockedVault.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: RestoredPair, into buf: inout [UInt8]) {
+        FfiConverterTypeKeyShare.write(value.key, into: &buf)
+        FfiConverterTypeKeyShare.write(value.spare, into: &buf)
+        FfiConverterTypeVault.write(value.vault, into: &buf)
+        FfiConverterTypeUnlockedVault.write(value.unlocked, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRestoredPair_lift(_ buf: RustBuffer) throws -> RestoredPair {
+    return try FfiConverterTypeRestoredPair.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeRestoredPair_lower(_ value: RestoredPair) -> RustBuffer {
+    return FfiConverterTypeRestoredPair.lower(value)
+}
+
+
+/**
  * A scanned QR, split into the part for `read_offer` / `SessionResponder`
  * and the vault it is for.
  */
@@ -11061,6 +11151,16 @@ public func reshareFinalize(deviceId: UInt8, oldPublicShares: Data, participants
     )
 })
 }
+public func restoreUnlock(head: Data, a: EmergencyKey, b: EmergencyKey)throws  -> RestoredPair  {
+    return try  FfiConverterTypeRestoredPair_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_restore_unlock(
+        FfiConverterData.lower(head),
+        FfiConverterTypeEmergencyKey_lower(a),
+        FfiConverterTypeEmergencyKey_lower(b),uniffiCallStatus
+    )
+})
+}
 /**
  * Eight digits covering every device identity and the vault key. Show on
  * all three devices at the end of setup and after a reshare; the user
@@ -11616,6 +11716,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_reshare_finalize() != 289) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_func_restore_unlock() != 6911) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_func_roster_fingerprint() != 13249) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -11838,7 +11941,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_method_unlockedvault_add_activity() != 18377) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_method_unlockedvault_backup_header() != 7601) {
+    if (uniffi_vulti_ffi_checksum_method_unlockedvault_backup_header() != 65115) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_unlockedvault_code_pieces() != 64919) {

@@ -479,3 +479,155 @@ fn new_keys_on_one_device_replace_both_old_keys() {
         );
     }
 }
+
+#[test]
+fn a_one_device_vault_restores_on_a_new_device_from_a_backup_and_both_keys() {
+    use rand_core::RngCore;
+    use vulti_core::backup::{self, backup_public};
+    use vulti_core::emergency::{
+        open_picture, restore_pair, PictureKey, ONE_DEVICE_MEMBERS, SPARE_ID,
+    };
+    use vulti_core::sync::VaultLog;
+    let mut all: BTreeMap<u8, KeyShare> = dkg(&ONE_DEVICE_MEMBERS)
+        .into_iter()
+        .map(|s| (s.id, s))
+        .collect();
+    let (spare, key, device) = (
+        all.remove(&SPARE_ID).unwrap(),
+        all.remove(&EMERGENCY_ID).unwrap(),
+        all.remove(&1).unwrap(),
+    );
+    let p = device.public.group_public;
+    let (vault, u) = VaultPublic::create_unlocked(&p, &mut OsRng).unwrap();
+    let mut log = VaultLog::default();
+    common::save(&vault, &u, &mut log, &entry());
+    u.reconcile(&vault, &mut log, 11, &mut OsRng).unwrap();
+    let file = u
+        .backup_header(&vault, &p, &log, &[], true, 12, &mut OsRng)
+        .unwrap();
+    let (head, _) = backup::split(&file).unwrap();
+    // The vault opens as usual from its own backup.
+    assert!(u.open_backup(&vault, head).is_ok());
+
+    // The device is lost: the file and the two keys are all there is.
+    let public = backup_public(head).unwrap();
+    assert_eq!(
+        (public.p, &public.sealed_e),
+        (p, &vault.wrapped_entry_secret)
+    );
+    let qr = seal_emergency_key(&key, PASS, &mut OsRng).unwrap();
+    let px = PictureKey::from_share(&spare)
+        .unwrap()
+        .render(OsRng.next_u64(), 900);
+    let a = open_emergency_key(&qr, PASS).unwrap();
+    let b = open_picture(&px, 900, 900).unwrap();
+    for (x, y) in [(&a, &b), (&b, &a)] {
+        let (k4, k5) = restore_pair(x, y, &p).unwrap();
+        assert_eq!(
+            (k4.id, k5.id),
+            (EMERGENCY_ID, SPARE_ID),
+            "either order gives 4 and 5"
+        );
+        assert_eq!(
+            k4.public.verification_shares,
+            device.public.verification_shares
+        );
+        let (v2, u2) = VaultPublic::restore(&k4, &k5, &public.sealed_e, &mut OsRng).unwrap();
+        assert_eq!(
+            (v2.entry_public, v2.retire_public),
+            (vault.entry_public, vault.retire_public)
+        );
+        let opened = u2.open_backup(&v2, head).unwrap();
+        let mut fresh = VaultLog::default();
+        u2.restore_backup(&v2, &mut fresh, &opened).unwrap();
+        let got = u2
+            .reconcile(&v2, &mut fresh, 20, &mut OsRng)
+            .unwrap()
+            .entries;
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].password, "pw");
+    }
+
+    // Saved as id 1 after a local reshare from the keys to 1, 4 and 5: the
+    // new shares open the vault, and the old keys stop working.
+    let (k4, k5) = restore_pair(&a, &b, &p).unwrap();
+    let up = reshare(&[&k4, &k5], &ONE_DEVICE_MEMBERS);
+    let sealed = vault.seal_entry(&entry(), &mut OsRng).unwrap();
+    assert!(opens(&vault, &up[&1], &up[&4], &sealed).is_ok());
+    assert_eq!(a.share_for(&up[&1]).err(), Some(Error::EpochMismatch));
+    assert_eq!(b.share_for(&up[&1]).err(), Some(Error::EpochMismatch));
+
+    // A new key with an old one: not a pair.
+    let new4 = open_emergency_key(
+        &seal_emergency_key(&up[&4], PASS, &mut OsRng).unwrap(),
+        PASS,
+    )
+    .unwrap();
+    assert_eq!(restore_pair(&new4, &b, &p).err(), Some(Error::NotAPair));
+    // Another vault's keys, or this vault's keys with another's backup.
+    let other = dkg(&ONE_DEVICE_MEMBERS);
+    let o4 = open_emergency_key(
+        &seal_emergency_key(&other[1], PASS, &mut OsRng).unwrap(),
+        PASS,
+    )
+    .unwrap();
+    let o5 = open_emergency_key(
+        &seal_emergency_key(&other[2], PASS, &mut OsRng).unwrap(),
+        PASS,
+    )
+    .unwrap();
+    assert_eq!(restore_pair(&o4, &o5, &p).err(), Some(Error::OtherVault));
+    assert_eq!(
+        restore_pair(&a, &b, &other[0].public.group_public).err(),
+        Some(Error::OtherVault)
+    );
+    // Pairs of this vault's keys open only this vault's entry key.
+    let (ov, _) = VaultPublic::create_unlocked(&other[0].public.group_public, &mut OsRng).unwrap();
+    assert_eq!(
+        VaultPublic::restore(&k4, &k5, &ov.wrapped_entry_secret, &mut OsRng).err(),
+        Some(Error::OtherVault)
+    );
+
+    // The decoy's backup has the same threshold key and its own entry key,
+    // and restores the same way (to the decoy's contents).
+    let decoy = u.create_decoy(&p, &mut OsRng).unwrap();
+    let du = u.open_decoy(&decoy).unwrap();
+    let dfile = du
+        .backup_header(&decoy, &p, &VaultLog::default(), &[], true, 12, &mut OsRng)
+        .unwrap();
+    let dhead = backup::split(&dfile).unwrap().0;
+    assert_eq!(backup_public(dhead).unwrap().p, p);
+    assert_eq!(dhead.len(), head.len() - (file.len() - dfile.len()));
+    let (dv, _) = VaultPublic::restore(
+        &k4,
+        &k5,
+        &backup_public(dhead).unwrap().sealed_e,
+        &mut OsRng,
+    )
+    .unwrap();
+    assert_eq!(dv.entry_public, decoy.entry_public);
+
+    // The public part is bound to the header: swapping in the decoy's
+    // entry key makes the header refuse.
+    let (h, d) = (
+        hex::encode(&vault.wrapped_entry_secret),
+        hex::encode(&decoy.wrapped_entry_secret),
+    );
+    let mut tampered = head.to_vec();
+    let at = head
+        .windows(h.len())
+        .position(|w| w == h.as_bytes())
+        .unwrap();
+    tampered[at..at + h.len()].copy_from_slice(d.as_bytes());
+    assert_eq!(
+        u.open_backup(&vault, &tampered).err(),
+        Some(Error::OtherVault)
+    );
+
+    // A version 1 backup has no public part.
+    let mut v1 = b"VULTIBAK".to_vec();
+    v1.extend_from_slice(&1u32.to_be_bytes());
+    v1.extend_from_slice(&64u32.to_be_bytes());
+    v1.extend_from_slice(&[0u8; 64]);
+    assert_eq!(backup_public(&v1).err(), Some(Error::OldBackup));
+}

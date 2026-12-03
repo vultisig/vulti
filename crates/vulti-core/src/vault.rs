@@ -352,6 +352,47 @@ impl VaultPublic {
     }
 }
 
+impl VaultPublic {
+    /// Restore on a new device (docs/SPEC.md 6.27): open the entry key
+    /// `wrapped_entry_secret` (from a backup's public part) with two shares
+    /// of the vault held here (its two keys, `emergency::restore_pair`),
+    /// and rebuild the vault's public material from it (the entry and
+    /// retire keys follow from the secret). The AEAD on the wrapped key is
+    /// the check: [`Error::OtherVault`] if it does not open.
+    pub fn restore(
+        a: &crate::sharing::KeyShare,
+        b: &crate::sharing::KeyShare,
+        wrapped_entry_secret: &[u8],
+        rng: &mut impl CryptoRngCore,
+    ) -> Result<(Self, UnlockedVault)> {
+        let shares: &PublicShares = &a.public;
+        let ephemeral = seal::ephemeral_of(wrapped_entry_secret).map_err(|_| Error::OtherVault)?;
+        let partials = [
+            crate::unlock::partial_unlock(a, &ephemeral, rng)?,
+            crate::unlock::partial_unlock(b, &ephemeral, rng)?,
+        ];
+        let shared = combine(shares, &ephemeral, &partials)?;
+        let mut bytes = seal::open_with_shared(
+            &shared,
+            &shares.group_public,
+            wrapped_entry_secret,
+            WRAP_AAD,
+        )
+        .map_err(|_| Error::OtherVault)?;
+        let repr: [u8; 32] = bytes.as_slice().try_into().map_err(|_| Error::Malformed)?;
+        bytes.zeroize();
+        let secret =
+            Option::<Scalar>::from(Scalar::from_repr(repr.into())).ok_or(Error::Malformed)?;
+        let unlocked = UnlockedVault::new(secret)?;
+        let vault = Self {
+            entry_public: pk(ProjectivePoint::GENERATOR * secret)?,
+            wrapped_entry_secret: wrapped_entry_secret.to_vec(),
+            retire_public: PublicKey::from(unlocked.retire.verifying_key()),
+        };
+        Ok((vault, unlocked))
+    }
+}
+
 /// An unlocked session. Holds the entry key in memory; drop it to lock.
 pub struct UnlockedVault {
     secret: Scalar,

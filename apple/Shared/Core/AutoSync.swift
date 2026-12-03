@@ -185,6 +185,10 @@ extension SharedContainer {
         try? Wire.json(j).write(to: deviceSyncURL, options: [.atomic, .completeFileProtectionUnlessOpen])
     }
 
+    /// Between storing a device package and deleting the one used: a check
+    /// then delete with no store in between.
+    private static let packageLock = NSLock()
+
     /// The `seq` of the last device package used for the main vault (0 if none).
     var usedDeviceSeq: UInt64 {
         let j = deviceSync()
@@ -196,15 +200,23 @@ extension SharedContainer {
     func storeDevicePackage(_ sealed: Data) throws {
         guard let mark = mainMark else { throw StorageError(message: "No vault") }
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        try sealed.write(to: devicePackageURL, options: [.atomic, .completeFileProtectionUnlessOpen])
+        try Self.packageLock.withLock {
+            try sealed.write(to: devicePackageURL, options: [.atomic, .completeFileProtectionUnlessOpen])
+        }
         var j = deviceSync()
         j["mark"] = mark
         writeDeviceSync(j)
     }
 
-    /// A package was used (or dropped) for `seq`.
-    func usedDevicePackage(seq: UInt64?) {
-        try? FileManager.default.removeItem(at: devicePackageURL)
+    /// A package was used (or dropped) for `seq`. `sealed`: the package
+    /// that was read; one that arrived since (a host's next change, during
+    /// the Get that used this one) is newer and stays.
+    func usedDevicePackage(seq: UInt64?, sealed: Data? = nil) {
+        Self.packageLock.withLock {
+            if sealed == nil || (try? Data(contentsOf: devicePackageURL)) == sealed {
+                try? FileManager.default.removeItem(at: devicePackageURL)
+            }
+        }
         guard let seq, let mark = mainMark else { return }
         var j = deviceSync()
         j["used"] = seq
@@ -317,17 +329,17 @@ struct PendingPackages: Sendable {
         // Stored for another main vault than today's: deleted unopened.
         let storedFor = (try? Data(contentsOf: main.deviceSyncURL)).flatMap { try? Wire.parse($0) }?["mark"] as? String
         guard let mark = main.mainMark, storedFor == mark, let own = try? ownKey() else {
-            main.usedDevicePackage(seq: nil)
+            main.usedDevicePackage(seq: nil, sealed: sealed)
             return nil
         }
         do {
             let p = try openDevicePackage(key: key, ownKey: own, sealed: sealed)
             guard p.mark == mark, p.seq > main.usedDeviceSeq else {
-                main.usedDevicePackage(seq: nil)
+                main.usedDevicePackage(seq: nil, sealed: sealed)
                 return nil
             }
             return QuickRefresh(entries: p.entries, commit: {
-                main.usedDevicePackage(seq: p.seq)
+                main.usedDevicePackage(seq: p.seq, sealed: sealed)
                 PasskeyList.replace(with: p.entries)
             }, recent: p.recent, shared: false)
         } catch VultiError.DeviceKey(let why) {
@@ -336,7 +348,7 @@ struct PendingPackages: Sendable {
             return nil
         } catch {
             Log.net("device package: \(error)")
-            main.usedDevicePackage(seq: nil)
+            main.usedDevicePackage(seq: nil, sealed: sealed)
             return nil
         }
     }

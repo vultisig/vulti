@@ -40,6 +40,7 @@ pub mod passkey;
 mod picture;
 pub mod quick;
 pub mod seal;
+pub mod seal3;
 pub mod share;
 pub mod sharing;
 pub mod sync;

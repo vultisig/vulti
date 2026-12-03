@@ -4550,6 +4550,39 @@ impl From<vulti_core::backup::BackupBlob> for BackupBlob {
     }
 }
 
+/// Restore on a new device (docs/SPEC.md 6.27): a one-device vault from a
+/// backup's head (preamble and head, as for `open_backup`) and its two keys,
+/// in either order. The keys become shares 4 and 5; with them the entry
+/// key opens and the vault's public material is rebuilt. Then open the
+/// head with `unlocked.open_backup(vault, head)`, and reshare locally from
+/// `[4, 5]` to `[1, 4, 5]` (`ReshareSession` for each key,
+/// `new_keys_finalize` for 1, 4 and 5). Errors (`Other`): "these keys
+/// weren't made together" (different epochs), "this backup is from another
+/// vault, or it was changed" (the keys don't open it), "this backup is from
+/// an older Vulti and can't be restored on a new device" (version 1), "this
+/// file is not a Vulti backup".
+#[derive(uniffi::Record)]
+pub struct RestoredPair {
+    /// The QR key's share (4) and the picture key's (5), whichever key was which.
+    pub key: Arc<KeyShare>,
+    pub spare: Arc<KeyShare>,
+    pub vault: Arc<Vault>,
+    pub unlocked: Arc<UnlockedVault>,
+}
+
+#[uniffi::export]
+pub fn restore_unlock(head: Vec<u8>, a: &EmergencyKey, b: &EmergencyKey) -> Result<RestoredPair> {
+    let public = vulti_core::backup::backup_public(&head)?;
+    let (k4, k5) = vulti_core::emergency::restore_pair(&a.0, &b.0, &public.p)?;
+    let (vault, unlocked) = vault::VaultPublic::restore(&k4, &k5, &public.sealed_e, &mut OsRng)?;
+    Ok(RestoredPair {
+        key: Arc::new(KeyShare(k4)),
+        spare: Arc::new(KeyShare(k5)),
+        vault: Arc::new(Vault(vault)),
+        unlocked: Arc::new(UnlockedVault::new(unlocked)),
+    })
+}
+
 /// An opened backup header (`UnlockedVault.open_backup`).
 #[derive(uniffi::Record)]
 pub struct OpenedBackup {
@@ -4595,9 +4628,15 @@ impl UnlockedVault {
     /// blob of `blobs` unchanged and in that order. `blobs` are the blobs
     /// this device holds of `VaultContents.blobs`, or none with
     /// `with_files = false`. `now` is Unix seconds.
+    ///
+    /// `share` is this device's share: the file carries the vault's public
+    /// part (its threshold key and sealed entry key, version 2), for a
+    /// restore on a new device with two keys (`restore_unlock`).
+    #[allow(clippy::too_many_arguments)]
     pub fn backup_header(
         &self,
         vault: &Vault,
+        share: &KeyShare,
         log: &VaultLog,
         blobs: Vec<BackupBlob>,
         with_files: bool,
@@ -4606,9 +4645,15 @@ impl UnlockedVault {
         let blobs: Vec<vulti_core::backup::BackupBlob> =
             blobs.into_iter().map(Into::into).collect();
         let log = log.lock().clone();
-        Ok(self
-            .0
-            .backup_header(&vault.0, &log, &blobs, with_files, now, &mut OsRng)?)
+        Ok(self.0.backup_header(
+            &vault.0,
+            &share.0.public.group_public,
+            &log,
+            &blobs,
+            with_files,
+            now,
+            &mut OsRng,
+        )?)
     }
 
     /// Open the start of a backup file: its preamble and header, exactly

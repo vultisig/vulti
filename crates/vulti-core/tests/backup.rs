@@ -10,6 +10,12 @@ use vulti_core::sync::VaultLog;
 use vulti_core::vault::{UnlockedVault, VaultPublic};
 use vulti_core::Error;
 
+thread_local! {
+    /// Any threshold key: these tests restore into a vault that is open,
+    /// never on a new device, so the public part is not used.
+    static ANY_P: p256::PublicKey = shares()[0].public.group_public;
+}
+
 fn entries(
     vault: &VaultPublic,
     u: &UnlockedVault,
@@ -40,7 +46,15 @@ fn file(
         })
         .collect();
     let mut out = u
-        .backup_header(vault, log, &list, true, now, &mut OsRng)
+        .backup_header(
+            vault,
+            &ANY_P.with(|p| *p),
+            log,
+            &list,
+            true,
+            now,
+            &mut OsRng,
+        )
         .unwrap();
     for (_, b) in blobs {
         out.extend_from_slice(b);
@@ -209,7 +223,7 @@ fn a_backup_reveals_nothing_and_opens_only_in_its_own_vault() {
         .is_err());
     // Writing one needs this vault's own session.
     assert_eq!(
-        ou.backup_header(&vault, &log, &[], true, 1, &mut OsRng)
+        ou.backup_header(&vault, &ANY_P.with(|p| *p), &log, &[], true, 1, &mut OsRng)
             .unwrap_err(),
         Error::OtherVault
     );
@@ -228,8 +242,8 @@ fn damaged_or_foreign_files_are_refused() {
     let good = file(&vault, &u, &log, &[], 12);
     assert!(u.open_backup(&vault, &good).is_ok());
 
-    // Any changed byte in the header.
-    for at in [PREAMBLE_LEN, PREAMBLE_LEN + 40, good.len() - 1] {
+    // Any changed byte in the public part (version 2) or the header.
+    for at in [PREAMBLE_LEN + 4 + 10, PREAMBLE_LEN + 300, good.len() - 1] {
         let mut bad = good.clone();
         bad[at] ^= 0x20;
         assert_eq!(
@@ -249,7 +263,7 @@ fn damaged_or_foreign_files_are_refused() {
     );
     // A later version.
     let mut later = good.clone();
-    later[11] = 2;
+    later[11] = 3;
     assert_eq!(
         u.open_backup(&vault, &later).unwrap_err(),
         Error::BackupVersion
@@ -281,7 +295,15 @@ fn damaged_or_foreign_files_are_refused() {
         },
     ] {
         assert!(u
-            .backup_header(&vault, &log, &[bad], true, 1, &mut OsRng)
+            .backup_header(
+                &vault,
+                &ANY_P.with(|p| *p),
+                &log,
+                &[bad],
+                true,
+                1,
+                &mut OsRng
+            )
             .is_err());
     }
     let twice = BackupBlob {
@@ -289,7 +311,15 @@ fn damaged_or_foreign_files_are_refused() {
         size: 3,
     };
     assert!(u
-        .backup_header(&vault, &log, &[twice.clone(), twice], true, 1, &mut OsRng)
+        .backup_header(
+            &vault,
+            &ANY_P.with(|p| *p),
+            &log,
+            &[twice.clone(), twice],
+            true,
+            1,
+            &mut OsRng
+        )
         .is_err());
 }
 
@@ -299,7 +329,7 @@ fn files_can_be_left_out() {
     let (vault, u) = VaultPublic::create_unlocked(&s[0].public.group_public, &mut OsRng).unwrap();
     let log = VaultLog::default();
     let head = u
-        .backup_header(&vault, &log, &[], false, 5, &mut OsRng)
+        .backup_header(&vault, &ANY_P.with(|p| *p), &log, &[], false, 5, &mut OsRng)
         .unwrap();
     let opened = u.open_backup(&vault, &head).unwrap();
     assert!(!opened.with_files);

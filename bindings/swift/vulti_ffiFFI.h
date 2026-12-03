@@ -778,7 +778,7 @@ int8_t uniffi_vulti_ffi_fn_method_unlockedvault_add_activity(uint64_t ptr, uint6
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_BACKUP_HEADER
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_BACKUP_HEADER
-RustBuffer uniffi_vulti_ffi_fn_method_unlockedvault_backup_header(uint64_t ptr, uint64_t vault, uint64_t log, RustBuffer blobs, int8_t with_files, uint64_t now, RustCallStatus *_Nonnull out_status
+RustBuffer uniffi_vulti_ffi_fn_method_unlockedvault_backup_header(uint64_t ptr, uint64_t vault, uint64_t share, uint64_t log, RustBuffer blobs, int8_t with_files, uint64_t now, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_CODE_PIECES
@@ -1294,6 +1294,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_recent_entry(uint8_t device, RustBuffer uses
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_RESHARE_FINALIZE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_RESHARE_FINALIZE
 uint64_t uniffi_vulti_ffi_fn_func_reshare_finalize(uint8_t device_id, RustBuffer old_public_shares, RustBuffer participants, RustBuffer dealings, RustBuffer shares_for_me, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_RESTORE_UNLOCK
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_RESTORE_UNLOCK
+RustBuffer uniffi_vulti_ffi_fn_func_restore_unlock(RustBuffer head, uint64_t a, uint64_t b, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ROSTER_FINGERPRINT
@@ -2051,6 +2056,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_recent_entry(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_RESHARE_FINALIZE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_RESHARE_FINALIZE
 uint16_t uniffi_vulti_ffi_checksum_func_reshare_finalize(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_RESTORE_UNLOCK
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_RESTORE_UNLOCK
+uint16_t uniffi_vulti_ffi_checksum_func_restore_unlock(void
     
 );
 #endif

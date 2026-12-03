@@ -24,12 +24,12 @@
 
 use crate::error::{Error, Result};
 use crate::group::DeviceId;
-use crate::sharing::KeyShare;
+use crate::sharing::{KeyShare, PublicShares};
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{ChaCha20Poly1305, Nonce};
 use hmac::{Hmac, Mac};
 use p256::elliptic_curve::{Field, PrimeField};
-use p256::{ProjectivePoint, Scalar};
+use p256::{ProjectivePoint, PublicKey, Scalar};
 use rand_core::CryptoRngCore;
 use sha2::Sha256;
 use zeroize::Zeroize;
@@ -283,6 +283,70 @@ impl OpenedKey {
             public: own.public.clone(),
         })
     }
+}
+
+/// Restore on a new device (docs/SPEC.md 6.27): the two keys of a
+/// one-device vault, with nothing else of the vault but its threshold key
+/// `group_public` (from a version 2 backup), become its shares 4 and 5.
+/// The keys carry no id: of the two orders, (4, 5) and (5, 4), the one
+/// whose Lagrange combination of the keys' points is `group_public` is
+/// right; the device's verification share (1) is interpolated the same way,
+/// as points. The vault secret is never computed. Two keys of different
+/// epochs: [`Error::NotAPair`]; keys that are not this vault's (no order
+/// matches): [`Error::OtherVault`].
+pub fn restore_pair(
+    a: &OpenedKey,
+    b: &OpenedKey,
+    group_public: &PublicKey,
+) -> Result<(KeyShare, KeyShare)> {
+    if a.epoch != b.epoch {
+        return Err(Error::NotAPair);
+    }
+    let (pa, pb) = (
+        ProjectivePoint::GENERATOR * a.secret,
+        ProjectivePoint::GENERATOR * b.secret,
+    );
+    for (ia, ib) in [(EMERGENCY_ID, SPARE_ID), (SPARE_ID, EMERGENCY_ID)] {
+        let at = |x: u64| -> Result<ProjectivePoint> {
+            Ok(pa * lagrange_at(x, ia, ib)? + pb * lagrange_at(x, ib, ia)?)
+        };
+        if at(0)? != group_public.to_projective() {
+            continue;
+        }
+        let point = |p: ProjectivePoint| crate::group::pk(p);
+        let public = PublicShares {
+            epoch: a.epoch,
+            threshold: 2,
+            group_public: *group_public,
+            verification_shares: [(1, point(at(1)?)?), (ia, point(pa)?), (ib, point(pb)?)]
+                .into_iter()
+                .collect(),
+        };
+        let share = |id, secret| KeyShare {
+            id,
+            secret,
+            public: public.clone(),
+        };
+        let (ka, kb) = (share(ia, a.secret), share(ib, b.secret));
+        return Ok(if ia == EMERGENCY_ID {
+            (ka, kb)
+        } else {
+            (kb, ka)
+        });
+    }
+    Err(Error::OtherVault)
+}
+
+/// The Lagrange coefficient at `x` of the share with id `i`, over the ids
+/// `i` and `j`: `(x - j) / (i - j)`.
+fn lagrange_at(x: u64, i: DeviceId, j: DeviceId) -> Result<Scalar> {
+    let (x, i, j) = (
+        Scalar::from(x),
+        Scalar::from(i as u64),
+        Scalar::from(j as u64),
+    );
+    let inv = Option::<Scalar>::from((i - j).invert()).ok_or(Error::BadDeviceId)?;
+    Ok((x - j) * inv)
 }
 
 // ---------------------------------------------------------------- the picture

@@ -1,0 +1,323 @@
+# Hybrid post-quantum design (proposal)
+
+Status: **step 1 of section 10 built, not used by any format yet.**
+`seal3.rs` (hybrid seal, 5.1) and `group::VaultCurve`, which runs
+`sharing` and `unlock` on P-256 (every current format) or P-384. Tests:
+`tests/seal3.rs`, `tests/curve_p384.rs`. Written 2026-12-03. Section numbers
+like 6.7 refer to `docs/SPEC.md`. Statements marked **[unverified]** are
+about platforms and nobody has checked them on a device.
+
+## 1. Why
+
+On 2026-12-02 the NSA published an advisory urging an immediate move to
+post-quantum cryptography. Its inventory step flags elliptic curves other
+than P-384 or P-521, and EdDSA. A joint statement says AI labs disclosed
+"recent discoveries" affecting some cryptographic systems, without naming
+any. No break of P-256 has been published (cipher.fail, checked 2026-12-03).
+Valsorda reads the advisory as meaning that P-256 and Curve25519 may be
+weaker than assumed, maybe even to classical computers, and that P-384 is
+only a stopgap.
+
+This design assumes the worst case: **someone can compute discrete logs on
+P-256, now or soon, and may already be recording ciphertext.** It must still
+hold if ML-KEM or ML-DSA turns out to be broken, so every primitive is
+**hybrid**: a classical half and a post-quantum half, and an attacker has to
+break both.
+
+## 2. What a P-256 break gives an attacker today
+
+Ordered by how bad it is. "Harvest" means data recorded now and opened later.
+
+| # | What the attacker holds | What a P-256 break gives | Harvest? |
+|---|---|---|---|
+| 1 | Any copy of a vault log and its `VaultPublic`. That includes a stolen device, a device backup (iCloud, Time Machine), a synced file or an exported backup (6.17). | `e` from `E = e·G`, so **every record, file key and backup in that vault**. `x` from `P`, so the wrapped `e` too. | **Yes** |
+| 2 | Recorded automatic sync traffic. Its offer is sent in the clear (APP-PROTOCOL "sync"), so the QR secret is not secret. | Session keys from the ephemeral ECDH, so everything sent over that session. | **Yes** |
+| 3 | Recorded traffic of a session started from a QR code. | Nothing new, unless the attacker also saw the QR code. The 16-byte QR secret is the HKDF salt (6.2), and it never crosses the network. | Mostly no |
+| 4 | A stolen device | The device key's private half from its public half, then the quick store, the vault slots (6.9) and the key share, with no biometrics. | Needs the device |
+| 5 | A live position on the network | The ability to forge identity signatures (impersonating a paired device) and to forge retirements (deleting records on other devices). | No, needs a live break |
+| 6 | A user's passkeys | The ability to forge ES256 sign-ins. Relying parties set this algorithm (WebAuthn), not Vulti. | No |
+
+Row 1 is the main problem. Encrypting entries to the public key `E` is what
+makes adding while locked possible (6.5). It also means anyone holding the
+public material and the log can open it once the discrete log on P-256 falls.
+
+## 3. Choices
+
+### 3.1 Algorithms
+
+| Use | Classical half | Post-quantum half |
+|---|---|---|
+| Encrypting to a vault or a device (replaces ECIES, 6.1) | ECDH | ML-KEM-768 (FIPS 203) |
+| Signatures (identity, retirements) | ECDSA | ML-DSA-65 (FIPS 204) |
+| Combining the two halves into a key | HKDF-SHA256 over both shared secrets **and** both ciphertexts and public keys | n/a |
+| Symmetric | ChaCha20-Poly1305 / XChaCha20-Poly1305, unchanged (256-bit keys are already post-quantum) | n/a |
+
+**Curve for the classical half:**
+- **P-384 for every key the core holds in software:** the threshold key `x`,
+  the entry key `e`, the retire key and the seal ephemerals. The NSA still
+  approves P-384, and every format changes anyway, so moving costs little
+  extra. The RustCrypto `p384` crate has the same API as `p256`.
+- **P-256 only where hardware requires it:** the identity key and the device
+  key. The Secure Enclave, StrongBox and TPM keys are P-256 (5.1).
+
+**Parameter sets.** Use ML-KEM-768 and ML-DSA-65, the sets Apple's Secure
+Enclave and X-Wing use. CNSA 2.0 asks National Security Systems for 1024 and
+87. That would add about 480 bytes per sealed record and 1.3 KB per
+signature, and Vulti is not an NSS. This is a decision to make (section 9).
+
+**Rust crates.**
+- Use `libcrux-ml-kem`, which is formally verified, and `libcrux-ml-dsa`.
+- RustCrypto's `ml-kem` is a pre-release (0.3.0-pre) and its `ml-dsa` is at
+  0.1. No independent audit of either was found.
+- Pin exact versions and keep the known-answer tests from FIPS 203 and 204
+  in `crates/vulti-core/tests`.
+
+### 3.2 Platform post-quantum keys
+
+| Platform | ML-KEM in hardware | ML-DSA in hardware | Fallback |
+|---|---|---|---|
+| Apple (iOS / macOS 26+) | `SecureEnclave.MLKEM768` | `SecureEnclave.MLDSA65` | none needed. The Enclave has no one-time keys, so ephemerals stay in software. |
+| Android 17+ | not exposed to apps | ML-DSA-65 / 87 in Keystore (TEE). StrongBox support is unconfirmed **[unverified]**. | ML-KEM key in software, wrapped under a Keystore AES-256-GCM key that requires user authentication (StrongBox if present) |
+| Android ≤ 16 | no | no | Both keys in software, wrapped as above |
+| TPM 2.0 v1.85 | ML-KEM | ML-DSA | n/a |
+| Older TPM (almost every machine today) | no | no | Both keys in software, sealed to the TPM under the same policy as the device key |
+
+The wrapping key is AES, which is already post-quantum. So a software
+post-quantum key at rest is as safe as the hardware gate around it. While in
+use it sits in process memory, like the key share today (5.1). That is weaker
+than the Enclave on Apple, but malware inside the app is already outside
+the threat model (4.2).
+
+## 4. Per-device keys
+
+Every device gains two keys and keeps its P-256 keys:
+
+- **Identity key** = P-256 ECDSA (as now) **+ ML-DSA-65**. A handshake
+  signature is valid only if **both** signatures verify. The roster stores
+  both public keys (about 2 KB per device).
+- **Device key** = P-256 ECDH (as now) **+ ML-KEM-768**, gated on approval
+  the same way.
+
+### 4.1 Quick tier and vault slots (6.7, 6.9)
+
+When the device key is created, the device encapsulates to its own ML-KEM
+key once and stores the ciphertext `c_q`. Then:
+
+```text
+K_q   = ML-KEM.Decaps(device KEM key, c_q)              (one approval, as now)
+z_ec  = x( device P-256 key · HashToCurve(input) )      (as now, P-256 hardware)
+z_pq  = HMAC-SHA256(K_q, dst || input)
+tag   = HKDF(z_ec || z_pq, "vulti/quick/tag/v3")        (likewise key, host-tag, host-key)
+```
+
+The vault slot derivation (6.9) does the same with its own DST. With the
+P-256 key intact, each lookup still needs one hardware operation per site,
+as now. If P-256 falls, a stolen device still needs `K_q`, and getting it
+takes the device passcode or biometrics. The cost: during an approval `K_q`
+is in app memory and could compute every site's `z_pq`. That only matters
+to malware present at the moment of approval, which 10.1 already excludes.
+
+On Android and TPM, a hardware **HMAC** key with user authentication would
+keep one hardware operation per site even for the post-quantum half. This
+improvement is optional (section 9).
+
+### 4.2 Sealing to a device
+
+`share::seal_to_device` (share packages, unsynced notes) uses the hybrid
+seal of section 5.1 to the device's P-256 key and its ML-KEM key.
+
+## 5. Vault keys (version 3)
+
+### 5.1 Hybrid seal (replaces 6.1)
+
+To seal `m` to a hybrid public key `(Q, ek)`:
+
+1. Random `r`, `R = r·G`, `Z = r·Q` (P-384, or P-256 for a device key).
+2. `(ct, ss) = ML-KEM.Encaps(ek)`.
+3. `k = HKDF-SHA256(salt none, ikm = Z || ss, info = "vulti/seal/v3" ||
+   R || ct || Q || SHA-256(ek))`.
+4. Output `0x03 || R || ct || ChaCha20-Poly1305(k, nonce 0, m, aad)`.
+
+This adds about 1.1 KB per seal. A record grows from about 33 + n bytes to
+about 1.2 KB + n.
+
+### 5.2 Vault secret and what is derived from it
+
+The single random scalar `e` becomes a random 32-byte **vault secret `m`**.
+Every vault key is derived from it:
+
+```text
+m (32 random bytes)
+  ├─ e        = hash_to_scalar_P384("vulti/entry-key/v3", m)  → E = e·G
+  ├─ (dk, ek) = ML-KEM.KeyGen(seed = HKDF(m, "vulti/entry-kem/v3", 64 bytes))
+  ├─ retire   = ECDSA-P384(HKDF(m, "vulti/retire-ec/v3")) + ML-DSA-65(seed = HKDF(m, "vulti/retire-pq/v3"))
+  ├─ author   = HKDF(m, "vulti/author-key/v3")      (HMAC, symmetric, already PQ)
+  └─ local    = HKDF(m, "vulti/local/v3/" || label)
+```
+
+- `VaultPublic` v3 = `{E, ek, retire_ec_public, retire_pq_public, wrapped_m}`,
+  about 3.3 KB.
+- A locked device adds an entry by sealing to `(E, ek)`. Adding while locked
+  works as before.
+
+**Retirement batches.** An ML-DSA-65 signature is 3.3 KB, so one per record
+would bloat the log. A reconcile signs one **batch** instead: a list of
+record ids plus a counter, with both signatures. `VaultLog` stores batches,
+and a record is retired when any valid batch lists it.
+
+### 5.3 Wrapping `m`: threshold ECDH plus a Shamir key
+
+No practical threshold ML-KEM exists. Shamir secret sharing itself is
+information-theoretic, though: it holds even against a quantum computer.
+
+- Each member `j` gets, as now, its share `s_j` of `x` (P-384, Feldman
+  commitments, DLEQ proofs on unlock). It also gets **`k_j`, a 2-of-n Shamir
+  share of a random scalar `k`**, over the P-384 scalar field. This reuses
+  `lagrange_at_zero` in `group.rs`.
+- **No commitments to `k` are ever published.** `k·G` would give `k` away
+  under the attack being defended against.
+- `wrapped_m = 0x03 || R || ChaCha20-Poly1305(KDF(x·R || k || R || P,
+  "vulti/vault-key/v3"), m)`.
+- **Unlock:** the companion sends its DLEQ-proved partial `s_j·R`, as now,
+  **and** its `k_j`, inside a hybrid session (section 6). The requesting
+  device combines both and opens `m`.
+- A wrong `k_j` makes the AEAD fail. It cannot be attributed, but with a
+  threshold of 2 the requester knows its own share is right.
+
+What the requester learns is `k`, and today it already learns `e`, which
+gives more. So this grants nothing new. A captured `k_j` can be reused until
+the next rekey, just as a captured partial can be reused until the next
+reshare (issue 3).
+
+`KeyShare` gains `pq: Scalar` (32 bytes). It goes wherever `s_j` goes: the
+vault slot, the emergency key and the backup.
+
+### 5.4 Rekey: how shares are dealt (replaces DKG and reshare for `k`)
+
+Every flow that deals shares has an unlocked host: setup (the creating
+device), Add device, emergency-key export, Make new keys. That host already
+holds `m` and could do anything with it, so it acts as a **trusted dealer**:
+
+1. It picks fresh `x'` and `k'`, and keeps or rotates `m` (section 8).
+2. It deals `s'_j` with Feldman commitments, as setup does now, and `k'_j`
+   with no commitments, to every member, inside hybrid sessions. A member
+   that is not present gets its shares sealed to its device's hybrid key
+   (section 4.2), delivered at its next sync.
+3. It writes the new `wrapped_m` and bumps the epoch.
+4. Each member checks its `s'_j` against the commitments. The pair present
+   does a test unlock before the old material is deleted.
+
+Old shares become useless because `wrapped_m` changed, not just because the
+epoch did. This replaces the two-dealer reshare (6.8) for the new format.
+The commitment check in 6.8 that stops a participant from dealing a wrong
+share is no longer needed: the dealer is the unlocked host, which the threat
+model already trusts (4.2, "compromised device at creation").
+
+## 6. Handshake (replaces part of 6.2)
+
+The ML-KEM ephemeral rides the existing three messages, so there is **no
+extra round trip and the QR code does not grow**:
+
+- **Offer (QR), version 0x02:** the 33-byte identity key is replaced by a
+  32-byte `id_fp = SHA-256("vulti/id/v3" || P-256 identity || ML-DSA
+  identity)`. The full keys come in-band. On first pairing, the responder
+  checks them against `id_fp` from the QR it scanned.
+- **Response:** as now, plus the responder's full identity keys and a fresh
+  ML-KEM-768 encapsulation key `ek_r` (software, one-time). `th1` covers them.
+  The responder signs `th1` with **both** identity keys.
+- **Finish:** the initiator encapsulates to `ek_r` and sends `ct` and its
+  full identity keys. It signs `th2 = SHA-256(th1 || ct)` with both keys.
+- **Session keys:** `HKDF(salt = QR secret, ikm = ECDH_x || ss_kem || th2)`.
+  The confirm values are derived as now from the pre-KEM keys, and both
+  sides also check `th2` through the signatures. Nothing is sent before the
+  finish except handshake data.
+
+This fixes row 2 (automatic sync) and adds post-quantum strength to row 3.
+
+## 7. Other places that change
+
+| Where | Change |
+|---|---|
+| `seal.rs`, everything that calls it (records, activity cells 6.19, share packages 6.11, backup header 6.17, emergency key payload) | Hybrid seal 5.1 |
+| `vault.rs`, `sync.rs` | v3 `VaultPublic`, derivation from `m`, retirement batches |
+| `unlock.rs`, `sharing.rs`, `group.rs` | Made generic over the curve (P-384 for the vault); `KeyShare.pq`; trusted-dealer rekey |
+| `pairing.rs` | Section 6; roster with two keys per device |
+| `quick.rs`, `vaults.rs` | Section 4.1 derivation; store `"v": 3` |
+| `emergency.rs`, picture | The payload grows by 32 bytes (`k_4`) and P-384 scalars are 48 bytes. Check that the picture form still has room **[open]**. |
+| Apple `DeviceKeys.swift` | Add `SecureEnclave.MLKEM768`, `SecureEnclave.MLDSA65` |
+| Android `Keys.kt` | Android 17+: ML-DSA via `KeyPairGenerator`; otherwise software keys wrapped by Keystore AES |
+| Desktop `TpmWire.kt`, `WindowsKeys.kt` | v1.85 commands where present, else software keys sealed to the TPM |
+| `passkey.rs` | No change. ES256 stays until relying parties accept ML-DSA. |
+
+## 8. Migration of an existing vault
+
+Old vaults cannot be fixed in place. Every copy of `E` and `P` that already
+exists exposes `e` and `x`, so the vault secret must be **rotated**, not
+re-wrapped.
+
+0. **All of a vault's devices run v3-capable code** before any of them
+   migrates. Peers advertise this in `hello`. A v2 device cannot read a v3
+   vault.
+1. **Hybrid handshake first.** It can ship before anything else, and it
+   protects everything sent from then on, automatic sync included.
+2. **Device keys.** Each device creates its ML-KEM and ML-DSA keys. The new
+   identity keys are pinned at the next linked session, signed by the old
+   P-256 identity key, which is still trusted today.
+3. **"Upgrade vault security"**, in one ceremony at a full unlock:
+   - new `m'`, a rekey (5.4) to every member, every record re-sealed to the
+     v3 keys, and one retirement batch for every old record;
+   - **the emergency key, or both keys of a one-device vault, are made again
+     in the same flow.** The old keys hold no `k_j`, so they cannot open a
+     v3 vault. Leaving the v1 wrapping in place to keep them working would
+     leave row 1 open.
+4. **Proposals in flight.** For 90 days the v3 unlocked state also keeps the
+   old `e`, inside the `m'` payload, so proposals sealed to the old `E` by a
+   device that was offline can still be read. Then it is dropped.
+5. **Quick stores and vault slots** are rebuilt and rewritten with the v3
+   derivation at each device's next unlock.
+
+**What migration cannot fix:**
+- Copies of old vault material made before the upgrade stay open to a
+  P-256 break: device backups, exported backups (6.17), old synced files.
+- The app should tell the user this and offer to delete old exported
+  backups it knows about.
+- The old printed or picture emergency keys still open old backups. The app
+  should tell the user to destroy them.
+
+## 9. Decisions
+
+Decided 2026-12-03: P-384 for the software classical half, ML-KEM-768 /
+ML-DSA-65, libcrux (`libcrux-ml-kem` 0.0.12, pinned). Items 3 and 4 are
+still open.
+
+1. **Classical half for software keys:** P-384 (decided).
+   P-384 makes the group code generic, but the migration needs a rekey
+   either way.
+2. **Parameter sets:** ML-KEM-768 / ML-DSA-65 (decided).
+3. **Emergency keys must be made again during the upgrade.** This is
+   required, not optional. The decision is the wording, and whether to
+   block other vault use until it is done.
+4. **Android and TPM:** a hardware HMAC for the quick tier's post-quantum
+   half (stronger), or the uniform `K_q` design of 4.1 (simpler).
+5. **Crates:** libcrux (decided). RustCrypto `ml-kem` is a dev-dependency
+   only, as an independent implementation the tests cross-check against.
+
+## 10. Order of work
+
+1. The hybrid seal, the KEM combiner and the known-answer tests in the core;
+   making the group generic over the curve.
+2. The handshake (section 6), all platforms. This can ship by itself.
+3. Platform post-quantum device keys and the roster upgrade.
+4. Vault v3: derivation, batches, the `k` shares, rekey, migration,
+   re-issuing the emergency key.
+5. Quick and slot v3 derivation.
+6. Update `docs/SPEC.md` and `docs/APP-PROTOCOL.md`, then remove this file.
+
+## Sources
+
+- NSA advisory, through F. Valsorda, "What to Make of the NSA Advisory", <https://words.filippo.io/nsa-advisory/>
+- Is Crypto Broken Yet, P-256: <https://cipher.fail/ecc-p256/>
+- Apple CryptoKit `SecureEnclave.MLKEM768`: <https://developer.apple.com/documentation/cryptokit/secureenclave/mlkem768>; quantum-secure workflows: <https://developer.apple.com/documentation/cryptokit/enhancing-your-app-s-privacy-and-security-with-quantum-secure-workflows>
+- Android 17 ML-DSA in Keystore: <https://blog.google/security/security-for-the-quantum-era-implementing-post-quantum-cryptography-in-android/>
+- TCG TPM 2.0 v1.85 with ML-KEM and ML-DSA: <https://trustedcomputinggroup.org/new-computing-specification-implements-pqc-measures-to-protect-users-from-quantum-attacks/>
+- State of PQC in Rust: <https://www.projecteleven.com/blog/the-state-of-post-quantum-cryptography-in-rust-the-belt-is-vacant>

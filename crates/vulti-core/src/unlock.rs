@@ -11,87 +11,89 @@
 //! [`partial_unlock`].
 
 use crate::error::{Error, Result};
-use crate::group::{check_ids, enc, hash_to_scalar, lagrange_at_zero, pk, DeviceId};
+use crate::group::{check_ids, lagrange_at_zero, DeviceId, VaultCurve};
 use crate::sharing::{KeyShare, PublicShares};
+use p256::elliptic_curve::group::Group;
 use p256::elliptic_curve::Field;
-use p256::{ProjectivePoint, PublicKey, Scalar};
+use p256::NistP256;
 use rand_core::CryptoRngCore;
 use serde::{Deserialize, Serialize};
+use zeroize::Zeroize;
 
 const DLEQ_DST: &[u8] = b"vulti/unlock-dleq/v1";
 
 /// Chaum-Pedersen proof that the partial used the device's real share.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct DleqProof {
-    pub a1: PublicKey,
-    pub a2: PublicKey,
-    pub s: Scalar,
+#[serde(bound = "")]
+pub struct DleqProof<C: VaultCurve = NistP256> {
+    pub a1: C::Public,
+    pub a2: C::Public,
+    pub s: C::Scalar,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct PartialUnlock {
+#[serde(bound = "")]
+pub struct PartialUnlock<C: VaultCurve = NistP256> {
     pub id: DeviceId,
     pub epoch: u32,
-    pub point: PublicKey,
-    pub proof: DleqProof,
+    pub point: C::Public,
+    pub proof: DleqProof<C>,
 }
 
-fn challenge(
+fn challenge<C: VaultCurve>(
     id: DeviceId,
-    vs: &PublicKey,
-    ephemeral: &PublicKey,
-    point: &PublicKey,
-    a1: &PublicKey,
-    a2: &PublicKey,
-) -> Scalar {
-    hash_to_scalar(
+    vs: &C::Public,
+    ephemeral: &C::Public,
+    point: &C::Public,
+    a1: &C::Public,
+    a2: &C::Public,
+) -> C::Scalar {
+    C::hash_to_scalar(
         DLEQ_DST,
         &[
             &[id],
-            &enc(vs),
-            &enc(ephemeral),
-            &enc(point),
-            &enc(a1),
-            &enc(a2),
+            &C::encode(vs),
+            &C::encode(ephemeral),
+            &C::encode(point),
+            &C::encode(a1),
+            &C::encode(a2),
         ],
     )
 }
 
 /// This device's contribution to opening the blob with `ephemeral`.
-pub fn partial_unlock(
-    share: &KeyShare,
-    ephemeral: &PublicKey,
+pub fn partial_unlock<C: VaultCurve>(
+    share: &KeyShare<C>,
+    ephemeral: &C::Public,
     rng: &mut impl CryptoRngCore,
-) -> Result<PartialUnlock> {
+) -> Result<PartialUnlock<C>> {
     let vs = share
         .public
         .verification_shares
         .get(&share.id)
         .ok_or(Error::BadDeviceId)?;
-    let point = pk(ephemeral.to_projective() * share.secret)?;
-    let k = Scalar::random(&mut *rng);
-    let a1 = pk(ProjectivePoint::GENERATOR * k)?;
-    let a2 = pk(ephemeral.to_projective() * k)?;
-    let c = challenge(share.id, vs, ephemeral, &point, &a1, &a2);
+    let point = C::public(C::point(ephemeral) * share.secret)?;
+    let mut k = C::Scalar::random(&mut *rng);
+    let a1 = C::public(C::Point::generator() * k)?;
+    let a2 = C::public(C::point(ephemeral) * k)?;
+    let c = challenge::<C>(share.id, vs, ephemeral, &point, &a1, &a2);
+    let s = k + c * share.secret;
+    k.zeroize();
     Ok(PartialUnlock {
         id: share.id,
         epoch: share.public.epoch,
         point,
-        proof: DleqProof {
-            a1,
-            a2,
-            s: k + c * share.secret,
-        },
+        proof: DleqProof { a1, a2, s },
     })
 }
 
 /// Verify and combine partials into the Diffie-Hellman point, ready for
 /// [`crate::seal::open_with_shared`].
-pub fn combine(
-    public: &PublicShares,
-    ephemeral: &PublicKey,
-    partials: &[PartialUnlock],
-) -> Result<PublicKey> {
+pub fn combine<C: VaultCurve>(
+    public: &PublicShares<C>,
+    ephemeral: &C::Public,
+    partials: &[PartialUnlock<C>],
+) -> Result<C::Public> {
     let need = public.threshold as usize;
     if partials.len() < need {
         return Err(Error::NotEnoughDevices {
@@ -102,7 +104,7 @@ pub fn combine(
     let used = &partials[..need];
     let ids: Vec<DeviceId> = used.iter().map(|p| p.id).collect();
     check_ids(&ids)?;
-    let mut acc = ProjectivePoint::IDENTITY;
+    let mut acc = C::Point::identity();
     for p in used {
         if p.epoch != public.epoch {
             return Err(Error::EpochMismatch);
@@ -111,15 +113,13 @@ pub fn combine(
             .verification_shares
             .get(&p.id)
             .ok_or(Error::BadPartial(p.id))?;
-        let c = challenge(p.id, vs, ephemeral, &p.point, &p.proof.a1, &p.proof.a2);
-        let ok1 = ProjectivePoint::GENERATOR * p.proof.s
-            == p.proof.a1.to_projective() + vs.to_projective() * c;
-        let ok2 = ephemeral.to_projective() * p.proof.s
-            == p.proof.a2.to_projective() + p.point.to_projective() * c;
+        let c = challenge::<C>(p.id, vs, ephemeral, &p.point, &p.proof.a1, &p.proof.a2);
+        let ok1 = C::Point::generator() * p.proof.s == C::point(&p.proof.a1) + C::point(vs) * c;
+        let ok2 = C::point(ephemeral) * p.proof.s == C::point(&p.proof.a2) + C::point(&p.point) * c;
         if !(ok1 && ok2) {
             return Err(Error::BadPartial(p.id));
         }
-        acc += p.point.to_projective() * lagrange_at_zero(p.id, &ids)?;
+        acc += C::point(&p.point) * lagrange_at_zero::<C>(p.id, &ids)?;
     }
-    pk(acc)
+    C::public(acc)
 }

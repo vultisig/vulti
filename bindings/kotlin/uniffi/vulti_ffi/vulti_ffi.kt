@@ -903,6 +903,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_reshare_finalize(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_restore_unlock(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_roster_fingerprint(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_seal_device_package(
@@ -1382,7 +1384,7 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_vulti_ffi_fn_method_unlockedvault_add_activity(`ptr`: Long,`vault`: Long,`log`: Long,`device`: Byte,`events`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
     ): Byte
-    external fun uniffi_vulti_ffi_fn_method_unlockedvault_backup_header(`ptr`: Long,`vault`: Long,`log`: Long,`blobs`: RustBuffer.ByValue,`withFiles`: Byte,`now`: Long,uniffi_out_err: Pointer, 
+    external fun uniffi_vulti_ffi_fn_method_unlockedvault_backup_header(`ptr`: Long,`vault`: Long,`share`: Long,`log`: Long,`blobs`: RustBuffer.ByValue,`withFiles`: Byte,`now`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_method_unlockedvault_code_pieces(`ptr`: Long,`entries`: RustBuffer.ByValue,`me`: Byte,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1584,6 +1586,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_reshare_finalize(`deviceId`: Byte,`oldPublicShares`: RustBuffer.ByValue,`participants`: RustBuffer.ByValue,`dealings`: RustBuffer.ByValue,`sharesForMe`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Long
+    external fun uniffi_vulti_ffi_fn_func_restore_unlock(`head`: RustBuffer.ByValue,`a`: Long,`b`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_roster_fingerprint(`devices`: RustBuffer.ByValue,`vaultPublicKey`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_seal_device_package(`deviceKey`: RustBuffer.ByValue,`package`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1937,6 +1941,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_reshare_finalize() and 0xFFFF) != 289) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_func_restore_unlock() and 0xFFFF) != 6911) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_func_roster_fingerprint() and 0xFFFF) != 13249) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2159,7 +2166,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_add_activity() and 0xFFFF) != 18377) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_backup_header() and 0xFFFF) != 7601) {
+    if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_backup_header() and 0xFFFF) != 65115) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_code_pieces() and 0xFFFF) != 64919) {
@@ -7626,8 +7633,12 @@ public interface UnlockedVaultInterface {
      * blob of `blobs` unchanged and in that order. `blobs` are the blobs
      * this device holds of `VaultContents.blobs`, or none with
      * `with_files = false`. `now` is Unix seconds.
+     *
+     * `share` is this device's share: the file carries the vault's public
+     * part (its threshold key and sealed entry key, version 2), for a
+     * restore on a new device with two keys (`restore_unlock`).
      */
-    fun `backupHeader`(`vault`: Vault, `log`: VaultLog, `blobs`: List<BackupBlob>, `withFiles`: kotlin.Boolean, `now`: kotlin.ULong): kotlin.ByteArray
+    fun `backupHeader`(`vault`: Vault, `share`: KeyShare, `log`: VaultLog, `blobs`: List<BackupBlob>, `withFiles`: kotlin.Boolean, `now`: kotlin.ULong): kotlin.ByteArray
     
     /**
      * [entries] as device [me] (its roster id) puts them in its quick
@@ -7871,8 +7882,12 @@ open class UnlockedVault: Disposable, AutoCloseable, UnlockedVaultInterface
      * blob of `blobs` unchanged and in that order. `blobs` are the blobs
      * this device holds of `VaultContents.blobs`, or none with
      * `with_files = false`. `now` is Unix seconds.
+     *
+     * `share` is this device's share: the file carries the vault's public
+     * part (its threshold key and sealed entry key, version 2), for a
+     * restore on a new device with two keys (`restore_unlock`).
      */
-    @Throws(VultiException::class)override fun `backupHeader`(`vault`: Vault, `log`: VaultLog, `blobs`: List<BackupBlob>, `withFiles`: kotlin.Boolean, `now`: kotlin.ULong): kotlin.ByteArray {
+    @Throws(VultiException::class)override fun `backupHeader`(`vault`: Vault, `share`: KeyShare, `log`: VaultLog, `blobs`: List<BackupBlob>, `withFiles`: kotlin.Boolean, `now`: kotlin.ULong): kotlin.ByteArray {
             return FfiConverterByteArray.lift(
     callWithHandle {
     uniffiRustCallWithError(VultiException) { _status ->
@@ -7880,6 +7895,7 @@ open class UnlockedVault: Disposable, AutoCloseable, UnlockedVaultInterface
         it,
         
         FfiConverterTypeVault.lower(`vault`),
+        FfiConverterTypeKeyShare.lower(`share`),
         FfiConverterTypeVaultLog.lower(`log`),
         FfiConverterSequenceTypeBackupBlob.lower(`blobs`),
         FfiConverterBoolean.lower(`withFiles`),
@@ -11651,6 +11667,81 @@ public object FfiConverterTypeRecentUse: FfiConverterRustBuffer<RecentUse> {
 
 
 /**
+ * Restore on a new device (docs/SPEC.md 6.27): a one-device vault from a
+ * backup's head (preamble and head, as for `open_backup`) and its two keys,
+ * in either order. The keys become shares 4 and 5; with them the entry
+ * key opens and the vault's public material is rebuilt. Then open the
+ * head with `unlocked.open_backup(vault, head)`, and reshare locally from
+ * `[4, 5]` to `[1, 4, 5]` (`ReshareSession` for each key,
+ * `new_keys_finalize` for 1, 4 and 5). Errors (`Other`): "these keys
+ * weren't made together" (different epochs), "this backup is from another
+ * vault, or it was changed" (the keys don't open it), "this backup is from
+ * an older Vulti and can't be restored on a new device" (version 1), "this
+ * file is not a Vulti backup".
+ */
+data class RestoredPair (
+    /**
+     * The QR key's share (4) and the picture key's (5), whichever key was which.
+     */
+    var `key`: KeyShare
+    , 
+    var `spare`: KeyShare
+    , 
+    var `vault`: Vault
+    , 
+    var `unlocked`: UnlockedVault
+    
+): Disposable{
+    
+
+    
+
+    
+    @Suppress("UNNECESSARY_SAFE_CALL") // codegen is much simpler if we unconditionally emit safe calls here
+    override fun destroy() {
+        
+    Disposable.destroy(
+        this.`key`,
+        this.`spare`,
+        this.`vault`,
+        this.`unlocked`
+    )
+    }
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRestoredPair: FfiConverterRustBuffer<RestoredPair> {
+    override fun read(buf: ByteBuffer): RestoredPair {
+        return RestoredPair(
+            FfiConverterTypeKeyShare.read(buf),
+            FfiConverterTypeKeyShare.read(buf),
+            FfiConverterTypeVault.read(buf),
+            FfiConverterTypeUnlockedVault.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: RestoredPair) = (
+            FfiConverterTypeKeyShare.allocationSize(value.`key`) +
+            FfiConverterTypeKeyShare.allocationSize(value.`spare`) +
+            FfiConverterTypeVault.allocationSize(value.`vault`) +
+            FfiConverterTypeUnlockedVault.allocationSize(value.`unlocked`)
+    )
+
+    override fun write(value: RestoredPair, buf: ByteBuffer) {
+            FfiConverterTypeKeyShare.write(value.`key`, buf)
+            FfiConverterTypeKeyShare.write(value.`spare`, buf)
+            FfiConverterTypeVault.write(value.`vault`, buf)
+            FfiConverterTypeUnlockedVault.write(value.`unlocked`, buf)
+    }
+}
+
+
+
+/**
  * A scanned QR, split into the part for `read_offer` / `SessionResponder`
  * and the vault it is for.
  */
@@ -15101,6 +15192,20 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         FfiConverterByteArray.lower(`participants`),
         FfiConverterSequenceByteArray.lower(`dealings`),
         FfiConverterMapUByteByteArray.lower(`sharesForMe`),_status)
+}
+    )
+    }
+    
+
+    @Throws(VultiException::class) fun `restoreUnlock`(`head`: kotlin.ByteArray, `a`: EmergencyKey, `b`: EmergencyKey): RestoredPair {
+            return FfiConverterTypeRestoredPair.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_restore_unlock(
+    
+        
+        FfiConverterByteArray.lower(`head`),
+        FfiConverterTypeEmergencyKey.lower(`a`),
+        FfiConverterTypeEmergencyKey.lower(`b`),_status)
 }
     )
     }
