@@ -686,6 +686,13 @@ class AutoSync(
             return saves.map { it.id } to fields(saves, vaults.inboxDone())
         }
 
+        /** Saves made since the first message, for an unlocked host (`device_more`), with their ids; null when none are new. */
+        fun more(): Pair<List<String>, JsonObject>? {
+            val saves = vaults.mainSaves().filter { it.hash !in known }
+            if (saves.isEmpty()) return null
+            return saves.map { it.id } to fields(saves, emptyList())
+        }
+
         /** This side's `inbox`: everything new to the other side, or null when nothing is ([always]: send anyway). */
         fun next(always: Boolean): JsonObject? {
             val saves = vaults.mainSaves().filter { it.hash !in known }
@@ -1055,6 +1062,13 @@ class AutoSync(
                     hello = m
                     serveHello()
                 }
+                "device_more" -> {
+                    // Saves the guest made after its hello: taken in, then answered so it lets them go.
+                    val k = key ?: return
+                    if (!answered || session.isLocked) return
+                    takeSaves(m)
+                    sendPackage(k, sent[hex(k)]?.first ?: 0, onlyIfChanged = false)
+                }
                 "device_done" -> {
                     val name = session.contents.devices.firstOrNull { it.id.toInt() == gid }?.name?.takeIf { it.isNotBlank() } ?: peerName(state, gid)
                     try { session.noteSynced(gid, name, nowSeconds()) } catch (_: Exception) {}
@@ -1074,7 +1088,17 @@ class AutoSync(
                 seen = at to strings(h["mine"]).take(MINE_KEPT).toSet()
             }
             flushEarly()
-            // A member's saves, carried by the guest, join through the member checks; the vault's own as at an unlock.
+            takeSaves(h)
+            sendPackage(k, heldSeq(h), onlyIfChanged = false)
+            answered = true
+        }
+
+        /**
+         * The guest's saves, from its `device_hello` or a later `device_more`:
+         * a member's, carried by the guest, join through the member checks;
+         * the vault's own as at an unlock. The files among them are asked for.
+         */
+        private fun takeSaves(h: JsonObject) {
             val raw = (h["saves"] as? List<*>).orEmpty().take(MAX_SHARE_SAVES)
             val members = strings(h["members"])
             val mark = Vaults.inboxMark(session.vaultBytes)
@@ -1088,8 +1112,6 @@ class AutoSync(
             }
             try { session.takeInInbox(own) } catch (_: Exception) {}
             if (forMembers.isNotEmpty()) try { session.takeIn(forMembers) } catch (_: Exception) {}
-            sendPackage(k, heldSeq(h), onlyIfChanged = false)
-            answered = true
             // The files among them: their blobs are on the guest only.
             val named = strings(h["blobs"]).toHashSet()
             try { pipe.want(session.missingBlobs().filter { it in named }) } catch (_: Exception) {}
@@ -1400,14 +1422,19 @@ class AutoSync(
             try { vaults.saveNews(n.coerceIn(0, 1_000_000).toInt()) } catch (_: Exception) {}
         }
 
+        /** The host answered (a package or `device_same`) at least once. */
+        private var answeredOnce = false
+
         /** The host took them in before it answered: on the done list, out of the inbox. */
-        private fun took() { sentIds?.let { vaults.settleInbox(it) }; sentIds = null }
+        private fun took() { sentIds?.let { vaults.settleInbox(it) }; sentIds = null; answeredOnce = true }
 
         override fun onTick() {
             if (++ticks % INBOX_CHECK_TICKS != 0) return
             records.announce()
             boxes.announce()
             if (peerLocked) carrier.next(always = false)?.let { send(it) }
+            // An unlocked host: saves made since the hello go now, once it answered the last ones.
+            else if (sentIds == null && answeredOnce) carrier.more()?.let { (ids, m) -> sentIds = ids; send(mapOf("t" to "device_more") + (m - "t")) }
         }
 
         override fun handle(m: JsonObject) {

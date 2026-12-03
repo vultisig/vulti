@@ -62,7 +62,7 @@ enum SetupTest {
         check(await eventually { macStates.value?.rebuilds == 2 } && mac.auth.count == 1,
               "Mac's first rebuild with a site asks once (\(mac.auth.count))")
         let firstGet = try await mac.quick.get(site: "https://first.example/login")
-        check(firstGet == [Credential(username: "u", password: "p1", notes: "n")]
+        check(firstGet == [Credential(username: "u", password: "p1", notes: "n", recent: true)]
               && mac.auth.count == 2, "Get on the Mac finds it, with a fresh user check (\(mac.auth.count) checks)")
         macAfterSetup.lock()
         try mac.reload()

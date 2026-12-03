@@ -227,18 +227,20 @@ enum AutoSyncTest {
 
         // Recent opened on the unlocked device reaches the locked one's Get.
         let ra = EntryList.new(site: "auto-recent.example", username: "ann", password: "r-a")
-        let rb = EntryList.new(site: "auto-recent.example", username: "bob", password: "r-b")
         try await owner.save(ra)
+        try await Task.sleep(nanoseconds: 1_100_000_000) // bob is added later: first in Recent until ann is opened
+        let rb = EntryList.new(site: "auto-recent.example", username: "bob", password: "r-b")
         try await owner.save(rb)
         // Both, however the two saves fall into packages: a package that
         // arrives while a Get uses the one before must not be lost.
         check(await eventually { (try? await ShareTest.found(android, "auto-recent.example"))?.count == 2 },
               "recent: the new logins send a package")
-        owner.shareRecent([rb.id: VaultOps.now()])
+        try await Task.sleep(nanoseconds: 1_100_000_000) // an open after the adds (each add is a use too)
+        owner.shareRecent([ra.id: VaultOps.now()])
         check(await eventually { exists(android.store.main.devicePackageURL) }, "recent: a Recent change alone sends a new package")
         let byRecent = try await ShareTest.found(android, "auto-recent.example")
-        check(byRecent.map(\.username) == ["bob", "ann"] && byRecent.map(\.recent) == [true, false],
-              "recent: the locked device's Get lists the one opened elsewhere first, marked (\(byRecent.map { ($0.username, $0.recent) }))")
+        check(byRecent.map(\.username) == ["ann", "bob"] && byRecent.map(\.recent) == [true, true],
+              "recent: the locked device's Get lists the one opened elsewhere first, then the one added after it, both marked (\(byRecent.map { ($0.username, $0.recent) }))")
 
         // Codes need two devices (SPEC.md 6.23).
         var withCode = EntryList.new(site: "auto-code.example", username: "otto", password: "otp-pw")

@@ -503,6 +503,22 @@ final class LockedInboxSync: @unchecked Sendable {
         }
     }
 
+    /// Saves made since `device_hello` and not sent on this session, for an
+    /// unlocked host (`device_more`, the inbox fields with no done list),
+    /// with the entries sent; nil when none are new.
+    func more() -> (entries: [InboxEntry], message: JSON)? {
+        let entries = main.inboxEntries()
+        return lock.withLock {
+            let new = entries.filter { !known.contains($0.hash) }
+            guard !new.isEmpty else { return nil }
+            known.formUnion(new.map(\.hash))
+            var m = main.inboxFields(new, done: [], ownKey: noteKey)
+            m["t"] = "device_more"
+            m["name"] = name
+            return (new, m)
+        }
+    }
+
     /// The other side's `device_hello` or `inbox`: delete what it lists as
     /// done (and add it to the done list), keep a copy of each save not
     /// held and not done. Returns the blob ids of the copies kept that are

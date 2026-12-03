@@ -1147,27 +1147,8 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         // When it last saved the vault, and its own saves since: what is new to it is counted (SPEC.md 6.26).
         let seenAt = (dh["seen"] as? NSNumber)?.uint64Value
         let mine = Array(((dh["mine"] as? [Any]) ?? []).compactMap { $0 as? String }.prefix(SharedContainer.mineKept))
-        // 2. Its locked saves join the log, as at an unlock. A member's save
-        // it carries (`members` beside `saves`) joins through the member
-        // checks, as the member's own would ("A member, while locked").
-        let raw = Array(((dh["saves"] as? [Any]) ?? []).prefix(ShareOps.maxSaves))
-        let members = (dh["members"] as? [Any]) ?? []
-        let mark = SharedContainer.inboxMark(try device.session.stored.vault.toBytes())
-        var items: [Data] = [], forMembers: [Data] = []
-        for (i, v) in raw.enumerated() {
-            guard let item = (v as? String).flatMap({ Data(base64Encoded: $0) }), !item.isEmpty else { continue }
-            if (i < members.count ? members[i] as? String ?? "" : "").isEmpty {
-                items.append(item)
-            } else if item.count > mark.count, item.prefix(mark.count) == mark {
-                forMembers.append(Data(item.dropFirst(mark.count)))
-            }
-        }
-        // A save already in the vault, or retired there, changes nothing
-        // (`VaultLog.add` never fails): the others still count.
-        try await device.takeInInbox(items)
-        if !forMembers.isEmpty {
-            do { try await device.takeIn(forMembers) } catch { Log.net("auto: member saves: \(error)") }
-        }
+        // 2. Its locked saves join the log, as at an unlock.
+        try await takeSaves(dh)
         let session = KeptSession(channel: ch, timing: timing)
         // Then the blobs the reconcile left missing, from the guest's blob
         // store, as on a link.
@@ -1193,8 +1174,9 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         /// What went with the last package or `device_same` (`news`, `members`).
         let lastNews = Box<NSDictionary>()
         /// 3. A package, or `device_same` when it would hold what the
-        /// device has.
-        let push: @Sendable (_ first: Bool) -> Void = { [weak self] first in
+        /// device has. `answer`: the guest waits on it (its `device_more`),
+        /// so `device_same` goes even when nothing beside it changed.
+        let push: @Sendable (_ first: Bool, _ answer: Bool) -> Void = { [weak self] first, answer in
             guard let self, session.isOpen else { return }
             // The logins in the vault's Recent order, those in Recent marked,
             // so the device's locked Get lists them as this one's does.
@@ -1210,7 +1192,7 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
             if let seenAt { news["news"] = newsFor(contents, seen: seenAt, mine: mine) }
             if !first, sent.value == now {
                 // Only the count changed (a pending save came), or the members: `device_same` with them.
-                if lastNews.value != NSDictionary(dictionary: news) {
+                if answer || lastNews.value != NSDictionary(dictionary: news) {
                     lastNews.value = NSDictionary(dictionary: news)
                     send(["t": "device_same"].merging(news) { a, _ in a })
                 }
@@ -1266,7 +1248,9 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         let boxes = BoxesExchange(send: send, held: { device.heldBoxes() }, take: { d, seq, box in
             await device.takeActivityBox(device: d, seq: seq, box: box)
         })
-        let coalesce = Coalescer { push(false) }
+        let coalesce = Coalescer { push(false, false) }
+        /// The first package or `device_same` went: a `device_more` is answered from then on.
+        let answered = Box<Bool>()
         // Apart from the packages, so they never wait on the log.
         let announce = Coalescer {
             await flush()
@@ -1281,6 +1265,16 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
             if await records.handle(m) { return true }
             if await boxes.handle(m) { return true }
             if await pieces.handle(m) { return true }
+            if m.t == "device_more" {
+                // Saves the guest made after its hello: taken in, then
+                // answered so it lets them go. Their files are asked for.
+                guard answered.value == true, !device.isLocked else { return true }
+                do { try await self?.takeSaves(m) } catch { Log.net("auto: more saves: \(error)") }
+                let named = Set(((m["blobs"] as? [Any]) ?? []).compactMap { $0 as? String })
+                pieces.want(Array(await vault.missing).filter { named.contains($0) })
+                push(false, true)
+                return true
+            }
             if m.t == "device_done" {
                 // 5. Settings shows it as the device's last sync.
                 device.noteSynced(device: id, name: device.name(of: id), at: Date())
@@ -1295,10 +1289,36 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
             self?.lock.withLock { if self?.deviceSessions[id] === session { self?.deviceSessions[id] = nil } }
         })
         pieces.want(Array(await vault.missing))
-        push(true)
+        push(true, false)
+        answered.value = true
         await records.announce()
         boxes.announce()
         CodePieces.shared.opened(codes)
+    }
+
+    /// The guest's saves, from its `device_hello` or a later `device_more`:
+    /// the vault's own join the log, as at an unlock; a member's it carries
+    /// (`members` beside `saves`) join through the member checks, as the
+    /// member's own would ("A member, while locked").
+    private func takeSaves(_ m: JSON) async throws {
+        let raw = Array(((m["saves"] as? [Any]) ?? []).prefix(ShareOps.maxSaves))
+        let members = (m["members"] as? [Any]) ?? []
+        let mark = SharedContainer.inboxMark(try device.session.stored.vault.toBytes())
+        var items: [Data] = [], forMembers: [Data] = []
+        for (i, v) in raw.enumerated() {
+            guard let item = (v as? String).flatMap({ Data(base64Encoded: $0) }), !item.isEmpty else { continue }
+            if (i < members.count ? members[i] as? String ?? "" : "").isEmpty {
+                items.append(item)
+            } else if item.count > mark.count, item.prefix(mark.count) == mark {
+                forMembers.append(Data(item.dropFirst(mark.count)))
+            }
+        }
+        // A save already in the vault, or retired there, changes nothing
+        // (`VaultLog.add` never fails): the others still count.
+        try await device.takeInInbox(items)
+        if !forMembers.isEmpty {
+            do { try await device.takeIn(forMembers) } catch { Log.net("auto: member saves: \(error)") }
+        }
     }
 
     /// Delta parts a host keeps while its vault is not reconciled yet, at most.
@@ -1621,7 +1641,13 @@ final class AutoSyncGuest: @unchecked Sendable {
             drop(token)
             throw error
         }
+        /// The host answered (a package or `device_same`) at least once.
         let delivered = Box<Bool>()
+        /// The saves sent and not yet answered: the hello's, then each
+        /// `device_more`'s. Nil: none wait. Set and sent, or settled, under `moreLock`.
+        let waiting = Box<[InboxEntry]>()
+        waiting.value = items
+        let moreLock = NSLock()
         let polling = Box<Bool>()
         let poll = ctx.pollInterval
         // What this device holds of the log: the host sends what it lacks,
@@ -1660,11 +1686,15 @@ final class AutoSyncGuest: @unchecked Sendable {
                 main.rememberTailcat(m["tc"] as? String, for: host)
                 // H took the saves before it answered (its own and the
                 // copies carried here): they are in the vault now.
-                let first = delivered.value != true
-                if first {
-                    delivered.value = true
-                    main.removeItems(items.map(\.url))
-                    main.addDone(items.map(\.hash))
+                let batch: [InboxEntry]? = moreLock.withLock {
+                    defer { waiting.value = nil }
+                    return waiting.value
+                }
+                delivered.value = true
+                let first = batch != nil
+                if let batch {
+                    main.removeItems(batch.map(\.url))
+                    main.addDone(batch.map(\.hash))
                 }
                 if m.t == "device_package" {
                     guard let sealed = try? m.bytes("package"),
@@ -1690,6 +1720,21 @@ final class AutoSyncGuest: @unchecked Sendable {
             self?.drop(token)
         })
         CodePieces.shared.opened(codes)
+        // An unlocked host: saves made since the hello go as they are made
+        // (`device_more`), once it answered the last ones. A locked host
+        // swaps inboxes instead (`sync.poll`); an older host ignores it,
+        // and they go at the next session.
+        Task.detached {
+            while session.isOpen {
+                try? await Task.sleep(nanoseconds: UInt64(poll * 1_000_000_000))
+                guard session.isOpen, polling.value != true, delivered.value == true else { continue }
+                moreLock.withLock {
+                    guard waiting.value == nil, let (batch, m) = sync.more() else { return }
+                    waiting.value = batch
+                    session.send(m)
+                }
+            }
+        }
         await records.announce()
         records.poll(every: poll) { session.isOpen }
         boxes.announce()

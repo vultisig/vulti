@@ -493,8 +493,12 @@ Unlock: Add vault takes its place (Apple devices and Android).
   - **Recent** comes first: up to 5 entries of the current filter opened
     on any device of this vault, newest first, hidden while there are
     none. An entry counts as used when its detail opens, and when it is
-    added or changed on this device while unlocked; it is on top here
-    at once and on the other devices once they sync. Each device keeps its
+    added or changed anywhere: on this device or another, while locked,
+    by a member (once its pending save is accepted). A use here is on top
+    here at once and on the other devices once they sync; a change made
+    elsewhere is on top once it is in the vault, at the time it was made.
+    An import does not fill it: entries added together count only once
+    edited. Each device keeps its
     own ids and times (at most 20) with the vault's state, sealed like the
     rest of it, and syncs them in the vault as its Recent record
     (docs/APP-PROTOCOL.md "Recent"); never in a member's package. The decoy

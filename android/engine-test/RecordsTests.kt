@@ -146,6 +146,27 @@ fun recordsTest(net: LocalNet) {
         "member: M's edit waits on A as a pending save")
     check(eventually { b.vaults.news() >= 1 }, "member: and locked B's count of changes includes it (${b.vaults.news()})")
 
+    // ---- every change is a use: Recent lists it, wherever it was made ----
+    fun topRecent(d: Device) = d.vault?.contents?.recent?.firstOrNull()?.id
+    val p = a.vault!!.contents.pending.first { it.host == "first.example" && it.password == "ch4nged" }
+    Thread.sleep(1_100) // later than any open so far
+    a.vault!!.resolve(p, SaveResolution.Update(updateTarget(p.matches)!!))
+    check(eventually { topRecent(a) == x.id && topRecent(c) == x.id },
+        "recent: the member's edit, once accepted, puts the login on top of Recent on every unlocked phone")
+    Thread.sleep(1_100)
+    b.biometrics()
+    b.quick.saveLocked("third.example", "z", "l0cked-add")
+    check(eventually { a.entries().any { it.host == "third.example" } }, "recent: B's locked Add reaches unlocked A")
+    val z = a.entries().first { it.host == "third.example" }
+    check(eventually { topRecent(a) == z.id && topRecent(c) == z.id }, "recent: and tops Recent there and on C, with nobody opening it")
+    val template = a.entry(x.id)!!
+    val at = nowSeconds() + 5
+    a.vault!!.addAll((1..6).map { i ->
+        template.copy(id = "import-$i-" + java.util.UUID.randomUUID(), host = "import$i.example", createdAt = at.toULong(), updatedAt = at.toULong())
+    })
+    check(eventually { a.entries().count { it.host.startsWith("import") } == 6 } && topRecent(a) == z.id,
+        "recent: an import (entries made together) does not fill Recent")
+
     // ---- the membership keeps its owner's tailcat addresses ----
     val ms = m.vaults.membership()!!
     val withTc = Membership(ms.member, ms.from, ms.seq, ms.key, ms.roster, ms.mark, ms.owner, ms.version, mapOf(2 to "tc1example"))

@@ -1498,6 +1498,17 @@ device's next unlock, as before.
    device's last sync), keeps the connection open, and sends a new
    `device_package` whenever `entries` changes, until either side locks,
    goes to the background or leaves the network. Pings as on a link.
+6. **Saves made while connected.** A locked save the guest makes (or a
+   copy another locked device gives it) after its `device_hello` goes on
+   the same session: on its inbox check (about every 5 s), once H has
+   answered and its last batch was answered, it sends
+   `{"t":"device_more",...}` with the fields of an `inbox` message
+   (`saves`, `blobs`, `notes`, `members`, `keys`, `name`; `done` empty)
+   for the saves not yet sent on this session. H takes them in as in
+   step 2 and answers as in step 3 (`device_package`, or `device_same`
+   when nothing in it changed), and the guest lets them go as after its
+   hello. A host from before this ignores the message; the saves go at
+   the next session.
 
 The guest shows only its usual "Synced <time>" line; it asks for no
 approval during the session.
@@ -1785,7 +1796,13 @@ of the vault.
   device (`vulti-recent-<id>`), the newest winning; `reconcile` keeps it out
   of `entries`.
 - **The list.** `VaultContents.recent` is every device's record merged: each
-  live entry at its newest open, newest first, at most 20. The app shows the
+  live entry at its newest open, newest first, at most 20. A change is a
+  use too, wherever it was made (on another device, while locked, by a
+  member, accepted from a pending save): an entry counts at its
+  `updated_at` when that is after its `created_at` (an edit), and at its
+  `created_at` when it was added on its own, that is, when at most 5 live
+  entries share that creation second; entries added together, as an
+  import adds them, count only once edited. The app shows the
   newer of that and its own list for each id.
 - **Last used.** `VaultContents.lastUsed` is the same merge without the cap
   of 20: each live entry's last use on any device, for the detail's "Last

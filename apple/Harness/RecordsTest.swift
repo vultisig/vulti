@@ -289,6 +289,21 @@ enum RecordsTest {
         check(await eventually { android.store.main.news >= before + 1 },
               "and the locked Android's count of changes includes it (\(before) to \(android.store.main.news))")
         check(ag.openSessions == 1, "a new count alone is not answered with device_done, and the session stays open")
+
+        // A locked save made while the session with an unlocked host is open goes in it (`device_more`).
+        try await Task.sleep(nanoseconds: 1_100_000_000) // later than any use or change so far
+        try await android.quick.lockedAdd(EntryList.new(site: "records-more.example", username: "z", password: "l0cked-add"),
+                                          main: android.store.main)
+        check(android.store.main.inboxEntries().count == 1, "more: the locked Android's Add waits in its inbox")
+        check(await eventually(20) { await has(c.host, "records-more.example") && android.store.main.inboxEntries().isEmpty }
+              && ag.openSessions == 1,
+              "more: it reaches the unlocked Mac over the session already open, and leaves the Android's inbox")
+        // Every change is a use: Recent lists it, wherever it was made.
+        let z = await c.host.session.contents.entries.first { $0.host == "records-more.example" && !$0.deleted }
+        check(await eventually {
+            let top = await c.host.session.contents.recent.first?.id, topB = await c.guest.session.contents.recent.first?.id
+            return z != nil && top == z?.id && topB == z?.id
+        }, "recent: the locked Add tops Recent on the unlocked Mac and phone, with nobody opening it")
         mg4.closeAll(); ag.closeAll()
         h2.stop()
         c.lock()

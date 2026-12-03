@@ -2363,6 +2363,29 @@ impl UnlockedVault {
                 .filter(|e| !e.deleted && e.retired_at == 0 && device_of(&e.id).is_none())
                 .map(|e| e.id.as_str())
                 .collect();
+            // A change is a use too (docs/APP-UI.md "Recent"), wherever it was
+            // made: an edit (locked, on another device, by a member) at the
+            // time it was made, and an entry added on its own. Entries added
+            // together, as an import adds them, share their creation second:
+            // those count only once edited.
+            let mut born: std::collections::HashMap<u64, usize> = std::collections::HashMap::new();
+            for e in got.entries.iter().filter(|e| live.contains(e.id.as_str())) {
+                *born.entry(e.created_at).or_insert(0) += 1;
+            }
+            for e in got.entries.iter().filter(|e| live.contains(e.id.as_str())) {
+                let changed = if e.updated_at > e.created_at {
+                    e.updated_at
+                } else if born.get(&e.created_at).copied().unwrap_or(0) <= ADDED_ALONE_MAX {
+                    e.created_at
+                } else {
+                    continue;
+                };
+                if changed == 0 {
+                    continue;
+                }
+                let at = used.entry(e.id.clone()).or_insert(0);
+                *at = (*at).max(changed);
+            }
             let mut r: Vec<RecentUse> = used
                 .into_iter()
                 .filter(|(id, _)| live.contains(id.as_str()))
@@ -2467,6 +2490,9 @@ const DEVICE_ENTRY_PREFIX: &str = "vulti-device-";
 const RECENT_ENTRY_PREFIX: &str = "vulti-recent-";
 /// How many entries the merged Recent (`VaultContents.recent`) lists at most.
 const RECENT_KEPT: usize = 20;
+/// At most this many entries made in the same second count as added on
+/// their own, a use for Recent; more is an import.
+const ADDED_ALONE_MAX: usize = 5;
 /// How many uses a device's Recent record keeps: its newest, so each entry's
 /// last use (`VaultContents.last_used`) outlives Recent's 20.
 const USES_KEPT: usize = 500;
