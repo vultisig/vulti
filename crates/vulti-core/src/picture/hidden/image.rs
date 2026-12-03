@@ -1,0 +1,219 @@
+//! Grey images for the hidden key: luminance in 0..1, row-major. Integer
+//! coordinates are pixel centres.
+
+#[derive(Clone)]
+pub struct Gray {
+    pub w: usize,
+    pub h: usize,
+    pub px: Vec<f32>,
+}
+
+impl Gray {
+    pub fn new(w: usize, h: usize, v: f32) -> Self {
+        Gray {
+            w,
+            h,
+            px: vec![v; w * h],
+        }
+    }
+
+    /// Luminance of an RGBA image, composited over white.
+    pub fn from_rgba(rgba: &[u8], w: usize, h: usize) -> Self {
+        let mut g = Gray::new(w, h, 0.0);
+        for (o, p) in g.px.iter_mut().zip(rgba.chunks_exact(4)) {
+            let a = p[3] as f32 / 255.0;
+            let y = (0.299 * p[0] as f32 + 0.587 * p[1] as f32 + 0.114 * p[2] as f32) / 255.0;
+            *o = y * a + (1.0 - a);
+        }
+        g
+    }
+
+    pub fn to_rgba(&self) -> Vec<u8> {
+        self.px
+            .iter()
+            .flat_map(|&v| {
+                let b = (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+                [b, b, b, 255]
+            })
+            .collect()
+    }
+
+    #[inline]
+    pub fn get(&self, x: usize, y: usize) -> f32 {
+        self.px[y * self.w + x]
+    }
+
+    /// Bilinear sample; `None` outside the image.
+    #[inline]
+    pub fn sample(&self, x: f32, y: f32) -> Option<f32> {
+        if !(x >= 0.0 && y >= 0.0) {
+            return None;
+        }
+        let (x0, y0) = (x as usize, y as usize);
+        if x0 + 1 >= self.w || y0 + 1 >= self.h {
+            return None;
+        }
+        let (fx, fy) = (x - x0 as f32, y - y0 as f32);
+        let i = y0 * self.w + x0;
+        let a = self.px[i] * (1.0 - fx) + self.px[i + 1] * fx;
+        let b = self.px[i + self.w] * (1.0 - fx) + self.px[i + self.w + 1] * fx;
+        Some(a * (1.0 - fy) + b * fy)
+    }
+
+    /// Bilinear sample with the edges extended.
+    #[inline]
+    pub fn sample_clamped(&self, x: f32, y: f32) -> f32 {
+        let x = x.clamp(0.0, (self.w - 1) as f32 - 1e-3);
+        let y = y.clamp(0.0, (self.h - 1) as f32 - 1e-3);
+        let (x0, y0) = (x as usize, y as usize);
+        let x1 = (x0 + 1).min(self.w - 1);
+        let y1 = (y0 + 1).min(self.h - 1);
+        let (fx, fy) = (x - x0 as f32, y - y0 as f32);
+        let a = self.get(x0, y0) * (1.0 - fx) + self.get(x1, y0) * fx;
+        let b = self.get(x0, y1) * (1.0 - fx) + self.get(x1, y1) * fx;
+        a * (1.0 - fy) + b * fy
+    }
+
+    /// Separable Gaussian blur, edges extended.
+    pub fn blur(&self, sigma: f32) -> Gray {
+        if sigma < 0.3 {
+            return self.clone();
+        }
+        let r = (3.0 * sigma).ceil() as isize;
+        let k: Vec<f32> = (-r..=r)
+            .map(|i| (-(i * i) as f32 / (2.0 * sigma * sigma)).exp())
+            .collect();
+        let sum: f32 = k.iter().sum();
+        let k: Vec<f32> = k.iter().map(|v| v / sum).collect();
+        let (w, h) = (self.w as isize, self.h as isize);
+        let mut tmp = vec![0f32; self.px.len()];
+        for y in 0..h {
+            let row = &self.px[(y * w) as usize..((y + 1) * w) as usize];
+            let out = &mut tmp[(y * w) as usize..((y + 1) * w) as usize];
+            for x in 0..w {
+                let mut acc = 0.0;
+                for (j, kv) in k.iter().enumerate() {
+                    let xx = (x + j as isize - r).clamp(0, w - 1);
+                    acc += kv * row[xx as usize];
+                }
+                out[x as usize] = acc;
+            }
+        }
+        let mut out = vec![0f32; self.px.len()];
+        for y in 0..h {
+            let o = &mut out[(y * w) as usize..((y + 1) * w) as usize];
+            for (j, kv) in k.iter().enumerate() {
+                let yy = (y + j as isize - r).clamp(0, h - 1);
+                let src = &tmp[(yy * w) as usize..((yy + 1) * w) as usize];
+                for (a, b) in o.iter_mut().zip(src) {
+                    *a += kv * b;
+                }
+            }
+        }
+        Gray {
+            w: self.w,
+            h: self.h,
+            px: out,
+        }
+    }
+
+    /// Resize to `nw x nh`, low-passing first when shrinking.
+    pub fn resize(&self, nw: usize, nh: usize) -> Gray {
+        let fx = self.w as f32 / nw as f32;
+        let fy = self.h as f32 / nh as f32;
+        let f = fx.max(fy);
+        let src = if f > 1.0 {
+            self.blur(0.5 * f)
+        } else {
+            self.clone()
+        };
+        let mut out = Gray::new(nw, nh, 0.0);
+        for y in 0..nh {
+            let sy = (y as f32 + 0.5) * fy - 0.5;
+            for x in 0..nw {
+                let sx = (x as f32 + 0.5) * fx - 0.5;
+                out.px[y * nw + x] = src.sample_clamped(sx, sy);
+            }
+        }
+        out
+    }
+
+    /// Smooth value noise with features about `scale` pixels apart, zero
+    /// mean, unit standard deviation.
+    pub fn noise(w: usize, h: usize, scale: f32, seed: u64) -> Gray {
+        let mut rng = crate::picture::Rng::new(seed);
+        let scale = scale.max(1.0);
+        let gw = (w as f32 / scale) as usize + 3;
+        let gh = (h as f32 / scale) as usize + 3;
+        let grid: Vec<f32> = (0..gw * gh).map(|_| rng.f() - 0.5).collect();
+        let s = |t: f32| t * t * (3.0 - 2.0 * t);
+        let mut out = Gray::new(w, h, 0.0);
+        for y in 0..h {
+            let gy = y as f32 / scale;
+            let (j, fy) = (gy as usize, s(gy.fract()));
+            for x in 0..w {
+                let gx = x as f32 / scale;
+                let (i, fx) = (gx as usize, s(gx.fract()));
+                let a = grid[j * gw + i] * (1.0 - fx) + grid[j * gw + i + 1] * fx;
+                let b = grid[(j + 1) * gw + i] * (1.0 - fx) + grid[(j + 1) * gw + i + 1] * fx;
+                out.px[y * w + x] = a * (1.0 - fy) + b * fy;
+            }
+        }
+        let sd = (out.px.iter().map(|v| v * v).sum::<f32>() / out.px.len() as f32).sqrt();
+        out.map(|v| v / sd.max(1e-9))
+    }
+
+    /// Fractal noise: octaves from `scale` down to `scale / 2^(octaves-1)`,
+    /// each half as strong; unit standard deviation.
+    pub fn fbm(w: usize, h: usize, scale: f32, octaves: u32, seed: u64) -> Gray {
+        let mut acc = Gray::new(w, h, 0.0);
+        let mut amp = 1.0;
+        for o in 0..octaves {
+            let n = Gray::noise(
+                w,
+                h,
+                scale / (1 << o) as f32,
+                seed.wrapping_add(o as u64 * 7919),
+            );
+            acc = acc.zip(&n, |a, b| a + amp * b);
+            amp *= 0.5;
+        }
+        let sd = (acc.px.iter().map(|v| v * v).sum::<f32>() / acc.px.len() as f32).sqrt();
+        acc.map(|v| v / sd.max(1e-9))
+    }
+
+    pub fn map(&self, mut f: impl FnMut(f32) -> f32) -> Gray {
+        Gray {
+            w: self.w,
+            h: self.h,
+            px: self.px.iter().map(|&v| f(v)).collect(),
+        }
+    }
+
+    pub fn zip(&self, o: &Gray, f: impl Fn(f32, f32) -> f32) -> Gray {
+        Gray {
+            w: self.w,
+            h: self.h,
+            px: self.px.iter().zip(&o.px).map(|(&a, &b)| f(a, b)).collect(),
+        }
+    }
+
+    pub fn crop(&self, x0: usize, y0: usize, w: usize, h: usize) -> Gray {
+        let mut out = Gray::new(w, h, 0.0);
+        for y in 0..h {
+            let s = (y0 + y) * self.w + x0;
+            out.px[y * w..(y + 1) * w].copy_from_slice(&self.px[s..s + w]);
+        }
+        out
+    }
+
+    /// Fine texture with the picture removed and the level evened out:
+    /// the picture minus a blur at `sigma`, smoothed at `smooth`, divided
+    /// by its local strength, clipped. What the reader works on.
+    pub fn whiten(&self, sigma: f32, smooth: f32) -> Gray {
+        let r = self.zip(&self.blur(sigma), |a, b| a - b).blur(smooth);
+        let e = r.map(|v| v * v).blur(3.0 * sigma.max(1.0));
+        const FLOOR: f32 = 0.8 / 255.0;
+        r.zip(&e, |v, e| (v / e.sqrt().max(FLOOR)).clamp(-3.0, 3.0))
+    }
+}

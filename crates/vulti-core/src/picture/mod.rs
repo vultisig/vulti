@@ -18,6 +18,7 @@
 //!   Nothing else marks a picture as Vulti's.
 
 mod find;
+pub mod hidden;
 mod raster;
 mod rs;
 mod styles;

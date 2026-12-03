@@ -1,0 +1,317 @@
+use super::attack::{self, Printer};
+use super::image::Gray;
+use super::*;
+use crate::picture::Rng;
+
+/// A stand-in photo: smooth gradients, a few soft shapes, some fine
+/// texture, and a flat sky band.
+fn photo(w: usize, h: usize, seed: u64) -> Vec<u8> {
+    let mut rng = Rng::new(seed);
+    let blobs: Vec<(f32, f32, f32, f32)> = (0..12)
+        .map(|_| {
+            (
+                rng.f() * w as f32,
+                rng.f() * h as f32,
+                20.0 + rng.f() * w as f32 / 4.0,
+                rng.f() - 0.5,
+            )
+        })
+        .collect();
+    let mut out = vec![0u8; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let (xf, yf) = (x as f32, y as f32);
+            let mut v = 0.3 + 0.4 * yf / h as f32;
+            for &(bx, by, r, a) in &blobs {
+                let d = ((xf - bx).powi(2) + (yf - by).powi(2)).sqrt();
+                v += a * 0.5 * (1.0 - (d / r).min(1.0));
+            }
+            if yf > h as f32 * 0.35 {
+                v += 0.05 * (rng.f() - 0.5);
+            }
+            let i = 4 * (y * w + x);
+            let v = v.clamp(0.0, 1.0);
+            out[i] = (v * 230.0) as u8;
+            out[i + 1] = (v * 255.0) as u8;
+            out[i + 2] = (v * 200.0 + 30.0) as u8;
+            out[i + 3] = 255;
+        }
+    }
+    out
+}
+
+const SMALL: Params = Params {
+    cells: 32,
+    cell_px: 4.0,
+    pilot: 0.3,
+};
+
+fn key(seed: u64) -> [u8; KEY] {
+    let mut rng = Rng::new(seed);
+    std::array::from_fn(|_| rng.next() as u8)
+}
+
+#[test]
+fn reads_back_clean_and_after_jpeg() {
+    let (w, h) = (640, 512);
+    let k = key(1);
+    let img = embed(&photo(w, h, 9), w, h, &k, &SMALL, &BOOST[1]);
+    let r = read(&img, w, h, &SMALL).expect("reads clean");
+    assert_eq!(r.key, k);
+    assert!((r.cell_px - 4.0).abs() < 0.1, "{r:?}");
+    let g = attack::jpeg(&Gray::from_rgba(&img, w, h), 60);
+    assert_eq!(read_gray(&g, &SMALL).expect("reads after JPEG").key, k);
+}
+
+#[test]
+fn reads_after_crop_scale_and_turn() {
+    let (w, h) = (640, 512);
+    let k = key(2);
+    let g = Gray::from_rgba(&embed(&photo(w, h, 4), w, h, &k, &SMALL, &BOOST[2]), w, h);
+    // crop an odd corner off, shrink to 80%
+    let c = g.crop(37, 21, 560, 470);
+    let s = c.resize(448, 376);
+    assert_eq!(read_gray(&s, &SMALL).expect("crop + shrink").key, k);
+    // a quarter turn and a mirror
+    let mut t = Gray::new(g.h, g.w, 0.0);
+    for y in 0..g.h {
+        for x in 0..g.w {
+            t.px[x * g.h + y] = g.get(x, y);
+        }
+    }
+    assert_eq!(read_gray(&t, &SMALL).expect("transposed").key, k);
+}
+
+#[test]
+fn reads_a_photographed_print() {
+    let (w, h) = (640, 640);
+    let k = key(3);
+    let g = Gray::from_rgba(&embed(&photo(w, h, 5), w, h, &k, &SMALL, &BOOST[3]), w, h);
+    let tilt: f32 = std::env::var("TILT").map_or(0.15, |v| v.parse().unwrap());
+    let p = attack::print_photo(&g, Printer::Inkjet, 700.0, tilt, 5.0, 1);
+    assert_eq!(read_gray(&p, &SMALL).expect("print photo").key, k);
+}
+
+#[test]
+fn a_plain_photo_reads_nothing() {
+    let (w, h) = (512, 512);
+    assert!(read(&photo(w, h, 6), w, h, &SMALL).is_none());
+}
+
+// ---------------------------------------------------------------- measuring
+
+fn read_bmp(path: &std::path::Path) -> (Vec<u8>, usize, usize) {
+    let b = std::fs::read(path).expect("bmp");
+    let u32at = |i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap());
+    let off = u32at(10) as usize;
+    let w = u32at(18) as i32 as usize;
+    let hs = u32at(22) as i32;
+    let bpp = u16::from_le_bytes([b[28], b[29]]) as usize / 8;
+    let h = hs.unsigned_abs() as usize;
+    let stride = (w * bpp).div_ceil(4) * 4;
+    let mut out = vec![0u8; w * h * 4];
+    for y in 0..h {
+        let sy = if hs < 0 { y } else { h - 1 - y };
+        for x in 0..w {
+            let s = off + sy * stride + x * bpp;
+            let d = 4 * (y * w + x);
+            out[d] = b[s + 2];
+            out[d + 1] = b[s + 1];
+            out[d + 2] = b[s];
+            out[d + 3] = 255;
+        }
+    }
+    (out, w, h)
+}
+
+fn write_bmp(path: &std::path::Path, rgba: &[u8], w: usize, h: usize) {
+    let stride = (w * 3).div_ceil(4) * 4;
+    let size = 54 + stride * h;
+    let mut b = vec![0u8; size];
+    b[0] = b'B';
+    b[1] = b'M';
+    b[2..6].copy_from_slice(&(size as u32).to_le_bytes());
+    b[10..14].copy_from_slice(&54u32.to_le_bytes());
+    b[14..18].copy_from_slice(&40u32.to_le_bytes());
+    b[18..22].copy_from_slice(&(w as i32).to_le_bytes());
+    b[22..26].copy_from_slice(&(-(h as i32)).to_le_bytes());
+    b[26..28].copy_from_slice(&1u16.to_le_bytes());
+    b[28..30].copy_from_slice(&24u16.to_le_bytes());
+    for y in 0..h {
+        for x in 0..w {
+            let s = 4 * (y * w + x);
+            let d = 54 + y * stride + 3 * x;
+            b[d] = rgba[s + 2];
+            b[d + 1] = rgba[s + 1];
+            b[d + 2] = rgba[s];
+        }
+    }
+    std::fs::write(path, b).expect("write bmp");
+}
+
+fn psnr(a: &[u8], b: &[u8]) -> f32 {
+    let mse: f64 = a
+        .chunks_exact(4)
+        .zip(b.chunks_exact(4))
+        .map(|(p, q)| {
+            (0..3)
+                .map(|c| (p[c] as f64 - q[c] as f64).powi(2))
+                .sum::<f64>()
+                / 3.0
+        })
+        .sum::<f64>()
+        / (a.len() / 4) as f64;
+    (10.0 * (255.0f64 * 255.0 / mse.max(1e-9)).log10()) as f32
+}
+
+/// `VULTI_PHOTOS=<dir of .bmp> cargo test --release -p vulti-core
+/// hidden::tests::measure -- --ignored --nocapture`. Writes each marked
+/// picture next to the input as `<name>.<params>.<step>.bmp`.
+#[test]
+#[ignore]
+fn measure() {
+    let dir = std::env::var("VULTI_PHOTOS").expect("VULTI_PHOTOS");
+    let only_steps: Option<Vec<usize>> = std::env::var("VULTI_STEPS")
+        .ok()
+        .map(|s| s.split(',').map(|v| v.parse().unwrap()).collect());
+    let sets: Vec<(&str, Params)> = vec![
+        (
+            "64x6",
+            Params {
+                cells: 64,
+                cell_px: 6.0,
+                pilot: 0.3,
+            },
+        ),
+        (
+            "64x4",
+            Params {
+                cells: 64,
+                cell_px: 4.0,
+                pilot: 0.3,
+            },
+        ),
+        (
+            "128x4",
+            Params {
+                cells: 128,
+                cell_px: 4.0,
+                pilot: 0.3,
+            },
+        ),
+        (
+            "64x8",
+            Params {
+                cells: 64,
+                cell_px: 8.0,
+                pilot: 0.3,
+            },
+        ),
+        (
+            "32x10",
+            Params {
+                cells: 32,
+                cell_px: 10.0,
+                pilot: 0.3,
+            },
+        ),
+    ];
+    let set_filter = std::env::var("VULTI_SETS").ok();
+    let mut files: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| {
+            p.extension().is_some_and(|e| e == "bmp")
+                && !p.file_name().unwrap().to_string_lossy().contains(".m.")
+        })
+        .collect();
+    files.sort();
+    if let Ok(only) = std::env::var("VULTI_FILES") {
+        files.retain(|f| only.split(',').any(|o| f.to_string_lossy().contains(o)));
+    }
+    let mut suite = attack::suite();
+    if let Ok(only) = std::env::var("VULTI_DAMAGE") {
+        suite.retain(|(l, _)| only.split(',').any(|o| l.contains(o)));
+    }
+    println!("Viterbi needs SNR ~1.4. capacity ~ 160 * (worst / 1.4)^2 bits.");
+    for (name, p) in &sets {
+        if let Some(f) = &set_filter {
+            if !f.split(',').any(|s| s == *name) {
+                continue;
+            }
+        }
+        for f in &files {
+            let (rgba, w, h) = read_bmp(f);
+            let stem = f.file_stem().unwrap().to_string_lossy().to_string();
+            for (step, s) in BOOST.iter().enumerate() {
+                if let Some(o) = &only_steps {
+                    if !o.contains(&step) {
+                        continue;
+                    }
+                }
+                let k = key(step as u64 + 100);
+                let t = std::time::Instant::now();
+                let out = embed(&rgba, w, h, &k, p, s);
+                let q = psnr(&rgba, &out);
+                write_bmp(
+                    &f.with_file_name(format!("{stem}.m.{name}.{step}.bmp")),
+                    &out,
+                    w,
+                    h,
+                );
+                let g = Gray::from_rgba(&out, w, h);
+                let mut line = format!("{name:6} {stem:18} step {step} PSNR {q:5.1} |");
+                let mut worst = f32::INFINITY;
+                for (label, dmg) in &suite {
+                    let r = read_gray(&dmg(&g), p);
+                    let snr = r.filter(|r| r.key == k).map_or(0.0, |r| r.snr);
+                    worst = worst.min(snr);
+                    let short: String = label.chars().take(10).collect();
+                    line += &format!(" {short}: {snr:4.1}");
+                }
+                let cap = if worst > 0.0 {
+                    160.0 * (worst / 1.4).powi(2)
+                } else {
+                    0.0
+                };
+                println!(
+                    "{line} | worst {worst:4.1} ~{cap:5.0} bits | {:.1}s",
+                    t.elapsed().as_secs_f32()
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn every_gallery_style_carries_a_key() {
+    let (w, h) = (640, 512);
+    for i in 0..gallery::STYLES.len() {
+        let k = key(50 + i as u64);
+        let pic = gallery::gallery(i, w, h);
+        let g = Gray::from_rgba(&embed(&pic, w, h, &k, &SMALL, &BOOST[1]), w, h);
+        let r = read_gray(&attack::jpeg(&g, 60), &SMALL);
+        assert_eq!(r.map(|r| r.key), Some(k), "{:?}", gallery::style_of(i));
+    }
+}
+
+/// `VULTI_GALLERY_OUT=<dir> cargo test --release -p vulti-core
+/// hidden::tests::gallery_dump -- --ignored`: every gallery picture as
+/// `gallery-NN.bmp`, 2048 x 1536.
+#[test]
+#[ignore]
+fn gallery_dump() {
+    let dir =
+        std::path::PathBuf::from(std::env::var("VULTI_GALLERY_OUT").expect("VULTI_GALLERY_OUT"));
+    let n: usize =
+        std::env::var("VULTI_GALLERY_N").map_or(gallery::GALLERY, |v| v.parse().unwrap());
+    for i in 0..n {
+        let (w, h) = (2048, 1536);
+        write_bmp(
+            &dir.join(format!("gallery-{i:02}.bmp")),
+            &gallery::gallery(i, w, h),
+            w,
+            h,
+        );
+    }
+}

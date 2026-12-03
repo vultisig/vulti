@@ -1700,6 +1700,137 @@ devices can open the vault. Keep it off your devices.").
   Revocation is unchanged: a later export of either form, or Add device,
   replaces the share, so an old picture opens nothing.
 
+**The hidden picture key (design; replaces the drawn picture above).**
+Wording: the picture is the **key**, the QR under a passphrase is the
+**code**. A key is a simple unlock: 128 bits, hidden in a picture the user
+chooses. Everything else (the share, the epoch, the vault's public data)
+stays with whatever the key is used with: a device, or the code.
+
+- **The model.** Every recovery is the key plus one other thing:
+
+  | Vault | Opens with | Holds the sealed share and vault data |
+  |---|---|---|
+  | 2 or 3 devices | a remaining device + the key | the device's vault slot |
+  | 1 device, device lost | the code + passphrase + the key | the code |
+  | 1 device, code lost | the device + the key | the device's vault slot |
+  | 1 device, key lost | the device + the code + passphrase | as for the code above |
+
+  The key alone opens nothing (it is a key to a box it does not hold); a
+  device alone, or the code with its passphrase alone, holds one share and
+  a box it cannot open.
+- **Sealing.** At export the host draws `K`, 16 bytes from the OS. The
+  key's share (`epoch u32 BE || scalar`, as before) is sealed with
+  ChaCha20-Poly1305 under `HKDF-SHA256(K, info = "vulti/emergency/key/v2")`
+  with a fresh 12-byte nonce, AAD `"vulti/emergency/key/v2" || key id ||
+  format`. The **sealed share** is `format (1) || nonce (12) ||
+  ciphertext || tag (16)`. Format 1 is today's 36-byte body: 65 bytes
+  in all. The post-quantum vault (docs/PQ-HYBRID.md) adds format 2,
+  `epoch (4) || s_4 (48, P-384) || k_4 (32)`, 84 bytes: 113 in all. A
+  reader takes the body's length from the format byte. It goes to every member device in the
+  export's last message, inside the session's encryption, and each keeps it
+  in its vault slot (6.9) beside its own share. A one-device vault's code
+  carries it too (below). `K` itself is only in the picture.
+- **What the picture holds.** `K (16) || check (4)`, the check being the
+  first bytes of SHA-256(`"vulti/emergency/key/check/v2"` || `K`): 160
+  bits. Coded with a rate-1/3 convolutional code (constraint length 7,
+  generators 133, 171, 165 octal, 6 zero tail bits): 498 coded bits.
+- **The code in a one-device vault** (6.27) carries, under its passphrase
+  as in "Format" above: share 4, the sealed share for 5, and the vault's
+  public data (epoch, group key, the verification shares of 1, 4 and 5):
+  about 280 bytes, a QR of version 12 to 17. So the code, its passphrase
+  and the key make a new device with no device left. The vault's contents
+  still come from a backup (6.17): the code holds keys, not contents.
+- **Choosing the picture** (a step of the export, before the key is made).
+  Two choices on one screen: **Upload a picture** (from Photos or Files),
+  or **pick one** from the gallery: 36 generated pictures, six each of
+  Watercolour, Landscape, Mosaic, Cubist, Pointillist and Marble
+  (`gallery::gallery(i, w, h)`, fixed: picture `i` is always the same).
+  The gallery pictures have detail everywhere and mid tones, so they take
+  the mark at a low step. The chosen picture is the **seed**: its content
+  is kept; only what the mark needs is added (below). The gallery is a
+  fallback too: when a photo cannot carry the mark even at the strongest
+  step (below), the screen says so and offers the gallery.
+- **The mark.** Hidden in luminance. The change goes equally on red,
+  green and blue; where a channel is at its limit (a saturated sky, a
+  deep shadow) it goes on the channels that still have room, so it is not
+  clipped away (a slight hue shift there).
+  The picture is scaled to 2048 px on its long side. A tile of `N x N`
+  cells, `c` pixels each, is repeated across the whole picture, so any
+  part of it, cropped or not, carries every bit. Each cell carries one
+  chip: a pseudo-random sign (a fixed public stream) for one coded bit,
+  spread over all cells of the tile; on top, a fixed public **pilot**
+  pattern (a share of the energy) for finding the tile. Cells are drawn
+  with a smooth kernel, not as squares. The strength in each place
+  follows a visibility mask: more where the picture is busy, less where it
+  is flat. The prototype's tile is 32 x 32 cells of 10 px (at 2048).
+- **Boost** (`BOOST`, 8 steps). Steps 0 to 5 raise the mark's strength
+  (least and most amplitude) and add local contrast: 0 is invisible, 2 a
+  fine grain, 4 and 5 a clearly styled, contrasty look. Steps 6 and 7 are
+  the **textured style** for flat or dark pictures: a strong mark under a
+  soft wash, so it reads as watercolour paper, not noise. The wash is too
+  coarse for the reader, which removes everything that slow.
+- **Check before saving** (`embed_checked`). The app embeds at each step
+  in turn and runs the reader after each simulated damage (a screenshot,
+  JPEG, shrinking, a print photographed with a phone: halftone, ink
+  spread, tilt, uneven light, blur, noise); it keeps the first step that
+  reads with margin after all of them and shows that picture. If none
+  does, the picture is refused (the gallery is offered).
+- **Reading (upload, not scan).** There is no camera reader for the key.
+  The user chooses an image: the saved picture, a screenshot of it, or a
+  photo of a print. With time to spend on one image the reader whitens it
+  (removes the picture, keeps the fine texture), finds the tile's
+  repetition in the image's autocorrelation (its size, rotation and
+  stretch), finds the pilot's offset and the orientation (any of the 8
+  quarter turns and mirrors) at the centre of the image, then grows a
+  perspective map outward patch by patch (each patch searched near its
+  nearest found neighbour's offset, so a lean or a curl is followed; with
+  2 x 2-tile patches when single tiles are too weak), fits a homography,
+  aligns to a tenth of a cell, averages all copies of the tile weighted by
+  how strongly the pilot shows in each patch (so a shadow the print
+  filled in does not drown the rest), undoes the blur between
+  neighbouring cells (measured from the pilot), and decodes the soft bits
+  with Viterbi; the check decides. Then, per vault on the device, it tries to open that
+  vault's sealed share with `K`; one that opens gives the share, and
+  `share_for` and the rest are as for the QR code.
+- **Decoy.** The decoy vault shows a picture with a random `K`; the decoy
+  vault keeps a sealed share of nothing under it. It reads as a key and
+  opens nothing.
+- **Revocation.** A new export draws a new `K` and replaces the sealed
+  share on every device, so an old key opens no box.
+- **A found picture.** Anyone with the open-source reader can tell that a
+  picture carries a mark and read `K`. `K` alone is 128 random bits that
+  open nothing without a device or the code. Nothing in it names Vulti, the
+  vault or the owner.
+- **Measured** (prototype in `crates/vulti-core/src/picture/hidden/`,
+  `tests.rs` `measure`; six 2048 px pictures: a lake photo, four smooth
+  abstract wallpapers, one near-flat gradient). Damage: saved PNG, JPEG 60,
+  a phone screenshot, that screenshot shrunk to 75% and JPEG 70, shrunk to
+  800 px and JPEG 70, and printed (inkjet: error diffusion; laser: 4x4
+  clustered dots) then photographed at 1800 px across with a 0.2 lean and
+  4° turn, and at 1100 px with a 0.3 lean and 8°. Margin is the soft-bit
+  SNR; Viterbi needs about 1.4, and a margin `m` would carry about
+  `160 (m / 1.4)^2` bits.
+
+  | Tile | Boost step (PSNR) | Digital only, worst | Printed and photographed |
+  |---|---|---|---|
+  | 64 x 6 px | 0 (34-37 dB, invisible) | 1.9-2.6 (~300-550 bits) | fails |
+  | 64 x 6 px | 2-4 (27-32 dB, grain) | 3.0-4.4 | 5 of 6 read, worst 1.2-2.3 |
+  | 32 x 10 px | 2 (32 dB, fine grain) | 1.7-2.8 | 4 of 6 read, worst 1.5-2.4 (~190-480 bits) |
+  | 32 x 10 px | 4 (27 dB, styled) | 2.0-3.1 | 5 of 6 read, worst 1.2-2.7 (~120-600 bits) |
+
+  So: the 160-bit payload fits; the old 320-bit share would not survive
+  print. Digital damage alone is easy at no visible cost. Print needs big
+  cells (10 px at 2048) and a visible boost. The prototype's default is
+  32 x 10 px.
+  **Open:** the near-flat gradient never read after print at any step
+  (digital is fine): a flat picture needs a real style pass (texture,
+  paint), not only grain and contrast, or the app refuses it and offers a
+  style. The reader's tile lock sometimes fails where a weaker step
+  succeeded (results are not monotonic in the step), so it needs more
+  robust candidates. Timing: about 1 s per read on a Mac (release);
+  phones not measured. Real printers and cameras not tested; all damage is
+  simulated.
+
 Limits:
 
 - **The picture has no passphrase**: it and one device are the vault
