@@ -25,6 +25,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.IconButton
@@ -136,7 +139,7 @@ fun LockedHome(s: Screen.Home, state: UiState, a: DesktopActions) {
                         if (state.unsynced > 0 && !usingGet) UnsyncedLabel(state.unsynced, a)
                         // What the other devices changed since this computer last had the vault; a click unlocks.
                         if (state.news > 0 && !usingGet) NewsLabel(state.news, a)
-                        GetRow(site, { site = it }, get, showingResult, usingGet, a, state.getting)
+                        GetRow(site, { site = it }, get, showingResult, usingGet, a, state.getting, state.hasOwnVault)
                     }
                 }
                 if (problem == null && state.hasMain) {
@@ -282,7 +285,7 @@ private fun UnsyncedGroup(changes: List<UnsyncedChange>, lines: List<String>) {
 /** Get: the biggest field and the filled button, since it is what the home is for. */
 @Composable
 private fun GetRow(site: String, onSite: (String) -> Unit, get: () -> Unit, showingResult: Boolean, usingGet: Boolean, a: DesktopActions,
-                   getting: Boolean = false) {
+                   getting: Boolean = false, ownVault: Boolean = true) {
     Row(Modifier.widthIn(max = 520.dp), verticalAlignment = Alignment.CenterVertically) {
         CapsuleField(site, onSite, "Site, e.g. bank", Icons.Search, Modifier.weight(1f), tag = "get", onSubmit = get,
             trailing = if (site.isEmpty()) null else ({ IconButton(onClick = { onSite("") }) { Icon(Icons.Close, contentDescription = "Clear") } }))
@@ -295,10 +298,45 @@ private fun GetRow(site: String, onSite: (String) -> Unit, get: () -> Unit, show
                 if (getting) CircularProgressIndicator(Modifier.size(20.dp).testTag("getting"), strokeWidth = 2.5.dp, color = LocalContentColor.current)
             }
         }
+        Spacer(Modifier.width(8.dp))
+        LockedAddMenu(a, ownVault) { open ->
+            FilledTonalButton(onClick = open, modifier = Modifier.height(56.dp).testTag("lockedAdd"),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp)) {
+                Icon(Icons.Add, contentDescription = "Add")
+            }
+        }
         // Kept in place (so the field doesn't widen), faded while Get is in use.
         val helpAlpha by animateFloatAsState(if (usingGet) 0f else 1f, tween(250))
         Box(Modifier.then(if (HelpDone.isDone(Help.LOCKED)) Modifier else Modifier.width(48.dp)).graphicsLayer { alpha = helpAlpha }) {
             if (helpAlpha > 0f) HelpButton(Help.LOCKED, a)
+        }
+    }
+}
+
+/**
+ * The locked home's "+": every kind, each saved while locked into the main
+ * vault's inbox. Login opens the locked Add form; Card, ID, Wi-Fi, Secure
+ * note and SSH key the item form, locked; File the file picker, then the
+ * locked file form. [ownVault]: items and files go to this computer's own
+ * vault only, so with only shared logins the menu has Login alone.
+ */
+@Composable
+private fun LockedAddMenu(a: DesktopActions, ownVault: Boolean, button: @Composable (open: () -> Unit) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val env = LocalEnv.current
+    Box {
+        button { open = true }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(text = { Text("Login") }, leadingIcon = { Icon(Icons.Key, contentDescription = null) },
+                onClick = { open = false; a.openAddLocked("") }, modifier = Modifier.testTag("lockedAdd-login"))
+            if (ownVault) {
+                com.vulti.engine.Items.kinds.forEach { k ->
+                    DropdownMenuItem(text = { Text(k.name) }, leadingIcon = { Icon(itemIcon(k.kind), contentDescription = null) },
+                        onClick = { open = false; a.openAddItemLocked(k.kind) }, modifier = Modifier.testTag("lockedAdd-${k.kind}"))
+                }
+                DropdownMenuItem(text = { Text("File") }, leadingIcon = { Icon(Icons.File, contentDescription = null) },
+                    onClick = { open = false; pickFileToAdd(env, a) }, modifier = Modifier.testTag("lockedAdd-file"))
+            }
         }
     }
 }

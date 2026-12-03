@@ -71,6 +71,26 @@ enum LockedDropTest {
         check(formRow?.site == "Passport scan" && formRow?.username == "scan.png" && formRow?.what == "File added",
               "the locked file form's label is what the list shows")
 
+        // A card from the locked home's +: one user check, into the inbox with its note,
+        // the CVV kept as an item field. A login-shaped or edit proposal is not an item add.
+        let card = Items.new(kind: "card", title: "Farm Visa",
+                             fields: ["cardholder": "Sam Farmer", "number": "4111111111111111", "cvv": "123"], notes: "fuel")
+        var notItem = card; notItem.password = "pw"
+        do { try await phone.quick.lockedAddItem(notItem, main: main); check(false, "an item with a password must be refused") }
+        catch { check(error is SiteError, "a locked item add with a password is refused") }
+        var anEdit = card; anEdit.editOf = "x"
+        do { try await phone.quick.lockedAddItem(anEdit, main: main); check(false, "a locked item edit must be refused") }
+        catch { check(error is SiteError, "a locked item add that edits is refused") }
+        let itemAsked = phone.auth.count
+        // As the app's tier is: with the main vault's activity box, so the add is logged.
+        let logged = QuickTier(url: phone.store.quickURL, key: phone.key, auth: phone.auth, activity: main, packages: main)
+        try await logged.lockedAddItem(card, main: main)
+        check(phone.auth.count == itemAsked + 1 && phone.store.unsyncedCount() == before + 5,
+              "a locked item add: one user check, one unsynced change")
+        let itemRow = try await phone.quick.unsynced(main: main).changes.first
+        check(itemRow?.site == "Farm Visa" && itemRow?.username == "" && itemRow?.what == "Added",
+              "listed by its title, with no username: \(String(describing: itemRow))")
+
         // The next unlock takes them in; the file opens there and reaches the Mac.
         let u = try await unlock(host: mac, guest: phone)
         check(await settled(u), "Mac and phone unlock")
@@ -85,6 +105,12 @@ enum LockedDropTest {
               "the label and notes typed in the locked form are in the vault")
         check(files.first { $0.file?.name == "r1.jpg" }?.file?.folder == "Drop Taxes/2025/Receipts",
               "the folder's file sits in the vault folder of the same path")
+        let added = await u.guest.session.contents.entries.first { !$0.deleted && $0.item?.title == "Farm Visa" }
+        check(added?.item?.kind == "card" && added?.item?.fields["cvv"] == "123" && added?.item?.fields["number"] == "4111111111111111"
+              && added?.notes == "fuel" && added?.host == "" && added?.password == "",
+              "the locked card is an item entry in the vault, CVV and all")
+        check(await eventually { await u.guest.session.contents.activity.map { activityLine(event: $0) }.contains("Locked Add for Farm Visa") },
+              "the locked item add is in the activity log, as a locked login Add is")
         let blob = tax?.file?.blob ?? ""
         check(await eventually { mac.store.blobs.has(blob) }, "the Mac gets the file over the link")
         u.lock()

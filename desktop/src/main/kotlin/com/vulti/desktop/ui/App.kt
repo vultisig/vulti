@@ -157,6 +157,7 @@ private fun Screens(state: UiState, a: DesktopActions) {
             is Screen.Result -> ResultScreen(s, a)
             is Screen.Sharing -> SharingScreen(s, a)
             is Screen.AddLocked -> EntryForm(s, null, locked = true, state, a)
+            is Screen.AddItemLocked -> ItemForm(s, null, s.kind, state.formError, a, locked = true)
             Screen.VaultList -> VaultList(state, a)
             is Screen.Detail -> {
                 val e = state.entries.firstOrNull { it.id == s.id }

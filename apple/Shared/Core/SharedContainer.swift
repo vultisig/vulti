@@ -190,6 +190,11 @@ struct SharedContainer: Sendable {
         if let f = entry.file {
             return UnsyncedNote(site: f.label, username: f.name, kind: "file", at: UInt64(max(0, Date().timeIntervalSince1970)))
         }
+        // An item (card, Wi-Fi, ...): its title where a login has its site, no second line.
+        if let item = entry.item {
+            return UnsyncedNote(site: Items.title(item), username: "", kind: entry.editOf != nil ? "edit" : "add",
+                                at: UInt64(max(0, Date().timeIntervalSince1970)))
+        }
         let site = entry.passkey?.rpId ?? entry.host
         return UnsyncedNote(site: Sites.lookupHost(site) ?? site, username: entry.passkey?.userName ?? entry.username,
                             kind: entry.passkey != nil ? "passkey" : entry.editOf != nil ? "edit" : "add",

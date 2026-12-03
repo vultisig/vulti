@@ -272,7 +272,7 @@ fun FileForm(key: Screen, old: Entry?, name: String, size: Long, tooLarge: Boole
  * (a note's Text). Fields this version does not know are kept by the engine.
  */
 @Composable
-fun ItemForm(key: Screen, old: Entry?, kindName: String, formError: String?, a: DesktopActions) {
+fun ItemForm(key: Screen, old: Entry?, kindName: String, formError: String?, a: DesktopActions, locked: Boolean = false) {
     val kind = Items.kind(kindName)
     val isNote = kindName == "note"
     var title by remember(key) { mutableStateOf(old?.item?.title ?: "") }
@@ -287,7 +287,8 @@ fun ItemForm(key: Screen, old: Entry?, kindName: String, formError: String?, a: 
     var scanNote by remember(key) { mutableStateOf<String?>(null) }
     val env = LocalEnv.current
     val canSave = kind != null && Items.canSave(title, values, notes)
-    val save = { if (canSave) a.saveItem(old?.id, kindName, title, values.toMap(), notes) }
+    // [locked]: the locked home's Add; Save goes into the main vault's inbox.
+    val save = { if (canSave) { if (locked) a.saveLockedItem(kindName, title, values.toMap(), notes) else a.saveItem(old?.id, kindName, title, values.toMap(), notes) } }
     BarPage(
         title = if (old != null) "Edit" else kind?.name ?: "Add",
         leading = { CloseButton { a.back() } },

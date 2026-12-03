@@ -42,6 +42,9 @@ struct ItemForm: View {
     @ObservedObject var model: AppModel
     let kind: ItemKind
     let editing: Entry?
+    /// From the locked home's +: a new item, saved into the vault's inbox
+    /// (one user check) and joining the vault at the next unlock.
+    var locked = false
     /// Called with the new entry's id after an add.
     var saved: (String) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
@@ -221,6 +224,14 @@ struct ItemForm: View {
             return
         }
         saving = true
+        if locked {
+            Task {
+                let ok = await model.addItemLocked(kind: kind.kind, title: title, fields: values, notes: notes)
+                saving = false
+                if ok { dismiss() }
+            }
+            return
+        }
         Task {
             let id = await model.addItem(kind: kind.kind, title: title, fields: values, notes: notes)
             saving = false

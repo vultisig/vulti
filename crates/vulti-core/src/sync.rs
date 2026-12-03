@@ -304,12 +304,24 @@ fn login_key(entry: &Entry) -> Option<(String, String)> {
 
 /// What a locked device may write: see [`UnlockedVault::scan`].
 fn proposable(e: &Entry) -> bool {
-    !e.deleted
-        && e.item.is_none()
-        && match &e.passkey {
-            Some(_) => e.password.is_empty() && e.edit_of.is_none(),
-            None => !e.password.is_empty() || e.file.is_some(),
-        }
+    if e.deleted {
+        return false;
+    }
+    // A new card, ID, Wi-Fi network, secure note or SSH key: like a file, it
+    // stands alone (no site, no username) and is always added as a new
+    // entry. Never an edit, and nothing of a login with it.
+    if e.item.is_some() {
+        return e.edit_of.is_none()
+            && e.passkey.is_none()
+            && e.file.is_none()
+            && e.host.is_empty()
+            && e.username.is_empty()
+            && e.password.is_empty();
+    }
+    match &e.passkey {
+        Some(_) => e.password.is_empty() && e.edit_of.is_none(),
+        None => !e.password.is_empty() || e.file.is_some(),
+    }
 }
 
 /// The login a proposal is for: an edit names the username it had. A new
@@ -401,10 +413,11 @@ impl UnlockedVault {
                     record: record.clone(),
                     entry,
                 },
-                // A locked device may only propose a login, a file or a new
+                // A locked device may only propose a login, a file, a new
                 // passkey (with no password: it cannot carry a password
-                // change). Anything else it writes (a delete marker, an
-                // empty password with nothing else, a typed item) is dropped.
+                // change) or a new typed item. Anything else it writes (a
+                // delete marker, an empty password with nothing else, an
+                // item edit) is dropped.
                 Ok((entry, false)) if proposable(&entry) => {
                     scan.proposals.push(Version {
                         record: record.clone(),

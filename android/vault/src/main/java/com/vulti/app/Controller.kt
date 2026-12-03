@@ -130,6 +130,8 @@ sealed class Screen {
     data class AddLocked(val site: String = "", val username: String = "", val password: String = "",
                          val edit: Boolean = false, val totp: Totp? = null, val notes: String = "",
                          val shared: Boolean = false, val loginPage: String = "") : Screen()
+    /** Locked Add of a typed item ([kind]: card, identity, wifi, note, ssh): the item form, saved into the main vault's inbox. */
+    data class AddItemLocked(val kind: String) : Screen()
     /**
      * The locked home's unsynced changes, after their user check: what was
      * saved here and has not joined its vault, and how it syncs. Not a data
@@ -650,12 +652,6 @@ class Controller private constructor(context: Context) {
 
     /** The main vault is on this device alone (its roster has one device): Unlock scans, and the locked home's lines say "your key". */
     val mainOneDevice: Boolean get() = try { vaults.mainRoster()?.roster?.size == 1 } catch (e: Exception) { false }
-
-    /** The locked home's "+", then a kind other than Login ("file" for File): unlock, then its form. Memory only. */
-    private var pendingAdd: Pair<String, Long>? = null
-
-    /** Only a login can be saved while locked: the other kinds open their form after the unlock. */
-    fun unlockToAdd(kind: String) { pendingAdd = kind to System.currentTimeMillis(); startUnlock() }
 
     /**
      * Host: the typed name, then biometrics, then the QR, whatever was typed:
@@ -1701,11 +1697,6 @@ class Controller private constructor(context: Context) {
         stack.clear()
         show(Screen.VaultList)
         pendingCode?.let { pendingCode = null; push(Screen.AddCode(it)) }
-        // The locked home's "+", a kind other than Login: its form now (within five minutes of the pick).
-        pendingAdd?.let { (kind, at) ->
-            pendingAdd = null
-            if (System.currentTimeMillis() - at < 5 * 60_000L) { if (kind == "file") pickFile() else push(Screen.Edit(null, kind = kind)) }
-        }
         offerShared()
     }
 
@@ -2306,12 +2297,73 @@ class Controller private constructor(context: Context) {
 
     // ------------------------------------------------------------- files
 
-    /** "+", File. */
+    /** The picker was opened from the locked home's "+": its file is a locked save. Memory only. */
+    private var pickingLocked = false
+
+    /** "+", File; locked (the locked home's "+"), with a vault of this phone's own: the picked file is saved locked. */
     fun pickFile() {
         val u = ui ?: return
-        if (vault == null) return
+        pickingLocked = vault == null
+        if (pickingLocked && !hasOwnVault()) { pickingLocked = false; return }
         inSystemDialog = true
-        if (!u.pickFile()) inSystemDialog = false
+        if (!u.pickFile()) { inSystemDialog = false; pickingLocked = false }
+    }
+
+    /** A picked file's name, the provider's size (null: not given) and its bytes (null: unreadable; over [max]: too large). On the io thread. */
+    private fun readPicked(uri: Uri, max: Long): Triple<String, Long?, ByteArray?> {
+        val r = app.contentResolver
+        val (name, size) = try {
+            r.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+                if (!c.moveToFirst()) null
+                else {
+                    val n = c.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 && !c.isNull(it) }?.let { c.getString(it) }
+                    val sz = c.getColumnIndex(OpenableColumns.SIZE).takeIf { it >= 0 && !c.isNull(it) }?.let { c.getLong(it) }
+                    n to sz
+                }
+            } ?: (null to null)
+        } catch (e: Exception) { null to null }
+        val fileName = name?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: "file"
+        if (size != null && size > max) return Triple(fileName, size, null)
+        // No size from the provider: read at most one byte more than allowed.
+        val bytes = try {
+            r.openInputStream(uri)?.use { input ->
+                val out = java.io.ByteArrayOutputStream(size?.toInt()?.coerceAtLeast(0) ?: 64 * 1024)
+                val buf = ByteArray(64 * 1024)
+                var total = 0L
+                while (total <= max) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    out.write(buf, 0, n)
+                    total += n
+                }
+                out.toByteArray()
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "pick: ${e::class.java.simpleName}")
+            null
+        }
+        return Triple(fileName, size, bytes)
+    }
+
+    /**
+     * The locked home's "+", File, after the picker: the same locked save as
+     * a file shared to the locked app ([saveSharedLocked]): one user check,
+     * then [QuickTier.saveLockedFile] into the inbox with its unsynced note.
+     */
+    private fun lockedFilePicked(uri: Uri) {
+        io.execute {
+            val max = maxFileSize().toLong()
+            val (fileName, size, bytes) = readPicked(uri, max)
+            val mime = try { app.contentResolver.getType(uri) } catch (e: Exception) { null } ?: ""
+            onMain {
+                if (vault != null || !hasOwnVault()) return@onMain
+                when {
+                    size != null && size > max || bytes != null && bytes.size > max -> saveSharedLocked(emptyList(), fileName)
+                    bytes == null -> {} // unreadable: the home stays
+                    else -> saveSharedLocked(listOf(Picked(fileName, mime, bytes)), null)
+                }
+            }
+        }
     }
 
     /** The picker's answer (null: cancelled). Over 16 MB is refused before reading where the provider gives the size. */
@@ -2320,43 +2372,18 @@ class Controller private constructor(context: Context) {
         if (restoreChoosing) { restoreChoosing = false; if (uri != null) restoreBackupChosen(uri); return }
         if (restoring) { restoring = false; if (uri != null) restoreFrom(uri); return }
         if (importing) { importing = false; if (uri != null) importFrom(uri); return }
+        val locked = pickingLocked
+        pickingLocked = false
+        if (locked) { if (uri != null && vault == null) lockedFilePicked(uri); return }
         val v = vault ?: return
         if (uri == null) return
         io.execute {
             val r = app.contentResolver
-            val (name, size) = try {
-                r.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
-                    if (!c.moveToFirst()) null
-                    else {
-                        val n = c.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 && !c.isNull(it) }?.let { c.getString(it) }
-                        val sz = c.getColumnIndex(OpenableColumns.SIZE).takeIf { it >= 0 && !c.isNull(it) }?.let { c.getLong(it) }
-                        n to sz
-                    }
-                } ?: (null to null)
-            } catch (e: Exception) { null to null }
-            val fileName = name?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: "file"
             val max = maxFileSize().toLong()
+            val (fileName, size, bytes) = readPicked(uri, max)
             if (size != null && size > max) {
                 onMain { if (vault === v) push(Screen.AddFile(fileName, size, tooLarge = true)) }
                 return@execute
-            }
-            // No size from the provider: read at most one byte more than allowed.
-            val bytes = try {
-                r.openInputStream(uri)?.use { input ->
-                    val out = java.io.ByteArrayOutputStream(size?.toInt()?.coerceAtLeast(0) ?: 64 * 1024)
-                    val buf = ByteArray(64 * 1024)
-                    var total = 0L
-                    while (total <= max) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        out.write(buf, 0, n)
-                        total += n
-                    }
-                    out.toByteArray()
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "pick: ${e::class.java.simpleName}")
-                null
             }
             onMain {
                 if (vault !== v) return@onMain
@@ -3119,6 +3146,40 @@ class Controller private constructor(context: Context) {
                     onMain { stack.clear(); show(Screen.Home(note = note)); if (ask) ui?.askNotifications() }
                 } catch (e: Exception) {
                     Log.w(TAG, "locked save: ${e::class.java.simpleName}")
+                    onMain { error("Not saved") }
+                }
+            }
+        }
+    }
+
+    /** The locked home's "+", Card / ID / Wi-Fi / Secure note / SSH key: the item form, locked. */
+    fun openAddItemLocked(kind: String) {
+        if (com.vulti.engine.Items.kind(kind) == null || !hasOwnVault()) return
+        stack.clear()
+        stack.addLast(Screen.Home())
+        show(Screen.AddItemLocked(kind))
+    }
+
+    /**
+     * Locked Add of an item: into the main vault's inbox, as a new entry at
+     * the next unlock or automatic sync. One approval, as for a locked login
+     * Add; the quick store is not touched.
+     */
+    fun saveLockedItem(kind: String, title: String, fields: Map<String, String>, notes: String, error: (String) -> Unit) {
+        if (!com.vulti.engine.Items.canSave(title, fields, notes)) return error("Nothing to save")
+        val name = title.trim().ifEmpty { com.vulti.engine.Items.kind(kind)?.name ?: "item" }
+        val u = ui ?: return
+        u.authenticate("Save $name") { ok ->
+            if (!ok) return@authenticate
+            quick.approved()
+            io.execute {
+                try {
+                    quick.saveLockedItem(kind, title, fields, notes)
+                    updateReminder()
+                    val ask = sharedBy() == null && Reminder.shouldAsk(app)
+                    onMain { stack.clear(); show(Screen.Home(note = "Saved. Joins the vault at next unlock.")); if (ask) ui?.askNotifications() }
+                } catch (e: Exception) {
+                    Log.w(TAG, "locked item save: ${e::class.java.simpleName}")
                     onMain { error("Not saved") }
                 }
             }

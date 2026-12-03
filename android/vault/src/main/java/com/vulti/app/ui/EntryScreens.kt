@@ -703,9 +703,10 @@ private fun digitsOnly(kind: String, key: String) = kind == "card" && key in set
  * Add (from "+" with a kind) or Edit an item: Name (a note's Title), the
  * kind's fields in order (secrets hidden until revealed; a choice as a
  * menu), Notes (a note's Text). Unknown fields are kept by the engine.
+ * [locked]: the locked home's Add; Save goes into the main vault's inbox.
  */
 @Composable
-internal fun ItemForm(key: Screen, old: Entry?, kindName: String, a: Actions) {
+internal fun ItemForm(key: Screen, old: Entry?, kindName: String, a: Actions, locked: Boolean = false) {
     val kind = Items.kind(kindName)
     val isNote = kindName == "note"
     var title by rememberSaveable(key) { mutableStateOf(old?.item?.title ?: "") }
@@ -734,8 +735,11 @@ internal fun ItemForm(key: Screen, old: Entry?, kindName: String, a: Actions) {
     val save = {
         if (canSave) {
             error = null
-            saving = true
-            a.saveItem(old?.id, kindName, title, values.toMap(), notes) { error = it; saving = false }
+            // Locked: a cancelled user check does not call back, so Save stays usable.
+            saving = !locked
+            val failed = { e: String -> error = e; saving = false }
+            if (locked) a.saveLockedItem(kindName, title, values.toMap(), notes, failed)
+            else a.saveItem(old?.id, kindName, title, values.toMap(), notes, failed)
         }
     }
     Scaffold(

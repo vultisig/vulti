@@ -455,6 +455,37 @@ class UiFlowTest {
     }
 
     @Test
+    fun lockedPlusAddsEveryKind() = uiTest(Fixtures.locked.copy(hasOwnVault = true)) { fake ->
+        onNodeWithTag("lockedAdd").performClick()
+        mainClock.advanceTimeBy(300)
+        for (name in listOf("Login", "Card", "ID", "Wi-Fi", "Secure note", "SSH key", "File")) onNodeWithText(name).assertExists()
+        onNodeWithTag("lockedAdd-card").performClick()
+        mainClock.advanceTimeBy(300)
+        assertTrue("openAddItemLocked:card" in fake.calls, "${fake.calls}")
+    }
+
+    @Test
+    fun lockedPlusWithOnlySharedLoginsHasLogin() = uiTest(Fixtures.locked) { fake ->
+        onNodeWithTag("lockedAdd").performClick()
+        mainClock.advanceTimeBy(300)
+        onNodeWithTag("lockedAdd-login").assertExists()
+        onNodeWithTag("lockedAdd-card").assertDoesNotExist()
+        onNodeWithTag("lockedAdd-file").assertDoesNotExist()
+    }
+
+    @Test
+    fun lockedCardIsSavedIntoTheInbox() = uiTest(Fixtures.locked.copy(hasOwnVault = true, screen = Screen.AddItemLocked("card")), height = 1200) { fake ->
+        onNodeWithText("Card").assertExists()
+        onNodeWithTag("title").performTextInput("Example card")
+        onNodeWithTag("field-cvv").performTextInput("123")
+        mainClock.advanceTimeBy(300)
+        onNodeWithTag("save").assertIsEnabled().performClick()
+        mainClock.advanceTimeBy(300)
+        assertTrue("saveLockedItem:card:Example card:{cvv=123}" in fake.calls, "${fake.calls}")
+        assertTrue(fake.calls.none { it.startsWith("saveItem:") }, "${fake.calls}")
+    }
+
+    @Test
     fun newCardIsSaved() = uiTest(Fixtures.withItems(Screen.Edit(null, kind = "card")), height = 1200) { fake ->
         onNodeWithText("Card").assertExists()
         onNodeWithTag("save").assertIsNotEnabled()

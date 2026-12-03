@@ -156,8 +156,10 @@ interface Actions {
     /** "<site> 2FA": approve, then the code from this device's piece and the other's. */
     fun showCode(host: String, username: String) {}
     fun openAddLocked(site: String)
-    /** The locked home's "+", a kind other than Login (Items' kind, or "file"): the unlock, then that kind's form. */
-    fun unlockToAdd(kind: String) {}
+    /** The locked home's "+", Card / ID / Wi-Fi / Secure note / SSH key: the item form, locked. */
+    fun openAddItemLocked(kind: String) {}
+    /** Save from the locked item form: one user check, then into the main vault's inbox. */
+    fun saveLockedItem(kind: String, title: String, fields: Map<String, String>, notes: String, error: (String) -> Unit) {}
     /** The locked home's "unsynced changes" label: one user check, then the list. */
     fun openUnsynced() {}
     /** Locked Edit of a Get result: username, password and notes, held for approval at the next unlock. */

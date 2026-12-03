@@ -137,6 +137,13 @@ sealed class Screen {
         val shared: Boolean = false,
     ) : Screen()
 
+    /**
+     * Locked Add of a typed item ([kind]: card, identity, wifi, note, ssh),
+     * from the locked home's "+": the item form; Save
+     * ([DesktopActions.saveLockedItem]) puts it in the main vault's inbox.
+     */
+    data class AddItemLocked(val kind: String) : Screen()
+
     // ---- unlocked
 
     /**
@@ -610,6 +617,10 @@ interface DesktopActions {
      * of a shared login, or no vault of its own) it goes to their owner.
      */
     fun saveLocked(site: String, username: String, password: String, notes: String = "", toShared: Boolean? = null, loginPage: String = "")
+    /** The locked home's "+", Card / ID / Wi-Fi / Secure note / SSH key: the item form, locked ([Screen.AddItemLocked]). */
+    fun openAddItemLocked(kind: String)
+    /** Save on [Screen.AddItemLocked]: one user check, then into the main vault's inbox (an unsynced change). */
+    fun saveLockedItem(kind: String, title: String, fields: Map<String, String>, notes: String)
 
     // ---- sharing, on the other person's computer
 
@@ -685,7 +696,7 @@ interface DesktopActions {
      * here alone, with no link.
      */
     fun openWithKey(passphrase: String, vaultName: String)
-    /** "+", File: the file the picker chose. Then the form, or "Too large. 16 MB at most". */
+    /** "+", File: the file the picker chose. Then the form, or "Too large. 16 MB at most". Locked: the locked file form. */
     fun filePicked(file: Path)
     /** Files dropped on the window. One: as [filePicked]. Several: each saved as its own file. Locked: kept until the next unlock. */
     fun filesDropped(files: List<Path>)

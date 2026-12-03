@@ -317,7 +317,7 @@ class MainActivity : FragmentActivity(), Ui {
         // screenshots and recents. Debug builds may be captured, to check the UI on a device.
         // The share QR and "Share with <name>?" name no vault and hold no login, so they are not secret
         // (the lists of logins, in the vault and in Settings, are).
-        val secret = s is Screen.Home || s is Screen.Unsynced || s is Screen.AddLocked || s is Screen.Detail || s is Screen.Site || s is Screen.Edit ||
+        val secret = s is Screen.Home || s is Screen.Unsynced || s is Screen.AddLocked || s is Screen.AddItemLocked || s is Screen.Detail || s is Screen.Site || s is Screen.Edit ||
             s is Screen.Pending || s is Screen.AddCode || s is Screen.ShowCode || s == Screen.VaultList || s is Screen.AddFile || s is Screen.Preview || s == Screen.Camera ||
             s == Screen.VaultName || s is Screen.Result || s == Screen.SettingsPage || s == Screen.Health || s == Screen.ActivityPage || s == Screen.BackupPage || s == Screen.ImportPage || (s is Screen.Busy && s.hint != null) ||
             s == Screen.ExportKey || s is Screen.EmergencyKeyCode || s is Screen.OpenKey || s is Screen.KeyPicture || s is Screen.OpenPicture ||
@@ -402,7 +402,9 @@ class MainActivity : FragmentActivity(), Ui {
         override fun get(site: String) = c.get(site)
         override fun showCode(host: String, username: String) = c.showCode(host, username)
         override fun openAddLocked(site: String) = c.openAddLocked(site)
-        override fun unlockToAdd(kind: String) = c.unlockToAdd(kind)
+        override fun openAddItemLocked(kind: String) = c.openAddItemLocked(kind)
+        override fun saveLockedItem(kind: String, title: String, fields: Map<String, String>, notes: String, error: (String) -> Unit) =
+            c.saveLockedItem(kind, title, fields, notes, error)
         override fun editLocked(login: FoundLogin) =
             c.openAddLocked(login.site, login.username, login.password, edit = true, totp = login.totp, notes = login.notes,
                 shared = login.shared)

@@ -175,6 +175,7 @@ fun VultiApp(
                 is Screen.AddLocked -> EntryForm(s, null, locked = true, s.site, s.username, s.password, a, scanTotp,
                     // Add on a device with its own vault and shared logins: where to save it.
                     saveToChoice = if (!s.edit && state.hasOwnVault) state.sharedBy else null)
+                is Screen.AddItemLocked -> ItemForm(s, null, s.kind, a, locked = true)
                 Screen.VaultList -> VaultList(state, a)
                 is Screen.Detail -> {
                     val e = state.entries.firstOrNull { it.id == s.id }
@@ -780,7 +781,7 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, a: Actions,
                         // Add while locked; gone while searching (focused, text typed or a result showing).
                         AnimatedVisibility(!usingGet, enter = fadeIn(tween(250)), exit = fadeOut(tween(200))) {
                             // Filled, Get's size and shape, so the grid doesn't show through it.
-                            LockedAddMenu(a) { open ->
+                            LockedAddMenu(a, hasOwnVault) { open ->
                                 Button(onClick = { focus.clearFocus(); open() },
                                     modifier = Modifier.height(64.dp).fillMaxWidth(), contentPadding = PaddingValues(0.dp)) {
                                     Icon(Icons.Add, contentDescription = "Add", Modifier.size(28.dp))
@@ -1758,23 +1759,28 @@ private fun CheckPassphraseScreen(text: String, a: Actions, one: Controller.OneS
 }
 
 /**
- * The locked home's "+": every kind first. Login opens the locked form; the
- * others need the vault, so they ask for the unlock and then open their form.
+ * The locked home's "+": every kind, none needing the unlock. Login and the
+ * item kinds open their locked forms; File the system file picker, then the
+ * locked save of a shared file (one user check, into the inbox). [items]:
+ * this device has its own vault (items and files go there, never to shared
+ * logins), so with only shared logins the menu has Login alone.
  */
 @Composable
-private fun LockedAddMenu(a: Actions, button: @Composable (open: () -> Unit) -> Unit) {
+private fun LockedAddMenu(a: Actions, items: Boolean, button: @Composable (open: () -> Unit) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         button { open = true }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(text = { Text("Login") }, leadingIcon = { Icon(Icons.Key, contentDescription = null) },
                 onClick = { open = false; a.openAddLocked("") })
-            com.vulti.engine.Items.kinds.forEach { k ->
-                DropdownMenuItem(text = { Text(k.name) }, leadingIcon = { Icon(itemIcon(k.kind), contentDescription = null) },
-                    onClick = { open = false; a.unlockToAdd(k.kind) })
+            if (items) {
+                com.vulti.engine.Items.kinds.forEach { k ->
+                    DropdownMenuItem(text = { Text(k.name) }, leadingIcon = { Icon(itemIcon(k.kind), contentDescription = null) },
+                        onClick = { open = false; a.openAddItemLocked(k.kind) })
+                }
+                DropdownMenuItem(text = { Text("File") }, leadingIcon = { Icon(Icons.File, contentDescription = null) },
+                    onClick = { open = false; a.pickFile() })
             }
-            DropdownMenuItem(text = { Text("File") }, leadingIcon = { Icon(Icons.File, contentDescription = null) },
-                onClick = { open = false; a.unlockToAdd("file") })
         }
     }
 }

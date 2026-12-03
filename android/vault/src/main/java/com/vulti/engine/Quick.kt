@@ -356,6 +356,25 @@ class QuickTier(
     }
 
     /**
+     * Locked Add of a typed item (card, identity, wifi, note, ssh): sealed
+     * with the main vault's public bytes into its inbox, like a locked login
+     * Add, with a note ("add": the item's title, no username). One approval,
+     * taken here; the quick store is not touched. A card's CVV stays an item
+     * field. Joins the vault as a new entry at the next unlock or automatic
+     * sync. Own vault only: the shared logins hold logins.
+     */
+    fun saveLockedItem(kind: String, title: String, fields: Map<String, String>, notes: String = ""): Entry {
+        if (Items.kind(kind) == null) throw ProtocolException("not a kind")
+        if (!Items.canSave(title, fields, notes)) throw ProtocolException("empty item")
+        val main = vaults.mainVault() ?: throw ProtocolException("no vault")
+        synchronized(this) { takeApproval() }
+        val t = clockS().toULong()
+        val entry = Items.newEntry(kind, title, fields, notes, t)
+        queue(main, Vault.fromBytes(main).sealEntry(entry), UnsyncedNote(Items.title(entry.item!!), "", "add", t))
+        return entry
+    }
+
+    /**
      * A file that reached the locked app (a drop): encrypted into the blob
      * store and its entry queued in the main vault's inbox with a note
      * ("file": its label and file name), like a locked Add. No key operation

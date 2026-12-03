@@ -452,6 +452,26 @@ actor QuickTier {
         return files.count
     }
 
+    /// A new card, ID, Wi-Fi network, secure note or SSH key from the
+    /// locked home's +: one user check ("Add <title>", as for a login),
+    /// then it goes into the main vault's inbox with its note, like a
+    /// locked login Add, and an "add" in the activity log. Nothing goes into the quick store: the item
+    /// joins the vault (and, after that unlock's rebuild, a locked Get)
+    /// at the next unlock or automatic sync. Only a new item: no site,
+    /// username, password, passkey or file, not an edit or a delete.
+    func lockedAddItem(_ entry: Entry, main: SharedContainer) async throws {
+        guard let item = entry.item, entry.host.isEmpty, entry.username.isEmpty, entry.password.isEmpty,
+              entry.passkey == nil, entry.file == nil, entry.editOf == nil, !entry.deleted else { throw SiteError() }
+        guard main.vault() != nil else { throw StorageError(message: "No vault") }
+        let title = Items.title(item)
+        let grant = try await auth.authenticate(reason: "Add \(title)")
+        grant.invalidate() // no key operation: the check is the user's yes
+        try main.addProposal(entry, noteKey: noteKey)
+        UnsyncedReminder.saved(main)
+        // In the activity log as a locked login Add is, by its title.
+        activity?.recordActivity("add", site: title)
+    }
+
     func lockedAdd(_ entry: Entry, shared: Bool = false, propose: @Sendable (Entry) throws -> Void) async throws {
         guard let host = Sites.lookupHost(entry.host) else { throw SiteError() }
         guard !entry.password.isEmpty else { throw SiteError() }

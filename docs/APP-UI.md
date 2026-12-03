@@ -854,8 +854,18 @@ line is the kind ("Wi-Fi", "SSH key"). A Wi-Fi network's card also has
 **Show QR** and **Join**, as on its detail (Join on iPhone and Android).
 Each row of a locked Get's list starts with the vault list's icon: the
 site's letter in a circle for a login (on iPhone and Mac, the username's
-letter), the kind's icon for a card or item, a document for a file. Fill never offers them, and the locked
-Add opens their form only after the unlock.
+letter), the kind's icon for a card or item, a document for a file. Fill never offers them.
+
+**Adding while locked.** The locked home's **+** (every app, the desktop
+included) lists Login, Card, ID, Wi-Fi, Secure note, SSH key and File, and
+each opens its form at once, with no unlock: the same form as unlocked
+(Scan included), without what needs the open vault (Show in decoy). Save
+asks for the same check as a locked login Add and puts the new item in the
+main vault's inbox, like a login saved while locked: it is in the vault at
+the next unlock, or sooner when automatic sync hands it to an unlocked
+device, and the home's "not yet in your vault" reminder counts it (by its
+title). It is in a locked Get from the next unlock on. A locked device can
+only add an item, never change or delete one.
 
 - **Add**: **+**, then the kind. A form with **Name** (a note: **Title**),
   the kind's fields in order, and **Notes** (a note: **Text**, larger):

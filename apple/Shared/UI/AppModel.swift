@@ -159,10 +159,6 @@ final class AppModel: ObservableObject {
     private var pendingCode: Totp?
     /// Files opened with or dropped on Vulti while it was locked. Memory only.
     private var pendingFiles: [FileDraft] = []
-    /// The locked home's "+", a kind other than Login ("file" for File), and when: its form opens after the unlock. Memory only.
-    private var pendingAdd: (kind: String, at: Date)?
-    /// After an unlock from the locked "+": the vault list opens this kind's form ("file": the file picker), then clears it.
-    @Published var addAfterUnlock: String?
     @Published var codeDraft: CodeDraft?
     @Published private(set) var linkedTo: String?
     /// Just unlocked with another device: the logins come with the first sync.
@@ -589,13 +585,6 @@ final class AppModel: ObservableObject {
     }
 
     // MARK: vault name
-
-    /// The locked home's "+", a kind other than Login: only a login can be
-    /// saved while locked, so the unlock, then that kind's form.
-    func unlockToAdd(_ kind: String) {
-        pendingAdd = (kind, Date())
-        askUnlock()
-    }
 
     /// Unlock (Mac and phone): asks which vault. Never prefilled.
     func askUnlock() {
@@ -1047,8 +1036,6 @@ final class AppModel: ObservableObject {
         screen = .unlocked
         if let t = pendingExchange { fetchExchange(t) }
         if let t = pendingCode { pendingCode = nil; codeDraft = CodeDraft(totp: t) }
-        // Within five minutes of the pick.
-        if let p = pendingAdd { pendingAdd = nil; if Date().timeIntervalSince(p.at) < 300 { addAfterUnlock = p.kind } }
         if !pendingFiles.isEmpty { let f = pendingFiles; pendingFiles = []; Task { await offerFiles(f) } }
         refreshShareAccounts()
         unlockedForAutoSync(d, stored)
@@ -1437,9 +1424,10 @@ final class AppModel: ObservableObject {
     }
 
     /// The file picker's answer: read the file and show the add form, or
-    /// say that it is too large.
+    /// say that it is too large. Locked (the locked home's + File, with a
+    /// vault of its own): the locked file form, saved into the inbox.
     func pickedFile(_ result: Result<URL, Error>) {
-        guard device != nil, case .success(let url) = result else { return }
+        guard device != nil || hasMain, case .success(let url) = result else { return }
         Task {
             do {
                 let draft = try await Task.detached { () -> FileDraft in
@@ -1454,7 +1442,7 @@ final class AppModel: ObservableObject {
                     let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? ""
                     return FileDraft(name: url.lastPathComponent, mime: mime, data: data)
                 }.value
-                if self.device != nil { self.fileDraft = draft }
+                if self.device != nil || self.hasMain { self.fileDraft = draft }
             } catch {
                 self.error = FailureText.describe(error)
             }
@@ -1768,6 +1756,28 @@ final class AppModel: ObservableObject {
         } catch {
             self.error = FailureText.describe(error)
             return nil
+        }
+    }
+
+    /// The locked item form's Save (a card, ID, Wi-Fi network, note or SSH
+    /// key from the locked home's +): the same user check as a locked login
+    /// Add, then the new item goes into this device's own vault's inbox with
+    /// its unsynced note. It joins the vault at the next unlock or automatic
+    /// sync. False: not saved (cancelled, or no vault of its own here).
+    func addItemLocked(kind: String, title: String, fields: [String: String], notes: String) async -> Bool {
+        guard device == nil else { return await addItem(kind: kind, title: title, fields: fields, notes: notes) != nil }
+        guard let quick, hasMain else { return false }
+        let entry = Items.new(kind: kind, title: title, fields: fields, notes: notes)
+        do {
+            try await quick.lockedAddItem(entry, main: store.main)
+            notice = "Saved. Joins the vault at next unlock."
+            refreshUnsynced()
+            return true
+        } catch is AuthCancelled {
+            return false
+        } catch {
+            self.error = FailureText.describe(error)
+            return false
         }
     }
 

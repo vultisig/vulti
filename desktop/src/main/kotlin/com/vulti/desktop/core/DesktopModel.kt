@@ -1633,7 +1633,8 @@ class DesktopModel(
     // ------------------------------------------------------------- files
 
     override fun filePicked(file: Path) {
-        val v = vault ?: return
+        // Locked (the locked home's "+", File): the locked file form, saved into the inbox.
+        val v = vault ?: run { onMain { if (vault == null && hasMain && ownVault) lockedForm(file) }; return }
         io.execute {
             val name = fileName(file)
             val max = maxFileSize().toLong()
@@ -2772,6 +2773,36 @@ class DesktopModel(
             } catch (e: Exception) {
                 warn("locked save", e)
                 onMain { if (id == flow) { show(form ?: Screen.Home()); formError = "Not saved"; publish() } }
+            }
+        }
+    }
+
+    /** The locked home's "+", an item kind: its form, locked. Own vault only (the shared logins hold logins). */
+    override fun openAddItemLocked(kind: String) = onMain {
+        if (vault != null || !hasMain || !ownVault || com.vulti.engine.Items.kind(kind) == null) return@onMain
+        stack.clear(); stack.addLast(Screen.Home())
+        show(Screen.AddItemLocked(kind))
+    }
+
+    /**
+     * Locked Add of an item: one user check, then into the main vault's inbox
+     * (a new entry at the next unlock or automatic sync). The quick store is
+     * not touched.
+     */
+    override fun saveLockedItem(kind: String, title: String, fields: Map<String, String>, notes: String) = onMain {
+        val form = screen as? Screen.AddItemLocked ?: return@onMain
+        if (!com.vulti.engine.Items.canSave(title, fields, notes)) { formError("Nothing to save"); return@onMain }
+        val name = title.trim().ifEmpty { com.vulti.engine.Items.kind(kind)?.name ?: "item" }
+        val id = begin()
+        approve("Save $name", id) {
+            try {
+                quick.saveLockedItem(kind, title, fields, notes)
+                io.execute { checkReminder() }
+                refreshUnsynced()
+                onMain { if (id == flow) { stack.clear(); show(Screen.Home(note = "Saved. Joins the vault at next unlock.")) } }
+            } catch (e: Exception) {
+                warn("locked item", e)
+                onMain { if (id == flow) { show(form); formError = "Not saved"; publish() } }
             }
         }
     }

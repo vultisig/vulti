@@ -151,7 +151,8 @@ These words are used with one meaning throughout.
 | Add an entry | Yes (seal to `E`) | n/a | Yes |
 | Read, list or open a file | No | No | Yes |
 | Add a file | Yes, as a proposal; its blob stays on the device (6.10) | n/a | Yes |
-| Read or add a card, ID, Wi-Fi network, note or SSH key | No; a proposal carrying one is dropped (6.16) | No | Yes |
+| Read a card, ID, Wi-Fi network, note or SSH key | Only what the quick store keeps (6.24, 6.25) | No | Yes |
+| Add a new card, ID, Wi-Fi network, note or SSH key | Yes, as a proposal; never an edit or delete of one (6.16) | n/a | Yes |
 | Sync records with another device | Yes | n/a | Yes |
 | Remove a record from the log (sign a retirement) | No | No | Yes |
 | Change or delete an entry's content | No; it can only propose a save (6.6) | No | Yes |
@@ -567,9 +568,9 @@ coded:
    ranked by `(updated_at, record id)`; older versions are retired. Deletion
    markers are left out of the result but the marker record stays in the log,
    so a delete still beats an older edit that arrives later.
-3. **Proposals.** A proposal that is a deletion marker, carries an item
-   (6.16) or has an empty password and no file is counted in `dropped` and
-   retired. The rest are grouped by
+3. **Proposals.** A proposal that is a deletion marker, an item that is
+   not new (6.16), or has an empty password, no file and no item is counted
+   in `dropped` and retired. The rest are grouped by
    `(normalize_host(host), username)`; a proposal whose host is not a valid
    host stands alone.
    - No live entry has that site and username: the newest proposal in the
@@ -1349,9 +1350,15 @@ searched (`Item::search_text`).
   `quick` flag, host or password. Nothing of an item (not even its title,
   unlike a file's label) is in the quick store, so a locked device and its
   AutoFill or browser path cannot reach one.
-- A proposal (an unauthenticated record) that carries an item is dropped
-  and retired at reconcile, so a locked device or a member cannot plant
-  one. No app offers adding an item while locked.
+- A locked device may add a new item (the locked home's **+**): a
+  proposal with the item and nothing of a login (empty host, username and
+  password; no passkey, file or `edit_of`). Like a file it stands alone and
+  is accepted as a new entry with a derived id, kept whole (its notes, a
+  card's CVV as a field). Any other proposal carrying an item (an edit, a
+  delete, one with a host or password) is dropped and retired, so a locked
+  device or a member can add an item but never change or remove one.
+  Older apps drop item proposals, so a vault's devices need this version
+  before one adds an item while locked.
 - Card AutoFill is not built. The iOS 27.2 SDK's credential provider
   (`ASCredentialRequestType`) has password, passkey and one-time-code
   requests only; there is no credit-card request for third-party providers.

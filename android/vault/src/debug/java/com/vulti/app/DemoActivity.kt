@@ -98,7 +98,7 @@ class DemoActivity : ComponentActivity(), Detached {
             is Screen.Preview -> { stack.addLast(Screen.VaultList); stack.addLast(Screen.Detail(s.id)) }
             is Screen.Detail, is Screen.Edit, is Screen.AddFile, Screen.Pending, Screen.SettingsPage -> stack.addLast(Screen.VaultList)
             is Screen.ShareCode, is Screen.ShareAsk -> { stack.addLast(Screen.VaultList); stack.addLast(Screen.SettingsPage) }
-            is Screen.AddLocked, is Screen.Unsynced -> stack.addLast(Screen.Home())
+            is Screen.AddLocked, is Screen.AddItemLocked, is Screen.Unsynced -> stack.addLast(Screen.Home())
             else -> {}
         }
     }
@@ -132,6 +132,10 @@ class DemoActivity : ComponentActivity(), Detached {
         }
         override fun openUnsynced() = push(Screen.Unsynced(fakeUnsynced()))
         override fun openAddLocked(site: String) { stack.clear(); stack.addLast(Screen.Home()); show(Screen.AddLocked(site)) }
+        override fun openAddItemLocked(kind: String) { stack.clear(); stack.addLast(Screen.Home()); show(Screen.AddItemLocked(kind)) }
+        override fun saveLockedItem(kind: String, title: String, fields: Map<String, String>, notes: String, error: (String) -> Unit) {
+            stack.clear(); show(Screen.Home(note = "Saved. Joins the vault at next unlock."))
+        }
         override fun editLocked(login: FoundLogin) {
             stack.clear(); stack.addLast(Screen.Home())
             show(Screen.AddLocked(login.site, login.username, login.password, edit = true, totp = login.totp, notes = login.notes))
@@ -353,6 +357,7 @@ class DemoActivity : ComponentActivity(), Detached {
                 "unsynced" -> home.copy(unsynced = 3, sharedBy = "Sam's Pixel", screen = Screen.Unsynced(fakeUnsynced()))
                 "home-saved" -> home.copy(screen = Screen.Home(note = "Saved. Joins the vault at next unlock."))
                 "add-locked" -> home.copy(screen = Screen.AddLocked())
+                "add-locked-card" -> home.copy(screen = Screen.AddItemLocked("card"))
                 "add-locked-prefilled" -> home.copy(screen = Screen.AddLocked("shop.example.com", "sam.rivera@example.com", "shop-pass-1"))
                 "list" -> u.copy(pending = fakePending().take(1))
                 "list-pending" -> u.copy(pending = fakePending())

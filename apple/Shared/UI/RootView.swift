@@ -552,6 +552,10 @@ struct LockedHome: View {
     @Environment(\.scenePhase) private var phase
     /// Got it on the unlocking help: its (?) is gone, and so is the line beside it.
     @AppStorage(HelpDone.key(.unlocking)) private var unlockHelpDone = false
+    /// The kind picked on +, other than Login and File: its form is up.
+    @State private var addingItem: ItemKind?
+    /// + File: the file picker is up; the picked file opens the locked file form.
+    @State private var pickingFile = false
 
     var body: some View {
         VStack(spacing: 20) {
@@ -592,13 +596,16 @@ struct LockedHome: View {
                             .disabled(site.trimmingCharacters(in: .whitespaces).isEmpty || busy || result != nil)
                         // Add while locked; gone while searching.
                         if !hidePlus {
-                            // Every kind first: Login is saved here while locked; the others open after the unlock.
+                            // Every kind first, each saved here while locked into the vault's inbox: no unlock.
                             Menu {
                                 Button("Login", systemImage: "person.badge.key") { openAdd(site: "") }
-                                ForEach(Items.kinds) { k in
-                                    Button(k.name, systemImage: ItemLook.symbol(k.kind)) { model.unlockToAdd(k.kind) }
+                                // An item or a file needs this device's own vault (not only logins shared with it).
+                                if model.hasMain {
+                                    ForEach(Items.kinds) { k in
+                                        Button(k.name, systemImage: ItemLook.symbol(k.kind)) { addingItem = k }
+                                    }
+                                    Button("File", systemImage: "doc") { pickingFile = true }
                                 }
-                                Button("File", systemImage: "doc") { model.unlockToAdd("file") }
                             } label: { Image(systemName: "plus") }
                                 .menuStyle(.button)
                                 .menuIndicator(.hidden)
@@ -709,6 +716,12 @@ struct LockedHome: View {
         .animation(.smooth(duration: 0.2), value: hidePlus)
         .padding()
         .sheet(item: $model.unsyncedList) { UnsyncedSheet(model: model, list: $0).vultiTheme() }
+        // A card, ID, Wi-Fi network, note or SSH key from +: the item form, saved into the inbox.
+        .sheet(item: $addingItem) { k in
+            ItemForm(model: model, kind: k, editing: nil, locked: true).vultiTheme()
+        }
+        // + File: the picked file opens the locked file form (as a file shared in while locked).
+        .fileImporter(isPresented: $pickingFile, allowedContentTypes: [.item]) { model.pickedFile($0) }
         .onAppear { model.refreshUnsynced() }
         // How Vulti works: opens by itself the first time, then from the (?) by the description.
         .helpOnce(.howItWorks)
