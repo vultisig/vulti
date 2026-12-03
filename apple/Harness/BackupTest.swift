@@ -78,9 +78,11 @@ enum BackupTest {
         let leanURL = dir.appendingPathComponent("lean.vultibackup")
         try lean.data.write(to: leanURL)
         // Against one with files made now: the log grows between backups.
+        // Earlier sections leave their files in the vault, so at least this one.
         let withFiles = try await withBlob.backup(withFiles: true)
-        check(lean.files == 0 && withFiles.files == 1 && lean.data.count < withFiles.data.count,
-              "a backup without files is smaller and holds no blobs")
+        check(lean.files == 0 && withFiles.files >= 1 && lean.data.count < withFiles.data.count,
+              "a backup without files is smaller and holds no blobs (\(lean.files) files, \(lean.data.count) bytes; "
+                + "with files \(withFiles.files) files, \(withFiles.missing) missing, \(withFiles.data.count) bytes)")
         let leanBack = try await VaultBackup.restore(from: leanURL, into: withBlob)
         check(!leanBack.withFiles && leanBack.files == 0 && leanBack.blobs.isEmpty, "and says so when restored")
 

@@ -25,9 +25,11 @@ enum ActivityTest {
         do { _ = try await tier.passkeys(rpId: "one-more.example", allow: []) } catch is GetThrottled { refused = true }
         _ = try? await tier.findWithFiles(site: "and-another.example") // refused again at once: not recorded twice
         let locked = try Data(contentsOf: boxURL)
+        // Ciphertext holds any three bytes by chance ("get" about once in
+        // 200 runs of this 80 KB box), so look for the event as written: "get" quoted.
         let lockedText = String(decoding: locked, as: UTF8.self)
         check(!found.isEmpty && refused && locked.count == size
-              && !lockedText.contains("bank.com") && !lockedText.contains("activity-add") && !lockedText.contains("get"),
+              && !lockedText.contains("bank.com") && !lockedText.contains("activity-add") && !lockedText.contains("\"get\""),
               "locked events go into the box sealed: the same size, nothing readable")
 
         /// The lines a device's vault shows.

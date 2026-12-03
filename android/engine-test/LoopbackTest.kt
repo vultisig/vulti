@@ -507,7 +507,9 @@ fun dropTest(host: Device, guest: Device, net: LocalNet, freeze: Boolean): Boole
     if (!ok) return false
     val synced = eventually { same(host.entries(), guest.entries()) }
     if (freeze) proxy.frozen = true else proxy.drop()
-    val down = eventually(5_000) { !host.link!!.linked && !guest.link!!.linked }
+    // Each side ends its link once it has heard nothing for deadMs, counted from
+    // its own last frame, so allow a margin past that, not deadMs itself.
+    val down = eventually(host.config.deadMs + 3_000) { !host.link!!.linked && !guest.link!!.linked }
     println("      ${if (freeze) "silent" else "dropped"}: host ${host.link!!.endReason}, guest ${guest.link!!.endReason}")
     val stillOpen = !host.vault!!.isLocked && !guest.vault!!.isLocked
     proxy.close()

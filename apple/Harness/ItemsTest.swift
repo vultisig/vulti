@@ -1,5 +1,5 @@
 // Cards, IDs, Wi-Fi, notes and SSH keys: made, synced, searched, filtered,
-// kept out of the quick store and sharing, in the decoy, deleted.
+// in a locked Get without their secrets, kept out of sharing, in the decoy, deleted.
 import Foundation
 
 enum ItemsTest {
@@ -62,9 +62,17 @@ enum ItemsTest {
         check(wifiQr(item: wifi.item!) == "WIFI:T:WPA;S:Home\\;5G;P:correct horse;;" && wifiQr(item: card.item!) == nil,
               "Show QR gives the standard Wi-Fi join code, escaped")
 
-        // Nothing of an item reaches the quick tier, or a member.
-        check(try QuickStore.rebuild(key: mac.key.provider(AuthGrant(context: nil)), entries: made, decoys: 0).count() == 0,
-              "no item reaches the quick store")
+        // Items reach a locked Get without their secrets (SPEC 6.24, 6.25); a member never gets one.
+        let quickKey = mac.key.provider(AuthGrant(context: nil))
+        let store = try QuickStore.rebuild(key: quickKey, entries: made, decoys: 0)
+        let keys = try store.findWithFiles(key: quickKey, query: "github").compactMap(\.item).filter { $0.fields["public_key"] != nil }
+        let visa = try store.findWithFiles(key: quickKey, query: "visa")
+        check(keys.count == 1 && keys[0].fields["public_key"] == "ssh-ed25519 AAAAC3NzaC1 alice@mac"
+              && visa.compactMap(\.card).first?.number.filter(\.isNumber) == "4111111111111111",
+              "a locked Get finds an item by its title")
+        check(keys.allSatisfy { $0.fields["private_key"] == nil && $0.fields["passphrase"] == nil }
+              && visa.allSatisfy { $0.item?.fields["pin"] == nil && $0.item?.fields["cvv"] == nil },
+              "a locked Get never gives an SSH private key, its passphrase, or a card's PIN or whole CVV")
         let everything = SharedState(all: true, ids: made.map(\.id), members: [], createdAt: 0, updatedAt: 0)
         check(sharedLogins(state: everything, entries: all).allSatisfy { $0.item == nil },
               "items are never shared, even with Share all logins")

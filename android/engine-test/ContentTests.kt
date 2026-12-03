@@ -222,14 +222,18 @@ fun itemsTest(hub: TestHub, a: Device, b: Device) {
     check(throws<ProtocolException> { a.vault!!.editItem(a.entries().first { it.item == null && it.file == null }, "x", emptyMap(), "") },
         "items: a login is not edited as an item")
 
-    // ---- never in the quick tier, never shared ----
-    a.biometrics()
-    check(QuickStore.rebuild(a.key, made, 0u).count() == 0uL, "items: no item reaches the quick store")
+    // ---- in a locked Get without their secrets (SPEC 6.24, 6.25); never shared ----
     a.rebuildQuick()
     a.biometrics()
     val visa = a.quick.find("visa gold")
     a.biometrics()
-    check(visa.isEmpty() && a.quick.find("safe").isEmpty(), "items: Get finds no item, not even by its title")
+    val keys = a.quick.find("github").mapNotNull { it.item }.filter { "public_key" in it.fields }
+    check(visa.mapNotNull { it.card }.firstOrNull()?.number?.filter(Char::isDigit) == "4111111111111111" &&
+        keys.singleOrNull()?.fields?.get("public_key") == "ssh-ed25519 AAAAC3NzaC1 alice@pixel",
+        "items: Get finds an item by its title")
+    check(keys.none { "private_key" in it.fields || "passphrase" in it.fields } &&
+        visa.none { it.item?.fields?.containsKey("pin") == true || it.item?.fields?.containsKey("cvv") == true },
+        "items: Get never gives an SSH private key, its passphrase, or a card's PIN or whole CVV")
     check(sharedLogins(SharedState(true, made.map { it.id }, emptyList(), 0u, 0u), a.entries()).none { it.item != null } &&
         throws<ProtocolException> { a.vault!!.setShared(a.entry(wifi.id)!!, true) },
         "items: items are never shared, even with Share all logins, and cannot be marked shared")
