@@ -451,7 +451,10 @@ impl NamedCred {
 fn title_words(title: &str) -> Vec<String> {
     let words: Vec<String> = title
         .split_whitespace()
-        .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase())
+        .map(|w| {
+            w.trim_matches(|c: char| !c.is_alphanumeric())
+                .to_lowercase()
+        })
         .filter(|w| w.chars().count() >= 2 && !w.contains('.'))
         .collect();
     if words.len() < 2 {

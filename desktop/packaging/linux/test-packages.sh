@@ -11,6 +11,11 @@ set -eu
 kind=$1 pkg=$2
 case "$pkg" in /*) ;; *) pkg="$PWD/$pkg" ;; esac
 
+# A desktop system has a system menu folder; a CI runner image may not
+# (ubuntu-24.04-arm), and jpackage's postinst then fails in
+# xdg-desktop-menu ("No writable system menu directory found").
+mkdir -p /usr/share/applications /usr/share/desktop-directories
+
 fail() { echo "test-packages.sh: FAIL: $*" >&2; exit 1; }
 step() { echo "test-packages.sh: $*"; }
 

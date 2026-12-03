@@ -162,7 +162,11 @@ fn a_locked_get_finds_an_item_by_any_word_of_its_title() {
             "w",
             WIFI,
             "Starlink Farm",
-            &[("ssid", "Starlink Farm"), ("password", "dish-pass"), ("security", "WPA")],
+            &[
+                ("ssid", "Starlink Farm"),
+                ("password", "dish-pass"),
+                ("security", "WPA"),
+            ],
             "",
         ),
         item("x", NOTE, "A b", &[], "short words"),
@@ -173,7 +177,9 @@ fn a_locked_get_finds_an_item_by_any_word_of_its_title() {
     // "starlink": the site's login and the network, in one list.
     let both = get("starlink");
     assert_eq!(both.len(), 2, "{both:?}");
-    assert!(both.iter().any(|f| f.item.is_some() && f.site == "Starlink Farm"));
+    assert!(both
+        .iter()
+        .any(|f| f.item.is_some() && f.site == "Starlink Farm"));
     assert!(both.iter().any(|f| f.item.is_none() && f.username == "jo"));
     assert_eq!(get("farm").len(), 1);
     assert_eq!(get("Starlink Farm").len(), 1);
