@@ -2017,12 +2017,14 @@ name = "vulti-ffi"
 version = "0.1.0"
 dependencies = [
  "p256",
+ "p384",
  "rand_core 0.6.4",
  "serde",
  "serde_json",
  "thiserror 1.0.69",
  "uniffi",
  "vulti-core",
+ "zeroize",
 ]
 
 [[package]]

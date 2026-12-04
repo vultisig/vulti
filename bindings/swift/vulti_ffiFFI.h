@@ -524,6 +524,11 @@ int8_t uniffi_vulti_ffi_fn_method_keyshare_has_emergency_key(uint64_t ptr, RustC
 int8_t uniffi_vulti_ffi_fn_method_keyshare_is_one_device(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_KEYSHARE_IS_V3
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_KEYSHARE_IS_V3
+int8_t uniffi_vulti_ffi_fn_method_keyshare_is_v3(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_KEYSHARE_MEMBERS
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_KEYSHARE_MEMBERS
 RustBuffer uniffi_vulti_ffi_fn_method_keyshare_members(uint64_t ptr, RustCallStatus *_Nonnull out_status
@@ -876,6 +881,11 @@ RustBuffer uniffi_vulti_ffi_fn_method_unlockedvault_keep_decoy_activity(uint64_t
 int8_t uniffi_vulti_ffi_fn_method_unlockedvault_member_save_allowed(uint64_t ptr, RustBuffer sealed, RustBuffer entries, RustBuffer shared, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_MIGRATE_TO_V3
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_MIGRATE_TO_V3
+RustBuffer uniffi_vulti_ffi_fn_method_unlockedvault_migrate_to_v3(uint64_t ptr, uint64_t vault, uint64_t log, RustBuffer decoy, RustBuffer decoy_log, uint64_t share, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_MIRROR
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_MIRROR
 int8_t uniffi_vulti_ffi_fn_method_unlockedvault_mirror(uint64_t ptr, uint64_t vault, uint64_t log, RustBuffer wanted, uint64_t now, RustCallStatus *_Nonnull out_status
@@ -939,6 +949,11 @@ uint64_t uniffi_vulti_ffi_fn_constructor_vault_create(uint64_t share, RustCallSt
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_VAULT_FROM_BYTES
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_VAULT_FROM_BYTES
 uint64_t uniffi_vulti_ffi_fn_constructor_vault_from_bytes(RustBuffer bytes, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_VAULT_IS_V3
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_VAULT_IS_V3
+int8_t uniffi_vulti_ffi_fn_method_vault_is_v3(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_VAULT_SEAL_ENTRY
@@ -2506,6 +2521,12 @@ uint16_t uniffi_vulti_ffi_checksum_method_keyshare_is_one_device(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_KEYSHARE_IS_V3
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_KEYSHARE_IS_V3
+uint16_t uniffi_vulti_ffi_checksum_method_keyshare_is_v3(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_KEYSHARE_MEMBERS
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_KEYSHARE_MEMBERS
 uint16_t uniffi_vulti_ffi_checksum_method_keyshare_members(void
@@ -2752,6 +2773,12 @@ uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_member_save_allowed(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_MIGRATE_TO_V3
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_MIGRATE_TO_V3
+uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_migrate_to_v3(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_MIRROR
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_MIRROR
 uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_mirror(void
@@ -2803,6 +2830,12 @@ uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_seal_entry(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_SET_ACTIVITY_DECOY
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_SET_ACTIVITY_DECOY
 uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_set_activity_decoy(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_VAULT_IS_V3
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_VAULT_IS_V3
+uint16_t uniffi_vulti_ffi_checksum_method_vault_is_v3(void
     
 );
 #endif

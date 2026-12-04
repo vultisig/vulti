@@ -9,16 +9,19 @@
 //! The vault is fixed at 2-of-3 with device ids 1, 2 and 3.
 
 use p256::elliptic_curve::sec1::ToEncodedPoint;
+use p256::elliptic_curve::Field;
+use p384::NistP384;
 use rand_core::{OsRng, RngCore};
 use serde::de::DeserializeOwned;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use vulti_core::pairing::{self, IdentityKey};
 use vulti_core::quick::DeviceKey;
 use vulti_core::sharing::{self, DealerSecret, Dealing, PublicShares};
 use vulti_core::unlock::PartialUnlock;
-use vulti_core::{activity, vault, PublicKey, Scalar};
+use vulti_core::{activity, pq_share, vault, PublicKey, Scalar};
+use zeroize::Zeroize;
 
 uniffi::setup_scaffolding!();
 
@@ -1140,29 +1143,216 @@ pub fn quick_key_operations(entries: Vec<Entry>) -> u32 {
 
 // ---------------------------------------------------------------- key share
 
+/// A share of a version 1 vault (P-256), or of a version 3 one (P-384, with
+/// its share `k_j` of the Shamir key; docs/PQ-HYBRID.md 5). A version 1
+/// share's blob is unchanged; a version 3 one is `{"v3": ..}`.
+#[derive(Clone, Serialize)]
+#[serde(untagged)]
+enum Share {
+    V3 { v3: sharing::KeyShare<NistP384> },
+    V1(sharing::KeyShare),
+}
+
+/// The public shares of either version (`KeyShare.public_shares`).
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Public {
+    V3 { v3: PublicShares<NistP384> },
+    V1(PublicShares),
+}
+
+/// A dealing of either version.
+#[derive(Serialize)]
+#[serde(untagged)]
+enum AnyDealing {
+    V3 { v3: Dealing<NistP384> },
+    V1(Dealing),
+}
+
+/// A partial unlock of either version. A version 3 one carries the
+/// member's `k_j`: the requester needs two of them to open the vault, and
+/// partials only ever go to the requester, sealed to it.
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Partial {
+    V3 {
+        v3: PartialUnlock<NistP384>,
+        k: p256::Scalar,
+    },
+    V1(PartialUnlock),
+}
+
+impl Drop for Partial {
+    fn drop(&mut self) {
+        if let Self::V3 { k, .. } = self {
+            k.zeroize();
+        }
+    }
+}
+
+/// The version 3 forms, as their blobs are read: `{"v3": ..}`.
+#[derive(Deserialize)]
+struct In3<T> {
+    v3: T,
+}
+
+#[derive(Deserialize)]
+struct Partial3 {
+    v3: PartialUnlock<NistP384>,
+    k: p256::Scalar,
+}
+
+/// Reads a blob of either version: version 3 when it has a "v3" key.
+/// (Not serde's untagged enums: they buffer the input, and a buffered map
+/// key such as "1" no longer reads as a device id.)
+macro_rules! v3_or_v1 {
+    ($t:ident, $in3:ty, |$x:ident| $v3:expr, $v1:path) => {
+        impl<'de> Deserialize<'de> for $t {
+            fn deserialize<D: serde::Deserializer<'de>>(
+                d: D,
+            ) -> std::result::Result<Self, D::Error> {
+                use serde::de::Error;
+                let v = serde_json::Value::deserialize(d)?;
+                if v.get("v3").is_some() {
+                    serde_json::from_value::<$in3>(v).map(|$x| $v3)
+                } else {
+                    serde_json::from_value(v).map($v1)
+                }
+                .map_err(D::Error::custom)
+            }
+        }
+    };
+}
+
+v3_or_v1!(
+    Share,
+    In3<sharing::KeyShare<NistP384>>,
+    |x| Share::V3 { v3: x.v3 },
+    Share::V1
+);
+v3_or_v1!(
+    Public,
+    In3<PublicShares<NistP384>>,
+    |x| Public::V3 { v3: x.v3 },
+    Public::V1
+);
+v3_or_v1!(
+    AnyDealing,
+    In3<Dealing<NistP384>>,
+    |x| AnyDealing::V3 { v3: x.v3 },
+    AnyDealing::V1
+);
+v3_or_v1!(
+    Partial,
+    Partial3,
+    |x| Partial::V3 { v3: x.v3, k: x.k },
+    Partial::V1
+);
+
+/// What a version 3 dealer sends one member: its share of `x`, and its
+/// share of `k` (from every reshare participant; in a setup, from device 1
+/// alone, which deals `k`).
+#[derive(Serialize, Deserialize)]
+struct Part3 {
+    x: p384::Scalar,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    k: Option<p256::Scalar>,
+}
+
+impl Drop for Part3 {
+    fn drop(&mut self) {
+        self.x.zeroize();
+        if let Some(k) = self.k.as_mut() {
+            k.zeroize();
+        }
+    }
+}
+
+/// `{"v3": value}`.
+#[derive(Serialize)]
+struct Tagged<'a, T> {
+    v3: &'a T,
+}
+
+macro_rules! each {
+    ($share:expr, $s:ident => $e:expr) => {
+        match $share {
+            Share::V1($s) => $e,
+            Share::V3 { v3: $s } => $e,
+        }
+    };
+}
+
+fn not_v3() -> VultiError {
+    VultiError::Other {
+        reason: "not yet available in a version 3 vault".into(),
+    }
+}
+
 /// This device's share of the vault key. Persist `to_bytes()` in the
 /// hardware-backed keychain, never in plain files.
 #[derive(uniffi::Object)]
-pub struct KeyShare(sharing::KeyShare);
+pub struct KeyShare {
+    share: Share,
+    /// Device 1 of a version 3 setup: the `k` it dealt, to wrap the vault
+    /// secret (`create_vault_unlocked`). Only in memory, never in the blob.
+    dealt_k: Option<p256::Scalar>,
+}
+
+impl Drop for KeyShare {
+    fn drop(&mut self) {
+        if let Some(k) = self.dealt_k.as_mut() {
+            k.zeroize();
+        }
+    }
+}
+
+impl KeyShare {
+    fn of(share: Share) -> Arc<Self> {
+        Arc::new(Self {
+            share,
+            dealt_k: None,
+        })
+    }
+
+    fn v1(&self) -> Result<&sharing::KeyShare> {
+        match &self.share {
+            Share::V1(s) => Ok(s),
+            Share::V3 { .. } => Err(not_v3()),
+        }
+    }
+
+    fn group(&self) -> vault::GroupPublic {
+        match &self.share {
+            Share::V1(s) => vault::GroupPublic::V1(s.public.group_public),
+            Share::V3 { v3 } => vault::GroupPublic::V3(v3.public.group_public),
+        }
+    }
+}
 
 #[uniffi::export]
 impl KeyShare {
     #[uniffi::constructor]
     pub fn from_bytes(bytes: Vec<u8>) -> Result<Arc<Self>> {
-        Ok(Arc::new(Self(from_blob(&bytes)?)))
+        Ok(Self::of(from_blob(&bytes)?))
     }
 
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
-        to_blob(&self.0)
+        to_blob(&self.share)
     }
 
     pub fn device_id(&self) -> u8 {
-        self.0.id
+        each!(&self.share, s => s.id)
     }
 
     /// Increases by one on every reshare.
     pub fn epoch(&self) -> u32 {
-        self.0.public.epoch
+        each!(&self.share, s => s.public.epoch)
+    }
+
+    /// Whether this is a share of a version 3 (post-quantum) vault.
+    pub fn is_v3(&self) -> bool {
+        matches!(self.share, Share::V3 { .. })
     }
 
     /// The ids that hold a share, devices and the emergency key alike:
@@ -1170,25 +1360,20 @@ impl KeyShare {
     /// devices and their key) or [1, 4, 5] (one device, a code and a key). An id may be in it with no device yet (after
     /// a recovery, before the third device is added).
     pub fn members(&self) -> Vec<u8> {
-        self.0.public.verification_shares.keys().copied().collect()
+        each!(&self.share, s => s.public.verification_shares.keys().copied().collect())
     }
 
     /// Whether the sharing has an emergency key (id 4). Says nothing about
     /// whether the user still has it.
     pub fn has_emergency_key(&self) -> bool {
-        self.0
-            .public
-            .verification_shares
-            .contains_key(&vulti_core::emergency::EMERGENCY_ID)
+        self.members()
+            .contains(&vulti_core::emergency::EMERGENCY_ID)
     }
 
     /// A one-device vault (docs/SPEC.md 6.27): members 1, 4 and 5.
     pub fn is_one_device(&self) -> bool {
-        self.0
-            .public
-            .verification_shares
-            .keys()
-            .copied()
+        self.members()
+            .into_iter()
             .eq(vulti_core::emergency::ONE_DEVICE_MEMBERS)
     }
 
@@ -1196,39 +1381,126 @@ impl KeyShare {
     /// (`HiddenPicture.seal`), kept with this share; nil when the key is a
     /// code or an older drawn picture, or there is none.
     pub fn sealed_key(&self) -> Option<Vec<u8>> {
-        self.0.sealed_key.clone()
+        each!(&self.share, s => s.sealed_key.clone())
     }
 
     /// This share keeping `sealed` (from `HiddenPicture.seal`, sent by the
     /// host of an export), to save in its place.
     pub fn with_sealed_key(&self, sealed: Vec<u8>) -> Arc<KeyShare> {
-        let mut s = self.0.clone();
-        s.sealed_key = Some(sealed);
-        Arc::new(KeyShare(s))
+        let mut share = self.share.clone();
+        each!(&mut share, s => s.sealed_key = Some(sealed));
+        Self::of(share)
     }
 
     /// Public description of the sharing. Not secret; sync it freely.
     pub fn public_shares(&self) -> Result<Vec<u8>> {
-        to_blob(&self.0.public)
+        match &self.share {
+            Share::V1(s) => to_blob(&s.public),
+            Share::V3 { v3 } => to_blob(&Tagged { v3: &v3.public }),
+        }
     }
 
-    /// The vault's public key (X9.63). A new device must compare this with
-    /// the value in the pairing QR before accepting a reshare.
+    /// The vault's public key, X9.63: 65 bytes (P-256), or 97 in a version
+    /// 3 vault (P-384). A new device must compare this with the value in
+    /// the pairing QR before accepting a reshare.
     pub fn vault_public_key(&self) -> Vec<u8> {
-        x963(&self.0.public.group_public)
+        match &self.share {
+            Share::V1(s) => x963(&s.public.group_public),
+            Share::V3 { v3 } => v3
+                .public
+                .group_public
+                .to_encoded_point(false)
+                .as_bytes()
+                .to_vec(),
+        }
     }
 
     /// This device's contribution to a full unlock. ONLY call after
     /// authenticating the requesting device and getting user approval: this
     /// is the step that lets the other device decrypt.
     pub fn partial_unlock(&self, challenge: Vec<u8>) -> Result<Vec<u8>> {
-        let challenge =
-            PublicKey::from_sec1_bytes(&challenge).map_err(|_| VultiError::Malformed {
-                reason: "bad unlock challenge".into(),
-            })?;
-        to_blob(&vulti_core::unlock::partial_unlock(
-            &self.0, &challenge, &mut OsRng,
-        )?)
+        let bad = || VultiError::Malformed {
+            reason: "bad unlock challenge".into(),
+        };
+        match &self.share {
+            Share::V1(s) => {
+                let challenge = PublicKey::from_sec1_bytes(&challenge).map_err(|_| bad())?;
+                to_blob(&vulti_core::unlock::partial_unlock(
+                    s, &challenge, &mut OsRng,
+                )?)
+            }
+            Share::V3 { v3 } => {
+                let challenge = p384::PublicKey::from_sec1_bytes(&challenge).map_err(|_| bad())?;
+                to_blob(&Partial::V3 {
+                    v3: vulti_core::unlock::partial_unlock(v3, &challenge, &mut OsRng)?,
+                    k: v3.pq.ok_or_else(|| VultiError::Malformed {
+                        reason: "no share of k".into(),
+                    })?,
+                })
+            }
+        }
+    }
+}
+
+/// A dealer's secret side, kept until each member's share is sent: a
+/// setup's or a reshare's.
+enum Dealer {
+    V1 {
+        secret: DealerSecret,
+        dealing: Dealing,
+    },
+    V3 {
+        secret: DealerSecret<NistP384>,
+        dealing: Dealing<NistP384>,
+        /// Its polynomial for `k`: every reshare participant, and a setup's
+        /// device 1.
+        k: Option<pq_share::Poly>,
+    },
+}
+
+impl Dealer {
+    fn dealing(&self) -> Result<Vec<u8>> {
+        match self {
+            Self::V1 { dealing, .. } => to_blob(dealing),
+            Self::V3 { dealing, .. } => to_blob(&Tagged { v3: dealing }),
+        }
+    }
+
+    fn share_for(&self, recipient: u8) -> Result<Vec<u8>> {
+        match self {
+            Self::V1 { secret, .. } => to_blob(&secret.share_for(recipient)?),
+            Self::V3 { secret, k, .. } => to_blob(&Part3 {
+                x: secret.share_for(recipient)?,
+                k: k.as_ref().map(|p| p.share_for(recipient)).transpose()?,
+            }),
+        }
+    }
+}
+
+fn v3_dealings(blobs: &[Vec<u8>]) -> Result<Vec<Dealing<NistP384>>> {
+    parse_all::<AnyDealing>(blobs)?
+        .into_iter()
+        .map(|d| match d {
+            AnyDealing::V3 { v3 } => Ok(v3),
+            AnyDealing::V1(d) => Err(VultiError::BadPeer {
+                device: d.dealer,
+                reason: "a version 1 dealing".into(),
+            }),
+        })
+        .collect()
+}
+
+fn parse_parts(shares: HashMap<u8, Vec<u8>>) -> Result<BTreeMap<u8, Part3>> {
+    shares
+        .into_iter()
+        .map(|(dealer, blob)| Ok((dealer, from_blob(&blob)?)))
+        .collect()
+}
+
+fn no_k(device: u8) -> VultiError {
+    VultiError::BadPeer {
+        device,
+        reason: "no share of k".into(),
     }
 }
 
@@ -1243,8 +1515,10 @@ impl KeyShare {
 /// 3. Every member calls `finalize` with all three dealings and the three
 ///    shares addressed to it (its own included).
 ///
-/// Three devices: members 1, 2 and 3 (`new`). Two devices: members 1, 2
-/// and the emergency key 4 (`two_devices`); the host runs the key's
+/// Three devices: members 1, 2 and 3 (`new`). In a version 3
+/// (post-quantum) vault, device 1 also deals the Shamir key `k`, and keeps
+/// it in its `KeyShare` (in memory) for `create_vault_unlocked`. Two devices: members
+/// 1, 2 and the emergency key 4 (`two_devices`); the host runs the key's
 /// session too, in memory, and shows its share as the emergency key
 /// (docs/SPEC.md 6.21).
 #[derive(uniffi::Object)]
@@ -1252,39 +1526,55 @@ pub struct SetupSession {
     me: u8,
     members: Vec<u8>,
     context: Vec<u8>,
-    secret: DealerSecret,
-    dealing: Dealing,
+    dealer: Dealer,
 }
 
 impl SetupSession {
-    fn make(device_id: u8, context: Vec<u8>, members: &[u8]) -> Result<Arc<Self>> {
+    fn make(device_id: u8, context: Vec<u8>, members: &[u8], v3: bool) -> Result<Arc<Self>> {
         if !members.contains(&device_id) {
             return Err(vulti_core::Error::BadDeviceId.into());
         }
-        let (secret, dealing) = sharing::dkg_deal(device_id, THRESHOLD, &context, &mut OsRng)?;
+        let dealer = if v3 {
+            let (secret, dealing) =
+                sharing::dkg_deal_on::<NistP384>(device_id, THRESHOLD, &context, &mut OsRng)?;
+            let k = if device_id == members[0] {
+                Some(pq_share::Poly::new(
+                    p256::Scalar::random(&mut OsRng),
+                    THRESHOLD,
+                    &mut OsRng,
+                )?)
+            } else {
+                None
+            };
+            Dealer::V3 { secret, dealing, k }
+        } else {
+            let (secret, dealing) = sharing::dkg_deal(device_id, THRESHOLD, &context, &mut OsRng)?;
+            Dealer::V1 { secret, dealing }
+        };
         Ok(Arc::new(Self {
             me: device_id,
             members: members.to_vec(),
             context,
-            secret,
-            dealing,
+            dealer,
         }))
     }
 }
 
 #[uniffi::export]
 impl SetupSession {
-    /// Three-device setup: members 1, 2 and 3.
+    /// Three-device setup: members 1, 2 and 3. Version 1 until the
+    /// emergency key has its version 3 form; the bindings' tests set up
+    /// version 3 already.
     #[uniffi::constructor]
     pub fn new(device_id: u8, context: Vec<u8>) -> Result<Arc<Self>> {
-        Self::make(device_id, context, &MEMBERS)
+        Self::make(device_id, context, &MEMBERS, false)
     }
 
     /// Two-device setup: members 1, 2 and the emergency key (4). The host
     /// makes one for 1 and one for 4; the phone one for 2.
     #[uniffi::constructor]
     pub fn two_devices(device_id: u8, context: Vec<u8>) -> Result<Arc<Self>> {
-        Self::make(device_id, context, &TWO_DEVICE_MEMBERS)
+        Self::make(device_id, context, &TWO_DEVICE_MEMBERS, false)
     }
 
     /// One-device setup (docs/SPEC.md 6.27): members 1, 4 and 5. The
@@ -1295,6 +1585,7 @@ impl SetupSession {
             device_id,
             context,
             &vulti_core::emergency::ONE_DEVICE_MEMBERS,
+            false,
         )
     }
 
@@ -1305,12 +1596,12 @@ impl SetupSession {
     }
 
     pub fn dealing(&self) -> Result<Vec<u8>> {
-        to_blob(&self.dealing)
+        self.dealer.dealing()
     }
 
     /// SECRET. Send only to `recipient`, encrypted.
     pub fn share_for(&self, recipient: u8) -> Result<Vec<u8>> {
-        to_blob(&self.secret.share_for(recipient)?)
+        self.dealer.share_for(recipient)
     }
 
     pub fn finalize(
@@ -1318,15 +1609,42 @@ impl SetupSession {
         dealings: Vec<Vec<u8>>,
         shares_for_me: HashMap<u8, Vec<u8>>,
     ) -> Result<Arc<KeyShare>> {
-        let share = sharing::dkg_finalize(
-            self.me,
-            THRESHOLD,
-            &self.members,
-            &self.context,
-            &parse_all::<Dealing>(&dealings)?,
-            &parse_shares(shares_for_me)?,
-        )?;
-        Ok(Arc::new(KeyShare(share)))
+        match &self.dealer {
+            Dealer::V1 { .. } => {
+                let share = sharing::dkg_finalize(
+                    self.me,
+                    THRESHOLD,
+                    &self.members,
+                    &self.context,
+                    &parse_all::<Dealing>(&dealings)?,
+                    &parse_shares(shares_for_me)?,
+                )?;
+                Ok(KeyShare::of(Share::V1(share)))
+            }
+            Dealer::V3 { k, .. } => {
+                let parts = parse_parts(shares_for_me)?;
+                let xs = parts.iter().map(|(d, p)| (*d, p.x)).collect();
+                let k_dealer = self.members[0];
+                let k_me = parts
+                    .get(&k_dealer)
+                    .and_then(|p| p.k)
+                    .ok_or_else(|| no_k(k_dealer))?;
+                let share = sharing::dkg_finalize(
+                    self.me,
+                    THRESHOLD,
+                    &self.members,
+                    &self.context,
+                    &v3_dealings(&dealings)?,
+                    &xs,
+                )?;
+                Ok(Arc::new(KeyShare {
+                    share: Share::V3 {
+                        v3: share.with_pq(k_me),
+                    },
+                    dealt_k: k.as_ref().map(pq_share::Poly::constant),
+                }))
+            }
+        }
     }
 }
 
@@ -1338,26 +1656,84 @@ impl SetupSession {
 /// other, themselves, and the replacement device.
 #[derive(uniffi::Object)]
 pub struct ReshareSession {
-    secret: DealerSecret,
-    dealing: Dealing,
+    dealer: Dealer,
 }
 
 #[uniffi::export]
 impl ReshareSession {
     #[uniffi::constructor]
     pub fn new(current: &KeyShare, participants: Vec<u8>) -> Result<Arc<Self>> {
-        let (secret, dealing) =
-            sharing::reshare_deal(&current.0, &participants, THRESHOLD, &mut OsRng)?;
-        Ok(Arc::new(Self { secret, dealing }))
+        let dealer = match &current.share {
+            Share::V1(s) => {
+                let (secret, dealing) =
+                    sharing::reshare_deal(s, &participants, THRESHOLD, &mut OsRng)?;
+                Dealer::V1 { secret, dealing }
+            }
+            Share::V3 { v3 } => {
+                let (secret, dealing) =
+                    sharing::reshare_deal(v3, &participants, THRESHOLD, &mut OsRng)?;
+                let k_me = v3.pq.ok_or_else(|| no_k(v3.id))?;
+                let k =
+                    pq_share::Poly::reshare(v3.id, &k_me, &participants, THRESHOLD, &mut OsRng)?;
+                Dealer::V3 {
+                    secret,
+                    dealing,
+                    k: Some(k),
+                }
+            }
+        };
+        Ok(Arc::new(Self { dealer }))
     }
 
     pub fn dealing(&self) -> Result<Vec<u8>> {
-        to_blob(&self.dealing)
+        self.dealer.dealing()
     }
 
     /// SECRET. Send only to `recipient`, encrypted.
     pub fn share_for(&self, recipient: u8) -> Result<Vec<u8>> {
-        to_blob(&self.secret.share_for(recipient)?)
+        self.dealer.share_for(recipient)
+    }
+}
+
+/// Every reshare's last step, for a new set `members`, in either version.
+fn finalize_reshare(
+    device_id: u8,
+    old_public_shares: &[u8],
+    participants: &[u8],
+    members: &[u8],
+    dealings: Vec<Vec<u8>>,
+    shares_for_me: HashMap<u8, Vec<u8>>,
+) -> Result<Arc<KeyShare>> {
+    match from_blob::<Public>(old_public_shares)? {
+        Public::V1(old) => Ok(KeyShare::of(Share::V1(sharing::reshare_finalize(
+            device_id,
+            &old,
+            participants,
+            THRESHOLD,
+            members,
+            &parse_all::<Dealing>(&dealings)?,
+            &parse_shares(shares_for_me)?,
+        )?))),
+        Public::V3 { v3: old } => {
+            let parts = parse_parts(shares_for_me)?;
+            let xs = parts.iter().map(|(d, p)| (*d, p.x)).collect();
+            let ks = participants
+                .iter()
+                .map(|p| parts.get(p).and_then(|x| x.k).ok_or_else(|| no_k(*p)))
+                .collect::<Result<Vec<_>>>()?;
+            let share = sharing::reshare_finalize(
+                device_id,
+                &old,
+                participants,
+                THRESHOLD,
+                members,
+                &v3_dealings(&dealings)?,
+                &xs,
+            )?;
+            Ok(KeyShare::of(Share::V3 {
+                v3: share.with_pq(pq_share::sum(&ks)),
+            }))
+        }
     }
 }
 
@@ -1373,16 +1749,14 @@ pub fn reshare_finalize(
     dealings: Vec<Vec<u8>>,
     shares_for_me: HashMap<u8, Vec<u8>>,
 ) -> Result<Arc<KeyShare>> {
-    let share = sharing::reshare_finalize(
+    finalize_reshare(
         device_id,
-        &from_blob::<PublicShares>(&old_public_shares)?,
+        &old_public_shares,
         &participants,
-        THRESHOLD,
         &MEMBERS,
-        &parse_all::<Dealing>(&dealings)?,
-        &parse_shares(shares_for_me)?,
-    )?;
-    Ok(Arc::new(KeyShare(share)))
+        dealings,
+        shares_for_me,
+    )
 }
 
 // ------------------------------------------------------------ emergency key
@@ -1427,16 +1801,14 @@ pub fn new_keys_finalize(
     dealings: Vec<Vec<u8>>,
     shares_for_me: HashMap<u8, Vec<u8>>,
 ) -> Result<Arc<KeyShare>> {
-    let share = sharing::reshare_finalize(
+    finalize_reshare(
         device_id,
-        &from_blob::<PublicShares>(&old_public_shares)?,
+        &old_public_shares,
         &participants,
-        THRESHOLD,
         &vulti_core::emergency::ONE_DEVICE_MEMBERS,
-        &parse_all::<Dealing>(&dealings)?,
-        &parse_shares(shares_for_me)?,
-    )?;
-    Ok(Arc::new(KeyShare(share)))
+        dealings,
+        shares_for_me,
+    )
 }
 
 /// Add device, in a one-device vault (docs/SPEC.md 6.27 "Add device"):
@@ -1452,16 +1824,14 @@ pub fn add_device_finalize(
     dealings: Vec<Vec<u8>>,
     shares_for_me: HashMap<u8, Vec<u8>>,
 ) -> Result<Arc<KeyShare>> {
-    let share = sharing::reshare_finalize(
+    finalize_reshare(
         device_id,
-        &from_blob::<PublicShares>(&old_public_shares)?,
+        &old_public_shares,
         &participants,
-        THRESHOLD,
         &TWO_DEVICE_MEMBERS,
-        &parse_all::<Dealing>(&dealings)?,
-        &parse_shares(shares_for_me)?,
-    )?;
-    Ok(Arc::new(KeyShare(share)))
+        dealings,
+        shares_for_me,
+    )
 }
 
 /// Export emergency key: like `reshare_finalize`, but the new set is the
@@ -1476,16 +1846,14 @@ pub fn emergency_finalize(
     dealings: Vec<Vec<u8>>,
     shares_for_me: HashMap<u8, Vec<u8>>,
 ) -> Result<Arc<KeyShare>> {
-    let share = sharing::reshare_finalize(
+    finalize_reshare(
         device_id,
-        &from_blob::<PublicShares>(&old_public_shares)?,
+        &old_public_shares,
         &participants,
-        THRESHOLD,
         &vulti_core::emergency::export_members(&participants),
-        &parse_all::<Dealing>(&dealings)?,
-        &parse_shares(shares_for_me)?,
-    )?;
-    Ok(Arc::new(KeyShare(share)))
+        dealings,
+        shares_for_me,
+    )
 }
 
 fn passphrase_ok(passphrase: &str, vault_name: &str) -> Result<()> {
@@ -1516,7 +1884,7 @@ pub fn seal_emergency_key(
 ) -> Result<String> {
     passphrase_ok(&passphrase, &vault_name)?;
     Ok(vulti_core::emergency::seal_emergency_key(
-        &share.0,
+        share.v1()?,
         &passphrase,
         &mut OsRng,
     )?)
@@ -1535,7 +1903,7 @@ pub fn seal_emergency_code(
 ) -> Result<String> {
     passphrase_ok(&passphrase, &vault_name)?;
     Ok(vulti_core::emergency::seal_emergency_code(
-        &share.0,
+        share.v1()?,
         &spare,
         &passphrase,
         &mut OsRng,
@@ -1585,7 +1953,7 @@ impl EmergencyPicture {
     #[uniffi::constructor]
     pub fn from_share(share: &KeyShare) -> Result<Arc<Self>> {
         Ok(Arc::new(Self(
-            vulti_core::emergency::PictureKey::from_share(&share.0)?,
+            vulti_core::emergency::PictureKey::from_share(share.v1()?)?,
         )))
     }
 
@@ -1673,7 +2041,7 @@ impl HiddenPicture {
     /// bytes every device of the export keeps with its own share
     /// (`KeyShare.with_sealed_key`), or a one-device code carries.
     pub fn seal(&self, share: &KeyShare) -> Result<Vec<u8>> {
-        Ok(self.0.seal(&share.0, &mut OsRng)?)
+        Ok(self.0.seal(share.v1()?, &mut OsRng)?)
     }
 
     /// This key hidden in `rgba` (`width` x `height`, any size; the result
@@ -1809,10 +2177,10 @@ impl EmergencyKey {
     /// is another vault's.
     pub fn share_for(&self, own: &KeyShare) -> Result<Arc<KeyShare>> {
         let share = match &self.0 {
-            Opened::Share(k) => k.share_for(&own.0)?,
-            Opened::Hidden(k) => k.share_for(&own.0)?,
+            Opened::Share(k) => k.share_for(own.v1()?)?,
+            Opened::Hidden(k) => k.share_for(own.v1()?)?,
         };
-        Ok(Arc::new(KeyShare(share)))
+        Ok(KeyShare::of(Share::V1(share)))
     }
 }
 
@@ -1828,10 +2196,7 @@ impl Vault {
     /// setup, then sync `to_bytes()` to the others.
     #[uniffi::constructor]
     pub fn create(share: &KeyShare) -> Result<Arc<Self>> {
-        Ok(Arc::new(Self(vault::VaultPublic::create(
-            &share.0.public.group_public,
-            &mut OsRng,
-        )?)))
+        Ok(create_vault_unlocked(share)?.vault)
     }
 
     #[uniffi::constructor]
@@ -1854,7 +2219,12 @@ impl Vault {
 
     /// What each device passes to `KeyShare.partial_unlock`.
     pub fn unlock_challenge(&self) -> Result<Vec<u8>> {
-        Ok(x963(&self.0.unlock_challenge()?))
+        Ok(self.0.challenge()?.to_bytes())
+    }
+
+    /// Whether this is a version 3 (post-quantum) vault.
+    pub fn is_v3(&self) -> bool {
+        self.0.is_v3()
     }
 
     /// Complete a full unlock from two devices' partials (this device's own
@@ -1864,10 +2234,41 @@ impl Vault {
         public_shares: Vec<u8>,
         partials: Vec<Vec<u8>>,
     ) -> Result<Arc<UnlockedVault>> {
-        let unlocked = self.0.unlock(
-            &from_blob::<PublicShares>(&public_shares)?,
-            &parse_all::<PartialUnlock>(&partials)?,
-        )?;
+        let partials = parse_all::<Partial>(&partials)?;
+        let unlocked = match from_blob::<Public>(&public_shares)? {
+            Public::V1(public) => {
+                let v1 = partials
+                    .iter()
+                    .map(|p| match p {
+                        Partial::V1(p) => Ok(p.clone()),
+                        Partial::V3 { .. } => Err(VultiError::Malformed {
+                            reason: "a version 3 partial".into(),
+                        }),
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                self.0.unlock(&public, &v1)?
+            }
+            Public::V3 { v3: public } => {
+                let mut v3 = Vec::new();
+                let mut ks = Vec::new();
+                for p in &partials {
+                    match p {
+                        Partial::V3 { v3: p, k } => {
+                            ks.push((p.id, *k));
+                            v3.push(p.clone());
+                        }
+                        Partial::V1(_) => {
+                            return Err(VultiError::Malformed {
+                                reason: "a version 1 partial".into(),
+                            })
+                        }
+                    }
+                }
+                let unlocked = self.0.unlock_v3(&public, &v3, &ks);
+                ks.iter_mut().for_each(|(_, k)| k.zeroize());
+                unlocked?
+            }
+        };
         Ok(Arc::new(UnlockedVault::new(unlocked)))
     }
 }
@@ -1885,12 +2286,38 @@ pub struct NewVault {
 /// setup can open the vault straight away. Later unlocks need two devices.
 #[uniffi::export]
 pub fn create_vault_unlocked(share: &KeyShare) -> Result<NewVault> {
-    let (vault, unlocked) =
-        vault::VaultPublic::create_unlocked(&share.0.public.group_public, &mut OsRng)?;
+    let (vault, unlocked) = match &share.share {
+        Share::V1(s) => vault::VaultPublic::create_unlocked(&s.public.group_public, &mut OsRng)?,
+        Share::V3 { v3 } => {
+            let k = share.dealt_k.as_ref().ok_or_else(|| VultiError::Other {
+                reason: "only the device that dealt k creates the vault".into(),
+            })?;
+            vault::VaultPublic::create_v3(&v3.public.group_public, k, &mut OsRng)?
+        }
+    };
     Ok(NewVault {
         vault: Arc::new(Vault(vault)),
         unlocked: Arc::new(UnlockedVault::new(unlocked)),
     })
+}
+
+/// Result of `UnlockedVault.migrate_to_v3`: everything the three devices
+/// store afterwards, in place of what they had.
+#[derive(uniffi::Record)]
+pub struct Migration {
+    /// The version 3 vault: every device's new main vault.
+    pub vault: Arc<Vault>,
+    pub log: Arc<VaultLog>,
+    /// The decoy vault and its log, when the old vault had one.
+    pub decoy: Option<Arc<Vault>>,
+    pub decoy_log: Option<Arc<VaultLog>>,
+    /// Devices 1, 2 and 3's new shares, by id. SECRET: each goes only to
+    /// its own device, sealed to it.
+    pub shares: HashMap<u8, Arc<KeyShare>>,
+    /// A session of the new vault, for the device that migrated.
+    pub unlocked: Arc<UnlockedVault>,
+    /// Records that did not open with the old keys and were left behind.
+    pub dropped: u32,
 }
 
 /// An unlocked session. Holds the entry key in memory; release the object to
@@ -1972,10 +2399,78 @@ impl UnlockedVault {
     /// Create this vault's decoy vault. Do it once per vault, then save
     /// `decoy_entry` with its bytes so every device gets the same one.
     pub fn create_decoy(&self, share: &KeyShare) -> Result<Arc<Vault>> {
-        Ok(Arc::new(Vault(
-            self.0
-                .create_decoy(&share.0.public.group_public, &mut OsRng)?,
-        )))
+        Ok(Arc::new(Vault(match &share.share {
+            Share::V1(s) => self.0.create_decoy(&s.public.group_public, &mut OsRng)?,
+            Share::V3 { v3 } => self
+                .0
+                .create_decoy_v3(&v3.public.group_public, &mut OsRng)?,
+        })))
+    }
+
+    /// The one-shot migration of the owner's version 1 three-device vault
+    /// to version 3 (docs/PQ-HYBRID.md 8). Call on the session of `vault`,
+    /// with its log, its decoy vault and that one's log (if any), and this
+    /// device's `share`. Deals new shares to devices 1, 2 and 3 at the next
+    /// epoch and seals every record again under a new vault secret. Nothing
+    /// is saved: the caller sends each device its part and commits only
+    /// when all three have it. An emergency key is not carried over.
+    pub fn migrate_to_v3(
+        &self,
+        vault: &Vault,
+        log: &VaultLog,
+        decoy: Option<Arc<Vault>>,
+        decoy_log: Option<Arc<VaultLog>>,
+        share: &KeyShare,
+    ) -> Result<Migration> {
+        let old = share.v1().map_err(|_| VultiError::Other {
+            reason: "already version 3".into(),
+        })?;
+        let members = share.members();
+        if !vulti_core::migrate::MEMBERS
+            .iter()
+            .all(|m| members.contains(m))
+        {
+            return Err(VultiError::Other {
+                reason: "only a three-device vault migrates".into(),
+            });
+        }
+        let log = log.lock().clone();
+        let decoy_log = decoy_log.map(|l| l.lock().clone());
+        let decoy = match (&decoy, &decoy_log) {
+            (Some(v), Some(l)) => Some((&v.0, l)),
+            (None, _) => None,
+            (Some(_), None) => {
+                return Err(VultiError::Other {
+                    reason: "a decoy vault needs its log".into(),
+                })
+            }
+        };
+        let m = vulti_core::migrate::migrate(
+            &self.0,
+            &vault.0,
+            &log,
+            decoy,
+            old.public.epoch + 1,
+            &mut OsRng,
+        )?;
+        let wrap_log = |l| Arc::new(VaultLog(Mutex::new(l)));
+        let (decoy, decoy_log) = match m.decoy {
+            Some((v, l)) => (Some(Arc::new(Vault(v))), Some(wrap_log(l))),
+            None => (None, None),
+        };
+        Ok(Migration {
+            vault: Arc::new(Vault(m.vault)),
+            log: wrap_log(m.log),
+            decoy,
+            decoy_log,
+            shares: m
+                .shares
+                .into_iter()
+                .map(|s| (s.id, KeyShare::of(Share::V3 { v3: s })))
+                .collect(),
+            unlocked: Arc::new(UnlockedVault::new(m.unlocked)),
+            dropped: m.dropped as u32,
+        })
     }
 
     /// An unlocked session of this vault's decoy vault, with no second
@@ -4735,8 +5230,20 @@ pub fn roster_fingerprint(
         .into_iter()
         .map(|(id, key)| Ok((id, parse_identity(&key)?)))
         .collect::<Result<BTreeMap<_, _>>>()?;
-    let vault = PublicKey::from_sec1_bytes(&vault_public_key).map_err(|_| bad("bad vault key"))?;
-    Ok(pairing::Roster { devices }.fingerprint(&vault))
+    // P-256 (65 bytes) or, in a version 3 vault, P-384 (97).
+    let compressed = match vault_public_key.len() {
+        97 => p384::PublicKey::from_sec1_bytes(&vault_public_key)
+            .map_err(|_| bad("bad vault key"))?
+            .to_encoded_point(true)
+            .as_bytes()
+            .to_vec(),
+        _ => PublicKey::from_sec1_bytes(&vault_public_key)
+            .map_err(|_| bad("bad vault key"))?
+            .to_encoded_point(true)
+            .as_bytes()
+            .to_vec(),
+    };
+    Ok(pairing::Roster { devices }.fingerprint_of(&compressed))
 }
 
 // ---------------------------------------------------------------------------
@@ -4921,11 +5428,14 @@ pub fn restore_unlock(head: Vec<u8>, a: &EmergencyKey, b: &EmergencyKey) -> Resu
         }
         (Opened::Hidden(_), Opened::Hidden(_)) => return Err(vulti_core::Error::NotAPair.into()),
     };
+    let vulti_core::backup::BackupPublic::V1(public) = public else {
+        return Err(not_v3());
+    };
     let (k4, k5) = vulti_core::emergency::restore_pair(a, b, &public.p)?;
     let (vault, unlocked) = vault::VaultPublic::restore(&k4, &k5, &public.sealed_e, &mut OsRng)?;
     Ok(RestoredPair {
-        key: Arc::new(KeyShare(k4)),
-        spare: Arc::new(KeyShare(k5)),
+        key: KeyShare::of(Share::V1(k4)),
+        spare: KeyShare::of(Share::V1(k5)),
         vault: Arc::new(Vault(vault)),
         unlocked: Arc::new(UnlockedVault::new(unlocked)),
     })
@@ -4995,7 +5505,7 @@ impl UnlockedVault {
         let log = log.lock().clone();
         Ok(self.0.backup_header(
             &vault.0,
-            &share.0.public.group_public,
+            &share.group(),
             &log,
             &blobs,
             with_files,
@@ -5206,3 +5716,5 @@ mod share_status_tests {
 mod big_vault_tests;
 #[cfg(test)]
 mod shared_tests;
+#[cfg(test)]
+mod v3_tests;

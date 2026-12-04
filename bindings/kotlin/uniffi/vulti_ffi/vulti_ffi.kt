@@ -1019,6 +1019,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_keyshare_is_one_device(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_method_keyshare_is_v3(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_method_keyshare_members(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_keyshare_partial_unlock(
@@ -1101,6 +1103,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_unlockedvault_member_save_allowed(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_method_unlockedvault_migrate_to_v3(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_method_unlockedvault_mirror(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_unlockedvault_open_activity_box(
@@ -1118,6 +1122,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_vulti_ffi_checksum_method_unlockedvault_seal_entry(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_unlockedvault_set_activity_decoy(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_vault_is_v3(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_vault_seal_entry(
     ): Int
@@ -1324,6 +1330,8 @@ internal object UniffiLib {
     ): Byte
     external fun uniffi_vulti_ffi_fn_method_keyshare_is_one_device(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Byte
+    external fun uniffi_vulti_ffi_fn_method_keyshare_is_v3(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Byte
     external fun uniffi_vulti_ffi_fn_method_keyshare_members(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_method_keyshare_partial_unlock(`ptr`: Long,`challenge`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1464,6 +1472,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_method_unlockedvault_member_save_allowed(`ptr`: Long,`sealed`: RustBuffer.ByValue,`entries`: RustBuffer.ByValue,`shared`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Byte
+    external fun uniffi_vulti_ffi_fn_method_unlockedvault_migrate_to_v3(`ptr`: Long,`vault`: Long,`log`: Long,`decoy`: RustBuffer.ByValue,`decoyLog`: RustBuffer.ByValue,`share`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_method_unlockedvault_mirror(`ptr`: Long,`vault`: Long,`log`: Long,`wanted`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
     ): Byte
     external fun uniffi_vulti_ffi_fn_method_unlockedvault_open_activity_box(`ptr`: Long,`activityBox`: Long,`device`: Byte,uniffi_out_err: Pointer, 
@@ -1490,6 +1500,8 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_vulti_ffi_fn_constructor_vault_from_bytes(`bytes`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Long
+    external fun uniffi_vulti_ffi_fn_method_vault_is_v3(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Byte
     external fun uniffi_vulti_ffi_fn_method_vault_seal_entry(`ptr`: Long,`entry`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_method_vault_to_bytes(`ptr`: Long,uniffi_out_err: Pointer, 
@@ -2192,6 +2204,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_method_keyshare_is_one_device() and 0xFFFF) != 8524) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_method_keyshare_is_v3() and 0xFFFF) != 63914) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_method_keyshare_members() and 0xFFFF) != 28969) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2207,7 +2222,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_method_keyshare_to_bytes() and 0xFFFF) != 4951) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_method_keyshare_vault_public_key() and 0xFFFF) != 20060) {
+    if ((lib.uniffi_vulti_ffi_checksum_method_keyshare_vault_public_key() and 0xFFFF) != 57842) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_keyshare_with_sealed_key() and 0xFFFF) != 33042) {
@@ -2315,6 +2330,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_member_save_allowed() and 0xFFFF) != 49446) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_migrate_to_v3() and 0xFFFF) != 5360) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_mirror() and 0xFFFF) != 4184) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2340,6 +2358,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_set_activity_decoy() and 0xFFFF) != 62863) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_vault_is_v3() and 0xFFFF) != 32119) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_vault_seal_entry() and 0xFFFF) != 55521) {
@@ -2450,7 +2471,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_constructor_sessionresponder_new() and 0xFFFF) != 264) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_constructor_setupsession_new() and 0xFFFF) != 40307) {
+    if ((lib.uniffi_vulti_ffi_checksum_constructor_setupsession_new() and 0xFFFF) != 49016) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_constructor_setupsession_one_device() and 0xFFFF) != 27172) {
@@ -5194,6 +5215,11 @@ public interface KeyShareInterface {
     fun `isOneDevice`(): kotlin.Boolean
     
     /**
+     * Whether this is a share of a version 3 (post-quantum) vault.
+     */
+    fun `isV3`(): kotlin.Boolean
+    
+    /**
      * The ids that hold a share, devices and the emergency key alike:
      * [1, 2, 3], [1, 2, 3, 4] (three devices and a key), [1, 2, 4] (two
      * devices and their key) or [1, 4, 5] (one device, a code and a key). An id may be in it with no device yet (after
@@ -5223,8 +5249,9 @@ public interface KeyShareInterface {
     fun `toBytes`(): kotlin.ByteArray
     
     /**
-     * The vault's public key (X9.63). A new device must compare this with
-     * the value in the pairing QR before accepting a reshare.
+     * The vault's public key, X9.63: 65 bytes (P-256), or 97 in a version
+     * 3 vault (P-384). A new device must compare this with the value in
+     * the pairing QR before accepting a reshare.
      */
     fun `vaultPublicKey`(): kotlin.ByteArray
     
@@ -5411,6 +5438,22 @@ open class KeyShare: Disposable, AutoCloseable, KeyShareInterface
 
     
     /**
+     * Whether this is a share of a version 3 (post-quantum) vault.
+     */override fun `isV3`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_keyshare_is_v3(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * The ids that hold a share, devices and the emergency key alike:
      * [1, 2, 3], [1, 2, 3, 4] (three devices and a key), [1, 2, 4] (two
      * devices and their key) or [1, 4, 5] (one device, a code and a key). An id may be in it with no device yet (after
@@ -5499,8 +5542,9 @@ open class KeyShare: Disposable, AutoCloseable, KeyShareInterface
 
     
     /**
-     * The vault's public key (X9.63). A new device must compare this with
-     * the value in the pairing QR before accepting a reshare.
+     * The vault's public key, X9.63: 65 bytes (P-256), or 97 in a version
+     * 3 vault (P-384). A new device must compare this with the value in
+     * the pairing QR before accepting a reshare.
      */override fun `vaultPublicKey`(): kotlin.ByteArray {
             return FfiConverterByteArray.lift(
     callWithHandle {
@@ -7911,8 +7955,10 @@ public object FfiConverterTypeSessionResponder: FfiConverter<SessionResponder, L
  * 3. Every member calls `finalize` with all three dealings and the three
  * shares addressed to it (its own included).
  *
- * Three devices: members 1, 2 and 3 (`new`). Two devices: members 1, 2
- * and the emergency key 4 (`two_devices`); the host runs the key's
+ * Three devices: members 1, 2 and 3 (`new`). In a version 3
+ * (post-quantum) vault, device 1 also deals the Shamir key `k`, and keeps
+ * it in its `KeyShare` (in memory) for `create_vault_unlocked`. Two devices: members
+ * 1, 2 and the emergency key 4 (`two_devices`); the host runs the key's
  * session too, in memory, and shows its share as the emergency key
  * (docs/SPEC.md 6.21).
  */
@@ -7946,8 +7992,10 @@ public interface SetupSessionInterface {
  * 3. Every member calls `finalize` with all three dealings and the three
  * shares addressed to it (its own included).
  *
- * Three devices: members 1, 2 and 3 (`new`). Two devices: members 1, 2
- * and the emergency key 4 (`two_devices`); the host runs the key's
+ * Three devices: members 1, 2 and 3 (`new`). In a version 3
+ * (post-quantum) vault, device 1 also deals the Shamir key `k`, and keeps
+ * it in its `KeyShare` (in memory) for `create_vault_unlocked`. Two devices: members
+ * 1, 2 and the emergency key 4 (`two_devices`); the host runs the key's
  * session too, in memory, and shows its share as the emergency key
  * (docs/SPEC.md 6.21).
  */
@@ -7976,7 +8024,9 @@ open class SetupSession: Disposable, AutoCloseable, SetupSessionInterface
         this.cleanable = null
     }
     /**
-     * Three-device setup: members 1, 2 and 3.
+     * Three-device setup: members 1, 2 and 3. Version 1 until the
+     * emergency key has its version 3 form; the bindings' tests set up
+     * version 3 already.
      */
     constructor(`deviceId`: kotlin.UByte, `context`: kotlin.ByteArray) :
         this(UniffiWithHandle, 
@@ -8363,6 +8413,17 @@ public interface UnlockedVaultInterface {
     fun `memberSaveAllowed`(`sealed`: kotlin.ByteArray, `entries`: List<Entry>, `shared`: SharedState): kotlin.Boolean
     
     /**
+     * The one-shot migration of the owner's version 1 three-device vault
+     * to version 3 (docs/PQ-HYBRID.md 8). Call on the session of `vault`,
+     * with its log, its decoy vault and that one's log (if any), and this
+     * device's `share`. Deals new shares to devices 1, 2 and 3 at the next
+     * epoch and seals every record again under a new vault secret. Nothing
+     * is saved: the caller sends each device its part and commits only
+     * when all three have it. An emergency key is not carried over.
+     */
+    fun `migrateToV3`(`vault`: Vault, `log`: VaultLog, `decoy`: Vault?, `decoyLog`: VaultLog?, `share`: KeyShare): Migration
+    
+    /**
      * Call on the DECOY vault's session (from `open_decoy`), with the decoy
      * vault and its log: makes the decoy hold exactly `wanted` (the real
      * vault's entries chosen for it), adding, updating and deleting as
@@ -8682,6 +8743,34 @@ open class UnlockedVault: Disposable, AutoCloseable, UnlockedVaultInterface
         FfiConverterByteArray.lower(`sealed`),
         FfiConverterSequenceTypeEntry.lower(`entries`),
         FfiConverterTypeSharedState.lower(`shared`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The one-shot migration of the owner's version 1 three-device vault
+     * to version 3 (docs/PQ-HYBRID.md 8). Call on the session of `vault`,
+     * with its log, its decoy vault and that one's log (if any), and this
+     * device's `share`. Deals new shares to devices 1, 2 and 3 at the next
+     * epoch and seals every record again under a new vault secret. Nothing
+     * is saved: the caller sends each device its part and commits only
+     * when all three have it. An emergency key is not carried over.
+     */
+    @Throws(VultiException::class)override fun `migrateToV3`(`vault`: Vault, `log`: VaultLog, `decoy`: Vault?, `decoyLog`: VaultLog?, `share`: KeyShare): Migration {
+            return FfiConverterTypeMigration.lift(
+    callWithHandle {
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_unlockedvault_migrate_to_v3(
+        it,
+        
+        FfiConverterTypeVault.lower(`vault`),
+        FfiConverterTypeVaultLog.lower(`log`),
+        FfiConverterOptionalTypeVault.lower(`decoy`),
+        FfiConverterOptionalTypeVaultLog.lower(`decoyLog`),
+        FfiConverterTypeKeyShare.lower(`share`),_status)
 }
     }
     )
@@ -9022,6 +9111,11 @@ public object FfiConverterTypeUnlockedVault: FfiConverter<UnlockedVault, Long> {
 public interface VaultInterface {
     
     /**
+     * Whether this is a version 3 (post-quantum) vault.
+     */
+    fun `isV3`(): kotlin.Boolean
+    
+    /**
      * Seal a login WITHOUT unlocking, as a single locked device does. The
      * result is a proposal: at the next full unlock it becomes a new entry
      * if the site and username are new, or a `PendingSave` the user must
@@ -9154,6 +9248,22 @@ open class Vault: Disposable, AutoCloseable, VaultInterface
             }
         }
     }
+
+    
+    /**
+     * Whether this is a version 3 (post-quantum) vault.
+     */override fun `isV3`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_vault_is_v3(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
 
     
     /**
@@ -11659,6 +11769,103 @@ public object FfiConverterTypeMemberStatus: FfiConverterRustBuffer<MemberStatus>
 
 
 /**
+ * Result of `UnlockedVault.migrate_to_v3`: everything the three devices
+ * store afterwards, in place of what they had.
+ */
+data class Migration (
+    /**
+     * The version 3 vault: every device's new main vault.
+     */
+    var `vault`: Vault
+    , 
+    var `log`: VaultLog
+    , 
+    /**
+     * The decoy vault and its log, when the old vault had one.
+     */
+    var `decoy`: Vault?
+    , 
+    var `decoyLog`: VaultLog?
+    , 
+    /**
+     * Devices 1, 2 and 3's new shares, by id. SECRET: each goes only to
+     * its own device, sealed to it.
+     */
+    var `shares`: Map<kotlin.UByte, KeyShare>
+    , 
+    /**
+     * A session of the new vault, for the device that migrated.
+     */
+    var `unlocked`: UnlockedVault
+    , 
+    /**
+     * Records that did not open with the old keys and were left behind.
+     */
+    var `dropped`: kotlin.UInt
+    
+): Disposable{
+    
+
+    
+
+    
+    @Suppress("UNNECESSARY_SAFE_CALL") // codegen is much simpler if we unconditionally emit safe calls here
+    override fun destroy() {
+        
+    Disposable.destroy(
+        this.`vault`,
+        this.`log`,
+        this.`decoy`,
+        this.`decoyLog`,
+        this.`shares`,
+        this.`unlocked`,
+        this.`dropped`
+    )
+    }
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMigration: FfiConverterRustBuffer<Migration> {
+    override fun read(buf: ByteBuffer): Migration {
+        return Migration(
+            FfiConverterTypeVault.read(buf),
+            FfiConverterTypeVaultLog.read(buf),
+            FfiConverterOptionalTypeVault.read(buf),
+            FfiConverterOptionalTypeVaultLog.read(buf),
+            FfiConverterMapUByteTypeKeyShare.read(buf),
+            FfiConverterTypeUnlockedVault.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: Migration) = (
+            FfiConverterTypeVault.allocationSize(value.`vault`) +
+            FfiConverterTypeVaultLog.allocationSize(value.`log`) +
+            FfiConverterOptionalTypeVault.allocationSize(value.`decoy`) +
+            FfiConverterOptionalTypeVaultLog.allocationSize(value.`decoyLog`) +
+            FfiConverterMapUByteTypeKeyShare.allocationSize(value.`shares`) +
+            FfiConverterTypeUnlockedVault.allocationSize(value.`unlocked`) +
+            FfiConverterUInt.allocationSize(value.`dropped`)
+    )
+
+    override fun write(value: Migration, buf: ByteBuffer) {
+            FfiConverterTypeVault.write(value.`vault`, buf)
+            FfiConverterTypeVaultLog.write(value.`log`, buf)
+            FfiConverterOptionalTypeVault.write(value.`decoy`, buf)
+            FfiConverterOptionalTypeVaultLog.write(value.`decoyLog`, buf)
+            FfiConverterMapUByteTypeKeyShare.write(value.`shares`, buf)
+            FfiConverterTypeUnlockedVault.write(value.`unlocked`, buf)
+            FfiConverterUInt.write(value.`dropped`, buf)
+    }
+}
+
+
+
+/**
  * Result of [`create_vault_unlocked`].
  */
 data class NewVault (
@@ -13964,6 +14171,70 @@ public object FfiConverterOptionalByteArray: FfiConverterRustBuffer<kotlin.ByteA
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeVault: FfiConverterRustBuffer<Vault?> {
+    override fun read(buf: ByteBuffer): Vault? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeVault.read(buf)
+    }
+
+    override fun allocationSize(value: Vault?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeVault.allocationSize(value)
+        }
+    }
+
+    override fun write(value: Vault?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeVault.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeVaultLog: FfiConverterRustBuffer<VaultLog?> {
+    override fun read(buf: ByteBuffer): VaultLog? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeVaultLog.read(buf)
+    }
+
+    override fun allocationSize(value: VaultLog?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeVaultLog.allocationSize(value)
+        }
+    }
+
+    override fun write(value: VaultLog?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeVaultLog.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeDecoyState: FfiConverterRustBuffer<DecoyState?> {
     override fun read(buf: ByteBuffer): DecoyState? {
         if (buf.get().toInt() == 0) {
@@ -14961,6 +15232,45 @@ public object FfiConverterMapUByteByteArray: FfiConverterRustBuffer<Map<kotlin.U
         value.forEach { (k, v) ->
             FfiConverterUByte.write(k, buf)
             FfiConverterByteArray.write(v, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterMapUByteTypeKeyShare: FfiConverterRustBuffer<Map<kotlin.UByte, KeyShare>> {
+    override fun read(buf: ByteBuffer): Map<kotlin.UByte, KeyShare> {
+        val len = buf.getInt()
+        return buildMap<kotlin.UByte, KeyShare>(len) {
+            repeat(len) {
+                val k = FfiConverterUByte.read(buf)
+                val v = FfiConverterTypeKeyShare.read(buf)
+                this[k] = v
+            }
+        }
+    }
+
+    override fun allocationSize(value: Map<kotlin.UByte, KeyShare>): ULong {
+        val spaceForMapSize = 4UL
+        val spaceForChildren = value.map { (k, v) ->
+            FfiConverterUByte.allocationSize(k) +
+            FfiConverterTypeKeyShare.allocationSize(v)
+        }.sum()
+        return spaceForMapSize + spaceForChildren
+    }
+
+    override fun write(value: Map<kotlin.UByte, KeyShare>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        // The parens on `(k, v)` here ensure we're calling the right method,
+        // which is important for compatibility with older android devices.
+        // Ref https://blog.danlew.net/2017/03/16/kotlin-puzzler-whose-line-is-it-anyways/
+        value.forEach { (k, v) ->
+            FfiConverterUByte.write(k, buf)
+            FfiConverterTypeKeyShare.write(v, buf)
         }
     }
 }
