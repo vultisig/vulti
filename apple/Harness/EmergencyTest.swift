@@ -278,6 +278,69 @@ enum EmergencyTest {
         _ = try await export(host: c, typed: "family vault", guests: [a, b])
         check([a, b, c].allSatisfy { d in replaced { try recover(d, picture: png, typed: "family vault") } },
               "a second export revokes the picture")
+
+        try await live(a, b, c)
+    }
+
+    /// The picture on every device (docs/APP-PROTOCOL.md "The picture on
+    /// every device"), with `a` hosting: a guest makes the picture, the
+    /// others drop the key; a closed connection; the decoy's messages.
+    static func live(_ a: Device, _ b: Device, _ c: Device) async throws {
+        print("-- emergency key as a picture, on every device")
+        let typed = "family vault"
+
+        /// `b` (a guest) makes the picture; then the host's key screens end.
+        /// The events on the host, `b` and `c`, and `b`'s picture.
+        func guestMakes(_ typed: String) async throws -> (events: [[PictureKeyLink.Event]], png: Data) {
+            let x = try await exportKeyLive(host: a, typed: typed, guests: [b, c], form: .picture)
+            let host = x.made.link!, lb = x.guests[0].link!, lc = x.guests[1].link!
+            let ea = LinkEvents(host), eb = LinkEvents(lb), ec = LinkEvents(lc)
+            guard let png = try makePicture(on: lb) else { throw ProtocolError.unexpected("no picture") }
+            let made = PictureKeyLink.Event.made(by: b.name, dropped: true)
+            let reached = await eventually { ea.seen == [made] && ec.seen == [made] }
+            check(reached && eb.seen.isEmpty,
+                  "picture_made from a guest (\(b.name)) reaches the host and, passed on by it, the other guest")
+            check(host.key == nil && lc.key == nil && lb.key != nil && host.madeOn == b.name && lc.madeOn == b.name,
+                  "the host and the other guest, with no picture made, drop the picture key: \"\(PictureKeyLink.Copy.madeOn(b.name))\"")
+            check(try makePicture(on: lc) == nil && makePicture(on: host) == nil, "and can no longer make a picture")
+            check(try makePicture(on: lb) != nil, "the guest that made it keeps the key: Choose another picture")
+            // The host's key screens end: it closes every connection.
+            host.end()
+            let closed = await eventually { eb.seen == [.closed(made: true)] && ec.seen == [made, .closed(made: false)] }
+            check(closed && lb.key == nil && lb.closed && lc.closed,
+                  "the host's key screens end: its connections close, and the guest that made the picture drops the key too")
+            check(try makePicture(on: lb) == nil, "nothing more is made once the connection closed")
+            lb.end()
+            lc.end()
+            return ([ea.seen, eb.seen, ec.seen], png)
+        }
+
+        let real = try await guestMakes(typed)
+        for d in [a, b, c] {
+            check(try recover(d, picture: real.png, typed: typed).count == 2, "the picture made on the guest and \(d.name) open the vault")
+        }
+
+        // No picture made anywhere: the host's key screens end first.
+        let y = try await exportKeyLive(host: c, typed: typed, guests: [a, b], form: .picture)
+        let e1 = LinkEvents(y.guests[0].link), e2 = LinkEvents(y.guests[1].link)
+        y.made.link!.end()
+        let both = await eventually { e1.seen == [.closed(made: false)] && e2.seen == [.closed(made: false)] }
+        let gl = y.guests[0].link!
+        check(both && gl.key == nil && y.guests[1].link!.key == nil,
+              "the host's connections close with no picture made: each guest drops the key")
+        check(PictureKeyLink.Copy.noPicture == "No picture was made here"
+              && PictureKeyLink.Copy.makeItOn(host: gl.hostName, setup: false) == "Make it on \(c.name), or export the emergency key again",
+              "and shows \"\(PictureKeyLink.Copy.noPicture)\" / \"\(PictureKeyLink.Copy.makeItOn(host: gl.hostName, setup: false))\"")
+        y.guests.forEach { $0.link?.end() }
+        check(try Set(epochs([a, b, c])).count == 1 && replaced { try recover(a, picture: real.png, typed: typed) },
+              "that export still moved every share on (the guest's earlier picture is revoked)")
+
+        // The decoy vault: the same messages, in the same order; its picture opens nothing.
+        let before = try epochs([a, b, c])
+        let fake = try await guestMakes("not the name")
+        check(fake.events == real.events, "in the decoy vault every device sees the same messages: \(fake.events.map(\.count))")
+        check(try epochs([a, b, c]) == before && replaced { try recover(c, picture: fake.png, typed: typed) },
+              "and nothing is saved; its picture opens no vault")
     }
 
     /// Add device on `d`, opened with the key (`r`); `newDevice` scans.

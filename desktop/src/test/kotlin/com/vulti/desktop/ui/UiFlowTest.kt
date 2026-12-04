@@ -344,6 +344,43 @@ class UiFlowTest {
         onNodeWithTag("gallery-1").assertDoesNotExist()
     }
 
+    /**
+     * The picture made on another device: "Picture key made on <device>"
+     * with Check key where the run ends with the check, else Done; and the
+     * guest's line when its connection closed with no picture made.
+     */
+    @Test
+    fun pictureMadeOnAnotherDevice() = uiTest(Fixtures.unlocked(screen = Screen.PictureMade("Pixel", check = true))) { fake ->
+        onNodeWithText("Picture key made on Pixel").assertExists()
+        onNodeWithText("Done").assertDoesNotExist()
+        onNodeWithText("Choose another picture").assertDoesNotExist()
+        onNodeWithText("Check key").performClick()
+        mainClock.advanceTimeBy(300)
+        assertTrue("checkEmergencyKey" in fake.calls, "${fake.calls}")
+        fake.state = fake.state.copy(screen = Screen.PictureMade("Pixel", check = false))
+        mainClock.advanceTimeBy(300)
+        onNodeWithText("Check key").assertDoesNotExist()
+        onNodeWithText("Done").performClick()
+        mainClock.advanceTimeBy(300)
+        assertTrue("done" in fake.calls, "${fake.calls}")
+        fake.state = fake.state.copy(screen = Screen.Result(false, com.vulti.desktop.core.NO_PICTURE_MADE,
+            com.vulti.desktop.core.makeItOn("Pixel")))
+        mainClock.advanceTimeBy(300)
+        onNodeWithText("No picture was made here").assertExists()
+        onNodeWithText("Make it on Pixel, or export the emergency key again").assertExists()
+        onNodeWithText("Done").assertExists()
+        assertEquals("Make it on your other device", com.vulti.desktop.core.makeItOn(null))
+    }
+
+    /** A picture key shown after the connection closed: no Choose another picture (the picture key is gone). */
+    @Test
+    fun keyPictureWithoutAnother() = uiTest(Fixtures.unlocked(screen = Screen.KeyShown(null, ByteArray(16 * 12 * 4) { -1 }, 16, 12,
+        check = false, another = false))) { _ ->
+        onNodeWithText("Save to Files").assertExists()
+        onNodeWithText("Choose another picture").assertDoesNotExist()
+        onNodeWithText("Done").assertExists()
+    }
+
     /** Upload a picture's dialog, answered with a made-up image file. */
     private object PictureEnv : UiEnv {
         override fun now() = Fixtures.NOW

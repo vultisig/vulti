@@ -62,7 +62,9 @@ enum TwoDeviceTest {
         // The check: the key read back against the host's share.
         let check0 = EmergencyCheck(share: r.stored.share, decoyEpoch: 0)
         check(await thrown { try check0.verify(try EmergencyKeys.open(picture: png)) } == nil, "the saved picture passes the check")
-        let other = try await setUp("other", host: Device("Two Other Mac"), guests: [Device("Two Other Phone")], devices: 2)
+        let om = Device("Two Other Mac"), op = Device("Two Other Phone")
+        let other = try await setUp("other", host: om, guests: [op], devices: 2, keepLinks: true)
+        try await setupLive(other, host: om, guest: op)
         let otherKey = try EmergencyKeys.seal(other.host.emergency!, decoyEpoch: 0, passphrase: pass, name: "other")
         let otherError = await thrown { try check0.verify(try EmergencyKeys.open(otherKey, passphrase: pass)) }
         check(otherError.map(FailureText.describe) == "That isn't this vault's key", "another vault's key: \"That isn't this vault's key\"")
@@ -126,12 +128,44 @@ enum TwoDeviceTest {
         back.lock()
 
         // The next export (both devices) makes it a two-device vault with a key.
-        let made2 = try await exportKey(host: p, typed: vault, guests: [n1], form: .picture)
+        let live2 = try await exportKeyLive(host: p, typed: vault, guests: [n1], form: .picture)
+        let made2 = live2.made
         check(try members(p) == [1, 2, 4] && members(n1) == [1, 2, 4] && made2.check != nil && flagged(p),
               "the export after a recovery: members 1, 2 and 4 again, with the check and the flag")
-        guard case .picture(let k2) = made2.key else { throw ProtocolError.unexpected("not a picture") }
-        let png2 = try EmergencyTest.hiddenPNG(k2)
-        check(try EmergencyTest.recover(n1, picture: png2, typed: vault).count == 2, "and its key opens the vault")
+        // The picture made on the guest; its key_checked clears the host's flag.
+        func guestMakes(_ live: (made: EmergencyMade, guests: [EmergencyMade]), typed: String) async throws
+            -> (events: [[PictureKeyLink.Event]], png: Data) {
+            let hl = live.made.link!, gl = live.guests[0].link!
+            let eh = LinkEvents(hl), eg = LinkEvents(gl)
+            guard let png = try makePicture(on: gl) else { throw ProtocolError.unexpected("no picture") }
+            let made = await eventually { eh.seen == [.made(by: n1.name, dropped: true)] }
+            check(made && hl.key == nil && eg.seen.isEmpty, "\(typed): picture_made from the guest reaches the host, which drops its key")
+            let guestCheck = live.guests[0].checkIfMade!
+            let guestPass = await thrown { try guestCheck.verify(try EmergencyKeys.open(picture: png)) } == nil
+            let hostPass = await thrown { try live.made.check!.verify(try EmergencyKeys.open(picture: png)) } == nil
+            check(guestPass && hostPass, "\(typed): made on the guest, its run ends with the check too; both checks pass with its picture")
+            gl.keyChecked()
+            let checked = await eventually { eh.seen.last == .checked(by: n1.name) }
+            check(checked, "\(typed): key_checked from the guest reaches the host: \"\(PictureKeyLink.Copy.checkedOn(n1.name))\"")
+            // The host's tick ends its key screens: the connection closes.
+            hl.end()
+            let closed = await eventually { eg.seen == [.closed(made: true)] }
+            check(closed && gl.key == nil, "\(typed): the host's key screens end, and the guest drops the key")
+            gl.end()
+            return ([eh.seen, eg.seen], png)
+        }
+        let real2 = try await guestMakes(live2, typed: vault)
+        let png2 = real2.png
+        check(try !flagged(p), "key_checked from the guest cleared the host's \"key not checked\" flag")
+        check(try EmergencyTest.recover(n1, picture: png2, typed: vault).count == 2
+              && EmergencyTest.recover(p, picture: png2, typed: vault).count == 2, "and its picture opens the vault with either device")
+        // The decoy vault: the same messages; nothing saved or flagged.
+        let epoch2 = try p.load(vault)!.share.epoch()
+        let fakeLive = try await exportKeyLive(host: p, typed: "not the name", guests: [n1], form: .picture)
+        let fake2 = try await guestMakes(fakeLive, typed: "the decoy vault")
+        check(fake2.events == real2.events && (try? flagged(p)) == false && (try? p.load(vault)!.share.epoch()) == epoch2,
+              "in the decoy vault the same messages run, and nothing is saved or flagged")
+        check(EmergencyTest.replaced { try EmergencyTest.recover(p, picture: fake2.png, typed: vault) }, "its picture opens nothing")
 
         // A third device: Add device with both; it takes id 3 and revokes the key.
         let n3 = Device("Two Third")
@@ -196,6 +230,34 @@ enum TwoDeviceTest {
         u3.lock()
 
         try await pqPins()
+    }
+
+    /// A two-device setup's picture key on both devices (docs/APP-PROTOCOL.md
+    /// "The picture on every device"): the host makes the picture, the guest
+    /// drops its key; the host's check clears the guest's flag; the host's
+    /// key screens end and the connection closes.
+    static func setupLive(_ s: (host: SetupHost.Result, guests: [SetupGuest.Result]), host: Device, guest: Device) async throws {
+        let hl = s.host.link!, gl = s.guests[0].link!
+        let eh = LinkEvents(hl), eg = LinkEvents(gl)
+        check(gl.key != nil && gl.hostName == host.name && gl.setup, "setup: the guest gets the picture choice, with the host's key")
+        guard let png = try makePicture(on: hl) else { throw ProtocolError.unexpected("no picture") }
+        let made = await eventually { eg.seen == [.made(by: host.name, dropped: true)] }
+        check(made && gl.key == nil && hl.key != nil && eh.seen.isEmpty,
+              "picture_made from the host reaches the guest, which drops its key: \"\(PictureKeyLink.Copy.madeOn(host.name))\"")
+        // The guest's Check key reads the saved picture back, with no key in memory.
+        let guestCheck = EmergencyCheck(share: s.guests[0].stored.share, decoyEpoch: 0)
+        check(await thrown { try guestCheck.verify(try EmergencyKeys.open(picture: png)) } == nil,
+              "the guest's check passes with the picture made on the host")
+        check(try guest.load("other")!.keyNotChecked, "the guest keeps \"key not checked\" until a check")
+        hl.keyChecked()
+        let cleared = await eventually { eg.seen.last == .checked(by: host.name) && (try? guest.load("other")!.keyNotChecked) == false }
+        check(cleared, "key_checked from the host clears the guest's flag: \"\(PictureKeyLink.Copy.checkedOn(host.name))\"")
+        hl.end()
+        let closed = await eventually { eg.seen.last == .closed(made: false) }
+        check(closed && gl.closed, "the host's key screens end: the connection closes")
+        check(PictureKeyLink.Copy.makeItOn(host: gl.hostName, setup: true) == "Make it on your other device",
+              "a setup guest with no picture made says \"\(PictureKeyLink.Copy.noPicture)\" / \"Make it on your other device\"")
+        gl.end()
     }
 
     /// Identities with both halves (docs/PQ-HYBRID.md 4): what a fresh

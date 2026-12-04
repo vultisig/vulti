@@ -187,6 +187,7 @@ private fun Screens(state: UiState, a: DesktopActions) {
             Screen.KeyForm -> KeyFormScreen(state.formError, a)
             is Screen.KeyShown -> KeyShownScreen(s, a)
             is Screen.ChoosePicture -> ChoosePictureScreen(s, a)
+            is Screen.PictureMade -> PictureMadeScreen(s, a)
             is Screen.CheckKey -> CheckKeyScreen(s, state.formError, a)
             Screen.Health -> HealthScreen(state, a)
             Screen.Activity -> ActivityScreen(state, a)

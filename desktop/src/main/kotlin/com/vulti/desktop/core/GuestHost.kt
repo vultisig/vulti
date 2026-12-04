@@ -55,6 +55,8 @@ class GuestHost(
     private val tailcat: TailcatNode? = null,
 ) : AutoCloseable {
     private object Cancel
+    /** close(): the thread [serve] started ends. */
+    private object Stop
     private class Accepted(val conn: FrameConnection, val session: SecureSession)
     private class HostFailed(val reason: String)
     private class GuestMsg(val guest: Guest, val m: JsonObject)
@@ -218,6 +220,27 @@ class GuestHost(
         }
     }
 
+    /**
+     * After the run, while the connections stay open (APP-PROTOCOL.md "The
+     * picture on every device"): every guest's messages, held ones first, go
+     * to [onMessage], and a guest whose connection closed is dropped and goes
+     * to [onClosed], on one thread of its own, until [close].
+     */
+    fun serve(onMessage: (Guest, JsonObject) -> Unit, onClosed: (Guest) -> Unit) {
+        val early = held.toList().also { held.clear() }
+        thread(name = "vulti-guests", isDaemon = true) {
+            for (h in early) try { onMessage(h.guest, h.m) } catch (_: Exception) {}
+            while (true) {
+                when (val e = events.take()) {
+                    is GuestMsg -> try { onMessage(e.guest, e.m) } catch (_: Exception) {}
+                    is GuestFailed -> { guests.remove(e.guest); try { onClosed(e.guest) } catch (_: Exception) {} }
+                    Stop -> return@thread
+                    else -> {}
+                }
+            }
+        }
+    }
+
     fun cancel() {
         cancelled = true
         events.put(Cancel)
@@ -234,5 +257,6 @@ class GuestHost(
     override fun close() {
         stopListening()
         guests.forEach { it.conn.close() }
+        events.put(Stop)
     }
 }

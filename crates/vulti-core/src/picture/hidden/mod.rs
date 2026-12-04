@@ -24,6 +24,7 @@ mod embed;
 mod fft;
 pub mod gallery;
 pub mod image;
+mod par;
 mod read;
 #[cfg(test)]
 mod tests;

@@ -349,7 +349,9 @@ above:
   with `HiddenPicture.fromBytes(picture_key)` before it saves. Both keep
   the picture key in memory only, like the key's share, so a picture made
   on either device opens the vault with either. Without `picture_key` (an
-  older host) the guest offers the QR form only.
+  older host) the guest offers the QR form only. The connection then stays
+  open through the key screens, for "The picture on every device" below;
+  a picture made, or a check passed, on one device counts on the other.
   The host saves the flag "key not checked" (epoch 0) with its vault
   state, keeps the key's `KeyShare` in memory, and goes on to the key
   screens (APP-UI.md "Adding a vault") while unlocked. The key share is
@@ -798,16 +800,19 @@ When both guests are ready (ids `a` and `b`; all three deal, participants
    roster unchanged) and answers `{"t":"saved"}`.
 5. The host saves its new share the same way (with the sealed key for a
    picture), then H→both `{"t":"done","key":{"qr":"<the QR text>"}}`, or
-   for a picture `{"t":"done"}`. Connections close. The host locks (its
-   share changed) and shows `sealEmergencyKey(emergency share, passphrase,
-   vault name)` as a QR, or for a picture the picture choice ("The
-   picture" below). Each guest shows the QR text as it came; for a picture
-   (no `key`), or a `key` that does not read (an older host's
-   `{"picture":...}`), it ends in "Emergency key made": it has saved
-   already, and the picture is made on the host. In the decoy vault the
-   host hands over its decoy QR in the same form, and for a picture sends
-   65 random bytes (first byte 1) as `sealed_key`, so every device's
-   screens and messages match.
+   for a picture `{"t":"done","picture_key":"<b64 HiddenPicture.bytes()>"}`.
+   For a QR, connections close. The host locks (its share changed) and
+   shows `sealEmergencyKey(emergency share, passphrase, vault name)` as a
+   QR, or for a picture the picture choice ("The picture" below). Each
+   guest shows the QR text as it came, or for a picture the same picture
+   choice with `HiddenPicture.fromBytes(picture_key)`; for a picture the
+   connections stay open ("The picture on every device" below). A `done`
+   with neither (an older host), or one that does not read, ends in
+   "Emergency key made": the guest has saved already. In the decoy vault
+   the host hands over its decoy QR in the same form, and for a picture
+   sends 65 random bytes (first byte 1) as `sealed_key` and its decoy
+   picture key as `picture_key`, so every device's screens and messages
+   match.
 
 The host holds the emergency share and its own new share, and sees the
 guests' new shares on the way through: it holds two shares of the new set
@@ -834,6 +839,50 @@ Rules:
   nothing; its check passes when the key read back `isKeyOf` it. The real
   vault's emergency key, if there is one, is untouched.
 - Nothing on any screen says whether a vault has an emergency key.
+
+### The picture on every device
+
+After a `done` with `picture_key` (an export with a picture, or a
+two-device setup), every device that took part holds the same picture key
+in memory and offers the picture choice; the user makes the picture on
+whichever device they like. The host's connections stay open, star-shaped:
+a guest talks only to the host, and the host passes each guest's message
+on to every other guest.
+
+- `{"t":"picture_made","by":"<device name>"}`: sent once by a device when
+  a picture is first made there (`hide` returned). The host sends its own
+  to every guest; a guest sends its own to the host, which passes it on
+  unchanged. A device that gets it while it has made no picture and is
+  hiding none drops its picture key and leaves the picture choice (or, in
+  setup, the form choice) for "Picture key made on <by>". One that made
+  a picture already, or is hiding one, keeps it: two pictures of one key
+  both open the vault.
+- `{"t":"key_checked","by":"<device name>"}`: sent, the same way, when a
+  check of a picture key passes on a device (a two-device vault's check:
+  the setup's on either device, an export's on the device that made the
+  picture). Each device that keeps the "key not checked" flag clears it
+  and, if its key screens are still up, shows the check's tick ("Checked
+  on <by>").
+- After `picture_made`, a device whose key screens end with a check (both
+  devices of a two-device setup; a two-device export's host, and its
+  guest if the guest made the picture) goes on to the check as usual: the
+  check reads the key back from the saved picture, so it needs no picture
+  key in memory.
+- **Live only.** A device drops its picture key when its key screens end
+  (Done, the check's tick, Cancel, locking, the app closing) or its
+  connection closes. The host closes every connection when its own key
+  screens end; a guest closes its connection when its own end. A guest
+  whose connection closes while it shows the picture choice, with no
+  picture made, shows "No picture was made here" / "Make it on <host
+  name>, or export the emergency key again" (setup: "Make it on your
+  other device") with Done. Nothing is saved or sent after a connection
+  closes; a `key_checked` that could not be sent leaves the other
+  device's "not saved" line until its own check or **Saved on my other
+  device**.
+- An older device never sees either message: it closes its connection after
+  `done`, so they are not sent to it (a send that fails is ignored).
+- **In the decoy vault** the same messages run; the decoy picture key is
+  `HiddenPicture.decoy()` and its check passes by `isKeyOf`, as above.
 
 ### The picture
 

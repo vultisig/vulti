@@ -222,16 +222,22 @@ pub fn print_photo(
     rot_deg: f32,
     seed: u64,
 ) -> Gray {
-    // print raster at twice the picture's resolution
-    let up = g.resize(2 * g.w, 2 * g.h);
-    let toned = up.map(|v| 0.05 + 0.85 * v.clamp(0.0, 1.0).powf(1.15));
+    // print raster at twice the picture's resolution; each full-size step
+    // dropped once the next is made, to keep the peak down
+    let toned = g
+        .resize(2 * g.w, 2 * g.h)
+        .map(|v| 0.05 + 0.85 * v.clamp(0.0, 1.0).powf(1.15));
     let dots = match printer {
         Printer::Inkjet => halftone_fs(&toned),
         Printer::Laser => halftone_cluster(&toned, 4),
     };
-    let ink = dots.map(|v| 0.06 + 0.86 * v).blur(0.8);
+    drop(toned);
+    let ink = dots.map(|v| 0.06 + 0.86 * v);
+    drop(dots);
+    let ink = ink.blur(0.8);
     let paper = noise(&Gray::new(ink.w, ink.h, 0.0), 0.02, seed).blur(1.5);
     let printed = ink.zip(&paper, |a, b| a + b);
+    drop((ink, paper));
 
     // camera
     let long = printed.w.max(printed.h) as f64;
@@ -258,6 +264,7 @@ pub fn print_photo(
     let m = mul(&t2, &mul(&ro, &mul(&pk, &mul(&sc, &t1))));
     let mi = inv(&m);
     let src = printed.blur((0.5 / s as f32).max(0.0));
+    drop(printed);
     let mut rng = Rng::new(seed ^ 0xabc);
     let mut cam = Gray::new(fw, fh, 0.0);
     for y in 0..fh {

@@ -102,6 +102,12 @@ fn lattices(y: &Gray, n: usize) -> Vec<Lattice> {
 
 /// The tile's repetition in `g`'s autocorrelation: the best few lattices.
 fn find_lattice(g: &Gray, n: usize) -> Vec<Lattice> {
+    let rmin = (1.2 * n as f32).max(12.0);
+    let rmax = 0.45 * g.w.min(g.h) as f32;
+    if rmax < rmin * 1.2 {
+        return vec![];
+    }
+    let l = rmax.ceil() as i64 + 3;
     let r = g.whiten(1.5, 0.0);
     let mean = r.px.iter().sum::<f32>() / r.px.len() as f32;
     let pw = (2 * g.w).next_power_of_two();
@@ -112,18 +118,14 @@ fn find_lattice(g: &Gray, n: usize) -> Vec<Lattice> {
             a[y * pw + x] = fft::C::new(r.px[y * g.w + x] - mean, 0.0);
         }
     }
-    fft::fft2(&mut a, pw, ph, false);
+    // The rows below the picture are padding; only lags out to `l` are read.
+    fft::fft2_part(&mut a, pw, ph, false, |y| y < g.h, |_| true);
     for v in a.iter_mut() {
         *v = fft::C::new(v.norm2(), 0.0);
     }
-    fft::fft2(&mut a, pw, ph, true);
+    let lu = l as usize;
+    fft::fft2_part(&mut a, pw, ph, true, |_| true, |x| x <= lu || x >= pw - lu);
     let ac0 = a[0].re.max(1e-12);
-    let rmin = (1.2 * n as f32).max(12.0);
-    let rmax = 0.45 * g.w.min(g.h) as f32;
-    if rmax < rmin * 1.2 {
-        return vec![];
-    }
-    let l = rmax.ceil() as i64 + 3;
     let side = (2 * l + 1) as usize;
     let mut lag = Gray::new(side, side, 0.0);
     for dy in -l..=l {
@@ -758,13 +760,14 @@ fn decode(
     let mut best = ([0.0f32, 0.0f32], score([0.0, 0.0]));
     for step in [0.2f32, 0.1, 0.05] {
         let c = best.0;
-        for dv in -2..=2 {
-            for du in -2..=2 {
-                let off = [c[0] + du as f32 * step, c[1] + dv as f32 * step];
-                let sc = score(off);
-                if sc > best.1 {
-                    best = (off, sc);
-                }
+        let offs: Vec<V> = (-2..=2)
+            .flat_map(|dv| (-2..=2).map(move |du| (du, dv)))
+            .map(|(du, dv)| [c[0] + du as f32 * step, c[1] + dv as f32 * step])
+            .collect();
+        // Scored on threads, chosen in order: as one at a time.
+        for (off, sc) in offs.iter().zip(super::par::map(&offs, |&o| score(o))) {
+            if sc > best.1 {
+                best = (*off, sc);
             }
         }
     }

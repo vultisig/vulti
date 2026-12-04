@@ -1731,7 +1731,17 @@ stays with whatever the key is used with: a device, or the code.
   with its own share (`KeyShare.sealed_key`, in the same keychain item,
   6.9). Any reshare makes shares without it. A one-device vault's device
   keeps the sealed share for 5, and its code carries it too (below). `K`
-  itself is only in the picture.
+  itself is kept only in the picture.
+- **Any device makes the picture, live only.** The export's host (any
+  device: the one where the user starts) also hands `K` to every device
+  that took part, so the user can choose the picture on whichever device
+  holds it (start on the Mac, pick from the phone's camera roll). The
+  first device to make one tells the others, which drop `K`; a check
+  passed on one device counts for all. `K` stays in memory only, and only
+  while the ceremony's connections are open: a device holding `K` beside
+  its sealed share could open the vault alone, so `K` is never saved and
+  is dropped when its device's key screens end or its connection closes.
+  Two pictures made of the same `K` both open the vault.
 - **What the picture holds.** `K (16) || check (4)`, the check being the
   first bytes of SHA-256(`"vulti/emergency/key/check/v2"` || `K`): 160
   bits. Coded with a rate-1/3 convolutional code (constraint length 7,

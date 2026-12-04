@@ -135,6 +135,8 @@ sealed class Outcome {
         val vault: VaultSession? = null,
         /** With [emergency]: the picture key the host made, for the key screens; null from an older host. */
         val picture: HiddenPicture? = null,
+        /** With [picture]: the connection to the host, kept open through the key screens ([PictureLink]); close it when they end. */
+        val link: PictureLink? = null,
     ) : Outcome() {
         override fun toString() = "SetupDone($deviceId, twoDevices=$twoDevices, key=${emergency != null}, unlocked=${vault != null})"
     }
@@ -154,6 +156,8 @@ sealed class Outcome {
         val vault: VaultSession, val emergency: KeyShare?, val check: KeyCheck?,
         /** With [emergency]: the picture key (the devices keep the key's share sealed under it), in memory only. */
         val picture: HiddenPicture? = null,
+        /** With [picture]: the connection to the guest, kept open through the key screens ([PictureLink]); close it when they end. */
+        val link: PictureLink? = null,
     ) : Outcome() {
         override fun toString() = "SetupHosted(${if (emergency != null) 2 else 3} devices)"
     }
@@ -206,12 +210,18 @@ sealed class Outcome {
      */
     class EmergencyKeyMade(val qr: String, val check: KeyCheck? = null) : Outcome() { override fun toString() = "EmergencyKeyMade" }
     /**
-     * Export emergency key as a picture, host: the hidden picture key, which
-     * the user hides in a picture of their choosing next (`picture.hide`;
-     * Choose another picture hides the same key again). The host is left as
-     * for [EmergencyKeyMade]. A picture key is shown on the host only.
+     * Export emergency key as a picture: the hidden picture key, which the
+     * user hides in a picture of their choosing next (`picture.hide`; Choose
+     * another picture hides the same key again). On the host, and on every
+     * guest of a host that hands it over (`done` with `picture_key`). The
+     * host is left as for [EmergencyKeyMade]. [link]: the run's connections,
+     * kept open through the key screens ("The picture on every device");
+     * close it when they end. On a guest of a two-device vault [check] is
+     * the check its run ends with if the picture is made there.
      */
-    class EmergencyPictureMade(val picture: HiddenPicture, val check: KeyCheck? = null) : Outcome() { override fun toString() = "EmergencyPictureMade" }
+    class EmergencyPictureMade(val picture: HiddenPicture, val check: KeyCheck? = null, val link: PictureLink? = null) : Outcome() {
+        override fun toString() = "EmergencyPictureMade(host=${link?.isHost ?: true})"
+    }
     /*
      * In a two-device vault (SPEC.md 6.21) both carry [check]: the key screens
      * end with Check key, and the caller closes the check when they end. Null
@@ -219,8 +229,8 @@ sealed class Outcome {
      */
     /**
      * Export emergency key, guest, from a host that did not hand over the key
-     * ("Emergency key made") or that made a picture key; otherwise the guest
-     * gets [EmergencyKeyMade], with no check. The phone stays locked.
+     * ("Emergency key made"); otherwise the guest gets [EmergencyKeyMade],
+     * with no check, or [EmergencyPictureMade]. The phone stays locked.
      */
     object EmergencyMade : Outcome() { override fun toString() = "EmergencyMade" }
     /** The one-shot migration to version 3, guest ([Engine.migrateGuest]): the new vault is saved. Removed with it. */
@@ -521,7 +531,8 @@ class Engine(
             r.fail(reason)
             Outcome.Failed(reason)
         } finally {
-            if (!keepOpen) { r.closeAll(); if (!keepSlots && !r.keepSlots) at?.close() }
+            // A picture key's connections stay open with its [PictureLink].
+            if (!keepOpen) { if (r.keepConns) r.stopHosting() else r.closeAll(); if (!keepSlots && !r.keepSlots) at?.close() }
             run = null
         }
     }
@@ -539,6 +550,8 @@ class Engine(
         val events = LinkedBlockingQueue<Any>()
         /** The outcome's [KeyCheck] owns the slots now (a two-device export): not closed with the run. */
         @Volatile var keepSlots = false
+        /** The connections belong to the outcome's [PictureLink] now: not closed with the run. */
+        @Volatile var keepConns = false
         @Volatile private var conn: FrameConnection? = null
         @Volatile private var channel: Channel? = null
         @Volatile private var server: ServerSocket? = null
@@ -816,6 +829,31 @@ class Engine(
 
         fun send(m: JsonObject) = channel!!.send(m)
 
+        /** A guest: the run's one connection, kept open for the picture key's screens. */
+        fun guestPictureLink(picture: HiddenPicture, setup: Boolean, hostName: String): PictureLink {
+            val ch = channel!!
+            keepConns = true
+            return PictureLink(myName, picture, events, { e ->
+                when (e) {
+                    is Channel.Frame -> try { ch.unwrap(e.frame)?.let { PictureLink.Incoming(ch, it) } } catch (_: Throwable) { PictureLink.Incoming(ch, null) }
+                    is Channel.Closed -> PictureLink.Incoming(ch, null)
+                    else -> null
+                }
+            }, listOf(PictureLink.Peer(ch, { ch.send(it) }, { ch.close() })), isHost = false, setup = setup, hostName = hostName)
+        }
+
+        /** The host: the guests' connections, kept open for the picture key's screens. */
+        fun hostPictureLink(gs: Collection<Guest>, picture: HiddenPicture, setup: Boolean): PictureLink {
+            keepConns = true
+            return PictureLink(myName, picture, events, { e ->
+                when (e) {
+                    is GuestMsg -> PictureLink.Incoming(e.guest, e.m)
+                    is GuestFailed -> PictureLink.Incoming(e.guest, null)
+                    else -> null
+                }
+            }, gs.map { g -> PictureLink.Peer(g, { g.send(it) }, { g.conn.close() }) }, isHost = true, setup = setup, hostName = myName)
+        }
+
         // ------------------------------------------------------------------ setup
 
         fun setup(qr: String, at: Located, tailcat: String = ""): Outcome {
@@ -915,7 +953,8 @@ class Engine(
             // that sends none leaves it to the vault's first unlock (VaultSession).
             if (decoyBytes != null) decoySlot.save(VaultState(kept.toBytes(), pins, decoyBytes, VaultLog().toBytes()))
             vaults.setMainIfNone(vaultBytes, pins)
-            conn?.close()
+            // With a picture key the connection stays open through the key screens ("The picture on every device").
+            if (picture == null) conn?.close()
             if (emergency == null) {
                 // Three devices: the host's partial and this device's open the vault here, with no
                 // link, so it goes to its list as the host does. None (an older host), or one that
@@ -943,7 +982,7 @@ class Engine(
             } catch (e: Throwable) { emergency.destroy(); throw e }
             keepSlots = true
             return Outcome.SetupDone(me, twoDevices = true, emergency = emergency, check = KeyCheck.forSetup(slot), vault = session,
-                picture = picture)
+                picture = picture, link = picture?.let { guestPictureLink(it, setup = true, hostName = "") })
         }
 
         /**
@@ -1939,7 +1978,8 @@ class Engine(
                 made = Outcome.EmergencyKeyMade(emergency?.let { sealEmergencyKey(it, passphrase, name) }
                     ?: decoyEmergencyKey(current.epoch() + 1u, passphrase, name, current.isV3()))
             } else {
-                val picture = HiddenPicture()
+                // The decoy vault: a picture key of the same kind, sealing nothing.
+                val picture = if (emergency == null) HiddenPicture.decoy() else HiddenPicture()
                 val sealed = emergency?.let { picture.seal(it) } ?: Emergency.decoySealed(current.isV3())
                 commit["sealed_key"] = B64.encode(sealed)
                 newShare = newShare?.withSealedKey(sealed)
@@ -1951,18 +1991,22 @@ class Engine(
             for (g in byId.values) g.send(commit)
             for (g in byId.values) expect(g, "saved", cancellable = false)
             newShare?.let { vaults.reshared(at, it.toBytes(), state.roster, if (two) it.epoch() else null) }
-            // Every device that took part shows a QR code too; a picture key only here.
+            // Every device that took part shows the key too: the QR code, or
+            // the picture key, whose connections then stay open ("The picture
+            // on every device"); in the decoy vault, its decoy picture key.
             val done = mutableMapOf<String, Any>("t" to "done")
             if (made is Outcome.EmergencyKeyMade) done["key"] = mapOf("qr" to made.qr)
+            if (made is Outcome.EmergencyPictureMade) done["picture_key"] = B64.encode(made.picture.bytes())
             for (g in byId.values) { try { g.send(done) } catch (_: Exception) {} }
             Thread.sleep(200)
-            if (!two) return made
+            val link = if (made is Outcome.EmergencyPictureMade) hostPictureLink(byId.values, made.picture, setup = false) else null
+            if (!two) return if (made is Outcome.EmergencyPictureMade) Outcome.EmergencyPictureMade(made.picture, null, link) else made
             // Two devices: the key screens end with the check, which keeps the slots open until it is closed.
             val check = KeyCheck(at.slot, if (at.isDecoy) current.epoch() + 1u else null, at, decoyPicture)
             keepSlots = true
             return when (made) {
                 is Outcome.EmergencyKeyMade -> Outcome.EmergencyKeyMade(made.qr, check)
-                is Outcome.EmergencyPictureMade -> Outcome.EmergencyPictureMade(made.picture, check)
+                is Outcome.EmergencyPictureMade -> Outcome.EmergencyPictureMade(made.picture, check, link)
                 else -> made
             }
         }
@@ -2003,10 +2047,22 @@ class Engine(
             if (!at.isDecoy) vaults.reshared(at, kept.toBytes(), state.roster)
             send(mapOf("t" to "saved"))
             do { m = next(cancellable = false) } while (m.type != "done")
+            // The picture key the host made: the same picture choice here, the
+            // connection kept open ("The picture on every device"). In a
+            // two-device vault the run ends with the check if the picture is
+            // made here (the decoy's passes for this picture key).
+            val picture = if (m["picture_key"] == null) null else try { HiddenPicture.fromBytes(m.bytes("picture_key")) } catch (e: Exception) { null }
+            if (picture != null) {
+                val check = if (participants.size == 2) {
+                    keepSlots = true
+                    KeyCheck(at.slot, if (at.isDecoy) current.epoch() + 1u else null, at, if (at.isDecoy) picture else null)
+                } else null
+                return Outcome.EmergencyPictureMade(picture, check, guestPictureLink(picture, setup = false, hostName = hostName))
+            }
             conn?.close()
             // The QR code the host made, to show here too (with no check: the
-            // host runs that). None for a picture key, from an older host, or
-            // one that does not read: saved already, so the tick.
+            // host runs that). None from an older host, or one that does not
+            // read: saved already, so the tick.
             return handedKey(m["key"]) ?: Outcome.EmergencyMade
         }
 
@@ -2205,7 +2261,9 @@ class Engine(
                 val session = VaultSession(vault, log, created.unlocked, slot, vaults.blobs, decoySlot, activity = vaults)
                 // No link to wait for: ready at once, as after a recovery.
                 session.ensureReady()
-                return Outcome.SetupHosted(session, keyShare, if (two) KeyCheck.forSetup(slot) else null, picture)
+                // Two devices: the connection stays open through the key screens ("The picture on every device").
+                return Outcome.SetupHosted(session, keyShare, if (two) KeyCheck.forSetup(slot) else null, picture,
+                    picture?.let { hostPictureLink(joined, it, setup = true) })
             } catch (e: Throwable) {
                 keyShare?.destroy()
                 throw e

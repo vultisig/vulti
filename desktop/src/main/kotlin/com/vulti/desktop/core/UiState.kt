@@ -261,7 +261,19 @@ sealed class Screen {
      * alone over the whole window); without [check] (a key another device's
      * export handed over, or a three-device export), **Done**. SECRET: memory only.
      */
-    class KeyShown(val qr: String?, val picture: ByteArray?, val width: Int, val height: Int = width, val check: Boolean = true) : Screen()
+    class KeyShown(val qr: String?, val picture: ByteArray?, val width: Int, val height: Int = width, val check: Boolean = true,
+        /** Choose another picture is offered: the picture key is still held (it goes when the connection closes). */
+        val another: Boolean = true) : Screen() {
+        fun withoutAnother() = KeyShown(qr, picture, width, height, check, another = false)
+    }
+
+    /**
+     * The picture was made on device [by] (docs/APP-PROTOCOL.md "The picture
+     * on every device"), before one was made here: "Picture key made on
+     * <by>" ([pictureMadeOn]) with **Check key** where this device's run ends
+     * with the check ([check]: [DesktopActions.checkEmergencyKey]), else **Done**.
+     */
+    data class PictureMade(val by: String, val check: Boolean) : Screen()
 
     /**
      * The picture key, before it is shown (docs/APP-UI.md "Export emergency
@@ -805,7 +817,7 @@ interface DesktopActions {
     fun hideInGallery(index: Int)
     /** Save to Files on [Screen.KeyShown]: a PNG (no metadata) to [target], which the "save as" dialog chose. */
     fun saveKeyImage(target: Path)
-    /** Check key on [Screen.KeyShown]. */
+    /** Check key on [Screen.KeyShown], or on [Screen.PictureMade] with its check. */
     fun checkEmergencyKey()
     /** Scan on [Screen.CheckKey]: the camera (or a picture, or the clipboard) for the key's QR. */
     fun scanForCheck()
@@ -854,6 +866,17 @@ const val HIDING_PICTURE = "Hiding the key in your picture"
 const val CHOOSE_PICTURE_LINE = "Choose a picture to hide it in"
 const val CHECK_PICTURE_LINE = "Choose or drop the picture you saved"
 const val CHECK_QR_LINE = "Scan the QR you saved, or choose its image"
+const val NO_PICTURE_MADE = "No picture was made here"
+/** "Picture key made on <device>" (docs/APP-UI.md). */
+fun pictureMadeOn(device: String) = "Picture key made on $device"
+/** The tick's line when the check passed on another device. */
+fun checkedOn(device: String) = "Checked on $device"
+/**
+ * Under [NO_PICTURE_MADE]: where to make it now. [hostName] the export's
+ * host; null in setup ("your other device").
+ */
+fun makeItOn(hostName: String?) =
+    if (hostName == null) "Make it on your other device" else "Make it on $hostName, or export the emergency key again"
 const val NAMES_DIFFER = "Names don't match"
 const val NEW_NAME_WARNING = "This name can't be recovered"
 const val KEY_NOT_SAVED = "Your emergency key is not saved. With two devices it is the only way back if one is lost."

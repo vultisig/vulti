@@ -67,6 +67,7 @@ import com.vulti.desktop.core.KEY_PASSPHRASE_WARNING
 import com.vulti.desktop.core.KEY_PICTURE_WARNING
 import com.vulti.desktop.core.Screen
 import com.vulti.desktop.core.exportKeyHint
+import com.vulti.desktop.core.pictureMadeOn
 import androidx.compose.ui.focus.FocusRequester
 
 /** A two-way choice in a pill, the first segment chosen to start with (Two devices / Three devices, Picture / QR code). */
@@ -192,7 +193,7 @@ fun KeyShownScreen(s: Screen.KeyShown, a: DesktopActions) = CenteredPage {
         Small("Save to Files", {
             env.saveFile("Save emergency key", if (s.picture != null) "picture.png" else "emergency-key.png")?.let(a::saveKeyImage)
         })
-        if (s.picture != null) Small("Choose another picture", { a.chooseAnotherPicture() })
+        if (s.picture != null && s.another) Small("Choose another picture", { a.chooseAnotherPicture() })
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         // A two-device vault's key must be checked: no Not now.
@@ -236,6 +237,21 @@ fun ChoosePictureScreen(s: Screen.ChoosePicture, a: DesktopActions) = CenteredPa
         if (s.back) Secondary("Back", { a.back() })
         else if (!s.check) Secondary("Cancel", { a.back() })
     }
+}
+
+/**
+ * The picture was made on another device first (docs/APP-PROTOCOL.md "The
+ * picture on every device"): "Picture key made on <device>", then Check key
+ * where this device's run ends with the check, else Done.
+ */
+@Composable
+fun PictureMadeScreen(s: Screen.PictureMade, a: DesktopActions) = CenteredPage {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Badge(Icons.Key)
+        Guide(pictureMadeOn(s.by))
+    }
+    if (s.check) Primary("Check key", { a.checkEmergencyKey() }, Modifier.testTag("checkKey"))
+    else Primary("Done", { a.done() }, Modifier.testTag("pictureMadeDone"))
 }
 
 /** The gallery's pictures, four to a row, each drawn small off the main thread; a click hides the key in it. */

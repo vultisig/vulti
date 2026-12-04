@@ -338,3 +338,60 @@ fn gallery_dump() {
         );
     }
 }
+
+/// The blur as it was, one pixel at a time: the row-wise, threaded one must
+/// give the same bits.
+fn blur_one_at_a_time(g: &Gray, sigma: f32) -> Vec<f32> {
+    let r = (3.0 * sigma).ceil() as isize;
+    let k: Vec<f32> = (-r..=r)
+        .map(|i| (-(i * i) as f32 / (2.0 * sigma * sigma)).exp())
+        .collect();
+    let sum: f32 = k.iter().sum();
+    let k: Vec<f32> = k.iter().map(|v| v / sum).collect();
+    let (w, h) = (g.w as isize, g.h as isize);
+    let mut tmp = vec![0f32; g.px.len()];
+    for y in 0..h {
+        for x in 0..w {
+            let mut acc = 0.0;
+            for (j, kv) in k.iter().enumerate() {
+                let xx = (x + j as isize - r).clamp(0, w - 1);
+                acc += kv * g.px[(y * w + xx) as usize];
+            }
+            tmp[(y * w + x) as usize] = acc;
+        }
+    }
+    let mut out = vec![0f32; g.px.len()];
+    for y in 0..h {
+        for (j, kv) in k.iter().enumerate() {
+            let yy = (y + j as isize - r).clamp(0, h - 1);
+            for x in 0..w {
+                out[(y * w + x) as usize] += kv * tmp[(yy * w + x) as usize];
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn blur_is_the_same_as_one_pixel_at_a_time() {
+    // Small, narrow and big enough to run on threads; kernels wider than
+    // the picture.
+    for (w, h, sigma) in [
+        (7, 5, 3.0),
+        (300, 2, 1.5),
+        (3, 300, 4.0),
+        (640, 480, 2.5),
+        (512, 384, 24.0),
+    ] {
+        let g = photo(w, h, 3);
+        let g = Gray::from_rgba(&g, w, h);
+        assert!(
+            g.blur(sigma)
+                .px
+                .iter()
+                .map(|v| v.to_bits())
+                .eq(blur_one_at_a_time(&g, sigma).iter().map(|v| v.to_bits())),
+            "{w} x {h}, sigma {sigma}"
+        );
+    }
+}

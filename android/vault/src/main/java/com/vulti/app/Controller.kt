@@ -201,6 +201,14 @@ sealed class Screen {
     ) : Screen() {
         override fun toString() = "KeyPicture"
     }
+    /**
+     * "Picture key made on <by>" (APP-PROTOCOL.md "The picture on every
+     * device"): another device made the picture first, so this one dropped
+     * its picture key. Done, or Check key where the run ends with the check.
+     */
+    data class PictureMadeOn(val by: String) : Screen()
+    /** "No picture was made here" / [hint]: the connection closed before a picture was made here. Done. */
+    data class NoPictureHere(val hint: String) : Screen()
     /** A chosen picture that holds a key: Vault name, Open (no passphrase). */
     class OpenPicture(val key: uniffi.vulti_ffi.EmergencyKey) : Screen() { override fun toString() = "OpenPicture" }
     /** Add vault (host): the name, Two devices / Three devices, Create vault. */
@@ -477,8 +485,10 @@ class Controller private constructor(context: Context) {
             dropKeyImage(); inSystemDialog = false
         }
         (screen as? Screen.OpenPicture)?.let { if (s !is Screen.OpenPicture && s !is Screen.Busy) it.key.destroy() }
-        // The key screens of a two-device vault: the key's share and the check last as long as they do.
-        if ((keyCheck != null || setupKey != null || alone != null || newKeys != null || restoreRead != null) && !inKeyFlow(s)) endKeyFlow()
+        // The key screens of a two-device vault: the key's share and the check last as long as they do;
+        // so do a picture key's connections.
+        if ((keyCheck != null || setupKey != null || alone != null || newKeys != null || restoreRead != null ||
+                pictureLink != null || guestCheck != null) && !inKeyFlow(s)) endKeyFlow()
         // An entry's detail opened: it goes to the top of Recent (in memory; written with the next save or at lock),
         // and into the vault for its other devices.
         if (s is Screen.Detail && (screen as? Screen.Detail)?.id != s.id) try {
@@ -546,7 +556,8 @@ class Controller private constructor(context: Context) {
             is Screen.Busy -> if (running || !checking) cancel()
             is Screen.ShowCode, is Screen.ShareCode, is Screen.ShareAsk -> cancel()
             // A two-device vault's key screens have no Not now: back stays until the key is checked.
-            Screen.SaveKey, is Screen.EmergencyKeyCode, is Screen.KeyPicture -> if (keyCheck == null) home()
+            Screen.SaveKey, is Screen.EmergencyKeyCode, is Screen.KeyPicture, is Screen.PictureMadeOn -> if (keyCheck == null) home()
+            is Screen.NoPictureHere -> home()
             Screen.VaultName, is Screen.NoVault, is Screen.Result, is Screen.OpenKey,
             is Screen.OpenPicture, Screen.AddVault -> home()
             is Screen.CheckKey -> keyScreen?.let { show(it) } ?: home()
@@ -833,18 +844,32 @@ class Controller private constructor(context: Context) {
     } catch (e: Exception) { false }
     /** Setup with two devices (host and guest): the key's share, in memory until the key screens end or the vault locks. */
     private var setupKey: KeyShare? = null
-    /** Setup with two devices: the picture key the setup made (the devices keep the key's share sealed under it); null from an older host. */
-    private var setupPicture: uniffi.vulti_ffi.HiddenPicture? = null
     /** The check that ends the key screens of a two-device vault; null otherwise. */
     private var keyCheck: com.vulti.engine.KeyCheck? = null
     /** The key screen the check came from (its kind: picture or QR). */
     private var keyScreen: Screen? = null
 
+    // The picture on every device (APP-PROTOCOL.md): the picture key lives
+    // only while the run's connections are open and the key screens are up.
+    /**
+     * The run's connections, kept open through the key screens, and the
+     * picture key while it lives here ([com.vulti.engine.PictureLink.picture]);
+     * null when there are none. Kept (closed) after its connection closes,
+     * until the key screens end.
+     */
+    private var pictureLink: com.vulti.engine.PictureLink? = null
+    /** Export guest of a two-device vault: the check its run ends with, once the picture is made here. */
+    private var guestCheck: com.vulti.engine.KeyCheck? = null
+
+    /** Setup's form choice offers the picture: this device holds the picture key. */
+    val pictureOffered: Boolean get() = pictureLink?.picture != null
+
     /** The key screens end with Check key instead of Done. */
     val checkingKey: Boolean get() = checking
 
     /** The key being checked is a picture (else a QR): the check offers its way first. */
-    val checkingPicture: Boolean get() = oneStep?.let { it == OneStep.CHECK_PICTURE || it == OneStep.RESTORE_PICTURE } ?: (keyScreen is Screen.KeyPicture)
+    val checkingPicture: Boolean get() = oneStep?.let { it == OneStep.CHECK_PICTURE || it == OneStep.RESTORE_PICTURE }
+        ?: (keyScreen is Screen.KeyPicture || keyScreen is Screen.PictureMadeOn)
 
     /** The unlocked vault is a two-device vault (its devices, as an export counts them). */
     val twoDevices: Boolean get() = try { vault?.slot?.state?.devices()?.size == 2 } catch (e: Exception) { false }
@@ -857,7 +882,7 @@ class Controller private constructor(context: Context) {
         vault?.let { !it.isDecoy && it.slot.state?.keyNotChecked() == true } == true
     } catch (e: Exception) { false }
 
-    private fun inKeyFlow(s: Screen) = s == Screen.SaveKey || s is Screen.EmergencyKeyCode || s is Screen.KeyPicture ||
+    private fun inKeyFlow(s: Screen) = s == Screen.SaveKey || s is Screen.EmergencyKeyCode || s is Screen.KeyPicture || s is Screen.PictureMadeOn ||
         s is Screen.CheckKey || s is Screen.CheckPassphrase || s == Screen.Scan || s is Screen.Busy || s is Screen.RestoreOffer
 
     private fun endKeyFlow() {
@@ -872,9 +897,64 @@ class Controller private constructor(context: Context) {
         restoreFile = null
         oneStep = null
         setupKey?.destroy(); setupKey = null
-        setupPicture = null
         keyScreen = null
+        // The picture key goes, and its connections close, with the key screens (after what is being sent).
+        pictureLink?.close(); pictureLink = null
+        guestCheck?.close(); guestCheck = null
     }
+
+    /** The key screens begin with [link] (a picture key's connections): what comes over it is handled on main. */
+    private fun startPictureLink(link: com.vulti.engine.PictureLink?) {
+        pictureLink = link ?: return
+        link.start(object : com.vulti.engine.PictureLink.Listener {
+            override fun onPictureMade(by: String, dropped: Boolean) = onMain { if (pictureLink === link) pictureMadeElsewhere(by, dropped) }
+            override fun onKeyChecked(by: String) = onMain { if (pictureLink === link) keyCheckedElsewhere(by) }
+            override fun onClosed() = onMain { if (pictureLink === link) pictureLinkClosed(link) }
+        })
+    }
+
+    /**
+     * `picture_made` from [by]: with no picture made or being hidden here,
+     * the link has dropped this device's picture key ([dropped]); it leaves
+     * the picture choice (in setup the form choice too) for "Picture key made
+     * on <by>". One that made a picture, or is hiding one, keeps it.
+     */
+    private fun pictureMadeElsewhere(by: String, dropped: Boolean) {
+        if (!dropped) return
+        val s = screen
+        if ((s is Screen.KeyPicture && s.image == null && !s.hiding) || s == Screen.SaveKey) { stack.clear(); show(Screen.PictureMadeOn(by)) }
+    }
+
+    /**
+     * `key_checked` from [by]: a device that keeps the "key not checked" flag
+     * clears it, and while its key screens are up shows the check's tick.
+     */
+    private fun keyCheckedElsewhere(by: String) {
+        val check = keyCheck ?: guestCheck
+        val tick = {
+            if (inKeyFlow(screen) && (keyCheck ?: guestCheck) === check) {
+                stack.clear(); show(Screen.Result(true, "Emergency key checked", "Checked on $by"))
+            }
+        }
+        if (check == null) { tick(); return }
+        io.execute {
+            try { check.savedElsewhere() } catch (e: Exception) { Log.w(TAG, "checked elsewhere: ${e::class.java.simpleName}") }
+            onMain { tick() }
+        }
+    }
+
+    /**
+     * A guest's connection closed: the picture key goes. Showing the picture
+     * choice with no picture made: "No picture was made here".
+     */
+    private fun pictureLinkClosed(link: com.vulti.engine.PictureLink) {
+        link.close()
+        val s = screen
+        if (s is Screen.KeyPicture && s.image == null && !s.hiding && !link.made) { stack.clear(); show(Screen.NoPictureHere(link.noPictureLine)) }
+    }
+
+    /** The picture key was dropped here: no new picture from it. */
+    private val pictureDropped: Boolean get() = pictureLink?.dropped == true
 
     /** Settings, the vault's name, Edit. */
     fun openRenameVault() { if (vault != null) push(Screen.RenameVault) }
@@ -945,7 +1025,9 @@ class Controller private constructor(context: Context) {
         if ((alone != null || nk != null) && picture) return
         // Two devices: the picture key the setup made, its picture chosen next (an older host makes none).
         if (picture) {
-            val p = setupPicture ?: return
+            // Setup with two devices: the picture key the setup made (the devices keep the key's share sealed
+            // under it), while it lives here; none from an older host.
+            val p = pictureLink?.picture ?: return
             stack.clear()
             show(Screen.KeyPicture(p))
             return
@@ -991,7 +1073,8 @@ class Controller private constructor(context: Context) {
     /** Check key, on the key screen. */
     fun checkKey() {
         val s = screen
-        if (!checking || (s !is Screen.EmergencyKeyCode && s !is Screen.KeyPicture)) return
+        // "Picture key made on <device>": the check reads the saved picture back, with no picture key here.
+        if (!checking || (s !is Screen.EmergencyKeyCode && s !is Screen.KeyPicture && s !is Screen.PictureMadeOn)) return
         if (s is Screen.KeyPicture && s.image == null) return
         keyScreen = s
         if (alone != null || newKeys != null) oneStep = OneStep.CHECK_QR
@@ -1067,7 +1150,11 @@ class Controller private constructor(context: Context) {
         onMain {
             if (keyCheck !== check || screen !is Screen.Busy) return@onMain
             if (line != null) show(Screen.CheckKey(line))
-            else { stack.clear(); show(Screen.Result(true, "Emergency key checked", "Your vault is ready")) }
+            else {
+                // A picture key's check passed: the other devices are told ("key_checked") before the connections close.
+                if (picture) pictureLink?.keyChecked()
+                stack.clear(); show(Screen.Result(true, "Emergency key checked", "Your vault is ready"))
+            }
         }
     }
 
@@ -1306,14 +1393,15 @@ class Controller private constructor(context: Context) {
     /** Choose another picture, on the picture key's screen: the same key, back to the choice. */
     fun anotherPicture() {
         val s = screen as? Screen.KeyPicture ?: return
-        if (s.hiding) return
+        // The picture key was dropped (its connection closed): the picture made stays, no other.
+        if (s.hiding || pictureDropped) return
         show(Screen.KeyPicture(s.key))
     }
 
     /** Upload a picture, on the picture key's screen: the system photo picker. */
     fun uploadKeyPicture() {
         val s = screen as? Screen.KeyPicture ?: return
-        if (s.image != null || s.hiding) return
+        if (s.image != null || s.hiding || pictureDropped) return
         val u = ui ?: return
         inSystemDialog = true
         if (!u.pickPicture()) inSystemDialog = false
@@ -1340,7 +1428,9 @@ class Controller private constructor(context: Context) {
     private fun hideKey(pixels: () -> com.vulti.app.PictureCodec.Pixels?) {
         val s = screen as? Screen.KeyPicture ?: return
         if (s.image != null || s.hiding) return
-        val key = s.key
+        // A picture key passed on by its connections: only while it lives here.
+        val link = pictureLink
+        val key = if (link != null) link.startHiding() ?: return else s.key
         val hiding = Screen.KeyPicture(key, hiding = true)
         show(hiding)
         io.execute {
@@ -1357,11 +1447,18 @@ class Controller private constructor(context: Context) {
                 Emergency.PICTURE_CANT_HOLD
             }
             onMain {
+                // The first picture made here tells the other devices ("picture_made").
+                link?.hidden(result is android.graphics.Bitmap)
                 if (screen !== hiding) return@onMain
-                show(when (result) {
-                    is android.graphics.Bitmap -> Screen.KeyPicture(key, result)
-                    else -> Screen.KeyPicture(key, error = result as String)
-                })
+                if (result is android.graphics.Bitmap) {
+                    // An export guest of a two-device vault: its run now ends with the check.
+                    guestCheck?.let { keyCheck = it; guestCheck = null }
+                    show(Screen.KeyPicture(key, result))
+                } else if (link != null && link.dropped && !link.made) {
+                    // Made on another device, or the connection closed, while this one was hiding: no new try here.
+                    stack.clear()
+                    show(link.madeOn?.let { Screen.PictureMadeOn(it) } ?: Screen.NoPictureHere(link.noPictureLine))
+                } else show(Screen.KeyPicture(key, error = result as String))
             }
         }
     }
@@ -1381,6 +1478,8 @@ class Controller private constructor(context: Context) {
     fun picturePicked(bytes: ByteArray?) {
         // Upload a picture, on the picture key's screen: the picture the key is hidden in.
         (screen as? Screen.KeyPicture)?.let { if (it.image == null && !it.hiding) { hideKeyInUploaded(bytes); return } }
+        // The picture was made on another device (or the connection closed) while the picker was open.
+        if (screen is Screen.PictureMadeOn || screen is Screen.NoPictureHere) { inSystemDialog = false; return }
         if (checking && (screen is Screen.CheckKey || screen == Screen.Scan)) { checkPicture(bytes); return }
         if (bytes == null || (vault != null && screen != Screen.Scan)) return
         show(Screen.Busy())
@@ -1575,15 +1674,17 @@ class Controller private constructor(context: Context) {
                             adopt(opened, null)
                             if (outcome.emergency != null && outcome.check != null && foreground) {
                                 setupKey = outcome.emergency
-                                setupPicture = outcome.picture
                                 keyCheck = outcome.check
+                                startPictureLink(outcome.link)
                                 show(Screen.SaveKey)
                             } else {
+                                outcome.link?.close()
                                 outcome.emergency?.destroy()
                                 outcome.check?.close()
                                 if (!foreground) lock()
                             }
                         } else {
+                            outcome.link?.close()
                             outcome.emergency?.destroy()
                             outcome.check?.close()
                             // An older host keeps the key to itself.
@@ -1629,10 +1730,11 @@ class Controller private constructor(context: Context) {
                         adopt(outcome.vault, null)
                         if (outcome.emergency != null && foreground) {
                             setupKey = outcome.emergency
-                            setupPicture = outcome.picture
                             keyCheck = outcome.check
+                            startPictureLink(outcome.link)
                             show(Screen.SaveKey)
                         } else {
+                            outcome.link?.close()
                             outcome.emergency?.destroy()
                             outcome.check?.close()
                             if (!foreground) lock()
@@ -1688,8 +1790,15 @@ class Controller private constructor(context: Context) {
                         if (foreground) show(Screen.EmergencyKeyCode(outcome.qr)) else home()
                     }
                     is Outcome.EmergencyPictureMade -> {
-                        stack.clear(); keyCheck = outcome.check
-                        if (foreground) show(Screen.KeyPicture(outcome.picture)) else home()
+                        // Every device that took part shows the picture choice; the connections stay open
+                        // through the key screens. A guest's check (two devices) waits for a picture made here.
+                        stack.clear()
+                        val link = outcome.link
+                        if (link == null || link.isHost) keyCheck = outcome.check else guestCheck = outcome.check
+                        if (foreground) {
+                            startPictureLink(link)
+                            show(Screen.KeyPicture(outcome.picture))
+                        } else { link?.close(); home() }
                     }
                     is Outcome.EmergencyMade -> { stack.clear(); show(Screen.Result(true, "Emergency key made")) }
                     is Outcome.Migrated -> { stack.clear(); show(Screen.Result(true, "Vault upgraded", "It is post-quantum now. Unlock it as before")) }

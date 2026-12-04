@@ -99,6 +99,12 @@ final class AppModel: ObservableObject {
         case emergencyKey(qr: String)
         /// The emergency key just made, as a picture (`keyPicture`).
         case emergencyPicture
+        /// Another device made the picture key first: "Picture key made on
+        /// <device>", with Done or Check key (`PictureKeyLink`).
+        case pictureMadeOn(String)
+        /// A guest's connection closed before any picture was made here: "No
+        /// picture was made here" and where to make it, with Done.
+        case noPictureHere(hint: String)
         /// A scanned emergency key: its passphrase and the vault name. Nil:
         /// a chosen picture (`pictureKey`), only the vault name.
         case emergencyOpen(text: String?)
@@ -218,6 +224,16 @@ final class AppModel: ObservableObject {
     @Published var keyPicture: KeyPicture?
     /// The picture key whose picture is being chosen or shown.
     @Published var pictureToHide: HiddenPicture?
+    /// An export or a two-device setup with a picture key: the live link to
+    /// the other devices, which holds `K` (docs/APP-PROTOCOL.md "The picture
+    /// on every device"). Ended with the key screens.
+    var pictureLink: PictureKeyLink?
+    /// Another device made the picture key first (this one dropped `K`): its
+    /// name, for "Picture key made on" and the check, which reads a picture.
+    @Published var pictureMadeOn: String?
+    /// A two-device export's guest: the check its run ends with once the
+    /// picture is made here.
+    var checkIfMadeHere: EmergencyCheck?
     /// Hiding the key in the chosen picture (seconds), and why the last
     /// picture was refused.
     @Published var hidingPicture = false
@@ -664,6 +680,7 @@ final class AppModel: ObservableObject {
         screen = .working(title: "", hint: nil, done: false) // until the first QR
         task = Task {
             var grant: AuthGrant?
+            var link: PictureKeyLink?
             do {
                 let (g, found) = try await self.open(name, reason: "Add vault")
                 grant = g
@@ -688,6 +705,7 @@ final class AppModel: ObservableObject {
                 let r = try await SetupHost.run(server: server, identity: identity, store: store,
                                                 name: name, slot: found.slot, decoySlot: found.decoySlot,
                                                 deviceName: self.platform.deviceName, devices: devices, hooks: hooks)
+                link = r.link
                 // Saved: the vault exists now, whatever the UI does next.
                 self.adoptFirstVault(r.stored)
                 self.server?.stop()
@@ -700,8 +718,12 @@ final class AppModel: ObservableObject {
                     self.setupPicture = r.picture
                     self.checkStored = r.stored
                     self.screen = .emergencyForm(setup: true)
+                    self.attachPictureLink(r.link)
+                } else {
+                    r.link?.end()
                 }
             } catch {
+                link?.end()
                 grant?.invalidate()
                 self.fail(error, id)
             }
@@ -855,7 +877,11 @@ final class AppModel: ObservableObject {
         let r = try await SetupGuest.run(qr: qr, name: name, slot: found.slot, decoySlot: found.decoySlot,
                                          deviceName: platform.deviceName,
                                          identity: identity, locator: BonjourHosts(tailcat: tailcatTarget(tailcat)), hooks: hooks)
+        // The picture key's link lives only as long as the key screens here.
+        var linkKept = false
+        defer { if !linkKept { r.link?.end() } }
         try await Task.detached { try store.saveSetup(r.stored, decoy: r.decoy) }.value
+        r.link?.clearFlag = PictureKeyLink.flagClearer(store: store, vault: r.stored)
         adoptFirstVault(r.stored)
         // Two devices: this device's share and the key's (in memory) open the
         // vault here, as the host's does, then Save your emergency key here too.
@@ -871,6 +897,8 @@ final class AppModel: ObservableObject {
             setupPicture = r.picture
             checkStored = r.stored
             screen = .emergencyForm(setup: true)
+            attachPictureLink(r.link)
+            linkKept = true
             return
         }
         // Three devices: the host's partial and this device's open the vault
@@ -1014,14 +1042,19 @@ final class AppModel: ObservableObject {
             if id == flow { task = nil }
             hasMain = store.hasMain
             show(.finished(title: "Vault upgraded", hint: "It is post-quantum now. Unlock it as before"), id)
-        case .emergencyMade(let key):
+        case .emergencyMade(let made):
             grant.invalidate()
             // The key the host made, here too, with Done (the host runs a
-            // two-device vault's check). A host that sends none: the tick.
-            if let key, id == flow {
+            // two-device vault's check, and this device too if the picture
+            // is made here). A host that sends none: the tick.
+            if let made, id == flow {
                 keyCheck = nil
-                if try await showKey(key, id) { return }
+                if try await showKey(made.key, id) {
+                    attachPictureLink(made.link, checkIfMade: made.checkIfMade)
+                    return
+                }
             }
+            made?.link?.end()
             if id == flow { task = nil }
             show(.finished(title: "Emergency key made", hint: ""), id)
         }

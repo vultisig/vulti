@@ -105,7 +105,7 @@ final class Told: @unchecked Sendable {
 /// in the apps.
 @discardableResult
 func setUp(_ typed: String, host: Device = mac, guests: [Device] = [phone, android], devices: Int = 3,
-           decoy: Bool = true) async throws -> (host: SetupHost.Result, guests: [SetupGuest.Result]) {
+           decoy: Bool = true, keepLinks: Bool = false) async throws -> (host: SetupHost.Result, guests: [SetupGuest.Result]) {
     let qrs = [UInt8(2): OneShot<String>(), 3: OneShot<String>()]
     let seen = Dictionary(uniqueKeysWithValues: ([host] + guests).map { ($0.name, Joins()) })
     joins.value = seen
@@ -134,10 +134,23 @@ func setUp(_ typed: String, host: Device = mac, guests: [Device] = [phone, andro
     for (d, g) in zip(guests, gs) {
         let got = try await withTimeout(10) { try await g.value }
         try d.store.saveSetup(got.stored, decoy: got.decoy)
+        // As the app does once it has saved: `key_checked` clears the flag here.
+        got.link?.clearFlag = PictureKeyLink.flagClearer(store: d.store, vault: got.stored)
         out.append(got)
     }
     for (d, v) in zip([host] + guests, [r.stored] + out.map(\.stored)) where !d.store.hasMain { try d.store.setMain(v.vault) }
     check(guests.allSatisfy { told.get($0.name) == devices }, "each guest was told \(devices) devices")
+    if devices == 2 {
+        check(r.link != nil && out.allSatisfy { $0.link?.key?.bytes() == r.picture?.bytes() && $0.link?.isHost == false }
+              && r.link?.isHost == true,
+              "two devices: the guest holds the host's picture key too, over a link that stays open")
+    } else {
+        check(r.link == nil && out.allSatisfy { $0.link == nil }, "three devices: no picture key, every connection closed")
+    }
+    if !keepLinks {
+        r.link?.end()
+        out.forEach { $0.link?.end() }
+    }
     return (r, out)
 }
 
@@ -287,7 +300,42 @@ func addDevice(host hostDevice: Device = mac, typed: String, survivor: Device, n
 
 /// Export emergency key from `host` (the vault opened as `typed`): `guests`
 /// scan in turn, one QR each. The key, and its check for a two-device vault.
+/// A picture key's links are ended (the key screens closed at once).
 func exportKey(host: Device, typed: String, guests: [Device], form: EmergencyForm) async throws -> EmergencyMade {
+    let live = try await exportKeyLive(host: host, typed: typed, guests: guests, form: form)
+    live.made.link?.end()
+    live.guests.forEach { $0.link?.end() }
+    return live.made
+}
+
+/// Every event a picture key's link reported, in order.
+final class LinkEvents: @unchecked Sendable {
+    private let lock = NSLock()
+    private var all: [PictureKeyLink.Event] = []
+    init(_ link: PictureKeyLink?) {
+        link?.attach { [weak self] e in self?.add(e) }
+    }
+    private func add(_ e: PictureKeyLink.Event) { lock.withLock { all.append(e) } }
+    var seen: [PictureKeyLink.Event] { lock.withLock { all } }
+}
+
+/// The picture screen on a device with the link: `K` hidden in a gallery
+/// picture, as `hideIn` does it. The PNG, or nil if `K` was gone.
+func makePicture(on link: PictureKeyLink) throws -> Data? {
+    guard let k = link.beginHiding() else { return nil }
+    do {
+        let png = try EmergencyTest.hiddenPNG(k)
+        return link.endHiding(made: true) ? png : nil
+    } catch {
+        link.endHiding(made: false)
+        throw error
+    }
+}
+
+/// The same, keeping a picture key's links open (the key screens up on
+/// every device): the host's result, and each guest's, in scan order.
+func exportKeyLive(host: Device, typed: String, guests: [Device], form: EmergencyForm) async throws
+    -> (made: EmergencyMade, guests: [EmergencyMade]) {
     let server = try HostServer(bonjourName: nil, loopbackOnly: true)
     let port = try await server.start()
     defer { server.stop() }
@@ -321,16 +369,21 @@ func exportKey(host: Device, typed: String, guests: [Device], form: EmergencyFor
     }
     do {
         let made = try await withTimeout(60) { try await h.value }
-        var theirs: [EmergencyExport?] = []
+        var theirs: [EmergencyMade?] = []
         for s in scans { theirs.append(try await withTimeout(10) { try await s.value }) }
         check(shown.value == Array(1 ... UInt8(guests.count)), "the export showed \(guests.count) QR(s), one per other device")
-        if case .picture = made.key {
-            check(theirs.allSatisfy { $0 == nil }, "a picture key is shown on the host only")
+        if case .picture(let k) = made.key {
+            let two = guests.count == 1
+            check(made.link != nil && theirs.allSatisfy {
+                guard let g = $0, case .picture(let gk) = g.key, let link = g.link else { return false }
+                return gk.bytes() == k.bytes() && link.key?.bytes() == k.bytes() && !link.isHost
+                    && link.hostName == host.name && (g.checkIfMade != nil) == two && g.check == nil
+            }, "every device that took part got the host's picture key and offers the picture choice, over an open link")
         } else {
-            check(theirs.allSatisfy { $0.map { same($0, made.key) } ?? false },
+            check(made.link == nil && theirs.allSatisfy { $0.map { same($0.key, made.key) && $0.link == nil } ?? false },
                   "every device that took part got the key the host shows")
         }
-        return made
+        return (made, theirs.compactMap { $0 })
     } catch {
         qrs.values.forEach { $0.fail(error) }
         for s in scans { _ = try? await withTimeout(10) { try await s.value } }

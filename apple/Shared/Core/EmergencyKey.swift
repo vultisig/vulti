@@ -51,7 +51,7 @@ enum EmergencyExport {
 
     /// The key as the host hands it to the devices that took part, in its
     /// `done` (docs/APP-PROTOCOL.md "Exporting"), so they show it too. A
-    /// picture key is shown on the host only: nil.
+    /// picture key goes beside it, as `picture_key`: nil here.
     var wire: JSON? {
         switch self {
         case .qr(let text): return ["qr": text]
@@ -60,7 +60,8 @@ enum EmergencyExport {
     }
 
     /// The key in a host's `done`; nil from a host that sends none (a
-    /// picture key, or an older host's drawn picture).
+    /// picture key, which comes as `picture_key`, or an older host's drawn
+    /// picture).
     init?(wire: Any?) throws {
         guard let k = wire as? JSON else {
             if wire == nil { return nil }
@@ -177,8 +178,248 @@ struct EmergencyCheck: @unchecked Sendable {
 /// The key an export made, and how to check it.
 struct EmergencyMade: @unchecked Sendable {
     let key: EmergencyExport
-    /// A two-device vault: its run ends with the check.
+    /// A two-device vault's host: its run ends with the check.
     let check: EmergencyCheck?
+    /// A picture key: the live link to the other devices that took part
+    /// ("The picture on every device"), open until this device's key
+    /// screens end (`PictureKeyLink.end`).
+    var link: PictureKeyLink? = nil
+    /// A two-device vault's guest: the check its run ends with if the
+    /// picture is made here.
+    var checkIfMade: EmergencyCheck? = nil
+}
+
+/// The picture key's live link between the devices of an export or a
+/// two-device setup (docs/APP-PROTOCOL.md "The picture on every device"):
+/// it holds this device's picture key `K` in memory, passes on
+/// `picture_made` and `key_checked`, and drops `K` when the key screens end
+/// or (a guest) the connection closes. The host's links are star-shaped: it
+/// passes each guest's message on to every other guest. `K` is never saved;
+/// a send that fails is ignored.
+final class PictureKeyLink: @unchecked Sendable {
+    enum Event: Equatable, Sendable {
+        /// `picture_made` from another device. `dropped`: this device had
+        /// made no picture and was hiding none, so it dropped `K` and
+        /// leaves the picture choice for "Picture key made on <by>".
+        case made(by: String, dropped: Bool)
+        /// `key_checked` from another device: the flag is cleared here.
+        case checked(by: String)
+        /// A guest's connection to the host closed: `K` is dropped. `made`:
+        /// a picture was made here (it stays on screen); otherwise "No
+        /// picture was made here".
+        case closed(made: Bool)
+    }
+
+    /// What the screens say (docs/APP-UI.md "Export emergency key").
+    enum Copy {
+        static func madeOn(_ by: String) -> String { "Picture key made on \(by)" }
+        static func checkedOn(_ by: String) -> String { "Checked on \(by)" }
+        static let noPicture = "No picture was made here"
+        static func makeItOn(host: String, setup: Bool) -> String {
+            setup ? "Make it on your other device" : "Make it on \(host), or export the emergency key again"
+        }
+    }
+
+    let isHost: Bool
+    /// This device's name, sent as `by`.
+    let name: String
+    /// A guest: the host's name ("Make it on <host>").
+    let hostName: String
+    /// A two-device setup rather than an export.
+    let setup: Bool
+    /// Clears this device's "key not checked" flag on `key_checked`.
+    var clearFlag: (@Sendable () -> Void)? {
+        get { lock.withLock { _clearFlag } }
+        set { lock.withLock { _clearFlag = newValue } }
+    }
+
+    private let lock = NSLock()
+    private var _clearFlag: (@Sendable () -> Void)?
+    private var channels: [SecureChannel]
+    private var readers: [Task<Void, Never>] = []
+    private var _key: HiddenPicture?
+    private var madeHere = false
+    private var hiding = 0
+    private var sentMade = false
+    private var ended = false
+    private var _closed = false
+    private var _madeOn: String?
+    private var _checkedOn: String?
+    private var pending: [Event] = []
+    private var handler: (@Sendable (Event) -> Void)?
+
+    /// The host's link, to every guest.
+    convenience init(host guests: [SecureChannel], key: HiddenPicture, name: String, setup: Bool = false) {
+        self.init(isHost: true, channels: guests, key: key, name: name, hostName: name, setup: setup)
+    }
+
+    /// A guest's link, to the host.
+    convenience init(guest ch: SecureChannel, key: HiddenPicture, name: String, hostName: String, setup: Bool = false) {
+        self.init(isHost: false, channels: [ch], key: key, name: name, hostName: hostName, setup: setup)
+    }
+
+    private init(isHost: Bool, channels: [SecureChannel], key: HiddenPicture, name: String, hostName: String, setup: Bool) {
+        self.isHost = isHost
+        self.channels = channels
+        self._key = key
+        self.name = name
+        self.hostName = hostName
+        self.setup = setup
+        let tasks = channels.map { ch in
+            Task.detached { [weak self] in
+                while true {
+                    let m: JSON
+                    do { m = try await ch.next { $0.t == "picture_made" || $0.t == "key_checked" } } catch {
+                        self?.lost(ch)
+                        return
+                    }
+                    guard let self else { return }
+                    self.received(m, from: ch)
+                }
+            }
+        }
+        lock.withLock { readers = tasks }
+    }
+
+    /// `K`, while this device holds it.
+    var key: HiddenPicture? { lock.withLock { _key } }
+    /// The device that made a picture first, when this device dropped `K` for it.
+    var madeOn: String? { lock.withLock { _madeOn } }
+    /// The device whose check passed, from its `key_checked`.
+    var checkedOn: String? { lock.withLock { _checkedOn } }
+    /// A guest's connection closed.
+    var closed: Bool { lock.withLock { _closed } }
+    /// A picture was made here.
+    var madeAPicture: Bool { lock.withLock { madeHere } }
+
+    /// Events from here on; those that came before are handed over first.
+    func attach(_ h: @escaping @Sendable (Event) -> Void) {
+        let early: [Event] = lock.withLock {
+            guard !ended else { return [] }
+            handler = h
+            defer { pending = [] }
+            return pending
+        }
+        early.forEach(h)
+    }
+
+    /// Hiding `K` in a picture starts: `K`, or nil if it was dropped. While
+    /// hiding, a `picture_made` from elsewhere does not drop it.
+    func beginHiding() -> HiddenPicture? {
+        lock.withLock {
+            guard let k = _key, !ended else { return nil }
+            hiding += 1
+            return k
+        }
+    }
+
+    /// Hiding ended: `made` if a picture came of it. The first picture made
+    /// here sends `picture_made` (`hide` returned). False if the picture no
+    /// longer counts: the key screens ended, or the connection closed, while
+    /// it was made.
+    @discardableResult func endHiding(made: Bool) -> Bool {
+        let (counts, send): (Bool, Bool) = lock.withLock {
+            hiding = max(0, hiding - 1)
+            guard made, !ended, _key != nil else { return (false, false) }
+            madeHere = true
+            guard !sentMade else { return (true, false) }
+            sentMade = true
+            return (true, true)
+        }
+        if send { broadcast(["t": "picture_made", "by": name]) }
+        return counts
+    }
+
+    /// A check of the picture key passed here: `key_checked` to the others.
+    func keyChecked() {
+        guard lock.withLock({ !ended }) else { return }
+        broadcast(["t": "key_checked", "by": name])
+    }
+
+    /// This device's key screens end (Done, the tick, Cancel, locking): `K`
+    /// goes, and the host closes every connection, a guest its own.
+    func end() {
+        let (chs, tasks): ([SecureChannel], [Task<Void, Never>]) = lock.withLock {
+            ended = true
+            _key = nil
+            handler = nil
+            pending = []
+            defer { channels = []; readers = [] }
+            return (channels, readers)
+        }
+        tasks.forEach { $0.cancel() }
+        // Queued frames (a last `key_checked`) drain first.
+        chs.forEach { $0.closeSoon() }
+    }
+
+    /// Sends to every open connection (a guest: the host), ignoring failures.
+    private func broadcast(_ m: JSON, except: SecureChannel? = nil) {
+        let chs = lock.withLock { channels }
+        for ch in chs where ch !== except { try? ch.send(m) }
+    }
+
+    private func received(_ m: JSON, from ch: SecureChannel) {
+        let by = DeviceNames.clean(m["by"] as? String) ?? DeviceNames.fallback
+        let event: Event?
+        var clear: (@Sendable () -> Void)?
+        switch m.t {
+        case "picture_made":
+            event = lock.withLock {
+                guard !ended else { return nil }
+                let drop = !madeHere && hiding == 0 && _key != nil
+                if drop {
+                    _key = nil
+                    _madeOn = by
+                }
+                return .made(by: by, dropped: drop)
+            }
+        case "key_checked":
+            event = lock.withLock {
+                guard !ended else { return nil }
+                _checkedOn = by
+                clear = _clearFlag
+                return .checked(by: by)
+            }
+        default:
+            event = nil
+        }
+        guard event != nil else { return }
+        // The host passes it on, unchanged, to every other guest.
+        if isHost { broadcast(m, except: ch) }
+        clear?()
+        if let event { report(event) }
+    }
+
+    /// A connection closed. A guest drops `K`; the host carries on with the
+    /// guests it still has, and its own `K`.
+    private func lost(_ ch: SecureChannel) {
+        let event: Event? = lock.withLock {
+            guard !ended else { return nil }
+            channels.removeAll { $0 === ch }
+            guard !isHost, !_closed else { return nil }
+            _closed = true
+            _key = nil
+            return .closed(made: madeHere)
+        }
+        if let event { report(event) }
+    }
+
+    private func report(_ e: Event) {
+        let h: (@Sendable (Event) -> Void)? = lock.withLock {
+            if handler == nil { pending.append(e) }
+            return handler
+        }
+        h?(e)
+    }
+
+    /// The usual `clearFlag`: the saved vault's "key not checked" flag goes,
+    /// if it keeps one (the decoy vault keeps none).
+    static func flagClearer(store: VaultStore, vault: StoredVault) -> @Sendable () -> Void {
+        {
+            guard !vault.isDecoy, let fresh = try? store.load(vault.slot, name: vault.name), fresh.keyNotChecked else { return }
+            do { try store.setKeyUnchecked(vault, false, reload: true) } catch { Log.net("emergency: flag: \(error)") }
+        }
+    }
 }
 
 enum EmergencyHost {
@@ -278,18 +519,21 @@ enum EmergencyHost {
             let made: EmergencyExport
             var commit: JSON = ["t": "emergency_commit"]
             var decoyPicture: HiddenPicture?
+            var picture: HiddenPicture?
             switch form {
             case .qr(let passphrase):
                 made = .qr(try EmergencyKeys.seal(key, decoyEpoch: stored.share.epoch() + 1,
                                                   v3: stored.share.isV3(), passphrase: passphrase,
                                                   name: stored.name))
             case .picture:
-                let picture = HiddenPicture()
-                let sealed = try key.map { try picture.seal(share: $0) } ?? EmergencyKeys.decoySealed(v3: stored.share.isV3())
+                // The decoy vault: a picture key that seals nothing.
+                let p = key == nil ? HiddenPicture.decoy() : HiddenPicture()
+                let sealed = try key.map { try p.seal(share: $0) } ?? EmergencyKeys.decoySealed(v3: stored.share.isV3())
                 commit["sealed_key"] = Wire.b64(sealed)
                 mine = mine?.withSealedKey(sealed: sealed)
-                if mine == nil { decoyPicture = picture }
-                made = .picture(picture)
+                if key == nil { decoyPicture = p }
+                picture = p
+                made = .picture(p)
             }
 
             // 4-5. The guests save, then this device. Two devices: the key is
@@ -298,14 +542,24 @@ enum EmergencyHost {
             for g in guests { try g.ch.send(commit) }
             for g in guests { _ = try await g.ch.next("saved") }
             if let mine { try store.reshared(stored, share: mine, roster: stored.roster, keyUnchecked: two) }
-            // Every device that took part shows a QR code too; a picture key
-            // only here.
+            // Every device that took part shows the key too: the QR code, or
+            // the picture choice with the same picture key (the decoy vault's
+            // in the decoy vault), over connections that stay open.
             var done: JSON = ["t": "done"]
             if let wire = made.wire { done["key"] = wire }
+            if let picture { done["picture_key"] = Wire.b64(picture.bytes()) }
             for g in guests { try g.ch.send(done) }
-            guests.forEach { $0.ch.closeSoon() }
+            var link: PictureKeyLink?
+            if let picture {
+                let l = PictureKeyLink(host: guests.map(\.ch), key: picture, name: name)
+                if two, mine != nil { l.clearFlag = PictureKeyLink.flagClearer(store: store, vault: stored) }
+                link = l
+            } else {
+                guests.forEach { $0.ch.closeSoon() }
+            }
             return EmergencyMade(key: made, check: two ? EmergencyCheck(share: mine, decoyEpoch: stored.share.epoch() + 1,
-                                                                       decoyPicture: decoyPicture) : nil)
+                                                                       decoyPicture: decoyPicture) : nil,
+                                 link: link)
         } catch {
             if let offer { server.withdraw(offer) }
             let reason = error.reason
@@ -325,11 +579,15 @@ enum EmergencyGuest {
     /// One of the vault's other devices, after `emergency_request` from `h`
     /// (its challenge already checked against `stored`). Returns the key the
     /// host made, to show here too; nil from a host that does not send it.
-    static func take(_ ch: SecureChannel, stored: StoredVault, host h: UInt8, request: JSON,
-                     _ hooks: Hooks) async throws -> EmergencyExport? {
+    /// A picture key comes with its live link to the host (`name` is this
+    /// device's, for `picture_made` and `key_checked`), and in a two-device
+    /// vault the check its run ends with if the picture is made here.
+    static func take(_ ch: SecureChannel, stored: StoredVault, host h: UInt8, request: JSON, name: String,
+                     _ hooks: Hooks) async throws -> EmergencyMade? {
         let me = stored.deviceId
         guard h != me else { throw ProtocolError.unexpected("emergency_request from this device") }
-        hooks.making(DeviceNames.clean(request["host"] as? String) ?? stored.names[h] ?? DeviceNames.fallback)
+        let hostName = DeviceNames.clean(request["host"] as? String) ?? stored.names[h] ?? DeviceNames.fallback
+        hooks.making(hostName)
         try ch.send(["t": "emergency_ready"])
 
         // 2. The same sharing as the host's; deal to the others and the key.
@@ -372,10 +630,23 @@ enum EmergencyGuest {
         if !stored.isDecoy { try hooks.store.reshared(stored, share: share, roster: stored.roster) }
         try ch.send(["t": "saved"])
         let done = try await ch.next("done")
+        // A picture key: the same picture choice as the host's, while the
+        // connection stays open ("The picture on every device").
+        if done["picture_key"] != nil, let picture = try? HiddenPicture.fromBytes(bytes: try done.bytes("picture_key")) {
+            let link = PictureKeyLink(guest: ch, key: picture, name: name, hostName: hostName)
+            link.clearFlag = PictureKeyLink.flagClearer(store: hooks.store, vault: stored)
+            // A two-device vault: made here, the run ends with the check.
+            let check = ids.count == 2
+                ? EmergencyCheck(share: stored.isDecoy ? nil : share, decoyEpoch: stored.share.epoch() + 1,
+                                 decoyPicture: stored.isDecoy ? picture : nil)
+                : nil
+            return EmergencyMade(key: .picture(picture), check: nil, link: link, checkIfMade: check)
+        }
         ch.close()
         // Saved already: a key that does not read is not shown, but the
         // export stands.
-        return (try? EmergencyExport(wire: done["key"])) ?? nil
+        guard let key = (try? EmergencyExport(wire: done["key"])) ?? nil else { return nil }
+        return EmergencyMade(key: key, check: nil)
     }
 }
 

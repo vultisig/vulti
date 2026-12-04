@@ -85,7 +85,7 @@ enum UnlockGuest {
         /// All the vault's devices made an emergency key (docs/APP-PROTOCOL.md
         /// "The emergency key"): the key the host made, to show here too; nil
         /// from a host that does not send it.
-        case emergencyMade(EmergencyExport?)
+        case emergencyMade(EmergencyMade?)
         /// The host migrated the vault to version 3 (`MigrateV3`).
         case migrated
     }
@@ -137,7 +137,7 @@ enum UnlockGuest {
             if request.t == "emergency_request" {
                 guard let emergency else { throw ProtocolError.unexpected("emergency key") }
                 return .emergencyMade(try await EmergencyGuest.take(ch, stored: stored, host: hostId,
-                                                                    request: request, emergency))
+                                                                    request: request, name: name, emergency))
             }
             if request.t == "add_request" {
                 guard let add else { throw ProtocolError.unexpected("add device") }
