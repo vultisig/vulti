@@ -1,6 +1,5 @@
 //! A version 3 (post-quantum) vault through the bindings: three-device
-//! setup, unlock, a reshare, and the one-shot migration of a version 1
-//! vault (docs/PQ-HYBRID.md 5, 8).
+//! setup, unlock, a reshare and the emergency key (docs/PQ-HYBRID.md 5).
 
 use super::*;
 
@@ -31,11 +30,11 @@ fn login(i: usize) -> Entry {
 }
 
 /// Devices 1, 2 and 3 set up a vault; shares by id.
-fn setup(v3: bool) -> BTreeMap<u8, Arc<KeyShare>> {
+fn setup() -> BTreeMap<u8, Arc<KeyShare>> {
     let context = b"setup".to_vec();
     let sessions: Vec<_> = MEMBERS
         .iter()
-        .map(|&id| SetupSession::make(id, context.clone(), &MEMBERS, v3).unwrap())
+        .map(|&id| SetupSession::make(id, context.clone(), &MEMBERS, true).unwrap())
         .collect();
     let dealings: Vec<_> = sessions.iter().map(|s| s.dealing().unwrap()).collect();
     sessions
@@ -78,7 +77,7 @@ fn hosts(u: &UnlockedVault, vault: &Vault, log: &VaultLog) -> Vec<String> {
 
 #[test]
 fn a_new_three_device_vault_is_version_3_and_any_two_devices_open_it() {
-    let shares = setup(true);
+    let shares = setup();
     assert!(shares.values().all(|s| s.is_v3()));
     assert_eq!(shares[&1].vault_public_key().len(), 97);
     assert_eq!(shares[&2].vault_public_key(), shares[&1].vault_public_key());
@@ -102,7 +101,7 @@ fn a_new_three_device_vault_is_version_3_and_any_two_devices_open_it() {
 
 #[test]
 fn a_reshare_replaces_a_device_and_keeps_the_vault() {
-    let shares = setup(true);
+    let shares = setup();
     let made = create_vault_unlocked(&shares[&1]).unwrap();
     let log = VaultLog::new();
     log.add(made.unlocked.seal_entry(&made.vault, login(7)).unwrap());
@@ -146,65 +145,6 @@ fn a_reshare_replaces_a_device_and_keeps_the_vault() {
     assert!(unlock(&made.vault, &shares[&2], &new[&3]).is_err());
 }
 
-#[test]
-fn a_version_1_vault_migrates_with_its_records_and_decoy() {
-    let old = setup(false);
-    assert!(!old[&1].is_v3());
-    let made = create_vault_unlocked(&old[&1]).unwrap();
-    let (vault, u) = (made.vault, made.unlocked);
-    let log = VaultLog::new();
-    for i in 0..5 {
-        log.add(u.seal_entry(&vault, login(i)).unwrap());
-    }
-    log.add(vault.seal_entry(login(9)).unwrap()); // a locked save
-    let decoy = u.create_decoy(&old[&1]).unwrap();
-    let decoy_u = u.open_decoy(&decoy).unwrap();
-    let decoy_log = VaultLog::new();
-    decoy_log.add(decoy_u.seal_entry(&decoy, login(42)).unwrap());
-
-    // Device 2, unlocked with device 3, migrates.
-    let u2 = unlock(&vault, &old[&2], &old[&3]).unwrap();
-    let m = u2
-        .migrate_to_v3(
-            &vault,
-            &log,
-            Some(decoy.clone()),
-            Some(Arc::new(VaultLog(Mutex::new(decoy_log.lock().clone())))),
-            &old[&2],
-        )
-        .unwrap();
-    assert_eq!(m.dropped, 0);
-    assert!(m.vault.is_v3());
-    let shares: BTreeMap<u8, _> = m.shares.iter().map(|(id, s)| (*id, saved(s))).collect();
-    assert_eq!(shares.keys().copied().collect::<Vec<_>>(), MEMBERS);
-    assert!(shares
-        .values()
-        .all(|s| s.is_v3() && s.epoch() == old[&1].epoch() + 1));
-
-    let new_vault = Vault::from_bytes(m.vault.to_bytes().unwrap()).unwrap();
-    let new_log = VaultLog::from_bytes(m.log.to_bytes().unwrap()).unwrap();
-    let all = [
-        "site0.com",
-        "site1.com",
-        "site2.com",
-        "site3.com",
-        "site4.com",
-        "site9.com",
-    ];
-    assert_eq!(hosts(&m.unlocked, &new_vault, &new_log), all);
-    let u13 = unlock(&new_vault, &shares[&1], &shares[&3]).unwrap();
-    assert_eq!(hosts(&u13, &new_vault, &new_log), all);
-    // The decoy came along, under the new vault.
-    let new_decoy = m.decoy.unwrap();
-    let d = u13.open_decoy(&new_decoy).unwrap();
-    assert_eq!(hosts(&d, &new_decoy, &m.decoy_log.unwrap()), ["site42.com"]);
-    // Old shares open nothing new; and it runs once.
-    assert!(unlock(&new_vault, &old[&1], &old[&3]).is_err());
-    assert!(u13
-        .migrate_to_v3(&new_vault, &new_log, None, None, &shares[&1])
-        .is_err());
-}
-
 /// Devices 1, 2 and 3 export an emergency key: shares for 1, 2, 3 and 4.
 fn export(shares: &BTreeMap<u8, Arc<KeyShare>>) -> BTreeMap<u8, Arc<KeyShare>> {
     let all = vec![1, 2, 3];
@@ -230,7 +170,7 @@ fn export(shares: &BTreeMap<u8, Arc<KeyShare>>) -> BTreeMap<u8, Arc<KeyShare>> {
 
 #[test]
 fn a_version_3_emergency_key_and_one_device_open_the_vault() {
-    let shares = setup(true);
+    let shares = setup();
     let made = create_vault_unlocked(&shares[&1]).unwrap();
     let log = VaultLog::new();
     log.add(made.unlocked.seal_entry(&made.vault, login(3)).unwrap());

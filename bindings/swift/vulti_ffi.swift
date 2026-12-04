@@ -3750,20 +3750,6 @@ public static func twoDevices(deviceId: UInt8, context: Data)throws  -> SetupSes
 })
 }
     
-    /**
-     * Three-device setup of a version 1 vault: what the one-shot migration
-     * starts from, for its tests only. Removed with it.
-     */
-public static func version1(deviceId: UInt8, context: Data)throws  -> SetupSession  {
-    return try  FfiConverterTypeSetupSession_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
-        uniffiCallStatus in
-    uniffi_vulti_ffi_fn_constructor_setupsession_version1(
-        FfiConverterUInt8.lower(deviceId),
-        FfiConverterData.lower(context),uniffiCallStatus
-    )
-})
-}
-    
 
     
 open func dealing()throws  -> Data  {
@@ -3920,17 +3906,6 @@ public protocol UnlockedVaultProtocol: AnyObject, Sendable {
      * entries now (`VaultContents.entries`).
      */
     func memberSaveAllowed(sealed: Data, entries: [Entry], shared: SharedState)  -> Bool
-    
-    /**
-     * The one-shot migration of the owner's version 1 three-device vault
-     * to version 3 (docs/PQ-HYBRID.md 8). Call on the session of `vault`,
-     * with its log, its decoy vault and that one's log (if any), and this
-     * device's `share`. Deals new shares to devices 1, 2 and 3 at the next
-     * epoch and seals every record again under a new vault secret. Nothing
-     * is saved: the caller sends each device its part and commits only
-     * when all three have it. An emergency key is not carried over.
-     */
-    func migrateToV3(vault: Vault, log: VaultLog, decoy: Vault?, decoyLog: VaultLog?, share: KeyShare) throws  -> Migration
     
     /**
      * Call on the DECOY vault's session (from `open_decoy`), with the decoy
@@ -4170,29 +4145,6 @@ open func memberSaveAllowed(sealed: Data, entries: [Entry], shared: SharedState)
         FfiConverterData.lower(sealed),
         FfiConverterSequenceTypeEntry.lower(entries),
         FfiConverterTypeSharedState_lower(shared),uniffiCallStatus
-    )
-})
-}
-    
-    /**
-     * The one-shot migration of the owner's version 1 three-device vault
-     * to version 3 (docs/PQ-HYBRID.md 8). Call on the session of `vault`,
-     * with its log, its decoy vault and that one's log (if any), and this
-     * device's `share`. Deals new shares to devices 1, 2 and 3 at the next
-     * epoch and seals every record again under a new vault secret. Nothing
-     * is saved: the caller sends each device its part and commits only
-     * when all three have it. An emergency key is not carried over.
-     */
-open func migrateToV3(vault: Vault, log: VaultLog, decoy: Vault?, decoyLog: VaultLog?, share: KeyShare)throws  -> Migration  {
-    return try  FfiConverterTypeMigration_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
-        uniffiCallStatus in
-    uniffi_vulti_ffi_fn_method_unlockedvault_migrate_to_v3(
-            self.uniffiCloneHandle(),
-        FfiConverterTypeVault_lower(vault),
-        FfiConverterTypeVaultLog_lower(log),
-        FfiConverterOptionTypeVault.lower(decoy),
-        FfiConverterOptionTypeVaultLog.lower(decoyLog),
-        FfiConverterTypeKeyShare_lower(share),uniffiCallStatus
     )
 })
 }
@@ -7231,116 +7183,6 @@ public func FfiConverterTypeMemberStatus_lift(_ buf: RustBuffer) throws -> Membe
 
 
 /**
- * Result of `UnlockedVault.migrate_to_v3`: everything the three devices
- * store afterwards, in place of what they had.
- */
-public struct Migration {
-    /**
-     * The version 3 vault: every device's new main vault.
-     */
-    public var vault: Vault
-    public var log: VaultLog
-    /**
-     * The decoy vault and its log, when the old vault had one.
-     */
-    public var decoy: Vault?
-    public var decoyLog: VaultLog?
-    /**
-     * Devices 1, 2 and 3's new shares, by id. SECRET: each goes only to
-     * its own device, sealed to it.
-     */
-    public var shares: [UInt8: KeyShare]
-    /**
-     * A session of the new vault, for the device that migrated.
-     */
-    public var unlocked: UnlockedVault
-    /**
-     * Records that did not open with the old keys and were left behind.
-     */
-    public var dropped: UInt32
-
-    // Default memberwise initializers are never public by default, so we
-    // declare one manually.
-    public init(
-        /**
-         * The version 3 vault: every device's new main vault.
-         */vault: Vault, log: VaultLog, 
-        /**
-         * The decoy vault and its log, when the old vault had one.
-         */decoy: Vault?, decoyLog: VaultLog?, 
-        /**
-         * Devices 1, 2 and 3's new shares, by id. SECRET: each goes only to
-         * its own device, sealed to it.
-         */shares: [UInt8: KeyShare], 
-        /**
-         * A session of the new vault, for the device that migrated.
-         */unlocked: UnlockedVault, 
-        /**
-         * Records that did not open with the old keys and were left behind.
-         */dropped: UInt32) {
-        self.vault = vault
-        self.log = log
-        self.decoy = decoy
-        self.decoyLog = decoyLog
-        self.shares = shares
-        self.unlocked = unlocked
-        self.dropped = dropped
-    }
-
-    
-
-    
-}
-
-#if compiler(>=6)
-extension Migration: Sendable {}
-#endif
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeMigration: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Migration {
-        return
-            try Migration(
-                vault: FfiConverterTypeVault.read(from: &buf), 
-                log: FfiConverterTypeVaultLog.read(from: &buf), 
-                decoy: FfiConverterOptionTypeVault.read(from: &buf), 
-                decoyLog: FfiConverterOptionTypeVaultLog.read(from: &buf), 
-                shares: FfiConverterDictionaryUInt8TypeKeyShare.read(from: &buf), 
-                unlocked: FfiConverterTypeUnlockedVault.read(from: &buf), 
-                dropped: FfiConverterUInt32.read(from: &buf)
-        )
-    }
-
-    public static func write(_ value: Migration, into buf: inout [UInt8]) {
-        FfiConverterTypeVault.write(value.vault, into: &buf)
-        FfiConverterTypeVaultLog.write(value.log, into: &buf)
-        FfiConverterOptionTypeVault.write(value.decoy, into: &buf)
-        FfiConverterOptionTypeVaultLog.write(value.decoyLog, into: &buf)
-        FfiConverterDictionaryUInt8TypeKeyShare.write(value.shares, into: &buf)
-        FfiConverterTypeUnlockedVault.write(value.unlocked, into: &buf)
-        FfiConverterUInt32.write(value.dropped, into: &buf)
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeMigration_lift(_ buf: RustBuffer) throws -> Migration {
-    return try FfiConverterTypeMigration.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-@Sendable public func FfiConverterTypeMigration_lower(_ value: Migration) -> RustBuffer {
-    return FfiConverterTypeMigration.lower(value)
-}
-
-
-/**
  * Result of [`create_vault_unlocked`].
  */
 public struct NewVault {
@@ -10365,54 +10207,6 @@ fileprivate struct FfiConverterOptionData: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-fileprivate struct FfiConverterOptionTypeVault: FfiConverterRustBuffer {
-    typealias SwiftType = Vault?
-
-    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
-        guard let value = value else {
-            writeInt(&buf, Int8(0))
-            return
-        }
-        writeInt(&buf, Int8(1))
-        FfiConverterTypeVault.write(value, into: &buf)
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
-        switch try readInt(&buf) as Int8 {
-        case 0: return nil
-        case 1: return try FfiConverterTypeVault.read(from: &buf)
-        default: throw UniffiInternalError.unexpectedOptionalTag
-        }
-    }
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-fileprivate struct FfiConverterOptionTypeVaultLog: FfiConverterRustBuffer {
-    typealias SwiftType = VaultLog?
-
-    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
-        guard let value = value else {
-            writeInt(&buf, Int8(0))
-            return
-        }
-        writeInt(&buf, Int8(1))
-        FfiConverterTypeVaultLog.write(value, into: &buf)
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
-        switch try readInt(&buf) as Int8 {
-        case 0: return nil
-        case 1: return try FfiConverterTypeVaultLog.read(from: &buf)
-        default: throw UniffiInternalError.unexpectedOptionalTag
-        }
-    }
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
 fileprivate struct FfiConverterOptionTypeDecoyState: FfiConverterRustBuffer {
     typealias SwiftType = DecoyState?
 
@@ -11244,32 +11038,6 @@ fileprivate struct FfiConverterDictionaryUInt8Data: FfiConverterRustBuffer {
         for _ in 0..<len {
             let key = try FfiConverterUInt8.read(from: &buf)
             let value = try FfiConverterData.read(from: &buf)
-            dict[key] = value
-        }
-        return dict
-    }
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-fileprivate struct FfiConverterDictionaryUInt8TypeKeyShare: FfiConverterRustBuffer {
-    public static func write(_ value: [UInt8: KeyShare], into buf: inout [UInt8]) {
-        let len = Int32(value.count)
-        writeInt(&buf, len)
-        for (key, value) in value {
-            FfiConverterUInt8.write(key, into: &buf)
-            FfiConverterTypeKeyShare.write(value, into: &buf)
-        }
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [UInt8: KeyShare] {
-        let len: Int32 = try readInt(&buf)
-        var dict = [UInt8: KeyShare]()
-        dict.reserveCapacity(Int(len))
-        for _ in 0..<len {
-            let key = try FfiConverterUInt8.read(from: &buf)
-            let value = try FfiConverterTypeKeyShare.read(from: &buf)
             dict[key] = value
         }
         return dict
@@ -13130,9 +12898,6 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_method_unlockedvault_member_save_allowed() != 49446) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_method_unlockedvault_migrate_to_v3() != 5360) {
-        return InitializationResult.apiChecksumMismatch
-    }
     if (uniffi_vulti_ffi_checksum_method_unlockedvault_mirror() != 4184) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -13278,9 +13043,6 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_constructor_setupsession_two_devices() != 3332) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vulti_ffi_checksum_constructor_setupsession_version1() != 51893) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_constructor_vault_create() != 52336) {

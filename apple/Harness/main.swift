@@ -95,7 +95,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--interop"), i + 1 < CommandLin
 
 // --two-device, --long-list, --list, --import, --share, --auto, --locked-drop, --files, --tailcat, --codes: those sections alone.
 if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.contains("--one-device")
-    || CommandLine.arguments.contains("--emergency") || CommandLine.arguments.contains("--migrate")
+    || CommandLine.arguments.contains("--emergency")
     || CommandLine.arguments.contains("--long-list")
     || CommandLine.arguments.contains("--list") || CommandLine.arguments.contains("--import")
     || CommandLine.arguments.contains("--share") || CommandLine.arguments.contains("--auto")
@@ -116,7 +116,6 @@ if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.conta
     if CommandLine.arguments.contains("--two-device") { try await SetupTest.run(); try await TwoDeviceTest.run() }
     if CommandLine.arguments.contains("--one-device") { try await OneDeviceTest.run() }
     if CommandLine.arguments.contains("--emergency") { try await EmergencyTest.run() }
-    if CommandLine.arguments.contains("--migrate") { try await MigrateTest.run() }
     if CommandLine.arguments.contains("--backup") {
         try await SetupTest.run()
         try await BackupTest.run(try await VaultsTest.second())

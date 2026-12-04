@@ -1,7 +1,6 @@
 //! Version 3 vaults (docs/PQ-HYBRID.md 5): a P-384 threshold key with the
 //! Shamir key `k` beside it, the vault secret `m`, hybrid records,
-//! retirement batches, the decoy, the activity box, backups, and the
-//! one-shot migration of a version 1 vault.
+//! retirement batches, the decoy, the activity box and backups.
 
 mod common;
 
@@ -11,7 +10,6 @@ use vulti_core::rng::OsRng;
 use std::collections::BTreeMap;
 use vulti_core::activity::{ActivityBox, Event, BOX_SIZE};
 use vulti_core::backup::{self, backup_public, BackupPublic};
-use vulti_core::migrate::{migrate, MEMBERS};
 use vulti_core::sharing::{dkg_deal_on, dkg_finalize, KeyShare};
 use vulti_core::sync::VaultLog;
 use vulti_core::unlock::partial_unlock;
@@ -19,6 +17,7 @@ use vulti_core::vault::{GroupPublic, UnlockedVault, VaultPublic};
 use vulti_core::{pq_share, Error};
 
 const CTX: &[u8] = b"v3-test";
+const MEMBERS: [u8; 3] = [1, 2, 3];
 
 /// A setup of devices 1, 2 and 3 as the apps run it: a DKG of `x` on P-384,
 /// and `k` dealt by device 1, which keeps `k` to create the vault.
@@ -244,101 +243,4 @@ fn a_backup_restores_on_a_new_device_from_two_shares() {
         VaultPublic::restore_v3(&shares[1], &shares[2], &public.wrapped_m, &mut OsRng).unwrap();
     let opened = u2.open_backup(&v2, head).unwrap();
     assert_eq!(opened.log, log);
-}
-
-#[test]
-fn a_version_1_vault_migrates_as_it_is() {
-    let old_shares = common::shares();
-    let (old, old_u) =
-        VaultPublic::create_unlocked(&old_shares[0].public.group_public, &mut OsRng).unwrap();
-    let mut log = VaultLog::default();
-    save(
-        &old,
-        &old_u,
-        &mut log,
-        &login("a", "bank.com", "alice", "pw1", 10),
-    );
-    save(
-        &old,
-        &old_u,
-        &mut log,
-        &login("b", "mail.com", "bob", "pw2", 10),
-    );
-    // A locked save of a new password waits for the owner.
-    common::locked_save(
-        &old,
-        &mut log,
-        &login("x", "bank.com", "alice", "pw1-new", 15),
-    );
-    old_u.reconcile(&old, &mut log, 20, &mut OsRng).unwrap();
-    let old_decoy = old_u
-        .create_decoy(&old_shares[0].public.group_public, &mut OsRng)
-        .unwrap();
-    let mut decoy_log = VaultLog::default();
-    let du = old_u.open_decoy(&old_decoy).unwrap();
-    save(
-        &old_decoy,
-        &du,
-        &mut decoy_log,
-        &login("d", "news.com", "carol", "dpw", 10),
-    );
-
-    let before = old_u
-        .reconcile(&old, &mut log.clone(), 30, &mut OsRng)
-        .unwrap();
-    let m = migrate(
-        &old_u,
-        &old,
-        &log,
-        Some((&old_decoy, &decoy_log)),
-        7,
-        &mut OsRng,
-    )
-    .unwrap();
-    assert_eq!(m.dropped, 0);
-    assert!(m.vault.is_v3());
-    assert_eq!(
-        m.shares
-            .iter()
-            .map(|s| (s.id, s.public.epoch))
-            .collect::<Vec<_>>(),
-        [(1, 7), (2, 7), (3, 7)]
-    );
-    assert!(m.shares.iter().all(|s| s.pq.is_some()));
-
-    // Any two of the new shares open the new vault, with the same contents
-    // and the same pending save.
-    for (a, b) in [(0, 1), (0, 2), (1, 2)] {
-        let u = unlock(&m.vault, &m.shares[a], &m.shares[b]).unwrap();
-        let after = u
-            .reconcile(&m.vault, &mut m.log.clone(), 30, &mut OsRng)
-            .unwrap();
-        assert_eq!(after.entries, before.entries);
-        assert_eq!(after.pending.len(), 1);
-        assert_eq!(after.pending[0].password, "pw1-new");
-    }
-    // The decoy came along, under the same new keys.
-    let (decoy, dlog) = m.decoy.as_ref().unwrap();
-    let du2 = m.unlocked.open_decoy(decoy).unwrap();
-    let d = du2
-        .reconcile(decoy, &mut dlog.clone(), 30, &mut OsRng)
-        .unwrap();
-    assert_eq!(
-        d.entries
-            .iter()
-            .map(|e| e.password.as_str())
-            .collect::<Vec<_>>(),
-        ["dpw"]
-    );
-    // The old keys open nothing of the new vault: no record, no wrap.
-    for sealed in serde_json::from_value::<BTreeMap<String, String>>(
-        serde_json::to_value(&m.log).unwrap()["records"].clone(),
-    )
-    .unwrap()
-    .values()
-    {
-        assert!(old_u.open_record(&hex::decode(sealed).unwrap()).is_err());
-    }
-    // A version 3 vault is not migrated again.
-    assert!(migrate(&m.unlocked, &m.vault, &m.log, None, 8, &mut OsRng).is_err());
 }

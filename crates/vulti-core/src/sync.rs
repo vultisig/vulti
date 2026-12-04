@@ -274,14 +274,6 @@ impl VaultLog {
         true
     }
 
-    /// Every live record, sealed (the one-shot migration reads them all).
-    pub(crate) fn record_bytes(&self) -> Vec<Vec<u8>> {
-        self.records
-            .values()
-            .filter_map(|r| hex::decode(r).ok())
-            .collect()
-    }
-
     pub fn summary(&self) -> Summary {
         Summary {
             records: self.records.keys().cloned().collect(),

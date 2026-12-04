@@ -175,46 +175,6 @@ pub fn dkg_deal(
     dkg_deal_on::<NistP256>(dealer, threshold, context, rng)
 }
 
-/// A trusted dealer (docs/PQ-HYBRID.md 5.4): an unlocked device, which
-/// already holds the vault secret, picks a new threshold key and deals every
-/// member its share at epoch `epoch`. Used by the one-shot migration of a
-/// version 1 vault to version 3. Shares in `members` order.
-pub fn deal_trusted<C: VaultCurve>(
-    members: &[DeviceId],
-    threshold: u8,
-    epoch: u32,
-    rng: &mut impl CryptoRng,
-) -> Result<Vec<KeyShare<C>>> {
-    check_ids(members)?;
-    if threshold < 2 || threshold as usize > members.len() {
-        return Err(Error::BadThreshold);
-    }
-    let dealer = members[0];
-    let (secret, commitments) = deal::<C>(dealer, C::Scalar::random(&mut *rng), threshold, rng)?;
-    let verification_shares = members
-        .iter()
-        .map(|&m| Ok((m, C::public(eval_commitments::<C>(&commitments, m)?)?)))
-        .collect::<Result<BTreeMap<_, _>>>()?;
-    let public = PublicShares {
-        epoch,
-        threshold,
-        group_public: commitments[0],
-        verification_shares,
-    };
-    members
-        .iter()
-        .map(|&m| {
-            Ok(KeyShare {
-                id: m,
-                secret: secret.share_for(m)?,
-                public: public.clone(),
-                sealed_key: None,
-                pq: None,
-            })
-        })
-        .collect()
-}
-
 /// [`dkg_deal`] on a chosen curve.
 #[allow(clippy::type_complexity)]
 pub fn dkg_deal_on<C: VaultCurve>(

@@ -1623,13 +1623,6 @@ impl SetupSession {
         Self::make(device_id, context, &MEMBERS, true)
     }
 
-    /// Three-device setup of a version 1 vault: what the one-shot migration
-    /// starts from, for its tests only. Removed with it.
-    #[uniffi::constructor]
-    pub fn version1(device_id: u8, context: Vec<u8>) -> Result<Arc<Self>> {
-        Self::make(device_id, context, &MEMBERS, false)
-    }
-
     /// Two-device setup: members 1, 2 and the emergency key (4). The host
     /// makes one for 1 and one for 4; the phone one for 2.
     #[uniffi::constructor]
@@ -2384,25 +2377,6 @@ pub fn create_vault_unlocked(share: &KeyShare) -> Result<NewVault> {
     })
 }
 
-/// Result of `UnlockedVault.migrate_to_v3`: everything the three devices
-/// store afterwards, in place of what they had.
-#[derive(uniffi::Record)]
-pub struct Migration {
-    /// The version 3 vault: every device's new main vault.
-    pub vault: Arc<Vault>,
-    pub log: Arc<VaultLog>,
-    /// The decoy vault and its log, when the old vault had one.
-    pub decoy: Option<Arc<Vault>>,
-    pub decoy_log: Option<Arc<VaultLog>>,
-    /// Devices 1, 2 and 3's new shares, by id. SECRET: each goes only to
-    /// its own device, sealed to it.
-    pub shares: HashMap<u8, Arc<KeyShare>>,
-    /// A session of the new vault, for the device that migrated.
-    pub unlocked: Arc<UnlockedVault>,
-    /// Records that did not open with the old keys and were left behind.
-    pub dropped: u32,
-}
-
 /// An unlocked session. Holds the entry key in memory; release the object to
 /// lock again.
 #[derive(uniffi::Object)]
@@ -2488,72 +2462,6 @@ impl UnlockedVault {
                 .0
                 .create_decoy_v3(&v3.public.group_public, &mut OsRng)?,
         })))
-    }
-
-    /// The one-shot migration of the owner's version 1 three-device vault
-    /// to version 3 (docs/PQ-HYBRID.md 8). Call on the session of `vault`,
-    /// with its log, its decoy vault and that one's log (if any), and this
-    /// device's `share`. Deals new shares to devices 1, 2 and 3 at the next
-    /// epoch and seals every record again under a new vault secret. Nothing
-    /// is saved: the caller sends each device its part and commits only
-    /// when all three have it. An emergency key is not carried over.
-    pub fn migrate_to_v3(
-        &self,
-        vault: &Vault,
-        log: &VaultLog,
-        decoy: Option<Arc<Vault>>,
-        decoy_log: Option<Arc<VaultLog>>,
-        share: &KeyShare,
-    ) -> Result<Migration> {
-        let old = share.v1().map_err(|_| VultiError::Other {
-            reason: "already version 3".into(),
-        })?;
-        let members = share.members();
-        if !vulti_core::migrate::MEMBERS
-            .iter()
-            .all(|m| members.contains(m))
-        {
-            return Err(VultiError::Other {
-                reason: "only a three-device vault migrates".into(),
-            });
-        }
-        let log = log.lock().clone();
-        let decoy_log = decoy_log.map(|l| l.lock().clone());
-        let decoy = match (&decoy, &decoy_log) {
-            (Some(v), Some(l)) => Some((&v.0, l)),
-            (None, _) => None,
-            (Some(_), None) => {
-                return Err(VultiError::Other {
-                    reason: "a decoy vault needs its log".into(),
-                })
-            }
-        };
-        let m = vulti_core::migrate::migrate(
-            &self.0,
-            &vault.0,
-            &log,
-            decoy,
-            old.public.epoch + 1,
-            &mut OsRng,
-        )?;
-        let wrap_log = |l| Arc::new(VaultLog(Mutex::new(l)));
-        let (decoy, decoy_log) = match m.decoy {
-            Some((v, l)) => (Some(Arc::new(Vault(v))), Some(wrap_log(l))),
-            None => (None, None),
-        };
-        Ok(Migration {
-            vault: Arc::new(Vault(m.vault)),
-            log: wrap_log(m.log),
-            decoy,
-            decoy_log,
-            shares: m
-                .shares
-                .into_iter()
-                .map(|s| (s.id, KeyShare::of(Share::V3 { v3: s })))
-                .collect(),
-            unlocked: Arc::new(UnlockedVault::new(m.unlocked)),
-            dropped: m.dropped as u32,
-        })
     }
 
     /// An unlocked session of this vault's decoy vault, with no second

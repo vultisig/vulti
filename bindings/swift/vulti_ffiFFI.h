@@ -821,11 +821,6 @@ uint64_t uniffi_vulti_ffi_fn_constructor_setupsession_one_device(uint8_t device_
 uint64_t uniffi_vulti_ffi_fn_constructor_setupsession_two_devices(uint8_t device_id, RustBuffer context, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_SETUPSESSION_VERSION1
-#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_SETUPSESSION_VERSION1
-uint64_t uniffi_vulti_ffi_fn_constructor_setupsession_version1(uint8_t device_id, RustBuffer context, RustCallStatus *_Nonnull out_status
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_SETUPSESSION_DEALING
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_SETUPSESSION_DEALING
 RustBuffer uniffi_vulti_ffi_fn_method_setupsession_dealing(uint64_t ptr, RustCallStatus *_Nonnull out_status
@@ -884,11 +879,6 @@ RustBuffer uniffi_vulti_ffi_fn_method_unlockedvault_keep_decoy_activity(uint64_t
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_MEMBER_SAVE_ALLOWED
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_MEMBER_SAVE_ALLOWED
 int8_t uniffi_vulti_ffi_fn_method_unlockedvault_member_save_allowed(uint64_t ptr, RustBuffer sealed, RustBuffer entries, RustBuffer shared, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_MIGRATE_TO_V3
-#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_MIGRATE_TO_V3
-RustBuffer uniffi_vulti_ffi_fn_method_unlockedvault_migrate_to_v3(uint64_t ptr, uint64_t vault, uint64_t log, RustBuffer decoy, RustBuffer decoy_log, uint64_t share, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_MIRROR
@@ -2845,12 +2835,6 @@ uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_member_save_allowed(void
     
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_MIGRATE_TO_V3
-#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_MIGRATE_TO_V3
-uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_migrate_to_v3(void
-    
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_MIRROR
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_MIRROR
 uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_mirror(void
@@ -3142,12 +3126,6 @@ uint16_t uniffi_vulti_ffi_checksum_constructor_setupsession_one_device(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_SETUPSESSION_TWO_DEVICES
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_SETUPSESSION_TWO_DEVICES
 uint16_t uniffi_vulti_ffi_checksum_constructor_setupsession_two_devices(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_SETUPSESSION_VERSION1
-#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_SETUPSESSION_VERSION1
-uint16_t uniffi_vulti_ffi_checksum_constructor_setupsession_version1(void
     
 );
 #endif

@@ -35,7 +35,6 @@ mod group;
 pub mod health;
 pub mod item;
 pub mod login_page;
-pub mod migrate;
 pub mod pairing;
 pub mod passkey;
 mod picture;

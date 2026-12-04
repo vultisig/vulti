@@ -928,35 +928,6 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
     }
 
     /**
-     * The one-shot migration to version 3 ([Engine] `migrateGuest`): the new
-     * vault, its log and this device's new share in the vault's slot; the new
-     * decoy vault and its log in the decoy's slot. A main vault stays the main
-     * vault, as the new one; its quick store goes, and the next unlock
-     * rebuilds it. Removed with the migration.
-     */
-    fun migrated(at: Located, vault: ByteArray, log: ByteArray, share: ByteArray, decoy: ByteArray?, decoyLog: ByteArray?) {
-        if (at.isDecoy) return
-        val real = at.slot.state ?: throw ProtocolException("no vault")
-        val wasMain = isMain(real.vault)
-        at.slot.save(VaultState(share = share, roster = real.roster, vault = vault, log = log, names = real.names,
-            deviceId = real.deviceId, addrs = real.addrs, keyUnchecked = null, recent = real.recent, tcs = real.tcs,
-            backup = real.backup))
-        at.decoy?.let { d ->
-            d.state?.let { s ->
-                d.save(VaultState(share = share, roster = s.roster, vault = decoy ?: s.vault,
-                    log = decoyLog ?: VaultLog().toBytes(), names = s.names, deviceId = s.deviceId, addrs = s.addrs,
-                    keyUnchecked = null, recent = s.recent, tcs = s.tcs, backup = s.backup))
-            }
-        }
-        if (wasMain) synchronized(files) {
-            setMain(vault)
-            MainRoster.keep(files, vault, real.roster)
-            files.saveMainLog(log)
-            HeldLog.forget(files)
-        }
-    }
-
-    /**
      * Pin upgrade (docs/PQ-HYBRID.md 8, point 2): identities [seen] in an
      * authenticated session (a peer's `peerIdentity()`, this device's
      * `ownIdentity`) replace the shorter pins of the same devices in
