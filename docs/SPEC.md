@@ -2278,8 +2278,12 @@ extension hands its pieces to its app through the shared container
 comes to the front. An unlocked B shows the vault's code. The same piece twice, or no
 piece for that login on B, is no code.
 
-**Fill.** Browser fill and system AutoFill have no second device at hand:
-they fill a code only when it is kept on one device.
+**Fill.** Browser fill and system AutoFill have no second device at hand.
+While the vault is unlocked on the device, the browser fill uses the
+vault's whole code, as Show code does: unlocking took two devices (or the
+key), so the device already holds both factors, and no piece goes out.
+Locked, they fill a code only when it is kept on one device
+(`wholeCodes` in apple/Mac/BrowserService.swift and the desktop model).
 
 A one-device vault has no other device to send a piece to: its codes show
 only while it is unlocked, unless kept on one device (6.27).
@@ -2817,7 +2821,7 @@ Sources: `apple/Shared/Core/BrowserBridge.swift`, `apple/Mac/BrowserService.swif
 | Request | Reply |
 |---|---|
 | `{"type":"status"}` | Mac app: `{"ok":true}`. Dev host: `{"ok":true,"dev":true}`; the popup warns when `dev` is set |
-| `{"type":"query","host":H}` | `{"ok":true,"credentials":[{username,password,totp?}...]}`. `totp`, for a login with a one-time code kept on one device (6.23): `{"code","remaining"}`, the current code and its whole seconds left, worked out by the app (Mac app and desktop app; the dev host sends none). The secret never leaves the app. A member's shared login whose code the owner keeps has `"ownerCode":true` and no `totp` (see `code-ask`). A login whose code needs two devices has no `totp` but `"codeElsewhere":true`: its piece goes to the vault's other devices (6.23) when the extension fills that login (`used`), not at the query, so a Get on a site with several logins sends no code until one is picked. The app keeps the query's pieces in memory for 60 seconds for that |
+| `{"type":"query","host":H}` | `{"ok":true,"credentials":[{username,password,totp?}...]}`. `totp`, for a login with a one-time code kept on one device, or any code while the vault is unlocked there (6.23): `{"code","remaining"}`, the current code and its whole seconds left, worked out by the app (Mac app and desktop app; the dev host sends none). The secret never leaves the app. A member's shared login whose code the owner keeps has `"ownerCode":true` and no `totp` (see `code-ask`). A login whose code needs two devices has no `totp` but `"codeElsewhere":true`: its piece goes to the vault's other devices (6.23) when the extension fills that login (`used`), not at the query, so a Get on a site with several logins sends no code until one is picked. The app keeps the query's pieces in memory for 60 seconds for that |
 | `{"type":"save","host":H,"username":U,"password":P}`, optionally `"url":PAGE` | Mac app: `{"ok":true,"locked":Bool}`, where `locked` says it was a locked save. Dev host: `{"ok":true}` |
 | `{"type":"edit","host":H,"username":U,"new_username":N,"password":P}` | The login on H named U gets username N and password P, its notes and code kept, after one user check ("Save H"); no form. Unlocked: the vault's login changes. Locked: a locked Edit (the quick store has it at once; the vault at the next unlock). `{"ok":true,"locked":Bool}`, or an error ("Cancelled", or the login is gone). Not on the dev host |
 | `{"type":"add-code","host":H,"username":U,"images":[PNG...],"text":T}` | Save 2FA code (Mac app and desktop app). `text`, when set, is what the user typed: an `otpauth://` link or a setup key (spaces and dashes dropped, base32, named after H's site). Otherwise `images` are base64 PNGs the extension cut from the visible tab, likeliest QR first (at most 8, read in order); the first QR holding an `otpauth://` link is used. The code goes on H's login named U (empty: H's only login) after one user check ("Save H"), like `edit`; the login's "Code on one device" stays as it was. Unlocked: the vault's login changes, the app comes forward on its page, and it sends its piece of the new code as `code_piece` (6.23), so the vault's other devices show "site · username · 2FA". Locked: a locked Edit, and no code here until the next unlock (its pieces need the vault). `{"ok":true,"locked":Bool,"username":U}`; several logins and no U: `{"ok":false,"error":"pick","usernames":[...]}`; no QR or key: `{"ok":false,"error":"no-code"}`. The secret never comes back to the browser. Not on the dev host |

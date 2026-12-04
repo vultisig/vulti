@@ -622,6 +622,22 @@ class DesktopLoopbackTest : LoopbackHarness() {
         lockBoth(d, a)
     }
 
+    /** SPEC.md 6.23: unlocked, the browser fills the vault's whole code; locked, only this device's piece, so no code. */
+    @Test fun browserFillsTheCodeOnlyWhileUnlocked() {
+        val (d, a, _) = newVault()
+        d.model.saveEntry(null, "site.com", "old", "p0", "", true, uniffi.vulti_ffi.totpFromSecret("JBSWY3DPEHPK3PXP", "Site", "old"))
+        d.screen<Screen.Detail>("saved")
+        val open = d.model.browserActions.query("site.com").getOrThrow().single()
+        assertTrue(open.totp?.let { it.piece.toInt() == 0 && it.secret.isNotEmpty() } == true, "unlocked: the whole code")
+        assertTrue(BrowserRequests.credential(open).containsKey("totp"), "the extension gets the code")
+        d.lock()
+        val locked = d.model.browserActions.query("site.com").getOrThrow().single()
+        assertTrue((locked.totp?.piece?.toInt() ?: 0) != 0, "locked: only this device's piece")
+        assertEquals(true, BrowserRequests.credential(locked)["codeElsewhere"], "the code shows on the other device")
+        unlockHosted(d, a)
+        lockBoth(d, a)
+    }
+
     @Test fun lockedSave2faCodeAddsOnlyTheCode() {
         val (d, a, _) = newVault()
         d.model.saveEntry(null, "site.com", "old", "p0", "old notes", true, null)

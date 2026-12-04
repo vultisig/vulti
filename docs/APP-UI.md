@@ -1411,9 +1411,10 @@ answers "No vault".
 
 - **Fill** = the Get flow for that site: biometrics, then the login is
   returned to the browser. No login: nothing is filled, and the user sees
-  "None found". A login whose one-time code is kept on one device also
-  sends its current code (never the secret); a code that needs two devices
-  is not filled (SPEC.md 6.23). The browser extension's **Get** fills what the page
+  "None found". A login whose one-time code is kept on one device, or any
+  code while the vault is unlocked on this device, also sends its current
+  code (never the secret); locked, a code that needs two devices is not
+  filled (SPEC.md 6.23). The browser extension's **Get** fills what the page
   has (username, password, and the code in a one-time-code field) and then
   always opens the login's page in the popup (back arrow, its username as
   the title): what was filled ("Filled username and password", or "Nothing
@@ -1436,8 +1437,8 @@ answers "No vault".
   it never presses the page's button. A login got through the extension counts as used for Recent.
   Several logins: those in Recent first under "Recent", then "All", once
   the app marks them.
-  The code shows only for a login whose code is kept on one device (SPEC.md
-  6.23); shared logins never have one. A code that needs two devices shows
+  The code shows only for a login whose code is kept on one device, or
+  while the vault is unlocked on this device (SPEC.md 6.23); shared logins never have one. A code that needs two devices shows
   as "XXX XXX" with no Copy, and under it "Code ready on your other
   device": the Get sent the app's piece on, and the 2FA ask is waiting
   there. Several logins: first a page listing them ("2 logins",

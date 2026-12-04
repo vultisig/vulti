@@ -70,6 +70,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import uniffi.vulti_ffi.Credential
+import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.FoundLogin
 import uniffi.vulti_ffi.PendingSave
 import uniffi.vulti_ffi.SaveResolution
@@ -3736,17 +3737,19 @@ class DesktopModel(
                     else {
                         openKeyWindow()
                         if (quick.isDirty) try { quick.rebuildIfApproved() } catch (e: Exception) { warn("quick rebuild", e) }
-                        // Its piece of each code to the vault's devices that are here (SPEC.md 6.23).
-                        Result.success(quick.lookup(site).also { found ->
-                            sendCodePieces(found.map { FoundLogin(site, it.username, "", it.totp) })
-                            // A member's shared logins whose code the owner keeps: the popup may ask for it (SPEC.md 6.30).
-                            val now = System.currentTimeMillis()
-                            synchronized(askable) {
-                                askable.values.removeIf { now - it >= ASKABLE_MS }
-                                found.filter { it.totp?.let { t -> t.secret.isEmpty() && t.piece.toInt() == 0 } == true }
-                                    .forEach { askable[site to it.username] = now }
-                            }
-                        })
+                        // Unlocked here: the vault's whole code fills, as Show code would show it;
+                        // locked, its piece of each code goes to the vault's devices that are here (SPEC.md 6.23).
+                        val looked = quick.lookup(site)
+                        val found = vault?.let { wholeCodes(looked, site, it.contents.entries) } ?: looked
+                        sendCodePieces(found.map { FoundLogin(site, it.username, "", it.totp) })
+                        // A member's shared logins whose code the owner keeps: the popup may ask for it (SPEC.md 6.30).
+                        val now = System.currentTimeMillis()
+                        synchronized(askable) {
+                            askable.values.removeIf { now - it >= ASKABLE_MS }
+                            found.filter { it.totp?.let { t -> t.secret.isEmpty() && t.piece.toInt() == 0 } == true }
+                                .forEach { askable[site to it.username] = now }
+                        }
+                        Result.success(found)
                     }
                 } catch (e: GetThrottledException) {
                     Result.failure(BrowserFailure(tooManyTries(e.seconds)))
@@ -3921,6 +3924,14 @@ class DesktopModel(
     private var codeAsk: CodeAskState? = null
 
     /** After a Get: this computer's piece of each code found, to the vault's devices connected by automatic sync. */
+    /** Each piece of a code swapped for the vault's whole code of the same login (site and username): this device has the vault open. */
+    internal fun wholeCodes(found: List<Credential>, site: String, entries: List<Entry>): List<Credential> = found.map { c ->
+        val t = c.totp
+        if (t == null || t.piece.toInt() == 0 || t.fixed) return@map c
+        val whole = entries.firstOrNull { !it.deleted && it.retiredAt == 0uL && it.username == c.username && it.totp != null && siteToHost(it.host) == site }?.totp
+        if (whole == null || whole.piece.toInt() != 0 || whole.secret.isEmpty()) c else c.copy(totp = whole)
+    }
+
     private fun sendCodePieces(found: List<FoundLogin>) {
         val withCodes = found.filter { !it.shared && (it.totp?.piece?.toInt() ?: 0) != 0 }.take(MAX_CODE_PIECES)
         if (withCodes.isNotEmpty()) auto { a -> withCodes.forEach { a.sendCodePiece(it.site, it.username, it.totp!!) } }

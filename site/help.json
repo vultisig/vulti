@@ -306,6 +306,7 @@
        "On a login's page, the extension shows **Get 2FA code** if the login has a code, or **Save 2FA code**, which reads the page's QR code. A code never goes on a passkey.",
        "After a Get, the code reads \"On your other device: open Vulti there\". The other device shows **Show code**: approve to see the code with a countdown and Copy.",
        "An unlocked vault shows the code directly.",
+       "While Vulti is unlocked on Mac, Windows or Linux, the extension fills the 2FA code too.",
        "Turn on **Code on one device** in a login's Edit form so any device shows and fills its code alone.",
        "People and agents you share a login with don't hold its code. They choose **Ask for code**, and your devices show **Send code** and **Decline**. A locked device needs your other device to approve too."
       ]
@@ -1073,6 +1074,7 @@
        "On Windows and Linux, **Send code…** puts the share code in a new email.",
        "Windows and Linux join a saved Wi-Fi network with **Join**.",
        "**Agents change passwords on Windows and Linux,** as on the Mac: copy the prompt from Password health, pick the logins, and the extension fills them.",
+       "**2FA codes fill while Vulti is unlocked.** Locked, a code still needs your other device.",
        "**One-device vaults open with the picture key.** Unlock asks for the key, and the QR code is the backup, behind **Lost your key? Use your code**. Adding a second device makes a new emergency key, saved and checked on both devices as at a two-device setup.",
        "**Ask the owner for a 2FA code.** A person or agent you share a login with chooses **Ask for code**, in the app, the browser extension or `vulti-agent`. Your devices show **Send code** and **Decline**, and a locked device needs your other device to approve too."
       ]

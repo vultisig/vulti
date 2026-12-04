@@ -152,8 +152,11 @@ extension AppModel {
         guard let quick else { return .failure(BrowserFailure("No device key")) }
         do {
             let stale = device?.staleEntries()
-            let found = try await quick.get(site: host, rebuildFirst: stale, recent: device?.recentIds() ?? []) ?? []
+            var found = try await quick.get(site: host, rebuildFirst: stale, recent: device?.recentIds() ?? []) ?? []
             if stale != nil { device?.markFresh() }
+            // Unlocked here: the vault's whole code fills, as Show code
+            // would show it; no piece goes out (SPEC.md 6.23).
+            if let device { found = Self.wholeCodes(found, host: host, entries: device.state.contents.entries) }
             // Its piece of a code goes to the vault's devices that are here,
             // which show "site · username · 2FA" (SPEC.md 6.23), once the
             // extension fills that login (`browserUsed`): not every login's
@@ -166,6 +169,22 @@ extension AppModel {
             return .failure(BrowserFailure("Cancelled"))
         } catch {
             return .failure(BrowserFailure(FailureText.describe(error)))
+        }
+    }
+
+    /// Each piece of a code swapped for the vault's whole code of the same
+    /// login (its site and username), when this device has the vault open.
+    nonisolated static func wholeCodes(_ found: [Credential], host: String, entries: [Entry]) -> [Credential] {
+        let site = Sites.lookupHost(host) ?? host
+        return found.map { c in
+            guard let t = c.totp, t.isPiece, !t.fixed else { return c }
+            let whole = entries.first {
+                $0.isLive && $0.username == c.username && Sites.lookupHost($0.host) == site
+            }?.totp
+            guard let whole, !whole.isPiece, !whole.secret.isEmpty else { return c }
+            var out = c
+            out.totp = whole
+            return out
         }
     }
 
