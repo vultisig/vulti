@@ -309,6 +309,12 @@ data class MainRoster(
     val mine: List<String> = emptyList(),
     /** Changes on the other devices since [seen], as an unlocked one last counted them; -1: none counted. */
     val news: Int = -1,
+    /**
+     * The shared logins with a code ([codeLoginHash] each, never a site in the
+     * clear), written with [members]: a locked device takes a member's ask
+     * for a code only for one of these (SPEC.md 6.30).
+     */
+    val codeLogins: List<String> = emptyList(),
 ) {
     fun toBytes(): ByteArray = Json.write(mapOf(
         "v" to 1,
@@ -318,7 +324,8 @@ data class MainRoster(
         (if (members.isEmpty()) emptyMap() else mapOf("members" to members.map { it.toJson() })) +
         (if (seen > 0) mapOf("seen" to seen) else emptyMap()) +
         (if (mine.isEmpty()) emptyMap() else mapOf("mine" to mine)) +
-        (if (news >= 0) mapOf("news" to news) else emptyMap())).toByteArray(Charsets.UTF_8)
+        (if (news >= 0) mapOf("news" to news) else emptyMap()) +
+        (if (codeLogins.isEmpty()) emptyMap() else mapOf("codeLogins" to codeLogins))).toByteArray(Charsets.UTF_8)
 
     /** This device's id in the roster, or null. */
     fun idOf(key: ByteArray): Int? = roster.entries.firstOrNull { Pins.same(it.value, key) }?.key
@@ -335,7 +342,8 @@ data class MainRoster(
                 (j["members"] as? List<*>).orEmpty().take(MAX_KEPT_MEMBERS).mapNotNull { KeptMember.from(it) },
                 (j["seen"] as? Number)?.toLong() ?: 0L,
                 (j["mine"] as? List<*>).orEmpty().filterIsInstance<String>(),
-                (j["news"] as? Number)?.toInt() ?: -1)
+                (j["news"] as? Number)?.toInt() ?: -1,
+                (j["codeLogins"] as? List<*>).orEmpty().filterIsInstance<String>().filter { it.length == 64 }.take(MAX_CODE_LOGINS))
         } catch (e: Exception) { null }
 
         /** Write [roster] beside the main vault if [vault] is the main vault and it changed. */
@@ -350,7 +358,8 @@ data class MainRoster(
                 val pins = Pins.upgrade(roster, old?.roster?.values.orEmpty())
                 // The main vault was saved: this device has seen it all now (SPEC.md 6.26), so the
                 // time moves on and its own saves and the count from another device are done with.
-                files.saveMainRoster(MainRoster(pins, old?.seq ?: 0, merged, old?.members.orEmpty(), seen = nowSeconds()).toBytes())
+                files.saveMainRoster(MainRoster(pins, old?.seq ?: 0, merged, old?.members.orEmpty(), seen = nowSeconds(),
+                    codeLogins = old?.codeLogins.orEmpty()).toBytes())
             }
         }
     }
@@ -361,6 +370,13 @@ const val MINE_KEPT = 512
 
 /** The record id `VaultLog.add` gives a sealed entry: a pending save's `record`. */
 fun recordId(sealed: ByteArray): String = hex(java.security.MessageDigest.getInstance("SHA-256").digest(sealed))
+
+/** How many shared logins with a code a locked device keeps beside its roster ([MainRoster.codeLogins]). */
+const val MAX_CODE_LOGINS = 4096
+
+/** A shared login with a code as a locked device keeps it: hex SHA-256 of `host + "\u0000" + username` (SPEC.md 6.30). */
+fun codeLoginHash(host: String, username: String): String =
+    hex(java.security.MessageDigest.getInstance("SHA-256").digest((host + "\u0000" + username).toByteArray(Charsets.UTF_8)))
 
 /** How many members a locked device keeps beside its main vault's roster. */
 const val MAX_KEPT_MEMBERS = 64
@@ -1327,14 +1343,19 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
      * locked device of the vault lets them in. Only for the main vault, and
      * only when they changed.
      */
-    fun keepMembers(vault: ByteArray, members: List<KeptMember>) = synchronized(files) {
+    fun keepMembers(vault: ByteArray, members: List<KeptMember>, codeLogins: List<String>? = null) = synchronized(files) {
         if (!isMain(vault)) return@synchronized
         val r = files.loadMainRoster()?.let { MainRoster.fromBytes(it) } ?: return@synchronized
         // A member's pin already upgraded here stays upgraded.
         val olds = r.members.map { it.identity }
-        val next = r.copy(members = members.take(MAX_KEPT_MEMBERS).map { k -> Pins.upgraded(k.identity, olds)?.let { KeptMember(k.id, it, k.key) } ?: k })
+        val next = r.copy(members = members.take(MAX_KEPT_MEMBERS).map { k -> Pins.upgraded(k.identity, olds)?.let { KeptMember(k.id, it, k.key) } ?: k },
+            codeLogins = codeLogins?.take(MAX_CODE_LOGINS) ?: r.codeLogins)
         if (!next.toBytes().contentEquals(r.toBytes())) files.saveMainRoster(next.toBytes())
     }
+
+    /** A locked device: whether [host] / [username] is a shared login with a code, as the unlocked vault last listed them. */
+    fun codeLoginKnown(host: String, username: String): Boolean =
+        mainRoster()?.codeLogins?.contains(codeLoginHash(host, username)) == true
 
     /**
      * A member's saves that a locked device of the vault took ([member]: its

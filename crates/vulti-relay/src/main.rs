@@ -188,8 +188,10 @@ fn start_app(app: &Path) -> bool {
 /// byte search (the relay parses no JSON); it only decides whether to start
 /// the app, which the app's answer does not depend on.
 fn starts_app(message: &[u8]) -> bool {
-    let needle = br#""type":"agent-"#;
-    !message.windows(needle.len()).any(|w| w == needle)
+    // Nor does the popup's poll for a member's asked code (6.30): the ask
+    // itself was made with the app running.
+    let has = |needle: &[u8]| message.windows(needle.len()).any(|w| w == needle);
+    !has(br#""type":"agent-"#) && !has(br#""type":"code-ask-status""#)
 }
 
 fn connect_to_app(start: bool) -> Option<UnixStream> {

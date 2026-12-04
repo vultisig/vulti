@@ -161,6 +161,34 @@ class RemoteAgentTest : LoopbackHarness() {
         d.model.resolve(retire, SaveResolution.Update(added.id))
         val retired = d.await("retired") { s -> s.entries.any { it.id == added.id && it.retiredAt != 0uL } }
         assertEquals("n3w-pw", retired.entries.single { it.id == added.id }.password, "nothing else changes")
+
+        // A 2FA code: vulti_need_code asks the owner's devices; the owner's Send code answers it (SPEC.md 6.30).
+        val otp = uniffi.vulti_ffi.totpFromSecret("JBSWY3DPEHPK3PXP", "Otp", "bot")
+        d.model.saveEntry(null, "otp.example", "bot", "otp-pw", "", true, otp)
+        val withOtp = d.await("saved otp") { login(it.entries, "otp.example") != null }.let { login(it.entries, "otp.example")!! }
+        d.model.setShared(withOtp.id, true)
+        d.await("otp shared") { withOtp.id in it.sharedIds }
+        var tries = 0
+        while (!call(mcp, "vulti_get", mapOf("site" to "otp.example")).first.contains("otp-pw") && tries++ < 100) Thread.sleep(100)
+        val answer = LinkedBlockingQueue<String>()
+        thread(isDaemon = true) { answer.put(call(mcp, "vulti_need_code", mapOf("site" to "otp.example")).first) }
+        val codeAsked = d.await("the owner is asked") { it.memberAsk != null }.memberAsk!!
+        assertEquals("Grok bot", codeAsked.ask.member)
+        assertEquals("Grok bot", codeAsked.ask.agent)
+        d.model.sendAskCode()
+        d.await("sent") { it.memberAsk?.status == "Code sent to Grok bot." }
+        val reply = answer.poll(30, java.util.concurrent.TimeUnit.SECONDS) ?: error("no answer")
+        val now = System.currentTimeMillis() / 1000
+        val codes = listOf(now - 1, now, now + 1).map { uniffi.vulti_ffi.totpCode(otp, it.toULong()).code }
+        assertTrue(codes.any { "\"code\":\"$it\"" in reply }, reply)
+        d.model.dismissMemberAsk()
+
+        val declined = LinkedBlockingQueue<String>()
+        thread(isDaemon = true) { declined.put(call(mcp, "vulti_need_code", mapOf("site" to "otp.example")).first) }
+        d.await("asked again") { it.memberAsk?.status == null && it.memberAsk != null }
+        d.model.declineAsk()
+        val no = declined.poll(30, java.util.concurrent.TimeUnit.SECONDS) ?: error("no answer")
+        assertTrue("declined" in no, no)
     }
 
     /** The agent joins [d]'s vault with its share code; the owner says Share. */

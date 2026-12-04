@@ -163,6 +163,31 @@ class BrowserBridgeTest : LoopbackHarness() {
         assertEquals(mapOf("username" to "me", "password" to "pw", "totp" to mapOf("code" to "94287082", "remaining" to 1)), c)
     }
 
+    /** A member's shared login whose code the owner keeps (SPEC.md 6.30): ownerCode, then code-ask and its status. */
+    @Test fun memberCodeAsk() {
+        val marker = uniffi.vulti_ffi.Totp("", "", "", 6u, 30u, uniffi.vulti_ffi.TotpAlgorithm.SHA1, 0u, true)
+        assertEquals(mapOf("username" to "me", "password" to "pw", "ownerCode" to true),
+            BrowserRequests.credential(Credential("me", "pw", marker)))
+        assertEquals(mapOf("ok" to false, "error" to "unrecognised request"),
+            BrowserRequests.handle(mapOf("type" to "code-ask", "host" to "a.com", "username" to "me"), Fake()))
+        val now = System.currentTimeMillis()
+        var answer = com.vulti.engine.MyAsk("ask-1", "a.com", "me", now)
+        val asks = object : BrowserActions by Fake() {
+            override fun codeAsk(host: String, username: String) = Result.success("ask-1")
+            override fun codeAskStatus(id: String) = answer.takeIf { id == "ask-1" }
+        }
+        assertEquals(mapOf("ok" to true, "id" to "ask-1"), BrowserRequests.handle(mapOf("type" to "code-ask", "host" to "a.com", "username" to "me"), asks))
+        assertEquals(mapOf("ok" to true, "state" to "asking"), BrowserRequests.handle(mapOf("type" to "code-ask-status", "id" to "ask-1"), asks))
+        answer = answer.copy(state = com.vulti.engine.MyAsk.State.GIVEN, code = "123456", untilSec = now / 1000 + 20)
+        val given = BrowserRequests.handle(mapOf("type" to "code-ask-status", "id" to "ask-1"), asks)
+        assertEquals("given", given["state"]); assertEquals("123456", given["code"]); assertTrue((given["remaining"] as Int) in 19..20)
+        answer = answer.copy(untilSec = now / 1000 - 1)
+        assertEquals(mapOf("ok" to true, "state" to "ended"), BrowserRequests.handle(mapOf("type" to "code-ask-status", "id" to "ask-1"), asks))
+        answer = answer.copy(state = com.vulti.engine.MyAsk.State.DECLINED)
+        assertEquals(mapOf("ok" to true, "state" to "declined"), BrowserRequests.handle(mapOf("type" to "code-ask-status", "id" to "ask-1"), asks))
+        assertEquals(mapOf("ok" to true, "state" to "ended"), BrowserRequests.handle(mapOf("type" to "code-ask-status", "id" to "other"), asks))
+    }
+
     @Test fun frames() {
         val out = ByteArrayOutputStream()
         NativeFrame.write(out, "{}".toByteArray())

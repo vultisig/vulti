@@ -71,6 +71,9 @@ pub mod kind {
     pub const DECOY: &str = "decoy";
     /// The vault was renamed.
     pub const RENAMED: &str = "renamed";
+    /// A member asked for a login's one-time code and this device sent it
+    /// (`site`, `name`: the member).
+    pub const CODE_GIVEN: &str = "code_given";
 }
 
 /// Cells in the box: the locked events a device keeps until its next
@@ -219,6 +222,13 @@ impl Event {
                 n => format!("Decoy now shows {n} logins"),
             },
             kind::RENAMED => "Vault renamed".to_owned(),
+            kind::CODE_GIVEN => {
+                if self.name.is_empty() {
+                    format!("2FA code for {} sent to a member", self.site)
+                } else {
+                    format!("2FA code for {} sent to {}", self.site, self.name)
+                }
+            }
             other => other.replace('_', " "),
         };
         if self.in_decoy {

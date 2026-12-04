@@ -4,9 +4,11 @@
 // order, then UTF-8 JSON, at most 1 MiB. Requests and replies are those
 // of crates/vulti-host (docs/SPEC.md 8.4):
 //   {"type":"status"}                                  -> {"ok":true}
-//   {"type":"query","host":H}                          -> {"ok":true,"credentials":[{username,password,totp?,recent?}]}
+//   {"type":"query","host":H}                          -> {"ok":true,"credentials":[{username,password,totp?,recent?,codeElsewhere?,ownerCode?}]}
 //     totp: {"code","remaining"}, the current one-time code and its seconds
 //     left; the secret itself never leaves the app
+//     codeElsewhere: true when the code needs two devices (its piece goes on at `used`)
+//     ownerCode: true for a member's shared login whose code the owner keeps (see code-ask)
 //     recent: true for a login in Recent; those come first
 //   {"type":"save","host":H,"username":U,"password":P} -> {"ok":true,"locked":Bool}
 //     optional "url": the page it was saved on, for the form's Login page
@@ -36,6 +38,12 @@
 //     the helper does not start the app for it
 //   {"type":"agent-filled","rotation":R,"filled":{username,current_password,new_password_fields,code}}
 //                                                      -> {"ok":true}
+//   {"type":"code-ask","host":H,"username":U}          -> {"ok":true,"id":I}
+//     a member asks the owner's devices for the code of a login the last
+//     query gave with ownerCode (SPEC.md 6.30); {"ok":false,"error"} otherwise
+//   {"type":"code-ask-status","id":I}                  -> {"ok":true,"state":"asking"|"given"|"declined"|"ended","code"?,"remaining"?}
+//     code and its whole seconds left once given, while it lasts; ended:
+//     no answer in 2 minutes, or the code ran out. The helper does not start the app for it
 //   errors                                             -> {"ok":false,"error":"..."}
 #if os(macOS)
 import CoreImage
@@ -67,6 +75,11 @@ protocol BrowserActions: Sendable {
     func agentFill(host: String) async -> AgentFill?
     /// What the extension filled for that rotation.
     func agentFilled(rotation: String, report: AgentFillReport) async
+    /// A member's Ask for code (SPEC.md 6.30): the ask's id, or a failure
+    /// when `username` on `host` is not a shared login whose code the owner keeps.
+    func codeAsk(host: String, username: String) async -> Result<String, BrowserFailure>
+    /// What became of that ask. Nil: no such ask.
+    func codeAskStatus(id: String) async -> CodeAsks.Status?
 }
 
 extension BrowserActions {
@@ -81,6 +94,13 @@ extension BrowserActions {
     func cards(host: String) async -> Result<[BrowserCard], BrowserFailure> { .failure(BrowserFailure("locked")) }
     func agentFill(host: String) async -> AgentFill? { nil }
     func agentFilled(rotation: String, report: AgentFillReport) async {}
+    func codeAsk(host: String, username: String) async -> Result<String, BrowserFailure> {
+        guard CodeAsks.shared.isAskable(host: host, username: username) else {
+            return .failure(BrowserFailure("not a login whose code the owner keeps"))
+        }
+        return .success(CodeAsks.shared.ask(host: host, username: username))
+    }
+    func codeAskStatus(id: String) async -> CodeAsks.Status? { CodeAsks.shared.status(id) }
 }
 
 /// A card for the extension to fill (SPEC.md 6.24): never its PIN.
@@ -115,12 +135,30 @@ enum BrowserRequests {
     static func credential(_ c: Credential, now: Date = Date()) -> JSON {
         var out: JSON = ["username": c.username, "password": c.password]
         if c.recent { out["recent"] = true }
-        if let totp = c.totp, totp.isPiece {
+        if let totp = c.totp, totp.isOwnerMarker {
+            // A member's shared login: the owner keeps its code (Ask for code, SPEC.md 6.30).
+            out["ownerCode"] = true
+        } else if let totp = c.totp, totp.isPiece {
             // Needs two devices (SPEC.md 6.23): the Get sent this piece on;
             // the popup says the code is ready on the other device.
             out["codeElsewhere"] = true
         } else if let totp = c.totp, let code = try? totpCode(totp: totp, unixSeconds: UInt64(now.timeIntervalSince1970)) {
             out["totp"] = ["code": code.code, "remaining": Int(code.secondsRemaining)]
+        }
+        return out
+    }
+
+    /// `code-ask-status`'s answer.
+    static func status(_ st: CodeAsks.Status) -> JSON {
+        var out: JSON = ["ok": true]
+        switch st.state {
+        case .asking: out["state"] = "asking"
+        case .given:
+            out["state"] = "given"
+            if let c = st.code { out["code"] = c }
+            if let r = st.remaining { out["remaining"] = r }
+        case .declined: out["state"] = "declined"
+        case .noAnswer, .expired: out["state"] = "ended"
         }
         return out
     }
@@ -179,6 +217,17 @@ enum BrowserRequests {
             guard let host = req["host"] as? String, !host.isEmpty else { return fail("missing host") }
             await actions.used(host: host, username: req["username"] as? String ?? "")
             return ["ok": true]
+        case "code-ask":
+            guard let host = req["host"] as? String, !host.isEmpty else { return fail("missing host") }
+            guard let username = req["username"] as? String else { return fail("missing username") }
+            switch await actions.codeAsk(host: host, username: username) {
+            case .success(let id): return ["ok": true, "id": id]
+            case .failure(let e): return fail(e.message)
+            }
+        case "code-ask-status":
+            guard let id = req["id"] as? String, !id.isEmpty else { return fail("missing id") }
+            guard let st = await actions.codeAskStatus(id: id) else { return fail("unknown ask") }
+            return Self.status(st)
         case "agent-fill":
             guard let host = req["host"] as? String, !host.isEmpty else { return fail("missing host") }
             let fill = await actions.agentFill(host: host)

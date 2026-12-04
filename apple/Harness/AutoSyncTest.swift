@@ -2,6 +2,7 @@
 // real engines: hosts listen on loopback and guests connect to them
 // directly. Bonjour advertising and browsing is tried once on its own
 // (whether it works inside one process depends on the machine).
+import CryptoKit
 import Foundation
 import Network
 
@@ -37,6 +38,8 @@ enum AutoSyncTest {
     final class CodeNet: @unchecked Sendable {
         private let lock = NSLock()
         private(set) var nodes: [UInt8: CodePieces] = [:]
+        /// Each device's own `CodeAsks` over its `CodePieces`.
+        private(set) var asks: [UInt8: CodeAsks] = [:]
         private var up: Set<UInt8> = []
         private var arrivals: [UInt8: [CodePieces.Piece]] = [:]
         private var tokens: [UInt8: [UInt8: UUID]] = [:]
@@ -49,6 +52,7 @@ enum AutoSyncTest {
                 if roster { n.useRoster { (id, all) } }
                 n.onArrived { [weak self] p in self?.lock.withLock { self?.arrivals[id, default: []].append(p) } }
                 nodes[id] = n
+                asks[id] = CodeAsks(pieces: n)
                 up.insert(id)
             }
             for a in ids {
@@ -73,18 +77,236 @@ enum AutoSyncTest {
         private func deliver(from a: UInt8, to b: UInt8, _ m: JSON) {
             guard let w = try? Wire.json(m), let m = try? Wire.parse(w) else { return }
             lock.withLock { sentMessages.append(m) }
-            switch m["t"] as? String {
-            case "code_piece": nodes[b]!.received(m) { [weak self] r in self?.deliver(from: b, to: a, r) }
-            case "code_piece_ack": nodes[b]!.acked(m)
-            default: break
-            }
+            nodes[b]!.handle(m) { [weak self] r in self?.deliver(from: b, to: a, r) }
         }
+    }
+
+    /// A member's session with one owner device, in memory, through the
+    /// wire format: the member's `CodeAsks` on one side, the owner device's
+    /// on the other.
+    final class AskPipe: @unchecked Sendable {
+        let member: CodeAsks, owner: CodeAsks
+        let memberId: String, name: String
+        let allowed: @Sendable (String, String) -> Bool
+        private let lock = NSLock()
+        private var open = true
+        private var log: [JSON] = []
+        private let mt = Box<UUID>(), ot = Box<UUID>()
+
+        init(member: CodeAsks, owner: CodeAsks, memberId: String = "member-1", name: String = "Mia",
+             allowed: @escaping @Sendable (String, String) -> Bool) {
+            self.member = member; self.owner = owner; self.memberId = memberId; self.name = name; self.allowed = allowed
+            let isOpen: @Sendable () -> Bool = { [weak self] in self?.lock.withLock { self?.open } ?? false }
+            mt.value = member.registerMember(send: { [weak self] m in
+                guard let self, let m = self.wire(m) else { return }
+                self.owner.ownerReceived(m, session: self.ot.value!, member: self.memberId, name: self.name, allowed: self.allowed)
+            }, isOpen: isOpen)
+            ot.value = owner.registerOwner(member: memberId, send: { [weak self] m in
+                guard let self, let m = self.wire(m) else { return }
+                self.member.memberReceived(m, from: self.mt.value!)
+            }, isOpen: isOpen)
+        }
+
+        private func wire(_ m: JSON) -> JSON? {
+            guard let w = try? Wire.json(m), let m = try? Wire.parse(w) else { return nil }
+            lock.withLock { log.append(m) }
+            return m
+        }
+
+        /// The member's `share_hello` with its open asks: what the owner took.
+        @discardableResult func hello() -> [String] {
+            guard let m = wire(["t": "share_hello", "asks": member.openAsks()]) else { return [] }
+            return owner.take(m["asks"], member: memberId, name: name, session: ot.value!, allowed: allowed)
+        }
+
+        func close() {
+            lock.withLock { open = false }
+            member.unregisterMember(mt.value!)
+            owner.unregisterOwner(ot.value!)
+        }
+
+        func sent(_ t: String) -> [JSON] { lock.withLock { log.filter { $0["t"] as? String == t } } }
+        var ownerToken: UUID { ot.value! }
+    }
+
+    /// A member asking for a code (SPEC.md 6.30), in memory: an unlocked
+    /// owner device gives it, or declines; the limits; the answer leaving
+    /// the other devices; `next` near a period's end.
+    static func asks() async throws {
+        print("-- a member asking for a code")
+        let code = try totpFromSecret(secret: "JBSWY3DPEHPK3PXP", issuer: "Otp", account: "otto")
+        let net = CodeNet([1, 2])
+        let member = CodeAsks(pieces: CodePieces())
+        let given = Box<[String]>()
+        given.value = []
+        for id in [UInt8(1), 2] {
+            net.asks[id]!.onGiven { site, m in given.value = (given.value ?? []) + ["\(id) \(site) \(m)"] }
+        }
+        let shared: @Sendable (String, String) -> Bool = { h, u in h == "ask.example" && (u == "otto" || u.hasPrefix("rate")) }
+        let to1 = AskPipe(member: member, owner: net.asks[1]!, allowed: shared)
+        let to2 = AskPipe(member: member, owner: net.asks[2]!, allowed: shared)
+        let dialed = Box<Int>()
+        dialed.value = 0
+        member.onAsk { dialed.value = (dialed.value ?? 0) + 1 }
+
+        // The ask: code_ask on the open sessions, and the owner device shows it.
+        let id = member.ask(host: "https://ask.example/login", username: "otto")
+        check(member.status(id)?.state == .asking && dialed.value == 1, "ask: the member's ask is open, and it dials its owner devices")
+        check(member.ask(host: "ask.example", username: "otto") == id, "ask: the same login again while open: the same ask")
+        let sent = to1.sent("code_ask").first
+        check(sent?["id"] as? String == id && sent?["host"] as? String == "ask.example" && sent?["username"] as? String == "otto"
+              && sent?["agent"] == nil, "ask: code_ask {t,id,host,username} on each open owner session")
+        let waiting = net.asks[1]!.asks()
+        check(waiting.count == 1 && waiting[0].member == "Mia" && waiting[0].host == "ask.example" && net.asks[2]!.asks().count == 1,
+              "ask: every owner device the member reaches shows \"Mia asks for the 2FA code\"")
+        check(member.openAsks().count == 1 && member.openAsks()[0]["id"] as? String == id,
+              "ask: it goes in share_hello's asks while open")
+
+        // Send code on the unlocked device 1.
+        let now = Date()
+        check(net.asks[1]!.give(id, totp: code, now: now), "give: Send code on an unlocked device")
+        let want = try totpCode(totp: code, unixSeconds: UInt64(now.timeIntervalSince1970))
+        let gave = to1.sent("code_give").first
+        let st = member.status(id)
+        check(gave?["code"] as? String == want.code && (gave?["until"] as? NSNumber)?.intValue == Int(now.timeIntervalSince1970) + Int(want.secondsRemaining)
+              && (gave?["period"] as? NSNumber)?.intValue == 30 && gave?["secret"] == nil,
+              "give: code_give {id, code, until, period}, never the secret")
+        check(st?.state == .given && st?.code == want.code && (st?.remaining ?? 0) > 0, "give: the member has the code and its seconds left")
+        check(given.value == ["1 ask.example Mia"], "give: the device that made the code records code_given (site, member)")
+        let done = net.sent.first { $0["t"] as? String == "code_ask_done" }
+        check(done?["id"] as? String == id && done?["code"] as? String == want.code, "give: code_ask_done goes to the vault's other devices")
+        check(net.asks[1]!.asks().isEmpty && net.asks[2]!.asks().isEmpty, "give: answered on one device, the ask leaves the others")
+        check(to2.sent("code_ask_end").first?["id"] as? String == id, "give: the member sends code_ask_end on its other owner session")
+        check(to2.sent("code_give").count <= 1 && member.status(id)?.code == want.code, "give: a second answer changes nothing")
+        check(member.openAsks().isEmpty, "give: an answered ask is not sent again")
+
+        // Decline.
+        let id2 = member.ask(host: "ask.example", username: "otto")
+        check(id2 != id && net.asks[2]!.asks().count == 1, "decline: a new ask after the answer")
+        net.asks[2]!.decline(id2)
+        check(member.status(id2)?.state == .declined && to2.sent("code_declined").first?["id"] as? String == id2,
+              "decline: code_declined to the member")
+        check(net.sent.contains { $0["t"] as? String == "code_ask_done" && $0["id"] as? String == id2 && $0["declined"] as? Bool == true }
+              && net.asks[1]!.asks().isEmpty, "decline: code_ask_done declined to the other devices, and the ask leaves them")
+        check(given.value?.count == 1, "decline: nothing in the activity log")
+
+        // What an owner device drops.
+        let before = net.asks[1]!.asks().count
+        member.ask(host: "other.example", username: "otto")
+        check(net.asks[1]!.asks().count == before, "drop: a login not shared with a code gets no ask and no answer")
+        let stranger = CodeAsks(pieces: CodePieces())
+        let rate = AskPipe(member: stranger, owner: net.asks[1]!, memberId: "member-2", name: "Rae", allowed: shared)
+        for i in 0..<12 { stranger.ask(host: "ask.example", username: "rate\(i)") }
+        check(net.asks[1]!.asks().filter { $0.memberId == "member-2" }.count == CodeAsks.perHour,
+              "limits: 10 asks per member an hour, the rest dropped")
+        check(rate.sent("code_ask").count == 12 && rate.sent("code_give").isEmpty && rate.sent("code_declined").isEmpty,
+              "limits: dropped with no answer")
+        let dup = net.asks[1]!.take([["id": UUID().uuidString, "host": "ask.example", "username": "otto"],
+                                     ["id": UUID().uuidString, "host": "ask.example", "username": "otto"]],
+                                    member: "member-3", name: "Tom", session: nil, allowed: shared)
+        check(dup.count == 1, "limits: one open ask per member and login")
+        check(net.asks[1]!.asks(now: Date().addingTimeInterval(CodeAsks.lifetime + 1)).isEmpty,
+              "an ask unanswered for 2 minutes leaves")
+        let old = member.ask(host: "ask.example", username: "late")
+        check(member.status(old, now: Date().addingTimeInterval(CodeAsks.lifetime + 1))?.state == .noAnswer,
+              "the member: no answer in 2 minutes")
+        rate.close()
+
+        // `next` only with under 5 seconds left; the member keeps it to the next period's end.
+        let early = CodeAsks.answer(code, now: Date(timeIntervalSince1970: 1_000_000_040))!
+        let late = CodeAsks.answer(code, now: Date(timeIntervalSince1970: 1_000_000_047))!
+        check(early["next"] == nil && (early["until"] as? Int) == 1_000_000_050, "next: none with 10 s left")
+        check(late["next"] as? String == (try totpCode(totp: code, unixSeconds: 1_000_000_050)).code && late["until"] as? Int == 1_000_000_050,
+              "next: the following period's code with under 5 s left")
+        let id3 = member.ask(host: "ask.example", username: "otto")
+        _ = to1.hello()
+        let at = Date(timeIntervalSince1970: 1_000_000_047)
+        check(member.memberReceived(["t": "code_give", "id": id3, "code": late["code"]!, "until": late["until"]!,
+                                     "next": late["next"]!, "period": 30], now: at), "next: taken")
+        check(member.status(id3, now: Date(timeIntervalSince1970: 1_000_000_049))?.code == late["code"] as? String
+              && member.status(id3, now: Date(timeIntervalSince1970: 1_000_000_055))?.code == late["next"] as? String
+              && member.status(id3, now: Date(timeIntervalSince1970: 1_000_000_081))?.state == .expired,
+              "next: shown until the next period's end, then expired")
+        check(!member.memberReceived(["t": "code_piece"]) && member.memberReceived(["t": "code_give", "id": "nope", "code": "12"]),
+              "member: other messages are not its; a malformed answer is dropped")
+
+        // The roster copy's list of shared logins with a code.
+        check(CodeAsks.loginHash(host: "ask.example", username: "otto")
+              == Wire.hex(Data(SHA256.hash(data: Data("ask.example\u{0}otto".utf8)))),
+              "codeLogins: hex SHA-256 of host, NUL, username")
+        to1.close(); to2.close()
+        try await bridge()
+    }
+
+    /// The browser extension's `code-ask` and `code-ask-status` (SPEC.md 8.4).
+    static func bridge() async throws {
+        struct NoActions: BrowserActions {
+            func query(host: String) async -> Result<[Credential], BrowserFailure> { .success([]) }
+            func save(host: String, username: String, password: String, url: String) async -> Result<Bool, BrowserFailure> { .success(false) }
+        }
+        let a = NoActions()
+        let refused = await BrowserRequests.handle(["type": "code-ask", "host": "bridge.example", "username": "bo"], a)
+        check(refused["ok"] as? Bool == false && refused["error"] is String,
+              "bridge: code-ask for a login no query gave with ownerCode fails")
+        CodeAsks.shared.noteAskable(host: "https://bridge.example/", username: "bo")
+        let r = await BrowserRequests.handle(["type": "code-ask", "host": "bridge.example", "username": "bo"], a)
+        let id = r["id"] as? String ?? ""
+        check(r["ok"] as? Bool == true && !id.isEmpty, "bridge: code-ask -> {ok, id}")
+        let asking = await BrowserRequests.handle(["type": "code-ask-status", "id": id], a)
+        check(asking["ok"] as? Bool == true && asking["state"] as? String == "asking" && asking["code"] == nil,
+              "bridge: code-ask-status: asking")
+        let until = Int(Date().timeIntervalSince1970) + 20
+        CodeAsks.shared.memberReceived(["t": "code_give", "id": id, "code": "123456", "until": until, "period": 30])
+        let gave = await BrowserRequests.handle(["type": "code-ask-status", "id": id], a)
+        check(gave["state"] as? String == "given" && gave["code"] as? String == "123456"
+              && ((gave["remaining"] as? Int) ?? 0) >= 18, "bridge: code-ask-status: given, with the code and its seconds left")
+        check(BrowserRequests.status(CodeAsks.Status(state: .noAnswer, code: nil, remaining: nil, host: "", username: ""))["state"] as? String == "ended"
+              && BrowserRequests.status(CodeAsks.Status(state: .expired, code: nil, remaining: nil, host: "", username: ""))["state"] as? String == "ended"
+              && BrowserRequests.status(CodeAsks.Status(state: .declined, code: nil, remaining: nil, host: "", username: ""))["state"] as? String == "declined",
+              "bridge: no answer or run out: ended; declined")
+        let unknown = await BrowserRequests.handle(["type": "code-ask-status", "id": "nope"], a)
+        check(unknown["ok"] as? Bool == false, "bridge: an unknown ask fails")
+    }
+
+    /// A locked owner's Send code: its piece goes to another device of the
+    /// vault with the ask, whose Send code joins the two; the device holding
+    /// the member's session gives it the code from `code_ask_done`.
+    static func askPieces(_ a: Totp, _ b: Totp, whole: Totp) {
+        print("-- a member asking for a code: two locked devices")
+        let net = CodeNet([1, 3])
+        let member = CodeAsks(pieces: CodePieces())
+        let given = Box<[String]>()
+        given.value = []
+        for id in [UInt8(1), 3] { net.asks[id]!.onGiven { site, m in given.value = (given.value ?? []) + ["\(id) \(site) \(m)"] } }
+        let pipe = AskPipe(member: member, owner: net.asks[3]!, allowed: { h, u in h == "auto-code.example" && u == "otto" })
+        let id = member.ask(host: "auto-code.example", username: "otto")
+        check(net.asks[3]!.asks().count == 1 && net.asks[1]!.asks().isEmpty, "locked: the ask reaches the device the member reached")
+        check(net.asks[3]!.sendPiece(id, piece: b), "locked: Send code sends this device's piece to the vault's other device")
+        let piece = net.sent.first { $0["t"] as? String == "code_piece" }
+        let ask = piece?["ask"] as? JSON
+        check(ask?["id"] as? String == id && ask?["member"] as? String == "Mia" && ask?["agent"] == nil,
+              "locked: code_piece carries \"ask\":{id, member}")
+        check(net.asks[3]!.asks().first?.pieceSent == true && member.status(id)?.state == .asking,
+              "locked: one device alone gives no code")
+        let other = net.asks[1]!.asks()
+        check(other.count == 1 && other[0].theirs == b && other[0].member == "Mia" && net.arrived(1).isEmpty,
+              "locked: the other device shows \"Send Mia the 2FA code?\", not a plain Show code")
+        let joined = try? totpJoin(mine: a, theirs: other[0].theirs!)
+        check(joined.map { net.asks[1]!.give(id, totp: $0) } == true, "locked: its Send code joins the two pieces")
+        let want = try? totpCode(totp: whole, unixSeconds: UInt64(Date().timeIntervalSince1970)).code
+        check(member.status(id)?.state == .given && member.status(id)?.code == want,
+              "locked: the device holding the member's session gives it the code (code_ask_done -> code_give)")
+        check(given.value == ["1 auto-code.example Mia"], "locked: the device that made the code records code_given")
+        check(net.asks[3]!.asks().isEmpty && net.asks[1]!.asks().isEmpty, "locked: the ask leaves both devices")
+        check(net[3].unacked == 0, "locked: the piece is acknowledged once used")
+        pipe.close()
     }
 
     /// Codes need two devices (SPEC.md 6.23): a piece is sent until every
     /// other device of the roster has shown it; and the AutoFill
     /// extension's handoff through the shared container.
     static func codes() async throws {
+        try await asks()
         print("-- automatic sync: code pieces")
         var t = try totpFromSecret(secret: "JBSWY3DPEHPK3PXP", issuer: "Otp", account: "otto")
         t.piece = 3
@@ -281,6 +503,7 @@ enum AutoSyncTest {
                                                   file: nil, notes: "", shared: false)]),
               "codes: a whole code is never sent")
         CodePieces.shared.onArrived { _ in }
+        askPieces(macPiece, mine!, whole: code)
         // A package not newer than the last one used is dropped.
         try livePackage.write(to: android.store.main.devicePackageURL)
         _ = try await ShareTest.found(android, "nothing.example")
@@ -345,6 +568,78 @@ enum AutoSyncTest {
         let sameTaken = try m.store.member.storePending(Data([1, 2, 3]), version: held.version, seq: held.seq)
         check(!sameTaken && m.store.member.pending()!.sealed == held.sealed, "nor does one of the same version and seq")
         check(try await ShareTest.found(m, "auto-live.example").count == 1, "and the member's next Get has it")
+
+        print("-- automatic sync: a member asks for a code")
+        let codeEntry = await owner.session.contents.entries.first { $0.host == "auto-code.example" && !$0.deleted }!
+        try await owner.setShared(codeEntry.id, true)
+        check(await eventually { exists(m.store.member.pendingURL) }, "asks: a shared login with a code sends a new package")
+        let withOwner = try await ShareTest.found(m, "auto-code.example")
+        check(withOwner.count == 1 && withOwner[0].ownerCode, "asks: the member's Get says only the owner has its code")
+        var marker = try totpFromSecret(secret: "JBSWY3DPEHPK3PXP", issuer: "", account: "")
+        marker.secret = ""; marker.alone = true
+        let bridged = BrowserRequests.credential(Credential(username: "otto", password: "p", totp: marker, notes: "", passkey: nil, recent: false))
+        check(bridged["ownerCode"] as? Bool == true && bridged["totp"] == nil && bridged["codeElsewhere"] == nil,
+              "asks: the browser's query says ownerCode:true for it, and no totp")
+        let memberName = ShareOps.state(await owner.session.contents).members.first { $0.id == memberId }!.name
+        let given = Box<[String]>()
+        given.value = []
+        CodeAsks.shared.onGiven { site, n in given.value = (given.value ?? []) + ["\(site) \(n)"] }
+        let ask1 = CodeAsks.shared.ask(host: "auto-code.example", username: "otto")
+        check(await eventually { CodeAsks.shared.asks().contains { $0.id == ask1 && $0.member == memberName && $0.memberId == memberId } },
+              "asks: the ask reaches the unlocked owner over the open member session (code_ask), with the member's name")
+        let gaveAt = Date()
+        check(CodeAsks.shared.give(ask1, totp: code, now: gaveAt), "asks: Send code on the unlocked owner")
+        let want = try totpCode(totp: code, unixSeconds: UInt64(gaveAt.timeIntervalSince1970)).code
+        check(await eventually { CodeAsks.shared.status(ask1)?.state == .given } && CodeAsks.shared.status(ask1)?.code == want,
+              "asks: the member gets the code (code_give)")
+        check(given.value == ["auto-code.example \(memberName)"], "asks: code_given (site, member) is recorded")
+        let ask2 = CodeAsks.shared.ask(host: "auto-code.example", username: "otto")
+        check(await eventually { CodeAsks.shared.asks().contains { $0.id == ask2 } }, "asks: a second ask reaches the owner")
+        CodeAsks.shared.decline(ask2)
+        check(await eventually { CodeAsks.shared.status(ask2)?.state == .declined }, "asks: Decline: the member hears code_declined")
+        let ask3 = CodeAsks.shared.ask(host: "auto-new.example", username: "nat")
+        try await Task.sleep(nanoseconds: 300_000_000)
+        check(!CodeAsks.shared.asks().contains { $0.id == ask3 } && CodeAsks.shared.status(ask3)?.state == .asking,
+              "asks: a shared login without a code: dropped, no answer")
+
+        // A locked owner device: it validates by the roster copy's codeLogins.
+        mg.closeAll()
+        check(await eventually { mg.openSessions == 0 }, "asks: the member's session with the unlocked owner ends")
+        let hash = CodeAsks.loginHash(host: "auto-code.example", username: "otto")
+        let (ag3, _) = guest(android)
+        await ag3.connect(hostAt)
+        check(await eventually { android.store.main.codeLogins() == [hash] && android.store.main.keptMembers().contains { $0.id == memberId } },
+              "asks: codeLogins come with device_package / device_same and are kept beside members")
+        ag3.closeAll()
+        let lh = try LockedSyncHost(identity: android.identity, main: android.store.main, blobs: nil,
+                                    noteKey: try android.key.publicKey(), name: android.name, advertise: false,
+                                    loopbackOnly: true, tailcat: nil)
+        let lockedAt = ep(try await lh.start())
+        let ask4 = CodeAsks.shared.ask(host: "auto-code.example", username: "otto")
+        let (askG, _) = guest(m)
+        await askG.connect(lockedAt)
+        check(await eventually { CodeAsks.shared.asks().contains { $0.id == ask4 && $0.member == m.name } },
+              "asks: a locked owner takes the ask from share_hello")
+        try await Task.sleep(nanoseconds: 500_000_000)
+        check(askG.openSessions == 1, "asks: share_held with the ask keeps the session open")
+        let lockedAuth = android.auth.count
+        let own = try await android.quick.codeForAsk(site: "auto-code.example", username: "otto", member: m.name, theirs: nil)
+        let joined = try await android.quick.codeForAsk(site: "auto-code.example", username: "otto", member: m.name, theirs: macPiece)
+        check(own?.piece == 3 && joined.map { try? totpCode(totp: $0, unixSeconds: 59).code } == whole
+              && android.auth.count == lockedAuth + 2,
+              "asks: a locked Send code (one check each): its own piece alone, or joined with another device's piece")
+        check(CodeAsks.shared.give(ask4, totp: joined!), "asks: the joined code goes")
+        check(await eventually { CodeAsks.shared.status(ask4)?.state == .given }, "asks: the member gets it from the locked host's session")
+        check(await eventually { askG.openSessions == 0 }, "asks: answered, the session closes")
+        let ask5 = CodeAsks.shared.ask(host: "auto-new.example", username: "nat")
+        await askG.connect(lockedAt)
+        try await Task.sleep(nanoseconds: 500_000_000)
+        check(!CodeAsks.shared.asks().contains { $0.id == ask5 } && askG.openSessions == 0,
+              "asks: a locked owner drops an ask for a login not in codeLogins: share_held, closed")
+        lh.stop()
+        CodeAsks.shared.onGiven(nil)
+        await mg.connect(hostAt)
+        check(await eventually { mg.openSessions == 1 }, "the member connects to the owner again")
 
         print("-- automatic sync: the decoy, a stranger, a QR meanwhile")
         // A stranger: pins the owner, but is not in its roster nor a member.

@@ -153,6 +153,8 @@ extension AppModel {
             // extension fills that login (`browserUsed`): not every login's
             // when the site has several.
             CodePieces.shared.hold(found, host: host)
+            // A member's shared login whose code the owner keeps: Ask for code may follow (SPEC.md 6.30).
+            for c in found where c.totp?.isOwnerMarker == true { CodeAsks.shared.noteAskable(host: host, username: c.username) }
             return .success(found)
         } catch is AuthCancelled {
             return .failure(BrowserFailure("Cancelled"))

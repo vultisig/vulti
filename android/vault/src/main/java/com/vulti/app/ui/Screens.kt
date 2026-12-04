@@ -171,6 +171,7 @@ fun VultiApp(
                 is Screen.Home -> LockedHome(s, state.hasMain, a, state.sharedBy, state.openDialog == "leave",
                     state.hasOwnVault, state.sharedUpdatedMs, state.unsynced, state.noVault, state.getting, state.news)
                 is Screen.CodeAsk -> CodeAskScreen(s, a)
+                is Screen.MemberAsk -> MemberAskScreen(s, a)
                 is Screen.Unsynced -> UnsyncedScreen(s.list, state.sharedBy, a)
                 is Screen.AddLocked -> EntryForm(s, null, locked = true, s.site, s.username, s.password, a, scanTotp,
                     // Add on a device with its own vault and shared logins: where to save it.
@@ -925,6 +926,33 @@ private fun CodeAskScreen(s: Screen.CodeAsk, a: Actions) = CenteredPage {
     Secondary("Done", { a.home() })
 }
 
+/**
+ * A member asks for a shared login's code (SPEC.md 6.30; APP-UI.md "A
+ * member's ask"): Send code (this device's approval) or Decline.
+ */
+@Composable
+private fun MemberAskScreen(s: Screen.MemberAsk, a: Actions) = CenteredPage {
+    val ask = s.ask
+    val who = if (ask.agent.isEmpty()) ask.member else "${ask.member}'s agent"
+    Text(if (s.second) "Send ${ask.member} the 2FA code?" else "$who asks for the 2FA code",
+        style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+    Spacer(Modifier.height(12.dp))
+    Text(ask.host, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+    Text(listOf(ask.username, "2FA").filter { it.isNotEmpty() }.joinToString(" · "),
+        style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Spacer(Modifier.height(24.dp))
+    val status = s.status
+    if (status != null) {
+        Hint(status)
+        Spacer(Modifier.height(16.dp))
+        Secondary("Done", { a.home() })
+    } else {
+        Primary("Send code", { a.sendAskCode(ask.id) })
+        Spacer(Modifier.height(8.dp))
+        Secondary("Decline", { a.declineAsk(ask.id) })
+    }
+}
+
 /** A file found by Get while locked: its name only. Opening it needs a full unlock. */
 /** A login Get found, as a card: its site, then username, password, notes and 2FA code with Copy. */
 @Composable
@@ -979,7 +1007,7 @@ private fun FoundCard(c: FoundLogin, a: Actions) {
         // Shared with this device: the login needs a code only its owner has.
         if (c.ownerCode) {
             RowDivider()
-            OwnerCodeRow()
+            OwnerCodeRow(c, a)
         }
     }
 }
@@ -1066,11 +1094,45 @@ private fun FoundItemCard(c: FoundLogin, item: uniffi.vulti_ffi.FoundItem, a: Ac
 
 /** A shared login's one-time code, which only its owner has: that it is needed, never a code. */
 @Composable
-private fun OwnerCodeRow() {
+private fun OwnerCodeRow(c: FoundLogin, a: Actions) {
+    // Ask for code (SPEC.md 6.30): the owner's devices answer; the code lives here only until it runs out.
+    var askId by remember(c.site, c.username) { mutableStateOf<String?>(null) }
+    var ask by remember(c.site, c.username) { mutableStateOf<com.vulti.engine.MyAsk?>(null) }
+    var nowSec by remember { mutableStateOf(System.currentTimeMillis() / 1000) }
+    askId?.let { id ->
+        LaunchedEffect(id) {
+            while (true) { ask = a.myAsk(id); nowSec = System.currentTimeMillis() / 1000; kotlinx.coroutines.delay(500) }
+        }
+    }
+    val owner = a.sharedByName().ifEmpty { "the owner" }
+    val current = ask?.current(nowSec)
     Column(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 10.dp)) {
         Text("One-time code", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(2.dp))
-        Text("Needed. Only the owner has it", style = MaterialTheme.typography.bodyLarge)
+        val state = ask?.state
+        when {
+            current != null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(current.first.chunked(3).joinToString(" "), style = MaterialTheme.typography.headlineMedium)
+                Spacer(Modifier.width(12.dp))
+                Text("${current.second}s", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.weight(1f))
+                TextButton({ a.copy(current.first, true) }) { Text("Copy") }
+            }
+            askId != null && state == com.vulti.engine.MyAsk.State.ASKING -> Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(10.dp))
+                Text("Asking $owner's devices. Open Vulti on one of them.", style = MaterialTheme.typography.bodyMedium)
+            }
+            else -> {
+                Text(when (state) {
+                    com.vulti.engine.MyAsk.State.GIVEN -> "Expired."
+                    com.vulti.engine.MyAsk.State.DECLINED -> "$owner declined."
+                    com.vulti.engine.MyAsk.State.ENDED -> "No answer. Ask $owner to open Vulti, then try again."
+                    else -> "Needed. Only the owner has it"
+                }, style = MaterialTheme.typography.bodyLarge)
+                TextButton({ askId = a.askOwnerCode(c.site, c.username); ask = askId?.let { a.myAsk(it) } }) { Text("Ask for code") }
+            }
+        }
     }
 }
 

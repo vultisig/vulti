@@ -178,11 +178,10 @@ final class Link: @unchecked Sendable {
                     }
                 case "changed":
                     try channel.send(["t": "summary", "summary": Wire.b64(try await session.summary())])
-                case "code_piece":
-                    // Another device's piece of a code, after its Get (SPEC.md 6.23).
-                    CodePieces.shared.received(m) { try? channel.send($0) }
-                case "code_piece_ack":
-                    CodePieces.shared.acked(m)
+                case "code_piece", "code_piece_ack", "code_ask_done":
+                    // Another device's piece of a code, after its Get (SPEC.md 6.23),
+                    // or for a member's ask; a member's ask answered on another device.
+                    CodePieces.shared.handle(m) { try? channel.send($0) }
                 case "bye":
                     finish(.bye)
                     return

@@ -79,6 +79,7 @@ enum AutoSync {
 ///   roster.json   {"v":1,"device":N,"roster":{"1":"<b64>",...},"tcs":{"1":"<tailcat address>",...}}
 ///                 public keys, and the other devices' tailcat addresses
 ///                 also "members":[{"id","identity","key"}] (the vault's phone members, public keys only)
+///                 and "codeLogins":["<hex SHA-256 of host \0 username>",...] (shared logins with a code)
 ///   main.log      VaultLog.toBytes() of the main vault's log, written at every save of it
 ///   inbox.log     records of the main vault that came while locked, merged at the next unlock
 ///   device.bin    the last device package, still sealed
@@ -118,6 +119,8 @@ extension SharedContainer {
         }
         // The vault's phone members stay until the unlocked vault lists them again ("A member, while locked").
         if let m = old?["members"] { j["members"] = m }
+        // And the shared logins with a code, for a member's ask ("A member asking for a code").
+        if let c = old?["codeLogins"] { j["codeLogins"] = c }
         let data = try Wire.json(j)
         if (try? Data(contentsOf: rosterURL)) == data { return }
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -485,6 +488,34 @@ extension SharedContainer {
     func keepMembers(from any: Any?) {
         guard let l = any as? [Any] else { return }
         keepMembers(l.prefix(Self.maxKeptMembers).compactMap(KeptMember.parse))
+    }
+
+    /// How many shared logins with a code a locked device keeps beside its roster.
+    static let maxCodeLogins = 4096
+
+    /// The shared logins with a code, as the unlocked main vault last listed
+    /// them (`CodeAsks.loginHash` of each): a locked device takes a member's
+    /// ask only for one of these ("A member asking for a code").
+    func codeLogins() -> Set<String> {
+        Set(((rosterJSON()?["codeLogins"] as? [Any]) ?? []).prefix(Self.maxCodeLogins).compactMap { v in
+            (v as? String).flatMap { $0.count == 64 && $0.allSatisfy(\.isHexDigit) ? $0.lowercased() : nil }
+        })
+    }
+
+    /// The same from a `device_package` / `device_same` (`codeLogins`).
+    func keepCodeLogins(from any: Any?) {
+        guard let l = any as? [Any] else { return }
+        keepCodeLogins(l.prefix(Self.maxCodeLogins).compactMap { v in
+            (v as? String).flatMap { $0.count == 64 && $0.allSatisfy(\.isHexDigit) ? $0.lowercased() : nil }
+        })
+    }
+
+    /// Written next to `members` while the main vault is unlocked; only when they changed.
+    func keepCodeLogins(_ hashes: [String]) {
+        let list = Array(Set(hashes)).sorted().prefix(Self.maxCodeLogins)
+        guard var j = rosterJSON(), codeLogins() != Set(list) else { return }
+        if list.isEmpty { j["codeLogins"] = nil } else { j["codeLogins"] = Array(list) }
+        writeRosterJSON(j)
     }
 
     /// Inbox items for the published vault, oldest first, with their
@@ -1203,7 +1234,9 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
             // How many changes the guest has not seen (entries and pending
             // saves), beside the package, in the session only; and the
             // vault's phone members, so it lets them in while locked.
-            var news: JSON = ["members": KeptMember.of(contents).map(\.json)]
+            var news: JSON = ["members": KeptMember.of(contents).map(\.json),
+                              // And the shared logins with a code, for a member's ask while locked.
+                              "codeLogins": CodeAsks.codeLogins(contents).sorted()]
             if let seenAt { news["news"] = newsFor(contents, seen: seenAt, mine: mine) }
             if !first, sent.value == now {
                 // Only the count changed (a pending save came), or the members: `device_same` with them.
@@ -1275,8 +1308,7 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         let watch = device.watch { _ in coalesce.trigger(); announce.trigger() }
         let codes = CodePieces.shared.register(session)
         session.start(handle: { [weak self] m in
-            if m.t == "code_piece" { CodePieces.shared.received(m) { session.send($0) }; return true }
-            if m.t == "code_piece_ack" { CodePieces.shared.acked(m); return true }
+            if CodePieces.shared.handle(m, reply: { session.send($0) }) { return true }
             if await records.handle(m) { return true }
             if await boxes.handle(m) { return true }
             if await pieces.handle(m) { return true }
@@ -1397,7 +1429,15 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         }
         let coalesce = Coalescer(push)
         let watch = device.watch { _ in coalesce.trigger() }
+        // A member asking for a code: its asks wait here, for a login shared with a code.
+        let asks = CodeAsks.shared
+        let asking = asks.registerOwner(member: memberId, send: send, isOpen: { session.isOpen })
+        let allowed: (String, String) -> Bool = { h, u in
+            !device.isLocked && CodeAsks.sharedWithCode(device.state.contents, host: h, username: u)
+        }
+        asks.take(sh["asks"], member: memberId, name: member.name, session: asking, allowed: allowed)
         session.start(handle: { [weak self] m in
+            if asks.ownerReceived(m, session: asking, member: memberId, name: member.name, allowed: allowed) { return true }
             guard m.t == "share_done" else { return true }
             var w = waiting.value ?? []
             guard !w.isEmpty else { return true }
@@ -1410,6 +1450,7 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
             self?.lock.withLock { self?.served += 1 }
             return true
         }, end: { [weak self] in
+            asks.unregisterOwner(asking)
             device.unwatch(watch)
             self?.drop(token)
         })
@@ -1680,11 +1721,8 @@ final class AutoSyncGuest: @unchecked Sendable {
             if await records.handle(m) { return true }
             if await boxes.handle(m) { return true }
             switch m.t {
-            case "code_piece":
-                CodePieces.shared.received(m) { session.send($0) }
-                return true
-            case "code_piece_ack":
-                CodePieces.shared.acked(m)
+            case "code_piece", "code_piece_ack", "code_ask_done":
+                CodePieces.shared.handle(m) { session.send($0) }
                 return true
             case "sync_none":
                 events(.synced)
@@ -1722,6 +1760,8 @@ final class AutoSyncGuest: @unchecked Sendable {
                 }
                 // The vault's phone members, let in while locked ("A member, while locked").
                 main.keepMembers(from: m["members"])
+                // The shared logins with a code, for a member's ask ("A member asking for a code").
+                main.keepCodeLogins(from: m["codeLogins"])
                 // What the other devices changed that this one has not seen (SPEC.md 6.26).
                 if let n = (m["news"] as? NSNumber)?.intValue { main.saveNews(min(max(n, 0), 1_000_000)) }
                 // A new count alone (a pending save came) is not answered again.
@@ -1765,11 +1805,17 @@ final class AutoSyncGuest: @unchecked Sendable {
         let member = ctx.main.member
         let queued = member.queuedSaves()
         try ch.send(["t": "sync_hello", "mark": m.mark, "device": 0, "unlocked": false, "member": m.member])
-        try ch.send(["t": "share_hello", "name": ctx.name, "key": Wire.b64(m.key), "member": m.member, "mark": m.mark,
-                     "seq": m.seq, "saves": queued.map { Wire.b64($0.save) },
-                     "notes": queued.map { member.peerNotes(of: $0.url) }])
+        var hello: JSON = ["t": "share_hello", "name": ctx.name, "key": Wire.b64(m.key), "member": m.member, "mark": m.mark,
+                           "seq": m.seq, "saves": queued.map { Wire.b64($0.save) },
+                           "notes": queued.map { member.peerNotes(of: $0.url) }]
+        // Its open asks for a code ("A member asking for a code").
+        let asks = CodeAsks.shared
+        let open = asks.openAsks()
+        if !open.isEmpty { hello["asks"] = open }
+        try ch.send(hello)
         let session = KeptSession(channel: ch, timing: timing)
         guard let token = keep(session, host: ch.session.peerIdentity()) else { ch.close(); return }
+        let asking = asks.registerMember(send: { session.send($0) }, isOpen: { session.isOpen })
         let delivered = Box<Bool>()
         let events = self.events
         let host = ch.session.peerIdentity()
@@ -1777,6 +1823,7 @@ final class AutoSyncGuest: @unchecked Sendable {
             // The owner device's tailcat address comes on its first message:
             // dialed from any network from then on ("A member, while locked").
             if let tc = msg["tc"] as? String { member.rememberMemberTc(tc, identity: host) }
+            if asks.memberReceived(msg, from: asking) { return true }
             switch msg.t {
             case "sync_none":
                 member.noteUpdated()
@@ -1785,7 +1832,16 @@ final class AutoSyncGuest: @unchecked Sendable {
             case "share_held":
                 // A locked owner device keeps a copy; this device keeps its
                 // own until an unlocked one takes them (`share_package`).
-                return false
+                // It holds asks of ours: open until they are answered or end.
+                let held = ((msg["asks"] as? [Any]) ?? []).compactMap { $0 as? String }
+                guard asks.anyOpen(held) else { return false }
+                Task.detached {
+                    while session.isOpen, asks.anyOpen(held) {
+                        try? await Task.sleep(nanoseconds: 500_000_000)
+                    }
+                    session.close()
+                }
+                return true
             case "share_package":
                 if delivered.value != true {
                     delivered.value = true
@@ -1810,7 +1866,10 @@ final class AutoSyncGuest: @unchecked Sendable {
             default:
                 return true
             }
-        }, end: { [weak self] in self?.drop(token) })
+        }, end: { [weak self] in
+            asks.unregisterMember(asking)
+            self?.drop(token)
+        })
     }
 }
 
@@ -1833,6 +1892,7 @@ final class AutoSyncBrowser: @unchecked Sendable {
                 now["\(r.endpoint)"] = r.endpoint
             }
             let new: [NWEndpoint] = self.lock.withLock {
+                self.current = now
                 // Gone from the list: the next appearance connects again.
                 self.seen = self.seen.intersection(now.keys)
                 let fresh = now.filter { !self.seen.contains($0.key) }
@@ -1846,6 +1906,15 @@ final class AutoSyncBrowser: @unchecked Sendable {
     }
 
     func stop() { browser.cancel() }
+
+    private var current: [String: NWEndpoint] = [:]
+
+    /// Every host in the current results once more (a member asked for a
+    /// code: it reaches each owner device at once).
+    func again() {
+        let all: [NWEndpoint] = lock.withLock { Array(current.values) }
+        all.forEach(found)
+    }
 
     /// Whether [endpoint] is still in the current results (a retry stops once it is gone).
     func isVisible(_ endpoint: NWEndpoint) -> Bool { lock.withLock { seen.contains("\(endpoint)") } }
@@ -1938,6 +2007,8 @@ extension Totp {
     /// This device's piece of a code (`piece` = its device id): alone it
     /// gives no code; "Show code" joins it with another device's.
     var isPiece: Bool { piece != 0 }
+    /// A member's shared login: "the owner keeps a code" (no secret, no piece).
+    var isOwnerMarker: Bool { secret.isEmpty && piece == 0 }
 }
 
 /// After a Get or a fill on one device, its piece of each code goes to the
@@ -1962,9 +2033,22 @@ final class CodePieces: @unchecked Sendable {
         let username: String
         let totp: Totp
         let at: Date
+        /// The piece's own id on the wire (`code_piece`'s `id`).
+        var wireId: String? = nil
+    }
+
+    /// A member's ask that came with a piece (`code_piece` with `"ask"`):
+    /// "Send <member> the 2FA code?" ("A member asking for a code").
+    struct AskRef: Sendable, Equatable {
+        let id: String
+        /// The member's name, as the sending device showed it.
+        let member: String
+        let agent: String?
     }
 
     private let lock = NSLock()
+    private var askPieceHandler: (@Sendable (Piece, AskRef) -> Void)?
+    private var askDoneHandler: (@Sendable (JSON) -> Void)?
     private struct Peer {
         let send: @Sendable (JSON) -> Void
         let isOpen: @Sendable () -> Bool
@@ -1994,6 +2078,34 @@ final class CodePieces: @unchecked Sendable {
 
     /// Called when a piece arrives (on any thread).
     func onArrived(_ f: @escaping @Sendable (Piece) -> Void) { lock.withLock { arrivedHandler = f } }
+
+    /// A piece sent for a member's ask, and `code_ask_done` from another
+    /// device of the vault (`CodeAsks`).
+    func onAsk(piece: @escaping @Sendable (Piece, AskRef) -> Void, done: @escaping @Sendable (JSON) -> Void) {
+        lock.withLock { askPieceHandler = piece; askDoneHandler = done }
+    }
+
+    /// Every message of this relay that came over a session or link between
+    /// two of the owner's devices: `code_piece`, `code_piece_ack` and
+    /// `code_ask_done`. False: not one of them. `reply` sends on the
+    /// session it came over.
+    @discardableResult func handle(_ m: JSON, reply: (JSON) -> Void) -> Bool {
+        switch m.t {
+        case "code_piece": received(m, reply: reply)
+        case "code_piece_ack": acked(m)
+        case "code_ask_done": lock.withLock { askDoneHandler }?(m)
+        default: return false
+        }
+        return true
+    }
+
+    /// `m` on every session and link open with another of the owner's
+    /// devices. Returns whether any took it.
+    @discardableResult func broadcast(_ m: JSON) -> Bool {
+        let open: [Peer] = lock.withLock { sessions.values.filter { $0.isOpen() } }
+        for s in open { s.send(m) }
+        return !open.isEmpty
+    }
 
     /// Where this device's roster id and the other devices' come from (the
     /// main vault's roster, kept beside it). Without it, a piece sent waits
@@ -2127,10 +2239,20 @@ final class CodePieces: @unchecked Sendable {
         return any
     }
 
-    private func post(id: String, host: String, username: String, totp t: Totp, at: Date) -> Bool {
+    /// A locked owner device's Send code for a member's ask: its piece goes
+    /// as for a Get, with `"ask":{"id","member","agent"}`, so another device
+    /// of the vault can make the code. Returns whether any session took it.
+    @discardableResult func send(_ t: Totp, host: String, username: String, ask: AskRef) -> Bool {
+        var a: JSON = ["id": ask.id, "member": ask.member]
+        if let agent = ask.agent { a["agent"] = agent }
+        return post(id: UUID().uuidString, host: host, username: username, totp: t, at: Date(), ask: a)
+    }
+
+    private func post(id: String, host: String, username: String, totp t: Totp, at: Date, ask: JSON? = nil) -> Bool {
         guard t.isPiece, Date().timeIntervalSince(at) < Self.keepFor else { return false }
         let others = roster().map { r in Set(r.all.subtracting([r.me]).map(Int.init)) } ?? []
-        let m: JSON = ["t": "code_piece", "id": id, "host": host, "username": username, "totp": Self.json(t)]
+        var m: JSON = ["t": "code_piece", "id": id, "host": host, "username": username, "totp": Self.json(t)]
+        if let ask { m["ask"] = ask }
         let open: [Peer] = lock.withLock {
             dropOld(Date())
             pending[id] = Sent(m: m, at: at, waiting: others, anyAck: others.isEmpty)
@@ -2153,7 +2275,15 @@ final class CodePieces: @unchecked Sendable {
         // A card's CVV (SPEC.md 6.24): `host` is the card's title, not a site.
         let title = host.trimmingCharacters(in: .whitespaces)
         guard let h = t.fixed ? (title.isEmpty || title.count > 256 ? nil : title) : Sites.lookupHost(host) else { return }
-        if let id = m["id"] as? String, (1...64).contains(id.count) {
+        // For a member's ask: its id, the member's name, the agent's.
+        var ask: AskRef?
+        if let a = m["ask"] {
+            guard let o = a as? JSON, let aid = o["id"] as? String, (1...64).contains(aid.count),
+                  let member = DeviceNames.clean(o["member"] as? String) else { return }
+            ask = AskRef(id: aid, member: member, agent: DeviceNames.clean(o["agent"] as? String))
+        }
+        let wireId = (m["id"] as? String).flatMap { (1...64).contains($0.count) ? $0 : nil }
+        if let id = wireId {
             let now = Date()
             let before: (at: Date, shown: Bool)? = lock.withLock {
                 seen = seen.filter { now.timeIntervalSince($0.value.at) < Self.keepFor }
@@ -2168,8 +2298,26 @@ final class CodePieces: @unchecked Sendable {
             if before?.shown == true { reply(ack(id)); return }
             if before != nil { return }
         }
-        let p = Piece(host: h, username: username, totp: t, at: Date())
+        let p = Piece(host: h, username: username, totp: t, at: Date(), wireId: wireId)
+        if let ask {
+            lock.withLock { askPieceHandler }?(p, ask)
+            return
+        }
         lock.withLock { arrivedHandler }?(p)
+    }
+
+    /// The piece with wire id `id` was used or set aside here (a member's
+    /// ask answered): acknowledged as `shown` does, that piece only.
+    func settled(_ id: String) {
+        let (known, open): (Bool, [Peer]) = lock.withLock {
+            guard let s = seen[id] else { return (false, []) }
+            seen[id] = (s.at, true)
+            here = here.mapValues { $0.subtracting([id]) }.filter { !$0.value.isEmpty }
+            return (true, sessions.values.filter { $0.isOpen() })
+        }
+        guard known else { return }
+        let a = ack(id)
+        for s in open { s.send(a) }
     }
 
     /// "<site> 2FA" for `host` (as `Piece.host`) and `username` was shown

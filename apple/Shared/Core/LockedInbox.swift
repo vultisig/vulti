@@ -760,8 +760,7 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
             if let tc = tailcat?.address { first["tc"] = tc }
             let codes = CodePieces.shared.register(session)
             session.start(handle: { m in
-                if m.t == "code_piece" { CodePieces.shared.received(m) { session.send($0) }; return true }
-                if m.t == "code_piece_ack" { CodePieces.shared.acked(m); return true }
+                if CodePieces.shared.handle(m, reply: { session.send($0) }) { return true }
                 if await records.handle(m) { return true }
                 if await boxes.handle(m) { return true }
                 return await sync.handle(m)
@@ -814,8 +813,36 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
         // Our tailcat address: the member dials it from any network.
         var held: JSON = ["t": "share_held"]
         if let tc = tailcat?.address { held["tc"] = tc }
-        try? ch.send(held)
-        ch.closeSoon()
         lock.withLock { served += 1 }
+        // Its asks for a code, for a login the unlocked vault listed as
+        // shared with one ("codeLogins"): the session stays open until each
+        // is answered here or on another device, or 2 minutes pass.
+        let session = KeptSession(channel: ch, timing: timing)
+        let asks = CodeAsks.shared
+        let asking = asks.registerOwner(member: member.id, send: { session.send($0) }, isOpen: { session.isOpen })
+        let codes = main.codeLogins()
+        let allowed: (String, String) -> Bool = { h, u in codes.contains(CodeAsks.loginHash(host: h, username: u)) }
+        let ids = asks.take(sh["asks"], member: member.id, name: name, session: asking, allowed: allowed)
+        guard !ids.isEmpty else {
+            asks.unregisterOwner(asking)
+            try? ch.send(held)
+            ch.closeSoon()
+            return
+        }
+        held["asks"] = ids
+        session.start(handle: { m in
+            asks.ownerReceived(m, session: asking, member: member.id, name: name, allowed: allowed)
+            return true
+        }, end: { asks.unregisterOwner(asking) })
+        session.send(held)
+        let started = Date()
+        Task.detached {
+            while session.isOpen, asks.holds(asking), Date().timeIntervalSince(started) < CodeAsks.lifetime {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+            }
+            // A last answer goes out before the close.
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            session.close()
+        }
     }
 }

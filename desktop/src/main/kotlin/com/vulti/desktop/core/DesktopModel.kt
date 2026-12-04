@@ -478,6 +478,7 @@ class DesktopModel(
             importSheet = importSheet,
             error = error,
             codeAsk = codeAsk,
+            memberAsk = memberAsk,
             formError = formError,
             raise = raise,
             asking = asking,
@@ -1686,6 +1687,14 @@ class DesktopModel(
                 publish()
             }
         }
+        // A member's ask for a code (SPEC.md 6.30): an overlay over any screen, first.
+        override fun onCodeAsk(ask: com.vulti.engine.MemberAsk) = onMain { asksHere[ask.id] = ask; nextAsk() }
+        override fun onCodeAskPiece(ask: com.vulti.engine.MemberAsk, piece: Totp) = onMain { asksHere[ask.id] = ask; nextAsk() }
+        override fun onCodeAskDone(id: String) = onMain {
+            asksHere.remove(id); askSent.remove(id)
+            if (memberAsk?.ask?.id == id && memberAsk?.status == null) { memberAsk = null; nextAsk() }
+        }
+        override fun onCodeAnswer(ask: com.vulti.engine.MyAsk) = onMain { publish() }
         /** A member: "Updated <time>", whether or not anything changed. */
         override fun onMemberUpdated(atMs: Long) {
             prefs.set(MEMBER_UPDATED, atMs)
@@ -3172,6 +3181,15 @@ class DesktopModel(
             return try { answer.get() } catch (e: Exception) { Result.failure(BrowserFailure("Vulti is closing")) }
         }
 
+        override fun codeAsk(host: String, username: String): Result<String> {
+            val site = siteToHost(host) ?: return Result.failure(BrowserFailure("Not a site"))
+            val ok = synchronized(askable) { askable[site to username]?.let { System.currentTimeMillis() - it < ASKABLE_MS } == true }
+            if (!ok) return Result.failure(BrowserFailure("Get the login first"))
+            return askOwnerCode(site, username)?.let { Result.success(it) } ?: Result.failure(BrowserFailure("Not shared with this computer"))
+        }
+
+        override fun codeAskStatus(id: String): com.vulti.engine.MyAsk? = myAsk(id)
+
         /** Fill: the Get flow for exactly this host. One user check, one lookup; first the quick store's rebuild if it is behind. */
         override fun query(host: String): Result<List<Credential>> {
             if (!hasMain && vault == null) return Result.failure(BrowserFailure("No vault"))
@@ -3189,6 +3207,13 @@ class DesktopModel(
                         // Its piece of each code to the vault's devices that are here (SPEC.md 6.23).
                         Result.success(quick.lookup(site).also { found ->
                             sendCodePieces(found.map { FoundLogin(site, it.username, "", it.totp) })
+                            // A member's shared logins whose code the owner keeps: the popup may ask for it (SPEC.md 6.30).
+                            val now = System.currentTimeMillis()
+                            synchronized(askable) {
+                                askable.values.removeIf { now - it >= ASKABLE_MS }
+                                found.filter { it.totp?.let { t -> t.secret.isEmpty() && t.piece.toInt() == 0 } == true }
+                                    .forEach { askable[site to it.username] = now }
+                            }
                         })
                     }
                 } catch (e: GetThrottledException) {
@@ -3338,6 +3363,9 @@ class DesktopModel(
 
     // ------------------------------------------------- codes need two devices
 
+    /** A member's shared logins a browser Get returned whose code the owner keeps, by (site, username): when ([ASKABLE_MS]). */
+    private val askable = HashMap<Pair<String, String>, Long>()
+
     /** The other device's piece behind the 2FA ask, and when it came (kept ten minutes, in memory only). */
     private class CodePiece(val host: String, val username: String, val theirs: Totp, val atMs: Long)
     private var codePiece: CodePiece? = null
@@ -3378,6 +3406,77 @@ class DesktopModel(
         }
     }
 
+    // ------------------------------------------------ a member's ask for a code (SPEC.md 6.30)
+
+    /** Open asks from members, by id, and the one shown. In memory only; on the main thread. */
+    private val asksHere = LinkedHashMap<String, com.vulti.engine.MemberAsk>()
+    /** Asks this computer approved by sending its piece: another device sends the code. */
+    private val askSent = HashSet<String>()
+    private var memberAsk: MemberAskState? = null
+
+    /** The oldest open ask not yet answered here, unless one is showing. */
+    private fun nextAsk() {
+        val now = System.currentTimeMillis()
+        asksHere.values.removeIf { now - it.atMs >= com.vulti.engine.ASK_MS }
+        if (memberAsk == null) asksHere.values.firstOrNull { it.id !in askSent }?.let { a ->
+            memberAsk = MemberAskState(a, second = autoSync.askPiece(a.id) != null)
+        }
+        publish()
+    }
+
+    override fun sendAskCode() = onMain {
+        val shown = memberAsk ?: return@onMain
+        val ask = shown.ask
+        val id = ask.id
+        fun done(status: String, answered: Boolean) = onMain {
+            if (answered) asksHere.remove(id)
+            if (memberAsk?.ask?.id == id) { memberAsk = MemberAskState(ask, shown.second, status); publish() }
+        }
+        val v = vault
+        approve("Send ${ask.member} the code for ${ask.host}", null) {
+            if (v != null && !v.isDecoy) {
+                val t = v.contents.entries.firstOrNull {
+                    !it.deleted && it.username == ask.username && it.totp != null && siteToHost(it.host) == ask.host
+                }?.totp
+                val ok = t != null && autoSync.giveCodeOf(id, t)
+                done(if (ok) "Code sent to ${ask.member}." else "No code here for this login.", ok)
+                return@approve
+            }
+            val theirs = autoSync.askPiece(id)
+            if (theirs != null) {
+                val t = try { quick.codeWith(ask.host, ask.username, theirs) } catch (e: Exception) { warn("ask code", e); null }
+                val ok = t != null && autoSync.giveCodeOf(id, t)
+                done(if (ok) "Code sent to ${ask.member}." else "No code here for this login.", ok)
+                return@approve
+            }
+            val mine = try { quick.lookup(ask.host).firstOrNull { it.username == ask.username && it.totp?.secret?.isNotEmpty() == true }?.totp }
+                catch (e: Exception) { warn("ask code", e); null }
+            when {
+                mine == null -> done("No code here for this login.", false)
+                mine.piece.toInt() == 0 -> { val ok = autoSync.giveCodeOf(id, mine); done(if (ok) "Code sent to ${ask.member}." else "No code here for this login.", ok) }
+                else -> {
+                    val sent = autoSync.sendAskPiece(id, mine)
+                    onMain { if (sent) askSent.add(id) }
+                    done(if (sent) "Approve on your other device too." else "No other device of yours is reachable. Open Vulti on one, then try again.", false)
+                }
+            }
+        }
+    }
+
+    override fun declineAsk() = onMain {
+        val ask = memberAsk?.ask ?: return@onMain
+        asksHere.remove(ask.id)
+        auto { it.declineAsk(ask.id) }
+        memberAsk = null
+        nextAsk()
+    }
+
+    override fun dismissMemberAsk() = onMain { memberAsk = null; nextAsk() }
+
+    override fun askOwnerCode(host: String, username: String): String? = try { autoSync.askCode(host, username) } catch (e: Exception) { null }
+
+    override fun myAsk(id: String): com.vulti.engine.MyAsk? = try { autoSync.myAsk(id) } catch (e: Exception) { null }
+
     override fun dismissCode() = onMain {
         // Done: this computer's acknowledgement; the device that sent the piece stops sending it.
         codeAsk?.let { c -> auto { it.codeShown(c.host, c.username) } }
@@ -3389,6 +3488,8 @@ class DesktopModel(
         private const val MAX_DROP = 20
         /** How long another device's piece of a code is good for here (SPEC.md 6.23). */
         private const val PIECE_MS = 600_000L
+        /** How long after a browser Get its member's logins may ask for a code. */
+        private const val ASKABLE_MS = 600_000L
         /** Pieces sent per Get. */
         private const val MAX_CODE_PIECES = 3
         /** The extension's id, fixed by the `key` in extension/manifest.json (apple/Mac/BrowserService.swift). */

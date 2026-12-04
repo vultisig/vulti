@@ -203,6 +203,11 @@
         <svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg>
         <span class="label">Get 2FA code</span><span class="spin" hidden></span>
       </button>
+      <!-- A login shared with this device whose code its owner keeps: ask the owner's devices for it (docs/SPEC.md 6.30). -->
+      <button id="ask-code" class="pill tonal" hidden>
+        <svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg>
+        <span class="label">Ask owner for code</span><span class="spin" hidden></span>
+      </button>
       <button id="add-code" class="pill quiet" hidden>
         <svg viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2" /></svg>
         <span class="label">Save 2FA code</span><span class="spin" hidden></span>

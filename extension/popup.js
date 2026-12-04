@@ -31,7 +31,7 @@ function savedText(reply) {
 
 // background.js API: a worker started before the files changed answers with
 // another number (or none), so the extension reloads and starts the new one.
-const API = 10;
+const API = 11;
 
 async function init() {
   const state = await send({ type: "state" });
@@ -70,7 +70,9 @@ async function init() {
   // with its Get (a fresh approval shows the password and code again).
   if (state.last) {
     fromList = false;
-    openAccountPage(state.last.username, -1, state.last.hasCode);
+    openAccountPage(state.last.username, -1, state.last.hasCode, state.last.ownerCode === true);
+    // An ask still waiting (or just answered) for this tab: carry on with it.
+    if (state.last.ownerCode === true) pollAsk();
   }
   // The keyboard shortcut, if the user kept one.
   const cmd = (await chrome.commands.getAll()).find((c) => c.name === "fill");
@@ -101,8 +103,53 @@ function hideCode() {
 // Neither while that is not known (Get tells).
 function codeButtons() {
   const showing = !$("code").hidden && !$("code").classList.contains("expired");
-  $("account-code-get").hidden = !(current?.hasCode === true && !showing);
-  $("add-code").hidden = current?.hasCode !== false;
+  const owners = current?.ownerCode === true;
+  $("account-code-get").hidden = owners || !(current?.hasCode === true && !showing);
+  $("ask-code").hidden = !owners || showing || asking;
+  $("add-code").hidden = owners || current?.hasCode !== false;
+}
+
+// A login shared with this device whose code its owner keeps (docs/SPEC.md
+// 6.30): Ask owner for code asks the owner's devices; the popup waits for the
+// answer, and the worker fills the code into the page once it comes.
+let asking = false;
+let askTimer = null;
+
+function askStatus(text, error = false) { show($("account-status"), text, error); }
+
+async function pollAsk() {
+  clearTimeout(askTimer);
+  const reply = await send({ type: "code-ask-status" });
+  if (!reply.ok) { asking = false; askStatus(reply.error || "Failed", true); codeButtons(); return; }
+  if (reply.state === "asking") {
+    asking = true;
+    askStatus("Asking the owner's devices…");
+    codeButtons();
+    askTimer = setTimeout(pollAsk, 1000);
+    return;
+  }
+  asking = false;
+  if (reply.state === "given") {
+    showCode({ code: reply.code, remaining: reply.remaining });
+    askStatus(reply.filledCode ? "Filled 2FA code" : "");
+  } else if (reply.state === "declined") {
+    askStatus("Declined.", true);
+  } else if (reply.state === "ended") {
+    askStatus("No answer. Ask the owner to open Vulti, then try again.", true);
+  }
+  codeButtons();
+}
+
+async function askOwner() {
+  hideCode();
+  busy(true, $("ask-code"));
+  const reply = await send({ type: "code-ask", username: current?.username || "" });
+  busy(false, $("ask-code"));
+  if (!reply.ok) { askStatus(reply.error || "Failed", true); return; }
+  asking = true;
+  askStatus("Asking the owner's devices…");
+  codeButtons();
+  askTimer = setTimeout(pollAsk, 1000);
 }
 
 // A code that needs two devices (docs/SPEC.md 6.23): this Get sent the
@@ -198,7 +245,10 @@ function showAccount(reply) {
   $("account-edit").onclick = () => openEdit(reply.username || "", reply.password);
   if (reply.totp) showCode(reply.totp);
   else if (reply.codeElsewhere) showCodeElsewhere();
-  if (current) current.hasCode = !!reply.totp || !!reply.codeElsewhere;
+  if (current) {
+    current.hasCode = !!reply.totp || !!reply.codeElsewhere || !!reply.ownerCode;
+    current.ownerCode = !!reply.ownerCode;
+  }
   codeButtons();
 }
 
@@ -206,9 +256,9 @@ function showAccount(reply) {
 // Get ("Get: github.com:jpthor") gets that login only.
 let current = null;
 
-function openAccountPage(title, index, hasCode = null) {
+function openAccountPage(title, index, hasCode = null, ownerCode = false) {
   hideCode();
-  current = { username: title || "", index, hasCode };
+  current = { username: title || "", index, hasCode, ownerCode };
   $("account-name").textContent = title || "(no username)";
   const host = $("host").textContent;
   $("account-get-label").textContent = title ? `Get: ${host}:${title}` : `Get: ${host}`;
@@ -426,6 +476,7 @@ async function getAgain(button) {
 }
 $("account-get").addEventListener("click", () => getAgain($("account-get")));
 $("account-code-get").addEventListener("click", () => getAgain($("account-code-get")));
+$("ask-code").addEventListener("click", askOwner);
 
 // Generate: a new password from the app (its generator and kept options),
 // shown in the field. Saved, it is also filled into the page's

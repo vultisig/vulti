@@ -8,6 +8,8 @@
 //     left; the secret itself never leaves the app
 //   {"type":"save","host":H,"username":U,"password":P} -> {"ok":true,"locked":Bool}
 //   {"type":"add-code","host":H,"username":U,"images":["<b64 PNG>",...],"text":T} -> {"ok":true,"locked":Bool,"username":U}
+//   {"type":"code-ask","host":H,"username":U}         -> {"ok":true,"id":I}  (a member's shared login whose code the owner keeps, SPEC.md 6.30)
+//   {"type":"code-ask-status","id":I}                  -> {"ok":true,"state":"asking"|"given"|"declined"|"ended","code"?,"remaining"?}
 //     Save 2FA code: the first QR (or `text`) holding a setup code goes on
 //     H's login (U, or the only one) after one user check, like an edit;
 //     {"ok":false,"error":"no-code"} when none reads,
@@ -54,6 +56,10 @@ interface BrowserActions {
     fun addCode(code: Totp, host: String, username: String): Result<AddedCode> = Result.failure(BrowserFailure("unrecognised request"))
     /** Fill a card (SPEC.md 6.24): the open vault's cards after one user check. Locked: a failure ("locked"). */
     fun cards(host: String): Result<List<BrowserCard>> = Result.failure(BrowserFailure("locked"))
+    /** A member asks the owner's devices for this login's code (SPEC.md 6.30): the ask's id. */
+    fun codeAsk(host: String, username: String): Result<String> = Result.failure(BrowserFailure("unrecognised request"))
+    /** A member's ask and its answer now, or null. */
+    fun codeAskStatus(id: String): com.vulti.engine.MyAsk? = null
 }
 
 /** A card for the extension to fill (SPEC.md 6.24): never its PIN. */
@@ -106,6 +112,9 @@ object BrowserRequests {
     fun credential(c: Credential, nowMs: Long = System.currentTimeMillis()): JsonObject {
         // Needs two devices (SPEC.md 6.23): the Get sent this piece on; the popup says the code is ready there.
         if ((c.totp?.piece?.toInt() ?: 0) != 0) return mapOf("username" to c.username, "password" to c.password, "codeElsewhere" to true)
+        // A member's shared login: the owner keeps its code; the popup can ask for it (SPEC.md 6.30).
+        if (c.totp?.let { it.secret.isEmpty() && it.piece.toInt() == 0 } == true)
+            return mapOf("username" to c.username, "password" to c.password, "ownerCode" to true)
         val code = c.totp?.let { runCatching { totpCode(it, (nowMs / 1000).toULong()) }.getOrNull() }
         return if (code == null) mapOf("username" to c.username, "password" to c.password)
         else mapOf("username" to c.username, "password" to c.password,
@@ -152,6 +161,23 @@ object BrowserRequests {
             "cards" -> {
                 val host = (req["host"] as? String)?.takeIf { it.isNotEmpty() } ?: return fail("missing host")
                 actions.cards(host).fold({ mapOf("ok" to true, "cards" to it.map(BrowserCard::json)) }, { failure(it) })
+            }
+            "code-ask" -> {
+                val host = (req["host"] as? String)?.takeIf { it.isNotEmpty() } ?: return fail("missing host")
+                actions.codeAsk(host, req["username"] as? String ?: "").fold({ mapOf("ok" to true, "id" to it) }, ::failure)
+            }
+            "code-ask-status" -> {
+                val id = (req["id"] as? String)?.takeIf { it.isNotEmpty() } ?: return fail("missing id")
+                val a = actions.codeAskStatus(id) ?: return mapOf("ok" to true, "state" to "ended")
+                val now = System.currentTimeMillis() / 1000
+                when (a.state) {
+                    com.vulti.engine.MyAsk.State.ASKING -> mapOf("ok" to true, "state" to "asking")
+                    com.vulti.engine.MyAsk.State.DECLINED -> mapOf("ok" to true, "state" to "declined")
+                    com.vulti.engine.MyAsk.State.ENDED -> mapOf("ok" to true, "state" to "ended")
+                    com.vulti.engine.MyAsk.State.GIVEN -> a.current(now)?.let { (code, left) ->
+                        mapOf("ok" to true, "state" to "given", "code" to code, "remaining" to left.toInt())
+                    } ?: mapOf("ok" to true, "state" to "ended")
+                }
             }
             "generate" -> actions.generate()?.let { mapOf("ok" to true, "password" to it) } ?: fail("unrecognised request")
             "used" -> {

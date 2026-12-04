@@ -242,6 +242,30 @@ actor QuickTier {
         return try? totpJoin(mine: mine, theirs: theirs)
     }
 
+    /// Send code for a member's ask (SPEC.md 6.30), locked: a fresh user
+    /// check, then this device's code for the login: its piece (which goes
+    /// to another device of the vault) or, kept on one device, the whole
+    /// code. With `theirs` (another device's piece for the ask), the two
+    /// joined. nil: no code here for that login.
+    func codeForAsk(site: String, username: String, member: String, theirs: Totp?) async throws -> Totp? {
+        guard let host = Sites.lookupHost(site) else { return nil }
+        try allowed()
+        let grant = try await auth.authenticate(reason: "Send \(member) the code for \(host)")
+        defer { grant.invalidate() }
+        await applyPending(grant)
+        let k = key.provider(grant)
+        let mine = try load().get(key: k, host: host).first {
+            $0.username == username && $0.totp.map { !$0.secret.isEmpty && !$0.fixed } == true
+        }?.totp
+        throttle?.record(found: mine != nil)
+        guard let mine else { return nil }
+        if let theirs {
+            guard mine.isPiece, theirs.isPiece, mine.piece != theirs.piece else { return mine.isPiece ? nil : mine }
+            return try? totpJoin(mine: mine, theirs: theirs)
+        }
+        return mine
+    }
+
     /// Get for what a person types on the home screen: "github" finds every
     /// login whose site is named github, each with its site; "github.com"
     /// is that site only. A fresh user check, then one lookup.

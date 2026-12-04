@@ -114,6 +114,7 @@ fun VultiApp(state: UiState, a: DesktopActions, env: UiEnv = UiEnv.None, bus: Ui
                     state.help?.let { HelpSheet(it) { a.closeHelp() } }
                     state.importSheet?.let { ImportSheetView(it, a) }
                     state.codeAsk?.let { CodeAskOverlay(it, a) }
+                    state.memberAsk?.let { MemberAskOverlay(it, a) }
                     state.error?.let { ErrorAlert(it) { a.dismissError() } }
                     state.asking?.let { AskingOverlay(it) }
                 }
@@ -306,6 +307,27 @@ private fun CodeAskOverlay(ask: com.vulti.desktop.core.CodeAskState, a: DesktopA
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.End) {
         Small("Done", { a.dismissCode() })
+    }
+}
+
+/** A member asks for a shared login's code (SPEC.md 6.30): Send code or Decline. */
+@Composable
+private fun MemberAskOverlay(s: com.vulti.desktop.core.MemberAskState, a: DesktopActions) =
+    Overlay({ if (s.status != null) a.dismissMemberAsk() }, width = 400.dp) {
+    val ask = s.ask
+    val who = if (ask.agent.isEmpty()) ask.member else "${ask.member}'s agent"
+    Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 8.dp)) {
+        Text(if (s.second) "Send ${ask.member} the 2FA code?" else "$who asks for the 2FA code", style = MaterialTheme.typography.titleMedium)
+        Text(ask.host, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+        Text("${ask.username.ifEmpty { DASH }} · 2FA", style = MaterialTheme.typography.titleMedium)
+    }
+    s.status?.let {
+        Text(it, Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.End) {
+        if (s.status != null) Small("Done", { a.dismissMemberAsk() })
+        else { Small("Decline", { a.declineAsk() }); Small("Send code", { a.sendAskCode() }) }
     }
 }
 

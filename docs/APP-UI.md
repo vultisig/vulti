@@ -138,8 +138,13 @@ SSH keys) are never shared.
     needs two of the owner's devices (SPEC.md 6.23). A login that has a
     code and no password is not shared. A member is told a shared login
     needs one: its Get card reads "One-time code" / "Needed. Only the
-    owner has it", and a list of several reads "Needs a 2FA code from the
-    owner" under it. Never the code.
+    owner has it" with **Ask for code**, and a list of several reads
+    "Needs a 2FA code from the owner" under it. Ask for code (SPEC.md
+    6.30) reads "Asking <owner>'s devices. Open Vulti on one of them."
+    with a spinner; then the code in large digits with its seconds left
+    and **Copy**, in memory only, gone when it runs out ("Expired.", and
+    Ask for code again); or "<owner> declined." / "No answer. Ask
+    <owner> to open Vulti, then try again."
   - **Remove** on each row (confirm: "Stop sharing with <name>? They
     keep what they already have. Change those passwords if it matters.").
   - **Other accounts on this computer** (Mac, Windows, Linux; Windows and
@@ -392,6 +397,15 @@ Unlock: Add vault takes its place (Apple devices and Android).
   for ten minutes; it is never stored. Showing the code, or Done, tells
   the other device; until then it keeps sending the piece whenever this
   device is reachable.
+- **A member's ask** (every owner device, locked or unlocked; SPEC.md
+  6.30): first and over any screen, like the 2FA ask, "<member> asks for
+  the 2FA code" (an agent: "<member>'s agent asks for the 2FA code"), the
+  site, "<username> · 2FA", and **Send code** and **Decline**. Send code:
+  the user check; unlocked, the code goes and the sheet says "Code sent
+  to <member>."; locked, "Approve on your other device too." and the
+  vault's other devices on hand show "Send <member> the 2FA code?" with
+  the same buttons, whose Send code sends it. Answered on any device, the
+  ask leaves the others. Gone after 2 minutes unanswered.
 - **Add**: the (+) under Get lists every kind first: Login, Card, ID,
   Wi-Fi, Secure note, SSH key, File (the vault list's icons). Only a login
   can be saved while locked: any other kind asks for the unlock, then
@@ -1424,8 +1438,12 @@ answers "No vault".
 - **The login's 2FA** (the popup's page for the login it got, which it
   also opens on while the tab stays on that site; not on the first page).
   The login has a code and none is showing (not got yet, or **Expired.**):
-  **Get 2FA code**, a Get of that login (a fresh check, a fresh code). It
-  has none: **Save 2FA code**, onto that login. Neither until a Get says
+  **Get 2FA code**, a Get of that login (a fresh check, a fresh code). A
+  member's shared login whose code the owner keeps: **Ask owner for
+  code** (SPEC.md 6.30), then "Asking the owner's devices…" until the
+  code comes, which the popup fills into the page's code field and shows
+  with its seconds left and Copy; or "Declined." / "No answer." with Ask
+  again. It has none: **Save 2FA code**, onto that login. Neither until a Get says
   which.
 - **Save 2FA code** = a site's "set up an authenticator app" page, saved
   onto the login without a phone, like an Edit. The extension takes a

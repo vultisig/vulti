@@ -382,10 +382,7 @@ private fun LoginCard(c: FoundLogin, actions: DesktopActions) {
         // Shared with this computer: the login needs a code only its owner has.
         if (c.ownerCode) {
             CardDivider()
-            Column(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 10.dp)) {
-                Text("One-time code", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("Needed. Only the owner has it", style = MaterialTheme.typography.bodyLarge)
-            }
+            OwnerCodeAsk(c, actions)
         }
     }
 }
@@ -738,4 +735,48 @@ fun ResultScreen(s: Screen.Result, a: DesktopActions) = CenteredPage {
     if (s.ok) StatusIcon(Icons.CheckCircle, linkedGreen) else StatusIcon(Icons.Cancel, MaterialTheme.colorScheme.error)
     Guide(s.title, s.hint)
     Primary("Done", { a.done() })
+}
+
+/**
+ * A shared login's code, which only its owner has (SPEC.md 6.30): Ask for
+ * code asks the owner's devices; the code lives here only until it runs out.
+ */
+@Composable
+private fun OwnerCodeAsk(c: FoundLogin, a: DesktopActions) {
+    var askId by androidx.compose.runtime.remember(c.site, c.username) { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    var ask by androidx.compose.runtime.remember(c.site, c.username) { androidx.compose.runtime.mutableStateOf<com.vulti.engine.MyAsk?>(null) }
+    var nowSec by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(System.currentTimeMillis() / 1000) }
+    askId?.let { id ->
+        androidx.compose.runtime.LaunchedEffect(id) {
+            while (true) { ask = a.myAsk(id); nowSec = System.currentTimeMillis() / 1000; kotlinx.coroutines.delay(500) }
+        }
+    }
+    val current = ask?.current(nowSec)
+    val state = ask?.state
+    Column(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 10.dp)) {
+        Text("One-time code", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        when {
+            current != null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(current.first.chunked(3).joinToString(" "), style = MaterialTheme.typography.headlineMedium)
+                Spacer(Modifier.width(12.dp))
+                Text("${current.second}s", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.weight(1f))
+                Small("Copy", { a.copy(current.first, true) })
+            }
+            askId != null && state == com.vulti.engine.MyAsk.State.ASKING -> Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(10.dp))
+                Text("Asking the owner's devices. Open Vulti on one of them.", style = MaterialTheme.typography.bodyMedium)
+            }
+            else -> {
+                Text(when (state) {
+                    com.vulti.engine.MyAsk.State.GIVEN -> "Expired."
+                    com.vulti.engine.MyAsk.State.DECLINED -> "The owner declined."
+                    com.vulti.engine.MyAsk.State.ENDED -> "No answer. Ask the owner to open Vulti, then try again."
+                    else -> "Needed. Only the owner has it"
+                }, style = MaterialTheme.typography.bodyLarge)
+                Small("Ask for code", { askId = a.askOwnerCode(c.site, c.username); ask = askId?.let { a.myAsk(it) } })
+            }
+        }
+    }
 }

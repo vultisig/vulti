@@ -402,6 +402,11 @@ class MainActivity : FragmentActivity(), Ui {
         override fun unlock(name: String, error: (String) -> Unit) = c.unlock(name, error)
         override fun get(site: String) = c.get(site)
         override fun showCode(host: String, username: String) = c.showCode(host, username)
+        override fun sendAskCode(id: String) = c.sendAskCode(id)
+        override fun declineAsk(id: String) = c.declineAsk(id)
+        override fun askOwnerCode(host: String, username: String) = c.askOwnerCode(host, username)
+        override fun myAsk(id: String) = c.myAsk(id)
+        override fun sharedByName() = c.sharedBy() ?: ""
         override fun openAddLocked(site: String) = c.openAddLocked(site)
         override fun openAddItemLocked(kind: String) = c.openAddItemLocked(kind)
         override fun saveLockedItem(kind: String, title: String, fields: Map<String, String>, notes: String, error: (String) -> Unit) =

@@ -109,11 +109,12 @@ func connectToApp() -> Int32? {
 }
 
 /// The extension asks for an agent fill on every page with a password
-/// field (docs/SPEC.md 6.22): never a reason to start the app.
+/// field (docs/SPEC.md 6.22), and polls a member's ask for a code (6.30):
+/// never a reason to start the app.
 func startsApp(_ message: Data) -> Bool {
     guard let m = try? JSONSerialization.jsonObject(with: message) as? [String: Any],
           let type = m["type"] as? String else { return true }
-    return !type.hasPrefix("agent-")
+    return !type.hasPrefix("agent-") && type != "code-ask-status"
 }
 
 signal(SIGPIPE, SIG_IGN)

@@ -332,9 +332,17 @@ class Device(val name: String, net: LocalNet, windowMs: Long = 2_000, val config
         override fun onMemberUpdated(atMs: Long) { memberUpdated++ }
         override fun onNoLongerShared() { noLongerShared++ }
         override fun onCodePiece(host: String, username: String, piece: Totp) { codePieces.add(Triple(host, username, piece)) }
+        override fun onCodeAsk(ask: MemberAsk) { codeAsks.add(ask) }
+        override fun onCodeAskPiece(ask: MemberAsk, piece: Totp) { askPieces.add(ask to piece) }
+        override fun onCodeAskDone(id: String) { asksDone.add(id) }
+        override fun onCodeAnswer(ask: MyAsk) { answers.add(ask) }
     }, config, { key.publicKey })
     /** Pieces of codes other devices sent after their Get ("Codes need two devices"). */
     val codePieces = java.util.concurrent.CopyOnWriteArrayList<Triple<String, String, Totp>>()
+    val codeAsks = java.util.concurrent.CopyOnWriteArrayList<MemberAsk>()
+    val askPieces = java.util.concurrent.CopyOnWriteArrayList<Pair<MemberAsk, Totp>>()
+    val asksDone = java.util.concurrent.CopyOnWriteArrayList<String>()
+    val answers = java.util.concurrent.CopyOnWriteArrayList<MyAsk>()
     init { if (System.getenv("AUTO_LOG") != null) auto.log = { println("      [$name] $it") } }
     /** The auto links that are up now. */
     fun liveAutoLinks() = autoLinks.filter { it.linked }

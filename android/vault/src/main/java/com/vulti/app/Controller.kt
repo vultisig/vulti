@@ -34,6 +34,9 @@ import com.vulti.app.ui.OpenLetter
 import com.vulti.app.ui.NO_PREVIEW
 import com.vulti.engine.AutoSync
 import com.vulti.engine.AutoSyncListener
+import com.vulti.engine.ASK_MS
+import com.vulti.engine.MemberAsk
+import com.vulti.engine.MyAsk
 import com.vulti.engine.Emergency
 import com.vulti.engine.withoutWww
 import com.vulti.engine.NoKeyInPictureException
@@ -120,6 +123,12 @@ sealed class Screen {
     /** [cvv]: a card's CVV (SPEC.md 6.24): [host] is the card's title, [username] its holder. */
     data class CodeAsk(val host: String, val username: String, val code: Totp? = null, val failed: Boolean = false,
                        val cvv: Boolean = false) : Screen()
+    /**
+     * A member asks for a shared login's code (SPEC.md 6.30): Send code or
+     * Decline. [second]: another device of the vault approved first and sent
+     * its piece. [status]: what Send code did ("Code sent to …").
+     */
+    data class MemberAsk(val ask: com.vulti.engine.MemberAsk, val second: Boolean = false, val status: String? = null) : Screen()
     /** Locked home: Scan and Unlock; Get and Add when this phone has a main vault. */
     data class Home(val found: Found? = null, val notFound: String? = null, val note: String? = null) : Screen()
     /**
@@ -386,6 +395,14 @@ class Controller private constructor(context: Context) {
                 }
             }
         }
+        // A member's ask for a code (SPEC.md 6.30): first, like the 2FA ask.
+        override fun onCodeAsk(ask: MemberAsk) { asksHere[ask.id] = ask; askFirst(ask) }
+        override fun onCodeAskPiece(ask: MemberAsk, piece: Totp) { asksHere[ask.id] = ask; askFirst(ask) }
+        override fun onCodeAskDone(id: String) {
+            asksHere.remove(id); askSent.remove(id)
+            onMain { val now = screen; if (now is Screen.MemberAsk && now.ask.id == id && now.status == null) home() }
+        }
+        override fun onCodeAnswer(ask: MyAsk) { onMain { data() } }
         override fun onDeviceSynced(atMs: Long) {
             updateReminder()
             // The host took the inbox, notes and all: the label follows.
@@ -475,6 +492,12 @@ class Controller private constructor(context: Context) {
         val homeLike = (s is Screen.Home && s.found == null) || s == Screen.VaultList
         if (!homeLike) return s
         val now = System.currentTimeMillis()
+        // A member's ask comes first of all (SPEC.md 6.30).
+        val waiting = (screen as? Screen.MemberAsk)?.ask?.id
+        asksHere.values.filter { now - it.atMs < ASK_MS && it.id != waiting && it.id !in askSent }.minByOrNull { it.atMs }?.let { ask ->
+            stack.clear(); stack.addLast(base())
+            return Screen.MemberAsk(ask, second = autoSync.askPiece(ask.id) != null)
+        }
         val (key, p) = pieces.entries.filter { now - it.value.atMs < PIECE_MS && it.key != (was?.host to was?.username) }
             .maxByOrNull { it.value.atMs }?.toPair() ?: return s
         stack.clear(); stack.addLast(base())
@@ -3345,6 +3368,82 @@ class Controller private constructor(context: Context) {
         val piece = login.totp?.takeIf { !login.shared && it.piece.toInt() != 0 } ?: return
         auto { a -> val ok = a.sendCodePiece(login.site, login.username, piece); onMain { sent(ok) } }
     }
+
+    // ------------------------------------------------ a member's ask for a code (SPEC.md 6.30)
+
+    /** Open asks from members, by id; in memory only. */
+    private val asksHere = java.util.concurrent.ConcurrentHashMap<String, MemberAsk>()
+    /** Asks this device approved by sending its piece: another device of the vault sends the code; not shown here again. */
+    private val askSent = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** The home screen or the list turns to [ask]; a form or a QR session is not interrupted. */
+    private fun askFirst(ask: MemberAsk) = onMain {
+        val now = screen
+        if (now is Screen.Home || now == Screen.VaultList || (now is Screen.CodeAsk && now.code == null) ||
+            (now is Screen.MemberAsk && (now.ask.id == ask.id || now.status != null))) {
+            stack.clear(); stack.addLast(base())
+            showNow(Screen.MemberAsk(ask, second = autoSync.askPiece(ask.id) != null))
+        }
+    }
+
+    /**
+     * Send code: this device's approval, then the code (unlocked: the vault's;
+     * locked: this device's piece joined with one another device sent), or,
+     * locked with no other piece yet, this device's piece to the vault's
+     * other devices, one of which then sends the code.
+     */
+    fun sendAskCode(id: String) {
+        val ask = asksHere[id] ?: return home()
+        val u = ui ?: return
+        u.authenticate("Send ${ask.member} the code for ${ask.host}") { ok ->
+            if (!ok) return@authenticate
+            val v = vault
+            if (v != null && !v.isDecoy) {
+                val t = v.contents.entries.firstOrNull {
+                    !it.deleted && it.username == ask.username && it.totp != null && siteKey(it.host) == siteKey(ask.host)
+                }?.totp
+                io.execute { answered(ask, t != null && autoSync.giveCodeOf(id, t)) }
+                return@authenticate
+            }
+            quick.approved()
+            io.execute {
+                val theirs = autoSync.askPiece(id)
+                if (theirs != null) {
+                    val t = try { quick.codeWith(ask.host, ask.username, theirs) } catch (e: Exception) { null }
+                    answered(ask, t != null && autoSync.giveCodeOf(id, t))
+                    return@execute
+                }
+                val mine = try { quick.lookup(ask.host).firstOrNull { it.username == ask.username && it.totp?.secret?.isNotEmpty() == true }?.totp } catch (e: Exception) { null }
+                when {
+                    mine == null -> answered(ask, false)
+                    mine.piece.toInt() == 0 -> answered(ask, autoSync.giveCodeOf(id, mine)) // kept on one device: whole here
+                    else -> {
+                        val sent = autoSync.sendAskPiece(id, mine)
+                        if (sent) askSent.add(id)
+                        onMain { show(Screen.MemberAsk(ask, status = if (sent) "Approve on your other device too."
+                            else "No other device of yours is reachable. Open Vulti on one, then try again.")) }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun answered(ask: MemberAsk, ok: Boolean) {
+        if (ok) asksHere.remove(ask.id)
+        onMain { show(Screen.MemberAsk(ask, status = if (ok) "Code sent to ${ask.member}." else "No code here for this login.")) }
+    }
+
+    fun declineAsk(id: String) {
+        asksHere.remove(id)
+        auto { it.declineAsk(id) }
+        home()
+    }
+
+    /** A member: ask the owner's devices for [host] / [username]'s code; null when this device is not a member. */
+    fun askOwnerCode(host: String, username: String): String? = try { autoSync.askCode(host, username) } catch (e: Exception) { null }
+
+    /** A member's ask and its answer now. */
+    fun myAsk(id: String): MyAsk? = try { autoSync.myAsk(id) } catch (e: Exception) { null }
 
     /** "<site> 2FA", Show code: this device's approval, then the code from both pieces. */
     fun showCode(host: String, username: String) {

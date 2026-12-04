@@ -19,6 +19,7 @@ import com.vulti.desktop.platform.dev.SoftwareDeviceKey
 import com.vulti.desktop.platform.dev.loadKeyPair
 import com.vulti.engine.Advertiser
 import com.vulti.engine.AutoSync
+import com.vulti.engine.MyAsk
 import com.vulti.engine.AutoSyncListener
 import com.vulti.engine.Engine
 import com.vulti.engine.EngineConfig
@@ -61,6 +62,9 @@ data class SaveState(val save: AgentSave, val pending: Boolean, val state: Strin
 const val NOTE_LINE_MAX = 500
 
 class AgentException(message: String) : Exception(message)
+
+/** How long vulti_need_code waits for the owner's answer. */
+const val NEED_CODE_MS = 90_000L
 
 class RemoteAgent(
     /** Everything it keeps: keys, package, quick store, unsynced saves (0700). */
@@ -336,6 +340,33 @@ class RemoteAgent(
         vaults.removeInbox(listOf(s.id))
         saves.remove(s.id, pending - s.id)
         s
+    }
+
+    /**
+     * vulti_need_code (SPEC.md 6.30): asks the owner's devices for the code of
+     * the shared login on [site] ([username] when there are several) and waits
+     * up to [waitMs] for the answer, outside the agent's lock. The ask, with
+     * the answer, or null when no shared login there has a code the owner keeps.
+     */
+    fun needCode(site: String, username: String?, waitMs: Long = NEED_CODE_MS): MyAsk? {
+        val (host, user) = synchronized(lock) {
+            val want = hostOf(site)
+            val withCode = packageLogins().filter { hostOf(it.host) == want && it.ownerCode && (username == null || it.username == username) }
+            when {
+                withCode.isEmpty() -> return null
+                withCode.size > 1 -> throw AgentException("Several logins on $site have a 2FA code: pass username (" +
+                    withCode.joinToString { it.username } + ").")
+                else -> withCode.single().let { it.host to it.username }
+            }
+        }
+        if (!syncing) startSync()
+        val id = auto.askCode(host, user, agent = name) ?: return null
+        val end = System.currentTimeMillis() + waitMs
+        while (true) {
+            val a = auto.myAsk(id) ?: return null
+            if (a.state != MyAsk.State.ASKING || System.currentTimeMillis() >= end) return a
+            Thread.sleep(250)
+        }
     }
 
     private fun find(site: String): List<AgentLogin> {

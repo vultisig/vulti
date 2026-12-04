@@ -299,6 +299,7 @@ final class UnlockedDevice: @unchecked Sendable {
         }
         guard start else { return }
         store.main.keepMembers(KeptMember.of(c))
+        store.main.keepCodeLogins(CodeAsks.codeLogins(c))
         let boxes = store.main.peerBoxes()
         let carried = store.main.memberSaves()
         guard !carried.isEmpty || !boxes.isEmpty else { lock.withLock { keepingUp = false }; return }

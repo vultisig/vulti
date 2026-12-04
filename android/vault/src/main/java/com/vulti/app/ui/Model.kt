@@ -157,6 +157,15 @@ interface Actions {
     fun get(site: String)
     /** "<site> 2FA": approve, then the code from this device's piece and the other's. */
     fun showCode(host: String, username: String) {}
+    /** A member's ask for a code (SPEC.md 6.30): Send code, after this device's approval. */
+    fun sendAskCode(id: String) {}
+    fun declineAsk(id: String) {}
+    /** A member: ask the owner's devices for this login's code; its id, or null. */
+    fun askOwnerCode(host: String, username: String): String? = null
+    /** A member's ask and its answer now. */
+    fun myAsk(id: String): com.vulti.engine.MyAsk? = null
+    /** Who shared the logins with this device ("" if not known). */
+    fun sharedByName(): String = ""
     fun openAddLocked(site: String)
     /** The locked home's "+", Card / ID / Wi-Fi / Secure note / SSH key: the item form, locked. */
     fun openAddItemLocked(kind: String) {}

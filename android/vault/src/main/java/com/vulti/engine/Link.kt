@@ -110,6 +110,8 @@ class Link internal constructor(
     @Volatile var onCodePiece: ((JsonObject, (JsonObject) -> Unit) -> Unit)? = null
     /** `code_piece_ack`: the other device got a piece this one sent. */
     @Volatile var onCodeAck: ((JsonObject) -> Unit)? = null
+    /** `code_ask_done`: the other device answered a member's ask for a code (SPEC.md 6.30). */
+    @Volatile var onAskDone: ((JsonObject) -> Unit)? = null
 
     private class CodePieceOut(val m: Map<String, Any?>)
 
@@ -195,6 +197,7 @@ class Link internal constructor(
             "bye" -> end("bye received")
             "code_piece" -> onCodePiece?.invoke(m) { send(it) }
             "code_piece_ack" -> onCodeAck?.invoke(m)
+            "code_ask_done" -> onAskDone?.invoke(m)
             else -> {} // ping and unknown t: nothing to do
         }
     }

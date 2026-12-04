@@ -1742,7 +1742,8 @@ unlocked one:
   locked home shows the site, username and add or edit; without one, "Saved
   on <the hello's name>". The rest of that save's notes go on with the copy
   as its peer notes, to the vault's other devices. It answers
-  `{"t":"share_held"}` and closes. It never sends a package.
+  `{"t":"share_held"}` and closes, unless the hello carried asks for a
+  code ("A member asking for a code"). It never sends a package.
 - **Carrying.** A member's copy travels between locked devices like any
   carried save, with `members` beside `saves` in `device_hello` and
   `inbox` (the member id, or `""` for the vault's own devices).
@@ -1783,7 +1784,7 @@ was picked, so it sends for each it offered, at most 3):
 A card's CVV (SPEC.md 6.24) uses the same message with `"fixed":true` in
 `totp` and the card's title (or "Card") as `host`, its cardholder as
 `username`; the joined secret is the CVV itself, not a TOTP key.
-Never on a member's session, and never a whole code. The receiver drops
+Never on a member's session, and never a whole code (a member gets one code, never a piece: "A member asking for a code"). The receiver drops
 anything malformed (no site, a piece out of 1 to 255, digits out of 6 to
 8, a secret empty or over 256 characters), keeps the piece in memory only
 for ten minutes, and shows "site · username · 2FA" with **Show code**
@@ -1819,6 +1820,76 @@ Show code takes one user check, reads its own piece for that
 login from its quick store and joins the two (`totp_join`); an unlocked
 device uses the vault's code. Unknown messages are ignored as before, so an
 older device just never shows the ask.
+
+### A member asking for a code
+
+A member never holds a one-time code's secret or a piece of it (SPEC.md
+6.23). It can ask the owner's devices for the current code of a shared
+login whose package says the owner keeps one (`owner_code`), and the owner
+answers on a device of their own (SPEC.md 6.29).
+
+**The ask.** The member (its app, its browser extension or vulti-agent)
+makes `{"id":"<UUID>","host":"<site>","username":"<username>","agent":"<name>"}`
+(`agent` only from vulti-agent: the name it joined with). It is open for
+2 minutes or until answered. It goes:
+
+- in `share_hello`, as `"asks":[...]`, on every session with an owner
+  device that starts while it is open (the member dials every owner device
+  it knows at once when it asks);
+- as `{"t":"code_ask", ...the ask}` on every member session already open
+  then (an unlocked owner keeps one open).
+
+**An owner device** takes an ask only from a current member (unlocked: in
+`SharedState.members`, the pin and key as for `share_hello`; locked: a kept
+member) for a login it can tell is shared with a code: unlocked, from
+`sharedLogins`; locked, from the roster copy's `"codeLogins"` (hex
+SHA-256 of `host + "\u0000" + username` for each shared login with a code,
+written with `"members"` while unlocked, and sent with `"members"` beside
+each `device_package` / `device_same`; never a site in the clear). At
+most one open ask per member and login, and 10 per member an hour; others
+are dropped with no answer. A locked host that took an ask answers
+`{"t":"share_held","asks":["<id>",...]}` and keeps the session open until
+it has answered them all or 2 minutes pass, instead of closing; the member
+keeps a session open while the host holds one of its open asks.
+
+The device shows the ask first, over anything, until answered: "<member>
+asks for the 2FA code · site · username" (with "<member>'s agent (<agent>)"
+for one from vulti-agent), **Send code** and **Decline**.
+
+**Send code** takes one user check, then:
+
+- **Unlocked, or a code kept on one device** (`alone`): the device works
+  out the code itself.
+- **Locked:** the device sends its piece as a `code_piece` (as in
+  "One-time code pieces", its bookkeeping and resending too) with
+  `"ask":{"id","member","agent"}`. A device of the vault that gets it shows
+  "Send <member> the 2FA code? · site · username" with **Send code** and
+  **Decline**; its Send code (one user check) joins its own piece with the
+  one that came (`totp_join`), as for Show code. A device that has the
+  same ask from the member and gets the piece before answering does the
+  same: the first Send code there sends the piece, the second makes the
+  code. So a locked owner always needs two of their devices.
+
+The device that made the code sends `{"t":"code_give","id":"<id>","code":"<digits>","until":<Unix seconds>,"period":<seconds>,"next":"<digits>"}`
+(`next`, the following period's code, good until `until + period`, only
+with under 5 seconds left) on
+the member session that holds the ask, and records `code_given` (site,
+the member's name) in the activity log. It also sends
+`{"t":"code_ask_done","id":"<id>","code","until","period","next"}` on every session
+and link with the vault's own devices; a device that gets it and holds a
+session with that member for the ask sends the member the same
+`code_give`, and every device drops the ask and its prompt. **Decline**
+sends `{"t":"code_declined","id":"<id>"}` to the member, and
+`code_ask_done` with `"declined":true` to the vault's devices.
+
+**The member** takes the first `code_give` or `code_declined` for an open
+ask and ignores the rest; it sends `{"t":"code_ask_end","id"}` on its other
+owner sessions, and a device that gets it drops the ask. The code is kept
+in memory only, until `until` (or the next period's end with `next`).
+An ask with no answer after 2 minutes ends as "no answer".
+
+Unknown messages are ignored, so an older owner device just never shows
+the ask, and an older member never sends one.
 
 ### A member
 

@@ -464,8 +464,17 @@ data class CodeAskState(val host: String, val username: String, val code: uniffi
                         /** A card's CVV (SPEC.md 6.24): [host] is the card's title, [username] its holder. */
                         val cvv: Boolean = false)
 
+/**
+ * A member asks for a shared login's code (SPEC.md 6.30): Send code or
+ * Decline. [second]: another device of the vault approved first and sent its
+ * piece. [status]: what Send code did.
+ */
+data class MemberAskState(val ask: com.vulti.engine.MemberAsk, val second: Boolean = false, val status: String? = null)
+
 data class UiState(
     val screen: Screen = Screen.Loading,
+    /** A member's ask for a code ([MemberAskState]); shown over any screen, before the 2FA ask. */
+    val memberAsk: MemberAskState? = null,
     /** Another device sent its piece of a code ([CodeAskState]); shown over any screen. */
     val codeAsk: CodeAskState? = null,
     /** This computer has a main vault: the locked home offers Get. */
@@ -860,6 +869,15 @@ interface DesktopActions {
     fun showCode()
     /** The 2FA ask's Done. */
     fun dismissCode()
+    /** A member's ask (SPEC.md 6.30): Send code, after this computer's user check. */
+    fun sendAskCode() {}
+    fun declineAsk() {}
+    /** Done, after Send code. */
+    fun dismissMemberAsk() {}
+    /** A member: ask the owner's devices for this login's code; its id, or null. */
+    fun askOwnerCode(host: String, username: String): String? = null
+    /** A member's ask and its answer now. */
+    fun myAsk(id: String): com.vulti.engine.MyAsk? = null
 }
 
 const val TWO_DEVICES_LINE = "Plus an emergency key, if one is lost"

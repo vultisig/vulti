@@ -641,6 +641,39 @@ fun autoSyncTest(net: LocalNet) {
     check(m.vaults.unsyncedCount() == 0 && m.store.noteCount == 0, "auto: delivered by itself, its note went with it")
     check(m.approvals == 3, "auto: M was never asked for anything by automatic sync (${m.approvals} approvals, all its own Gets and Adds)")
 
+    // ---- a member asks for a code (SPEC.md 6.30) ----
+    val askTotp = parseOtpauth("otpauth://totp/Asked:ask?secret=JBSWY3DPEHPK3PXP&issuer=Asked")
+    val asked = a.vault!!.add("asked.example", "ask", "4sked", "", totp = askTotp)
+    val unshared = a.vault!!.add("private.example", "p", "pr1v", "", totp = askTotp)
+    a.vault!!.setShared(asked, true)
+    check(eventually { b.vault!!.sharedCodeLogins().contains("asked.example" to "ask") && m.memberUpdated > 0 },
+        "ask: a shared login with a code, on both owner phones")
+    val ask1 = m.auto.askCode("asked.example", "ask")!!
+    check(eventually { listOf(a, b).all { d -> d.codeAsks.any { it.id == ask1 && it.member == "Auto M" && it.host == "asked.example" } } },
+        "ask: both unlocked owner phones show M's ask, with M's name")
+    check(m.auto.askCode("asked.example", "ask") == ask1, "ask: the same login asked again while waiting is the same ask")
+    val now1 = nowSeconds()
+    val code1 = totpCode(asked.totp!!, now1.toULong())
+    check(a.auto.giveCode(ask1, code1.code, now1 + code1.secondsRemaining.toLong(), code1.period.toLong()),
+        "ask: A's Send code (unlocked: the vault's code)")
+    check(eventually { m.auto.myAsk(ask1)?.state == MyAsk.State.GIVEN }, "ask: M gets the code")
+    check(m.auto.myAsk(ask1)!!.current(now1)?.first == code1.code && m.answers.count { it.id == ask1 } == 1,
+        "ask: the code is the login's current one, answered once (${m.answers.count { it.id == ask1 }})")
+    check(eventually { ask1 in b.asksDone } && b.auto.memberAsks().none { it.id == ask1 }, "ask: answered on A, the ask leaves B")
+    check(eventually { a.vault!!.contents.activity.any { it.kind == "code_given" && it.site == "asked.example" && it.name == "Auto M" } },
+        "ask: A's activity log says the code went to M")
+    check(!a.auto.giveCode(ask1, code1.code, now1 + 30, 30), "ask: an answered ask cannot be answered again")
+
+    val ask2 = m.auto.askCode("asked.example", "ask")!!
+    check(ask2 != ask1 && eventually { b.codeAsks.any { it.id == ask2 } }, "ask: a new ask after the answer")
+    check(b.auto.declineAsk(ask2) && eventually { m.auto.myAsk(ask2)?.state == MyAsk.State.DECLINED }, "ask: B's Decline reaches M")
+    check(eventually { ask2 in a.asksDone }, "ask: and the ask leaves A")
+
+    val stray = m.auto.askCode("private.example", "p")!!
+    Thread.sleep(1_000)
+    check(listOf(a, b).none { d -> d.codeAsks.any { it.id == stray } }, "ask: a login not shared with M is never shown")
+    check(listOf(a, b).none { d -> d.codeAsks.any { it.host == unshared.host } }, "ask: nor anything about it")
+
     // ---- a guest the host turns away during a QR session tries again ----
     m.biometrics()
     m.quick.saveLocked("retry.example", "r", "r3try")
@@ -679,8 +712,43 @@ fun autoSyncTest(net: LocalNet) {
         "auto: a QR unlock works while automatic hosts are on the network (the guest gets past them) ($hq2o / $gq2o)")
 
     // ---- an owner in its decoy vault answers sync_none; the device and the member keep everything ----
+    // As Lock's "Update quick access" does: the new site (asked.example) is in each quick store before it locks.
+    listOf(a, b).forEach { d -> d.quick.noteEntries(d.vault!!.vaultBytes, d.entries(), d.vault); d.biometrics(); d.quick.rebuildIfApproved() }
     listOf(a, b, c).forEach { it.lock() }
     check(eventually { net.autoAds.size == 3 }, "auto: every phone, locked, still advertises (for the other locked phones)")
+
+    // ---- a member's ask with every owner device locked: two of them answer (SPEC.md 6.30) ----
+    listOf(a, b).forEach { it.codeAsks.clear() }
+    val ask3 = m.auto.askCode("asked.example", "ask")!!
+    check(eventually { listOf(a, b).all { d -> d.codeAsks.any { it.id == ask3 } } }, "ask, locked: both locked owner phones show M's ask")
+    a.biometrics()
+    val aAskPiece = a.quick.lookup("asked.example").single { it.username == "ask" }.totp!!
+    check(aAskPiece.piece.toInt() != 0 && a.auto.sendAskPiece(ask3, aAskPiece), "ask, locked: A's Send code sends its piece with the ask")
+    check(eventually { b.askPieces.any { it.first.id == ask3 && it.second == aAskPiece } }, "ask, locked: B asks for its own approval with A's piece")
+    b.biometrics()
+    val joinedAsk = b.quick.codeWith("asked.example", "ask", b.auto.askPiece(ask3)!!)!!
+    val now3 = nowSeconds()
+    val code3 = totpCode(joinedAsk, now3.toULong())
+    check(code3.code == totpCode(askTotp, now3.toULong()).code && b.auto.giveCode(ask3, code3.code, now3 + code3.secondsRemaining.toLong(), code3.period.toLong()),
+        "ask, locked: B joins the two pieces into the login's code and sends it")
+    check(eventually { m.auto.myAsk(ask3)?.state == MyAsk.State.GIVEN && m.auto.myAsk(ask3)!!.code == code3.code }, "ask, locked: M gets the code")
+    check(eventually { ask3 in a.asksDone } && a.auto.memberAsks().none { it.id == ask3 } && eventually { a.auto.codesUnacked == 0 },
+        "ask, locked: the ask leaves A, and A's piece is not sent again")
+    // Rate: 10 an hour per member and device. A took 3 (ask1 to ask3); the stray one was not taken, so not counted.
+    val more = (1..7).map { i ->
+        val id = m.auto.askCode("asked.example", "ask")!!
+        check(eventually { a.codeAsks.any { it.id == id } }, "ask: ask ${3 + i} of the hour reaches A")
+        a.auto.declineAsk(id)
+        check(eventually { m.auto.myAsk(id)?.state == MyAsk.State.DECLINED }, "ask: and is declined")
+        id
+    }
+    val eleventh = m.auto.askCode("asked.example", "ask")!!
+    check(eleventh !in more && eventually { b.codeAsks.any { it.id == eleventh } }, "ask: the 11th reaches B, which has taken fewer")
+    Thread.sleep(1_000)
+    check(a.codeAsks.none { it.id == eleventh }, "ask: A shows at most 10 asks from M an hour")
+    b.auto.declineAsk(eleventh)
+    check(eventually { m.auto.myAsk(eleventh)?.state == MyAsk.State.DECLINED }, "ask: B answers it")
+
     c.biometrics()
     c.quick.saveLocked("waits.example", "w", "w8")
     val cPackage = c.store.devicePackage

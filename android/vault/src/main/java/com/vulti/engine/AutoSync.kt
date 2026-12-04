@@ -64,7 +64,59 @@ interface AutoSyncListener {
      * Keep it in memory only, for a short while.
      */
     fun onCodePiece(host: String, username: String, piece: Totp) {}
+    /**
+     * A member asks this device for a shared login's one-time code (SPEC.md
+     * 6.30): show it first, with Send code ([AutoSync.giveCode], or while
+     * locked [AutoSync.sendAskPiece]) and Decline ([AutoSync.declineAsk]).
+     */
+    fun onCodeAsk(ask: MemberAsk) {}
+    /**
+     * Another device of the vault approved [ask] while locked and sent its
+     * piece: this device's Send code joins it with its own and gives the code.
+     */
+    fun onCodeAskPiece(ask: MemberAsk, piece: Totp) {}
+    /** The ask [id] was answered on another device, by the member, or ran out: its prompt goes. */
+    fun onCodeAskDone(id: String) {}
+    /** A member: the answer to its ask came ([MyAsk]). */
+    fun onCodeAnswer(ask: MyAsk) {}
 }
+
+/** How long a member's ask for a code stays open (SPEC.md 6.30). */
+const val ASK_MS = 120_000L
+/** How many asks a member may make of one owner device in an hour; more are dropped. */
+internal const val ASKS_PER_HOUR = 10
+
+/** A member's ask for a login's code, as an owner device shows it (SPEC.md 6.30). */
+data class MemberAsk(
+    val id: String, val host: String, val username: String,
+    /** The member's name, as the owner's vault knows it (or its hello says, while locked). */
+    val member: String,
+    /** The agent's name, for an ask from vulti-agent; "" from a person. */
+    val agent: String,
+    val atMs: Long,
+)
+
+/** A member's own ask and its answer (SPEC.md 6.30). */
+data class MyAsk(
+    val id: String, val host: String, val username: String, val atMs: Long,
+    val state: State = State.ASKING,
+    /** The code, once given; with [next], the following period's. */
+    val code: String = "", val untilSec: Long = 0, val next: String = "", val period: Long = 30,
+) {
+    enum class State { ASKING, GIVEN, DECLINED, ENDED }
+
+    /** The code good now and its whole seconds left, or null (none, or run out). */
+    fun current(nowSec: Long = System.currentTimeMillis() / 1000): Pair<String, Long>? {
+        if (state != State.GIVEN) return null
+        if (nowSec < untilSec) return code to (untilSec - nowSec)
+        if (next.isEmpty()) return null
+        val end = untilSec + period
+        return if (nowSec < end) next to (end - nowSec) else null
+    }
+}
+
+/** The six-to-eight-digit code of a `code_give`, else null. */
+internal fun askCode(v: Any?): String? = (v as? String)?.takeIf { it.length in 6..8 && it.all(Char::isDigit) }
 
 /** How long a code piece is sent again until acknowledged, and how long its id is remembered where it came (SPEC.md 6.23). */
 internal const val CODE_KEEP_MS = 600_000L
@@ -190,12 +242,17 @@ class AutoSync(
             .map { KeptMember(it.id, it.identity, it.key) }.take(MAX_KEPT_MEMBERS)
     } catch (_: Exception) { emptyList() }
 
+    /** The shared logins with a code, hashed ([codeLoginHash]); null if they cannot be listed now. */
+    private fun codeLoginHashes(s: VaultSession): List<String>? =
+        try { s.sharedCodeLogins().map { codeLoginHash(it.first, it.second) }.take(MAX_CODE_LOGINS) } catch (_: Exception) { null }
+
     private fun keepUp() {
         val s = session ?: return
         if (s.isLocked || s.isDecoy || !s.ready || !keepingUp.compareAndSet(false, true)) return
         try {
             if (!vaults.isMain(s.vaultBytes)) return
-            vaults.keepMembers(s.vaultBytes, keptMembers(s))
+            // With the shared logins that have a code, so a locked device takes a member's ask for one (SPEC.md 6.30).
+            vaults.keepMembers(s.vaultBytes, keptMembers(s), codeLoginHashes(s))
             // The others' activity boxes, passed here while locked: into the vault (each read once while it is the same).
             vaults.peerBoxes().forEach { (id, b) -> s.takeActivityBox(b.box, id) }
             val carried = vaults.memberSaves()
@@ -232,7 +289,7 @@ class AutoSync(
             if (browsing && (restart || !wantBrowse)) {
                 try { browser.stop() } catch (_: Exception) {}
                 browsing = false
-                seen.clear()
+                seen.clear(); instances.clear()
             }
             if (wantBrowse && !browsing) {
                 browsing = true
@@ -257,6 +314,8 @@ class AutoSync(
         synchronized(lock) {
             if (!running || !browsing || inst.name == instance || !seen.add(inst.name)) return
             gen = generation
+            instances[inst.name] = inst
+            connecting.add(inst.name)
         }
         thread(name = "vulti-auto-guest", isDaemon = true) {
             try {
@@ -264,10 +323,24 @@ class AutoSync(
                     try { FrameConnection.connect(inst.address) } catch (_: Exception) { null }
                 }
             } catch (t: Throwable) { note("guest: ${t::class.java.simpleName}") }
+            finally { connecting.remove(inst.name) }
         }
     }
 
-    private fun lost(name: String) { synchronized(lock) { seen.remove(name) } }
+    /** The local instances seen, by name, for [seeAgain]. */
+    private val instances = ConcurrentHashMap<String, SyncInstance>()
+    /** Instances with a guest connection under way or open now. */
+    private val connecting = ConcurrentHashMap.newKeySet<String>()
+
+    /** Every instance seen with no connection now is connected again at once (a member's ask for a code), not at its next retry. */
+    private fun seeAgain() {
+        val again = synchronized(lock) {
+            instances.values.filter { it.name !in connecting && it.name in seen }.onEach { seen.remove(it.name) }
+        }
+        again.forEach { found(it) }
+    }
+
+    private fun lost(name: String) { synchronized(lock) { seen.remove(name); instances.remove(name) } }
 
     /**
      * The tailcat addresses to dial, by session key: the vault's other
@@ -434,6 +507,7 @@ class AutoSync(
                         onEnd = { linked.remove(gid, token); links.remove(l) }, peerId = gid)
                     l.onCodePiece = { m, reply -> takeCodePiece(m, reply) }
                     l.onCodeAck = { codeAcked(it) }
+                    l.onAskDone = { askDone(it) }
                     links.add(l)
                     try { listener.onLink(l) } catch (_: Exception) {}
                     l.start()
@@ -594,11 +668,12 @@ class AutoSync(
                             if (m?.type == "bye") { open = false; break }
                             if (m?.type == "code_piece") { if (ownDevices) takeCodePiece(m) { send(it) } }
                             else if (m?.type == "code_piece_ack") { if (ownDevices) codeAcked(m) }
+                            else if (m?.type == "code_ask_done") { if (ownDevices) askDone(m) }
                             else if (m != null && pipe?.handle(m) != true) handle(m)
                         }
                         is Channel.Closed -> { open = false; break }
                         changedEvent -> onChanged()
-                        tickEvent -> onTick()
+                        tickEvent -> { sweepAsks(); onTick() }
                         byeEvent -> { try { send(mapOf("t" to "bye")) } catch (_: Exception) {}; open = false; break }
                         is CodePiece -> send(e.message)
                         else -> {}
@@ -855,10 +930,14 @@ class AutoSync(
      * passed. A whole code is never sent. True if at least one device was
      * there to send to now.
      */
-    fun sendCodePiece(host: String, username: String, piece: Totp): Boolean {
+    fun sendCodePiece(host: String, username: String, piece: Totp): Boolean = sendCodePiece(host, username, piece, null)
+
+    /** [ask]: `{"id","member","agent"}`, a piece sent to approve a member's ask (SPEC.md 6.30). */
+    private fun sendCodePiece(host: String, username: String, piece: Totp, ask: Map<String, Any?>?): Boolean {
         if (piece.piece.toInt() == 0) return false
         val id = java.util.UUID.randomUUID().toString()
-        val m = CodePiece(mapOf("t" to "code_piece", "id" to id, "host" to host, "username" to username, "totp" to codePieceJson(piece)))
+        val m = CodePiece(mapOf("t" to "code_piece", "id" to id, "host" to host, "username" to username, "totp" to codePieceJson(piece)) +
+            (if (ask != null) mapOf("ask" to ask) else emptyMap()))
         val others = rosterAndMe()?.let { (r, me) -> r.keys - me }.orEmpty()
         synchronized(codesSent) { dropOldSent(); codesSent[id] = CodeSent(m.message, System.currentTimeMillis(), others) }
         val to = codeSessions.toList()
@@ -941,7 +1020,30 @@ class AutoSync(
             if (before?.second == true) { ackFor(id)?.let { try { reply(it) } catch (_: Exception) {} }; return }
             if (before != null) return
         }
+        val ask = m["ask"] as? Map<*, *>
+        if (ask != null) { takeAskPiece(ask, host, username, piece); return }
         try { listener.onCodePiece(host, username, piece) } catch (_: Exception) {}
+    }
+
+    /**
+     * A piece another device of the vault sent to approve a member's ask: this
+     * device shows "Send <member> the 2FA code?" (or, holding the same ask
+     * from the member, its Send code now joins the pieces).
+     */
+    private fun takeAskPiece(o: Map<*, *>, host: String, username: String, piece: Totp) {
+        val id = (o["id"] as? String)?.takeIf { it.length in 1..64 } ?: return
+        val member = (o["member"] as? String)?.trim()?.take(64)?.ifEmpty { null } ?: "a member"
+        val agent = (o["agent"] as? String)?.trim()?.take(64) ?: ""
+        val ask = synchronized(asksHeld) {
+            if (id in asksDone) null
+            else {
+                val h = asksHeld.getOrPut(id) { HeldAsk(MemberAsk(id, host, username, member, agent, System.currentTimeMillis()), "", null) }
+                h.piece = piece
+                h.ask
+            }
+        }
+        // Not acknowledged: it comes again on each session until the ask is answered (code_ask_done).
+        if (ask != null) try { listener.onCodeAskPiece(ask, piece) } catch (_: Exception) {}
     }
 
     /**
@@ -960,6 +1062,268 @@ class AutoSync(
             codeSessions.toList().forEach { it.sendCode(CodePiece(ack)) }
             links.toList().forEach { it.sendCodePiece(ack) }
         }
+    }
+
+    // ------------------------------------- a member asking for a code (SPEC.md 6.30)
+
+    /** An ask taken here: [conn] is the member's session that brought it (null: it came as a piece from another device of the vault). */
+    private class HeldAsk(val ask: MemberAsk, val memberId: String, @Volatile var conn: Conn?) {
+        @Volatile var piece: Totp? = null
+    }
+
+    /** Owner: open asks, by id. Under its own lock. */
+    private val asksHeld = LinkedHashMap<String, HeldAsk>()
+    /** Owner: ids answered, declined or ended here, with when ([ASK_MS]): never shown again. */
+    private val asksDone = HashMap<String, Long>()
+    /** Owner: when each member asked, for [ASKS_PER_HOUR]. */
+    private val asksRate = HashMap<String, ArrayDeque<Long>>()
+
+    /** The asks open here now, oldest first. */
+    fun memberAsks(): List<MemberAsk> = synchronized(asksHeld) { asksHeld.values.map { it.ask } }
+
+    /** The piece another device of the vault sent for [id] (its approval while locked), or null. */
+    fun askPiece(id: String): Totp? = synchronized(asksHeld) { asksHeld[id]?.piece }
+
+    private fun askHeldHere(id: String, conn: Conn): Boolean = synchronized(asksHeld) { asksHeld[id]?.conn === conn }
+
+    /** A member's session ended: its asks stay (answered through another device), without a way back here. */
+    private fun dropConn(conn: Conn) = synchronized(asksHeld) { asksHeld.values.forEach { if (it.conn === conn) it.conn = null } }
+
+    /**
+     * An ask from the member [memberId] ([name]) on [conn]; [unlocked]: the
+     * unlocked vault, else this device is locked. Taken only for a shared
+     * login with a code, one open per member and login, [ASKS_PER_HOUR];
+     * anything else is dropped unanswered. Returns its id when this session
+     * now holds it (new, or the same ask again).
+     */
+    private fun takeAsk(o: Any?, memberId: String, name: String, conn: Conn, unlocked: VaultSession?): String? {
+        val m = o as? Map<*, *> ?: return null
+        val id = (m["id"] as? String)?.takeIf { it.length in 1..64 } ?: return null
+        val host = (m["host"] as? String)?.takeIf { it.length in 1..253 } ?: return null
+        val username = (m["username"] as? String)?.takeIf { it.length <= 1024 } ?: return null
+        val agent = (m["agent"] as? String)?.trim()?.take(64) ?: ""
+        val now = System.currentTimeMillis()
+        // The site as the member's package has it, or the same site written another way.
+        val norm = try { siteToHost(host) } catch (_: Exception) { null } ?: host
+        val shared = try {
+            if (unlocked != null) unlocked.sharedCodeLogins().any { (h, u) ->
+                u == username && (h == host || (try { siteToHost(h) } catch (_: Exception) { null } ?: h) == norm)
+            } else vaults.codeLoginKnown(host, username) || vaults.codeLoginKnown(norm, username)
+        } catch (_: Exception) { false }
+        if (!shared) return null
+        val new = synchronized(asksHeld) {
+            asksDone.values.removeIf { now - it >= ASK_MS }
+            if (id in asksDone) return null
+            val held = asksHeld[id]
+            if (held != null) {
+                if (held.memberId != memberId && held.memberId.isNotEmpty()) return null
+                held.conn = conn
+                return id
+            }
+            if (asksHeld.values.any { it.memberId == memberId && it.ask.host == host && it.ask.username == username }) return null
+            val times = asksRate.getOrPut(memberId) { ArrayDeque() }
+            while (times.isNotEmpty() && now - times.first() >= 3_600_000L) times.removeFirst()
+            if (times.size >= ASKS_PER_HOUR) return null
+            times.addLast(now)
+            HeldAsk(MemberAsk(id, host, username, name, agent, now), memberId, conn).also { asksHeld[id] = it }
+        }
+        note("code ask taken")
+        try { listener.onCodeAsk(new.ask) } catch (_: Exception) {}
+        return id
+    }
+
+    /** `code_ask_end` from the member: answered by another device, or it gave up. */
+    private fun askEnded(id: String?, memberId: String) {
+        id ?: return
+        val gone = synchronized(asksHeld) {
+            val h = asksHeld[id]?.takeIf { it.memberId == memberId } ?: return
+            asksHeld.remove(id); asksDone[id] = System.currentTimeMillis(); h
+        }
+        try { listener.onCodeAskDone(gone.ask.id) } catch (_: Exception) {}
+    }
+
+    /** About once a second: asks older than [ASK_MS] end. */
+    private fun sweepAsks() {
+        val now = System.currentTimeMillis()
+        val gone = synchronized(asksHeld) {
+            if (asksHeld.isEmpty()) return
+            val old = asksHeld.values.filter { now - it.ask.atMs >= ASK_MS }
+            old.forEach { asksHeld.remove(it.ask.id); asksDone[it.ask.id] = now }
+            old
+        }
+        gone.forEach { try { listener.onCodeAskDone(it.ask.id) } catch (_: Exception) {} }
+    }
+
+    /** To the vault's other devices, on every session and link open now. */
+    private fun toOwnDevices(m: JsonObject) {
+        codeSessions.toList().forEach { it.sendCode(CodePiece(m)) }
+        links.toList().forEach { it.sendCodePiece(m) }
+    }
+
+    private fun giveMessage(id: String, code: String, untilSec: Long, period: Long, next: String?): JsonObject =
+        mapOf("t" to "code_give", "id" to id, "code" to code, "until" to untilSec, "period" to period) +
+            (if (next.isNullOrEmpty()) emptyMap() else mapOf("next" to next))
+
+    /**
+     * Send code, while locked, on a device without the vault's code: its
+     * [piece] of the login's code goes to the vault's other devices with the
+     * ask, as a Get's would; one of them gives the code after its own
+     * approval. True if a device was there to send to now.
+     */
+    fun sendAskPiece(id: String, piece: Totp): Boolean {
+        val held = synchronized(asksHeld) { asksHeld[id] } ?: return false
+        return sendCodePiece(held.ask.host, held.ask.username, piece,
+            mapOf("id" to id, "member" to held.ask.member, "agent" to held.ask.agent))
+    }
+
+    /**
+     * Send code, with the code made here ([code], good until [untilSec], and
+     * [next] for the period after when it is about to run out): to the
+     * member, and to the vault's other devices, which pass it on if they
+     * hold the member's session and drop the ask. Recorded in the activity
+     * log. False if the ask is no longer open.
+     */
+    fun giveCode(id: String, code: String, untilSec: Long, period: Long, next: String? = null): Boolean {
+        val held = synchronized(asksHeld) {
+            asksHeld.remove(id)?.also { asksDone[id] = System.currentTimeMillis() }
+        } ?: return false
+        held.conn?.sendCode(CodePiece(giveMessage(id, code, untilSec, period, next)))
+        dropAskPieces(id)
+        toOwnDevices(mapOf("t" to "code_ask_done", "id" to id, "code" to code, "until" to untilSec, "period" to period) +
+            (if (next.isNullOrEmpty()) emptyMap() else mapOf("next" to next)))
+        recordGiven(held.ask)
+        return true
+    }
+
+    /**
+     * Send code from a whole code [t] (the unlocked vault's, one kept on one
+     * device, or two pieces joined): its current code, with the next one when
+     * it has under 5 seconds left.
+     */
+    fun giveCodeOf(id: String, t: Totp, nowSec: Long = System.currentTimeMillis() / 1000): Boolean {
+        val c = try { totpCode(t, nowSec.toULong()) } catch (_: Exception) { return false }
+        val left = c.secondsRemaining.toLong()
+        val next = if (left < 5) totpCode(t, (nowSec + left).toULong()).code else null
+        return giveCode(id, c.code, nowSec + left, c.period.toLong(), next)
+    }
+
+    /** Decline: the member hears so, and the vault's other devices drop the ask. */
+    fun declineAsk(id: String): Boolean {
+        val held = synchronized(asksHeld) {
+            asksHeld.remove(id)?.also { asksDone[id] = System.currentTimeMillis() }
+        } ?: return false
+        held.conn?.sendCode(CodePiece(mapOf("t" to "code_declined", "id" to id)))
+        dropAskPieces(id)
+        toOwnDevices(mapOf("t" to "code_ask_done", "id" to id, "declined" to true))
+        return true
+    }
+
+    /** The ask's pieces sent from here are not sent again. */
+    private fun dropAskPieces(id: String) = synchronized(codesSent) {
+        codesSent.values.removeIf { ((it.message["ask"] as? Map<*, *>)?.get("id")) == id }
+    }
+
+    /** `code_ask_done` from another device of the vault: pass the answer on to the member if its session is here, and drop the ask. */
+    private fun askDone(m: JsonObject) {
+        val id = (m["id"] as? String)?.takeIf { it.length in 1..64 } ?: return
+        dropAskPieces(id)
+        val held = synchronized(asksHeld) {
+            if (id in asksDone) return
+            asksDone[id] = System.currentTimeMillis()
+            asksHeld.remove(id)
+        } ?: return
+        val code = askCode(m["code"])
+        val msg = if (m["declined"] == true) mapOf("t" to "code_declined", "id" to id)
+            else if (code != null) giveMessage(id, code, number(m["until"]), number(m["period"]).coerceIn(1, 3600), askCode(m["next"]))
+            else null
+        if (msg != null) held.conn?.sendCode(CodePiece(msg))
+        try { listener.onCodeAskDone(id) } catch (_: Exception) {}
+    }
+
+    /** "2FA code for <site> sent to <member>" in the activity log: the unlocked vault's, or the locked box. */
+    private fun recordGiven(ask: MemberAsk) {
+        try {
+            val s = session?.takeIf { !it.isLocked }
+            if (s != null) s.note("code_given", ask.member, site = ask.host)
+            else vaults.recordActivity("code_given", ask.host, ask.member)
+        } catch (_: Exception) {}
+    }
+
+    // member side
+
+    /** The member's sessions with its owner's devices, open now. */
+    private val memberConns = CopyOnWriteArrayList<MemberGuest>()
+    /** A member's own asks, by id ([ASK_MS] after asking, then dropped). */
+    private val myAsks = LinkedHashMap<String, MyAsk>()
+
+    /** The asks still waiting, as `share_hello`'s `asks` and `code_ask` carry them. */
+    private fun openAsks(): List<JsonObject> = synchronized(myAsks) {
+        endOldAsks()
+        myAsks.values.filter { it.state == MyAsk.State.ASKING }.map { askJson(it) }
+    }
+
+    private val askAgents = HashMap<String, String>()
+
+    private fun askJson(a: MyAsk): JsonObject = mapOf("id" to a.id, "host" to a.host, "username" to a.username) +
+        (askAgents[a.id]?.takeIf { it.isNotEmpty() }?.let { mapOf("agent" to it) } ?: emptyMap())
+
+    private fun myAskOpen(id: String): Boolean = synchronized(myAsks) { endOldAsks(); myAsks[id]?.state == MyAsk.State.ASKING }
+
+    /** Under myAsks' lock: asks with no answer after [ASK_MS] end; any older than [CODE_KEEP_MS] go. */
+    private fun endOldAsks() {
+        val now = System.currentTimeMillis()
+        myAsks.values.removeIf { now - it.atMs >= CODE_KEEP_MS }
+        askAgents.keys.retainAll(myAsks.keys)
+        myAsks.replaceAll { _, a -> if (a.state == MyAsk.State.ASKING && now - a.atMs >= ASK_MS) a.copy(state = MyAsk.State.ENDED) else a }
+    }
+
+    /**
+     * A member asks its owner's devices for [host] / [username]'s code (a
+     * shared login the owner keeps a code for; SPEC.md 6.30), [agent]: the
+     * agent's name for vulti-agent. Sent on every session with an owner
+     * device open now and in the hello of every one that starts while it
+     * waits; the owner devices are dialed now. The same login asked again
+     * while waiting gives the same ask. Null without a membership.
+     */
+    fun askCode(host: String, username: String, agent: String = ""): String? {
+        if (vaults.membership() == null) return null
+        val a = synchronized(myAsks) {
+            endOldAsks()
+            myAsks.values.firstOrNull { it.host == host && it.username == username && it.state == MyAsk.State.ASKING }?.let {
+                if (running) { seeAgain(); startDialing() }
+                return it.id
+            }
+            val a = MyAsk(java.util.UUID.randomUUID().toString(), host, username, System.currentTimeMillis())
+            myAsks[a.id] = a
+            askAgents[a.id] = agent.trim().take(64)
+            a
+        }
+        val m = mapOf("t" to "code_ask") + askJson(a)
+        memberConns.toList().forEach { it.post(m) }
+        if (running) { seeAgain(); startDialing() }
+        return a.id
+    }
+
+    /** The member's ask [id] and its answer now, or null (unknown, or long gone). */
+    fun myAsk(id: String): MyAsk? = synchronized(myAsks) { endOldAsks(); myAsks[id] }
+
+    /** The first `code_give` or `code_declined` for an open ask is its answer; the other owner devices hear it ended. */
+    private fun takeAnswer(m: JsonObject, from: MemberGuest) {
+        val id = m["id"] as? String ?: return
+        val answered = synchronized(myAsks) {
+            endOldAsks()
+            val a = myAsks[id]?.takeIf { it.state == MyAsk.State.ASKING } ?: return
+            val b = if (m.type == "code_declined") a.copy(state = MyAsk.State.DECLINED)
+                else {
+                    val code = askCode(m["code"]) ?: return
+                    a.copy(state = MyAsk.State.GIVEN, code = code, untilSec = number(m["until"]),
+                        next = askCode(m["next"]) ?: "", period = number(m["period"]).coerceIn(1, 3600))
+                }
+            myAsks[id] = b
+            b
+        }
+        memberConns.toList().filter { it !== from }.forEach { it.post(mapOf("t" to "code_ask_end", "id" to id)) }
+        try { listener.onCodeAnswer(answered) } catch (_: Exception) {}
     }
 
     /** Host while locked, for another locked device of the vault: each carries the other's saves, and each sends the other the records it lacks. */
@@ -1005,17 +1369,32 @@ class AutoSync(
      * then (`share_held`).
      */
     private inner class LockedMemberHost(ch: Channel, q: LinkedBlockingQueue<Any>, val member: KeptMember) : Conn(ch, q) {
+        /** The member's asks for a code this session holds: it stays open until they are answered (SPEC.md 6.30). */
+        private var holding: List<String> = emptyList()
+        private var name = "a member"
+
+        override fun onTick() {
+            if (holding.isNotEmpty() && holding.none { askHeldHere(it, this) }) finish()
+        }
+
+        override fun onEnd() { dropConn(this) }
+
         override fun handle(m: JsonObject) {
+            if (m.type == "code_ask") { if (holding.isNotEmpty()) takeAsk(m, member.id, name, this, null)?.let { holding = holding + it }; return }
+            if (m.type == "code_ask_end") { askEnded(m["id"] as? String, member.id); return }
             if (m.type != "share_hello") return
             val key = try { m.bytes("key") } catch (_: Exception) { ByteArray(0) }
             if (m["member"] != member.id || !key.contentEquals(member.key)) { finish(mapOf("t" to "sync_none")); return }
-            val name = (m["name"] as? String)?.trim()?.take(64)?.ifEmpty { null } ?: "a member"
+            name = (m["name"] as? String)?.trim()?.take(64)?.ifEmpty { null } ?: "a member"
             val kept = try {
                 // `notes` beside `saves`: the member's notes for the owner's devices; the one for this device lists the save here.
                 vaults.keepMemberSaves(Vaults.memberSavesWithNotes(m["saves"], m["notes"]), member.id, ownKey()) { carriedNote(name) }
             } catch (_: Exception) { 0 }
             if (kept > 0) listener.onDeviceSynced(System.currentTimeMillis())
-            finish(mapOf("t" to "share_held"))
+            holding = (m["asks"] as? List<*>).orEmpty().take(8).mapNotNull { takeAsk(it, member.id, name, this, null) }
+            if (holding.isEmpty()) finish(mapOf("t" to "share_held"))
+            // Open until this device's user answers (or they run out).
+            else send(mapOf("t" to "share_held", "asks" to holding))
         }
     }
 
@@ -1153,7 +1532,9 @@ class AutoSync(
             // How many changes the guest has not seen (SPEC.md 6.26): sent beside the package, in the session only.
             // And the vault's phone members, public keys only, so the guest lets them in while locked.
             val news = (seen?.let { (at, mine) -> try { mapOf("news" to newsFor(session.contents, at, mine)) } catch (_: Exception) { null } } ?: emptyMap()) +
-                mapOf("members" to keptMembers(session).map { it.toJson() })
+                mapOf("members" to keptMembers(session).map { it.toJson() }) +
+                // And which shared logins have a code (hashes only), for a member's ask while locked (SPEC.md 6.30).
+                mapOf("codeLogins" to codeLoginHashes(session))
             if (last != null && last.second == now) {
                 if (onlyIfChanged) { if (news.isNotEmpty() && news != lastNews) { send(mapOf("t" to "device_same") + news); lastNews = news }; return }
                 if (guestSeq == last.first) { send(mapOf("t" to "device_same") + news); lastNews = news; return }
@@ -1181,11 +1562,13 @@ class AutoSync(
         }
 
         override fun begin() { session.listeners.add(vl) }
-        override fun onEnd() { session.listeners.remove(vl) }
+        override fun onEnd() { session.listeners.remove(vl); dropConn(this) }
 
         override fun handle(m: JsonObject) {
             when (m.type) {
                 "share_hello" -> { if (hello == null && member == null) { hello = m; serveHello() } }
+                "code_ask" -> member?.let { takeAsk(m, it.id, it.name, this, session) }
+                "code_ask_end" -> member?.let { askEnded(m["id"] as? String, it.id) }
                 "share_done" -> {
                     val (d, v) = pending ?: return
                     pending = null
@@ -1211,6 +1594,7 @@ class AutoSync(
             member = known
             try { session.takeIn(decodeAll(h["saves"]).filter { it.size <= MAX_SHARE_SAVE }) } catch (_: Exception) {}
             sendShare(heldSeq(h))
+            (h["asks"] as? List<*>).orEmpty().take(8).forEach { takeAsk(it, known.id, known.name, this, session) }
         }
 
         private fun sendShare(after: Long) {
@@ -1342,6 +1726,7 @@ class AutoSync(
                     onEnd = { linked.remove(hid, t); links.remove(l) }, peerId = hid, pending = listOf(first))
                 l.onCodePiece = { m, reply -> takeCodePiece(m, reply) }
                     l.onCodeAck = { codeAcked(it) }
+                    l.onAskDone = { askDone(it) }
                 handedOver = true
                 token = null
                 links.add(l)
@@ -1426,7 +1811,10 @@ class AutoSync(
 
         /** `news`: changes on the other devices this one has not seen (SPEC.md 6.26), for the locked home; and the vault's members. */
         private fun takeNews(m: JsonObject) {
-            (m["members"] as? List<*>)?.let { l -> try { vaults.keepMembers(main, l.take(MAX_KEPT_MEMBERS).mapNotNull { KeptMember.from(it) }) } catch (_: Exception) {} }
+            (m["members"] as? List<*>)?.let { l -> try {
+                vaults.keepMembers(main, l.take(MAX_KEPT_MEMBERS).mapNotNull { KeptMember.from(it) },
+                    (m["codeLogins"] as? List<*>)?.filterIsInstance<String>()?.filter { it.length == 64 })
+            } catch (_: Exception) {} }
             val n = (m["news"] as? Number)?.takeIf { it !is Double }?.toLong() ?: return
             try { vaults.saveNews(n.coerceIn(0, 1_000_000).toInt()) } catch (_: Exception) {}
         }
@@ -1486,15 +1874,28 @@ class AutoSync(
      */
     private inner class MemberGuest(ch: Channel, q: LinkedBlockingQueue<Any>, val m: Membership, val unlocked: Boolean, val host: ByteArray) : Conn(ch, q) {
         private var sentIds: List<String>? = null
+        /** A locked owner device holds these asks of ours: the session stays open while one is still asking. */
+        private var held: List<String> = emptyList()
+
+        fun post(msg: JsonObject) = sendCode(CodePiece(msg))
+
+        override fun onTick() {
+            if (held.isNotEmpty() && held.none { myAskOpen(it) }) finish()
+        }
+
+        override fun onEnd() { memberConns.remove(this) }
 
         override fun begin() {
+            memberConns.add(this)
             val saves = vaults.sharedSaves()
             sentIds = saves.map { it.first }
             send(mapOf("t" to "sync_hello", "mark" to m.mark, "device" to 0, "unlocked" to unlocked, "member" to m.member) + tcField())
             send(mapOf("t" to "share_hello", "name" to myName, "key" to B64.encode(m.key), "member" to m.member,
                 "mark" to m.mark, "seq" to m.seq, "saves" to saves.map { B64.encode(it.second) },
                 // Beside `saves`: each save's notes for the owner's devices ({} for none).
-                "notes" to saves.map { it.notes }))
+                "notes" to saves.map { it.notes }) +
+                // Its open asks for a code (SPEC.md 6.30).
+                openAsks().let { if (it.isEmpty()) emptyMap() else mapOf("asks" to it) })
         }
 
         override fun handle(msg: JsonObject) {
@@ -1503,7 +1904,12 @@ class AutoSync(
             when (msg.type) {
                 "sync_none" -> finish()
                 // A locked owner device keeps a copy; this device keeps its own until an unlocked one takes them.
-                "share_held" -> finish()
+                // Holding an ask of ours, it stays open for the answer.
+                "share_held" -> {
+                    held = (msg["asks"] as? List<*>).orEmpty().filterIsInstance<String>().filter { myAskOpen(it) }
+                    if (held.isEmpty()) finish()
+                }
+                "code_give", "code_declined" -> takeAnswer(msg, this)
                 "share_removed" -> {
                     vaults.leave()
                     finish()

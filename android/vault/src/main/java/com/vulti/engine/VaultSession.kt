@@ -215,8 +215,8 @@ class VaultSession(
     private var decoyActivityDone: String? = null
 
     /** Something that happened while unlocked: into this device's activity record at the next reconcile. */
-    fun note(kind: String, name: String = "", count: Int = 0) {
-        synchronized(lock) { if (!isLocked) pendingActivity += activityEvent(kind, "", name, count.toUInt(), now()) }
+    fun note(kind: String, name: String = "", count: Int = 0, site: String = "") {
+        synchronized(lock) { if (!isLocked) pendingActivity += activityEvent(kind, site, name, count.toUInt(), now()) }
     }
 
     /**
@@ -575,6 +575,10 @@ class VaultSession(
     fun sharedState(): SharedState = contents.shared ?: SharedState(false, emptyList(), emptyList(), 0u, 0u)
 
     /** Ids of what members get: always `sharedLogins` (no files, nothing without a password or a code). */
+    /** The shared logins that have a one-time code, as (host, username): what a member may ask for (SPEC.md 6.30). */
+    fun sharedCodeLogins(): List<Pair<String, String>> =
+        sharedLogins(sharedState(), contents.entries).filter { it.ownerCode }.map { it.host to it.username }
+
     fun sharedIds(): Set<String> = sharedLogins(sharedState(), contents.entries).map { it.id }.toSet()
 
     /**

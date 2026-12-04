@@ -383,6 +383,20 @@ final class AppModel: ObservableObject {
     /// vault view shows its detail and clears this.
     @Published var openEntry: String?
 
+    /// "<member> asks for the 2FA code" (SPEC.md 6.30), on an owner device:
+    /// the oldest ask waiting here, and where its Send code got to.
+    struct MemberAsk: Identifiable, Equatable {
+        enum Phase: Equatable { case waiting, sending, sent, otherDevice, noCode }
+        var ask: CodeAsks.Pending
+        var phase: Phase = .waiting
+        var id: String { ask.id }
+    }
+    @Published var memberAsk: MemberAsk?
+    /// A member's own asks changed (the Get card's Ask for code reads `CodeAsks.shared`).
+    @Published var memberAsks = 0
+    /// Asks closed here after this device sent its piece: not shown again.
+    private var setAsideAsks: Set<String> = []
+
     /// Over any screen. A new ask for another login replaces the one open.
     private func codeArrived(_ p: CodePieces.Piece) {
         codeAsk = CodeAsk(id: p.id, host: p.host, username: p.username, theirs: p.totp, at: p.at)
@@ -434,6 +448,102 @@ final class AppModel: ObservableObject {
         }
     }
 
+    // MARK: a member asking for a code (SPEC.md 6.30)
+
+    /// The owner's waiting asks or the member's own changed.
+    private func codeAsksChanged() {
+        memberAsks += 1
+        let all = CodeAsks.shared.asks()
+        setAsideAsks.formIntersection(all.map(\.id))
+        // One set aside here comes back when another device's piece for it does.
+        let waiting = all.filter { !setAsideAsks.contains($0.id) || $0.theirs != nil }
+        if var cur = memberAsk {
+            if let p = waiting.first(where: { $0.id == cur.ask.id }) {
+                cur.ask = p
+                memberAsk = cur
+                return
+            }
+            // Sent from here: the sheet says so until Done.
+            if cur.phase == .sent { return }
+        }
+        memberAsk = waiting.first.map { MemberAsk(ask: $0) }
+    }
+
+    /// Send code: one user check. Unlocked, the vault's code goes; locked,
+    /// this device's piece goes to another device of the vault (or, with
+    /// that device's piece here, or a code kept on one device, the code).
+    func sendMemberCode() async {
+        guard let cur = memberAsk, cur.phase == .waiting || cur.phase == .noCode else { return }
+        let ask = cur.ask
+        memberAsk?.phase = .sending
+        do {
+            if let device, !device.isLocked {
+                let grant = try await auth.authenticate(reason: "Send \(ask.member) the code for \(ask.host)")
+                grant.invalidate()
+                let e = device.state.contents.entries.first {
+                    $0.isLive && $0.username == ask.username && $0.host == ask.host && $0.totp != nil
+                }
+                if let t = e?.totp, !t.isPiece, CodeAsks.shared.give(ask.id, totp: t) {
+                    if memberAsk?.id == ask.id { memberAsk?.phase = .sent }
+                } else if memberAsk?.id == ask.id { memberAsk?.phase = .noCode }
+                return
+            }
+            guard let quick else { memberAsk?.phase = .waiting; return }
+            let t = try await quick.codeForAsk(site: ask.host, username: ask.username, member: ask.member, theirs: ask.theirs)
+            guard memberAsk?.id == ask.id else { return }
+            guard let t else { memberAsk?.phase = .noCode; return }
+            if t.isPiece {
+                CodeAsks.shared.sendPiece(ask.id, piece: t)
+                if memberAsk?.id == ask.id { memberAsk?.phase = .otherDevice }
+            } else if CodeAsks.shared.give(ask.id, totp: t) {
+                if memberAsk?.id == ask.id { memberAsk?.phase = .sent }
+            } else {
+                memberAsk?.phase = .noCode
+            }
+        } catch is AuthCancelled {
+            if memberAsk?.id == ask.id { memberAsk?.phase = .waiting }
+        } catch {
+            if memberAsk?.id == ask.id { memberAsk?.phase = .waiting }
+            self.error = FailureText.describe(error)
+        }
+    }
+
+    func declineMemberAsk() {
+        guard let cur = memberAsk else { return }
+        if cur.phase != .sent { CodeAsks.shared.decline(cur.ask.id) }
+        memberAsk = nil
+        codeAsksChanged()
+    }
+
+    /// Done after "Code sent": the next waiting ask, if any.
+    func closeMemberAsk() {
+        if let cur = memberAsk { setAsideAsks.insert(cur.id) }
+        memberAsk = nil
+        codeAsksChanged()
+    }
+
+    /// The code went from this device: `code_given` in the activity log.
+    private func noteCodeGiven(site: String, member: String) {
+        if let device, !device.isLocked {
+            let session = device.session
+            Task { await session.note(activityEvent(kind: "code_given", site: site, name: member, count: 0, at: VaultOps.now())) }
+        } else {
+            store.main.recordActivity("code_given", site: site, name: member)
+        }
+    }
+
+    /// Member: Ask for code on a shared login whose code the owner keeps.
+    @discardableResult func askForCode(_ login: FoundLogin) -> String {
+        CodeAsks.shared.ask(host: login.site, username: login.username)
+    }
+
+    /// An ask was made: every owner device this member knows, at once.
+    private func dialOwners() {
+        if autoSync.browser == nil { startAutoSync(); return }
+        autoSync.browser?.again()
+        autoSync.dialer?.round()
+    }
+
     var task: Task<Void, Never>?
     /// Bumped whenever a flow starts or stops; late results of an older
     /// flow are dropped.
@@ -474,6 +584,10 @@ final class AppModel: ObservableObject {
         CodePieces.shared.onArrived { [weak self] p in Task { @MainActor in self?.codeArrived(p) } }
         let main = platform.store.main
         CodePieces.shared.useRoster { main.mainRoster().map { ($0.device, Set($0.roster.keys)) } }
+        // A member asking for a code (SPEC.md 6.30): owner and member side.
+        CodeAsks.shared.watch { [weak self] in Task { @MainActor in self?.codeAsksChanged() } }
+        CodeAsks.shared.onAsk { [weak self] in Task { @MainActor in self?.dialOwners() } }
+        CodeAsks.shared.onGiven { [weak self] site, member in Task { @MainActor in self?.noteCodeGiven(site: site, member: member) } }
         // Pieces left by the AutoFill extension: at launch, when it posts, and when the app comes to the front.
         codesOutWatch = SharedContainer.watchCodesOut { [weak self] in
             Task { @MainActor in self?.sendCodesOut() }

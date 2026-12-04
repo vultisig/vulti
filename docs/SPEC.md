@@ -1037,7 +1037,7 @@ before notes ignores them. The shared digest counts a login's notes only
 when it has some, so a login without notes kept the digest it had. A login with only a code is left out: a code needs two of
 the owner's devices (6.23). A login that has a code carries only that
 fact (`owner_code`), so the member can say a code is needed; inside the
-core it rides as a marker code with no secret, which can never make a code.
+core it rides as a marker code with no secret, which can never make a code. The member can ask the owner for the current code (6.30).
 The record's old `codes` field is kept for
 compatibility and does nothing. It is sealed to the member's device key with the same ECIES
 construction as everything else (AAD `vulti/share/v1`). A hardware
@@ -2244,7 +2244,8 @@ device package (6.5), hold only the receiving device's piece
 is dropped there, so a code saved while locked waits for the next unlock.
 A piece never enters the vault: sealing an entry with one fails, an
 accepted proposal drops it, and a locked Edit keeps the vault's code.
-Members never get codes (6.11).
+Members never get a code's secret or a piece; they can ask the owner for
+the current code (6.30).
 
 **Showing a code.** A Get or a fill on device A finds its piece, which
 shows as "On your other device: open Vulti there". A then sends its piece
@@ -2628,6 +2629,23 @@ cleaned again on the owner's device. Reconcile applies a locked edit
 whose other changes are already the login's at once, with no pending
 save. One that changes more waits as usual, and Update brings its label.
 
+### 6.30 A member asking for a code
+
+A member's shared login whose code the owner keeps shows **Ask for code**
+(the app, the browser extension's popup, and vulti-agent's
+`vulti_need_code`). The ask goes to every owner device the member reaches,
+which shows it first: "<member> asks for the 2FA code · site · username",
+**Send code** or **Decline**. Send code takes one user check; a locked
+device then needs a second of the owner's devices to approve too (it sends
+its piece there, as for Show code), so the rule of 6.23 holds: a code
+needs two of the owner's devices, or one unlocked one. The member gets the
+current six-to-eight-digit code (and the next one near the end of a
+period), never the secret or a piece, kept in memory until it expires.
+Each code sent is in the activity log ("2FA code for site sent to
+<member>"). Only shared logins with a code, only from current members; one
+open ask per member and login, 10 an hour, 2 minutes each. Over the wire:
+docs/APP-PROTOCOL.md "A member asking for a code".
+
 ## 7. Data formats and storage
 
 All serialised objects are JSON via serde unless stated.
@@ -2790,13 +2808,15 @@ Sources: `apple/Shared/Core/BrowserBridge.swift`, `apple/Mac/BrowserService.swif
 | Request | Reply |
 |---|---|
 | `{"type":"status"}` | Mac app: `{"ok":true}`. Dev host: `{"ok":true,"dev":true}`; the popup warns when `dev` is set |
-| `{"type":"query","host":H}` | `{"ok":true,"credentials":[{username,password,totp?}...]}`. `totp`, for a login with a one-time code kept on one device (6.23): `{"code","remaining"}`, the current code and its whole seconds left, worked out by the app (Mac app and desktop app; the dev host sends none). The secret never leaves the app. A login whose code needs two devices has no `totp` but `"codeElsewhere":true`: its piece goes to the vault's other devices (6.23) when the extension fills that login (`used`), not at the query, so a Get on a site with several logins sends no code until one is picked. The app keeps the query's pieces in memory for 60 seconds for that |
+| `{"type":"query","host":H}` | `{"ok":true,"credentials":[{username,password,totp?}...]}`. `totp`, for a login with a one-time code kept on one device (6.23): `{"code","remaining"}`, the current code and its whole seconds left, worked out by the app (Mac app and desktop app; the dev host sends none). The secret never leaves the app. A member's shared login whose code the owner keeps has `"ownerCode":true` and no `totp` (see `code-ask`). A login whose code needs two devices has no `totp` but `"codeElsewhere":true`: its piece goes to the vault's other devices (6.23) when the extension fills that login (`used`), not at the query, so a Get on a site with several logins sends no code until one is picked. The app keeps the query's pieces in memory for 60 seconds for that |
 | `{"type":"save","host":H,"username":U,"password":P}`, optionally `"url":PAGE` | Mac app: `{"ok":true,"locked":Bool}`, where `locked` says it was a locked save. Dev host: `{"ok":true}` |
 | `{"type":"edit","host":H,"username":U,"new_username":N,"password":P}` | The login on H named U gets username N and password P, its notes and code kept, after one user check ("Save H"); no form. Unlocked: the vault's login changes. Locked: a locked Edit (the quick store has it at once; the vault at the next unlock). `{"ok":true,"locked":Bool}`, or an error ("Cancelled", or the login is gone). Not on the dev host |
 | `{"type":"add-code","host":H,"username":U,"images":[PNG...],"text":T}` | Save 2FA code (Mac app and desktop app). `text`, when set, is what the user typed: an `otpauth://` link or a setup key (spaces and dashes dropped, base32, named after H's site). Otherwise `images` are base64 PNGs the extension cut from the visible tab, likeliest QR first (at most 8, read in order); the first QR holding an `otpauth://` link is used. The code goes on H's login named U (empty: H's only login) after one user check ("Save H"), like `edit`; the login's "Code on one device" stays as it was. Unlocked: the vault's login changes, the app comes forward on its page, and it sends its piece of the new code as `code_piece` (6.23), so the vault's other devices show "site · username · 2FA". Locked: a locked Edit, and no code here until the next unlock (its pieces need the vault). `{"ok":true,"locked":Bool,"username":U}`; several logins and no U: `{"ok":false,"error":"pick","usernames":[...]}`; no QR or key: `{"ok":false,"error":"no-code"}`. The secret never comes back to the browser. Not on the dev host |
 | `{"type":"generate"}` | `{"ok":true,"password":P}`: a new password from the forms' Generate, with its kept options. No user check: nothing of the vault goes out. Not on the dev host |
 | `{"type":"used","host":H,"username":U}` | `{"ok":true}`. A login the extension got and filled, noted for Recent as a Copy from a locked Get is (APP-UI.md "Locked home"). The Mac app also sends that login's held code piece (`query`) to the vault's other devices. Not on the dev host |
 | `{"type":"cards","host":H}` | Fill card (6.24; Mac app and desktop app): unlocked only, after one user check ("Fill a card on H"), `{"ok":true,"cards":[{title,holder,number,expiry,cvv}...]}`, the open vault's live card items with a number (digits only), never the PIN; none: `[]`. Locked: `{"ok":false,"error":"locked"}`: no device holds a whole card then. The extension offers **Fill card** when the page has a card number field (autocomplete `cc-number`, or an unmistakable name), fills number, expiry (whole, or month and year), CVV and cardholder in the frames of the tab's own site, and keeps the cards in the open popup only. Not on the dev host |
+| `{"type":"code-ask","host":H,"username":U}` | A member's shared login whose code the owner keeps (`"ownerCode":true` in `query`'s credential, 6.30): the app asks the owner's devices, `{"ok":true,"id":I}`; `{"ok":false,"error"}` when it is not such a login |
+| `{"type":"code-ask-status","id":I}` | `{"ok":true,"state":"asking"\|"given"\|"declined"\|"ended","code"?,"remaining"?}`: `code` and its whole seconds left once given, while it lasts; `ended` when no answer came in 2 minutes or the code ran out. Never starts the app |
 | `{"type":"agent-fill","host":H}` | Mac app: `{"ok":true,"fill":{rotation,form,username,current,new,code?}}` while an agent's rotation is armed for H's site, else `"fill":null` (6.22). The helpers do not start the app for it. Others: an error |
 | `{"type":"agent-filled","rotation":R,"filled":{username,current_password,new_password_fields,code}}` | Mac app: `{"ok":true}`; which fields the extension filled, no values (6.22) |
 | any error | `{"ok":false,"error":"..."}` |

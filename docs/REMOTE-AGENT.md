@@ -14,19 +14,21 @@ agent on the same Mac and never shows it a password.
    chat, a message). On the server, `vulti-agent join '<code>'` answers it
    while the owner's screen still shows it; the owner's device asks "Share
    with <name>?" as for any phone.
-2. **No 2FA codes.** Members never get one-time codes: a code needs two of
-   the owner's devices (SPEC.md 6.23). The agent cannot read one from
-   Vulti.
+2. **No 2FA secrets.** Members never hold a code's secret or a piece of
+   it: a code needs two of the owner's devices (SPEC.md 6.23). The agent
+   can only ask for the current code, which the owner sends or declines.
 3. **Get, Add, Edit on its shared list.** The agent is an ordinary member
    (SPEC.md 6.11): it holds its package, Gets a login for a site, Adds a
    new one, and Edits one (a locked Edit). Adds and Edits reach the owner
    by automatic sync and are taken in as for any member: a new login is
    added and shared; an Edit of an existing login waits as a pending save
    until the owner keeps it (Update) or not.
-4. **The agent pings the owner for 2FA codes, by hand.** When a site asks
-   for a code, the agent asks the owner in its own chat; the owner reads
-   the code in Vulti (two devices, 6.23) and gives it. Vulti adds nothing
-   for this: `vulti_need_code` only tells the agent what to ask.
+4. **The agent asks the owner's devices for a 2FA code.** When a site
+   asks for a code, `vulti_need_code` asks every owner device it reaches
+   (SPEC.md 6.30). The owner's device shows "<name>'s agent asks for the
+   2FA code"; on Send code (with a second device when it is locked) the
+   tool returns the code, within 90 seconds. With no answer or a Decline
+   it says so, and the agent asks the owner in its chat.
 
 ## What the agent sees
 
@@ -92,7 +94,7 @@ locked"). A newer package comes back from an unlocked one.
 | `vulti_label` {id \| site + username, label; or logins} | `logins`: many at once (up to 2,000, each an id or {id \| site + username, label?}), one call, `label` for those without their own. Labels a shared login so the owner can sort by it: finance, work, home, health, shopping, social, entertainment, travel, government, education or other, or a label of the owner's own (24 characters at most). The owner's Vulti applies it with nothing to review (SPEC.md 6.29). |
 | `vulti_note` {id \| site + username, add \| replace + was} | A note on a shared login. `add`: one line (at most 500 characters, newlines made spaces) that goes under the owner's notes as they are when the owner keeps it; nothing else changes. `replace`: all of the notes, refused unless `was` is the notes exactly as `vulti_get` gave them. Agents are told to read first, add a line, and replace only rarely. The owner reviews it as "Note added: …" (SPEC.md 6.20). |
 | `vulti_generate_password` {kind?, words?, length?, symbols?} | A new password, made on the server: 4 words by default, or `kind` "characters" (12 to 64, default 20). |
-| `vulti_need_code` {site} | What to ask the owner for a 2FA code. |
+| `vulti_need_code` {site, username?} | Asks the owner's devices for the login's current 2FA code and waits up to 90 seconds: `{code, remaining}`, or why not (declined, no answer) and what to ask in chat. |
 | `vulti_status` | Its version, who shares, when it last synced, and each save it made (the newest 50): waiting to be delivered, delivered, or, where the owner's package shows it, kept (or kept as a second login: Keep both), with its save id. Saves are listed for 14 days after delivery (`saves.json`, no passwords: a new password only as a SHA-256 check). |
 | `vulti_cancel` {save} | Withdraws a save still waiting to be delivered; replace one by cancelling it and saving again. A cancelled edit puts the login here back to the owner's password, so it is only for a password the site never took. Refused when another edit of the same login waits too. |
 

@@ -30,7 +30,7 @@ const NATIVE_HOST = "com.vulti.host";
 // other. Brave and Chrome read an unpacked popup from disk on every open but
 // keep this worker until the extension reloads; the popup reloads it when
 // the numbers differ (popup.js API).
-const API = 10;
+const API = 11;
 const PENDING_TTL_MS = 5 * 60 * 1000; // a captured login waiting to be saved
 const HELD_TTL_MS = 60 * 1000; // several logins: a minute from the last pick
 const HTTPS_ONLY = "Vulti only works on https pages";
@@ -143,7 +143,9 @@ async function clearPending(tabId) {
 
 // Runs inside the page. Must be self-contained. `code`: the login's current
 // one-time code ("" for none), put in a one-time-code field when the page has one.
-function fillInPage(host, username, password, code) {
+// codeOnly: the one-time-code field only, nothing else touched (a code the
+// owner sent, docs/SPEC.md 6.30).
+function fillInPage(host, username, password, code, codeOnly = false) {
   // Checked again here, in the page that is about to be filled: it may have
   // navigated between the background worker's check and this script running.
   const local = location.hostname === "localhost" || location.hostname === "127.0.0.1";
@@ -201,6 +203,7 @@ function fillInPage(host, username, password, code) {
       candidates.find((c) => /user|email|login/i.test(`${c.name} ${c.id}`)) ||
       null;
   }
+  if (codeOnly) { user = null; pw = null; }
   if (user && username) set(user, username);
   if (pw) set(pw, password);
   if (codeField) set(codeField, code);
@@ -394,7 +397,8 @@ async function fill(tab, host, credential) {
   if (result?.result?.filledPassword) await noteFilled(tab.id, host, credential.password);
   // The popup opens on this login's card while the tab stays on the site.
   await chrome.storage.session.set({ [lastKey(tab.id)]: {
-    host, username: credential.username, hasCode: !!credential.totp || credential.codeElsewhere === true } });
+    host, username: credential.username, hasCode: !!credential.totp || credential.codeElsewhere === true || credential.ownerCode === true,
+    ownerCode: credential.ownerCode === true } });
   // A login got here is used, as a Copy from Get is: it moves up the site's
   // list (Recent) at the vault's next unlock. Not waited for.
   native({ type: "used", host, username: credential.username }).catch(() => {});
@@ -403,7 +407,25 @@ async function fill(tab, host, credential) {
     ok: true, filledUser: false, filledPassword: false, filledCode: false, ...result?.result,
     username: credential.username, password: credential.password, totp: credential.totp || null,
     codeElsewhere: !credential.totp && credential.codeElsewhere === true,
+    // A login shared with this device whose code its owner keeps: the popup can ask for it (docs/SPEC.md 6.30).
+    ownerCode: credential.ownerCode === true,
   };
+}
+
+// A member's ask for a login's code (docs/SPEC.md 6.30), kept per tab while it lasts.
+const askKey = (tabId) => `ask:${tabId}`;
+const ASK_TTL_MS = 3 * 60 * 1000;
+
+// The owner's code, once given, into the page's one-time-code field (only that), once.
+async function fillAskedCode(tab, ask, code) {
+  const now = await chrome.tabs.get(tab.id);
+  if (hostOf(now.url) !== ask.host) return false;
+  const [r] = await chrome.scripting.executeScript({
+    target: { tabId: tab.id, frameIds: [0] },
+    func: fillInPage,
+    args: [ask.host, "", "", code, true],
+  });
+  return !r?.result?.moved && r?.result?.filledCode === true;
 }
 
 // `page`: where a captured login was submitted. A login typed into the
@@ -478,7 +500,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         pending: pending && { username: pending.username },
         // The login last filled in this tab, while it is still on that site.
         // hasCode: it has a 2FA code (Get 2FA code), or not (Save 2FA code there).
-        last: last && siteOf(last.host) === siteOf(host) ? { username: last.username, hasCode: last.hasCode === true } : null,
+        // ownerCode: a shared login whose code its owner keeps (Ask owner for code, docs/SPEC.md 6.30).
+        last: last && siteOf(last.host) === siteOf(host) ? { username: last.username, hasCode: last.hasCode === true, ownerCode: last.ownerCode === true } : null,
         // The page has a card form: the popup offers Fill card.
         cardForm: host ? (await inFrames(tab, cardInPage, [host, null])).some((r) => r.cardForm) : false,
       };
@@ -533,6 +556,28 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       // Run out while the user picked: not put in the page; the popup says so.
       const result = await fill(tab, mine.host, { ...credential, totp: null });
       return { ...result, totp: { code: credential.totp.code, remaining: 0 } };
+    }
+    if (msg.type === "code-ask") {
+      // Ask the owner's devices for this login's code; the app sends the ask.
+      const host = tabHost(tab);
+      if (!host) return noHost(tab);
+      const username = String(msg.username || "");
+      const reply = await native({ type: "code-ask", host, username });
+      if (reply.ok) await chrome.storage.session.set({ [askKey(tab.id)]: { id: reply.id, host, username, at: Date.now(), filled: false } });
+      return reply;
+    }
+    if (msg.type === "code-ask-status") {
+      const ask = tab && (await chrome.storage.session.get(askKey(tab.id)))[askKey(tab.id)];
+      if (!ask || Date.now() - ask.at > ASK_TTL_MS) return { ok: true, state: "none" };
+      const reply = await native({ type: "code-ask-status", id: ask.id });
+      if (!reply.ok) return reply;
+      // Given: into the page once, the first time the popup sees it.
+      if (reply.state === "given" && !ask.filled) {
+        reply.filledCode = await fillAskedCode(tab, ask, reply.code).catch(() => false);
+        await chrome.storage.session.set({ [askKey(tab.id)]: { ...ask, filled: true } });
+      }
+      if (reply.state !== "asking" && reply.state !== "given") await chrome.storage.session.remove(askKey(tab.id));
+      return { ...reply, username: ask.username };
     }
     if (msg.type === "save-pending") {
       const host = tabHost(tab);
@@ -682,7 +727,7 @@ chrome.commands.onCommand.addListener(async (command, tab) => {
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   agentTabs.delete(tabId);
-  chrome.storage.session.remove([pendingKey(tabId), filledKey(tabId), lastKey(tabId)]);
+  chrome.storage.session.remove([pendingKey(tabId), filledKey(tabId), lastKey(tabId), askKey(tabId)]);
 });
 
 // The tab left the site (another site, not another page of it): the popup

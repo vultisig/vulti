@@ -50,6 +50,11 @@ struct RootView: View {
         .sheet(item: $model.codeAsk) { ask in
             CodeAskSheet(model: model, ask: ask).vultiTheme()
         }
+        // A member asks for a login's code (SPEC.md 6.30); after the 2FA ask if one is open.
+        .sheet(item: Binding(get: { model.codeAsk == nil ? model.memberAsk : nil },
+                             set: { if $0 == nil, model.memberAsk != nil { model.closeMemberAsk() } })) { ask in
+            MemberAskSheet(model: model, ask: ask).vultiTheme()
+        }
         // Passwords > Export to app (and other apps' credential exchange).
         .onContinueUserActivity("ASCredentialExchangeActivity") { a in
             if let t = CredentialExchange.token(a) { model.receiveExchange(t) }
@@ -638,6 +643,7 @@ struct LockedHome: View {
                                         edit: { openEdit($0) }, copied: { model.copiedLocked($0) })
                                 .id(creds)
                                 .environment(\.oneDeviceMain, model.mainOneDevice)
+                                .environment(\.codeOwner, model.membership?.from ?? "")
                             // Only shared logins here: who shared them, and Leave, under what Get found.
                             if let m = sharedOnly { LeaveSharing(model: model, from: m.from).padding(.top, 4) }
                         }
@@ -1226,11 +1232,7 @@ struct LoginCard: View {
             // Shared with this device: the login needs a code only its owner has.
             if login.ownerCode {
                 Divider().overlay(Palette.outlineVariant).padding(.horizontal, 18)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("One-time code").font(.caption).foregroundStyle(Palette.onSurfaceVariant)
-                    Text("Needed. Only the owner has it").font(.body).foregroundStyle(Palette.onSurface)
-                }
-                .padding(.horizontal, 18).padding(.vertical, 12)
+                OwnerCodeRow(login: login, onCopy: onCopy)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1315,6 +1317,113 @@ struct CodeAskSheet: View {
 extension EnvironmentValues {
     /// The locked home's main vault is a one-device vault (SPEC.md 6.27).
     @Entry var oneDeviceMain = false
+    /// A member: who shared its logins ("Asking <owner>'s devices").
+    @Entry var codeOwner = ""
+}
+
+/// A member's shared login whose code the owner keeps (SPEC.md 6.30):
+/// "Needed. Only the owner has it" with Ask for code; then the ask's state,
+/// and the code it got, in memory only, until it runs out.
+struct OwnerCodeRow: View {
+    let login: FoundLogin
+    var onCopy: (() -> Void)?
+    @Environment(\.codeOwner) private var owner
+    @State private var askId: String?
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+            let status = askId.flatMap { CodeAsks.shared.status($0, now: ctx.date) }
+            let who = owner.isEmpty ? "the owner" : owner
+            HStack(spacing: 18) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("One-time code").font(.caption).foregroundStyle(Palette.onSurfaceVariant)
+                    switch status?.state {
+                    case .asking?:
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text("Asking \(who)'s devices. Open Vulti on one of them.").font(.body).foregroundStyle(Palette.onSurface)
+                        }
+                    case .given?:
+                        Text(status?.code ?? "").font(.title.monospacedDigit().weight(.semibold)).foregroundStyle(Palette.onSurface)
+                        Text("\(status?.remaining ?? 0) s left").font(.caption).foregroundStyle(Palette.onSurfaceVariant)
+                    case .declined?:
+                        Text("\(owner.isEmpty ? "The owner" : owner) declined.").font(.body).foregroundStyle(Palette.onSurface)
+                    case .noAnswer?:
+                        Text("No answer. Ask \(who) to open Vulti, then try again.").font(.body).foregroundStyle(Palette.onSurface)
+                    case .expired?:
+                        Text("Expired.").font(.body).foregroundStyle(Palette.onSurface)
+                    case nil:
+                        Text("Needed. Only the owner has it").font(.body).foregroundStyle(Palette.onSurface)
+                    }
+                }
+                Spacer(minLength: 0)
+                if status?.state == .given, let code = status?.code {
+                    Button { Clipboard.copy(code, secret: true); onCopy?() } label: {
+                        Image(systemName: "doc.on.doc").font(.title3).foregroundStyle(Palette.onSurfaceVariant)
+                            .frame(width: 32, height: 32).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Copy")
+                } else if status?.state != .asking {
+                    Button(status == nil ? "Ask for code" : "Ask for code again") {
+                        askId = CodeAsks.shared.ask(host: login.site, username: login.username)
+                    }
+                    .buttonStyle(.plain)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Palette.primary)
+                }
+            }
+            .padding(.horizontal, 18).padding(.vertical, 12)
+        }
+        .onAppear {
+            // An ask still open or answered for this login (from the browser too) shows here.
+            if askId == nil { askId = CodeAsks.shared.latest(host: login.site, username: login.username) }
+        }
+    }
+}
+
+/// "<member> asks for the 2FA code" on an owner device (SPEC.md 6.30), or,
+/// with another device's piece, "Send <member> the 2FA code?".
+struct MemberAskSheet: View {
+    @ObservedObject var model: AppModel
+    let ask: AppModel.MemberAsk
+
+    var body: some View {
+        let cur = model.memberAsk?.id == ask.id ? model.memberAsk! : ask
+        let a = cur.ask
+        VStack(alignment: .leading, spacing: 16) {
+            Text(a.theirs != nil && a.memberId.isEmpty ? "Send \(a.member) the 2FA code?"
+                 : a.agent != nil ? "\(a.member)'s agent asks for the 2FA code" : "\(a.member) asks for the 2FA code")
+                .font(.title2.weight(.semibold)).foregroundStyle(Palette.onSurface)
+            Text(a.host).font(.headline).foregroundStyle(Palette.primary)
+            Text("\(a.username.isEmpty ? "—" : a.username) · 2FA").font(.body).foregroundStyle(Palette.onSurfaceVariant)
+            switch cur.phase {
+            case .sent:
+                Text("Code sent to \(a.member).").font(.callout).foregroundStyle(Palette.onSurface)
+                Button("Done") { model.closeMemberAsk() }.frame(maxWidth: .infinity)
+            case .otherDevice:
+                Text("Approve on your other device too.").font(.callout).foregroundStyle(Palette.onSurface)
+                Button("Done") { model.closeMemberAsk() }.frame(maxWidth: .infinity)
+            case .waiting, .sending, .noCode:
+                if cur.phase == .noCode {
+                    Text("No code here for this login.").font(.callout).foregroundStyle(Palette.onSurfaceVariant)
+                }
+                Button { Task { await model.sendMemberCode() } } label: {
+                    Text("Send code").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .disabled(cur.phase == .sending)
+                Button("Decline") { model.declineMemberAsk() }.frame(maxWidth: .infinity)
+            }
+        }
+        .padding(24)
+        #if os(macOS)
+        .frame(width: 360)
+        #else
+        .presentationDetents([.medium])
+        #endif
+    }
 }
 
 struct TotpCardRow: View {
