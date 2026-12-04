@@ -30,7 +30,7 @@ const NATIVE_HOST = "com.vulti.host";
 // other. Brave and Chrome read an unpacked popup from disk on every open but
 // keep this worker until the extension reloads; the popup reloads it when
 // the numbers differ (popup.js API).
-const API = 9;
+const API = 10;
 const PENDING_TTL_MS = 5 * 60 * 1000; // a captured login waiting to be saved
 const HELD_TTL_MS = 60 * 1000; // several logins: a minute from the last pick
 const HTTPS_ONLY = "Vulti only works on https pages";
@@ -393,7 +393,8 @@ async function fill(tab, host, credential) {
   if (result?.result?.moved) return { ok: false, error: "The page changed; nothing was filled" };
   if (result?.result?.filledPassword) await noteFilled(tab.id, host, credential.password);
   // The popup opens on this login's card while the tab stays on the site.
-  await chrome.storage.session.set({ [lastKey(tab.id)]: { host, username: credential.username } });
+  await chrome.storage.session.set({ [lastKey(tab.id)]: {
+    host, username: credential.username, hasCode: !!credential.totp || credential.codeElsewhere === true } });
   // A login got here is used, as a Copy from Get is: it moves up the site's
   // list (Recent) at the vault's next unlock. Not waited for.
   native({ type: "used", host, username: credential.username }).catch(() => {});
@@ -476,7 +477,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         app: status.ok ? (status.dev ? "dev" : "ok") : "missing",
         pending: pending && { username: pending.username },
         // The login last filled in this tab, while it is still on that site.
-        last: last && siteOf(last.host) === siteOf(host) ? { username: last.username } : null,
+        // hasCode: it has a 2FA code (Get 2FA code), or not (Save 2FA code there).
+        last: last && siteOf(last.host) === siteOf(host) ? { username: last.username, hasCode: last.hasCode === true } : null,
         // The page has a card form: the popup offers Fill card.
         cardForm: host ? (await inFrames(tab, cardInPage, [host, null])).some((r) => r.cardForm) : false,
       };

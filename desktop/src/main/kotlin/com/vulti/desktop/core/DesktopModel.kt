@@ -3252,14 +3252,17 @@ class DesktopModel(
             val wait = quick.waitSeconds()
             if (wait > 0) return Result.failure(BrowserFailure(tooManyTries(wait)))
             val none = BrowserFailure("No login for $site in Vulti. Add it first, then save its 2FA code.")
+            // A password login, not a passkey (it often has the same username) or a retired one.
             fun logins(v: VaultSession) = v.contents.entries.filter {
-                !it.deleted && it.file == null && it.item == null && siteToHost(it.host) == site &&
-                    (username.isEmpty() || it.username == username)
+                !it.deleted && it.file == null && it.item == null && it.passkey == null && it.retiredAt == 0uL &&
+                    siteToHost(it.host) == site && (username.isEmpty() || it.username == username)
             }
             vault?.let { v ->
                 val found = logins(v)
                 if (found.isEmpty()) return Result.failure(none)
-                if (found.size > 1) return Result.success(AddedCode.Pick(found.map { it.username }))
+                // Asked only when the usernames differ: one username twice would be asked again and again.
+                val names = found.map { it.username }.distinct()
+                if (names.size > 1) return Result.success(AddedCode.Pick(names))
             }
             val answer = CompletableFuture<Result<AddedCode>>()
             auth.execute {
@@ -3270,7 +3273,7 @@ class DesktopModel(
                         openKeyWindow()
                         val v = vault
                         if (v != null) {
-                            val old = logins(v).singleOrNull()
+                            val old = logins(v).firstOrNull()
                             if (old == null) Result.failure(BrowserFailure("This login is no longer in the vault."))
                             else {
                                 val saved = v.edit(old, old.host, old.username, old.password, old.notes, old.quick,
@@ -3285,10 +3288,13 @@ class DesktopModel(
                             }
                         } else {
                             if (quick.isDirty) try { quick.rebuildIfApproved() } catch (e: Exception) { warn("quick rebuild", e) }
-                            val found = quick.lookup(site).filter { username.isEmpty() || it.username == username }
+                            // A code goes on a password login, never a passkey (it has the same username).
+                            val found = quick.lookup(site).filter { it.passkey == null && (username.isEmpty() || it.username == username) }
+                            // Asked only when the usernames differ: one username twice would be asked again and again.
+                            val names = found.map { it.username }.distinct()
                             when {
                                 found.isEmpty() -> Result.failure(none)
-                                found.size > 1 -> Result.success(AddedCode.Pick(found.map { it.username }))
+                                names.size > 1 -> Result.success(AddedCode.Pick(names))
                                 else -> {
                                     val was = found[0]
                                     // The one "Save" check covers the lookup and the save, as for Edit.

@@ -31,7 +31,7 @@ function savedText(reply) {
 
 // background.js API: a worker started before the files changed answers with
 // another number (or none), so the extension reloads and starts the new one.
-const API = 9;
+const API = 10;
 
 async function init() {
   const state = await send({ type: "state" });
@@ -70,7 +70,7 @@ async function init() {
   // with its Get (a fresh approval shows the password and code again).
   if (state.last) {
     fromList = false;
-    openAccountPage(state.last.username, -1);
+    openAccountPage(state.last.username, -1, state.last.hasCode);
   }
   // The keyboard shortcut, if the user kept one.
   const cmd = (await chrome.commands.getAll()).find((c) => c.name === "fill");
@@ -94,6 +94,15 @@ let codeTimer = null;
 function hideCode() {
   clearInterval(codeTimer);
   $("code").hidden = true;
+}
+
+// The login page's 2FA buttons: Get 2FA code when the login has a code and
+// none shows (not got yet, or run out), Save 2FA code when it has none.
+// Neither while that is not known (Get tells).
+function codeButtons() {
+  const showing = !$("code").hidden && !$("code").classList.contains("expired");
+  $("account-code-get").hidden = !(current?.hasCode === true && !showing);
+  $("add-code").hidden = current?.hasCode !== false;
 }
 
 // A code that needs two devices (docs/SPEC.md 6.23): this Get sent the
@@ -126,7 +135,8 @@ function showCode(totp) {
       clearInterval(codeTimer);
       $("code").classList.add("expired");
       $("code-copy").disabled = true;
-      show($("account-status"), "Expired. Press Get for a new code.");
+      show($("account-status"), "Expired.");
+      codeButtons();
     }
   };
   tick();
@@ -188,15 +198,17 @@ function showAccount(reply) {
   $("account-edit").onclick = () => openEdit(reply.username || "", reply.password);
   if (reply.totp) showCode(reply.totp);
   else if (reply.codeElsewhere) showCodeElsewhere();
+  if (current) current.hasCode = !!reply.totp || !!reply.codeElsewhere;
+  codeButtons();
 }
 
 // The login on its page, by username and place in the site's list: its
 // Get ("Get: github.com:jpthor") gets that login only.
 let current = null;
 
-function openAccountPage(title, index) {
+function openAccountPage(title, index, hasCode = null) {
   hideCode();
-  current = { username: title || "", index };
+  current = { username: title || "", index, hasCode };
   $("account-name").textContent = title || "(no username)";
   const host = $("host").textContent;
   $("account-get-label").textContent = title ? `Get: ${host}:${title}` : `Get: ${host}`;
@@ -204,6 +216,7 @@ function openAccountPage(title, index) {
   $("account-filled").hidden = true;
   $("details").hidden = true;
   $("account-edit").hidden = true;
+  codeButtons();
   page("account-page");
 }
 
@@ -346,8 +359,11 @@ async function saveCode(username, button) {
   const reply = await send({ type: "add-code", text: codeText, username });
   if (spin) busy(false, button); else if (button) button.disabled = false;
   if (reply.ok) {
-    page("home");
-    return show($("status"), codeSaved(reply));
+    page("account-page");
+    // Unlocked it is in the vault: Get 2FA code gets it. Locked it waits for approval.
+    if (current) current.hasCode = reply.locked ? null : true;
+    codeButtons();
+    return show($("account-status"), codeSaved(reply));
   }
   if (reply.error === "pick") return pickCodeLogin(reply.usernames || []);
   if (reply.error === "no-code" && !codeText) {
@@ -360,8 +376,8 @@ async function saveCode(username, button) {
   }
   const why = reply.error === "no-code" ? "That isn't a setup key." : reply.error;
   if (!$("code-page").hidden && !$("code-form").hidden) return show($("code-status"), why, true);
-  page("home");
-  show($("status"), why, true);
+  page("account-page");
+  show($("account-status"), why, true);
 }
 
 // Several logins on this site: which one gets the code.
@@ -380,32 +396,36 @@ function pickCodeLogin(usernames) {
   $("code-logins").querySelector(".row")?.focus();
 }
 
+// Save 2FA code, from the login's page: onto that login.
 $("add-code").addEventListener("click", () => {
-  show($("status"), "");
+  show($("account-status"), "");
   codeText = "";
-  saveCode("", $("add-code"));
+  saveCode(current?.username || "", $("add-code"));
 });
-$("code-back").addEventListener("click", () => page("home"));
+$("code-back").addEventListener("click", () => page("account-page"));
 $("code-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   codeText = $("code-key").value.trim();
   show($("code-status"), "");
   $("code-save").disabled = true;
-  await saveCode("", null);
+  await saveCode(current?.username || "", null);
   $("code-save").disabled = false;
 });
 $("back").addEventListener("click", () => page("home"));
 $("list-back").addEventListener("click", () => page("home"));
 $("account-back").addEventListener("click", () => { hideCode(); page(fromList ? "list-page" : "home"); });
-// This login again: a new approval, a fresh code, filled again.
-$("account-get").addEventListener("click", async () => {
+// This login again: a new approval, a fresh code, filled again. Get 2FA
+// code does the same from its own button, for a code page.
+async function getAgain(button) {
   hideCode();
   show($("account-status"), "");
-  busy(true, $("account-get"));
+  busy(true, button);
   const reply = await send({ type: "fill", username: current.username, index: current.index });
-  busy(false, $("account-get"));
+  busy(false, button);
   showAccount(reply);
-});
+}
+$("account-get").addEventListener("click", () => getAgain($("account-get")));
+$("account-code-get").addEventListener("click", () => getAgain($("account-code-get")));
 
 // Generate: a new password from the app (its generator and kept options),
 // shown in the field. Saved, it is also filled into the page's

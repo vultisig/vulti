@@ -410,10 +410,13 @@ actor QuickTier {
         await applyPending(grant)
         let k = key.provider(grant)
         let s = load(url)
-        let logins = try s.get(key: k, host: host)
+        // A code goes on a password login, never a passkey (it has the same username on many sites).
+        let logins = try s.get(key: k, host: host).filter { $0.passkey == nil }
         let matching = username.isEmpty ? logins : logins.filter { $0.username == username }
         guard let was = matching.first else { return nil }
-        if matching.count > 1 { return .pick(matching.map(\.username)) }
+        // Asked only when the usernames differ: two logins with one username would be asked again and again.
+        let names = matching.map(\.username).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+        if names.count > 1 { return .pick(names) }
         var t = code
         t.alone = was.totp?.alone == true
         var entry = EntryList.new(site: host, username: was.username, password: was.password, notes: was.notes, quick: true,

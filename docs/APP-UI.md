@@ -1421,13 +1421,19 @@ answers "No vault".
   (the browser extension's captured login on the Mac, iOS AutoFill Save for
   a URL), the form's Site is prefilled with it.
 
-- **Save 2FA code** (the popup's first page, under Add) = a site's
-  "set up an authenticator app" page, saved onto the site's login without
-  a phone, like an Edit. The extension takes a picture of the visible tab,
-  cut to the square images that could be a QR code, and the app reads them;
-  the app asks its user check ("Save x.com") and puts the code on the
-  login. Several logins on the site: the popup asks "Which login is this
-  2FA code for?" with a row each. Unlocked: Vulti comes forward on the
+- **The login's 2FA** (the popup's page for the login it got, which it
+  also opens on while the tab stays on that site; not on the first page).
+  The login has a code and none is showing (not got yet, or **Expired.**):
+  **Get 2FA code**, a Get of that login (a fresh check, a fresh code). It
+  has none: **Save 2FA code**, onto that login. Neither until a Get says
+  which.
+- **Save 2FA code** = a site's "set up an authenticator app" page, saved
+  onto the login without a phone, like an Edit. The extension takes a
+  picture of the visible tab, cut to the square images that could be a QR
+  code, and the app reads them; the app asks its user check ("Save
+  x.com") and puts the code on the login. Passkeys and retired logins
+  never get one. Asked for no login (an older popup) with several on the
+  site: "Which login is this 2FA code for?", a row per username. Unlocked: Vulti comes forward on the
   login's page with its code, and the vault's other devices on hand show
   "x.com · jpthor · 2FA" with **Show code** at once; the popup says
   "2FA code saved to jpthor. It's open in Vulti and ready on your other
