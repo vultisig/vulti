@@ -1032,6 +1032,110 @@
       "p": "Not covered: C libraries bundled inside Java packages (Tesseract and its image decoders on Android, Skia on Windows and Linux), the operating systems' own frameworks, and problems not yet published."
      }
     ]
+   },
+   {
+    "id": "changelog",
+    "group": "Releases",
+    "title": "Changelog",
+    "desc": "What changed in each version of Vulti, newest first.",
+    "use": [
+     {
+      "p": "Downloads and every commit are on [GitHub releases](https://github.com/vultisig/vulti/releases)."
+     },
+     {
+      "h": "Next release"
+     },
+     {
+      "ul": [
+       "**Post-quantum vaults.** New vaults use version 3: a P-384 threshold key with a Shamir-shared key, and records sealed with P-384 and ML-KEM-768 together.",
+       "**Your own labels** beside the built-in ones, and Home, Health, Government and Education. Sort by label folds each group and shows its count.",
+       "**Picture key on any device.** Whichever device takes part can make the picture key, and a check on one counts for all.",
+       "The picture key hides in a picture 4 to 5 times faster.",
+       "P-256 and P-384 libraries updated for a low-risk timing advisory (RUSTSEC-2026-0387)."
+      ]
+     },
+     {
+      "h": "0.1.5 · 4 December 2026"
+     },
+     {
+      "ul": [
+       "**Labels on logins:** Finance, Work, Shopping, Social, Entertainment, Travel or Other. Sort the list by label. Agents can label logins too.",
+       "Pending saves say what really changes: a new password, or an earlier one coming back.",
+       "A member's saves show their site and username on a locked owner device.",
+       "Post-quantum device identity: each device's identity key has an ML-DSA-65 key beside it, and pairing pins both."
+      ]
+     },
+     {
+      "h": "0.1.4 · 4 December 2026"
+     },
+     {
+      "ul": [
+       "**Agents can retire logins.** The Mac agent retires the logins you allowed. A bot on a server asks, and you choose Retire or Keep it.",
+       "Recent counts every change as a use, wherever it was made.",
+       "A save made while locked goes straight to an open session instead of waiting for the next one.",
+       "One-device vaults: \"QR code\" and \"picture key\" replace \"two keys\" in the wording."
+      ]
+     },
+     {
+      "h": "0.1.3 · 3 December 2026"
+     },
+     {
+      "ul": [
+       "**One-device vaults.** Set up on a single device with a QR code and a picture key. Make a new code and key if one is lost, rename on the device alone, restore on a new device from a backup and both, and add a second device to make it a two-device vault. A reminder asks for a backup when the last one is over a week old.",
+       "**Hidden picture key.** The emergency key can hide in a picture you upload or pick from a gallery.",
+       "**Sync reaches every device,** locked or not, and keeps passing a change on after the device that made it locks.",
+       "Add any kind of item while locked: cards, IDs, Wi-Fi networks, notes and SSH keys.",
+       "Get while locked finds an item or card by any word of its title, with the list's icons. A Wi-Fi network shows Show QR and Join.",
+       "The locked home says how many changes your other devices have.",
+       "**Use history:** how often you use each login, and on which device. Password health lists logins unused for six months, with Retire.",
+       "Note a second factor that isn't a code: a text, email, app or security key.",
+       "Lists show Recent as its own group.",
+       "**Hybrid handshake:** pairing and sync use P-384 and ML-KEM-768 together."
+      ]
+     },
+     {
+      "h": "0.1.2 · 2 December 2026"
+     },
+     {
+      "ul": [
+       "**Payment cards:** scan a card to add it. Get shows a card while locked, with its CVV on your other device. The browser extension fills cards while the vault is open.",
+       "**Wi-Fi:** scan a join code to add a network, and join it from iPhone or Android. Android can fill in the network you're on.",
+       "Each login, item and file shows when it was last used, on any device. Recent reaches locked devices.",
+       "Get with several logins shows them as a list of usernames. A shared login says when the owner has its 2FA code.",
+       "Show code and Show CVV use large digits on the device that shows them.",
+       "Faster connections: pairing tries the local network and tailcat at once, and the app picks the nearest relay itself.",
+       "Agents get counts and the 50 worst logins first, so large vaults fit.",
+       "The picture key reads from shrunk JPEG screenshots."
+      ]
+     },
+     {
+      "h": "0.1.1 · 2 December 2026"
+     },
+     {
+      "ul": [
+       "The first release with downloads. It includes everything in 0.1.0.",
+       "**vulti-agent** for Linux servers (x64 and arm64), for AI agents that use the logins you share.",
+       "2FA code pieces are resent until the other device has them.",
+       "Password health's Copy prompt says Copied."
+      ]
+     },
+     {
+      "h": "0.1.0 · 2 December 2026"
+     },
+     {
+      "ul": [
+       "The first version, tagged without downloads.",
+       "Vaults on two devices and an emergency key, or three devices. Get and AutoFill one login at a time, the browser extension, passkeys, 2FA codes that need two devices, files, cards and items, the decoy vault, sharing, activity, backups and CSV import and export.",
+       "AI agents on a Mac change the passwords you pick, through the Vulti extension, without seeing them."
+      ]
+     }
+    ],
+    "image": null,
+    "tech": [
+     {
+      "p": "A release is a `v` tag. The release build checks that this page has an entry for the version, uses it as the release notes, and then republishes vulti.org with the new version."
+     }
+    ]
    }
   ]
  },

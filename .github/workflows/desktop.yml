@@ -217,13 +217,26 @@ jobs:
   # The Mac app's remote-agent prompt downloads
   # releases/latest/download/vulti-agent-linux-<x64|arm64>.tar.gz, so those
   # names must stay as they are and the release must not be a prerelease.
+  # A v* tag needs its entry in the docs' Changelog (site/docs.html
+  # #changelog, <h3 id="v1.2.3">) before anything is released.
+  changelog:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/changelog-entry.py "${{ github.ref_name }}"
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: agent
+    needs: [agent, changelog]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      actions: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          path: src
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -237,4 +250,10 @@ jobs:
           ls -la dist
           test -f dist/vulti-agent-linux-x64.tar.gz
           test -f dist/vulti-agent-linux-arm64.tar.gz
-          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "Vulti $TAG" --generate-notes --latest
+          python3 src/scripts/changelog-entry.py "$TAG" > notes.md
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "Vulti $TAG" --notes-file notes.md --generate-notes --latest
+      - name: Update vulti.org
+        # The site's banner shows the latest release; the Site workflow fills it in.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
