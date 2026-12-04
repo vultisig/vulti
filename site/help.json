@@ -976,6 +976,62 @@
       "p": "The extension is Manifest V3 for Chromium browsers and Firefox. On Windows and Linux it reaches the app through a small native-messaging relay."
      }
     ]
+   },
+   {
+    "id": "components",
+    "group": "Sharing, moving and devices",
+    "title": "Open-source components",
+    "desc": "Vulti is built on a small set of open-source libraries. Here's what each app includes, and what checking them for known vulnerabilities found.",
+    "use": [
+     {
+      "table": {
+       "head": [
+        "App",
+        "Open-source code it includes"
+       ],
+       "rows": [
+        [
+         "Every app",
+         "The Rust core: RustCrypto (P-256, P-384, SHA-2, HKDF, ChaCha20-Poly1305), libcrux (ML-KEM, ML-DSA) and UniFFI. tailcat from Tailscale, for connections across networks."
+        ],
+        [
+         "Mac, iPhone",
+         "Nothing else. The rest is Apple's own frameworks."
+        ],
+        [
+         "Android",
+         "AndroidX and Jetpack Compose, JNA, ZXing (QR codes) and Tesseract (Scan card, on the device)."
+        ],
+        [
+         "Windows, Linux",
+         "Compose Multiplatform, JNA, ZXing, jmdns and dbus-java, with a bundled Java runtime."
+        ],
+        [
+         "Browser extension",
+         "None."
+        ]
+       ]
+      }
+     },
+     {
+      "p": "Last checked on 4 December 2026. One advisory applies, and its risk is low: a timing issue in a library under P-256 and P-384, explained below. The fix is an upgrade of those libraries."
+     },
+     {
+      "p": "The full list, with versions: [DEPENDENCIES.md](https://github.com/vultisig/vulti/blob/main/docs/DEPENDENCIES.md)."
+     }
+    ],
+    "image": null,
+    "tech": [
+     {
+      "p": "Every Rust crate, Go module and Java library in the apps, with its exact version, was checked against [OSV](https://osv.dev), which collects the RustSec, Go, GitHub and Maven advisory databases."
+     },
+     {
+      "p": "The one advisory that applies is RUSTSEC-2026-0387 in `crypto-bigint` 0.5, which `p256` and `p384` 0.13 use. Some operations meant to run in constant time can take slightly different times for different secret values. Measuring that takes code already running on the device, which on an unlocked device could read the vault anyway (see [What Vulti protects against](#limits)). Every vault key is also paired with a post-quantum key, so the P-384 part alone opens nothing. The fix is `p256` and `p384` 0.14."
+     },
+     {
+      "p": "Not covered: C libraries bundled inside Java packages (Tesseract and its image decoders on Android, Skia on Windows and Linux), the operating systems' own frameworks, and problems not yet published."
+     }
+    ]
    }
   ]
  },

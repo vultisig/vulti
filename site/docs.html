@@ -41,7 +41,7 @@
   </div>
   <div class="docs">
     <nav class="toc" aria-label="Contents">
-      <b>Getting started</b><a href="#create">Creating a vault</a><a href="#name">The vault name</a><a href="#unlock">Unlocking</a><b>Every day</b><a href="#get">Get</a><a href="#autofill">AutoFill and browsers</a><a href="#locked-save">Saving while locked</a><b>What the vault holds</b><a href="#logins">Logins</a><a href="#passkeys">Passkeys</a><a href="#codes">2FA codes</a><a href="#generator">Password generator</a><a href="#health">Password health</a><a href="#files">Files and photos</a><a href="#items">Cards</a><b>Protection and recovery</b><a href="#decoy">The decoy vault</a><a href="#emergency">Emergency key</a><a href="#lost">Replacing a lost device</a><a href="#activity">Activity</a><a href="#quantum">Post-quantum</a><a href="#limits">What Vulti protects against</a><b>Sharing, moving and devices</b><a href="#sharing">Sharing</a><a href="#agents">AI agents</a><a href="#import">Importing passwords</a><a href="#backup">Backup and export</a><a href="#sync">Syncing and connections</a><a href="#settings">Settings and your devices</a><a href="#platforms">Platforms</a>
+      <b>Getting started</b><a href="#create">Creating a vault</a><a href="#name">The vault name</a><a href="#unlock">Unlocking</a><b>Every day</b><a href="#get">Get</a><a href="#autofill">AutoFill and browsers</a><a href="#locked-save">Saving while locked</a><b>What the vault holds</b><a href="#logins">Logins</a><a href="#passkeys">Passkeys</a><a href="#codes">2FA codes</a><a href="#generator">Password generator</a><a href="#health">Password health</a><a href="#files">Files and photos</a><a href="#items">Cards</a><b>Protection and recovery</b><a href="#decoy">The decoy vault</a><a href="#emergency">Emergency key</a><a href="#lost">Replacing a lost device</a><a href="#activity">Activity</a><a href="#quantum">Post-quantum</a><a href="#limits">What Vulti protects against</a><b>Sharing, moving and devices</b><a href="#sharing">Sharing</a><a href="#agents">AI agents</a><a href="#import">Importing passwords</a><a href="#backup">Backup and export</a><a href="#sync">Syncing and connections</a><a href="#settings">Settings and your devices</a><a href="#platforms">Platforms</a><a href="#components">Open-source components</a>
     </nav>
     <div>
 <section class="feature" id="create">
@@ -471,6 +471,30 @@
   <div class="tech">
     <h3>How it works</h3>
     <p>Cryptography and protocol are one Rust core, called through generated Swift and Kotlin bindings. Each app adds its own transport, storage, hardware keys and UI: SwiftUI on Apple, Jetpack Compose on Android, and Compose Multiplatform on Windows and Linux, which reuses the Android engine.</p><p>The extension is Manifest V3 for Chromium browsers and Firefox. On Windows and Linux it reaches the app through a small native-messaging relay.</p>
+  </div>
+</section>
+<section class="feature" id="components">
+  <p class="group">Sharing, moving and devices</p>
+  <h2>Open-source components</h2>
+  <p class="desc">Vulti is built on a small set of open-source libraries. Here's what each app includes, and what checking them for known vulnerabilities found.</p>
+  <div class="body noimg">
+    <div>
+      <h3>How to use</h3>
+      <div class="tablewrap"><table>
+<thead><tr><th>App</th><th>Open-source code it includes</th></tr></thead>
+<tbody>
+<tr><td>Every app</td><td>The Rust core: RustCrypto (P-256, P-384, SHA-2, HKDF, ChaCha20-Poly1305), libcrux (ML-KEM, ML-DSA) and UniFFI. tailcat from Tailscale, for connections across networks.</td></tr>
+<tr><td>Mac, iPhone</td><td>Nothing else. The rest is Apple's own frameworks.</td></tr>
+<tr><td>Android</td><td>AndroidX and Jetpack Compose, JNA, ZXing (QR codes) and Tesseract (Scan card, on the device).</td></tr>
+<tr><td>Windows, Linux</td><td>Compose Multiplatform, JNA, ZXing, jmdns and dbus-java, with a bundled Java runtime.</td></tr>
+<tr><td>Browser extension</td><td>None.</td></tr>
+</tbody></table></div><p>Last checked on 4 December 2026. One advisory applies, and its risk is low: a timing issue in a library under P-256 and P-384, explained below. The fix is an upgrade of those libraries.</p><p>The full list, with versions: <a href="https://github.com/vultisig/vulti/blob/main/docs/DEPENDENCIES.md">DEPENDENCIES.md</a>.</p>
+    </div>
+
+  </div>
+  <div class="tech">
+    <h3>How it works</h3>
+    <p>Every Rust crate, Go module and Java library in the apps, with its exact version, was checked against <a href="https://osv.dev">OSV</a>, which collects the RustSec, Go, GitHub and Maven advisory databases.</p><p>The one advisory that applies is RUSTSEC-2026-0387 in <code>crypto-bigint</code> 0.5, which <code>p256</code> and <code>p384</code> 0.13 use. Some operations meant to run in constant time can take slightly different times for different secret values. Measuring that takes code already running on the device, which on an unlocked device could read the vault anyway (see <a href="#limits">What Vulti protects against</a>). Every vault key is also paired with a post-quantum key, so the P-384 part alone opens nothing. The fix is <code>p256</code> and <code>p384</code> 0.14.</p><p>Not covered: C libraries bundled inside Java packages (Tesseract and its image decoders on Android, Skia on Windows and Linux), the operating systems' own frameworks, and problems not yet published.</p>
   </div>
 </section>
 
