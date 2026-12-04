@@ -1601,6 +1601,9 @@ struct SettingsView: View {
                         BackupPage(model: model, newKeys: {
                             dismiss()
                             model.makeNewKeys()
+                        }, migrate: {
+                            dismiss()
+                            model.migrateToV3()
                         }) { form in
                             dismiss()
                             model.exportEmergencyKey(form)
@@ -1658,6 +1661,8 @@ struct BackupPage: View {
     @ObservedObject var model: AppModel
     /// One-device vault, Make a new code and key: Settings closes and the key screens run.
     var newKeys: () -> Void = {}
+    /// Upgrade to post-quantum (`MigrateV3`): Settings closes and the migration runs.
+    var migrate: () -> Void = {}
     /// Export on the emergency key form: Settings closes and the export runs.
     let exportKey: (EmergencyForm) -> Void
     @State private var exporting = false
@@ -1673,6 +1678,13 @@ struct BackupPage: View {
                 }
             } else {
                 EmergencySettingsSection(twoDevices: model.twoDeviceVault) { exporting = true }
+            }
+            if model.canMigrateV3 {
+                Section {
+                    Button("Upgrade to post-quantum", action: migrate)
+                } footer: {
+                    Text("Once, for this vault. Needs all three devices. Your emergency key stops working: export a new one after.")
+                }
             }
         }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
         .formStyle(.grouped)

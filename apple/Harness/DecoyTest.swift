@@ -124,10 +124,16 @@ enum DecoyTest {
         do {
             // A vault from before the decoy existed gets one at its first unlock.
             let pre = Device("Pre")
-            let nv = try createVaultUnlocked(share: mac.stored.share)
+            // A vault of its own: a sharing made here, whose device 1 holds k (only it creates the vault).
+            let ctx = Wire.random(16)
+            let sessions = try [UInt8(1), 2, 3].map { try SetupSession(deviceId: $0, context: ctx) }
+            let dealings = try sessions.map { try $0.dealing() }
+            let share = try sessions[0].finalize(dealings: dealings, sharesForMe: Dictionary(uniqueKeysWithValues:
+                try zip([UInt8(1), 2, 3], sessions).map { ($0.0, try $0.1.shareFor(recipient: 1)) }))
+            let nv = try createVaultUnlocked(share: share)
             let found = try pre.find("before")
             let stored = StoredVault(name: "before", slot: found.slot, deviceId: 1, roster: mac.stored.roster, vault: nv.vault,
-                                     share: mac.stored.share, log: VaultLog(), decoySlot: found.decoySlot)
+                                     share: share, log: VaultLog(), decoySlot: found.decoySlot)
             try pre.store.save(stored)
             check(try pre.find("other").vault == nil, "before its first unlock such a device has no decoy vault")
             let u = try await UnlockedDevice.start(stored: stored, unlocked: nv.unlocked, store: pre.store, outcome: nil,

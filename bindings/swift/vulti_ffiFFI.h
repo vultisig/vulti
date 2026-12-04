@@ -821,6 +821,11 @@ uint64_t uniffi_vulti_ffi_fn_constructor_setupsession_one_device(uint8_t device_
 uint64_t uniffi_vulti_ffi_fn_constructor_setupsession_two_devices(uint8_t device_id, RustBuffer context, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_SETUPSESSION_VERSION1
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_SETUPSESSION_VERSION1
+uint64_t uniffi_vulti_ffi_fn_constructor_setupsession_version1(uint8_t device_id, RustBuffer context, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_SETUPSESSION_DEALING
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_SETUPSESSION_DEALING
 RustBuffer uniffi_vulti_ffi_fn_method_setupsession_dealing(uint64_t ptr, RustCallStatus *_Nonnull out_status
@@ -3081,6 +3086,12 @@ uint16_t uniffi_vulti_ffi_checksum_constructor_setupsession_one_device(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_SETUPSESSION_TWO_DEVICES
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_SETUPSESSION_TWO_DEVICES
 uint16_t uniffi_vulti_ffi_checksum_constructor_setupsession_two_devices(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_SETUPSESSION_VERSION1
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_SETUPSESSION_VERSION1
+uint16_t uniffi_vulti_ffi_checksum_constructor_setupsession_version1(void
     
 );
 #endif

@@ -1572,6 +1572,13 @@ impl SetupSession {
         Self::make(device_id, context, &MEMBERS, true)
     }
 
+    /// Three-device setup of a version 1 vault: what the one-shot migration
+    /// starts from, for its tests only. Removed with it.
+    #[uniffi::constructor]
+    pub fn version1(device_id: u8, context: Vec<u8>) -> Result<Arc<Self>> {
+        Self::make(device_id, context, &MEMBERS, false)
+    }
+
     /// Two-device setup: members 1, 2 and the emergency key (4). The host
     /// makes one for 1 and one for 4; the phone one for 2.
     #[uniffi::constructor]

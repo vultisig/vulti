@@ -605,6 +605,11 @@ class Controller private constructor(context: Context) {
                 else -> "Scan with your third device"
             }))
         override fun onSetupCreating() = show(Screen.Busy("Creating vault"))
+        override fun onMigrating(hostName: String) {
+            runningSetup = true
+            show(Screen.Busy("Upgrading the vault"))
+        }
+
         override fun onMakingKey(hostName: String) {
             // Like Add device, the other devices wait for the third scan: it keeps running in the background.
             runningSetup = true
@@ -1687,6 +1692,7 @@ class Controller private constructor(context: Context) {
                         if (foreground) show(Screen.KeyPicture(outcome.picture)) else home()
                     }
                     is Outcome.EmergencyMade -> { stack.clear(); show(Screen.Result(true, "Emergency key made")) }
+                    is Outcome.Migrated -> { stack.clear(); show(Screen.Result(true, "Vault upgraded", "It is post-quantum now. Unlock it as before")) }
                     is Outcome.Recovered -> {
                         emergency = outcome.emergency
                         adopt(outcome.vault, null)

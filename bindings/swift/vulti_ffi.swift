@@ -3750,6 +3750,20 @@ public static func twoDevices(deviceId: UInt8, context: Data)throws  -> SetupSes
 })
 }
     
+    /**
+     * Three-device setup of a version 1 vault: what the one-shot migration
+     * starts from, for its tests only. Removed with it.
+     */
+public static func version1(deviceId: UInt8, context: Data)throws  -> SetupSession  {
+    return try  FfiConverterTypeSetupSession_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_constructor_setupsession_version1(
+        FfiConverterUInt8.lower(deviceId),
+        FfiConverterData.lower(context),uniffiCallStatus
+    )
+})
+}
+    
 
     
 open func dealing()throws  -> Data  {
@@ -13017,6 +13031,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_constructor_setupsession_two_devices() != 3332) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_constructor_setupsession_version1() != 51893) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_constructor_vault_create() != 52336) {

@@ -110,6 +110,7 @@ enum SetupHost {
         do {
             let setupId = Wire.random(16)
             let me = try two ? SetupSession.twoDevices(deviceId: 1, context: setupId)
+                             : MigrateV3.setUpVersion1 ? SetupSession.version1(deviceId: 1, context: setupId)
                              : SetupSession(deviceId: 1, context: setupId)
             // Two devices: the emergency key's session, run here.
             let keySession = two ? try SetupSession.twoDevices(deviceId: emergencyDeviceId(), context: setupId) : nil
@@ -412,6 +413,7 @@ enum SetupGuest {
 
             // Step 8: dealings.
             let setup = try two ? SetupSession.twoDevices(deviceId: me, context: setupId)
+                                : MigrateV3.setUpVersion1 ? SetupSession.version1(deviceId: me, context: setupId)
                                 : SetupSession(deviceId: me, context: setupId)
             let myDealing = try setup.dealing()
             try ch.send(["t": "dealing", "dealing": Wire.b64(myDealing)])

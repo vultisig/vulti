@@ -1343,6 +1343,7 @@ class DesktopModel(
                     is Outcome.Denied -> if (back != null && vault != null) { stack.addLast(Screen.VaultList); show(back) } else show(Screen.Result(false, "Denied"))
                     // Export emergency key from another device: this computer was one of the three.
                     Outcome.EmergencyMade -> show(Screen.Result(true, "Emergency key made"))
+                    Outcome.Migrated -> show(Screen.Result(true, "Vault upgraded", "It is post-quantum now. Unlock it as before"))
                     // Export from another device, which handed over the key: shown here too.
                     // Hosted here: the same, and in a two-device vault the check after it.
                     is Outcome.EmergencyKeyMade -> showHandedKey(outcome.qr, null, outcome.check)

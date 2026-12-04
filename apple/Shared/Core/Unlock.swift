@@ -86,6 +86,8 @@ enum UnlockGuest {
         /// "The emergency key"): the key the host made, to show here too; nil
         /// from a host that does not send it.
         case emergencyMade(EmergencyExport?)
+        /// The host migrated the vault to version 3 (`MigrateV3`).
+        case migrated
     }
 
     /// What this device needs to take part in a rename
@@ -111,7 +113,8 @@ enum UnlockGuest {
                        locator: HostLocator,
                        approve: @escaping @Sendable (_ hostName: String) async throws -> Bool,
                        rename: Rename?, add: AddDeviceGuest.Survivor? = nil,
-                       emergency: EmergencyGuest.Hooks? = nil) async throws -> Answer {
+                       emergency: EmergencyGuest.Hooks? = nil,
+                       migrate: MigrateV3.Hooks? = nil) async throws -> Answer {
         let hostId = try host(of: qr, stored: stored)
         let info = try readOffer(qr: qr)
         let responder = try SessionResponder(qr: qr, identity: identity, allowedPeers: stored.peers(except: stored.deviceId))
@@ -121,11 +124,16 @@ enum UnlockGuest {
         do {
             guard Pin.same(ch.session.peerIdentity(), info.identity) else { throw ProtocolError.mismatch("host identity") }
             let request = try await ch.next {
-                ["unlock_request", "rename_request", "add_request", "emergency_request"].contains($0.t)
+                ["unlock_request", "rename_request", "add_request", "emergency_request", "migrate_request"].contains($0.t)
             }
             let challenge = try request.bytes("challenge")
             // 2. Must be our own vault's challenge.
             guard challenge == (try stored.vault.unlockChallenge()) else { throw UnlockError.wrongVault }
+            if request.t == "migrate_request" {
+                guard let migrate else { throw ProtocolError.unexpected("migration") }
+                try await MigrateV3.take(ch, stored: stored, host: hostId, request: request, migrate)
+                return .migrated
+            }
             if request.t == "emergency_request" {
                 guard let emergency else { throw ProtocolError.unexpected("emergency key") }
                 return .emergencyMade(try await EmergencyGuest.take(ch, stored: stored, host: hostId,

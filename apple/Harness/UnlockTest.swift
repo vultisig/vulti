@@ -63,7 +63,9 @@ enum UnlockTest {
               "the phone rebuilt its quick store after each change (\(a.guestState.value?.rebuilds ?? 0) rebuilds)")
         check(phone.auth.count == macGuestAuthBefore, "phone rebuilds ran under the unlock approval's check: no extra prompt")
         let macAuthBeforeGet = mac.auth.count
-        check(await eventually { (try? await mac.quick.get(site: "bank.com")) == [Credential(username: "alice", password: "hunter3", notes: "edited")] },
+        // As saved: Recent's mark aside (the edit was a use).
+        check(await eventually { (try? await mac.quick.get(site: "bank.com"))?.map { Credential(username: $0.username, password: $0.password, notes: $0.notes) }
+                == [Credential(username: "alice", password: "hunter3", notes: "edited")] },
               "the Mac's quick store follows the synced edit")
         check(await eventually { (try? await phone.quick.get(site: "first.example")) == [] }, "the phone's quick store drops the deleted site")
         check(mac.auth.count > macAuthBeforeGet, "every Get asks again (\(mac.auth.count - macAuthBeforeGet) checks)")

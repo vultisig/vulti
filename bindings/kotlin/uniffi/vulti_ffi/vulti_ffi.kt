@@ -1205,6 +1205,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_constructor_setupsession_two_devices(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_constructor_setupsession_version1(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_constructor_vault_create(
     ): Int
     external fun uniffi_vulti_ffi_checksum_constructor_vault_from_bytes(
@@ -1449,6 +1451,8 @@ internal object UniffiLib {
     external fun uniffi_vulti_ffi_fn_constructor_setupsession_one_device(`deviceId`: Byte,`context`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_vulti_ffi_fn_constructor_setupsession_two_devices(`deviceId`: Byte,`context`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_vulti_ffi_fn_constructor_setupsession_version1(`deviceId`: Byte,`context`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_vulti_ffi_fn_method_setupsession_dealing(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -2485,6 +2489,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_constructor_setupsession_two_devices() and 0xFFFF) != 3332) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_constructor_setupsession_version1() and 0xFFFF) != 51893) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_constructor_vault_create() and 0xFFFF) != 52336) {
@@ -8225,6 +8232,24 @@ open class SetupSession: Disposable, AutoCloseable, SetupSessionInterface
             return FfiConverterTypeSetupSession.lift(
     uniffiRustCallWithError(VultiException) { _status ->
     UniffiLib.uniffi_vulti_ffi_fn_constructor_setupsession_two_devices(
+    
+        
+        FfiConverterUByte.lower(`deviceId`),
+        FfiConverterByteArray.lower(`context`),_status)
+}
+    )
+    }
+    
+
+        
+    /**
+     * Three-device setup of a version 1 vault: what the one-shot migration
+     * starts from, for its tests only. Removed with it.
+     */
+    @Throws(VultiException::class) fun `version1`(`deviceId`: kotlin.UByte, `context`: kotlin.ByteArray): SetupSession {
+            return FfiConverterTypeSetupSession.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_constructor_setupsession_version1(
     
         
         FfiConverterUByte.lower(`deviceId`),

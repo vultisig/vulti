@@ -250,6 +250,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var twoDeviceVault = false
     /// The unlocked vault is on this device alone, with a code and a key (6.27).
     @Published private(set) var oneDeviceVault = false
+    /// The unlocked vault can migrate to version 3 here (`MigrateV3.can`).
+    @Published private(set) var canMigrateV3 = false
     /// Setup (one device, or two), Make a new code and key, a restore: the picture
     /// key, in memory until the key screens end or the vault locks. Never
     /// saved. One device: share 5 sealed under it, for the code.
@@ -990,6 +992,10 @@ final class AppModel: ObservableObject {
             }
         }, name: platform.deviceName, progress: joinHook(id)), emergency: EmergencyGuest.Hooks(store: store, making: { _ in
             Task { @MainActor in self.show(.working(title: "Making an emergency key", hint: nil, done: false), id) }
+        }), migrate: MigrateV3.Hooks(store: store, migrating: { host in
+            Task { @MainActor in
+                self.show(.working(title: "Upgrading the vault", hint: "With \(host). Keep both devices open", done: false), id)
+            }
         }))
         switch answer {
         case .unlocked(let outcome):
@@ -1002,6 +1008,11 @@ final class AppModel: ObservableObject {
             grant.invalidate()
             if id == flow { task = nil }
             show(.finished(title: "Device added", hint: "Your lost device can no longer unlock the vault"), id)
+        case .migrated:
+            grant.invalidate()
+            if id == flow { task = nil }
+            hasMain = store.hasMain
+            show(.finished(title: "Vault upgraded", hint: "It is post-quantum now. Unlock it as before"), id)
         case .emergencyMade(let key):
             grant.invalidate()
             // The key the host made, here too, with Done (the host runs a
@@ -1072,6 +1083,7 @@ final class AppModel: ObservableObject {
         keyUnsaved = stored.keyNotChecked || stored.spareNotChecked
         twoDeviceVault = stored.isTwoDevice
         oneDeviceVault = stored.isOneDevice
+        canMigrateV3 = MigrateV3.can(stored)
         notice = nil
         unsyncedList = nil
         refreshUnsynced()

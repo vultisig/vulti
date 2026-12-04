@@ -44,6 +44,9 @@ enum InteropTest {
         let site = "interop-kotlin.example", swiftSite = "interop-swift.example"
 
         print("-- interop: setup (Swift Mac hosts, Swift phone and the Kotlin device scan)")
+        // A version 1 vault, which the last step migrates to version 3.
+        MigrateV3.setUpVersion1 = true
+        defer { MigrateV3.setUpVersion1 = false }
         let qrs = [UInt8(2): OneShot<String>(), 3: OneShot<String>()]
         var hooks = SetupHostHooks()
         hooks.showQR = { slot, q in qrs[slot]!.resolve(q) }
@@ -139,5 +142,55 @@ enum InteropTest {
               "(\(LockedInboxTest.carried(mac).count) carried)")
         try put("c.swift", got ? "ok" : "no")
         lockedHost.stop()
+
+        print("-- interop: the one-shot migration (Swift Mac hosts, Swift phone and the Kotlin device scan)")
+        try mac.reload(); try phone.reload()
+        check(MigrateV3.can(mac.stored), "interop: the vault is version 1, on three devices")
+        let opened = try await unlock(host: mac, guest: phone)
+        _ = await settled(opened)
+        let unlocked = opened.host.session.unlocked
+        opened.lock()
+        try mac.reload(); try phone.reload()
+        let mServer = try HostServer(bonjourName: nil, loopbackOnly: true)
+        let mPort = try await mServer.start()
+        defer { mServer.stop() }
+        let mqrs = [UInt8(1): OneShot<String>(), 2: OneShot<String>()]
+        let mh = Task {
+            try await MigrateV3.host(server: mServer, identity: mac.identity, stored: mac.stored, unlocked: unlocked,
+                                     store: mac.store, name: mac.name, showQR: { n, q in mqrs[n]!.resolve(q) })
+        }
+        let loc = FixedHosts(hosts: [(mac.name, ep(mPort))])
+        let s1 = try splitQr(text: try await mqrs[1]!.wait())
+        let phoneOld = phone.stored!
+        let pAnswer = Task {
+            try await UnlockGuest.answer(qr: s1.qr, identity: phone.identity, stored: phoneOld, name: phone.name,
+                                         locator: loc, approve: { _ in true }, rename: nil, add: nil,
+                                         migrate: MigrateV3.Hooks(store: phone.store, migrating: { _ in }))
+        }
+        try put("d.port", "\(mPort)")
+        try put("d.qr", try await mqrs[2]!.wait())
+        let saved = try await withTimeout(120) { try await mh.value }
+        guard case .migrated = try await withTimeout(30, { try await pAnswer.value }) else {
+            throw ProtocolError.unexpected("the phone did not migrate")
+        }
+        let kotlinD = try await take("d.done")
+        check(kotlinD == "ok" && saved.share.isV3() && saved.vault.isV3(),
+              "interop: the Swift Mac migrated with the Swift phone and the Kotlin device (\(kotlinD))")
+        try mac.reload(); try phone.reload()
+        check(phone.stored.vault.isV3() && phone.stored.vaultPublicKey == mac.stored.vaultPublicKey,
+              "interop: the Swift phone holds the same version 3 vault")
+
+        // The Kotlin device opens the new vault with the Swift phone.
+        try put("e.ready", "1")
+        let ePort = UInt16(try await take("e.port"))!
+        let eScan = try splitQr(text: try await take("e.qr"))
+        guard let eStored = try phone.find(eScan.vaultName).vault else { throw VaultNameError.missing }
+        let eo = try await withTimeout(30) {
+            try await UnlockGuest.run(qr: eScan.qr, identity: phone.identity, stored: eStored, name: phone.name,
+                                      locator: FixedHosts(hosts: [("kotlin", ep(ePort))]), approve: { _ in true })
+        }
+        _ = eo
+        let kotlinE = try await take("e.done")
+        check(kotlinE == "ok", "interop: the Kotlin device unlocks the new vault with the Swift phone and finds the logins (\(kotlinE))")
     }
 }

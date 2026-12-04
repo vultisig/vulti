@@ -14,7 +14,7 @@ enum FilesTest {
 
     static func run() async throws {
         print("-- files")
-        let f = try await unlock(host: mac, guest: phone, hostTiming: Link.Timing(pieceGap: 0.4))
+        let f = try await unlock(host: mac, guest: phone, hostTiming: Link.Timing(pieceGap: 1.2))
         check(await settled(f), "Mac and phone link")
         check(mac.store.blobs.all.isEmpty && phone.store.blobs.all.isEmpty, "no blobs before the first file")
 
@@ -217,6 +217,9 @@ enum FilesTest {
         let large = randomBytes(6_000_000)
         let largeRef = try await guest.addFile(large, name: "large.bin", mime: "", label: "Large", notes: "").file!
         let largeBlob = android.store.blobs.read(largeRef.blob)!
+        // The save's follow-up work (the vault's records, slower to seal in a
+        // version 3 vault) done first: the check is about the transfer.
+        try await Task.sleep(nanoseconds: 2_000_000_000)
         try ch.send(["t": "blob_want", "ids": [largeRef.blob]])
         try ch.send(["t": "changed"])
         var got = Data(), seqs: [Int] = [], summaryAt: Int?, pieceCount = 0, lastSeen = false, onlyThat = true, small = true

@@ -74,6 +74,8 @@ interface EngineListener {
     fun onRenameCommitting() {}
     /** Export emergency key, guest: the host's request checked out ("Making an emergency key"). */
     fun onMakingKey(hostName: String) {}
+    /** The one-shot migration to version 3, guest: the host's request checked out ("Upgrading the vault"). */
+    fun onMigrating(hostName: String) {}
     /**
      * Setup, host: show [qr]; [step] 1 is the first guest ("Scan with your
      * other device", or with three "Scan with another device"), 2 the second
@@ -108,6 +110,12 @@ interface EngineListener {
     fun onShareSending(progress: ShareProgress) {}
     /** Setup and Add device: who has joined so far, for the three-dot picture. */
     fun onJoin(progress: JoinProgress) {}
+}
+
+/** The one-shot migration to version 3 (Engine `migrateGuest`). Removed with it. */
+object MigrateV3 {
+    /** Tests only: three-device setup makes a version 1 vault, to migrate. */
+    @Volatile var setUpVersion1 = false
 }
 
 sealed class Outcome {
@@ -215,6 +223,8 @@ sealed class Outcome {
      * gets [EmergencyKeyMade], with no check. The phone stays locked.
      */
     object EmergencyMade : Outcome() { override fun toString() = "EmergencyMade" }
+    /** The one-shot migration to version 3, guest ([Engine.migrateGuest]): the new vault is saved. Removed with it. */
+    object Migrated : Outcome() { override fun toString() = "Migrated" }
     /**
      * Opened with the emergency key on this device alone, no link
      * ([recover]). [emergency] is the emergency share, kept in memory
@@ -840,7 +850,9 @@ class Engine(
             val peer = if (two) null else peerLink(s, roster)
 
             // Key generation (steps 8-10).
-            val dkg = if (two) SetupSession.twoDevices(me.toUByte(), s.setupId!!) else SetupSession(me.toUByte(), s.setupId!!)
+            val dkg = if (two) SetupSession.twoDevices(me.toUByte(), s.setupId!!)
+                else if (MigrateV3.setUpVersion1) SetupSession.version1(me.toUByte(), s.setupId!!)
+                else SetupSession(me.toUByte(), s.setupId!!)
             val myDealing = dkg.dealing()
             send(mapOf("t" to "dealing", "dealing" to B64.encode(myDealing)))
             pump(s) { s.dealings != null }
@@ -1227,11 +1239,14 @@ class Engine(
 
             // The first message says what the Mac's code was for: an unlock, Rename vault or Add device.
             var request: JsonObject
-            do { request = next() } while (request.type !in setOf("unlock_request", "rename_request", "add_request", "emergency_request"))
+            do { request = next() } while (request.type !in setOf("unlock_request", "rename_request", "add_request", "emergency_request", "migrate_request"))
             val challenge = request.bytes("challenge")
             val vault = Vault.fromBytes(state.vault)
             if (!challenge.contentEquals(vault.unlockChallenge())) throw ProtocolException("challenge does not match this vault")
             if (request.type == "rename_request") return rename(at, request)
+            if (request.type == "migrate_request") {
+                return migrateGuest(at, state, peerId, (request["host"] as? String)?.takeIf { it.isNotBlank() } ?: state.names[peerId] ?: roleName(peerId), request)
+            }
             if (request.type == "emergency_request") {
                 return emergencyGuest(at, state, peerId, (request["host"] as? String)?.takeIf { it.isNotBlank() } ?: state.names[peerId] ?: roleName(peerId))
             }
@@ -1995,6 +2010,57 @@ class Engine(
             return handedKey(m["key"]) ?: Outcome.EmergencyMade
         }
 
+        /**
+         * The one-shot migration of the owner's vault to version 3, on one of
+         * the other devices, after `migrate_request` from [h] (the Mac hosts:
+         * apple/Shared/Core/MigrateV3.swift has the steps). Removed with it.
+         */
+        fun migrateGuest(at: Located, state: VaultState, h: Int, hostName: String, request: JsonObject): Outcome {
+            val me = state.deviceId
+            if (at.isDecoy || h == me || KeyShare.fromBytes(state.share).isV3() || state.devices() != listOf(1, 2, 3)) {
+                throw ProtocolException("this vault does not migrate")
+            }
+            listener.onMigrating(hostName)
+            // 1. The records the host lacks.
+            val old = VaultLog.fromBytes(state.log)
+            sendParts(old.deltaPartsFor(request.bytes("summary"), (MAX_FRAME / 2).toULong()), "missing")
+            // 3. The new vault, read and checked; nothing saved yet.
+            var m: JsonObject
+            do { m = next() } while (m.type != "migrate_vault")
+            val vault = Vault.fromBytes(m.bytes("vault"))
+            val share = KeyShare.fromBytes(m.bytes("share"))
+            val decoy = if (m["decoy"] != null) Vault.fromBytes(m.bytes("decoy")) else null
+            val log = VaultLog().also { l -> receiveParts("log").forEach { l.apply(vault, it) } }
+            val decoyParts = receiveParts("decoy")
+            val decoyLog = decoy?.let { d -> VaultLog().also { l -> decoyParts.forEach { l.apply(d, it) } } }
+            if (!vault.isV3() || !share.isV3() || share.deviceId().toInt() != me ||
+                share.members().map { it.toInt() and 0xff } != listOf(1, 2, 3)) throw ProtocolException("bad migration")
+            send(mapOf("t" to "migrate_ready", "vault_key" to B64.encode(share.vaultPublicKey())))
+            // 4. Save on the host's word.
+            do { m = next() } while (m.type != "migrate_commit")
+            vaults.migrated(at, vault.toBytes(), log.toBytes(), share.toBytes(), decoy?.toBytes(), decoyLog?.toBytes())
+            send(mapOf("t" to "saved"))
+            do { m = next(cancellable = false) } while (m.type != "done")
+            conn?.close()
+            return Outcome.Migrated
+        }
+
+        private fun sendParts(parts: List<ByteArray>, which: String) {
+            for (p in parts) send(mapOf("t" to "part", "which" to which, "part" to B64.encode(p)))
+            send(mapOf("t" to "parts_done", "which" to which))
+        }
+
+        private fun receiveParts(which: String): List<ByteArray> {
+            val out = mutableListOf<ByteArray>()
+            while (true) {
+                val m = next()
+                if (m.type != "part" && m.type != "parts_done") continue
+                if (m["which"] != which) throw ProtocolException("parts")
+                if (m.type == "parts_done") return out
+                out.add(m.bytes("part"))
+            }
+        }
+
         private fun handedKey(key: Any?): Outcome? = try {
             @Suppress("UNCHECKED_CAST") val k = key as? JsonObject
             val qr = k?.get("qr") as? String
@@ -2016,7 +2082,9 @@ class Engine(
             val two = devices == 2
             val slot = at.slot
             val setupId = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
-            val me = if (two) SetupSession.twoDevices(1u, setupId) else SetupSession(1u, setupId)
+            val me = if (two) SetupSession.twoDevices(1u, setupId)
+                else if (MigrateV3.setUpVersion1) SetupSession.version1(1u, setupId)
+                else SetupSession(1u, setupId)
             // Two devices: the emergency key's session (id 4), in memory only.
             val key = if (two) SetupSession.twoDevices(EMERGENCY_ID.toUByte(), setupId) else null
             // This device's identity as the others pin it (P-256 and ML-DSA).

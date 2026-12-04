@@ -32,6 +32,8 @@ private fun loopback(port: Int) = InetSocketAddress(InetAddress.getLoopbackAddre
 
 fun interopTest(dir: File) {
     interopDir = dir
+    // A version 1 vault, which the last step migrates to version 3.
+    MigrateV3.setUpVersion1 = true
     put("kotlin.ready", "1") // compiled and running: the script starts the Swift side now
     val net = LocalNet()
     val k = Device("Kotlin Android", net, windowMs = 14_000)
@@ -104,4 +106,23 @@ fun interopTest(dir: File) {
     put("c.done", if (carried) "ok" else "unsynced ${k.vaults.unsyncedCount()}")
     take("c.swift")
     k.auto.stop()
+
+    // ---- the one-shot migration: the Swift Mac hosts; the Swift phone, then this device, scan ----
+    net.fixed += HubCandidate("Interop Mac migrate", loopback(take("d.port").toInt()))
+    val migrated = k.scan(take("d.qr")).next()
+    check(migrated is Outcome.Migrated, "interop: migrated as a guest of the Swift Mac ($migrated)")
+    put("d.done", if (migrated is Outcome.Migrated) "ok" else "$migrated")
+    // The new vault: unlocked with the Swift phone, everything is there.
+    take("e.ready")
+    val again = k.host("main")
+    val qrAgain = k.qrs.next()
+    put("e.port", (net.advertised[k.name]?.port ?: error("the unlock host is not advertised")).toString())
+    put("e.qr", qrAgain)
+    val opened = again.next()
+    check(k.adopt(opened), "interop: the new vault unlocks with the Swift phone ($opened)")
+    val all = eventually(20_000) { k.entries().map { it.host }.containsAll(listOf(site, swiftSite)) }
+    check(all, "interop: the new vault holds the logins from before (${k.entries().map { it.host }})")
+    put("e.done", if (all) "ok" else "missing: ${k.entries().map { it.host }}")
+    Thread.sleep(2_000)
+    k.lock()
 }
