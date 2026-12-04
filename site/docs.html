@@ -483,12 +483,12 @@
       <div class="tablewrap"><table>
 <thead><tr><th>App</th><th>Open-source code it includes</th></tr></thead>
 <tbody>
-<tr><td>Every app</td><td>The Rust core: RustCrypto (P-256, P-384, SHA-2, HKDF, ChaCha20-Poly1305), libcrux (ML-KEM, ML-DSA) and UniFFI. tailcat from Tailscale, for connections across networks.</td></tr>
+<tr><td>Every app</td><td>The Rust core: RustCrypto (P-256 and P-384 0.14, SHA-2, HKDF, ChaCha20-Poly1305), libcrux (ML-KEM, ML-DSA) and UniFFI. tailcat from Tailscale, for connections across networks.</td></tr>
 <tr><td>Mac, iPhone</td><td>Nothing else. The rest is Apple's own frameworks.</td></tr>
 <tr><td>Android</td><td>AndroidX and Jetpack Compose, JNA, ZXing (QR codes) and Tesseract (Scan card, on the device).</td></tr>
 <tr><td>Windows, Linux</td><td>Compose Multiplatform, JNA, ZXing, jmdns and dbus-java, with a bundled Java runtime.</td></tr>
 <tr><td>Browser extension</td><td>None.</td></tr>
-</tbody></table></div><p>Last checked on 4 December 2026. One advisory applies, and its risk is low: a timing issue in a library under P-256 and P-384, explained below. The fix is an upgrade of those libraries.</p><p>The full list, with versions: <a href="https://github.com/vultisig/vulti/blob/main/docs/DEPENDENCIES.md">DEPENDENCIES.md</a>.</p>
+</tbody></table></div><p>Last checked on 4 December 2026. No known advisory applies. The P-256 and P-384 libraries are at version 0.14, which fixed the last one, a low-risk timing issue. The full list, with versions: <a href="https://github.com/vultisig/vulti/blob/main/docs/DEPENDENCIES.md">DEPENDENCIES.md</a>.</p>
     </div>
 
   </div>

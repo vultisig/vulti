@@ -1010,7 +1010,7 @@
        "rows": [
         [
          "Every app",
-         "The Rust core: RustCrypto (P-256, P-384, SHA-2, HKDF, ChaCha20-Poly1305), libcrux (ML-KEM, ML-DSA) and UniFFI. tailcat from Tailscale, for connections across networks."
+         "The Rust core: RustCrypto (P-256 and P-384 0.14, SHA-2, HKDF, ChaCha20-Poly1305), libcrux (ML-KEM, ML-DSA) and UniFFI. tailcat from Tailscale, for connections across networks."
         ],
         [
          "Mac, iPhone",
@@ -1032,10 +1032,7 @@
       }
      },
      {
-      "p": "Last checked on 4 December 2026. One advisory applies, and its risk is low: a timing issue in a library under P-256 and P-384, explained below. The fix is an upgrade of those libraries."
-     },
-     {
-      "p": "The full list, with versions: [DEPENDENCIES.md](https://github.com/vultisig/vulti/blob/main/docs/DEPENDENCIES.md)."
+      "p": "Last checked on 4 December 2026. No known advisory applies. The P-256 and P-384 libraries are at version 0.14, which fixed the last one, a low-risk timing issue. The full list, with versions: [DEPENDENCIES.md](https://github.com/vultisig/vulti/blob/main/docs/DEPENDENCIES.md)."
      }
     ],
     "image": null,
