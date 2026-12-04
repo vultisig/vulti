@@ -149,7 +149,8 @@ class RemoteAgent(
             ?: throw AgentException("no shared login for $username on $site: vulti_get lists them, vulti_add adds one")
         val user = newUsername?.takeIf { it.isNotBlank() } ?: username
         approve()
-        quick.saveLocked(found.site, user, password, editOf = username, toShared = true, secondFactor = secondFactor)
+        quick.saveLocked(found.site, user, password, editOf = username, toShared = true, secondFactor = secondFactor,
+            keepsPassword = password == found.password)
         sendNow()
         AgentLogin(found.site, user, password)
     }

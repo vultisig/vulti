@@ -269,6 +269,18 @@ enum EntryList {
         "Replaced \(Date(timeIntervalSince1970: TimeInterval(p.replacedAt)).formatted(date: .abbreviated, time: .omitted))"
     }
 
+    /// A held save's password line (APP-UI.md "Pending saves"): "New password" only when the
+    /// login never had it. Nil: the same password.
+    static func pendingPasswordLine(_ p: PendingPassword) -> String? {
+        func day(_ t: UInt64) -> String { Date(timeIntervalSince1970: TimeInterval(t)).formatted(date: .abbreviated, time: .omitted) }
+        switch p {
+        case .same: return nil
+        case .earlier(let until): return "Earlier password, used until \(day(until))"
+        case .older(let changed): return "Older password, saved before the change on \(day(changed))"
+        case .new: return "New password"
+        }
+    }
+
     /// "N saved logins to review"
     static func pendingTitle(_ n: Int) -> String {
         n == 1 ? "1 saved login to review" : "\(n) saved logins to review"

@@ -1157,6 +1157,7 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         let dh = try await withTimeout(15) { try await ch.next("device_hello") }
         let key = try dh.bytes("key")
         guard ShareOps.isDeviceKey(key) else { throw ProtocolError.malformed("bad key in device_hello") }
+        device.rememberPeerKey(key)
         let held = min((dh["seq"] as? NSNumber)?.uint64Value ?? 0, VaultOps.now() + 3600)
         // When it last saved the vault, and its own saves since: what is new to it is counted (SPEC.md 6.26).
         let seenAt = (dh["seen"] as? NSNumber)?.uint64Value
@@ -1765,7 +1766,8 @@ final class AutoSyncGuest: @unchecked Sendable {
         let queued = member.queuedSaves()
         try ch.send(["t": "sync_hello", "mark": m.mark, "device": 0, "unlocked": false, "member": m.member])
         try ch.send(["t": "share_hello", "name": ctx.name, "key": Wire.b64(m.key), "member": m.member, "mark": m.mark,
-                     "seq": m.seq, "saves": queued.map { Wire.b64($0.save) }])
+                     "seq": m.seq, "saves": queued.map { Wire.b64($0.save) },
+                     "notes": queued.map { member.peerNotes(of: $0.url) }])
         let session = KeptSession(channel: ch, timing: timing)
         guard let token = keep(session, host: ch.session.peerIdentity()) else { ch.close(); return }
         let delivered = Box<Bool>()

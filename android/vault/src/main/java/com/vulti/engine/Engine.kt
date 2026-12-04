@@ -2321,7 +2321,8 @@ class Engine(
 
             // 3. The package; 4. share_done, with share_progress before it from a guest that sends it.
             listener.onShareSending(ShareProgress(ShareProgress.Step.WAITING, owner = member.name))
-            val sealed = session.sealShare(member, myName, after = if (known == null) 0L else heldSeq(hello))
+            val sealed = session.sealShare(member, myName, after = if (known == null) 0L else heldSeq(hello),
+                ownKey = try { deviceKey?.invoke() } catch (_: Exception) { null })
             send(mapOf("t" to "share_package", "package" to B64.encode(sealed.bytes)))
             var done: JsonObject
             while (true) {
@@ -2500,6 +2501,8 @@ class Engine(
                 "member" to (m?.member ?: ""), "mark" to (m?.mark ?: ""), "seq" to (m?.seq ?: 0L),
                 "holds" to (vaults.mainVault()?.let(::vaultMark) ?: ""),
                 "saves" to sending.map { B64.encode(it.second) },
+                // Beside `saves`: each save's notes for the owner's devices ({} for none).
+                "notes" to sending.map { it.notes },
             ))
             var reply: JsonObject
             do { reply = next() } while (reply.type != "share_package" && reply.type != "share_denied" && reply.type != "share_removed")

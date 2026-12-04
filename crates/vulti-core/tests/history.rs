@@ -258,6 +258,75 @@ fn an_approved_locked_edit_brings_its_second_factor() {
     assert_eq!(bank.second_factor, Some(sms));
 }
 
+#[test]
+fn a_locked_edit_of_only_the_second_factor_is_held_with_it() {
+    use vulti_core::vault::SecondFactor;
+    let (vault, u) = setup();
+    let mut log = VaultLog::default();
+    save(&vault, &u, &mut log, &login("a", "one", 10));
+    u.reconcile(&vault, &mut log, 11, &mut OsRng).unwrap();
+    let email = SecondFactor {
+        method: "email".into(),
+        detail: "a@example.com".into(),
+    };
+    // Same password, username and notes: only the second factor changes.
+    let change = Entry {
+        edit_of: Some("alice".into()),
+        second_factor: Some(email.clone()),
+        ..login("y", "one", 13)
+    };
+    assert!(log.add(&vault.seal_entry(&change, &mut OsRng).unwrap()));
+    let got = u.reconcile(&vault, &mut log, 20, &mut OsRng).unwrap();
+    assert_eq!(got.pending.len(), 1, "not dropped as nothing to change");
+    assert_eq!(got.pending[0].second_factor, Some(email));
+    // A locked Add of the same password names nothing to change.
+    let add = Entry { second_factor: Some(SecondFactor::default()), ..login("z", "one", 14) };
+    assert!(log.add(&vault.seal_entry(&add, &mut OsRng).unwrap()));
+    let got = u.reconcile(&vault, &mut log, 21, &mut OsRng).unwrap();
+    assert_eq!(got.pending.len(), 1, "the Add is dropped: the login has its password");
+}
+
+#[test]
+fn a_locked_edit_that_left_the_password_keeps_the_logins_newer_one() {
+    let (vault, u) = setup();
+    let mut log = VaultLog::default();
+    let first = login("a", "one", 10);
+    save(&vault, &u, &mut log, &first);
+    // The password changes on an unlocked device; the locked one still has "one".
+    save(&vault, &u, &mut log, &edit(&first, "two", 20));
+    u.reconcile(&vault, &mut log, 21, &mut OsRng).unwrap();
+    // Locked: only the username and notes change; the form's password stays "one".
+    let change = Entry {
+        username: "alice2".into(),
+        notes: "new notes".into(),
+        edit_of: Some("alice".into()),
+        keeps_password: true,
+        ..login("y", "one", 15)
+    };
+    assert!(log.add(&vault.seal_entry(&change, &mut OsRng).unwrap()));
+    let got = u.reconcile(&vault, &mut log, 30, &mut OsRng).unwrap();
+    let p = &got.pending[0];
+    assert!(p.keeps_password);
+    u.resolve(&vault, &mut log, &p.record, Resolution::Update { entry_id: "a".into() }, 31, &mut OsRng)
+        .unwrap();
+    let got = u.reconcile(&vault, &mut log, 32, &mut OsRng).unwrap();
+    let bank = got.entries.iter().find(|e| e.id == "a").unwrap();
+    assert_eq!((bank.username.as_str(), bank.password.as_str(), bank.notes.as_str()), ("alice2", "two", "new notes"));
+    assert!(!bank.keeps_password);
+    assert_eq!(past(&bank.password_history), vec![("one", 20)], "no password change recorded");
+
+    // Left alone with nothing else changed: nothing to review.
+    let same = Entry {
+        username: "alice2".into(),
+        notes: "new notes".into(),
+        edit_of: Some("alice2".into()),
+        keeps_password: true,
+        ..login("z", "one", 40)
+    };
+    assert!(log.add(&vault.seal_entry(&same, &mut OsRng).unwrap()));
+    assert!(u.reconcile(&vault, &mut log, 41, &mut OsRng).unwrap().pending.is_empty());
+}
+
 /// A member's Retire (an agent's, SPEC.md 6.28): a locked edit carrying
 /// `retired_at`. It waits as a pending save marked `retire`; Update retires
 /// the login and changes nothing else; one for a login already retired, or

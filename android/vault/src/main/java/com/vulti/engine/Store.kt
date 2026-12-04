@@ -476,6 +476,14 @@ interface DeviceStore {
     /** The quick keys of the main vault's other devices, `peers.json` ([Vaults.peerKeys]); null: none. */
     fun loadPeers(): ByteArray? = null
     fun savePeers(bytes: ByteArray?) {}
+    /**
+     * A member's note keys for the owner's devices (`SharePackage.noteKeys`,
+     * [Vaults.ownerKeys]): `owner-keys.json`, `{"v":1,"keys":["<b64>",...]}`,
+     * replaced by every package taken and gone when the member leaves. A
+     * store that keeps none seals no notes for the owner.
+     */
+    fun loadOwnerKeys(): ByteArray? = null
+    fun saveOwnerKeys(bytes: ByteArray?) {}
     /** Which key built the quick store ([shared]: the shared logins' one): `Vaults.keyId` of its public half, or null (before this). */
     fun loadStoreKeyId(shared: Boolean): String? = null
     fun saveStoreKeyId(shared: Boolean, id: String?) {}
@@ -1317,7 +1325,17 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
      * with the member, unless here already or done. They join the vault only
      * through an unlocked device's member checks ([memberSaves]).
      */
-    fun keepMemberSaves(saves: List<ByteArray>, member: String, note: () -> ByteArray?): Int = synchronized(files) {
+    fun keepMemberSaves(saves: List<ByteArray>, member: String, note: () -> ByteArray?): Int =
+        keepMemberSaves(saves.map { it to emptyMap() }, member, null, note)
+
+    /**
+     * The same, each save with the notes the member sealed to the owner's
+     * devices (`notes` beside `saves`, [memberNotes]): the one for [ownKey]
+     * becomes the copy's note, so it lists the save's site and user name;
+     * all of them are kept, to pass on to the vault's other devices.
+     */
+    fun keepMemberSaves(saves: List<Pair<ByteArray, Map<String, String>>>, member: String, ownKey: ByteArray?,
+                        note: () -> ByteArray?): Int = synchronized(files) {
         val main = files.loadMain() ?: return@synchronized 0
         val mark = inboxMark(main)
         val have = files.inbox().values.mapTo(HashSet()) { itemHash(it) }
@@ -1325,12 +1343,17 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         // At most [MAX_SHARE_SAVES] kept for one member, however often it comes: it cannot fill the device.
         val held = files.inboxMeta().values.count { InboxMeta.from(it)?.member == member }
         var kept = 0
-        for (save in saves.take(MAX_SHARE_SAVES)) {
+        val mine = ownKey?.let(::keyId)
+        for ((save, notes) in saves.take(MAX_SHARE_SAVES)) {
             if (held + kept >= MAX_SHARE_SAVES) break
             if (save.isEmpty() || save.size > MAX_SHARE_SAVE) continue
             val item = mark + save
             if (!have.add(itemHash(item))) continue
-            files.addInbox(item, note(), InboxMeta("", true, member).toBytes(), null)
+            val clean = memberNotes(notes)
+            val forMe = mine?.let { clean[it] }?.let { try { B64.decode(it) } catch (_: ProtocolException) { null } }
+                ?.takeIf { it.isNotEmpty() && it.size <= MAX_NOTE }
+            files.addInbox(item, forMe ?: note(), InboxMeta("", true, member).toBytes(),
+                if (clean.isEmpty()) null else Json.write(clean).toByteArray(Charsets.UTF_8))
             kept++
         }
         kept
@@ -1385,9 +1408,11 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
     }
 
     /** A locked save's notes for every known peer: `{"<key id>":"<b64>"}`, or null when there are none. */
-    fun sealPeerNotes(note: UnsyncedNote): ByteArray? {
+    fun sealPeerNotes(note: UnsyncedNote): ByteArray? = sealNotes(peerKeys(), note)
+
+    private fun sealNotes(keys: List<ByteArray>, note: UnsyncedNote): ByteArray? {
         val out = LinkedHashMap<String, String>()
-        for (k in peerKeys()) try { out[keyId(k)] = B64.encode(sealUnsyncedNote(k, note)) } catch (_: Exception) {}
+        for (k in keys) try { out[keyId(k)] = B64.encode(sealUnsyncedNote(k, note)) } catch (_: Exception) {}
         return if (out.isEmpty()) null else Json.write(out).toByteArray(Charsets.UTF_8)
     }
 
@@ -1502,11 +1527,12 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
      */
     fun unsynced(limit: Int = MAX_UNSYNCED_LISTED, open: (ByteArray) -> UnsyncedNote?): UnsyncedList {
         val items = unsyncedItems().asReversed()
-        val notes = synchronized(files) { files.inboxNotes() }
+        val (notes, meta) = synchronized(files) { files.inboxNotes() to files.inboxMeta() }
         val changes = items.take(limit).map { (id, shared) ->
+            val carried = meta[id]?.let { InboxMeta.from(it)?.carried } == true
             val n = notes[id]?.let { try { open(it) } catch (_: VultiException) { null } }
-            if (n != null) UnsyncedChange(n.site, n.username, n.kind, n.at.toLong() * 1000, shared)
-            else UnsyncedChange(null, "", "", files.inboxTime(id), shared)
+            if (n != null) UnsyncedChange(n.site, n.username, n.kind, n.at.toLong() * 1000, shared, carried)
+            else UnsyncedChange(null, "", "", files.inboxTime(id), shared, carried)
         }
         return UnsyncedList(changes, items.size - changes.size)
     }
@@ -1584,6 +1610,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         files.saveShared(pkg.vault)
         files.saveSharedQuick(quick)
         files.savePackage(sealed)
+        saveOwnerKeys(pkg.noteKeys)
         files.saveMembership(Membership(pkg.member, pkg.from, pkg.seq.toLong(), ownKey,
             // [owner]: a desktop account's owner, pinned at Use and kept from then on.
             // A pin already upgraded here stays upgraded (an owner may still send a shorter one).
@@ -1612,8 +1639,30 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         files.saveShared(null)
         files.saveSharedQuick(null)
         files.savePackage(null)
+        files.saveOwnerKeys(null)
         files.saveWaitingShare(null)
     }
+
+    /** The owner's note keys a package brought, replacing the last ones: at most [MAX_PEERS], each a device key. */
+    private fun saveOwnerKeys(keys: List<ByteArray>) {
+        val clean = keys.filter(::isDeviceKey).distinctBy { hex(it) }.take(MAX_PEERS)
+        files.saveOwnerKeys(if (clean.isEmpty()) null else Json.write(mapOf("v" to 1, "keys" to clean.map { B64.encode(it) })).toByteArray(Charsets.UTF_8))
+    }
+
+    /** The quick keys of the owner's devices, from the last package taken: a member's locked save is noted to each. */
+    fun ownerKeys(): List<ByteArray> = synchronized(files) {
+        if (!isMember()) return@synchronized emptyList()
+        try {
+            files.loadOwnerKeys()?.let { b ->
+                (Json.parseObject(String(b, Charsets.UTF_8))["keys"] as? List<*>).orEmpty().mapNotNull { k ->
+                    (k as? String)?.let { try { B64.decode(it) } catch (_: ProtocolException) { null } }?.takeIf(::isDeviceKey)
+                }.take(MAX_PEERS)
+            }.orEmpty()
+        } catch (_: Exception) { emptyList() }
+    }
+
+    /** A member's locked save's notes for the owner's devices: `{"<key id>":"<b64>"}`, or null when there are none. */
+    fun sealOwnerNotes(note: UnsyncedNote): ByteArray? = sealNotes(ownerKeys(), note)
 
     /**
      * A member's inbox as it goes out in `share_hello`: (item id, save) for
@@ -1621,22 +1670,31 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
      * frame with room to spare. The rest wait for the next scan. A save over
      * [MAX_SHARE_SAVE] bytes can never be taken in, so it is dropped here.
      */
-    fun sharedSaves(maxEncoded: Int = MAX_FRAME / 2): List<Pair<String, ByteArray>> = synchronized(files) {
+    fun sharedSaves(maxEncoded: Int = MAX_FRAME / 2): List<SharedSave> = synchronized(files) {
         val shared = sharedVault() ?: return@synchronized emptyList()
         val mark = inboxMark(shared)
-        val out = ArrayList<Pair<String, ByteArray>>()
+        val peerNotes = files.inboxPeerNotes()
+        val out = ArrayList<SharedSave>()
         var size = 0
         for ((id, item) in files.inbox()) {
             if (!item.startsWith(mark)) continue
             val save = item.copyOfRange(mark.size, item.size)
             if (save.isEmpty() || save.size > MAX_SHARE_SAVE) { files.removeInbox(id); continue }
-            val encoded = (save.size + 2) / 3 * 4 + 3
+            val notes = peerNotes[id]?.let { memberNotes(parseNotes(it)) }.orEmpty()
+            val encoded = (save.size + 2) / 3 * 4 + 3 + 3 + notes.entries.sumOf { it.key.length + it.value.length + 6 }
             if (out.size >= MAX_SHARE_SAVES || size + encoded > maxEncoded) continue
             size += encoded
-            out += id to save
+            out += SharedSave(id, save, notes)
         }
         out
     }
+
+    /**
+     * A member's save as it goes to the owner: inbox item id, the save, and
+     * its notes for the owner's devices (`{"<key id>":"<b64>"}`, maybe none),
+     * sent as `notes` beside `saves`.
+     */
+    data class SharedSave(val first: String, val second: ByteArray, val notes: Map<String, String> = emptyMap())
 
     /** Remove inbox items by id (the saves a member delivered). */
     fun removeInbox(ids: List<String>) = synchronized(files) { ids.forEach { files.removeInbox(it) } }
@@ -1784,6 +1842,34 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
             return out
         }
 
+        /** Most notes beside one member's save, and the longest (base64 characters). */
+        const val MAX_MEMBER_NOTES = 8
+        const val MAX_MEMBER_NOTE = 1024
+
+        /**
+         * A member's save's notes for the owner's devices, as sent or kept:
+         * at most [MAX_MEMBER_NOTES], by key id, none over [MAX_MEMBER_NOTE]
+         * base64 characters; anything else is dropped. Not a map: none.
+         */
+        fun memberNotes(notes: Any?): Map<String, String> {
+            val out = LinkedHashMap<String, String>()
+            for ((k, v) in (notes as? Map<*, *>).orEmpty()) {
+                if (out.size >= MAX_MEMBER_NOTES) break
+                if (k is String && isKeyId(k) && v is String && v.isNotEmpty() && v.length <= MAX_MEMBER_NOTE) out[k] = v
+            }
+            return out
+        }
+
+        /** A member's `saves` with the `notes` running beside them: a bad save is dropped, bad notes are none. */
+        fun memberSavesWithNotes(saves: Any?, notes: Any?): List<Pair<ByteArray, Map<String, String>>> {
+            val n = (notes as? List<*>).orEmpty()
+            return (saves as? List<*>).orEmpty().take(MAX_SHARE_SAVES).mapIndexedNotNull { i, s ->
+                val save = (s as? String)?.let { try { B64.decode(it) } catch (_: ProtocolException) { null } }
+                    ?.takeIf { it.isNotEmpty() && it.size <= MAX_SHARE_SAVE } ?: return@mapIndexedNotNull null
+                save to memberNotes(n.getOrNull(i))
+            }
+        }
+
         /** A kept ".notes" file, read back. */
         fun parseNotes(bytes: ByteArray): Map<String, String> =
             try { cleanNotes(Json.parseObject(String(bytes, Charsets.UTF_8))) } catch (_: Exception) { emptyMap() }
@@ -1850,7 +1936,9 @@ const val USES_KEPT = 20
  * [site] its label, [username] its file name). [shared]: saved to the logins someone
  * shared with this device, so their owner gets it.
  */
-data class UnsyncedChange(val site: String?, val username: String, val kind: String, val atMs: Long, val shared: Boolean) {
+data class UnsyncedChange(val site: String?, val username: String, val kind: String, val atMs: Long, val shared: Boolean,
+                          /** A copy this device holds for another device or a member, not its own save. */
+                          val carried: Boolean = false) {
     val what: String get() = when (kind) {
         "add" -> "Added"
         "edit" -> "Edited"

@@ -514,6 +514,7 @@ final class AppModel: ObservableObject {
         }.value
         self.identity = identity
         self.quickKey = quickKey
+        ShareOps.ownNoteKey = try? quickKey?.publicKey()
         if let quickKey {
             quick = QuickTier(url: store.quickURL, sharedURL: store.member.quickURL, key: quickKey, auth: auth,
                               throttle: GetThrottle(secrets: store.quickSecrets), activity: store.main)
@@ -1339,7 +1340,7 @@ final class AppModel: ObservableObject {
     /// Locked Add, or a normal save when unlocked. Returns true when saved.
     func add(site: String, username: String, password: String, notes: String = "", quick isQuick: Bool = true,
              totp: Totp? = nil, editOf: String? = nil, toShared: Bool? = nil, loginPage: String = "",
-             secondFactor: SecondFactor? = nil) async -> Bool {
+             secondFactor: SecondFactor? = nil, keepsPassword: Bool = false) async -> Bool {
         var entry = EntryList.new(site: site, username: username, password: password, notes: notes, quick: isQuick, totp: totp,
                                   loginPage: loginPage)
         entry.secondFactor = secondFactor
@@ -1352,6 +1353,8 @@ final class AppModel: ObservableObject {
         guard let quick, hasMain || membership != nil else { return false }
         // A locked Edit names the login it changes (its username before).
         entry.editOf = editOf
+        // An Edit that left the password alone: approving it keeps the login's own (this copy may be older).
+        entry.keepsPassword = editOf != nil && keepsPassword
         // Into the shared logins (Add's "Save to", an Edit of a shared login, or no vault of its own): their owner gets it.
         let shared = membership != nil && (toShared ?? !hasMain)
         do {

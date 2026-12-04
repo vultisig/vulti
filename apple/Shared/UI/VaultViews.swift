@@ -1287,7 +1287,8 @@ struct EntryForm: View {
                                      editOf: lockedEdit ? draft?.username : nil,
                                      toShared: lockedEdit ? draft?.shared == true : (saveToChoice != nil ? saveToShared : nil),
                                      loginPage: lockedEdit ? "" : site,
-                                     secondFactor: locked ? nil : secondFactor)
+                                     secondFactor: locked ? nil : secondFactor,
+                                     keepsPassword: lockedEdit && password == draft?.password)
             saving = false
             if ok { close(saved: true) }
         }
@@ -1350,11 +1351,15 @@ struct PendingList: View {
     private func changes(_ p: PendingSave) -> [String] {
         let current = model.contents.entries.first { $0.id == p.matches.first }
         if p.retire { return [p.username, "Asked to retire: no longer used"] }
-        guard let current, p.editOf != nil else { return [p.username] }
+        guard let current else { return [p.username] }
+        let edit = p.editOf != nil
         var lines: [String] = []
-        lines.append(current.username == p.username ? p.username : "\(current.username) → \(p.username)")
-        if current.password != p.password { lines.append("New password") }
-        if current.notes != p.notes { lines.append(p.notes.isEmpty ? "Notes removed" : "Notes: \(p.notes)") }
+        lines.append(!edit || current.username == p.username ? p.username : "\(current.username) → \(p.username)")
+        if let line = EntryList.pendingPasswordLine(pendingPassword(save: p, current: current)) { lines.append(line) }
+        if edit, current.notes != p.notes { lines.append(p.notes.isEmpty ? "Notes removed" : "Notes: \(p.notes)") }
+        if edit, let f = p.secondFactor, f != current.secondFactor {
+            lines.append("Other two-factor: " + [secondFactorLabel(method: f.method), f.detail].filter { !$0.isEmpty }.joined(separator: " · "))
+        }
         return lines
     }
 }

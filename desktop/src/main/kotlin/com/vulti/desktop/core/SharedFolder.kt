@@ -185,15 +185,31 @@ class SharedFolder(val root: Path, private val accounts: Accounts) {
         return seq to at
     }
 
-    /** The saves in `inbox/<mark>/` owned by one of [members], each with its file. */
-    fun inbox(mark: String, members: Set<Long>): List<Pair<Path, ByteArray>> {
+    /** A save in the inbox: its file, the save, and its notes for the owner's devices (from `<same>.notes`; maybe none). */
+    data class InboxSave(val file: Path, val save: ByteArray, val notes: Map<String, String>) {
+        /** The save's `.notes` beside it. */
+        val notesFile: Path get() = notesFor(file)
+    }
+
+    /** The saves in `inbox/<mark>/` owned by one of [members], each with its file and its `.notes` (same owner, [Vaults.memberNotes]). */
+    fun inbox(mark: String, members: Set<Long>): List<InboxSave> {
         if (!isMark(mark)) return emptyList()
         val dir = inbox(mark)
         return names(dir).filter { it.endsWith(".bin") && !it.startsWith(".") }.sorted().mapNotNull { n ->
             val p = dir.resolve(n)
             val (owner, data) = readAny(p) ?: return@mapNotNull null
-            if (owner !in members || data.isEmpty() || data.size > MAX_SHARE_SAVE) null else p to data
+            if (owner !in members || data.isEmpty() || data.size > MAX_SHARE_SAVE) return@mapNotNull null
+            val notes = read(notesFor(p), owner)?.takeIf { it.size <= MAX_NOTES_FILE }?.let { b ->
+                parse(b)?.let { Vaults.memberNotes(it) }
+            }.orEmpty()
+            InboxSave(p, data, notes)
         }
+    }
+
+    /** A taken save goes, and its `.notes` with it. */
+    fun removeSave(s: InboxSave) {
+        remove(s.file)
+        remove(s.notesFile)
     }
 
     // ------------------------------------------------------------ member account
@@ -221,10 +237,17 @@ class SharedFolder(val root: Path, private val accounts: Accounts) {
         write(Json.write(linkedMapOf("v" to 1, "seq" to seq, "at" to at)).toByteArray(), seenFile(uid, mark))
     }
 
-    /** One save for the owner, in `inbox/<mark>/`. */
-    fun deliver(save: ByteArray, mark: String) {
+    /**
+     * One save for the owner, in `inbox/<mark>/<rand>.bin`; its [notes] for
+     * the owner's devices, if any, first, as `<rand>.notes`
+     * (`{"<key id>":"<b64>"}`).
+     */
+    fun deliver(save: ByteArray, mark: String, notes: Map<String, String> = emptyMap()) {
         if (!isMark(mark)) throw ProtocolException("bad vault mark")
-        write(save, inbox(mark).resolve(hex(ByteArray(16).also { random.nextBytes(it) }) + ".bin"))
+        val bin = inbox(mark).resolve(hex(ByteArray(16).also { random.nextBytes(it) }) + ".bin")
+        val clean = Vaults.memberNotes(notes)
+        if (clean.isNotEmpty()) write(Json.write(clean).toByteArray(Charsets.UTF_8), notesFor(bin))
+        write(save, bin)
     }
 
     companion object {
@@ -233,6 +256,12 @@ class SharedFolder(val root: Path, private val accounts: Accounts) {
         private val random = SecureRandom()
 
         fun isMark(s: String) = s.length == 16 && s.all { it in '0'..'9' || it in 'a'..'f' }
+
+        /** Largest `.notes` file read: [Vaults.MAX_MEMBER_NOTES] notes of at most [Vaults.MAX_MEMBER_NOTE] characters, with room. */
+        const val MAX_NOTES_FILE = 16 * 1024
+
+        /** A save's `.notes`: the same name as its `.bin`. */
+        fun notesFor(bin: Path): Path = bin.resolveSibling(bin.fileName.toString().removeSuffix(".bin") + ".notes")
 
         /** A P-256 public key in X9.63 form, as a member's device key must be. */
         fun isDeviceKey(key: ByteArray) = key.size == 65 && key[0] == 4.toByte()
@@ -253,7 +282,9 @@ class SharedFolder(val root: Path, private val accounts: Accounts) {
  * on its own state): "Owner (Mac, unlocked)". [from] is "Shared by" on the
  * packages: this account's name. Called on one thread (the model's io thread).
  */
-class FolderOwner(val folder: SharedFolder, private val from: String, private val now: () -> Long = ::nowSeconds) {
+class FolderOwner(val folder: SharedFolder, private val from: String, private val now: () -> Long = ::nowSeconds,
+                  /** This device's quick key, public half: the packages' note keys. */
+                  private val ownKey: (() -> ByteArray)? = null) {
     private val log = Logger.getLogger("vulti")
     private var takenIn = false
 
@@ -275,7 +306,7 @@ class FolderOwner(val folder: SharedFolder, private val from: String, private va
             val digest = uniffi.vulti_ffi.sharedDigest(state, session.contents.entries)
             for (m in macs) {
                 if (!folder.hasPackage(m.uid.toLong(), mark) || m.sent != digest) {
-                    val sealed = session.sealShare(m, from, after = m.sentSeq.toLong())
+                    val sealed = session.sealShare(m, from, after = m.sentSeq.toLong(), ownKey = try { ownKey?.invoke() } catch (_: Exception) { null })
                     folder.writePackage(sealed.bytes, m.uid.toLong(), mark)
                     session.trackMember(m.id) { it.copy(sent = sealed.digest, sentSeq = sealed.seq.toULong()) }
                 } else {
@@ -320,8 +351,8 @@ class FolderOwner(val folder: SharedFolder, private val from: String, private va
         if (uids.isEmpty()) return 0
         val files = folder.inbox(vaultMark(session.vaultBytes), uids)
         if (files.isEmpty()) return 0
-        session.takeIn(files.map { it.second })
-        files.forEach { folder.remove(it.first) }
+        session.takeIn(files.map { it.save })
+        files.forEach { folder.removeSave(it) }
         return files.size
     }
 
@@ -418,9 +449,9 @@ class FolderMember(val folder: SharedFolder, private val vaults: Vaults, private
         while (true) {
             val items = vaults.sharedSaves(Int.MAX_VALUE)
             if (items.isEmpty()) return sent
-            for ((id, save) in items) {
+            for ((id, save, notes) in items) {
                 try {
-                    folder.deliver(save, m.mark)
+                    folder.deliver(save, m.mark, notes)
                 } catch (e: Exception) {
                     log.warning("share: deliver: ${e::class.java.simpleName}")
                     return sent

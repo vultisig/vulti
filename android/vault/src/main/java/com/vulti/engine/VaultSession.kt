@@ -670,17 +670,28 @@ class VaultSession(
     /** A sealed package with its `seq` and the `sharedDigest` it was built from (a member's `synced`, a Mac member's `sent`). */
     class SealedShare(val bytes: ByteArray, val seq: Long, val digest: String, val version: Long = 0)
 
-    /** [sharePackage], and what the owner records about it: both from the same state and entries. */
-    fun sealShare(member: SharedMember, from: String, after: Long = 0): SealedShare {
+    /**
+     * [sharePackage], and what the owner records about it: both from the same
+     * state and entries. [ownKey]: this device's quick key, public half; with
+     * the main vault's other devices it heard, the package's `noteKeys`, so
+     * the member's locked saves carry their details to a locked owner device.
+     */
+    fun sealShare(member: SharedMember, from: String, after: Long = 0, ownKey: ByteArray? = null): SealedShare {
         val (state, entries, version) = synchronized(lock) {
             if (isLocked) throw LockedException()
             Triple(sharedState(), contents.entries, log.version())
         }
         val roster = slot.state!!.roster.map { (id, key) -> id.toUByte() to key }.toMap()
         val seq = maxOf(clock(), after + 1)
-        val pkg = SharePackage(vaultBytes, roster, from, member.id, seq.toULong(), sharedLogins(state, entries), version)
+        val pkg = SharePackage(vaultBytes, roster, from, member.id, seq.toULong(), sharedLogins(state, entries), version, noteKeys(ownKey))
         return SealedShare(sealSharePackage(member.key, pkg), seq, sharedDigest(state, entries), version.toLong())
     }
+
+    /** This device's quick key and the main vault's other devices' (at most [Vaults.MAX_PEERS]); none on failure. */
+    private fun noteKeys(ownKey: ByteArray?): List<ByteArray> = try {
+        val peers = activity?.takeIf { it.isMain(vaultBytes) }?.peerKeys().orEmpty()
+        (listOfNotNull(ownKey?.takeIf(Vaults::isDeviceKey)) + peers).distinctBy { hex(it) }.take(Vaults.MAX_PEERS)
+    } catch (_: Exception) { emptyList() }
 
     /**
      * A member's tracking (`lastSeen`, `synced`, `sent`, `sentSeq`), as

@@ -76,10 +76,22 @@ enum ShareOps {
 
     /// The sealed package for `member`.
     static func package(_ c: VaultContents, vault: Vault, roster: [UInt8: Data], member: SharedMember,
-                        from: String, seq: UInt64, version: UInt64 = 0) throws -> Data {
+                        from: String, seq: UInt64, version: UInt64 = 0, noteKeys: [Data] = []) throws -> Data {
         try sealSharePackage(memberKey: member.key, package: SharePackage(
             vault: try vault.toBytes(), roster: roster, from: from, member: member.id, seq: seq,
-            logins: logins(c), version: version))
+            logins: logins(c), version: version, noteKeys: noteKeys))
+    }
+
+    /// This device's quick key (public half), set once the app has it: an
+    /// owner's packages carry it, so a member's locked saves say what they
+    /// are to this device while it is locked.
+    nonisolated(unsafe) static var ownNoteKey: Data?
+
+    /// The keys a package carries: this device's and the vault's other devices'.
+    static func noteKeys(main: SharedContainer?) -> [Data] {
+        var keys = ownNoteKey.map { [$0] } ?? []
+        for k in main?.peerKeys() ?? [] where !keys.contains(k) { keys.append(k) }
+        return Array(keys.prefix(8))
     }
 }
 
@@ -216,6 +228,8 @@ enum MemberOps {
         let vault: Vault
         /// The package as it came, kept to list the shared sites later.
         let sealed: Data
+        /// The owner's devices' quick keys: each locked save gets a note sealed to them.
+        var noteKeys: [Data] = []
     }
 
     /// Step 1: nil when the device keeps what it has (a package for
@@ -230,7 +244,7 @@ enum MemberOps {
         let tcs = (current?.tcs ?? [:]).filter { Pin.same(current?.roster[$0.key], p.roster[$0.key]) }
         let m = Membership(member: p.member, from: p.from, seq: p.seq, key: ownKey, roster: p.roster,
                            owner: owner ?? current?.owner, mark: ShareOps.mark(p.vault), version: p.version, tcs: tcs)
-        return Accepted(entries: p.logins, membership: m, vault: vault, sealed: sealed)
+        return Accepted(entries: p.logins, membership: m, vault: vault, sealed: sealed, noteKeys: p.noteKeys)
     }
 
     /// Step 3, after the quick store was rebuilt from `entries` under the
@@ -240,6 +254,8 @@ enum MemberOps {
         try member.publish(a.vault)
         try a.sealed.write(to: member.packageURL, options: [.atomic, .completeFileProtectionUnlessOpen])
         try member.saveMembership(a.membership)
+        // The owner's devices, as the member's peers: its locked saves seal their note to each.
+        member.setPeerKeys(a.noteKeys)
     }
 
     /// The whole of it, for a quick tier the caller holds.

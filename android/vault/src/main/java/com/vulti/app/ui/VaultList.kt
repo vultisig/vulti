@@ -763,9 +763,24 @@ internal fun PendingList(pending: List<PendingSave>, entries: List<Entry>, a: Ac
 /** What a held save shows: for a locked Edit, what it changes in the login it matches. */
 private fun pendingChanges(p: PendingSave, current: Entry?): List<String> {
     if (p.retire) return listOfNotNull(p.username.ifEmpty { null }, "Asked to retire: no longer used")
-    if (current == null || p.editOf == null) return listOfNotNull(p.username.ifEmpty { null })
-    val lines = mutableListOf(if (current.username == p.username) p.username else "${current.username} → ${p.username}")
-    if (current.password != p.password) lines += "New password"
-    if (current.notes != p.notes) lines += if (p.notes.isEmpty()) "Notes removed" else "Notes: ${p.notes}"
+    if (current == null) return listOfNotNull(p.username.ifEmpty { null })
+    val edit = p.editOf != null
+    val lines = mutableListOf(if (!edit || current.username == p.username) p.username else "${current.username} → ${p.username}")
+    pendingPasswordLine(uniffi.vulti_ffi.pendingPassword(p, current))?.let { lines += it }
+    if (edit && current.notes != p.notes) lines += if (p.notes.isEmpty()) "Notes removed" else "Notes: ${p.notes}"
+    val f = p.secondFactor
+    if (edit && f != null && f != current.secondFactor)
+        lines += "Other two-factor: " + listOf(uniffi.vulti_ffi.secondFactorLabel(f.method), f.detail).filter { it.isNotEmpty() }.joinToString(" · ")
     return lines.filter { it.isNotEmpty() }
+}
+
+/** A held save's password line: "New password" only when the login never had it; null when it is the same. */
+private fun pendingPasswordLine(p: uniffi.vulti_ffi.PendingPassword): String? {
+    fun day(t: ULong) = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(t.toLong() * 1000))
+    return when (p) {
+        is uniffi.vulti_ffi.PendingPassword.Same -> null
+        is uniffi.vulti_ffi.PendingPassword.Earlier -> "Earlier password, used until ${day(p.until)}"
+        is uniffi.vulti_ffi.PendingPassword.Older -> "Older password, saved before the change on ${day(p.changed)}"
+        is uniffi.vulti_ffi.PendingPassword.New -> "New password"
+    }
 }

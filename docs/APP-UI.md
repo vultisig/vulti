@@ -415,13 +415,18 @@ Unlock: Add vault takes its place (Apple devices and Android).
   vault (APP-PROTOCOL "Two locked devices") shows the same row as on the
   device that saved it: the saving device seals its note to the devices it
   has met. A member's save a locked owner device keeps for it (APP-PROTOCOL "A
-  member, while locked") shows "Saved on <the member's name>" and "Not in
-  the vault yet", like a copy saved before two devices met. One saved before the two first met shows "Saved on <that
+  member, while locked") shows the same: the member seals its note to the
+  owner's devices from its package. Without one (an older member, or a
+  device it has no key for yet) it shows "Saved on <the member's name>" and
+  "Not in the vault yet", with when it came here ("Came 2 hours ago"). One saved before the two first met shows "Saved on <that
   device's name>" and "Not in the vault yet", with no site. Copies count in the label like
   the device's own saves, but not in the daily reminder. Never a password. A save without a note (from a
   version before notes) is the row "Saved change". At most 50 are listed,
   then "and N more". Under the device's own, two lines, automatic sync
-  first: "Saved on this phone while locked." ("Mac", "computer") and
+  first: "Saved on this phone while locked." ("Mac", "computer"; when
+  every row is a copy held for another device or a member: "Saved on other
+  devices while locked. This phone holds them for your vault."; some of
+  each: "Saved while locked, on this phone and on other devices.") and
   "Syncs when one of your other devices is unlocked nearby, or unlock
   here.", with Unlock and Scan (the home screen's own). Under the
   saves for shared logins: "Saved for <name>." and "Sent when <name>'s
@@ -638,9 +643,20 @@ Unlock: Add vault takes its place (Apple devices and Android).
 - **Pending saves**: if `reconcile` returns pending saves, show a banner
   "N saved logins to review"; each shows site, username and offers
   **Update**, **Keep both**, **Discard** (`SaveResolution.update` /
-  `addAsNew` / `reject`). A member agent's Retire (`PendingSave.retire`)
-  shows "Asked to retire: no longer used" with **Retire** (update) and
-  **Keep it** (reject) only.
+  `addAsNew` / `reject`). Against the login it matches, it says what
+  Update changes. The password line comes from `pending_password`:
+  - "New password" only for one the login never had;
+  - "Earlier password, used until <date>" for one from its history;
+  - "Older password, saved before the change on <date>" for one saved before
+    the login's password last changed;
+  - no line when it is the same, or when the locked Edit left the password
+    as its form showed it (`keeps_password`, SPEC.md 6.20): Update keeps
+    the login's own then.
+  A locked Edit also shows "old → new" for a username, "Notes: …" or
+  "Notes removed", and "Other two-factor: <method> · <detail>" when it
+  names a different one (SPEC.md 6.28).
+  A member agent's Retire (`PendingSave.retire`) shows "Asked to retire:
+  no longer used" with **Retire** (update) and **Keep it** (reject) only.
 - **Lock** button. Auto-lock after the idle time in Settings; phones also
   lock when the app goes to the background, and the Mac when its screen
   locks, it sleeps, or another account is switched to.

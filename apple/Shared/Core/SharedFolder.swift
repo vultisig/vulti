@@ -158,7 +158,11 @@ struct SharedFolder: Sendable {
         owners.created(url, by: uid)
     }
 
-    func remove(_ url: URL) { unlink(url.path) }
+    /// Removes a file; a save's notes go with it.
+    func remove(_ url: URL) {
+        unlink(url.path)
+        if url.pathExtension == "bin" { unlink(url.deletingPathExtension().appendingPathExtension("notes").path) }
+    }
 
     // MARK: cards
 
@@ -278,10 +282,14 @@ struct SharedFolder: Sendable {
         try write(try Wire.json(["v": 1, "seq": seq, "at": at]), to: seenFile(uid, mark))
     }
 
-    /// One save for the owner, in `inbox/<mark>/`.
-    func deliver(_ save: Data, mark: String) throws {
+    /// One save for the owner, in `inbox/<mark>/`, with the notes sealed
+    /// to the owner's devices beside it (`<same name>.notes`, written first:
+    /// `{"<key id>":"<b64 note>"}`), when it has any.
+    func deliver(_ save: Data, mark: String, notes: [String: String] = [:]) throws {
         guard Self.isMark(mark) else { throw StorageError(message: "Bad vault mark") }
-        try write(save, to: inbox(mark).appendingPathComponent("\(Wire.hex(Wire.random(16))).bin"))
+        let name = Wire.hex(Wire.random(16))
+        if !notes.isEmpty { try write(try Wire.json(notes), to: inbox(mark).appendingPathComponent("\(name).notes")) }
+        try write(save, to: inbox(mark).appendingPathComponent("\(name).bin"))
     }
 }
 
@@ -379,7 +387,7 @@ final class MacMember: @unchecked Sendable {
         var sent: [URL] = []
         for item in member.queuedSaves(limit: Int.max) {
             do {
-                try folder.deliver(item.save, mark: m.mark)
+                try folder.deliver(item.save, mark: m.mark, notes: member.peerNotes(of: item.url))
                 sent.append(item.url)
             } catch {
                 Log.net("share: deliver: \(error)")

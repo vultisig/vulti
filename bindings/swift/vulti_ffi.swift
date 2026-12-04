@@ -5841,6 +5841,12 @@ public struct Entry: Equatable, Hashable {
      * not touch it.
      */
     public var secondFactor: SecondFactor?
+    /**
+     * Only on a locked Edit (`edit_of`): set it when the user left the
+     * password as the form showed it. An approved Update then keeps the
+     * login's own password, which may be newer than this device's copy.
+     */
+    public var keepsPassword: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -5914,7 +5920,12 @@ public struct Entry: Equatable, Hashable {
          * The login's second factor when it is not a code Vulti holds: SMS,
          * email, a security key (SPEC.md 6.28). Keep it on an edit that does
          * not touch it.
-         */secondFactor: SecondFactor? = nil) {
+         */secondFactor: SecondFactor? = nil, 
+        /**
+         * Only on a locked Edit (`edit_of`): set it when the user left the
+         * password as the form showed it. An approved Update then keeps the
+         * login's own password, which may be newer than this device's copy.
+         */keepsPassword: Bool = false) {
         self.id = id
         self.host = host
         self.username = username
@@ -5934,6 +5945,7 @@ public struct Entry: Equatable, Hashable {
         self.ownerCode = ownerCode
         self.retiredAt = retiredAt
         self.secondFactor = secondFactor
+        self.keepsPassword = keepsPassword
     }
 
     
@@ -5970,7 +5982,8 @@ public struct FfiConverterTypeEntry: FfiConverterRustBuffer {
                 loginUrl: FfiConverterOptionString.read(from: &buf), 
                 ownerCode: FfiConverterBool.read(from: &buf), 
                 retiredAt: FfiConverterUInt64.read(from: &buf), 
-                secondFactor: FfiConverterOptionTypeSecondFactor.read(from: &buf)
+                secondFactor: FfiConverterOptionTypeSecondFactor.read(from: &buf), 
+                keepsPassword: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -5994,6 +6007,7 @@ public struct FfiConverterTypeEntry: FfiConverterRustBuffer {
         FfiConverterBool.write(value.ownerCode, into: &buf)
         FfiConverterUInt64.write(value.retiredAt, into: &buf)
         FfiConverterOptionTypeSecondFactor.write(value.secondFactor, into: &buf)
+        FfiConverterBool.write(value.keepsPassword, into: &buf)
     }
 }
 
@@ -7925,6 +7939,16 @@ public struct PendingSave: Equatable, Hashable {
      */
     public var editOf: String?
     /**
+     * The second factor a locked Edit names (an agent's, SPEC.md 6.28):
+     * Update sets it. `None`: the login keeps its own.
+     */
+    public var secondFactor: SecondFactor?
+    /**
+     * A locked Edit that left the password alone: Update keeps the
+     * login's password (`pending_password` says `Same`).
+     */
+    public var keepsPassword: Bool
+    /**
      * When the saving device says it was saved.
      */
     public var savedAt: UInt64
@@ -7952,6 +7976,14 @@ public struct PendingSave: Equatable, Hashable {
          * sets the username and notes. `None` for a locked Add.
          */editOf: String?, 
         /**
+         * The second factor a locked Edit names (an agent's, SPEC.md 6.28):
+         * Update sets it. `None`: the login keeps its own.
+         */secondFactor: SecondFactor?, 
+        /**
+         * A locked Edit that left the password alone: Update keeps the
+         * login's password (`pending_password` says `Same`).
+         */keepsPassword: Bool, 
+        /**
          * When the saving device says it was saved.
          */savedAt: UInt64, 
         /**
@@ -7967,6 +7999,8 @@ public struct PendingSave: Equatable, Hashable {
         self.password = password
         self.notes = notes
         self.editOf = editOf
+        self.secondFactor = secondFactor
+        self.keepsPassword = keepsPassword
         self.savedAt = savedAt
         self.matches = matches
         self.retire = retire
@@ -7994,6 +8028,8 @@ public struct FfiConverterTypePendingSave: FfiConverterRustBuffer {
                 password: FfiConverterString.read(from: &buf), 
                 notes: FfiConverterString.read(from: &buf), 
                 editOf: FfiConverterOptionString.read(from: &buf), 
+                secondFactor: FfiConverterOptionTypeSecondFactor.read(from: &buf), 
+                keepsPassword: FfiConverterBool.read(from: &buf), 
                 savedAt: FfiConverterUInt64.read(from: &buf), 
                 matches: FfiConverterSequenceString.read(from: &buf), 
                 retire: FfiConverterBool.read(from: &buf)
@@ -8007,6 +8043,8 @@ public struct FfiConverterTypePendingSave: FfiConverterRustBuffer {
         FfiConverterString.write(value.password, into: &buf)
         FfiConverterString.write(value.notes, into: &buf)
         FfiConverterOptionString.write(value.editOf, into: &buf)
+        FfiConverterOptionTypeSecondFactor.write(value.secondFactor, into: &buf)
+        FfiConverterBool.write(value.keepsPassword, into: &buf)
         FfiConverterUInt64.write(value.savedAt, into: &buf)
         FfiConverterSequenceString.write(value.matches, into: &buf)
         FfiConverterBool.write(value.retire, into: &buf)
@@ -8434,6 +8472,13 @@ public struct SharePackage: Equatable, Hashable {
      * cannot replace what another device already sent.
      */
     public var version: UInt64
+    /**
+     * The quick keys (X9.63) of the owner's devices: the member seals a
+     * note to each with every locked save, so a locked owner device can
+     * say what it is (site, username, add or edit). Empty from an older
+     * owner app.
+     */
+    public var noteKeys: [Data]
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -8465,7 +8510,13 @@ public struct SharePackage: Equatable, Hashable {
          * older owner app). A member keeps the package with the highest
          * `(version, seq)`, so a device that has not yet synced a change
          * cannot replace what another device already sent.
-         */version: UInt64 = UInt64(0)) {
+         */version: UInt64 = UInt64(0), 
+        /**
+         * The quick keys (X9.63) of the owner's devices: the member seals a
+         * note to each with every locked save, so a locked owner device can
+         * say what it is (site, username, add or edit). Empty from an older
+         * owner app.
+         */noteKeys: [Data] = []) {
         self.vault = vault
         self.roster = roster
         self.from = from
@@ -8473,6 +8524,7 @@ public struct SharePackage: Equatable, Hashable {
         self.seq = seq
         self.logins = logins
         self.version = version
+        self.noteKeys = noteKeys
     }
 
     
@@ -8497,7 +8549,8 @@ public struct FfiConverterTypeSharePackage: FfiConverterRustBuffer {
                 member: FfiConverterString.read(from: &buf), 
                 seq: FfiConverterUInt64.read(from: &buf), 
                 logins: FfiConverterSequenceTypeEntry.read(from: &buf), 
-                version: FfiConverterUInt64.read(from: &buf)
+                version: FfiConverterUInt64.read(from: &buf), 
+                noteKeys: FfiConverterSequenceData.read(from: &buf)
         )
     }
 
@@ -8509,6 +8562,7 @@ public struct FfiConverterTypeSharePackage: FfiConverterRustBuffer {
         FfiConverterUInt64.write(value.seq, into: &buf)
         FfiConverterSequenceTypeEntry.write(value.logins, into: &buf)
         FfiConverterUInt64.write(value.version, into: &buf)
+        FfiConverterSequenceData.write(value.noteKeys, into: &buf)
     }
 }
 
@@ -9508,6 +9562,110 @@ public func FfiConverterTypeVaultContents_lift(_ buf: RustBuffer) throws -> Vaul
 @Sendable public func FfiConverterTypeVaultContents_lower(_ value: VaultContents) -> RustBuffer {
     return FfiConverterTypeVaultContents.lower(value)
 }
+
+
+/**
+ * How a held save's password compares with the login it would update, for
+ * the line the review shows: only `New` is a new password.
+ */
+
+public enum PendingPassword: Equatable, Hashable {
+    
+    /**
+     * The login has it already: Update leaves the password as it is.
+     */
+    case same
+    /**
+     * The login used it before, until `until` (Unix seconds): Update puts
+     * an earlier password back.
+     */
+    case earlier(until: UInt64
+    )
+    /**
+     * Saved before the login's password last changed (`changed`, Unix
+     * seconds): Update puts back a password older than the one it has.
+     */
+    case older(changed: UInt64
+    )
+    /**
+     * Not one the login has had: a new password.
+     */
+    case new
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension PendingPassword: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePendingPassword: FfiConverterRustBuffer {
+    typealias SwiftType = PendingPassword
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PendingPassword {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .same
+        
+        case 2: return .earlier(until: try FfiConverterUInt64.read(from: &buf)
+        )
+        
+        case 3: return .older(changed: try FfiConverterUInt64.read(from: &buf)
+        )
+        
+        case 4: return .new
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: PendingPassword, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .same:
+            writeInt(&buf, Int32(1))
+        
+        
+        case let .earlier(until):
+            writeInt(&buf, Int32(2))
+            FfiConverterUInt64.write(until, into: &buf)
+            
+        
+        case let .older(changed):
+            writeInt(&buf, Int32(3))
+            FfiConverterUInt64.write(changed, into: &buf)
+            
+        
+        case .new:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePendingPassword_lift(_ buf: RustBuffer) throws -> PendingPassword {
+    return try FfiConverterTypePendingPassword.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePendingPassword_lower(_ value: PendingPassword) -> RustBuffer {
+    return FfiConverterTypePendingPassword.lower(value)
+}
+
 
 
 
@@ -11604,6 +11762,18 @@ public func passwordStrength(style: PasswordStyle) -> String  {
 })
 }
 /**
+ * What a held save does to `current`'s password (`PendingPassword`).
+ */
+public func pendingPassword(save: PendingSave, current: Entry) -> PendingPassword  {
+    return try!  FfiConverterTypePendingPassword_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_pending_password(
+        FfiConverterTypePendingSave_lower(save),
+        FfiConverterTypeEntry_lower(current),uniffiCallStatus
+    )
+})
+}
+/**
  * `qr_with_vault`, with the host's tailcat address added: for a QR that a
  * device which does not know the host yet scans (setup, Add vault, Add
  * device). `tailcat` is at most 600 bytes and not empty.
@@ -12296,6 +12466,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_password_strength() != 61508) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_pending_password() != 48135) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_qr_with_tailcat() != 41508) {

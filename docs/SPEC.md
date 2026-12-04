@@ -2017,6 +2017,16 @@ a page on the same site to a login it creates, and nothing else: it cannot
 point a new login at another site or repoint an existing one. A page on
 another site (a shared identity provider) can be set only while unlocked.
 
+**A locked Edit that leaves the password.** The locked device's copy of a
+password may be older than the vault's, if the password changed elsewhere
+after it last synced. A locked Edit whose password is still what the form
+showed (only the username, notes, code or second factor changed) carries
+`keeps_password: true`. An Update of it keeps the login's own password: no
+password change, no history entry. `reconcile` holds it only when something
+else differs, and the review shows no password line for it. Keep both
+still makes the new login with the proposal's password. The flag is never on
+an accepted entry.
+
 **What it is for.** `open_site_url(host, login_url)` gives what **Open site**
 on a login's detail and **Change password on site** (6.14) open: the login
 page if there is one (normalised again, so a stored value that is not an

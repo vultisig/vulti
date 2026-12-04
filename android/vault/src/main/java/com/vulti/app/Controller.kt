@@ -3235,7 +3235,8 @@ class Controller private constructor(context: Context) {
             quick.approved()
             io.execute {
                 try {
-                    if (edit) quick.saveLocked(host, username, password, form.totp, notes, editOf = form.username, toShared = shared)
+                    if (edit) quick.saveLocked(host, username, password, form.totp, notes, editOf = form.username, toShared = shared,
+                        keepsPassword = password == form.password)
                     else quick.saveLocked(host, username, password, notes = notes, toShared = shared, loginUrl = page)
                     // A member's saves reach the owner with its next scan of the owner's code.
                     val note = if (owner != null) "Saved. Scan $owner's code to send it."

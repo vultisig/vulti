@@ -302,8 +302,8 @@ class DemoActivity : ComponentActivity(), Detached {
         }
 
         fun fakePending(): List<PendingSave> = listOf(
-            PendingSave("p1", "github.com", "sam.rivera", "new-github-pass", notes = "", savedAt = at(1), matches = listOf("e1"), editOf = null),
-            PendingSave("p2", "shop.example.com", "sam.rivera@example.com", "shop-pass-1", notes = "", savedAt = at(1), matches = emptyList(), editOf = null),
+            PendingSave("p1", "github.com", "sam.rivera", "new-github-pass", notes = "", savedAt = at(1), matches = listOf("e1"), editOf = null, secondFactor = null, keepsPassword = false),
+            PendingSave("p2", "shop.example.com", "sam.rivera@example.com", "shop-pass-1", notes = "", savedAt = at(1), matches = emptyList(), editOf = null, secondFactor = null, keepsPassword = false),
         )
 
         fun unlocked(): UiState = UiState(

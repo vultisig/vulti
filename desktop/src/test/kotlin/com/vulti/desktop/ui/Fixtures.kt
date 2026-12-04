@@ -67,8 +67,8 @@ object Fixtures {
     )
 
     val pending = listOf(
-        PendingSave("p1", "shop.example", "alex.shopper", "fake-new-password", "", "a3", (NOW / 1000).toULong(), listOf("a3")),
-        PendingSave("p2", "garden.example", "alex@example.com", "fake-password-p2", "", null, (NOW / 1000).toULong(), emptyList()),
+        PendingSave("p1", "shop.example", "alex.shopper", "fake-new-password", "", "a3", null, false, (NOW / 1000).toULong(), listOf("a3")),
+        PendingSave("p2", "garden.example", "alex@example.com", "fake-password-p2", "", null, null, false, (NOW / 1000).toULong(), emptyList()),
     )
 
     val members = listOf(

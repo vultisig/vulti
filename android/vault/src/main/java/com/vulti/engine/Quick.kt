@@ -143,10 +143,18 @@ class QuickTier(
     /**
      * Queues a locked save with its note, and for the main vault the same
      * note sealed to each of its other devices this device has heard, so a
-     * copy they carry lists as it does here (APP-PROTOCOL "Two locked devices").
+     * copy they carry lists as it does here (APP-PROTOCOL "Two locked devices");
+     * for the shared logins, sealed to each of the owner's devices the last
+     * package named, so a locked one that keeps the save lists it too.
      */
     private fun queue(vault: ByteArray, sealedEntry: ByteArray, note: UnsyncedNote, blob: String = "") {
-        val peers = if (publicKey != null && vaults.isMain(vault)) try { vaults.sealPeerNotes(note) } catch (_: Exception) { null } else null
+        val peers = try {
+            when {
+                publicKey != null && vaults.isMain(vault) -> vaults.sealPeerNotes(note)
+                vaults.sharedVault()?.contentEquals(vault) == true -> vaults.sealOwnerNotes(note)
+                else -> null
+            }
+        } catch (_: Exception) { null }
         vaults.addToInbox(vault, sealedEntry, unsyncedNote(note), blob, peers)
     }
 
@@ -324,11 +332,13 @@ class QuickTier(
      * has one, otherwise the shared logins. A locked Edit of a shared login
      * passes true. [loginUrl]: a new login's login page (SPEC.md 6.20),
      * already through `normalizeLoginUrl`; it goes with the proposal only,
-     * never into the quick store.
+     * never into the quick store. [keepsPassword]: an Edit that left the
+     * password as the form showed it, so approving it keeps the login's own
+     * (this device's copy may be older).
      */
     fun saveLocked(site: String, username: String, password: String, totp: Totp? = null,
                    notes: String = "", editOf: String? = null, toShared: Boolean? = null, loginUrl: String? = null,
-                   secondFactor: SecondFactor? = null, retire: Boolean = false): Entry {
+                   secondFactor: SecondFactor? = null, keepsPassword: Boolean = false, retire: Boolean = false): Entry {
         val host = siteToHost(site) ?: throw ProtocolException("not a site")
         if (password.isEmpty()) throw ProtocolException("empty password")
         val own = vaults.mainVault()
@@ -346,6 +356,7 @@ class QuickTier(
         if (retire && editOf == null) throw ProtocolException("retire needs the login")
         val entry = Entry(newEntryId(), host, username, password, notes, true, t, t, false, totp = totp, editOf = editOf,
             loginUrl = if (editOf == null) loginUrl else null, secondFactor = secondFactor,
+            keepsPassword = editOf != null && keepsPassword,
             retiredAt = if (retire) t else 0uL)
         queue(main, Vault.fromBytes(main).sealEntry(entry),
             UnsyncedNote(host, username, if (retire) "retire" else if (editOf == null) "add" else "edit", t))

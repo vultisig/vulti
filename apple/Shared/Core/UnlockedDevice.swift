@@ -51,6 +51,13 @@ final class UnlockedDevice: @unchecked Sendable {
     /// for new sites. Cleared at lock.
     private var quickMemo = QuickKeyMemo()
     private var stale = false
+    /// A device of this vault said its quick key (`device_hello`): kept with
+    /// the others, so the packages this device makes for members carry it
+    /// (`SharePackage.noteKeys`) and its own locked saves are sealed to it.
+    func rememberPeerKey(_ key: Data) {
+        store?.main.rememberPeerKeys([key], own: ShareOps.ownNoteKey)
+    }
+
     /// The order the store was last written in (`QuickTier.order`); nil: not yet this unlock.
     private var builtOrder: [String]?
     private var locked = false

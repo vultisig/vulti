@@ -161,7 +161,8 @@ enum ShareGuest {
             try ch.send(["t": "share_hello", "name": name, "key": Wire.b64(ownKey),
                          "member": membership?.member ?? "", "mark": membership?.mark ?? "",
                          "holds": main.mainMark ?? "", "seq": membership?.seq ?? 0,
-                         "saves": queued.map { Wire.b64($0.save) }])
+                         "saves": queued.map { Wire.b64($0.save) },
+                         "notes": queued.map { member.peerNotes(of: $0.url) }])
             let reply = try await ch.next { ["share_package", "share_denied", "share_removed"].contains($0.t) }
             switch reply.t {
             case "share_denied":

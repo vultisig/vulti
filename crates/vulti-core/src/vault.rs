@@ -125,6 +125,15 @@ pub struct Entry {
     /// known, and on older records.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub second_factor: Option<SecondFactor>,
+    /// Only on a locked Edit (`edit_of`): the user left the password as the
+    /// form showed it, so an Update keeps the login's own password. The
+    /// locked device's copy may be out of date. Never on an accepted entry.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub keeps_password: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 fn is_zero(n: &u64) -> bool {

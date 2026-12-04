@@ -1205,8 +1205,12 @@ private fun UnsyncedLabel(count: Int, a: Actions) {
 }
 
 /** How this phone's own unsynced changes sync, one short line each, in the order shown. */
-private fun unsyncedOwnLines(): List<String> = listOf(
-    "Saved on this phone while locked.",
+private fun unsyncedOwnLines(carried: Int = 0, of: Int = 0): List<String> = listOf(
+    when (carried) {
+        0 -> "Saved on this phone while locked."
+        of -> "Saved on other devices while locked. This phone holds them for your vault."
+        else -> "Saved while locked, on this phone and on other devices."
+    },
     // Automatic sync first: it needs nothing done here.
     "Syncs when one of your other devices is unlocked nearby, or unlock here.",
 )
@@ -1231,7 +1235,7 @@ private fun UnsyncedScreen(list: UnsyncedList, sharedBy: String?, a: Actions) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (own.isNotEmpty()) {
-                UnsyncedGroup(own, unsyncedOwnLines())
+                UnsyncedGroup(own, unsyncedOwnLines(own.count { it.carried }, own.size))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Word("Unlock", { a.startUnlock() })
                     Word("Scan", { a.startScan() }, icon = Icons.QrScan)
@@ -1266,7 +1270,8 @@ private fun UnsyncedGroup(changes: List<UnsyncedChange>, lines: List<String>) {
                         Text(c.what, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = reviewAmber)
                     }
                     if (c.atMs > 0) {
-                        Text(ago(c.atMs), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        // A copy without its note: when it came here, not when it was saved.
+                        Text(if (c.kind == "carried") "Came ${ago(c.atMs)}" else ago(c.atMs), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }

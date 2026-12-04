@@ -907,6 +907,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_password_strength(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_pending_password(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_qr_with_tailcat(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_qr_with_vault(
@@ -1654,6 +1656,8 @@ internal object UniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_fn_func_password_strength(`style`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_pending_password(`save`: RustBuffer.ByValue,`current`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_qr_with_tailcat(`qr`: RustBuffer.ByValue,`vaultName`: RustBuffer.ByValue,`tailcat`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_qr_with_vault(`qr`: RustBuffer.ByValue,`vaultName`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -2022,6 +2026,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_password_strength() and 0xFFFF) != 61508) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_pending_password() and 0xFFFF) != 48135) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_qr_with_tailcat() and 0xFFFF) != 41508) {
@@ -10752,6 +10759,13 @@ data class Entry (
      * not touch it.
      */
     var `secondFactor`: SecondFactor? = null 
+    , 
+    /**
+     * Only on a locked Edit (`edit_of`): set it when the user left the
+     * password as the form showed it. An approved Update then keeps the
+     * login's own password, which may be newer than this device's copy.
+     */
+    var `keepsPassword`: kotlin.Boolean = false 
     
 ){
     
@@ -10787,6 +10801,7 @@ public object FfiConverterTypeEntry: FfiConverterRustBuffer<Entry> {
             FfiConverterBoolean.read(buf),
             FfiConverterULong.read(buf),
             FfiConverterOptionalTypeSecondFactor.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -10809,7 +10824,8 @@ public object FfiConverterTypeEntry: FfiConverterRustBuffer<Entry> {
             FfiConverterOptionalString.allocationSize(value.`loginUrl`) +
             FfiConverterBoolean.allocationSize(value.`ownerCode`) +
             FfiConverterULong.allocationSize(value.`retiredAt`) +
-            FfiConverterOptionalTypeSecondFactor.allocationSize(value.`secondFactor`)
+            FfiConverterOptionalTypeSecondFactor.allocationSize(value.`secondFactor`) +
+            FfiConverterBoolean.allocationSize(value.`keepsPassword`)
     )
 
     override fun write(value: Entry, buf: ByteBuffer) {
@@ -10832,6 +10848,7 @@ public object FfiConverterTypeEntry: FfiConverterRustBuffer<Entry> {
             FfiConverterBoolean.write(value.`ownerCode`, buf)
             FfiConverterULong.write(value.`retiredAt`, buf)
             FfiConverterOptionalTypeSecondFactor.write(value.`secondFactor`, buf)
+            FfiConverterBoolean.write(value.`keepsPassword`, buf)
     }
 }
 
@@ -12298,6 +12315,18 @@ data class PendingSave (
     var `editOf`: kotlin.String?
     , 
     /**
+     * The second factor a locked Edit names (an agent's, SPEC.md 6.28):
+     * Update sets it. `None`: the login keeps its own.
+     */
+    var `secondFactor`: SecondFactor?
+    , 
+    /**
+     * A locked Edit that left the password alone: Update keeps the
+     * login's password (`pending_password` says `Same`).
+     */
+    var `keepsPassword`: kotlin.Boolean
+    , 
+    /**
      * When the saving device says it was saved.
      */
     var `savedAt`: kotlin.ULong
@@ -12334,6 +12363,8 @@ public object FfiConverterTypePendingSave: FfiConverterRustBuffer<PendingSave> {
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalTypeSecondFactor.read(buf),
+            FfiConverterBoolean.read(buf),
             FfiConverterULong.read(buf),
             FfiConverterSequenceString.read(buf),
             FfiConverterBoolean.read(buf),
@@ -12347,6 +12378,8 @@ public object FfiConverterTypePendingSave: FfiConverterRustBuffer<PendingSave> {
             FfiConverterString.allocationSize(value.`password`) +
             FfiConverterString.allocationSize(value.`notes`) +
             FfiConverterOptionalString.allocationSize(value.`editOf`) +
+            FfiConverterOptionalTypeSecondFactor.allocationSize(value.`secondFactor`) +
+            FfiConverterBoolean.allocationSize(value.`keepsPassword`) +
             FfiConverterULong.allocationSize(value.`savedAt`) +
             FfiConverterSequenceString.allocationSize(value.`matches`) +
             FfiConverterBoolean.allocationSize(value.`retire`)
@@ -12359,6 +12392,8 @@ public object FfiConverterTypePendingSave: FfiConverterRustBuffer<PendingSave> {
             FfiConverterString.write(value.`password`, buf)
             FfiConverterString.write(value.`notes`, buf)
             FfiConverterOptionalString.write(value.`editOf`, buf)
+            FfiConverterOptionalTypeSecondFactor.write(value.`secondFactor`, buf)
+            FfiConverterBoolean.write(value.`keepsPassword`, buf)
             FfiConverterULong.write(value.`savedAt`, buf)
             FfiConverterSequenceString.write(value.`matches`, buf)
             FfiConverterBoolean.write(value.`retire`, buf)
@@ -12687,6 +12722,14 @@ data class SharePackage (
      * cannot replace what another device already sent.
      */
     var `version`: kotlin.ULong = 0uL 
+    , 
+    /**
+     * The quick keys (X9.63) of the owner's devices: the member seals a
+     * note to each with every locked save, so a locked owner device can
+     * say what it is (site, username, add or edit). Empty from an older
+     * owner app.
+     */
+    var `noteKeys`: List<kotlin.ByteArray> = listOf() 
     
 ){
     
@@ -12710,6 +12753,7 @@ public object FfiConverterTypeSharePackage: FfiConverterRustBuffer<SharePackage>
             FfiConverterULong.read(buf),
             FfiConverterSequenceTypeEntry.read(buf),
             FfiConverterULong.read(buf),
+            FfiConverterSequenceByteArray.read(buf),
         )
     }
 
@@ -12720,7 +12764,8 @@ public object FfiConverterTypeSharePackage: FfiConverterRustBuffer<SharePackage>
             FfiConverterString.allocationSize(value.`member`) +
             FfiConverterULong.allocationSize(value.`seq`) +
             FfiConverterSequenceTypeEntry.allocationSize(value.`logins`) +
-            FfiConverterULong.allocationSize(value.`version`)
+            FfiConverterULong.allocationSize(value.`version`) +
+            FfiConverterSequenceByteArray.allocationSize(value.`noteKeys`)
     )
 
     override fun write(value: SharePackage, buf: ByteBuffer) {
@@ -12731,6 +12776,7 @@ public object FfiConverterTypeSharePackage: FfiConverterRustBuffer<SharePackage>
             FfiConverterULong.write(value.`seq`, buf)
             FfiConverterSequenceTypeEntry.write(value.`logins`, buf)
             FfiConverterULong.write(value.`version`, buf)
+            FfiConverterSequenceByteArray.write(value.`noteKeys`, buf)
     }
 }
 
@@ -13457,6 +13503,135 @@ public object FfiConverterTypeVaultContents: FfiConverterRustBuffer<VaultContent
             FfiConverterSequenceString.write(value.`goneBlobs`, buf)
     }
 }
+
+
+
+/**
+ * How a held save's password compares with the login it would update, for
+ * the line the review shows: only `New` is a new password.
+ */
+sealed class PendingPassword {
+    
+    /**
+     * The login has it already: Update leaves the password as it is.
+     */
+    object Same : PendingPassword()
+    
+    
+    /**
+     * The login used it before, until `until` (Unix seconds): Update puts
+     * an earlier password back.
+     */
+    data class Earlier(
+        val `until`: kotlin.ULong) : PendingPassword()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Saved before the login's password last changed (`changed`, Unix
+     * seconds): Update puts back a password older than the one it has.
+     */
+    data class Older(
+        val `changed`: kotlin.ULong) : PendingPassword()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Not one the login has had: a new password.
+     */
+    object New : PendingPassword()
+    
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePendingPassword : FfiConverterRustBuffer<PendingPassword>{
+    override fun read(buf: ByteBuffer): PendingPassword {
+        return when(buf.getInt()) {
+            1 -> PendingPassword.Same
+            2 -> PendingPassword.Earlier(
+                FfiConverterULong.read(buf),
+                )
+            3 -> PendingPassword.Older(
+                FfiConverterULong.read(buf),
+                )
+            4 -> PendingPassword.New
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: PendingPassword): ULong = when(value) {
+        is PendingPassword.Same -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is PendingPassword.Earlier -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterULong.allocationSize(value.`until`)
+            )
+        }
+        is PendingPassword.Older -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterULong.allocationSize(value.`changed`)
+            )
+        }
+        is PendingPassword.New -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+    }
+
+    override fun write(value: PendingPassword, buf: ByteBuffer) {
+        when(value) {
+            is PendingPassword.Same -> {
+                buf.putInt(1)
+                Unit
+            }
+            is PendingPassword.Earlier -> {
+                buf.putInt(2)
+                FfiConverterULong.write(value.`until`, buf)
+                Unit
+            }
+            is PendingPassword.Older -> {
+                buf.putInt(3)
+                FfiConverterULong.write(value.`changed`, buf)
+                Unit
+            }
+            is PendingPassword.New -> {
+                buf.putInt(4)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
 
 
 
@@ -15940,6 +16115,21 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
         
         FfiConverterTypePasswordStyle.lower(`style`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * What a held save does to `current`'s password (`PendingPassword`).
+         */ fun `pendingPassword`(`save`: PendingSave, `current`: Entry): PendingPassword {
+            return FfiConverterTypePendingPassword.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_pending_password(
+    
+        
+        FfiConverterTypePendingSave.lower(`save`),
+        FfiConverterTypeEntry.lower(`current`),_status)
 }
     )
     }

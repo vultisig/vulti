@@ -352,7 +352,7 @@ actor VaultSession {
         lastSeq = seq
         let version = stored.log.version()
         let bytes = try ShareOps.package(contents, vault: stored.vault, roster: stored.roster, member: member,
-                                         from: from, seq: seq, version: version)
+                                         from: from, seq: seq, version: version, noteKeys: ShareOps.noteKeys(main: store?.main))
         return SealedShare(bytes: bytes, seq: seq, digest: ShareOps.digest(contents), version: version)
     }
 

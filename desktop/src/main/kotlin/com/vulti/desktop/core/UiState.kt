@@ -904,19 +904,34 @@ const val LEAVE_CONFIRM = "Remove the shared logins from this device?"
 fun removeMemberLine(name: String) = "Stop sharing with $name? They keep what they already have. Change those passwords if it matters."
 
 /**
- * What a held save would change, against the login it matches: a locked
- * Edit (`editOf`) gives "old → new" for a username, "New password", and the
- * notes; anything else just its username.
+ * What a held save would change, against the login it matches: the
+ * password ([pendingPasswordLine]), and for a locked Edit (`editOf`) "old →
+ * new" for a username, the notes and another two-factor; no match, just its
+ * username.
  */
 fun pendingChanges(p: PendingSave, entries: List<Entry>): List<String> {
     // A member agent's Retire (SPEC.md 6.28).
     if (p.retire) return listOf(p.username, "Asked to retire: no longer used")
-    val current = entries.firstOrNull { it.id == p.matches.firstOrNull() }
-    if (current == null || p.editOf == null) return listOf(p.username)
-    val lines = mutableListOf(if (current.username == p.username) p.username else "${current.username} → ${p.username}")
-    if (current.password != p.password) lines += "New password"
-    if (current.notes != p.notes) lines += if (p.notes.isEmpty()) "Notes removed" else "Notes: ${p.notes}"
+    val current = entries.firstOrNull { it.id == p.matches.firstOrNull() } ?: return listOf(p.username)
+    val edit = p.editOf != null
+    val lines = mutableListOf(if (!edit || current.username == p.username) p.username else "${current.username} → ${p.username}")
+    pendingPasswordLine(uniffi.vulti_ffi.pendingPassword(p, current))?.let { lines += it }
+    if (edit && current.notes != p.notes) lines += if (p.notes.isEmpty()) "Notes removed" else "Notes: ${p.notes}"
+    val f = p.secondFactor
+    if (edit && f != null && f != current.secondFactor)
+        lines += "Other two-factor: " + listOf(uniffi.vulti_ffi.secondFactorLabel(f.method), f.detail).filter { it.isNotEmpty() }.joinToString(" · ")
     return lines
+}
+
+/** A held save's password line: "New password" only when the login never had it; null when it is the same. */
+fun pendingPasswordLine(p: uniffi.vulti_ffi.PendingPassword): String? {
+    fun day(t: ULong) = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(t.toLong() * 1000))
+    return when (p) {
+        is uniffi.vulti_ffi.PendingPassword.Same -> null
+        is uniffi.vulti_ffi.PendingPassword.Earlier -> "Earlier password, used until ${day(p.until)}"
+        is uniffi.vulti_ffi.PendingPassword.Older -> "Older password, saved before the change on ${day(p.changed)}"
+        is uniffi.vulti_ffi.PendingPassword.New -> "New password"
+    }
 }
 
 /** The pending-saves banner and page title. */

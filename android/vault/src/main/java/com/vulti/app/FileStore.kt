@@ -60,6 +60,7 @@ class FileStore(context: Context) : DeviceStore {
     private val devicePackageFile = File(dir, "device.bin")
     private val inboxDoneFile = File(dir, "inbox-done.txt")
     private val peersFile = File(dir, "peers.json")
+    private val ownerKeysFile = File(dir, "owner-keys.json")
     private val waitingShareFile = File(memberDir, "waiting.bin")
     private val tailcatFile = File(dir, "tailcat.json")
 
@@ -300,6 +301,12 @@ class FileStore(context: Context) : DeviceStore {
 
     @Synchronized
     override fun savePeers(bytes: ByteArray?) = put(peersFile, bytes)
+
+    @Synchronized
+    override fun loadOwnerKeys(): ByteArray? = ownerKeysFile.takeIf { it.isFile }?.readBytes()
+
+    @Synchronized
+    override fun saveOwnerKeys(bytes: ByteArray?) = put(ownerKeysFile, bytes)
     private fun storeKeyFile(shared: Boolean) = File(dir, if (shared) "shared-quick.keyid" else "quick.keyid")
     override fun loadStoreKeyId(shared: Boolean): String? = storeKeyFile(shared).takeIf { it.isFile }?.readText()?.trim()
     override fun saveStoreKeyId(shared: Boolean, id: String?) = put(storeKeyFile(shared), id?.toByteArray())
