@@ -1059,18 +1059,12 @@
       "p": "Downloads and every commit are on [GitHub releases](https://github.com/vultisig/vulti/releases)."
      },
      {
-      "h": "Next release"
-     },
-     {
-      "ul": [
-       "**Two-device and one-device vaults are post-quantum.** New vaults of every size use version 3, with their emergency key, code and picture key. A one-device vault restores from a backup with its code and key as before."
-      ]
-     },
-     {
       "h": "0.1.10 · 4 December 2026"
      },
      {
       "ul": [
+       "**Two-device and one-device vaults are post-quantum.** New vaults of every size use version 3, with their emergency key, code and picture key. A one-device vault restores from a backup with its code and key as before.",
+       "**Notes, like Apple's Notes, on every app.** A secure note opens as a page of its own, with headings, lists, checklists, links, tables and pictures, saved as you type. Notes sit beside Files.",
        "**One-device vaults on Windows and Linux.** Set one up, open it with the picture key, make a new code and key, rename it, restore it on a new computer from a backup and both keys, or add a second device.",
        "Windows and Linux show a login's password history.",
        "Windows and Linux add a 2FA code from a picture of the site's QR code.",
