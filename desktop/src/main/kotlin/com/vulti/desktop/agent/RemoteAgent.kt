@@ -172,6 +172,23 @@ class RemoteAgent(
         found
     }
 
+    /**
+     * Label a shared login (SPEC.md 6.29) so the owner can sort by it. The
+     * owner's device applies it at once: it changes nothing else.
+     */
+    fun label(site: String, username: String, label: String): AgentLogin = synchronized(lock) {
+        requireMember()
+        if (label !in uniffi.vulti_ffi.loginLabels())
+            throw AgentException("label is one of " + uniffi.vulti_ffi.loginLabels().joinToString(", "))
+        approve()
+        val found = find(site).firstOrNull { it.username == username }
+            ?: throw AgentException("no shared login for $username on $site: vulti_get lists them")
+        approve()
+        quick.saveLocked(found.site, username, found.password, editOf = username, toShared = true, label = label)
+        sendNow()
+        found
+    }
+
     private fun find(site: String): List<AgentLogin> {
         val found = quick.find(site)
         quick.settled()

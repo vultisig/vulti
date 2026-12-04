@@ -112,6 +112,43 @@ class UiFlowTest {
     }
 
     @Test
+    fun detailLabelIsPickedAndSavedAtOnce() = uiTest(Fixtures.unlocked(screen = Screen.Detail("a2"))) { fake ->
+        onNodeWithText("No label").assertExists()
+        onNodeWithTag("labelRow").performScrollTo().performClick()
+        mainClock.advanceTimeBy(300)
+        onNodeWithTag("label-work").performClick()
+        assertTrue("setLabel:a2:work" in fake.calls, fake.calls.toString())
+    }
+
+    @Test
+    fun editFormSavesTheLabel() = uiTest(Fixtures.unlocked(screen = Screen.Edit("a2")), height = 1600) { fake ->
+        onNodeWithTag("labelField").performScrollTo().performClick()
+        mainClock.advanceTimeBy(300)
+        onNodeWithTag("label-finance").performClick()
+        mainClock.advanceTimeBy(300)
+        onNodeWithTag("labelField").assert(hasText("Finance", substring = true))
+        onNodeWithTag("save").performClick()
+        assertTrue(fake.calls.any { it.startsWith("saveEntry:") && it.endsWith(":label=finance") }, fake.calls.toString())
+    }
+
+    @Test
+    fun sortLabelGroupsTheList() {
+        val base = Fixtures.unlocked()
+        val entries = base.entries.map { e -> when (e.id) { "a1" -> e.copy(label = "finance"); "a3" -> e.copy(label = "shopping"); else -> e } }
+        val state = base.copy(entries = entries, sort = com.vulti.engine.Sort.LABEL,
+            visible = com.vulti.engine.visibleEntries(entries.filter { it.file == null }, "", com.vulti.engine.Sort.LABEL))
+        uiTest(state, height = 1600) { _ ->
+            fun top(tag: String) = onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.top
+            onNodeWithTag("group-label-finance").assert(hasText("Finance"))
+            onNodeWithTag("group-label-none").assert(hasText("No label"))
+            onNodeWithTag("group-label-work").assertDoesNotExist()
+            onNodeWithTag("group-all").assertDoesNotExist()
+            val order = listOf("group-label-finance", "row-a1", "group-label-shopping", "row-a3", "group-label-none", "row-a2").map(::top)
+            assertEquals(order.sorted(), order, "Finance, its login, Shopping, its login, then No label")
+        }
+    }
+
+    @Test
     fun sharedSwitchIsOffWhileShareAll() = uiTest(Fixtures.unlocked(screen = Screen.Detail("a3")).copy(shareAll = true)) { fake ->
         onNodeWithTag("shared").performClick()
         onNodeWithTag("decoy").performClick()

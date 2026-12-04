@@ -132,6 +132,25 @@ fun listTests() {
         previewOf(file("f4", "x", "book.docx", 1u, 1u, 1u).file!!) == Preview.NONE &&
         previewOf(file("f5", "x", "picture", 1u, 1u, 1u, "image/png").file!!) == Preview.IMAGE,
         "Open: images, text and PDF have a preview; anything else has none")
+
+    // Sort Label: the labels in menu order, No label last, Name order inside, no empty group.
+    run {
+        fun l(id: String, host: String, user: String, label: String) = Entry(id, host, user, "p", "", true, 1u, 1u, false, label = label)
+        val bank = l("b", "bank.com", "me", "finance")
+        val amex = l("x", "amex.com", "me", "finance")
+        val jira = l("j", "jira.com", "me", "work")
+        val shop = l("s", "shop.com", "me", "")
+        val odd = l("o", "odd.com", "me", "someday")
+        val trip = l("t", "air.com", "me", "travel")
+        val g = labelGroups(listOf(bank, jira, shop, pass, odd, amex, trip))
+        check(g.map { it.label } == listOf("finance", "work", "travel", "") &&
+            g.map { it.name } == listOf("Finance", "Work", "Travel", "No label") &&
+            g[0].entries.map { it.id } == listOf("x", "b") && g[3].entries.map { it.id } == listOf("o", "f1", "s"),
+            "sort Label: menu order, No label last (a file and an unknown label too), Name order inside, empty groups left out")
+        check(visibleEntries(listOf(bank, jira, shop, amex), "", Sort.LABEL).map { it.id } == listOf("x", "b", "j", "s") &&
+            visibleEntries(listOf(bank, jira, amex), "jira", Sort.LABEL).map { it.id } == listOf("j") && labelGroups(emptyList()).isEmpty(),
+            "sort Label: the list in group order; search applies first")
+    }
 }
 
 // ---------------------------------------------------------------- photos

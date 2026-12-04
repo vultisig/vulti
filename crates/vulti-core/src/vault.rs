@@ -130,6 +130,11 @@ pub struct Entry {
     /// locked device's copy may be out of date. Never on an accepted entry.
     #[serde(default, skip_serializing_if = "is_false")]
     pub keeps_password: bool,
+    /// The login's label (SPEC.md 6.29): one of [`LABELS`], set by the
+    /// user or an agent; empty when not labelled yet. Absent on older
+    /// records.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub label: String,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -154,6 +159,19 @@ pub struct SecondFactor {
 /// The second-factor methods, in menu order: an authenticator app (a code
 /// kept elsewhere), a text message, an email, a security key, anything else.
 pub const SECOND_FACTOR_METHODS: [&str; 5] = ["app", "sms", "email", "key", "other"];
+
+/// A login's labels, in menu order (SPEC.md 6.29). "other" is a label
+/// too: a login an agent or the user looked at that fits none of the rest,
+/// unlike one with no label yet.
+pub const LABELS: [&str; 7] = [
+    "finance",
+    "work",
+    "shopping",
+    "social",
+    "entertainment",
+    "travel",
+    "other",
+];
 
 /// How many earlier passwords a login keeps.
 pub const PASSWORD_HISTORY: usize = 10;

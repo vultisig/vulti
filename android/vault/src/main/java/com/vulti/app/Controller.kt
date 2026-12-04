@@ -1894,6 +1894,16 @@ class Controller private constructor(context: Context) {
         }
         if (retired && (screen as? Screen.Detail)?.id == id) back()
     }
+    /** The detail's Label menu: saved at once as an edit of the login, nothing else changed. */
+    fun setLabel(id: String, label: String) {
+        val v = vault ?: return
+        val old = v.entry(id) ?: return
+        if (old.label == label) return
+        io.execute {
+            try { v.setLabel(old, label) } catch (e: Exception) { Log.w(TAG, "label: ${e::class.java.simpleName}") }
+            data()
+        }
+    }
     fun openPending() = push(Screen.Pending)
     fun openSettings() = push(Screen.SettingsPage)
     fun openHealth() = push(Screen.Health)
@@ -1939,7 +1949,7 @@ class Controller private constructor(context: Context) {
 
     /** Save from the entry form ("+" or Edit). [loginPage]: the Login page field; only what `normalizeLoginUrl` keeps is stored. */
     fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quickAccess: Boolean, totp: Totp?,
-                  loginPage: String, secondFactor: SecondFactor? = null, error: (String) -> Unit) {
+                  loginPage: String, secondFactor: SecondFactor? = null, label: String? = null, error: (String) -> Unit) {
         val v = vault ?: return
         // A new login is kept without a leading "www."; an edit keeps its site as typed.
         val host = siteToHost(site)?.let { if (id == null) withoutWww(it) else it } ?: return error("Not a site")
@@ -1950,8 +1960,8 @@ class Controller private constructor(context: Context) {
                 // Save never uses the decoy vault: the login also waits for the main vault (no key needed).
                 if (alsoForMain) try { quick.saveForMain(host, username, password); Reminder.update(app) } catch (e: Exception) {}
                 val old = id?.let { v.entry(it) }
-                val saved = if (old != null) v.edit(old, host, username, password, notes, quickAccess, totp, page, secondFactor)
-                else v.add(host, username, password, notes, quickAccess, totp, page, secondFactor)
+                val saved = if (old != null) v.edit(old, host, username, password, notes, quickAccess, totp, page, secondFactor, label ?: old.label)
+                else v.add(host, username, password, notes, quickAccess, totp, page, secondFactor, label ?: "")
                 onMain { stack.clear(); stack.addLast(Screen.VaultList); show(Screen.Detail(saved.id)) }
             } catch (e: Exception) {
                 onMain { error(e.message ?: "Not saved") }

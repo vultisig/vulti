@@ -5847,6 +5847,11 @@ public struct Entry: Equatable, Hashable {
      * login's own password, which may be newer than this device's copy.
      */
     public var keepsPassword: Bool
+    /**
+     * The login's label (SPEC.md 6.29): one of `login_labels()`, empty
+     * when not labelled. Keep it on an edit that does not touch it.
+     */
+    public var label: String
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -5925,7 +5930,11 @@ public struct Entry: Equatable, Hashable {
          * Only on a locked Edit (`edit_of`): set it when the user left the
          * password as the form showed it. An approved Update then keeps the
          * login's own password, which may be newer than this device's copy.
-         */keepsPassword: Bool = false) {
+         */keepsPassword: Bool = false, 
+        /**
+         * The login's label (SPEC.md 6.29): one of `login_labels()`, empty
+         * when not labelled. Keep it on an edit that does not touch it.
+         */label: String = "") {
         self.id = id
         self.host = host
         self.username = username
@@ -5946,6 +5955,7 @@ public struct Entry: Equatable, Hashable {
         self.retiredAt = retiredAt
         self.secondFactor = secondFactor
         self.keepsPassword = keepsPassword
+        self.label = label
     }
 
     
@@ -5983,7 +5993,8 @@ public struct FfiConverterTypeEntry: FfiConverterRustBuffer {
                 ownerCode: FfiConverterBool.read(from: &buf), 
                 retiredAt: FfiConverterUInt64.read(from: &buf), 
                 secondFactor: FfiConverterOptionTypeSecondFactor.read(from: &buf), 
-                keepsPassword: FfiConverterBool.read(from: &buf)
+                keepsPassword: FfiConverterBool.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf)
         )
     }
 
@@ -6008,6 +6019,7 @@ public struct FfiConverterTypeEntry: FfiConverterRustBuffer {
         FfiConverterUInt64.write(value.retiredAt, into: &buf)
         FfiConverterOptionTypeSecondFactor.write(value.secondFactor, into: &buf)
         FfiConverterBool.write(value.keepsPassword, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
     }
 }
 
@@ -11453,6 +11465,29 @@ public func itemTitle(item: Item) -> String  {
 })
 }
 /**
+ * A label's words: "Finance", "Work", ..., "Other"; "No label" for an
+ * empty one; the label itself when unknown.
+ */
+public func loginLabelName(label: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_login_label_name(
+        FfiConverterString.lower(label),uniffiCallStatus
+    )
+})
+}
+/**
+ * The login labels, in menu order (SPEC.md 6.29): "finance", "work",
+ * "shopping", "social", "entertainment", "travel", "other".
+ */
+public func loginLabels() -> [String]  {
+    return try!  FfiConverterSequenceString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_login_labels(uniffiCallStatus
+    )
+})
+}
+/**
  * The logins of `entries` (from `reconcile`) as a CSV other password
  * managers import: Title, URL, Username, Password, Notes, OTPAuth. Files,
  * notes and deleted entries are left out. Plain text: every password is
@@ -12394,6 +12429,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_item_title() != 28386) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_login_label_name() != 20098) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_login_labels() != 49120) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_logins_csv() != 42487) {

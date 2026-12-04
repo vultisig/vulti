@@ -731,6 +731,10 @@ pub struct Entry {
     /// login's own password, which may be newer than this device's copy.
     #[uniffi(default = false)]
     pub keeps_password: bool,
+    /// The login's label (SPEC.md 6.29): one of `login_labels()`, empty
+    /// when not labelled. Keep it on an edit that does not touch it.
+    #[uniffi(default = "")]
+    pub label: String,
 }
 
 /// How a site asks for a second factor (SPEC.md 6.28).
@@ -780,6 +784,31 @@ pub fn second_factor_label(method: String) -> String {
         "key" => "Security key",
         "other" => "Other",
         _ => return method,
+    }
+    .to_string()
+}
+
+/// The login labels, in menu order (SPEC.md 6.29): "finance", "work",
+/// "shopping", "social", "entertainment", "travel", "other".
+#[uniffi::export]
+pub fn login_labels() -> Vec<String> {
+    vault::LABELS.iter().map(|s| s.to_string()).collect()
+}
+
+/// A label's words: "Finance", "Work", ..., "Other"; "No label" for an
+/// empty one; the label itself when unknown.
+#[uniffi::export]
+pub fn login_label_name(label: String) -> String {
+    match label.as_str() {
+        "" => "No label",
+        "finance" => "Finance",
+        "work" => "Work",
+        "shopping" => "Shopping",
+        "social" => "Social",
+        "entertainment" => "Entertainment",
+        "travel" => "Travel",
+        "other" => "Other",
+        _ => return label,
     }
     .to_string()
 }
@@ -1078,6 +1107,7 @@ impl From<Entry> for vault::Entry {
             retired_at: e.retired_at,
             second_factor: e.second_factor.map(Into::into),
             keeps_password: e.keeps_password,
+            label: e.label,
         }
     }
 }
@@ -1108,6 +1138,7 @@ impl From<vault::Entry> for Entry {
             retired_at: e.retired_at,
             second_factor: e.second_factor.map(Into::into),
             keeps_password: e.keeps_password,
+            label: e.label,
         }
     }
 }
@@ -2516,12 +2547,20 @@ pub fn pending_password(save: PendingSave, current: Entry) -> PendingPassword {
     if save.keeps_password || save.password == current.password {
         return PendingPassword::Same;
     }
-    if let Some(p) = current.password_history.iter().find(|p| p.password == save.password) {
-        return PendingPassword::Earlier { until: p.replaced_at };
+    if let Some(p) = current
+        .password_history
+        .iter()
+        .find(|p| p.password == save.password)
+    {
+        return PendingPassword::Earlier {
+            until: p.replaced_at,
+        };
     }
     // The newest history entry is when the current password replaced it.
     match current.password_history.first() {
-        Some(p) if save.saved_at < p.replaced_at => PendingPassword::Older { changed: p.replaced_at },
+        Some(p) if save.saved_at < p.replaced_at => PendingPassword::Older {
+            changed: p.replaced_at,
+        },
         _ => PendingPassword::New,
     }
 }
@@ -5298,6 +5337,7 @@ mod pending_password_tests {
             second_factor: None,
             keeps_password: false,
             saved_at,
+            retire: false,
             matches: vec!["a".into()],
         }
     }
@@ -5315,15 +5355,36 @@ mod pending_password_tests {
         }
         .into();
         current.password_history = vec![
-            PastPassword { password: "two".into(), replaced_at: 200 },
-            PastPassword { password: "one".into(), replaced_at: 100 },
+            PastPassword {
+                password: "two".into(),
+                replaced_at: 200,
+            },
+            PastPassword {
+                password: "one".into(),
+                replaced_at: 100,
+            },
         ];
-        assert_eq!(pending_password(save("three", 250), current.clone()), PendingPassword::Same);
-        assert_eq!(pending_password(save("one", 400), current.clone()), PendingPassword::Earlier { until: 100 });
-        assert_eq!(pending_password(save("four", 150), current.clone()), PendingPassword::Older { changed: 200 });
-        assert_eq!(pending_password(save("four", 250), current.clone()), PendingPassword::New);
+        assert_eq!(
+            pending_password(save("three", 250), current.clone()),
+            PendingPassword::Same
+        );
+        assert_eq!(
+            pending_password(save("one", 400), current.clone()),
+            PendingPassword::Earlier { until: 100 }
+        );
+        assert_eq!(
+            pending_password(save("four", 150), current.clone()),
+            PendingPassword::Older { changed: 200 }
+        );
+        assert_eq!(
+            pending_password(save("four", 250), current.clone()),
+            PendingPassword::New
+        );
         current.password_history.clear();
-        assert_eq!(pending_password(save("four", 0), current), PendingPassword::New);
+        assert_eq!(
+            pending_password(save("four", 0), current),
+            PendingPassword::New
+        );
     }
 }
 #[cfg(test)]

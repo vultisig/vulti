@@ -40,12 +40,15 @@ struct AgentLogin: Sendable, Equatable {
     let changeUrl: String?
     /// Its 2FA when not a code Vulti holds (SPEC.md 6.28).
     var secondFactor: SecondFactor? = nil
+    /// Its label (SPEC.md 6.29), "" when not labelled.
+    var label: String = ""
 
     var json: JSON {
         var out: JSON = ["login_id": id, "site": site, "username": username, "password_age_days": ageDays,
                          "weak": weak, "reused": reused, "old": old]
         if let changeUrl { out["start_url"] = changeUrl }
         if let f = secondFactor { out["second_factor"] = f.method; out["second_factor_detail"] = f.detail }
+        out["label"] = label
         return out
     }
 
@@ -263,7 +266,7 @@ actor AgentRotations {
             return AgentLogin(id: e.id, site: e.host, username: e.username,
                               ageDays: Int((t > e.updatedAt ? t - e.updatedAt : 0) / 86_400),
                               weak: h?.weak != nil, reused: (h?.reused ?? 0) > 1, old: h?.old ?? false,
-                              changeUrl: e.loginUrl ?? changePasswordUrl(host: e.host), secondFactor: e.secondFactor)
+                              changeUrl: e.loginUrl ?? changePasswordUrl(host: e.host), secondFactor: e.secondFactor, label: e.label)
         }.sorted { ($0.site, $0.username, $0.id) < ($1.site, $1.username, $1.id) }
     }
 
@@ -288,6 +291,25 @@ actor AgentRotations {
         var out: JSON = ["login_id": loginId]
         if let f = e.secondFactor { out["second_factor"] = f.method; out["second_factor_detail"] = f.detail }
         return out
+    }
+
+    /// Label an allowed login (SPEC.md 6.29): one of `loginLabels()`, or
+    /// "" to clear it.
+    func setLabel(loginId: String, label: String) async throws -> JSON {
+        let (s, g) = try await granted()
+        guard g.ids.contains(loginId) else { throw AgentFailure("That login is not one the user allowed.") }
+        guard label.isEmpty || loginLabels().contains(label) else {
+            throw AgentFailure("label is one of " + loginLabels().joined(separator: ", ") + ", or empty to clear it")
+        }
+        guard var e = await s.contents.entries.first(where: { $0.id == loginId && !$0.deleted }) else {
+            throw AgentFailure("No such login.")
+        }
+        if e.label != label {
+            e.label = label
+            e.updatedAt = max(UInt64(clock().timeIntervalSince1970), e.updatedAt + 1)
+            try await s.save(e)
+        }
+        return ["login_id": loginId, "label": label]
     }
 
     /// Retire an allowed login that is no longer used (SPEC.md 6.28): set

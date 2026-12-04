@@ -477,7 +477,13 @@ Unlock: Add vault takes its place (Apple devices and Android).
   there on both sides. On the Files side its menu starts with **New
   Folder**.
 - Search field. Sort menu: **Name** (default), **Newest**, **Recently
-  changed**.
+  changed**, **Label**. Label groups the list under each label's heading,
+  in menu order (Finance, Work, Shopping, Social, Entertainment, Travel,
+  Other), then **No label**; Name order inside a group. Files, codes and
+  items go under No label.
+- **Label** (SPEC.md 6.29): a login's detail shows a Label row, a menu of
+  No label and the seven labels that saves at once; the edit form has the
+  same menu.
 - **Sites without "www."** A new login (typed, imported, shared or saved
   from a browser) is kept without a leading "www.": an import of
   `https://www.bank.com/login` is the site `bank.com`, with that address as

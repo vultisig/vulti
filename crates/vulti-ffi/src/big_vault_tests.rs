@@ -42,6 +42,7 @@ fn login(i: usize) -> Entry {
         retired_at: 0,
         second_factor: None,
         keeps_password: false,
+        label: String::new(),
     }
 }
 

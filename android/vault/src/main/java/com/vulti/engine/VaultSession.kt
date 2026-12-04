@@ -350,10 +350,10 @@ class VaultSession(
      * [loginUrl]: the login page (SPEC.md 6.20), already through `normalizeLoginUrl`.
      */
     fun add(host: String, username: String, password: String, notes: String, quick: Boolean = true,
-            totp: Totp? = null, loginUrl: String? = null, secondFactor: SecondFactor? = null): Entry {
+            totp: Totp? = null, loginUrl: String? = null, secondFactor: SecondFactor? = null, label: String = ""): Entry {
         val t = now()
         val e = Entry(newEntryId(), host, username, password, notes, quick, t, t, false, totp = totp, loginUrl = loginUrl,
-            secondFactor = secondFactor)
+            secondFactor = secondFactor, label = label)
         mutate { log.add(unlocked.sealEntry(vault, e)) }
         return e
     }
@@ -370,13 +370,14 @@ class VaultSession(
 
     /**
      * Edit keeps id and createdAt. A changed password goes into the login's password history.
-     * The login page stays as it is unless [loginUrl] is given (null removes it).
+     * The login page stays as it is unless [loginUrl] is given (null removes it); the label unless [label] is given.
      */
     fun edit(old: Entry, host: String, username: String, password: String, notes: String, quick: Boolean,
-             totp: Totp? = null, loginUrl: String? = old.loginUrl, secondFactor: SecondFactor? = old.secondFactor): Entry {
+             totp: Totp? = null, loginUrl: String? = old.loginUrl, secondFactor: SecondFactor? = old.secondFactor,
+             label: String = old.label): Entry {
         val t = now()
         val e = withPasswordHistory(old, old.copy(host = host, username = username, password = password, notes = notes, quick = quick,
-            totp = totp, loginUrl = loginUrl, secondFactor = secondFactor, updatedAt = maxOf(t, old.updatedAt + 1u), deleted = false), t)
+            totp = totp, loginUrl = loginUrl, secondFactor = secondFactor, label = label, updatedAt = maxOf(t, old.updatedAt + 1u), deleted = false), t)
         mutate { log.add(unlocked.sealEntry(vault, e)) }
         return e
     }
@@ -393,6 +394,14 @@ class VaultSession(
     fun setSecondFactor(old: Entry, f: SecondFactor?): Entry {
         val t = now()
         val e = old.copy(secondFactor = f, updatedAt = maxOf(t, old.updatedAt + 1u))
+        mutate { log.add(unlocked.sealEntry(vault, e)) }
+        return e
+    }
+
+    /** A login's label (`loginLabels`, "" for none), set or cleared. Nothing else changes. */
+    fun setLabel(old: Entry, label: String): Entry {
+        val t = now()
+        val e = old.copy(label = label, updatedAt = maxOf(t, old.updatedAt + 1u))
         mutate { log.add(unlocked.sealEntry(vault, e)) }
         return e
     }

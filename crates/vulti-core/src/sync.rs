@@ -569,6 +569,7 @@ impl UnlockedVault {
                 proposal_key(&p.entry).unwrap_or_else(|| (format!("\u{0}{i}"), String::new()));
             groups.entry(key).or_default().push(p);
         }
+        let mut relabel: Vec<(String, String)> = Vec::new();
         for (key, mut group) in groups {
             let matches: Vec<&Entry> = live
                 .iter()
@@ -601,6 +602,23 @@ impl UnlockedVault {
                 // A Retire: nothing to do when the login is already retired.
                 let retire = is_retire(&p.entry);
                 let keeps = p.entry.keeps_password && p.entry.edit_of.is_some();
+                // A label (SPEC.md 6.29) from a locked Edit that changes
+                // nothing else is applied at once: it is not a secret and
+                // changes nothing the login does, so an agent can label a
+                // vault without a review per login.
+                if !retire && p.entry.edit_of.is_some() && !p.entry.label.is_empty() {
+                    if let Some(e) = matches.iter().find(|e| {
+                        (keeps || e.password == p.entry.password)
+                            && e.username == p.entry.username
+                            && e.notes == p.entry.notes
+                    }) {
+                        if e.label != p.entry.label {
+                            relabel.push((e.id.clone(), p.entry.label.clone()));
+                        }
+                        drop.push(p.record);
+                        continue;
+                    }
+                }
                 let same = |e: &&Entry| {
                     if retire {
                         return e.retired_at != 0;
@@ -632,6 +650,17 @@ impl UnlockedVault {
             }
         }
 
+        for (id, label) in relabel {
+            if let Some(e) = live.iter_mut().find(|e| e.id == id) {
+                let entry = Entry {
+                    label,
+                    updated_at: now.max(e.updated_at + 1),
+                    ..e.clone()
+                };
+                self.write(vault, log, &entry, rng)?;
+                *e = entry;
+            }
+        }
         for id in drop {
             log.retire(self, &id);
         }
@@ -737,6 +766,12 @@ impl UnlockedVault {
                         proposal.entry.second_factor.clone()
                     } else {
                         current.second_factor.clone()
+                    },
+                    // So does a label it names (SPEC.md 6.29).
+                    label: if edit && !proposal.entry.label.is_empty() {
+                        proposal.entry.label.clone()
+                    } else {
+                        current.label.clone()
                     },
                     updated_at: now.max(current.updated_at + 1),
                     ..current.clone()

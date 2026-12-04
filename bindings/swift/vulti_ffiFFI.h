@@ -1243,6 +1243,17 @@ RustBuffer uniffi_vulti_ffi_fn_func_item_search_text(RustBuffer item, RustCallSt
 RustBuffer uniffi_vulti_ffi_fn_func_item_title(RustBuffer item, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_LOGIN_LABEL_NAME
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_LOGIN_LABEL_NAME
+RustBuffer uniffi_vulti_ffi_fn_func_login_label_name(RustBuffer label, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_LOGIN_LABELS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_LOGIN_LABELS
+RustBuffer uniffi_vulti_ffi_fn_func_login_labels(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_LOGINS_CSV
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_LOGINS_CSV
 RustBuffer uniffi_vulti_ffi_fn_func_logins_csv(RustBuffer entries, RustCallStatus *_Nonnull out_status
@@ -2028,6 +2039,18 @@ uint16_t uniffi_vulti_ffi_checksum_func_item_search_text(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ITEM_TITLE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ITEM_TITLE
 uint16_t uniffi_vulti_ffi_checksum_func_item_title(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_LOGIN_LABEL_NAME
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_LOGIN_LABEL_NAME
+uint16_t uniffi_vulti_ffi_checksum_func_login_label_name(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_LOGIN_LABELS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_LOGIN_LABELS
+uint16_t uniffi_vulti_ffi_checksum_func_login_labels(void
     
 );
 #endif

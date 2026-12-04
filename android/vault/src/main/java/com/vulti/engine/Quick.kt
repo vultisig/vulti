@@ -338,7 +338,7 @@ class QuickTier(
      */
     fun saveLocked(site: String, username: String, password: String, totp: Totp? = null,
                    notes: String = "", editOf: String? = null, toShared: Boolean? = null, loginUrl: String? = null,
-                   secondFactor: SecondFactor? = null, keepsPassword: Boolean = false, retire: Boolean = false): Entry {
+                   secondFactor: SecondFactor? = null, keepsPassword: Boolean = false, retire: Boolean = false, label: String = ""): Entry {
         val host = siteToHost(site) ?: throw ProtocolException("not a site")
         if (password.isEmpty()) throw ProtocolException("empty password")
         val own = vaults.mainVault()
@@ -354,10 +354,12 @@ class QuickTier(
         // login carrying retiredAt; the owner retires it, or not. Nothing in
         // the quick store changes until the owner's package says so.
         if (retire && editOf == null) throw ProtocolException("retire needs the login")
+        // A label (SPEC.md 6.29): applied by the owner's device at once when the edit changes nothing else.
+        if (label.isNotEmpty() && label !in uniffi.vulti_ffi.loginLabels()) throw ProtocolException("not a label: $label")
         val entry = Entry(newEntryId(), host, username, password, notes, true, t, t, false, totp = totp, editOf = editOf,
             loginUrl = if (editOf == null) loginUrl else null, secondFactor = secondFactor,
             keepsPassword = editOf != null && keepsPassword,
-            retiredAt = if (retire) t else 0uL)
+            retiredAt = if (retire) t else 0uL, label = label)
         queue(main, Vault.fromBytes(main).sealEntry(entry),
             UnsyncedNote(host, username, if (retire) "retire" else if (editOf == null) "add" else "edit", t))
         if (retire) return entry

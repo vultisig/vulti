@@ -2558,6 +2558,25 @@ member agent passes `second_factor` with `vulti_add` or `vulti_edit`; a
 locked edit that names one replaces the login's when the owner keeps it
 (none keeps the login's).
 
+### 6.29 Labels
+
+`Entry.label` (absent when empty) sorts a login into one of seven labels,
+in menu order: `finance` (banks, cards, payments, crypto, tax), `work`,
+`shopping`, `social` (social networks, messaging, forums), `entertainment`
+(streaming, games, music), `travel` (airlines, hotels, transport, maps) and
+`other` (looked at, fits none). Empty means not labelled yet. A label is
+not a secret and changes nothing a login does: the list's **Label** sort
+groups by it, in that order with "No label" last.
+
+The user sets it on the login (its detail or edit form). An agent may
+label logins: the Mac's MCP has `vulti_set_label` for a login the user
+allowed, and `vulti_list_logins` shows each login's label and filters by
+one (`none`: not labelled). A member agent's `vulti_label` is a locked
+edit (`edit_of`) carrying `label`. Reconcile applies a locked edit that
+changes only the label at once, with no pending save: same password,
+username and notes as the login. One that changes more waits as usual,
+and Update brings its label (none keeps the login's).
+
 ## 7. Data formats and storage
 
 All serialised objects are JSON via serde unless stated.

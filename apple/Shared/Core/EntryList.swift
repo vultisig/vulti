@@ -6,6 +6,8 @@ enum EntrySort: String, CaseIterable, Identifiable, Sendable {
     case name = "Name"
     case newest = "Newest"
     case changed = "Recently changed"
+    /// Grouped by label (SPEC.md 6.29), in menu order, No label last.
+    case label = "Label"
     var id: String { rawValue }
 }
 
@@ -107,7 +109,36 @@ enum EntryList {
             return keyed.sorted { $0.e.createdAt != $1.e.createdAt ? $0.e.createdAt > $1.e.createdAt : byName($0, $1) }.map(\.e)
         case .changed:
             return keyed.sorted { $0.e.updatedAt != $1.e.updatedAt ? $0.e.updatedAt > $1.e.updatedAt : byName($0, $1) }.map(\.e)
+        case .label:
+            let order = labelOrder
+            let rank: (Entry) -> Int = { order[labelOf($0)] ?? order.count }
+            return keyed.map { ($0, rank($0.e)) }
+                .sorted { $0.1 != $1.1 ? $0.1 < $1.1 : byName($0.0, $1.0) }.map(\.0.e)
         }
+    }
+
+    // MARK: labels (SPEC.md 6.29)
+
+    /// The labels in menu order: Finance, Work, … Other.
+    static let labels: [String] = loginLabels()
+    private static let labelOrder: [String: Int] =
+        Dictionary(uniqueKeysWithValues: labels.enumerated().map { ($0.element, $0.offset) })
+
+    /// The label `e` is grouped under: a login's own label, "" (No label)
+    /// for a file, an item, or a label this app does not know.
+    static func labelOf(_ e: Entry) -> String {
+        e.file == nil && e.item == nil && labelOrder[e.label] != nil ? e.label : ""
+    }
+
+    /// `sorted` (in `.label` order) as groups: each label that has rows,
+    /// in menu order, then No label; the order inside each kept.
+    static func labelGroups(_ sorted: [Entry]) -> [(label: String, entries: [Entry])] {
+        var groups: [(label: String, entries: [Entry])] = []
+        for e in sorted {
+            let l = labelOf(e)
+            if groups.last?.label == l { groups[groups.count - 1].entries.append(e) } else { groups.append((l, [e])) }
+        }
+        return groups
     }
 
     // MARK: long lists (docs/APP-UI.md "Long lists")
@@ -234,11 +265,12 @@ enum EntryList {
     /// `loginPage`: an address the user gave (typed, shared, a CSV row's
     /// URL); kept only as far as `loginPage(_:site:)` keeps it.
     static func new(site: String, username: String, password: String, notes: String = "",
-                    quick: Bool = true, totp: Totp? = nil, loginPage: String = "", now: UInt64 = VaultOps.now()) -> Entry {
+                    quick: Bool = true, totp: Totp? = nil, loginPage: String = "", label: String = "",
+                    now: UInt64 = VaultOps.now()) -> Entry {
         let host = Sites.site(site)
         return Entry(id: VaultOps.newId(), host: host, username: username.trimmingCharacters(in: .whitespaces),
                      password: password, notes: notes, quick: quick, createdAt: now, updatedAt: now, deleted: false, totp: totp,
-                     loginUrl: Self.loginPage(loginPage, site: host))
+                     loginUrl: Self.loginPage(loginPage, site: host), label: label)
     }
 
     /// The login page stored for what the user gave: scheme, host and path
@@ -250,10 +282,11 @@ enum EntryList {
     /// An edit keeps `id` and `createdAt`. A changed password goes into
     /// the login's password history (`withPasswordHistory`).
     /// `loginPage`: what the form's Login page field holds; nil leaves the
-    /// login page as it is.
+    /// login page as it is; `label` nil leaves the label as it is.
     static func edited(_ e: Entry, site: String, username: String, password: String, notes: String, quick: Bool,
-                       totp: Totp? = nil, loginPage: String? = nil, now: UInt64 = VaultOps.now()) -> Entry {
+                       totp: Totp? = nil, loginPage: String? = nil, label: String? = nil, now: UInt64 = VaultOps.now()) -> Entry {
         var x = e
+        if let label { x.label = label }
         x.host = Sites.clean(site)
         if let loginPage { x.loginUrl = Self.loginPage(loginPage, site: x.host) }
         x.username = username.trimmingCharacters(in: .whitespaces)

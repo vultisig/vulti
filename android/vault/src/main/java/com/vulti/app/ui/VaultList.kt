@@ -90,6 +90,8 @@ import com.vulti.engine.Sort
 import com.vulti.engine.fileLine
 import com.vulti.engine.hasFiles
 import com.vulti.engine.isLongList
+import com.vulti.engine.LabelGroup
+import com.vulti.engine.labelGroups
 import com.vulti.engine.recentOf
 import com.vulti.engine.recentFirst
 import com.vulti.engine.sections
@@ -217,6 +219,13 @@ internal fun VaultList(state: UiState, a: Actions) {
                     if (showHealth) state.health?.let { h -> item(key = "health") { HealthBanner(h, a) } }
                     val row: @Composable (Entry) -> Unit = { e -> VaultRow(e, state, a, firstId = visible.firstOrNull()?.id) }
                     if (long) longListItems(recent, secs, row) { site -> a.openSitePage(site.host) }
+                    else if (view.labels != null) view.labels.forEachIndexed { i, g ->
+                        // Sort Label: a group a label, headed by its name, as Recent and All are.
+                        item(key = "group:label:${g.label}") {
+                            GroupHeader(g.name, Modifier.padding(start = 16.dp, end = 16.dp, top = if (i == 0) 0.dp else RECENT_GROUP_GAP))
+                        }
+                        items(g.entries, key = { it.id }) { e -> VaultRow(e, state, a, firstId = flat.firstOrNull()?.id, recent = e.id in recentIds) }
+                    }
                     else if (recent.isEmpty() || recent.size == flat.size) items(flat, key = { it.id }) { e -> VaultRow(e, state, a, firstId = flat.firstOrNull()?.id, recent = e.id in recentIds) }
                     else {
                         // Recent as a group of its own, a space, then the rest under "All".
@@ -255,6 +264,8 @@ internal class ListView(
     val recentIds: Set<String>,
     /** The filter's kinds and how many of each, when there is a filter. */
     val kindCounts: Map<Kind, Int>,
+    /** Sort Label: the groups, in order; null for any other sort. */
+    val labels: List<LabelGroup>? = null,
 ) {
     companion object { val EMPTY = ListView(emptyList(), false, Kind.ALL, emptyList(), false, emptyList(), emptyList(), emptyList(), emptySet(), emptyMap()) }
 }
@@ -268,8 +279,10 @@ internal fun listView(all: List<Entry>, query: String, sort: Sort, stateKind: Ki
     val counts = if (!withFiles) emptyMap() else shownKinds(logins, kind).filter { it != Kind.FILES }
         .associateWith { k -> logins.count { k.matches(it) && (only == null || it.id in only) } }
     val recent = recentOf(visible, used)
+    // Sort Label: the groups in their order, Recent not moved out of them (its rows keep the clock).
+    val labels = if (sort == Sort.LABEL) labelGroups(visible) else null
     return ListView(logins, withFiles, kind, visible, long, if (long) sections(visible) else emptyList(), recent,
-        if (long) visible else recentFirst(visible, recent), recent.mapTo(HashSet()) { it.id }, counts)
+        if (long || labels != null) visible else recentFirst(visible, recent), recent.mapTo(HashSet()) { it.id }, counts, labels)
 }
 
 /** One entry's row in the vault list, with its decoy and shared labels and its long-press menu. */
@@ -405,6 +418,15 @@ internal fun RecentMark(modifier: Modifier = Modifier) =
 
 /** The space between a list's Recent group and the rest (APP-UI.md "Recent groups"). */
 internal val RECENT_GROUP_GAP = 20.dp
+
+/** The header over a group of sort Label: the label's name, drawn as "All" is. */
+@Composable
+internal fun GroupHeader(title: String, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 6.dp)
+        .semantics(mergeDescendants = true) { heading() }, verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
 
 /** The header over a list's Recent group ("Recent", with the clock) or over the rest ("All"). */
 @Composable

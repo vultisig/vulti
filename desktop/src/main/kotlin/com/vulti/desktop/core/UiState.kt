@@ -663,13 +663,16 @@ interface DesktopActions {
     /**
      * Save on [Screen.Edit]. [loginPage]: the Login page field; only what
      * `normalizeLoginUrl` keeps is stored (blank removes it).
+     * [label]: the form's label ("" for none); null keeps the login's own.
      */
     fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?,
-                  loginPage: String = "", secondFactor: uniffi.vulti_ffi.SecondFactor? = null)
+                  loginPage: String = "", secondFactor: uniffi.vulti_ffi.SecondFactor? = null, label: String? = null)
     /** The detail's use card (SPEC.md 6.28): counts, months, and "Used N times · mostly on …". */
     fun usageOf(id: String): Pair<uniffi.vulti_ffi.EntryUsage, String?>? = null
     /** Retire (true) or Restore (false) a login (SPEC.md 6.28). */
     fun setRetired(id: String, retired: Boolean) {}
+    /** The detail's Label menu: login [id] gets [label] (`loginLabels`, "" for none), saved at once. */
+    fun setLabel(id: String, label: String) {}
     /** "+", Card / ID / Wi-Fi / Secure note / SSH key: the item form for [kind]. */
     fun openAddItem(kind: String)
     /** Save on an item's form: [id] null adds an item of [kind]; otherwise Edit (unknown fields are kept). */

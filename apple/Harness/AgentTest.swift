@@ -166,7 +166,7 @@ enum AgentTest {
         check(((ini?["result"] as? JSON)?["serverInfo"] as? JSON)?["name"] as? String == "vulti", "mcp: initialize")
         check(await rpc(["jsonrpc": "2.0", "method": "notifications/initialized"]) == nil, "mcp: a notification has no reply")
         let tools = ((await rpc(["jsonrpc": "2.0", "id": 2, "method": "tools/list"]))?["result"] as? JSON)?["tools"] as? [JSON]
-        check(tools?.count == 10 && tools?.allSatisfy { $0["inputSchema"] != nil } == true, "mcp: ten tools, each with a schema")
+        check(tools?.count == 11 && tools?.allSatisfy { $0["inputSchema"] != nil } == true, "mcp: eleven tools, each with a schema")
         // SPEC.md 6.28: the site's 2FA path on an allowed login, then in its listing.
         let factor = (await rpc(["jsonrpc": "2.0", "id": "f", "method": "tools/call",
                                  "params": ["name": "vulti_set_second_factor",
@@ -181,6 +181,19 @@ enum AgentTest {
                                "params": ["name": "vulti_list_logins", "arguments": [:]]]))?["result"] as? JSON
         check(list?["isError"] as? Bool == false && ((list?["structuredContent"] as? JSON)?["logins"] as? [JSON])?.count == 1,
               "mcp: list_logins")
+        // SPEC.md 6.29: a label on an allowed login, then the listing by label.
+        func call(_ id: Any, _ name: String, _ args: JSON) async -> JSON? {
+            (await rpc(["jsonrpc": "2.0", "id": id, "method": "tools/call", "params": ["name": name, "arguments": args]]))?["result"] as? JSON
+        }
+        func labelCount(_ r: JSON?) -> Int? { ((r?["structuredContent"] as? JSON)?["logins"] as? [JSON])?.count }
+        check(labelCount(await call("l0", "vulti_list_logins", ["label": "none"])) == 1, "mcp: an unlabelled login lists under none")
+        check(await call("l1", "vulti_set_label", ["login_id": weak.id, "label": "finance"])?["isError"] as? Bool == false, "mcp: set_label")
+        let finance = labelCount(await call("l2", "vulti_list_logins", ["label": "finance"]))
+        let unlabelled = labelCount(await call("l3", "vulti_list_logins", ["label": "none"]))
+        check(finance == 1 && unlabelled == 0, "mcp: list_logins by label")
+        check(await session.contents.entries.first { $0.id == weak.id }?.label == "finance", "mcp: the label is saved")
+        check(await call("l4", "vulti_set_label", ["login_id": weak.id, "label": "pets"])?["isError"] as? Bool == true,
+              "mcp: an unknown label is refused")
         let started = (await rpc(["jsonrpc": "2.0", "id": 3, "method": "tools/call",
                                   "params": ["name": "vulti_start_rotation",
                                              "arguments": ["login_id": weak.id, "kind": "characters", "length": 20]]]))?["result"] as? JSON

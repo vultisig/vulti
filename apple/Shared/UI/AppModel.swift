@@ -1340,9 +1340,9 @@ final class AppModel: ObservableObject {
     /// Locked Add, or a normal save when unlocked. Returns true when saved.
     func add(site: String, username: String, password: String, notes: String = "", quick isQuick: Bool = true,
              totp: Totp? = nil, editOf: String? = nil, toShared: Bool? = nil, loginPage: String = "",
-             secondFactor: SecondFactor? = nil, keepsPassword: Bool = false) async -> Bool {
+             secondFactor: SecondFactor? = nil, keepsPassword: Bool = false, label: String = "") async -> Bool {
         var entry = EntryList.new(site: site, username: username, password: password, notes: notes, quick: isQuick, totp: totp,
-                                  loginPage: loginPage)
+                                  loginPage: loginPage, label: label)
         entry.secondFactor = secondFactor
         if let device {
             do { try await device.save(entry); noteSaved(entry.id); return true } catch {
@@ -1386,6 +1386,16 @@ final class AppModel: ObservableObject {
         var x = e
         let now = UInt64(Date().timeIntervalSince1970)
         x.retiredAt = retired ? now : 0
+        x.updatedAt = max(now, e.updatedAt + 1)
+        save(x)
+    }
+
+    /// Label `e` (SPEC.md 6.29): one of `loginLabels()`, "" for No label. Nothing else changes.
+    func setLabel(_ e: Entry, _ label: String) {
+        guard e.label != label else { return }
+        var x = e
+        let now = UInt64(Date().timeIntervalSince1970)
+        x.label = label
         x.updatedAt = max(now, e.updatedAt + 1)
         save(x)
     }

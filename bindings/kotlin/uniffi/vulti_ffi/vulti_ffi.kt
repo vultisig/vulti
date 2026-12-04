@@ -859,6 +859,10 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_item_title(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_login_label_name(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_login_labels(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_logins_csv(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_max_blob_size(
@@ -1608,6 +1612,10 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_item_title(`item`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_login_label_name(`label`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_login_labels(uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_logins_csv(`entries`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_max_blob_size(uniffi_out_err: Pointer, 
@@ -1954,6 +1962,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_item_title() and 0xFFFF) != 28386) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_login_label_name() and 0xFFFF) != 20098) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_login_labels() and 0xFFFF) != 49120) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_logins_csv() and 0xFFFF) != 42487) {
@@ -10766,6 +10780,12 @@ data class Entry (
      * login's own password, which may be newer than this device's copy.
      */
     var `keepsPassword`: kotlin.Boolean = false 
+    , 
+    /**
+     * The login's label (SPEC.md 6.29): one of `login_labels()`, empty
+     * when not labelled. Keep it on an edit that does not touch it.
+     */
+    var `label`: kotlin.String = "" 
     
 ){
     
@@ -10802,6 +10822,7 @@ public object FfiConverterTypeEntry: FfiConverterRustBuffer<Entry> {
             FfiConverterULong.read(buf),
             FfiConverterOptionalTypeSecondFactor.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterString.read(buf),
         )
     }
 
@@ -10825,7 +10846,8 @@ public object FfiConverterTypeEntry: FfiConverterRustBuffer<Entry> {
             FfiConverterBoolean.allocationSize(value.`ownerCode`) +
             FfiConverterULong.allocationSize(value.`retiredAt`) +
             FfiConverterOptionalTypeSecondFactor.allocationSize(value.`secondFactor`) +
-            FfiConverterBoolean.allocationSize(value.`keepsPassword`)
+            FfiConverterBoolean.allocationSize(value.`keepsPassword`) +
+            FfiConverterString.allocationSize(value.`label`)
     )
 
     override fun write(value: Entry, buf: ByteBuffer) {
@@ -10849,6 +10871,7 @@ public object FfiConverterTypeEntry: FfiConverterRustBuffer<Entry> {
             FfiConverterULong.write(value.`retiredAt`, buf)
             FfiConverterOptionalTypeSecondFactor.write(value.`secondFactor`, buf)
             FfiConverterBoolean.write(value.`keepsPassword`, buf)
+            FfiConverterString.write(value.`label`, buf)
     }
 }
 
@@ -15722,6 +15745,35 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
         
         FfiConverterTypeItem.lower(`item`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * A label's words: "Finance", "Work", ..., "Other"; "No label" for an
+         * empty one; the label itself when unknown.
+         */ fun `loginLabelName`(`label`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_login_label_name(
+    
+        
+        FfiConverterString.lower(`label`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The login labels, in menu order (SPEC.md 6.29): "finance", "work",
+         * "shopping", "social", "entertainment", "travel", "other".
+         */ fun `loginLabels`(): List<kotlin.String> {
+            return FfiConverterSequenceString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_login_labels(
+    
+        _status)
 }
     )
     }

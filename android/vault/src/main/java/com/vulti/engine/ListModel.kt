@@ -7,6 +7,8 @@ import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.FileRef
 import uniffi.vulti_ffi.folderPath
 import uniffi.vulti_ffi.itemSearchText
+import uniffi.vulti_ffi.loginLabelName
+import uniffi.vulti_ffi.loginLabels
 import uniffi.vulti_ffi.normalizeHost
 import java.util.Locale
 
@@ -14,6 +16,8 @@ enum class Sort(val label: String) {
     NAME("Name"),
     NEWEST("Newest"),
     RECENT("Recently changed"),
+    /** Grouped by label ([labelGroups]), Name order in each group. */
+    LABEL("Label"),
 }
 
 /**
@@ -118,7 +122,28 @@ fun visibleEntries(entries: List<Entry>, query: String, sort: Sort, kind: Kind =
         Sort.NAME -> matching.sortedWith(byName)
         Sort.NEWEST -> matching.sortedWith(compareByDescending<Entry> { it.createdAt }.then(byName))
         Sort.RECENT -> matching.sortedWith(compareByDescending<Entry> { it.updatedAt }.then(byName))
+        Sort.LABEL -> labelGroups(matching).flatMap { it.entries }
     }
+}
+
+// ----------------------------------------------------------------- labels
+
+/** The labels in menu order (`loginLabels`: "finance" … "other"). */
+val LOGIN_LABELS: List<String> by lazy { loginLabels() }
+
+/** The group a row goes under with sort Label: a login's label; "" (No label) for a file, an item or a label this version does not know. */
+fun labelOf(e: Entry): String = if (e.file == null && e.item == null && e.label in LOGIN_LABELS) e.label else ""
+
+/** One group of sort Label: [label] ("" for No label), its [name], its rows in Name order. */
+class LabelGroup(val label: String, val entries: List<Entry>) {
+    val name: String get() = loginLabelName(label)
+    override fun toString() = "LabelGroup($label, ${entries.size})"
+}
+
+/** [entries] grouped by [labelOf]: the labels in menu order, No label last, Name order inside; no empty group. */
+fun labelGroups(entries: List<Entry>): List<LabelGroup> {
+    val by = entries.groupBy(::labelOf)
+    return (LOGIN_LABELS + "").mapNotNull { l -> by[l]?.let { LabelGroup(l, it.sortedWith(byName)) } }
 }
 
 /** The filter is offered only when there is more than one kind to choose from. */

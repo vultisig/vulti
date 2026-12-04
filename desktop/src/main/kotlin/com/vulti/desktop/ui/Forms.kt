@@ -80,6 +80,8 @@ fun EntryForm(key: Screen, old: Entry?, locked: Boolean, state: UiState, a: Desk
     // Two-factor that is not a code here (SPEC.md 6.28): "" for none.
     var factorMethod by remember(key) { mutableStateOf(old?.secondFactor?.method ?: "") }
     var factorDetail by remember(key) { mutableStateOf(old?.secondFactor?.detail ?: "") }
+    // The login's label ("" for none).
+    var loginLabel by remember(key) { mutableStateOf(old?.label ?: "") }
     // Locked Edit: username, password and notes; the site stays (another site would be another login).
     val lockedEdit = lockedForm?.edit == true
     // Locked Add with a vault of its own and shared logins: "Save to" My vault or theirs.
@@ -92,7 +94,7 @@ fun EntryForm(key: Screen, old: Entry?, locked: Boolean, state: UiState, a: Desk
             if (locked) a.saveLocked(site, username, password, notes, if (saveToChoice != null) toShared else null,
                 if (lockedEdit) "" else site)
             else a.saveEntry(editForm?.id, site, username, password, notes, quick, totp, site,
-                factorMethod.takeIf { it.isNotEmpty() }?.let { uniffi.vulti_ffi.SecondFactor(it, factorDetail.trim()) })
+                factorMethod.takeIf { it.isNotEmpty() }?.let { uniffi.vulti_ffi.SecondFactor(it, factorDetail.trim()) }, loginLabel)
         }
     }
     val error = state.formError
@@ -165,6 +167,7 @@ fun EntryForm(key: Screen, old: Entry?, locked: Boolean, state: UiState, a: Desk
                     OutlinedTextField(value = factorDetail, onValueChange = { factorDetail = it }, label = { Text(label) }, singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("factorDetail"))
                 }
+                LabelField(loginLabel) { loginLabel = it }
             }
         }
     }

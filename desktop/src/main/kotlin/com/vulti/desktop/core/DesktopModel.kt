@@ -1627,7 +1627,7 @@ class DesktopModel(
     override fun openRename() = onMain { if (vault != null) push(Screen.Rename) }
 
     override fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?,
-                           loginPage: String, secondFactor: uniffi.vulti_ffi.SecondFactor?) = onMain {
+                           loginPage: String, secondFactor: uniffi.vulti_ffi.SecondFactor?, label: String?) = onMain {
         val v = vault ?: return@onMain
         // A new login is kept without a leading "www."; an edit keeps its site as typed.
         val host = siteToHost(site)?.let { if (id == null) withoutWww(it) else it } ?: run { formError("Not a site"); return@onMain }
@@ -1641,8 +1641,8 @@ class DesktopModel(
                 // Save never uses the decoy vault: the login also waits for the main vault (no key needed).
                 if (alsoForMain) try { this.quick.saveForMain(host, username, password) } catch (e: Exception) {}
                 val old = id?.let { v.entry(it) }
-                val saved = if (old != null) v.edit(old, host, username, password, notes, quick, totp, page, secondFactor)
-                else v.add(host, username, password, notes, quick, totp, page, secondFactor)
+                val saved = if (old != null) v.edit(old, host, username, password, notes, quick, totp, page, secondFactor, label ?: old.label)
+                else v.add(host, username, password, notes, quick, totp, page, secondFactor, label ?: "")
                 onMain {
                     if (vault !== v) return@onMain
                     if (fromBrowser) answerBrowser(true)
@@ -1927,6 +1927,15 @@ class DesktopModel(
         io.execute {
             try { v.entry(id)?.let { v.setRetired(it, retired) } } catch (e: Exception) { warn("retire", e) }
             onMain { if (vault === v && retired) home() else publish() }
+        }
+    }
+
+    /** The detail's Label menu: saved at once as an edit of the login, nothing else changed. */
+    override fun setLabel(id: String, label: String) {
+        val v = vault ?: return
+        io.execute {
+            try { v.entry(id)?.takeIf { it.label != label }?.let { v.setLabel(it, label) } } catch (e: Exception) { warn("label", e) }
+            onMain { if (vault === v) publish() }
         }
     }
 

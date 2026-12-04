@@ -325,20 +325,34 @@ struct VaultList: View {
                     ForEach(recentRows, id: \.id) { e in entryRow(e, recent: true).id("recent:" + e.id) }
                 } header: { RecentMark.header }
             }
-            Section {
-                ForEach(rows.filter { !recentIds.contains($0.id) }, id: \.id) { e in entryRow(e) }
-                if all.count > flatShown {
-                    Button {
-                        flatShown += EntryList.flatMore
-                    } label: {
-                        Label(EntryList.moreTitle(all.count - flatShown), systemImage: "chevron.down")
+            if sort == .label {
+                // Grouped by label in menu order, No label last; empty groups not shown.
+                ForEach(EntryList.labelGroups(rows.filter { !recentIds.contains($0.id) }), id: \.label) { g in
+                    Section {
+                        ForEach(g.entries, id: \.id) { e in entryRow(e) }
+                    } header: {
+                        Text(loginLabelName(label: g.label))
                     }
-                    #if os(iOS)
-                    .buttonStyle(.borderless)
-                    #endif
                 }
-            } header: {
-                if !recentRows.isEmpty { Text("All") }
+            }
+            if sort != .label || all.count > flatShown {
+                Section {
+                    if sort != .label {
+                        ForEach(rows.filter { !recentIds.contains($0.id) }, id: \.id) { e in entryRow(e) }
+                    }
+                    if all.count > flatShown {
+                        Button {
+                            flatShown += EntryList.flatMore
+                        } label: {
+                            Label(EntryList.moreTitle(all.count - flatShown), systemImage: "chevron.down")
+                        }
+                        #if os(iOS)
+                        .buttonStyle(.borderless)
+                        #endif
+                    }
+                } header: {
+                    if !recentRows.isEmpty && sort != .label { Text("All") }
+                }
             }
         }
     }
@@ -906,6 +920,14 @@ struct EntryDetail: View {
                                    value: [secondFactorLabel(method: f.method), f.detail].filter { !$0.isEmpty }.joined(separator: " · "))
                 }
             }
+            // Label (SPEC.md 6.29): changed here, saved straight away.
+            if entry.file == nil && entry.item == nil {
+                Section {
+                    Picker("Label", selection: Binding(get: { entry.label }, set: { model.setLabel(entry, $0) })) {
+                        LabelChoices()
+                    }
+                }
+            }
             HealthSection(health: model.health, entry: entry, retire: { retire() })
             UsageSection(model: model, id: entry.id)
             if entry.passkey == nil || !entry.password.isEmpty { OpenSiteSection(entry: entry) }
@@ -957,6 +979,14 @@ struct EntryDetail: View {
                 if !path.isEmpty { path.removeLast() }
             }
         }
+    }
+}
+
+/// A label picker's choices (SPEC.md 6.29): No label, then the labels in menu order, by name.
+struct LabelChoices: View {
+    var body: some View {
+        Text(loginLabelName(label: "")).tag("")
+        ForEach(EntryList.labels, id: \.self) { l in Text(loginLabelName(label: l)).tag(l) }
     }
 }
 
@@ -1073,6 +1103,8 @@ struct EntryForm: View {
     /// Two-factor that is not a code here (SPEC.md 6.28): "" for none.
     @State private var factorMethod = ""
     @State private var factorDetail = ""
+    /// The login's label (SPEC.md 6.29): "" for No label.
+    @State private var label = ""
     @State private var addingCode = false
     @State private var codeError: String?
     #if os(iOS)
@@ -1151,6 +1183,7 @@ struct EntryForm: View {
                 }
                 TextField("Notes", text: $notes, axis: .vertical).lineLimit(3...6)
                 if !locked {
+                    Picker("Label", selection: $label) { LabelChoices() }
                     Toggle("Quick access", isOn: $quick)
                     Section("One-time code") { oneTimeCodeSection }
                     Section("Other two-factor") {
@@ -1263,6 +1296,7 @@ struct EntryForm: View {
         if let e = editing {
             // The full login address when there is one: Site is where the login is.
             site = e.loginUrl ?? e.host; username = e.username; password = e.password; notes = e.notes; quick = e.quick; totp = e.totp
+            label = e.label
         } else if let d = draft {
             site = d.loginPage.isEmpty ? d.site : d.loginPage
             username = d.username; password = d.password; notes = d.notes
@@ -1273,7 +1307,7 @@ struct EntryForm: View {
     private func save() {
         if let e = editing {
             var x = EntryList.edited(e, site: site, username: username, password: password, notes: notes,
-                                     quick: quick, totp: totp, loginPage: site)
+                                     quick: quick, totp: totp, loginPage: site, label: label)
             x.secondFactor = secondFactor
             model.save(x)
             close(saved: true)
@@ -1288,7 +1322,8 @@ struct EntryForm: View {
                                      toShared: lockedEdit ? draft?.shared == true : (saveToChoice != nil ? saveToShared : nil),
                                      loginPage: lockedEdit ? "" : site,
                                      secondFactor: locked ? nil : secondFactor,
-                                     keepsPassword: lockedEdit && password == draft?.password)
+                                     keepsPassword: lockedEdit && password == draft?.password,
+                                     label: locked ? "" : label)
             saving = false
             if ok { close(saved: true) }
         }

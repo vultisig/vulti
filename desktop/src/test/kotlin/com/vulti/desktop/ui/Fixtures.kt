@@ -298,7 +298,9 @@ class FakeActions(initial: UiState) : DesktopActions {
     override fun openSettings() = note("openSettings")
     override fun openRename() = note("openRename")
     override fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?,
-                           loginPage: String, secondFactor: uniffi.vulti_ffi.SecondFactor?) = note("saveEntry:$site" + if (loginPage.isEmpty()) "" else ":$loginPage")
+                           loginPage: String, secondFactor: uniffi.vulti_ffi.SecondFactor?, label: String?) =
+        note("saveEntry:$site" + (if (loginPage.isEmpty()) "" else ":$loginPage") + (if (label.isNullOrEmpty()) "" else ":label=$label"))
+    override fun setLabel(id: String, label: String) = note("setLabel:$id:$label")
     override fun openAddItem(kind: String) = note("openAddItem:$kind")
     override fun openAddItemLocked(kind: String) = note("openAddItemLocked:$kind")
     override fun saveLockedItem(kind: String, title: String, fields: Map<String, String>, notes: String) =

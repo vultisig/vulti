@@ -57,7 +57,7 @@ class RemoteAgentTest : LoopbackHarness() {
         @Suppress("UNCHECKED_CAST")
         val tools = ((Json.parseObject(mcp.handleLine("""{"jsonrpc":"2.0","id":1,"method":"tools/list"}""")!!)["result"] as JsonObject)["tools"] as List<JsonObject>)
             .map { it["name"] }
-        assertEquals(listOf("vulti_list", "vulti_get", "vulti_add", "vulti_edit", "vulti_retire", "vulti_generate_password", "vulti_need_code", "vulti_status"), tools)
+        assertEquals(listOf("vulti_list", "vulti_get", "vulti_add", "vulti_edit", "vulti_retire", "vulti_label", "vulti_generate_password", "vulti_need_code", "vulti_status"), tools)
 
         // Join: the owner shows the share code (as text: Copy code), the agent answers it, the owner says Share.
         d.model.openSettings()
@@ -119,6 +119,15 @@ class RemoteAgentTest : LoopbackHarness() {
         assertTrue(eventually(20_000) { call(mcp, "vulti_list").first.contains("new.example") }, "the new login comes back in a package")
         assertTrue(call(mcp, "vulti_get", mapOf("site" to "mail.example")).first.contains(chars))
         assertTrue(call(mcp, "vulti_status").first.startsWith("Shared by Test PC"))
+
+        // Label (SPEC.md 6.29): applied by the owner's device at once, with nothing to review.
+        assertTrue(call(mcp, "vulti_label", mapOf("site" to "mail.example", "username" to "bot@mail.example", "label" to "pets")).second,
+            "an unknown label is refused")
+        val (labelled, labelErr) = call(mcp, "vulti_label", mapOf("site" to "mail.example", "username" to "bot@mail.example", "label" to "work"))
+        assertFalse(labelErr, labelled)
+        val withLabel = d.await("labelled") { login(it.entries, "mail.example")?.label == "work" }
+        assertTrue(withLabel.pending.none { it.host == "mail.example" }, "nothing to review")
+        assertEquals(chars, login(withLabel.entries, "mail.example")!!.password, "nothing else changes")
 
         // Retire: asked here, it waits for the owner, who retires the login; nothing is deleted.
         assertTrue(call(mcp, "vulti_retire", mapOf("site" to "new.example", "username" to "nobody")).second, "no such login")
