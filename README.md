@@ -25,6 +25,8 @@ and Firefox. Not independently audited.
 - [docs/APP-PROTOCOL.md](docs/APP-PROTOCOL.md): the wire protocol between
   the apps (v3) and what each device stores.
 - [docs/APP-UI.md](docs/APP-UI.md): every screen, on every platform.
+- [docs/AUDIT.md](docs/AUDIT.md): Vulti's public claims checked against
+  the code, by an AI reviewer. Not an independent audit.
 - [docs/store/](docs/store): drafts for release: the privacy policy, the
   store listings and review notes, and the third-party notices.
 - Per app: [apple/README.md](apple/README.md),
