@@ -64,9 +64,9 @@ sealed class Screen {
      * device", hint "Create one with that name?", a "Vault name again"
      * field (the name is not shown; while it differs,
      * [DesktopActions.matchesTypedName] false: "Not the name you typed
-     * before"), the choice **3 devices** (first, chosen) / **2
-     * devices** with [THREE_DEVICES_LINE] / [TWO_DEVICES_LINE] under it
-     * (no 1 device here: it needs opening with a key, docs/SPEC.md 6.27),
+     * before"), the choice **3 devices** (first, chosen) / **2 devices**
+     * / **1 device** with [THREE_DEVICES_LINE] / [TWO_DEVICES_LINE] /
+     * [ONE_DEVICE_LINE] under it (docs/SPEC.md 6.27),
      * the warning [NAME_WARNING], "Create vault" (enabled once it matches),
      * "Scan instead", Cancel.
      */
@@ -354,7 +354,43 @@ sealed class Screen {
         override fun hashCode() = passphrase.hashCode()
         override fun toString() = "OpenKey"
     }
+
+    // ---- one-device vaults (docs/SPEC.md 6.27; docs/APP-UI.md "Locked home", "Adding a vault")
+
+    /**
+     * Unlock when the main vault is a one-device vault: **Open with your
+     * key** / [OPEN_WITH_KEY_LINE], **Choose your key** (an image file, or
+     * one dropped on the window: [DesktopActions.chooseKey]), Cancel, and the
+     * quiet **Lost your key? Use your code** (Scan, for the QR code). Then
+     * [OpenKey], as for any emergency key.
+     */
+    object KeyOpen : Screen()
+
+    /**
+     * Opening with a key found no vault for the name here (docs/APP-UI.md
+     * "Restore on a new device"): "No vault here" / [RESTORE_LINE],
+     * **Choose backup** ([DesktopActions.restoreChooseBackup]) and Cancel;
+     * [error]: why the last backup chosen was refused.
+     */
+    data class RestoreOffer(val error: String? = null) : Screen()
+
+    /**
+     * One-device setup, after both keys are checked: **Back up your vault**
+     * / [KEEP_BACKUP_LINE], **Save encrypted backup…** and **Not now**
+     * ([DesktopActions.backupStepDone]); then [SecondDevice].
+     */
+    object KeepBackup : Screen()
+
+    /** One-device setup, last: **Add a second device** / [SECOND_DEVICE_LINE], **Add device** and **Not now**. */
+    object SecondDevice : Screen()
 }
+
+/**
+ * Which key screen of a one-device vault is up (docs/APP-UI.md "Adding a
+ * vault", One device): the QR code, the picture key, their checks, and on
+ * Restore on a new device the other key read before the restore.
+ */
+enum class OneStep { QR, PICTURE, CHECK_QR, CHECK_PICTURE, RESTORE_QR, RESTORE_PICTURE }
 
 /** Settings, About: the site's pages; [help] null while loading, or with [failed]: "Couldn't load.". */
 data class DocsState(val help: com.vulti.engine.HelpPages.Help? = null, val failed: Boolean = false)
@@ -609,9 +645,21 @@ data class UiState(
     val docs: DocsState = DocsState(),
     /**
      * The vault was opened with the emergency key: no link. The bar says
-     * "Opened with your emergency key" with **Add device** in place of "Not linked".
+     * "Opened with your key" with **Add device** in place of "Not linked".
      */
     val openedWithKey: Boolean = false,
+    /** The unlocked vault is a one-device vault (SPEC.md 6.27): the lines that count devices say so. */
+    val oneDevice: Boolean = false,
+    /** Locked: the main vault is a one-device vault. Unlock opens with the key; the hint and a locked Get's codes say "key". */
+    val mainOneDevice: Boolean = false,
+    /** The one-device key screen that is up, or null (any other key screen, or none). */
+    val oneStep: OneStep? = null,
+    /** A one-device vault changed since its last backup, 7 days old or more (or none): the list's top line. */
+    val backupDue: Boolean = false,
+    /** When the open vault's last backup was saved (unix seconds); null: none. */
+    val lastBackupAt: Long? = null,
+    /** "Make an emergency key" offers the picture: this computer holds a picture key for it (not after Add device to a one-device vault). */
+    val keyPictureOffered: Boolean = true,
 ) {
     /** The unlocked vault has two devices (and an emergency key): the lines that count devices say so. */
     val twoDevices: Boolean get() = devices.size == 2
@@ -634,8 +682,11 @@ interface DesktopActions {
     fun unlock(typed: String)
     /** On [Screen.NoVault]: [again] is the name typed before (normalized); enables Create vault. */
     fun matchesTypedName(again: String): Boolean
-    /** Create vault on [Screen.NoVault], with the name typed again; [twoDevices]: this computer and one phone (the default). */
-    fun createVault(again: String, twoDevices: Boolean = true)
+    /**
+     * Create vault on [Screen.NoVault], with the name typed again; [twoDevices]: this computer and one phone (the default);
+     * [oneDevice]: this computer alone, with a QR code and a picture key (SPEC.md 6.27).
+     */
+    fun createVault(again: String, twoDevices: Boolean = true, oneDevice: Boolean = false)
     /** Scan (locked home, or "Scan instead"). */
     fun startScan()
     /** A code was read (camera, picture, clipboard): text as in the QR. */
@@ -843,6 +894,21 @@ interface DesktopActions {
     /** The passphrase of the QR read on [Screen.CheckKey]. */
     fun keyPassphrase(passphrase: String)
 
+    // ---- one-device vaults (SPEC.md 6.27)
+
+    /** Next on a one-device vault's key: the QR code, then the picture key, then their checks. */
+    fun nextKey() {}
+    /** Choose your key (or a drop) on [Screen.KeyOpen]: the picture key, or an image of the QR code, read from [file]. */
+    fun chooseKey(file: Path) {}
+    /** Choose backup on [Screen.RestoreOffer]: the backup [file], then the other key. */
+    fun restoreChooseBackup(file: Path) {}
+    /** Not now on [Screen.KeepBackup] (or a backup saved there): [Screen.SecondDevice]. */
+    fun backupStepDone() {}
+    /** Not now on the list's backup line: hidden until the next unlock. */
+    fun backupNotNow() {}
+    /** Backup and export, Make a new code and key (one-device vault): the approval, then the key screens. */
+    fun makeNewKeys() {}
+
     // ---- settings
 
     /** 1, 5 or 15. */
@@ -881,6 +947,34 @@ interface DesktopActions {
 }
 
 const val TWO_DEVICES_LINE = "Plus an emergency key, if one is lost"
+const val ONE_DEVICE_LINE = "Plus a QR code and a picture key. Use one each time you open the vault"
+const val OPEN_WITH_KEY_LINE = "Choose the picture key you saved, or drop it here"
+const val RESTORE_LINE = "Restore it from a backup and your other key"
+const val ONE_QR_LINE = "You'll scan it each time you open the vault"
+const val ONE_QR_WARNING = "With its passphrase and this device, this opens the vault. Print it, or keep it on another screen. Not on this device."
+const val ONE_PICTURE_LINE = "Your spare, for when the QR code is lost"
+const val ONE_PICTURE_WARNING = "With this device, this picture opens the vault, with no passphrase. Keep it off this device, somewhere other than the QR code."
+const val KEEP_BACKUP_LINE = "Your keys open the vault but hold none of it. If this device is lost, only a backup brings your passwords back."
+const val SECOND_DEVICE_LINE = "With a second device, losing one isn't the end, and you won't need a key to open the vault."
+const val BACKUP_DUE = "Back up your vault. Your keys don't hold your passwords; a backup does."
+const val NO_BACKUP_YET = "No backup yet. Your keys don't hold your passwords; a backup does."
+const val OPEN_WITH_KEY_TO_SEE = "Open the vault with your key to see it"
+const val NEW_KEYS_LINE = "For when the code or key is lost. Both are replaced."
+const val ADD_DEVICE_LINE_ONE = "Adds a second device. Needs only the new one. Your code and key stop working."
+const val DELETE_LINE_ONE = "This is the vault's only device. Only a backup and the code and the key bring it back."
+const val BACKUP_FOOTER_ONE = "A backup is encrypted. It opens only in this vault, unlocked with this device and a key, or on a new device " +
+    "with the code and the key. Restoring adds what is missing and never undoes a newer change."
+/** The title of a one-device check screen ([OneStep]), else "Check your emergency key". */
+fun checkTitle(step: OneStep?) = when (step) {
+    OneStep.CHECK_QR -> "Check your QR code"
+    OneStep.CHECK_PICTURE -> "Check your picture key"
+    OneStep.RESTORE_QR -> "Your QR code"
+    OneStep.RESTORE_PICTURE -> "Your picture key"
+    else -> "Check your emergency key"
+}
+/** Backup and export, one-device vault: "Last backup <date>" or "No backup yet". */
+fun lastBackupLine(at: Long?) = if (at == null) "No backup yet"
+    else "Last backup " + java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(at * 1000))
 const val THREE_DEVICES_LINE = "Recommended. Any two of them open the vault"
 const val KEY_PICTURE_WARNING = "With one of your devices, this picture opens the vault. Keep it off your devices."
 const val KEY_PASSPHRASE_WARNING = "You'll need this passphrase to use the key. It can't be recovered."
@@ -919,11 +1013,12 @@ const val DELETE_LINE_TWO = "Your other device keeps the vault."
 const val DELETES_EVERYWHERE = "Deletes it from all your devices"
 
 /** Settings, Add device: [ADD_DEVICE_LINE], or in a two-device vault [ADD_DEVICE_LINE_TWO]. */
-fun addDeviceLine(twoDevices: Boolean) = if (twoDevices) ADD_DEVICE_LINE_TWO else ADD_DEVICE_LINE
+fun addDeviceLine(twoDevices: Boolean, oneDevice: Boolean = false) = if (oneDevice) ADD_DEVICE_LINE_ONE else if (twoDevices) ADD_DEVICE_LINE_TWO else ADD_DEVICE_LINE
 /** Delete vault: [DELETE_LINE], or in a two-device vault [DELETE_LINE_TWO]. */
-fun deleteLine(twoDevices: Boolean) = if (twoDevices) DELETE_LINE_TWO else DELETE_LINE
+fun deleteLine(twoDevices: Boolean, oneDevice: Boolean = false) = if (oneDevice) DELETE_LINE_ONE else if (twoDevices) DELETE_LINE_TWO else DELETE_LINE
 /** Rename vault's hint: who has to scan. */
-fun renameHint(twoDevices: Boolean) = if (twoDevices) "Needs your other device" else "Needs both other devices"
+/** [oneDevice]: none (it renames here alone). */
+fun renameHint(twoDevices: Boolean, oneDevice: Boolean = false) = if (oneDevice) null else if (twoDevices) "Needs your other device" else "Needs both other devices"
 const val CSV_WARNING = "The CSV holds every password in plain text."
 
 /** Backup and export, Export emergency key: the line under it. */
@@ -942,7 +1037,7 @@ fun csvSavedLine(name: String) = "$name holds every password in plain text. Dele
 const val ACTIVITY_LINE = "Unlocks, Gets and changes, on each device"
 /** The Activity page's footer. */
 fun activityFooter(max: Int) = "The last $max events. Something you did not do here may mean someone else has one of your devices."
-const val OPENED_WITH_KEY = "Opened with your emergency key"
+const val OPENED_WITH_KEY = "Opened with your key"
 const val STALE_KEY = "This key no longer opens the vault"
 /** Scan with a camera, after four seconds with no code (a picture key cannot be read through the camera). */
 const val PICTURE_KEY_HINT = "An emergency key picture can't be scanned. Choose the image instead."

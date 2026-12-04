@@ -533,10 +533,10 @@ vulti-agent mcp</div>
       <li>When two devices are not on the same network and can't reach each other directly, their encrypted traffic goes through relays run by Tailscale. The relays see the devices' network addresses and how much they send, not the contents.</li>
       <li>The vault name is never stored, so it can't be recovered if you forget it. The emergency key needs it as well.</li>
       <li>Losing two parts of the key (two devices, or a device and the emergency key) loses the vault and its backups.</li>
-      <li>Passkeys are not available on Windows and Linux.</li>
+      <li>Passkeys are not available on Windows, Linux, or Android before 14.</li>
       <li>Agent password changes need the Mac app and the Vulti extension. A bot on its own server sees the passwords you share with it, since it types them in.</li>
       <li>Browser fill and AutoFill fill a 2FA code only for logins that keep their code on one device.</li>
-      <li>A one-device vault needs a key each time it opens, and if that device is lost only a backup brings the passwords back. Windows and Linux can't make one yet.</li>
+      <li>A one-device vault needs a key each time it opens, and if that device is lost only a backup brings the passwords back.</li>
       <li>The Windows and Linux apps have not been tested on real machines yet.</li>
       <li>Vulti has not had an independent security audit yet.</li>
     </ul>

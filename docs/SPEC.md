@@ -2341,7 +2341,7 @@ nothing shows.
 
 ### 6.27 One-device vaults
 
-**Partly built.** Built (core, Apple, Android): setup on one
+**Partly built.** Built (core, Apple, Android, Windows and Linux): setup on one
 device, the code and the key and their checks, opening with either, Add device
 with the code or the key (as built: to `[1, 2, 3]`, below), Make a new code and key, the
 backup reminder and "Last backup", the one-device wording of the locked home's hint and a locked Get's codes and
@@ -2514,10 +2514,9 @@ and **1 device**. Three becomes the default; two was before (6.21).
   name's slot and the old slot goes, as the host's last steps of a rename
   (`RenameHost.alone`). In the decoy vault nothing is written. **Automatic sync** has nobody to sync
   with and starts nothing. **Sharing** (6.11) is unchanged.
-- **Where.** Every app that can open a vault with the emergency key: the
-  Apple and Android apps. The Windows and Linux app (8.6) does not open
-  with a key yet, so it offers 3 devices and 2 devices only, and takes no
-  part in a one-device vault until Add device makes it a second device.
+- **Where.** Every app: Apple, Android, and Windows and Linux (8.6),
+  where the picture key is chosen as an image file or dropped on the
+  window.
 - **Decoy.** The decoy vault of a one-device vault is one too: Unlock with
   a wrong name asks for a key as the real vault does, and any key that
   reads (any passphrase it opens under) opens the decoy, as in 6.18. Making

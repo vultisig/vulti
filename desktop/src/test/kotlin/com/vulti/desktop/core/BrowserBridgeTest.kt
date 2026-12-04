@@ -307,7 +307,7 @@ class BrowserBridgeTest : LoopbackHarness() {
         // Fill, locked: one user check for the site, then its login.
         val asked = d.platform.userCheck.asked.size
         val fill = request(mapOf("type" to "query", "host" to "shop.com"))
-        assertEquals(listOf(mapOf("username" to "me", "password" to "s1b")), fill["credentials"])
+        assertEquals(listOf(mapOf("username" to "me", "password" to "s1b", "recent" to true)), fill["credentials"])
         assertEquals("Get shop.com", d.platform.userCheck.asked.drop(asked).single())
         // Another site's logins never come back for this one.
         assertEquals(emptyList<Any>(), request(mapOf("type" to "query", "host" to "other.com"))["credentials"])

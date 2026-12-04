@@ -141,6 +141,7 @@ fun VaultList(state: UiState, a: DesktopActions) {
         bottom = { LinkStatus(state.linkedTo, state.linkedBy, state.syncedAtMs, state.openedWithKey, a) },
     ) {
         if (state.keyNotSaved && !state.openedWithKey) KeyNotSavedLine(a)
+        else if (state.backupDue) BackupDueLine(state.lastBackupAt == null, a)
         Box(Modifier.weight(1f).fillMaxWidth()) {
             Column(Modifier.fillMaxSize()) {
                 when {
@@ -387,6 +388,45 @@ private fun PendingBanner(count: Int, a: DesktopActions) {
             Spacer(Modifier.width(16.dp))
             Text(pendingTitle(count), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
             Icon(Icons.Chevron, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/**
+ * The list's top line, one-device vaults (SPEC.md 6.27, "Reminders"): the
+ * vault changed since its last backup, 7 days ago or more ([none]: no backup
+ * yet). Back up saves one with its files; Not now hides it until the next unlock.
+ */
+@Composable
+private fun BackupDueLine(none: Boolean, a: DesktopActions) {
+    val env = LocalEnv.current
+    Column(Modifier.padding(horizontal = Gutter, vertical = 8.dp).testTag("backupDue"), horizontalAlignment = Alignment.CenterHorizontally) {
+        Hint(if (none) com.vulti.desktop.core.NO_BACKUP_YET else com.vulti.desktop.core.BACKUP_DUE)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Small("Back up", { env.saveFile("Save encrypted backup", com.vulti.engine.BackupText.fileName(env.now()))?.let { a.saveBackup(it, true) } },
+                Modifier.testTag("backUp"))
+            Small("Not now", { a.backupNotNow() })
+        }
+    }
+}
+
+/**
+ * "Password history (N)" (docs/APP-UI.md "Password history"): the login's
+ * earlier passwords, newest first, folded away until clicked; each masked
+ * until revealed, with Copy, and the date it was replaced.
+ */
+@Composable
+private fun PasswordHistoryCard(history: List<uniffi.vulti_ffi.PastPassword>, a: DesktopActions) {
+    var open by remember { mutableStateOf(false) }
+    VCard {
+        SettingRow("Password history (${history.size})", "Earlier passwords. Only the current one is filled, shared or shown in the decoy.",
+            Modifier.clickable { open = !open }.testTag("passwordHistory")) {
+            Icon(Icons.Chevron, contentDescription = if (open) "Hide" else "Show", Modifier.rotate(if (open) 90f else 0f),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (open) history.forEach { p ->
+            CardDivider()
+            ValueRow("Replaced " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(p.replacedAt.toLong() * 1000)), p.password, secret = true, a)
         }
     }
 }
@@ -800,6 +840,7 @@ fun EntryDetail(e: Entry?, state: UiState, a: DesktopActions) {
                     SelectionContainer { Text(e.notes, style = MaterialTheme.typography.bodyLarge) }
                 }
             }
+            if (e.passwordHistory.isNotEmpty()) PasswordHistoryCard(e.passwordHistory, a)
             VCard {
                 SwitchRow("Shared", e.id in state.sharedIds, enabled = !state.shareAll, tag = "shared") { a.setShared(e.id, it) }
                 CardDivider()

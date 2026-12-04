@@ -20,7 +20,7 @@
       ]
      },
      {
-      "p": "**One device** (iPhone, Mac and Android) needs no other device. Vulti makes a **QR code** with a passphrase, which you scan each time you open the vault, and a **picture key** as its spare. Save both away from the device; the vault is saved only once Vulti has checked both. Then back up the vault, since the keys hold none of it, and add a second device when you can."
+      "p": "**One device** (iPhone, Mac and Android) needs no other device. Vulti makes a **picture key**, which you choose each time you open the vault, and a **QR code** with a passphrase as its backup. Save both away from the device; the vault is saved only once Vulti has checked both. Then back up the vault, since the keys hold none of it, and add a second device when you can."
      },
      {
       "p": "Do this somewhere private. Setup has no confirmation code, so it can't catch someone on the same network at that moment."
@@ -42,7 +42,7 @@
       "p": "A two-device vault uses members 1, 2 and 4, where 4 is the emergency key. The host computes share 4 in memory and sends it to the other device. Neither stores it."
      },
      {
-      "p": "A one-device vault uses members 1, 4 and 5: the device, the QR code and the picture key. The code or the key opens it with the device, and Add device works with either."
+      "p": "A one-device vault uses members 1, 4 and 5: the device, the QR code and the picture key. The key opens it with the device, or the code if the key is lost, and Add device works with either."
      },
      {
       "p": "The QR code carries the host's identity key, an ephemeral key and a 16-byte secret. The devices do an ephemeral ECDH, sign the transcript with their identity keys and encrypt with ChaCha20-Poly1305. Identity keys are pinned at setup."
@@ -301,7 +301,7 @@
     "use": [
      {
       "ul": [
-       "Edit a login, add a code, then scan the setup QR code or type the key.",
+       "Edit a login, add a code, then scan the setup QR code (on Windows and Linux, choose a picture of it) or type the key.",
        "Or choose Vulti under \"Set Up Codes In\" (Apple), or open the setup link with Vulti (Android). In a browser, the extension's **Save 2FA code** reads the QR code on the page.",
        "On a login's page, the extension shows **Get 2FA code** when the login has a code, and **Save 2FA code** when it has none. A code never goes on a passkey.",
        "After a Get, the code reads \"On your other device: open Vulti there\". Your other device shows **Show code**: approve, and the code appears with a countdown and Copy.",
@@ -499,7 +499,7 @@
       ]
      },
      {
-      "p": "**One-device vaults** have a QR code and a picture key, made at setup. If either is lost, Settings, Backup, **Make a new code and key** replaces both."
+      "p": "**One-device vaults** have a picture key and a QR code, made at setup. **Unlock** asks for the key: **Choose your key** and give it the picture. If the key is lost, **Lost your key? Use your code** scans the QR code instead. If either is lost, Settings, Backup, **Make a new code and key** replaces both."
      },
      {
       "p": "**Using it.** On your remaining device, choose **Scan** for a QR code, or **Choose image** and give it the picture (a saved copy, a screenshot or a photo of the print). Enter the passphrase if there is one and the vault name, choose **Open**, then **Add device**."
@@ -549,7 +549,7 @@
       "ul": [
        "In a two-device vault this adds a third device and voids the emergency key. Export a new one.",
        "With only one device left, open the vault with the [emergency key](#emergency) first.",
-       "A one-device vault whose device is lost comes back from a backup and the code and the key: on the new device, open it with the code or the key, choose **Choose backup**, then give the other. Vulti makes a new code and key, and the old ones stop working.",
+       "A one-device vault whose device is lost comes back from a backup and the key and the code: on the new device, open it with the key or the code, choose **Choose backup**, then give the other. Vulti makes a new code and key, and the old ones stop working.",
        "Change your important passwords. The lost device still has its Get table, which works with its passcode."
       ]
      }
@@ -948,7 +948,7 @@
          "Yes",
          "Yes",
          "Yes",
-         "No"
+         "Yes"
         ],
         [
          "Wi-Fi Join",
@@ -1065,6 +1065,11 @@
      },
      {
       "ul": [
+       "**One-device vaults on Windows and Linux.** Set one up, open it with the picture key, make a new code and key, rename it, restore it on a new computer from a backup and both keys, or add a second device.",
+       "Windows and Linux show a login's password history.",
+       "Windows and Linux add a 2FA code from a picture of the site's QR code.",
+       "On Windows and Linux, the extension lists logins you used lately under Recent.",
+       "**One-device vaults open with the picture key.** Unlock asks for the key, and the QR code is the backup, behind **Lost your key? Use your code**. Adding a second device makes a new emergency key, saved and checked on both devices as at a two-device setup.",
        "**Ask the owner for a 2FA code.** A person or agent you share a login with chooses **Ask for code**, in the app, the browser extension or `vulti-agent`. Your devices show **Send code** and **Decline**, and a locked device needs your other device to approve too."
       ]
      },

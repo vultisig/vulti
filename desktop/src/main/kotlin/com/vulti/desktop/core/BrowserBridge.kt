@@ -109,7 +109,11 @@ object SetupCode {
 
 object BrowserRequests {
     /** One login for the extension: with its current one-time code, if it has one. */
-    fun credential(c: Credential, nowMs: Long = System.currentTimeMillis()): JsonObject {
+    fun credential(c: Credential, nowMs: Long = System.currentTimeMillis()): JsonObject =
+        // Used lately on a device of the vault: the chooser lists it under Recent.
+        login(c, nowMs).let { if (c.recent) it + ("recent" to true) else it }
+
+    private fun login(c: Credential, nowMs: Long): JsonObject {
         // Needs two devices (SPEC.md 6.23): the Get sent this piece on; the popup says the code is ready there.
         if ((c.totp?.piece?.toInt() ?: 0) != 0) return mapOf("username" to c.username, "password" to c.password, "codeElsewhere" to true)
         // A member's shared login: the owner keeps its code; the popup can ask for it (SPEC.md 6.30).

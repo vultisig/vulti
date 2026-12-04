@@ -195,7 +195,7 @@ fun LockedHome(s: Screen.Home, state: UiState, a: DesktopActions) {
                     }
                     // Got it on the unlocking help: its (?) is gone, and so is the line beside it.
                     if (!HelpDone.isDone(Help.UNLOCKING)) Row(verticalAlignment = Alignment.CenterVertically) {
-                        Hint("Needs one of your other devices")
+                        Hint(if (state.mainOneDevice) "Needs your key" else "Needs one of your other devices")
                         HelpButton(Help.UNLOCKING, a)
                     }
                 }
@@ -630,22 +630,23 @@ fun VaultNameScreen(formError: String?, a: DesktopActions) = CenteredPage {
 fun NoVaultScreen(formError: String?, a: DesktopActions) = CenteredPage {
     var again by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
-    // 3 devices first and chosen; one-device vaults need opening with a key, not built here.
-    var three by remember { mutableStateOf(true) }
+    // 3 devices first and chosen; then 2, and 1 (with a QR code and a picture key, SPEC.md 6.27).
+    var devices by remember { mutableStateOf(3) }
+    val create = { a.createVault(again, devices == 2, devices == 1) }
     val same = again.isNotEmpty() && a.matchesTypedName(again)
     Guide("No vault on this device", "Create one with that name?")
     Column(Modifier.widthIn(max = 400.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         CapsuleField(again, { again = it }, "Vault name again", Icons.Key, secure = true, error = formError, focus = focus, tag = "vaultNameAgain",
-            onSubmit = { if (same) a.createVault(again, !three) })
+            onSubmit = { if (same) create() })
         if (again.isNotEmpty() && !same) Hint(NAMES_DIFFER) else Warning(NEW_NAME_WARNING)
     }
     Column(Modifier.widthIn(max = 400.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        TwoWay("3 devices", "2 devices", three, { three = it }, "devices")
-        Text(if (three) THREE_DEVICES_LINE else TWO_DEVICES_LINE, style = MaterialTheme.typography.bodyMedium,
+        Segments(listOf("3 devices", "2 devices", "1 device"), 3 - devices, { devices = 3 - it }, "devices")
+        Text(when (devices) { 3 -> THREE_DEVICES_LINE; 2 -> TWO_DEVICES_LINE; else -> com.vulti.desktop.core.ONE_DEVICE_LINE }, style = MaterialTheme.typography.bodyMedium,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Primary("Create vault", { a.createVault(again, !three) }, enabled = same)
+        Primary("Create vault", create, enabled = same)
         Secondary("Scan instead", { a.startScan() }, icon = Icons.QrScan)
     }
     Small("Cancel", { a.done() })

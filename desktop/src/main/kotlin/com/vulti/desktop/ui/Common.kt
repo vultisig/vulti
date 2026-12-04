@@ -374,7 +374,8 @@ fun TotpRow(totp: Totp, a: DesktopActions? = null, now: () -> Long = System::cur
             Text(if (totp.fixed) "CVV" else "One-time code", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(2.dp))
             // This computer's piece only (SPEC.md 6.23): the code shows on another device of the vault.
-            if (totp.piece.toInt() != 0) Text("On your other device: open Vulti there", style = MaterialTheme.typography.bodyLarge,
+            if (totp.piece.toInt() != 0) Text(if (LocalMainOneDevice.current) com.vulti.desktop.core.OPEN_WITH_KEY_TO_SEE
+                else "On your other device: open Vulti there", style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             else if (failed) Text("Invalid code", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error)
             else SelectionContainer {

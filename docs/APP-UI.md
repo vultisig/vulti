@@ -26,7 +26,6 @@ Everything below is on every platform except:
 | Share sheet | Mac, Windows, Linux |
 | Take Photo | Mac (Continuity Camera instead), Windows, Linux |
 | Agent access (an AI agent changes passwords) | everything but the Mac |
-| One-device vaults (partly built; SPEC.md 6.27) | Windows, Linux |
 
 ## States
 
@@ -220,9 +219,8 @@ SSH keys) are never shared.
   an emergency key, if one is lost", or "Plus a QR code and a picture key.
   Use one each time you open the vault". Then **Create vault** and **Cancel**. (Before
   one-device vaults: **Two devices**, first and chosen, and **Three
-  devices**. Windows and Linux keep showing two choices, 3 devices first,
-  until they can open a vault with a key.) The same switch is on "No vault
-  on this device".
+  devices**.) The same switch is on "No vault on this device" (Windows and
+  Linux, where Unlock with a new name leads there).
 - Every screen of the flow ends with its one filled button, and Cancel or
   Not now as a smaller gold word under it.
 - Three devices: the QR with "Scan with your second device", then "Scan
@@ -265,8 +263,8 @@ SSH keys) are never shared.
   the key is exported and checked, the list's top line says "Your
   emergency key is not saved. With two devices it is the only way back if
   one is lost." with **Export emergency key**.
-- One device (SPEC.md 6.27; built on Apple and Android, except
-  as marked): no QR and no other device,
+- One device (SPEC.md 6.27; built on Apple, Android, Windows and Linux,
+  except as marked): no QR and no other device,
   and no choice of key form: always one QR code and one picture key.
   "Creating vault", then:
   1. **Your QR code** / "You'll scan it each time you open the vault":

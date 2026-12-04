@@ -277,8 +277,9 @@ class FakeActions(initial: UiState) : DesktopActions {
     override fun startUnlock() = note("startUnlock")
     override fun unlock(typed: String) = note("unlock:$typed")
     override fun matchesTypedName(again: String) = again == "example"
-    override fun createVault(again: String, twoDevices: Boolean) = note("createVault:$twoDevices")
+    override fun createVault(again: String, twoDevices: Boolean, oneDevice: Boolean) = note(if (oneDevice) "createVault:one" else "createVault:$twoDevices")
     override fun startScan() = note("startScan")
+    override fun backupNotNow() = note("backupNotNow")
     override fun scanned(text: String) = note("scanned")
     override fun scanImage(file: Path) = note("scanImage")
     override fun scanClipboard() = note("scanClipboard")
