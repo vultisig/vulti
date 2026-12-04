@@ -1295,14 +1295,20 @@ fun recentSyncTest(net: LocalNet) {
     Thread.sleep(2_200)
     a.vault!!.add("z.example", "z", "z-pass", "")
     a.quick.noteEntries(a.vault!!.vaultBytes, a.entries(), a.vault)
+    check(a.quick.isDirty && !a.quick.needsApproval, "quick: noted but not yet tried: no prompt")
     check(!a.quick.rebuildIfApproved() && a.quick.isDirty, "recent: a new site still waits for an approval")
+    check(a.quick.needsApproval, "quick: a rebuild that needed the key asks for an approval")
+    // A sync noted again meanwhile (same contents): still the new site's approval, asked once more only after a try.
+    a.quick.noteEntries(a.vault!!.vaultBytes, a.entries(), a.vault)
+    check(a.quick.isDirty && !a.quick.needsApproval, "quick: a sync noted after the refusal waits for its own try")
     // An edit of a site the store has: past the window, no approval either.
     a.biometrics(); check(a.quick.rebuildIfApproved() && !a.quick.isDirty, "quick: the new site, under an approval")
     Thread.sleep(2_200)
     a.vault!!.edit(a.entry(w.id)!!, "w.example", "w", "w-pass-2", "", true)
     a.quick.noteEntries(a.vault!!.vaultBytes, a.entries(), a.vault)
+    check(!a.quick.needsApproval, "quick: an edit of a known site is no reason to ask")
     a.quick.rebuildIfApproved()
-    check(!a.quick.isDirty, "quick: past the window, an edit of a known site rebuilds with no prompt")
+    check(!a.quick.isDirty && !a.quick.needsApproval, "quick: past the window, an edit of a known site rebuilds with no prompt")
     a.biometrics()
     check(a.quick.find("w.example").firstOrNull()?.password == "w-pass-2", "quick: and a locked Get finds the new password")
     // A login used from a locked Get keeps its mark after Android ends the app.

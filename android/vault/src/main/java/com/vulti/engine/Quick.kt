@@ -224,6 +224,16 @@ class QuickTier(
 
     val isDirty: Boolean @Synchronized get() = wanted != null
 
+    /** The last rebuild of what is [wanted] needed the key past its window: only then is the user asked. */
+    private var keyRefused = false
+
+    /**
+     * Dirty, and only an approval brings it up to date (a new site). A sync
+     * that came while a rebuild ran leaves the store dirty too, but the next
+     * rebuild needs no key: that one is no reason to ask.
+     */
+    val needsApproval: Boolean @Synchronized get() = wanted != null && keyRefused
+
     /** The user just passed biometrics / device credential. */
     @Synchronized
     fun approved() {
@@ -685,6 +695,7 @@ class QuickTier(
         synchronized(this) {
             if (main) { lastEntries = entries; lastSession = session }
             wanted = if (!main || built == signature(ordered, recent.keys)) null else ordered
+            keyRefused = false
             if (wanted != null) wantedRecent = recent.keys.toList()
             if (main && session != null && session !== memoSession) {
                 memoSession = session
@@ -839,6 +850,13 @@ class QuickTier(
      * iPhone and Mac, whose one approval lasts the unlock.
      */
     fun rebuildIfApproved(): Boolean {
+        var any = false
+        // What a sync noted while a rebuild ran is rebuilt now, not left for a prompt.
+        while (rebuildOnce()) { any = true; if (!isDirty) break }
+        return any
+    }
+
+    private fun rebuildOnce(): Boolean {
         settled()
         try { takeUses() } catch (e: Exception) {}
         var noKey = false
@@ -855,6 +873,7 @@ class QuickTier(
             // Only new sites cost a key operation: with a big vault a full rebuild is thousands.
             QuickStore.rebuildRanked(if (noKey) Limited(key, 0) else key, memo, entries, recent, decoysFor(sites).toUInt())
         } catch (e: VultiException.DeviceKey) {
+            synchronized(this) { if (wanted === entries) keyRefused = true }
             return false // window passed; stays dirty
         } finally {
             building = false
@@ -866,6 +885,8 @@ class QuickTier(
         synchronized(this) {
             built = signature(entries, recent)
             if (wanted === entries) wanted = null
+            // Noted meanwhile with the same contents (a sync that changed nothing): nothing to do.
+            else if (wanted?.let { signature(it, wantedRecent) } == built) wanted = null
             rebuilds++
         }
         return true
