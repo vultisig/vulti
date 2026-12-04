@@ -709,7 +709,7 @@
     "desc": "Vulti has MCP servers for AI agents. On a Mac, an agent changes the passwords you pick without seeing them. On a server, a bot uses the logins you share with it.",
     "use": [
      {
-      "p": "**Have an agent change your passwords (Mac).**"
+      "p": "**Have an agent change your passwords (Mac, Windows, Linux).**"
      },
      {
       "ol": [
@@ -752,7 +752,7 @@
     "image": null,
     "tech": [
      {
-      "p": "**Mac.** The agent's MCP client starts `vulti-mcp`, a helper inside Vulti.app, over stdio. It holds no keys and forwards each JSON-RPC message to the app over a local socket only that helper may use. Tools: `vulti_request_access`, `vulti_list_logins`, `vulti_start_rotation`, `vulti_arm_fill`, `vulti_rotation_status`, `vulti_commit_rotation`, `vulti_abort_rotation`, `vulti_retire`, `vulti_set_label`, `vulti_set_second_factor`, `vulti_note`, `vulti_end_session`."
+      "p": "**Mac.** The agent's MCP client starts `vulti-mcp`, a helper inside Vulti.app, over stdio. It holds no keys and forwards each JSON-RPC message to the app over a local socket only that helper may use. On Windows and Linux the helper is `vulti-relay mcp`, the app's browser relay. Tools: `vulti_request_access`, `vulti_list_logins`, `vulti_start_rotation`, `vulti_arm_fill`, `vulti_rotation_status`, `vulti_commit_rotation`, `vulti_abort_rotation`, `vulti_retire`, `vulti_set_label`, `vulti_set_second_factor`, `vulti_note`, `vulti_end_session`."
      },
      {
       "p": "`vulti_list_logins` returns sites and usernames, never passwords. `vulti_start_rotation` makes a new password and saves it at once as pending, so it is in the vault and synced before any site sees it. `vulti_arm_fill` lets the extension fill that login once, for two minutes, into a page whose host is the login's site: the current password into the current field, the new one into the new and confirm fields. The extension reports which fields it filled, not their values. Commit makes the new password current and moves the old one to history."
@@ -941,7 +941,7 @@
          "Yes",
          "No",
          "No",
-         "No"
+         "Yes"
         ],
         [
          "One-device vault",
@@ -1072,6 +1072,7 @@
        "Windows and Linux open PDFs inside Vulti, and take photos with the computer's camera.",
        "On Windows and Linux, **Send code…** puts the share code in a new email.",
        "Windows and Linux join a saved Wi-Fi network with **Join**.",
+       "**Agents change passwords on Windows and Linux,** as on the Mac: copy the prompt from Password health, pick the logins, and the extension fills them.",
        "**One-device vaults open with the picture key.** Unlock asks for the key, and the QR code is the backup, behind **Lost your key? Use your code**. Adding a second device makes a new emergency key, saved and checked on both devices as at a two-device setup.",
        "**Ask the owner for a 2FA code.** A person or agent you share a login with chooses **Ask for code**, in the app, the browser extension or `vulti-agent`. Your devices show **Send code** and **Decline**, and a locked device needs your other device to approve too."
       ]

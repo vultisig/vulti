@@ -449,6 +449,9 @@ sealed class FilePreview {
     class Pdf(val pages: PdfPages) : FilePreview()
 }
 
+/** The agent's access, for the banner: how many logins, until when. */
+data class AgentGrantLine(val logins: Int, val untilMs: Long)
+
 /** One line in Settings, Browsers: where the browser host is registered. [note]: found but not registered, and why. */
 data class BrowserRow(val name: String, val installed: Boolean, val note: String? = null)
 
@@ -614,6 +617,12 @@ data class UiState(
     val keyProblem: String? = null,
     /** Browsers the extension host was registered with. */
     val browsers: List<BrowserRow> = emptyList(),
+    /** An agent asks which logins it may change (SPEC.md 6.22): the access sheet, over any screen. */
+    val agentAsk: AgentAsk? = null,
+    /** The agent's access while it lasts: the list's banner, with End. */
+    val agentGrant: AgentGrantLine? = null,
+    /** This copy's vulti-relay, for Password health's agent prompts; null when there is none (development). */
+    val agentRelay: String? = null,
     /** This computer can join a Wi-Fi item's network (Join beside Show QR). */
     val canJoinWifi: Boolean = false,
     /** Join's progress: "Joining <name>…", "Joined <name>", "Couldn't join <name>: <reason>"; cleared on every screen change. */
@@ -934,6 +943,12 @@ interface DesktopActions {
 
     /** Copy; [secret] (a password, a code) is cleared from the clipboard after 60 s. */
     fun copy(text: String, secret: Boolean)
+    /** The access sheet's Allow: these logins, for this many minutes. */
+    fun answerAgent(ids: Set<String>, minutes: Int) {}
+    /** The access sheet's Don't Allow (or closing it). */
+    fun declineAgent() {}
+    /** The banner's End: the agent's access ends now; open rotations stay pending saves. */
+    fun endAgent() {}
     /** Join on a Wi-Fi item: adds the network to this computer and connects. */
     fun joinWifi(ssid: String, password: String, security: String) {}
     /** Take Photo from the + menu: the camera screen. */

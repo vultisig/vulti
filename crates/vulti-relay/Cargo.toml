@@ -6,6 +6,8 @@ license.workspace = true
 description = "Browser native-messaging host of the Vulti desktop app: relays frames to the app, holds no keys"
 
 [dependencies]
+# `mcp` mode only: the id of a request the app could not answer.
+serde_json = "1"
 
 # AF_UNIX on Windows 10 1803+ (std has Unix sockets only on Unix).
 [target.'cfg(windows)'.dependencies]

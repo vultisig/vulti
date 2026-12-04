@@ -265,6 +265,41 @@ class DesktopModel(
     @Volatile private var lastActivity = 0L
 
     private var bridge: BrowserBridge? = null
+    private var agentServer: AgentServer? = null
+    private var agentRelay: String? = null
+    private var agentAsk: AgentAsk? = null
+    private var agentAnswer: CompletableFuture<AgentChoice?>? = null
+    private var agentGrant: AgentRotations.Grant? = null
+
+    /**
+     * The local agent's rotations (SPEC.md 6.22): an MCP client through
+     * `vulti-relay mcp` asks; the user answers on the access sheet; the
+     * extension fills through the browser bridge.
+     */
+    internal val agent = AgentRotations(session = { vault }, approve = ::askAgent, changed = { g -> onMain { agentGrant = g; publish() } })
+
+    /** Shows the access sheet (bringing the window forward) and waits for the answer, up to five minutes. */
+    private fun askAgent(ask: AgentAsk): AgentChoice? {
+        val f = CompletableFuture<AgentChoice?>()
+        onMain { agentAnswer?.complete(null); agentAsk = ask; agentAnswer = f; raise++; publish() }
+        return try { f.get(5, TimeUnit.MINUTES) } catch (e: Exception) { null } finally {
+            onMain { if (agentAnswer === f) { agentAsk = null; agentAnswer = null; publish() } }
+        }
+    }
+
+    override fun answerAgent(ids: Set<String>, minutes: Int) = onMain {
+        val f = agentAnswer ?: return@onMain
+        agentAsk = null; agentAnswer = null; publish()
+        f.complete(AgentChoice(ids, minutes))
+    }
+
+    override fun declineAgent() = onMain {
+        val f = agentAnswer ?: return@onMain
+        agentAsk = null; agentAnswer = null; publish()
+        f.complete(null)
+    }
+
+    override fun endAgent() { io.execute { agent.end() } }
     private var sessionLock: AutoCloseable? = null
     private var idleTimer: ScheduledFuture<*>? = null
     private var cameraThread: Thread? = null
@@ -392,6 +427,15 @@ class DesktopModel(
         } catch (e: Exception) {
             warn("browser socket", e)
         }
+        // The agent's MCP server beside it (SPEC.md 6.22): `vulti-relay mcp` connects here.
+        val s = AgentServer(platform.browserSocket.resolveSibling("agent.sock"), PeerCheck(uid, relay), agent)
+        try {
+            s.start()
+            agentServer = s
+            if (relay != null) onMain { agentRelay = relay.toString(); publish() }
+        } catch (e: Exception) {
+            warn("agent socket", e)
+        }
     }
 
     /** Locks, stops serving the browser and every thread. */
@@ -406,6 +450,7 @@ class DesktopModel(
         autoExec.shutdown()
         try { autoExec.awaitTermination(3, TimeUnit.SECONDS) } catch (_: InterruptedException) {}
         bridge?.close()
+        agentServer?.close()
         sessionLock?.close()
         idleTimer?.cancel(false)
         stopCamera()
@@ -502,6 +547,9 @@ class DesktopModel(
             keyProblem = keyProblem,
             browsers = browsers,
             canJoinWifi = wifi != null,
+            agentAsk = agentAsk,
+            agentGrant = agentGrant?.let { AgentGrantLine(it.ids.size, it.until) },
+            agentRelay = agentRelay,
             joinLine = joinLine,
             help = help,
             importSheet = importSheet,
@@ -2659,6 +2707,9 @@ class DesktopModel(
      * (not when the same user check still has to find the vault again).
      */
     private fun closeVault(revoke: Boolean = true) {
+        // The agent's access is bound to this unlock (SPEC.md 6.22).
+        agentAnswer?.complete(null); agentAnswer = null; agentAsk = null
+        if (agent.grant != null) io.execute { agent.end() }
         // Automatic sessions end with `bye`; hosting stops; this computer browses as a locked device.
         if (vault != null) auto { it.setUnlocked(null) }
         autoLinks.forEach { it.bye() }
@@ -3580,6 +3631,9 @@ class DesktopModel(
 
     /** The extension's requests, from the bridge's threads. */
     internal val browserActions = object : BrowserActions {
+        override fun agentFill(host: String): AgentFill? = agent.fill(host)
+        override fun agentFilled(rotation: String, report: AgentFillReport) = agent.filled(rotation, report)
+
         override fun used(host: String, username: String) { if (hasMain) usedLogin(host, username) }
 
         /** The forms' Generate, with their kept options. */

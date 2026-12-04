@@ -25,7 +25,7 @@ Everything below is on every platform except:
 | Passkeys | Windows, Linux; Android before 14 |
 | Share sheet | Mac, Windows, Linux |
 | Take Photo | Mac (Continuity Camera instead) |
-| Agent access (an AI agent changes passwords) | everything but the Mac |
+| Agent access (an AI agent changes passwords) | iPhone, Android |
 
 ## States
 
@@ -762,6 +762,11 @@ never see it). The decoy vault shows the same on what it holds.
        asks me which logins you may change."
     2. "Keep Vulti unlocked. When Vulti asks which logins the agent may
        change, pick them, and Allow."
+- **On Windows and Linux**: under the page's cards, while the browser
+  relay is installed and something needs changing, a **Let an agent change
+  them** card with the picker **Claude Code | Codex | Other** and the same
+  prompt and **Copy prompt**, naming `<relay> mcp` (the bundled
+  `vulti-relay`) as the command.
 
     **Grok bot / remote**, a bot on its own server (REMOTE-AGENT.md), three:
     1. "Copy this to the bot (Grok bot, Muse, Dot, or any bot on its own
@@ -1474,11 +1479,12 @@ answers "No vault".
   secret never comes back to the browser. Most sites then ask for a code
   to finish: use the one Vulti shows.
 
-## Agent access (Mac)
+## Agent access (Mac, Windows, Linux)
 
 An AI agent with a browser changes passwords for logins the user picks
-(docs/SPEC.md 6.22). The agent connects through the `vulti-mcp` helper; the
-user sees two things in the app.
+(docs/SPEC.md 6.22). The agent connects through the `vulti-mcp` helper
+(Mac) or `vulti-relay mcp` (Windows, Linux); the user sees two things in
+the app, the same on each.
 
 - **The access sheet**, when the agent asks and the vault is unlocked. Vulti
   comes to the front. Title: "Let an agent change passwords?"; the agent's

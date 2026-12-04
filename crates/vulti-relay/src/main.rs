@@ -4,7 +4,13 @@
 //! browser (stdin) to the running app over a Unix domain socket, and the
 //! app's reply back (stdout), starting the app first if it is not running.
 //!
-//! Arguments are not read. Chrome passes the caller's origin
+//! `vulti-relay mcp` is the local agent's MCP server (docs/SPEC.md 6.22), as
+//! `apple/MCP/main.swift` on the Mac: an MCP client starts it over stdio,
+//! each JSON-RPC line goes to the app as one frame over `agent.sock` (beside
+//! `browser.sock`), and the app's reply frame comes back as one line; an
+//! empty reply (a notification's) writes nothing. It starts the app too.
+//!
+//! Otherwise arguments are not read. Chrome passes the caller's origin
 //! (`chrome-extension://<id>/`, plus `--parent-window=<n>` on Windows);
 //! Firefox passes this host's manifest path and the add-on id. Neither is a
 //! check: any local program can start the relay with any arguments. Which
@@ -194,8 +200,20 @@ fn starts_app(message: &[u8]) -> bool {
     !has(br#""type":"agent-"#) && !has(br#""type":"code-ask-status""#)
 }
 
+/// The agent's socket: `agent.sock` beside the browser's (debug builds: `VULTI_AGENT_SOCKET`).
+fn agent_socket_path() -> Option<PathBuf> {
+    #[cfg(debug_assertions)]
+    if let Some(p) = env_path("VULTI_AGENT_SOCKET") {
+        return Some(p);
+    }
+    Some(default_socket_path()?.with_file_name("agent.sock"))
+}
+
 fn connect_to_app(start: bool) -> Option<UnixStream> {
-    let path = socket_path()?;
+    connect_or_start(socket_path()?, start)
+}
+
+fn connect_or_start(path: PathBuf, start: bool) -> Option<UnixStream> {
     if let Ok(s) = UnixStream::connect(&path) {
         return Some(s);
     }
@@ -216,7 +234,57 @@ fn connect_to_app(start: bool) -> Option<UnixStream> {
     None
 }
 
+/// A JSON-RPC error for request `line`, or `None` for a notification (no id).
+fn mcp_failure(line: &str, message: &str) -> Option<String> {
+    let msg: serde_json::Value = serde_json::from_str(line).ok()?;
+    let id = msg.get("id").filter(|id| !id.is_null())?;
+    Some(
+        serde_json::json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": message}})
+            .to_string(),
+    )
+}
+
+/// `vulti-relay mcp`: lines from the MCP client to the app's agent socket, replies back as lines.
+fn mcp(
+    input: impl io::BufRead,
+    mut out: impl Write,
+    mut connect: impl FnMut() -> Option<UnixStream>,
+) {
+    let mut app: Option<UnixStream> = None;
+    for line in input.lines() {
+        let Ok(line) = line else { break };
+        if line.trim().is_empty() {
+            continue;
+        }
+        if app.is_none() {
+            app = connect();
+        }
+        let reply = match app.as_mut() {
+            None => mcp_failure(&line, "The Vulti app did not start"),
+            Some(s) => match write_frame(s, line.as_bytes()).and_then(|_| read_frame(s)) {
+                Ok(Some(reply)) if reply.is_empty() => None,
+                Ok(Some(reply)) => Some(String::from_utf8_lossy(&reply).into_owned()),
+                _ => {
+                    app = None;
+                    mcp_failure(&line, "The Vulti app closed")
+                }
+            },
+        };
+        if let Some(r) = reply {
+            if writeln!(out, "{r}").and_then(|_| out.flush()).is_err() {
+                break;
+            }
+        }
+    }
+}
+
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("mcp") {
+        mcp(io::stdin().lock(), io::stdout().lock(), || {
+            connect_or_start(agent_socket_path()?, true)
+        });
+        return;
+    }
     let mut stdin = io::stdin().lock();
     let mut stdout = io::stdout().lock();
     let mut app: Option<UnixStream> = None;
@@ -275,6 +343,65 @@ mod tests {
         let cut = [5u8, 0, 0, 0, b'{'];
         assert!(read_frame(&mut &cut[..]).is_err());
         assert!(write_frame(&mut Vec::new(), &vec![0u8; MAX_FRAME + 1]).is_err());
+    }
+
+    #[test]
+    fn mcp_failures_answer_requests_only() {
+        let e: serde_json::Value = serde_json::from_str(
+            &mcp_failure(
+                r#"{"jsonrpc":"2.0","id":7,"method":"tools/list"}"#,
+                "The Vulti app did not start",
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            e,
+            serde_json::json!({"jsonrpc": "2.0", "id": 7, "error": {"code": -32000, "message": "The Vulti app did not start"}})
+        );
+        assert!(mcp_failure(
+            r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+            "x"
+        )
+        .is_none());
+        assert!(mcp_failure("not json", "x").is_none());
+    }
+
+    #[test]
+    fn mcp_with_no_app_answers_each_request_with_an_error() {
+        let input = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}\n\n{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n";
+        let mut out = Vec::new();
+        mcp(input.as_bytes(), &mut out, || None);
+        let text = String::from_utf8(out).unwrap();
+        assert_eq!(text.lines().count(), 1);
+        assert!(text.contains("\"id\":1") && text.contains("did not start"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn mcp_lines_go_as_frames_and_replies_come_back_as_lines() {
+        let (mut app, relay) = UnixStream::pair().unwrap();
+        let server = std::thread::spawn(move || {
+            let first = read_frame(&mut app).unwrap().unwrap();
+            assert_eq!(first, br#"{"id":1,"method":"ping"}"#);
+            write_frame(&mut app, br#"{"id":1,"result":{}}"#).unwrap();
+            let second = read_frame(&mut app).unwrap().unwrap();
+            assert_eq!(second, br#"{"method":"notifications/initialized"}"#);
+            write_frame(&mut app, b"").unwrap();
+        });
+        let mut relay = Some(relay);
+        let mut out = Vec::new();
+        mcp(
+            "{\"id\":1,\"method\":\"ping\"}\n{\"method\":\"notifications/initialized\"}\n"
+                .as_bytes(),
+            &mut out,
+            || relay.take(),
+        );
+        server.join().unwrap();
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "{\"id\":1,\"result\":{}}\n"
+        );
     }
 
     #[test]

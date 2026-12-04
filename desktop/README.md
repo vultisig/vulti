@@ -10,8 +10,9 @@ development only.
 
 What it does not offer (docs/APP-UI.md "Where each feature exists"):
 passkeys, a share sheet and credential exchange import, which Windows and
-Linux have no system support for; and agent password changes, which are
-not built here yet. Wi-Fi Join needs NetworkManager on Linux.
+Linux have no system support for. Wi-Fi Join needs NetworkManager on
+Linux. Agent password changes (SPEC.md 6.22) come in through
+`vulti-relay mcp`.
 
 ## Layout
 

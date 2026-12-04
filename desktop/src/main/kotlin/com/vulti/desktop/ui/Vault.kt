@@ -141,6 +141,7 @@ fun VaultList(state: UiState, a: DesktopActions) {
         },
         bottom = { LinkStatus(state.linkedTo, state.linkedBy, state.syncedAtMs, state.openedWithKey, a) },
     ) {
+        state.agentGrant?.let { AgentBanner(it, a) }
         if (state.keyNotSaved && !state.openedWithKey) KeyNotSavedLine(a)
         else if (state.backupDue) BackupDueLine(state.lastBackupAt == null, a)
         Box(Modifier.weight(1f).fillMaxWidth()) {

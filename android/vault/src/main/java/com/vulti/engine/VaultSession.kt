@@ -519,6 +519,17 @@ class VaultSession(
         return stored
     }
 
+    /**
+     * [e] sealed as a proposal, as a locked device seals one (`Vault.sealEntry`),
+     * then reconciled: it becomes a pending save at once. The agent's
+     * rotation (SPEC.md 6.22) holds a new password this way before any site
+     * sees it. Returns the contents after.
+     */
+    fun propose(e: Entry): VaultContents {
+        mutate { log.add(vault.sealEntry(e)) }
+        return contents
+    }
+
     fun resolve(pending: PendingSave, resolution: SaveResolution) {
         mutate { unlocked.resolve(vault, log, pending.record, resolution, now()) }
     }

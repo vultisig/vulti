@@ -2120,7 +2120,7 @@ and not optional. Three devices is the default (it was two); two and one
   three-device vault. Like any Add device it revokes the key; with three
   devices the key is optional again.
 
-### 6.22 Agent password rotation (Mac)
+### 6.22 Agent password rotation (Mac, Windows, Linux)
 
 An AI agent with a browser can change the passwords of logins the user
 picks, on each site, and Vulti keeps the new ones. The agent never gets a
@@ -2130,7 +2130,9 @@ them only into a page whose host is the login's site. Sources:
 `apple/Shared/Core/AgentRotation.swift` (the rotations),
 `apple/Shared/Core/AgentMCP.swift` (the MCP server),
 `apple/Mac/AgentService.swift`, `apple/MCP/main.swift` (the helper),
-`extension/background.js`.
+`extension/background.js`; on Windows and Linux
+`desktop/.../core/AgentRotations.kt`, `AgentMcpLocal.kt` and
+`crates/vulti-relay` (`mcp`).
 
 **Transport.** The agent's MCP client starts `vulti-mcp`, a helper in
 `Vulti.app/Contents/MacOS`, over stdio. Like `vulti-native-host` (8.4) it
@@ -2141,6 +2143,13 @@ notification's) writes nothing. It starts the app if needed. The app
 accepts the socket only from the helper at its bundled path, with the
 helper's identifier and, when signed by a team, the app's team
 (`PeerCheck`). The app answers MCP itself (protocol 2025-06-18, tools only).
+On Windows and Linux the agent's client starts the bundled `vulti-relay`
+with the argument `mcp`; it relays the same way over `agent.sock` beside
+`browser.sock` (8.6), and starts the app if needed. The app checks the
+peer as for the browser socket: on Linux the same uid and the bundled
+relay's executable; on Windows only the folder's ACL (8.6), so any program
+of the same account could also ask for access (the user still answers the
+sheet) or for an armed fill, within its two minutes.
 
 **Access.** Every tool but `vulti_request_access` needs a grant.
 `vulti_request_access` needs the vault unlocked (two devices, 6.4). It
@@ -2817,8 +2826,8 @@ Sources: `apple/Shared/Core/BrowserBridge.swift`, `apple/Mac/BrowserService.swif
 | `{"type":"cards","host":H}` | Fill card (6.24; Mac app and desktop app): unlocked only, after one user check ("Fill a card on H"), `{"ok":true,"cards":[{title,holder,number,expiry,cvv}...]}`, the open vault's live card items with a number (digits only), never the PIN; none: `[]`. Locked: `{"ok":false,"error":"locked"}`: no device holds a whole card then. The extension offers **Fill card** when the page has a card number field (autocomplete `cc-number`, or an unmistakable name), fills number, expiry (whole, or month and year), CVV and cardholder in the frames of the tab's own site, and keeps the cards in the open popup only. Not on the dev host |
 | `{"type":"code-ask","host":H,"username":U}` | A member's shared login whose code the owner keeps (`"ownerCode":true` in `query`'s credential, 6.30): the app asks the owner's devices, `{"ok":true,"id":I}`; `{"ok":false,"error"}` when it is not such a login |
 | `{"type":"code-ask-status","id":I}` | `{"ok":true,"state":"asking"\|"given"\|"declined"\|"ended","code"?,"remaining"?}`: `code` and its whole seconds left once given, while it lasts; `ended` when no answer came in 2 minutes or the code ran out. Never starts the app |
-| `{"type":"agent-fill","host":H}` | Mac app: `{"ok":true,"fill":{rotation,form,username,current,new,code?}}` while an agent's rotation is armed for H's site, else `"fill":null` (6.22). The helpers do not start the app for it. Others: an error |
-| `{"type":"agent-filled","rotation":R,"filled":{username,current_password,new_password_fields,code}}` | Mac app: `{"ok":true}`; which fields the extension filled, no values (6.22) |
+| `{"type":"agent-fill","host":H}` | Mac and desktop apps: `{"ok":true,"fill":{rotation,form,username,current,new,code?}}` while an agent's rotation is armed for H's site, else `"fill":null` (6.22). The helpers do not start the app for it. Others: an error |
+| `{"type":"agent-filled","rotation":R,"filled":{username,current_password,new_password_fields,code}}` | Mac and desktop apps: `{"ok":true}`; which fields the extension filled, no values (6.22) |
 | any error | `{"ok":false,"error":"..."}` |
 
 **The Mac app** is the product host. On every launch it writes Chrome's
@@ -3042,7 +3051,7 @@ independently audited.
   Firefox (8.5).
 - On Windows and Linux: a run on a real machine (8.6).
 - Fill and save for native Android apps (8.5).
-- Agent password rotation (6.22) in the Windows, Linux and Android apps.
+- Agent password rotation (6.22) in the Android app.
 - Showing the pairing code or the roster fingerprint (issue 19).
 - Files in the quick tier (6.10).
 - Items in the quick tier or added while locked; card AutoFill on iOS or

@@ -122,6 +122,7 @@ fun VultiApp(state: UiState, a: DesktopActions, env: UiEnv = UiEnv.None, bus: Ui
                     state.help?.let { HelpSheet(it) { a.closeHelp() } }
                     state.importSheet?.let { ImportSheetView(it, a) }
                     state.codeAsk?.let { CodeAskOverlay(it, a) }
+                    state.agentAsk?.let { AgentAccessSheet(it, a) }
                     state.memberAsk?.let { MemberAskOverlay(it, a) }
                     state.error?.let { ErrorAlert(it) { a.dismissError() } }
                     state.asking?.let { AskingOverlay(it) }
