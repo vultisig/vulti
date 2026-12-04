@@ -27,6 +27,9 @@
 import Foundation
 import Security
 
+/// The longest line an agent may add to a login's notes.
+let agentNoteLineMax = 500
+
 /// A login as the agent sees it: no password.
 struct AgentLogin: Sendable, Equatable {
     let id: String
@@ -42,6 +45,8 @@ struct AgentLogin: Sendable, Equatable {
     var secondFactor: SecondFactor? = nil
     /// Its label (SPEC.md 6.29), "" when not labelled.
     var label: String = ""
+    /// Its notes, for the agent to read before it adds to them (`addNote`).
+    var notes: String = ""
 
     var json: JSON {
         var out: JSON = ["login_id": id, "site": site, "username": username, "password_age_days": ageDays,
@@ -49,6 +54,7 @@ struct AgentLogin: Sendable, Equatable {
         if let changeUrl { out["start_url"] = changeUrl }
         if let f = secondFactor { out["second_factor"] = f.method; out["second_factor_detail"] = f.detail }
         out["label"] = label
+        out["notes"] = notes
         return out
     }
 
@@ -266,7 +272,8 @@ actor AgentRotations {
             return AgentLogin(id: e.id, site: e.host, username: e.username,
                               ageDays: Int((t > e.updatedAt ? t - e.updatedAt : 0) / 86_400),
                               weak: h?.weak != nil, reused: (h?.reused ?? 0) > 1, old: h?.old ?? false,
-                              changeUrl: e.loginUrl ?? changePasswordUrl(host: e.host), secondFactor: e.secondFactor, label: e.label)
+                              changeUrl: e.loginUrl ?? changePasswordUrl(host: e.host), secondFactor: e.secondFactor, label: e.label,
+                              notes: e.notes)
         }.sorted { ($0.site, $0.username, $0.id) < ($1.site, $1.username, $1.id) }
     }
 
@@ -310,6 +317,37 @@ actor AgentRotations {
             try await s.save(e)
         }
         return ["login_id": loginId, "label": label]
+    }
+
+    /// A note on an allowed login. `add`: one line added under its notes
+    /// (spaces for newlines, at most `agentNoteLineMax`). `replace`: all of
+    /// the notes, only with `was` the notes as vulti_list_logins gave them,
+    /// so nothing the agent has not read is lost.
+    func note(loginId: String, add: String?, replace: String?, was: String?) async throws -> JSON {
+        let (s, g) = try await granted()
+        guard g.ids.contains(loginId) else { throw AgentFailure("That login is not one the user allowed.") }
+        guard (add == nil) != (replace == nil) else { throw AgentFailure("Give add (a line to append) or replace, not both.") }
+        guard var e = await s.contents.entries.first(where: { $0.id == loginId && !$0.deleted }) else {
+            throw AgentFailure("No such login.")
+        }
+        let notes: String
+        if let add {
+            let line = add.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            guard !line.isEmpty else { throw AgentFailure("Empty note.") }
+            guard line.count <= agentNoteLineMax else { throw AgentFailure("A note line is \(agentNoteLineMax) characters at most.") }
+            notes = withNoteLine(notes: e.notes, line: line)
+        } else {
+            guard let was, was == e.notes else {
+                throw AgentFailure("Read the notes with vulti_list_logins first and pass them, unchanged, as was: replace is only for notes you have read.")
+            }
+            notes = replace ?? ""
+        }
+        if notes != e.notes {
+            e.notes = notes
+            e.updatedAt = max(UInt64(clock().timeIntervalSince1970), e.updatedAt + 1)
+            try await s.save(e)
+        }
+        return ["login_id": loginId, "notes": notes]
     }
 
     /// Retire an allowed login that is no longer used (SPEC.md 6.28): set

@@ -1174,6 +1174,12 @@ RustBuffer uniffi_vulti_ffi_fn_func_default_vault_name(RustCallStatus *_Nonnull 
 RustBuffer uniffi_vulti_ffi_fn_func_device_entry(RustBuffer seen, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_EDIT_FIELDS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_EDIT_FIELDS
+RustBuffer uniffi_vulti_ffi_fn_func_edit_fields(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_EMERGENCY_DECOY_SEALED
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_EMERGENCY_DECOY_SEALED
 RustBuffer uniffi_vulti_ffi_fn_func_emergency_decoy_sealed(int8_t v3, RustCallStatus *_Nonnull out_status
@@ -1569,6 +1575,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_wifi_from_qr(RustBuffer text, RustCallStatus
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_WIFI_QR
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_WIFI_QR
 RustBuffer uniffi_vulti_ffi_fn_func_wifi_qr(RustBuffer item, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_WITH_NOTE_LINE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_WITH_NOTE_LINE
+RustBuffer uniffi_vulti_ffi_fn_func_with_note_line(RustBuffer notes, RustBuffer line, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_WITH_PASSWORD_HISTORY
@@ -1974,6 +1985,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_default_vault_name(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_DEVICE_ENTRY
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_DEVICE_ENTRY
 uint16_t uniffi_vulti_ffi_checksum_func_device_entry(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_EDIT_FIELDS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_EDIT_FIELDS
+uint16_t uniffi_vulti_ffi_checksum_func_edit_fields(void
     
 );
 #endif
@@ -2436,6 +2453,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_wifi_from_qr(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_WIFI_QR
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_WIFI_QR
 uint16_t uniffi_vulti_ffi_checksum_func_wifi_qr(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_WITH_NOTE_LINE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_WITH_NOTE_LINE
+uint16_t uniffi_vulti_ffi_checksum_func_with_note_line(void
     
 );
 #endif

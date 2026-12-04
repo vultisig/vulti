@@ -14,7 +14,8 @@ class PendingChangesTest {
         .copy(passwordHistory = listOf(PastPassword("two", 200u), PastPassword("one", 100u)))
 
     private fun save(pw: String, at: ULong, editOf: String? = null, f: SecondFactor? = null) =
-        PendingSave("p", "bank.example", "alex", pw, "", editOf, f, false, at, listOf("a"))
+        PendingSave("p", "bank.example", "alex", pw, "", editOf, f, false, at, listOf("a"),
+            changes = listOfNotNull("password", "second_factor".takeIf { f != null }))
 
     @Test
     fun saysNewOnlyForANewPassword() {

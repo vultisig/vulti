@@ -334,11 +334,16 @@ class QuickTier(
      * already through `normalizeLoginUrl`; it goes with the proposal only,
      * never into the quick store. [keepsPassword]: an Edit that left the
      * password as the form showed it, so approving it keeps the login's own
-     * (this device's copy may be older).
+     * (this device's copy may be older). [changes]: an Edit's fields it
+     * changes (`editFields`); approving it sets only those, so pass the whole
+     * login all the same (a device from before reads it all). [noteLine]:
+     * with "note_line", the line added under the login's notes as they are
+     * then ([notes] carries this copy's notes with it).
      */
     fun saveLocked(site: String, username: String, password: String, totp: Totp? = null,
                    notes: String = "", editOf: String? = null, toShared: Boolean? = null, loginUrl: String? = null,
-                   secondFactor: SecondFactor? = null, keepsPassword: Boolean = false, retire: Boolean = false, label: String = ""): Entry {
+                   secondFactor: SecondFactor? = null, keepsPassword: Boolean = false, retire: Boolean = false, label: String = "",
+                   changes: List<String> = emptyList(), noteLine: String = ""): Entry {
         val host = siteToHost(site) ?: throw ProtocolException("not a site")
         if (password.isEmpty()) throw ProtocolException("empty password")
         val own = vaults.mainVault()
@@ -359,7 +364,8 @@ class QuickTier(
         val entry = Entry(newEntryId(), host, username, password, notes, true, t, t, false, totp = totp, editOf = editOf,
             loginUrl = if (editOf == null) loginUrl else null, secondFactor = secondFactor,
             keepsPassword = editOf != null && keepsPassword,
-            retiredAt = if (retire) t else 0uL, label = label)
+            retiredAt = if (retire) t else 0uL, label = label,
+            changes = if (editOf != null) changes else emptyList(), noteLine = if (editOf != null) noteLine else "")
         queue(main, Vault.fromBytes(main).sealEntry(entry),
             UnsyncedNote(host, username, if (retire) "retire" else if (editOf == null) "add" else "edit", t))
         if (retire) return entry

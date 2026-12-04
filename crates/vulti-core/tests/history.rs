@@ -358,6 +358,140 @@ fn a_locked_edit_that_left_the_password_keeps_the_logins_newer_one() {
         .is_empty());
 }
 
+/// A locked edit changes only what it names (`changes`): the rest of the
+/// login stays, whatever the edit carries for it. One from before `changes`
+/// with a label or second factor (an older agent's, notes empty) keeps the
+/// notes too.
+#[test]
+fn a_locked_edit_that_left_the_notes_keeps_the_logins_notes() {
+    let (vault, u) = setup();
+    let mut log = VaultLog::default();
+    let first = Entry {
+        notes: "recovery codes in the safe".into(),
+        ..login("a", "one", 10)
+    };
+    save(&vault, &u, &mut log, &first);
+    u.reconcile(&vault, &mut log, 11, &mut OsRng).unwrap();
+    // A new password only; the notes it carries (empty, as an agent sends) are not set.
+    let change = Entry {
+        edit_of: Some("alice".into()),
+        changes: vec!["password".into()],
+        ..login("y", "two", 15)
+    };
+    assert!(log.add(&vault.seal_entry(&change, &mut OsRng).unwrap()));
+    let got = u.reconcile(&vault, &mut log, 20, &mut OsRng).unwrap();
+    let p = &got.pending[0];
+    assert!(p.changes.password && !p.changes.notes && !p.changes.username);
+    u.resolve(&vault, &mut log, &p.record, Resolution::Update { entry_id: "a".into() }, 21, &mut OsRng)
+        .unwrap();
+    let got = u.reconcile(&vault, &mut log, 22, &mut OsRng).unwrap();
+    let bank = got.entries.iter().find(|e| e.id == "a").unwrap();
+    assert_eq!((bank.password.as_str(), bank.notes.as_str()), ("two", "recovery codes in the safe"));
+    assert!(bank.changes.is_empty());
+
+    // An older agent's label: notes empty, no changes named. Applied at once, notes kept.
+    let label = Entry {
+        edit_of: Some("alice".into()),
+        label: "Finance".into(),
+        ..login("z", "two", 30)
+    };
+    assert!(log.add(&vault.seal_entry(&label, &mut OsRng).unwrap()));
+    let got = u.reconcile(&vault, &mut log, 31, &mut OsRng).unwrap();
+    assert!(got.pending.is_empty(), "a label alone needs no review");
+    let bank = got.entries.iter().find(|e| e.id == "a").unwrap();
+    assert_eq!((bank.label.as_str(), bank.notes.as_str()), ("finance", "recovery codes in the safe"));
+
+    // An older agent's second factor with a new password: Update keeps the notes.
+    let factor = Entry {
+        edit_of: Some("alice".into()),
+        second_factor: Some(vulti_core::vault::SecondFactor::default()),
+        ..login("w", "three", 40)
+    };
+    assert!(log.add(&vault.seal_entry(&factor, &mut OsRng).unwrap()));
+    let got = u.reconcile(&vault, &mut log, 41, &mut OsRng).unwrap();
+    let p = &got.pending[0];
+    assert!(p.changes.second_factor && !p.changes.notes);
+    u.resolve(&vault, &mut log, &p.record, Resolution::Update { entry_id: "a".into() }, 42, &mut OsRng)
+        .unwrap();
+    let got = u.reconcile(&vault, &mut log, 43, &mut OsRng).unwrap();
+    let bank = got.entries.iter().find(|e| e.id == "a").unwrap();
+    assert_eq!((bank.password.as_str(), bank.notes.as_str()), ("three", "recovery codes in the safe"));
+
+    // Only the username, from a device whose copy is out of date: the
+    // password and notes it carries are not put back.
+    let rename = Entry {
+        username: "alice2".into(),
+        notes: "old notes".into(),
+        edit_of: Some("alice".into()),
+        changes: vec!["username".into()],
+        ..login("u", "one", 45)
+    };
+    assert!(log.add(&vault.seal_entry(&rename, &mut OsRng).unwrap()));
+    let got = u.reconcile(&vault, &mut log, 46, &mut OsRng).unwrap();
+    let p = &got.pending[0];
+    u.resolve(&vault, &mut log, &p.record, Resolution::Update { entry_id: "a".into() }, 47, &mut OsRng)
+        .unwrap();
+    let got = u.reconcile(&vault, &mut log, 48, &mut OsRng).unwrap();
+    let bank = got.entries.iter().find(|e| e.id == "a").unwrap();
+    assert_eq!(
+        (bank.username.as_str(), bank.password.as_str(), bank.notes.as_str()),
+        ("alice2", "three", "recovery codes in the safe")
+    );
+
+    // An edit naming the notes, empty: they are removed.
+    let clear = Entry {
+        username: "alice2".into(),
+        edit_of: Some("alice2".into()),
+        changes: vec!["notes".into()],
+        ..login("v", "three", 50)
+    };
+    assert!(log.add(&vault.seal_entry(&clear, &mut OsRng).unwrap()));
+    let got = u.reconcile(&vault, &mut log, 51, &mut OsRng).unwrap();
+    let p = &got.pending[0];
+    assert!(p.changes.notes && !p.changes.password);
+    u.resolve(&vault, &mut log, &p.record, Resolution::Update { entry_id: "a".into() }, 52, &mut OsRng)
+        .unwrap();
+    let got = u.reconcile(&vault, &mut log, 53, &mut OsRng).unwrap();
+    assert_eq!(got.entries.iter().find(|e| e.id == "a").unwrap().notes, "");
+}
+
+/// An agent's note (`note_line`): Update adds the line under the login's
+/// notes as they are then, not the agent's copy; a line already last is
+/// nothing to review.
+#[test]
+fn a_note_line_is_added_under_the_logins_notes() {
+    let (vault, u) = setup();
+    let mut log = VaultLog::default();
+    let first = Entry {
+        notes: "pin 1234".into(),
+        ..login("a", "one", 10)
+    };
+    save(&vault, &u, &mut log, &first);
+    // The owner changes the notes after the agent's copy was made.
+    save(&vault, &u, &mut log, &Entry { notes: "pin 9999".into(), updated_at: 12, ..first.clone() });
+    u.reconcile(&vault, &mut log, 13, &mut OsRng).unwrap();
+    let note = Entry {
+        notes: "pin 1234\n2FA is SMS".into(),
+        note_line: "2FA is SMS".into(),
+        edit_of: Some("alice".into()),
+        changes: vec!["note_line".into()],
+        ..login("y", "one", 15)
+    };
+    assert!(log.add(&vault.seal_entry(&note, &mut OsRng).unwrap()));
+    let got = u.reconcile(&vault, &mut log, 20, &mut OsRng).unwrap();
+    let p = &got.pending[0];
+    assert!(p.changes.note_line && !p.changes.notes && p.note_line == "2FA is SMS");
+    u.resolve(&vault, &mut log, &p.record, Resolution::Update { entry_id: "a".into() }, 21, &mut OsRng)
+        .unwrap();
+    let got = u.reconcile(&vault, &mut log, 22, &mut OsRng).unwrap();
+    assert_eq!(got.entries.iter().find(|e| e.id == "a").unwrap().notes, "pin 9999\n2FA is SMS");
+    // The same line again: already there, nothing to review.
+    let again = Entry { id: "z".into(), ..note };
+    assert!(log.add(&vault.seal_entry(&again, &mut OsRng).unwrap()));
+    assert!(u.reconcile(&vault, &mut log, 30, &mut OsRng).unwrap().pending.is_empty());
+    assert_eq!(vulti_core::vault::with_note_line("", " x "), "x");
+}
+
 /// A member's Retire (an agent's, SPEC.md 6.28): a locked edit carrying
 /// `retired_at`. It waits as a pending save marked `retire`; Update retires
 /// the login and changes nothing else; one for a login already retired, or

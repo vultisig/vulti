@@ -57,7 +57,7 @@ class RemoteAgentTest : LoopbackHarness() {
         @Suppress("UNCHECKED_CAST")
         val tools = ((Json.parseObject(mcp.handleLine("""{"jsonrpc":"2.0","id":1,"method":"tools/list"}""")!!)["result"] as JsonObject)["tools"] as List<JsonObject>)
             .map { it["name"] }
-        assertEquals(listOf("vulti_list", "vulti_get", "vulti_add", "vulti_edit", "vulti_retire", "vulti_label", "vulti_generate_password", "vulti_need_code", "vulti_status"), tools)
+        assertEquals(listOf("vulti_list", "vulti_get", "vulti_add", "vulti_edit", "vulti_retire", "vulti_label", "vulti_note", "vulti_generate_password", "vulti_need_code", "vulti_status"), tools)
 
         // Join: the owner shows the share code (as text: Copy code), the agent answers it, the owner says Share.
         d.model.openSettings()
@@ -128,6 +128,25 @@ class RemoteAgentTest : LoopbackHarness() {
         val withLabel = d.await("labelled") { login(it.entries, "mail.example")?.label == "work" }
         assertTrue(withLabel.pending.none { it.host == "mail.example" }, "nothing to review")
         assertEquals(chars, login(withLabel.entries, "mail.example")!!.password, "nothing else changes")
+
+        // A note: one line added under the owner's notes; nothing else changes. Replace needs the notes read.
+        assertTrue(call(mcp, "vulti_get", mapOf("site" to "mail.example")).first.contains("\"notes\""), "get shows the notes")
+        assertTrue(call(mcp, "vulti_note", mapOf("site" to "mail.example", "username" to "bot@mail.example", "replace" to "x")).second,
+            "replace without was is refused")
+        val before = login(d.state.entries, "mail.example")!!
+        val (noted, noteErr) = call(mcp, "vulti_note", mapOf("site" to "mail.example", "username" to "bot@mail.example",
+            "add" to "2FA by text\nmessage"))
+        assertFalse(noteErr, noted)
+        val note = d.await("the note waits for the owner") { st -> st.pending.any { it.host == "mail.example" } }
+            .pending.single { it.host == "mail.example" }
+        assertEquals(listOf("note_line"), note.changes)
+        assertEquals(listOf("bot@mail.example", "Note added: 2FA by text message"), pendingChanges(note, d.state.entries))
+        d.model.resolve(note, SaveResolution.Update(before.id))
+        val withNote = d.await("noted") { st -> login(st.entries, "mail.example")?.notes?.endsWith("2FA by text message") == true }
+        val after = login(withNote.entries, "mail.example")!!
+        assertEquals(uniffi.vulti_ffi.withNoteLine(before.notes, "2FA by text message"), after.notes, "added under the notes")
+        assertEquals(listOf(before.password, before.username, "work"), listOf(after.password, after.username, after.label),
+            "nothing else changes")
 
         // Retire: asked here, it waits for the owner, who retires the login; nothing is deleted.
         assertTrue(call(mcp, "vulti_retire", mapOf("site" to "new.example", "username" to "nobody")).second, "no such login")

@@ -44,7 +44,10 @@ class AgentNet(
 )
 
 /** A login as the agent gets it: never a 2FA secret. */
-data class AgentLogin(val site: String, val username: String, val password: String)
+data class AgentLogin(val site: String, val username: String, val password: String, val notes: String = "")
+
+/** The longest line an agent may add to a login's notes. */
+const val NOTE_LINE_MAX = 500
 
 class AgentException(message: String) : Exception(message)
 
@@ -148,9 +151,13 @@ class RemoteAgent(
         val found = find(site).firstOrNull { it.username == username }
             ?: throw AgentException("no shared login for $username on $site: vulti_get lists them, vulti_add adds one")
         val user = newUsername?.takeIf { it.isNotBlank() } ?: username
+        // Only what it changes (SPEC.md 6.20): the owner's Vulti keeps the rest of the login.
+        val changes = listOfNotNull("password".takeIf { password != found.password }, "username".takeIf { user != username },
+            "second_factor".takeIf { secondFactor != null })
+        if (changes.isEmpty()) throw AgentException("nothing to change: that is the password Vulti has")
         approve()
-        quick.saveLocked(found.site, user, password, editOf = username, toShared = true, secondFactor = secondFactor,
-            keepsPassword = password == found.password)
+        quick.saveLocked(found.site, user, password, notes = found.notes, editOf = username, toShared = true, secondFactor = secondFactor,
+            keepsPassword = password == found.password, changes = changes)
         sendNow()
         AgentLogin(found.site, user, password)
     }
@@ -167,7 +174,8 @@ class RemoteAgent(
         val found = find(site).firstOrNull { it.username == username }
             ?: throw AgentException("no shared login for $username on $site: vulti_get lists them")
         approve()
-        quick.saveLocked(found.site, username, found.password, editOf = username, toShared = true, retire = true)
+        quick.saveLocked(found.site, username, found.password, notes = found.notes, editOf = username, toShared = true, retire = true,
+            keepsPassword = true)
         sendNow()
         found
     }
@@ -185,15 +193,51 @@ class RemoteAgent(
         val found = find(site).firstOrNull { it.username == username }
             ?: throw AgentException("no shared login for $username on $site: vulti_get lists them")
         approve()
-        quick.saveLocked(found.site, username, found.password, editOf = username, toShared = true, label = clean)
+        quick.saveLocked(found.site, username, found.password, notes = found.notes, editOf = username, toShared = true, label = clean,
+            keepsPassword = true, changes = listOf("label"))
         sendNow()
         found
+    }
+
+    /**
+     * A note on a shared login. [add]: one line added under its notes, as
+     * they are on the owner's device when they keep it (newlines become
+     * spaces). [replace]: all of the notes, only with [was], the notes as
+     * [get] gave them, so nothing unread is lost. The owner keeps it or not.
+     */
+    fun note(site: String, username: String, add: String?, replace: String?, was: String?): AgentLogin = synchronized(lock) {
+        requireMember()
+        if ((add == null) == (replace == null)) throw AgentException("give add (a line to append) or replace, not both")
+        approve()
+        val found = find(site).firstOrNull { it.username == username }
+            ?: throw AgentException("no shared login for $username on $site: vulti_get lists them")
+        if (add != null) {
+            val line = add.replace(Regex("\\s+"), " ").trim()
+            if (line.isEmpty()) throw AgentException("empty note")
+            if (line.length > NOTE_LINE_MAX) throw AgentException("a note line is $NOTE_LINE_MAX characters at most")
+            val notes = uniffi.vulti_ffi.withNoteLine(found.notes, line)
+            if (notes == found.notes) throw AgentException("the notes end with that line already")
+            approve()
+            quick.saveLocked(found.site, username, found.password, notes = notes, editOf = username, toShared = true,
+                keepsPassword = true, changes = listOf("note_line"), noteLine = line)
+            sendNow()
+            return found.copy(notes = notes)
+        }
+        if (was == null || was != found.notes) {
+            throw AgentException("read the notes with vulti_get first and pass them, unchanged, as was: replace is only for notes you have read")
+        }
+        if (replace == found.notes) throw AgentException("those are the notes already")
+        approve()
+        quick.saveLocked(found.site, username, found.password, notes = replace!!, editOf = username, toShared = true,
+            keepsPassword = true, changes = listOf("notes"))
+        sendNow()
+        return found.copy(notes = replace)
     }
 
     private fun find(site: String): List<AgentLogin> {
         val found = quick.find(site)
         quick.settled()
-        return found.filter { it.shared && it.file == null }.map { AgentLogin(it.site, it.username, it.password) }
+        return found.filter { it.shared && it.file == null }.map { AgentLogin(it.site, it.username, it.password, it.notes) }
     }
 
     private fun requireMember() {

@@ -2979,7 +2979,10 @@ class DesktopModel(
         approve("Save $host", id) {
             try {
                 quick.saveLocked(host, username, password, if (edit) form.totp else null, notes, if (edit) form.username else null,
-                    toShared = shared, loginUrl = page, keepsPassword = edit && password == form.password)
+                    toShared = shared, loginUrl = page, keepsPassword = edit && password == form.password,
+                    // An Edit names what it changes: approving it sets only those (SPEC.md 6.20).
+                    changes = if (!edit) emptyList() else listOfNotNull("password".takeIf { password != form.password },
+                        "username".takeIf { username != form.username }, "notes".takeIf { notes != form.notes }).ifEmpty { listOf("password") })
                 // Into the shared logins: their owner gets it.
                 val m = try { if (shared) vaults.membership() else null } catch (e: Exception) { null }
                 val note = when {
@@ -3103,7 +3106,9 @@ class DesktopModel(
                                 // (as the Mac's one grant does): the quick tier counts it again for the save.
                                 quick.approved()
                                 quick.saveLocked(site, username, password, was.totp, was.notes, before, toShared = false, loginUrl = null,
-                                    keepsPassword = password == was.password)
+                                    keepsPassword = password == was.password,
+                                    changes = listOfNotNull("password".takeIf { password != was.password },
+                                        "username".takeIf { username != before }).ifEmpty { listOf("password") })
                                 io.execute { checkReminder() }
                                 Result.success(true)
                             }

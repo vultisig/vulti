@@ -668,11 +668,12 @@ Unlock: Add vault takes its place (Apple devices and Android).
   - "Older password, saved before the change on <date>" for one saved before
     the login's password last changed;
   - no line when it is the same, or when the locked Edit left the password
-    as its form showed it (`keeps_password`, SPEC.md 6.20): Update keeps
-    the login's own then.
-  A locked Edit also shows "old → new" for a username, "Notes: …" or
-  "Notes removed", and "Other two-factor: <method> · <detail>" when it
-  names a different one (SPEC.md 6.28).
+    as its form showed it (SPEC.md 6.20): Update keeps the login's own
+    then.
+  A locked Edit shows only what it changes (`PendingSave.changes`): "old
+  → new" for a username, "Notes: …" or "Notes removed", "Note added: …"
+  for an agent's line, and "Other two-factor: <method> · <detail>" when it
+  names a different one (SPEC.md 6.28). The login keeps everything else.
   A member agent's Retire (`PendingSave.retire`) shows "Asked to retire:
   no longer used" with **Retire** (update) and **Keep it** (reject) only.
 - **Lock** button. Auto-lock after the idle time in Settings; phones also

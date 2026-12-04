@@ -5889,6 +5889,19 @@ public struct Entry: Equatable, Hashable {
      */
     public var keepsPassword: Bool
     /**
+     * Only on a locked Edit (`edit_of`): the fields it changes, of
+     * `edit_fields()` ("password", "username", "notes", "note_line",
+     * "second_factor", "label"). An approved Update sets only those; the
+     * login keeps the rest. Still fill the whole login: a device from
+     * before this field sets it all.
+     */
+    public var changes: [String]
+    /**
+     * With "note_line" in `changes`: the line an Update adds under the
+     * login's notes (put it under `notes` too, for older devices).
+     */
+    public var noteLine: String
+    /**
      * The login's label (SPEC.md 6.29): one of `login_labels()`, empty
      * when not labelled. Keep it on an edit that does not touch it.
      */
@@ -5973,6 +5986,17 @@ public struct Entry: Equatable, Hashable {
          * login's own password, which may be newer than this device's copy.
          */keepsPassword: Bool = false, 
         /**
+         * Only on a locked Edit (`edit_of`): the fields it changes, of
+         * `edit_fields()` ("password", "username", "notes", "note_line",
+         * "second_factor", "label"). An approved Update sets only those; the
+         * login keeps the rest. Still fill the whole login: a device from
+         * before this field sets it all.
+         */changes: [String] = [], 
+        /**
+         * With "note_line" in `changes`: the line an Update adds under the
+         * login's notes (put it under `notes` too, for older devices).
+         */noteLine: String = "", 
+        /**
          * The login's label (SPEC.md 6.29): one of `login_labels()`, empty
          * when not labelled. Keep it on an edit that does not touch it.
          */label: String = "") {
@@ -5996,6 +6020,8 @@ public struct Entry: Equatable, Hashable {
         self.retiredAt = retiredAt
         self.secondFactor = secondFactor
         self.keepsPassword = keepsPassword
+        self.changes = changes
+        self.noteLine = noteLine
         self.label = label
     }
 
@@ -6035,6 +6061,8 @@ public struct FfiConverterTypeEntry: FfiConverterRustBuffer {
                 retiredAt: FfiConverterUInt64.read(from: &buf), 
                 secondFactor: FfiConverterOptionTypeSecondFactor.read(from: &buf), 
                 keepsPassword: FfiConverterBool.read(from: &buf), 
+                changes: FfiConverterSequenceString.read(from: &buf), 
+                noteLine: FfiConverterString.read(from: &buf), 
                 label: FfiConverterString.read(from: &buf)
         )
     }
@@ -6060,6 +6088,8 @@ public struct FfiConverterTypeEntry: FfiConverterRustBuffer {
         FfiConverterUInt64.write(value.retiredAt, into: &buf)
         FfiConverterOptionTypeSecondFactor.write(value.secondFactor, into: &buf)
         FfiConverterBool.write(value.keepsPassword, into: &buf)
+        FfiConverterSequenceString.write(value.changes, into: &buf)
+        FfiConverterString.write(value.noteLine, into: &buf)
         FfiConverterString.write(value.label, into: &buf)
     }
 }
@@ -8014,6 +8044,15 @@ public struct PendingSave: Equatable, Hashable {
      * matched entry ("Retire" in place of "Update"); nothing else changes.
      */
     public var retire: Bool
+    /**
+     * What Update sets, by name as in `Entry.changes`: for a locked Add
+     * "password"; the login keeps the rest. The review shows only these.
+     */
+    public var changes: [String]
+    /**
+     * With "note_line": the line Update adds under the notes.
+     */
+    public var noteLine: String
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -8045,7 +8084,14 @@ public struct PendingSave: Equatable, Hashable {
         /**
          * A member's Retire of the login (an agent's): Update retires the
          * matched entry ("Retire" in place of "Update"); nothing else changes.
-         */retire: Bool = false) {
+         */retire: Bool = false, 
+        /**
+         * What Update sets, by name as in `Entry.changes`: for a locked Add
+         * "password"; the login keeps the rest. The review shows only these.
+         */changes: [String] = [], 
+        /**
+         * With "note_line": the line Update adds under the notes.
+         */noteLine: String = "") {
         self.record = record
         self.host = host
         self.username = username
@@ -8057,6 +8103,8 @@ public struct PendingSave: Equatable, Hashable {
         self.savedAt = savedAt
         self.matches = matches
         self.retire = retire
+        self.changes = changes
+        self.noteLine = noteLine
     }
 
     
@@ -8085,7 +8133,9 @@ public struct FfiConverterTypePendingSave: FfiConverterRustBuffer {
                 keepsPassword: FfiConverterBool.read(from: &buf), 
                 savedAt: FfiConverterUInt64.read(from: &buf), 
                 matches: FfiConverterSequenceString.read(from: &buf), 
-                retire: FfiConverterBool.read(from: &buf)
+                retire: FfiConverterBool.read(from: &buf), 
+                changes: FfiConverterSequenceString.read(from: &buf), 
+                noteLine: FfiConverterString.read(from: &buf)
         )
     }
 
@@ -8101,6 +8151,8 @@ public struct FfiConverterTypePendingSave: FfiConverterRustBuffer {
         FfiConverterUInt64.write(value.savedAt, into: &buf)
         FfiConverterSequenceString.write(value.matches, into: &buf)
         FfiConverterBool.write(value.retire, into: &buf)
+        FfiConverterSequenceString.write(value.changes, into: &buf)
+        FfiConverterString.write(value.noteLine, into: &buf)
     }
 }
 
@@ -11327,6 +11379,16 @@ public func deviceEntry(seen: DeviceSeen) -> Entry  {
 })
 }
 /**
+ * The fields a locked Edit can name in `Entry.changes`.
+ */
+public func editFields() -> [String]  {
+    return try!  FfiConverterSequenceString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_edit_fields(uniffiCallStatus
+    )
+})
+}
+/**
  * What the decoy vault sends and keeps where a real export has a share
  * sealed under the picture key (`HiddenPicture.seal`): random bytes of
  * the same length. `v3`: the vault is version 3 (`KeyShare.is_v3`).
@@ -12325,6 +12387,19 @@ public func wifiQr(item: Item) -> String?  {
 })
 }
 /**
+ * `notes` with `line` added as its last line (an agent's note): as they
+ * are when they end with it already or it is empty.
+ */
+public func withNoteLine(notes: String, line: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_with_note_line(
+        FfiConverterString.lower(notes),
+        FfiConverterString.lower(line),uniffiCallStatus
+    )
+})
+}
+/**
  * `edited` (an unlocked edit built from `previous`, the version shown)
  * with its password history set: `previous`'s, plus `previous.password`
  * replaced at `now` when the password changed. Call it on every unlocked
@@ -12467,6 +12542,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_device_entry() != 1563) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_edit_fields() != 45320) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_emergency_decoy_sealed() != 38849) {
@@ -12698,6 +12776,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_wifi_qr() != 91) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_with_note_line() != 21648) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_with_password_history() != 61902) {

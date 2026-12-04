@@ -166,7 +166,7 @@ enum AgentTest {
         check(((ini?["result"] as? JSON)?["serverInfo"] as? JSON)?["name"] as? String == "vulti", "mcp: initialize")
         check(await rpc(["jsonrpc": "2.0", "method": "notifications/initialized"]) == nil, "mcp: a notification has no reply")
         let tools = ((await rpc(["jsonrpc": "2.0", "id": 2, "method": "tools/list"]))?["result"] as? JSON)?["tools"] as? [JSON]
-        check(tools?.count == 11 && tools?.allSatisfy { $0["inputSchema"] != nil } == true, "mcp: eleven tools, each with a schema")
+        check(tools?.count == 12 && tools?.allSatisfy { $0["inputSchema"] != nil } == true, "mcp: twelve tools, each with a schema")
         // SPEC.md 6.28: the site's 2FA path on an allowed login, then in its listing.
         let factor = (await rpc(["jsonrpc": "2.0", "id": "f", "method": "tools/call",
                                  "params": ["name": "vulti_set_second_factor",
@@ -202,6 +202,22 @@ enum AgentTest {
         let homeSaved = await session.contents.entries.first { $0.id == weak.id }?.label
         check(homeSet && homeSaved == "home", "mcp: a built-in label by its name is saved as its key")
         _ = await call("l8", "vulti_set_label", ["login_id": weak.id, "label": "finance"])
+        // Notes (SPEC.md 6.22): read in the listing, a line added under them; replace only with the notes read.
+        let notesBefore = await session.contents.entries.first { $0.id == weak.id }?.notes ?? ""
+        let listing = await call("n0", "vulti_list_logins", [:])
+        let rows = ((listing?["structuredContent"] as? JSON)?["logins"] as? [JSON]) ?? []
+        let row: JSON? = rows.first(where: { ($0["login_id"] as? String) == weak.id })
+        let listedNotes = row?["notes"] as? String
+        check(listedNotes == notesBefore, "mcp: the listing shows the notes")
+        let added = await call("n1", "vulti_note", ["login_id": weak.id, "add": "2FA by\ntext"])?["isError"] as? Bool == false
+        let noted = await session.contents.entries.first { $0.id == weak.id }
+        check(added && noted?.notes == withNoteLine(notes: notesBefore, line: "2FA by text"), "mcp: a note line is added under the notes")
+        let blind = await call("n2", "vulti_note", ["login_id": weak.id, "replace": "new"])?["isError"] as? Bool == true
+        let stale = await call("n3", "vulti_note", ["login_id": weak.id, "replace": "new", "was": notesBefore])?["isError"] as? Bool == true
+        check(blind && stale, "mcp: replace needs the notes as they are")
+        let replaced = await call("n4", "vulti_note", ["login_id": weak.id, "replace": notesBefore, "was": noted?.notes ?? ""])?["isError"] as? Bool == false
+        let back = await session.contents.entries.first { $0.id == weak.id }?.notes
+        check(replaced && back == notesBefore, "mcp: replace with the notes read")
         let started = (await rpc(["jsonrpc": "2.0", "id": 3, "method": "tools/call",
                                   "params": ["name": "vulti_start_rotation",
                                              "arguments": ["login_id": weak.id, "kind": "characters", "length": 20]]]))?["result"] as? JSON

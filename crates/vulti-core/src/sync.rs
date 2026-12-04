@@ -204,6 +204,11 @@ pub struct PendingSave {
     /// A locked Edit that left the password as it was: an Update keeps the
     /// login's password, whatever `password` (the editing device's copy) is.
     pub keeps_password: bool,
+    /// What an Update changes ([`edit_changes`]): for a locked Add only
+    /// the password.
+    pub changes: Changes,
+    /// The line it adds under the notes (`changes.note_line`).
+    pub note_line: String,
     /// When the saving device says it was saved (not trusted for ordering).
     pub saved_at: u64,
     /// Ids of the existing entries for the same site and username.
@@ -481,6 +486,74 @@ fn proposable(e: &Entry) -> bool {
     }
 }
 
+/// The fields a held save sets on Update; the login keeps the rest.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Changes {
+    pub password: bool,
+    pub username: bool,
+    pub notes: bool,
+    /// A line added under the notes (`Entry::note_line`), not all of them.
+    pub note_line: bool,
+    pub second_factor: bool,
+    pub label: bool,
+}
+
+impl Changes {
+    /// The names of the fields set, as in `Entry::changes`.
+    pub fn names(&self) -> Vec<String> {
+        [
+            (self.password, "password"),
+            (self.username, "username"),
+            (self.notes, "notes"),
+            (self.note_line, "note_line"),
+            (self.second_factor, "second_factor"),
+            (self.label, "label"),
+        ]
+        .into_iter()
+        .filter(|(on, _)| *on)
+        .map(|(_, n)| n.to_string())
+        .collect()
+    }
+}
+
+/// What locked save `e` changes: a locked Add only the password; an Edit
+/// the fields it names (`changes`). An Edit from before `changes` names
+/// none and sets the whole login as sent: the password (unless
+/// `keeps_password`), username and notes, and a second factor or label it
+/// carries. Only an agent's edit carries those two, and an agent sends no
+/// notes, so such an edit keeps the login's notes.
+pub fn edit_changes(e: &Entry) -> Changes {
+    if e.edit_of.is_none() {
+        return Changes {
+            password: true,
+            ..Changes::default()
+        };
+    }
+    if !e.changes.is_empty() {
+        let has = |f: &str| e.changes.iter().any(|c| c == f);
+        return Changes {
+            password: has("password"),
+            username: has("username"),
+            notes: has("notes"),
+            note_line: has("note_line") && !has("notes"),
+            second_factor: has("second_factor"),
+            label: has("label"),
+        };
+    }
+    let label = !crate::vault::clean_label(&e.label)
+        .unwrap_or_default()
+        .is_empty();
+    let factor = e.second_factor.is_some();
+    Changes {
+        password: !e.keeps_password,
+        username: true,
+        notes: !(label || factor),
+        note_line: false,
+        second_factor: factor,
+        label,
+    }
+}
+
 /// A member's Retire of a shared login: a locked edit (`edit_of`) that
 /// carries `retired_at`. Only ever a pending save for the owner.
 fn is_retire(e: &Entry) -> bool {
@@ -525,6 +598,8 @@ fn accepted(record: &str, proposal: &Entry, now: u64) -> Entry {
         updated_at: now,
         edit_of: None,
         keeps_password: false,
+        changes: Vec::new(),
+        note_line: String::new(),
         password_history: Vec::new(),
         login_url: crate::login_page::of_proposal(proposal),
         // A locked device's piece of a code (from its quick store) is not
@@ -749,19 +824,24 @@ impl UnlockedVault {
                 // edit, username, notes and any second factor it names).
                 // A Retire: nothing to do when the login is already retired.
                 let retire = is_retire(&p.entry);
-                let keeps = p.entry.keeps_password && p.entry.edit_of.is_some();
+                let c = edit_changes(&p.entry);
+                // The label it sets, cleaned as one typed here ("" clears it).
+                let label = crate::vault::clean_label(&p.entry.label).unwrap_or_default();
+                // Whether keeping it would change login `e` (the label aside).
+                let changes = |e: &Entry| {
+                    (c.password && e.password != p.entry.password)
+                        || (c.username && e.username != p.entry.username)
+                        || (c.notes && e.notes != p.entry.notes)
+                        || (c.note_line
+                            && crate::vault::with_note_line(&e.notes, &p.entry.note_line) != e.notes)
+                        || (c.second_factor && e.second_factor != p.entry.second_factor)
+                };
                 // A label (SPEC.md 6.29) from a locked Edit that changes
                 // nothing else is applied at once: it is not a secret and
                 // changes nothing the login does, so an agent can label a
                 // vault without a review per login.
-                // A label a locked device sent goes in cleaned, as one typed here.
-                let label = crate::vault::clean_label(&p.entry.label).unwrap_or_default();
-                if !retire && p.entry.edit_of.is_some() && !label.is_empty() {
-                    if let Some(e) = matches.iter().find(|e| {
-                        (keeps || e.password == p.entry.password)
-                            && e.username == p.entry.username
-                            && e.notes == p.entry.notes
-                    }) {
+                if !retire && c.label {
+                    if let Some(e) = matches.iter().find(|e| !changes(e)) {
                         if e.label != label {
                             relabel.push((e.id.clone(), label.clone()));
                         }
@@ -773,12 +853,7 @@ impl UnlockedVault {
                     if retire {
                         return e.retired_at != 0;
                     }
-                    (keeps || e.password == p.entry.password)
-                        && (p.entry.edit_of.is_none()
-                            || (e.username == p.entry.username
-                                && e.notes == p.entry.notes
-                                && (p.entry.second_factor.is_none()
-                                    || e.second_factor == p.entry.second_factor)))
+                    !changes(e)
                 };
                 if matches.iter().any(same) {
                     drop.push(p.record);
@@ -789,8 +864,10 @@ impl UnlockedVault {
                         username: p.entry.username,
                         password: p.entry.password,
                         notes: p.entry.notes,
-                        second_factor: p.entry.second_factor.filter(|_| p.entry.edit_of.is_some()),
-                        keeps_password: keeps,
+                        second_factor: p.entry.second_factor.filter(|_| c.second_factor),
+                        keeps_password: p.entry.edit_of.is_some() && !c.password,
+                        changes: c,
+                        note_line: if c.note_line { p.entry.note_line } else { String::new() },
                         edit_of: p.entry.edit_of,
                         saved_at: p.entry.updated_at,
                         matches: ids.clone(),
@@ -888,38 +965,39 @@ impl UnlockedVault {
                     .map(|v| &v.entry)
                     .filter(|e| !e.deleted)
                     .ok_or(Error::NoSuchRecord)?;
-                // The password changes; for an edit, the username and notes
-                // too. The entry keeps its id, host, code, login page and
+                // It sets only what it changes (`edit_changes`): for a locked
+                // Add the password, for an Edit the fields it names. The entry
+                // keeps the rest, and its id, host, code, login page and
                 // quick-tier setting.
-                let edit = proposal.entry.edit_of.is_some();
+                let c = edit_changes(&proposal.entry);
                 let mut entry = Entry {
-                    // An edit that left the password alone keeps the login's:
-                    // the editing device's copy may be older.
-                    password: if edit && proposal.entry.keeps_password {
-                        current.password.clone()
-                    } else {
+                    password: if c.password {
                         proposal.entry.password.clone()
+                    } else {
+                        current.password.clone()
                     },
-                    username: if edit {
+                    username: if c.username {
                         proposal.entry.username.clone()
                     } else {
                         current.username.clone()
                     },
-                    notes: if edit {
+                    notes: if c.notes {
                         proposal.entry.notes.clone()
+                    } else if c.note_line {
+                        crate::vault::with_note_line(&current.notes, &proposal.entry.note_line)
                     } else {
                         current.notes.clone()
                     },
-                    // A second factor an edit names (an agent's, SPEC.md 6.28) replaces the login's; none keeps it.
-                    second_factor: if edit && proposal.entry.second_factor.is_some() {
+                    second_factor: if c.second_factor {
                         proposal.entry.second_factor.clone()
                     } else {
                         current.second_factor.clone()
                     },
-                    // So does a label it names (SPEC.md 6.29).
-                    label: match crate::vault::clean_label(&proposal.entry.label) {
-                        Some(l) if edit && !l.is_empty() => l,
-                        _ => current.label.clone(),
+                    // A label it sets goes in cleaned (SPEC.md 6.29).
+                    label: if c.label {
+                        crate::vault::clean_label(&proposal.entry.label).unwrap_or_else(|| current.label.clone())
+                    } else {
+                        current.label.clone()
                     },
                     updated_at: now.max(current.updated_at + 1),
                     ..current.clone()

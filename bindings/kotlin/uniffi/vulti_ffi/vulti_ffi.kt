@@ -829,6 +829,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_device_entry(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_edit_fields(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_emergency_decoy_sealed(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_emergency_device_id(
@@ -982,6 +984,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_vulti_ffi_checksum_func_wifi_from_qr(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_wifi_qr(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_with_note_line(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_with_password_history(
     ): Int
@@ -1596,6 +1600,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_device_entry(`seen`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_edit_fields(uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_emergency_decoy_sealed(`v3`: Byte,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_emergency_device_id(uniffi_out_err: Pointer, 
@@ -1749,6 +1755,8 @@ internal object UniffiLib {
     external fun uniffi_vulti_ffi_fn_func_wifi_from_qr(`text`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_wifi_qr(`item`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_with_note_line(`notes`: RustBuffer.ByValue,`line`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_with_password_history(`previous`: RustBuffer.ByValue,`edited`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1937,6 +1945,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_device_entry() and 0xFFFF) != 1563) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_edit_fields() and 0xFFFF) != 45320) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_emergency_decoy_sealed() and 0xFFFF) != 38849) {
@@ -2168,6 +2179,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_wifi_qr() and 0xFFFF) != 91) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_with_note_line() and 0xFFFF) != 21648) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_with_password_history() and 0xFFFF) != 61902) {
@@ -10866,6 +10880,21 @@ data class Entry (
     var `keepsPassword`: kotlin.Boolean = false 
     , 
     /**
+     * Only on a locked Edit (`edit_of`): the fields it changes, of
+     * `edit_fields()` ("password", "username", "notes", "note_line",
+     * "second_factor", "label"). An approved Update sets only those; the
+     * login keeps the rest. Still fill the whole login: a device from
+     * before this field sets it all.
+     */
+    var `changes`: List<kotlin.String> = listOf() 
+    , 
+    /**
+     * With "note_line" in `changes`: the line an Update adds under the
+     * login's notes (put it under `notes` too, for older devices).
+     */
+    var `noteLine`: kotlin.String = "" 
+    , 
+    /**
      * The login's label (SPEC.md 6.29): one of `login_labels()`, empty
      * when not labelled. Keep it on an edit that does not touch it.
      */
@@ -10906,6 +10935,8 @@ public object FfiConverterTypeEntry: FfiConverterRustBuffer<Entry> {
             FfiConverterULong.read(buf),
             FfiConverterOptionalTypeSecondFactor.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterString.read(buf),
             FfiConverterString.read(buf),
         )
     }
@@ -10931,6 +10962,8 @@ public object FfiConverterTypeEntry: FfiConverterRustBuffer<Entry> {
             FfiConverterULong.allocationSize(value.`retiredAt`) +
             FfiConverterOptionalTypeSecondFactor.allocationSize(value.`secondFactor`) +
             FfiConverterBoolean.allocationSize(value.`keepsPassword`) +
+            FfiConverterSequenceString.allocationSize(value.`changes`) +
+            FfiConverterString.allocationSize(value.`noteLine`) +
             FfiConverterString.allocationSize(value.`label`)
     )
 
@@ -10955,6 +10988,8 @@ public object FfiConverterTypeEntry: FfiConverterRustBuffer<Entry> {
             FfiConverterULong.write(value.`retiredAt`, buf)
             FfiConverterOptionalTypeSecondFactor.write(value.`secondFactor`, buf)
             FfiConverterBoolean.write(value.`keepsPassword`, buf)
+            FfiConverterSequenceString.write(value.`changes`, buf)
+            FfiConverterString.write(value.`noteLine`, buf)
             FfiConverterString.write(value.`label`, buf)
     }
 }
@@ -12448,6 +12483,17 @@ data class PendingSave (
      * matched entry ("Retire" in place of "Update"); nothing else changes.
      */
     var `retire`: kotlin.Boolean = false 
+    , 
+    /**
+     * What Update sets, by name as in `Entry.changes`: for a locked Add
+     * "password"; the login keeps the rest. The review shows only these.
+     */
+    var `changes`: List<kotlin.String> = listOf() 
+    , 
+    /**
+     * With "note_line": the line Update adds under the notes.
+     */
+    var `noteLine`: kotlin.String = "" 
     
 ){
     
@@ -12475,6 +12521,8 @@ public object FfiConverterTypePendingSave: FfiConverterRustBuffer<PendingSave> {
             FfiConverterULong.read(buf),
             FfiConverterSequenceString.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterString.read(buf),
         )
     }
 
@@ -12489,7 +12537,9 @@ public object FfiConverterTypePendingSave: FfiConverterRustBuffer<PendingSave> {
             FfiConverterBoolean.allocationSize(value.`keepsPassword`) +
             FfiConverterULong.allocationSize(value.`savedAt`) +
             FfiConverterSequenceString.allocationSize(value.`matches`) +
-            FfiConverterBoolean.allocationSize(value.`retire`)
+            FfiConverterBoolean.allocationSize(value.`retire`) +
+            FfiConverterSequenceString.allocationSize(value.`changes`) +
+            FfiConverterString.allocationSize(value.`noteLine`)
     )
 
     override fun write(value: PendingSave, buf: ByteBuffer) {
@@ -12504,6 +12554,8 @@ public object FfiConverterTypePendingSave: FfiConverterRustBuffer<PendingSave> {
             FfiConverterULong.write(value.`savedAt`, buf)
             FfiConverterSequenceString.write(value.`matches`, buf)
             FfiConverterBoolean.write(value.`retire`, buf)
+            FfiConverterSequenceString.write(value.`changes`, buf)
+            FfiConverterString.write(value.`noteLine`, buf)
     }
 }
 
@@ -15609,6 +15661,19 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
+         * The fields a locked Edit can name in `Entry.changes`.
+         */ fun `editFields`(): List<kotlin.String> {
+            return FfiConverterSequenceString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_edit_fields(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
          * What the decoy vault sends and keeps where a real export has a share
          * sealed under the picture key (`HiddenPicture.seal`): random bytes of
          * the same length. `v3`: the vault is version 3 (`KeyShare.is_v3`).
@@ -16867,6 +16932,22 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
         
         FfiConverterTypeItem.lower(`item`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * `notes` with `line` added as its last line (an agent's note): as they
+         * are when they end with it already or it is empty.
+         */ fun `withNoteLine`(`notes`: kotlin.String, `line`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_with_note_line(
+    
+        
+        FfiConverterString.lower(`notes`),
+        FfiConverterString.lower(`line`),_status)
 }
     )
     }

@@ -42,6 +42,8 @@ fn login(i: usize) -> Entry {
         retired_at: 0,
         second_factor: None,
         keeps_password: false,
+        changes: Vec::new(),
+        note_line: String::new(),
         label: String::new(),
     }
 }

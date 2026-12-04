@@ -3359,8 +3359,11 @@ class Controller private constructor(context: Context) {
             quick.approved()
             io.execute {
                 try {
+                    // An Edit names what it changes: approving it sets only those (SPEC.md 6.20).
                     if (edit) quick.saveLocked(host, username, password, form.totp, notes, editOf = form.username, toShared = shared,
-                        keepsPassword = password == form.password)
+                        keepsPassword = password == form.password,
+                        changes = listOfNotNull("password".takeIf { password != form.password },
+                            "username".takeIf { username != form.username }, "notes".takeIf { notes != form.notes }).ifEmpty { listOf("password") })
                     else quick.saveLocked(host, username, password, notes = notes, toShared = shared, loginUrl = page)
                     // A member's saves reach the owner with its next scan of the owner's code.
                     val note = if (owner != null) "Saved. Scan $owner's code to send it."

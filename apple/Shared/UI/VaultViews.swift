@@ -1378,7 +1378,10 @@ struct EntryForm: View {
                                      loginPage: lockedEdit ? "" : site,
                                      secondFactor: locked ? nil : secondFactor,
                                      keepsPassword: lockedEdit && password == draft?.password,
-                                     label: locked ? "" : label)
+                                     label: locked ? "" : label,
+                                     changes: [password != draft?.password ? "password" : nil,
+                                               username != draft?.username ? "username" : nil,
+                                               notes != draft?.notes ? "notes" : nil].compactMap { $0 })
             saving = false
             if ok { close(saved: true) }
         }
@@ -1443,11 +1446,15 @@ struct PendingList: View {
         if p.retire { return [p.username, "Asked to retire: no longer used"] }
         guard let current else { return [p.username] }
         let edit = p.editOf != nil
+        // Only what Update sets (`changes`): the login keeps the rest.
+        let sets = Set(p.changes)
         var lines: [String] = []
-        lines.append(!edit || current.username == p.username ? p.username : "\(current.username) → \(p.username)")
+        lines.append(!edit || !sets.contains("username") || current.username == p.username
+                     ? current.username : "\(current.username) → \(p.username)")
         if let line = EntryList.pendingPasswordLine(pendingPassword(save: p, current: current)) { lines.append(line) }
-        if edit, current.notes != p.notes { lines.append(p.notes.isEmpty ? "Notes removed" : "Notes: \(p.notes)") }
-        if edit, let f = p.secondFactor, f != current.secondFactor {
+        if edit, sets.contains("notes"), current.notes != p.notes { lines.append(p.notes.isEmpty ? "Notes removed" : "Notes: \(p.notes)") }
+        if edit, sets.contains("note_line") { lines.append("Note added: \(p.noteLine)") }
+        if edit, sets.contains("second_factor"), let f = p.secondFactor, f != current.secondFactor {
             lines.append("Other two-factor: " + [secondFactorLabel(method: f.method), f.detail].filter { !$0.isEmpty }.joined(separator: " · "))
         }
         return lines

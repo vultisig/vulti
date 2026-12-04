@@ -735,6 +735,17 @@ pub struct Entry {
     /// login's own password, which may be newer than this device's copy.
     #[uniffi(default = false)]
     pub keeps_password: bool,
+    /// Only on a locked Edit (`edit_of`): the fields it changes, of
+    /// `edit_fields()` ("password", "username", "notes", "note_line",
+    /// "second_factor", "label"). An approved Update sets only those; the
+    /// login keeps the rest. Still fill the whole login: a device from
+    /// before this field sets it all.
+    #[uniffi(default = [])]
+    pub changes: Vec<String>,
+    /// With "note_line" in `changes`: the line an Update adds under the
+    /// login's notes (put it under `notes` too, for older devices).
+    #[uniffi(default = "")]
+    pub note_line: String,
     /// The login's label (SPEC.md 6.29): one of `login_labels()`, empty
     /// when not labelled. Keep it on an edit that does not touch it.
     #[uniffi(default = "")]
@@ -1123,6 +1134,8 @@ impl From<Entry> for vault::Entry {
             retired_at: e.retired_at,
             second_factor: e.second_factor.map(Into::into),
             keeps_password: e.keeps_password,
+            changes: e.changes,
+            note_line: e.note_line,
             label: e.label,
         }
     }
@@ -1154,6 +1167,8 @@ impl From<vault::Entry> for Entry {
             retired_at: e.retired_at,
             second_factor: e.second_factor.map(Into::into),
             keeps_password: e.keeps_password,
+            changes: e.changes,
+            note_line: e.note_line,
             label: e.label,
         }
     }
@@ -2908,6 +2923,8 @@ impl UnlockedVault {
                     saved_at: p.saved_at,
                     matches: p.matches,
                     retire: p.retire,
+                    changes: p.changes.names(),
+                    note_line: p.note_line,
                 })
                 .collect(),
             accepted: got.accepted as u32,
@@ -2971,6 +2988,26 @@ pub struct PendingSave {
     /// matched entry ("Retire" in place of "Update"); nothing else changes.
     #[uniffi(default = false)]
     pub retire: bool,
+    /// What Update sets, by name as in `Entry.changes`: for a locked Add
+    /// "password"; the login keeps the rest. The review shows only these.
+    #[uniffi(default = [])]
+    pub changes: Vec<String>,
+    /// With "note_line": the line Update adds under the notes.
+    #[uniffi(default = "")]
+    pub note_line: String,
+}
+
+/// The fields a locked Edit can name in `Entry.changes`.
+#[uniffi::export]
+pub fn edit_fields() -> Vec<String> {
+    vault::EDIT_FIELDS.iter().map(|s| s.to_string()).collect()
+}
+
+/// `notes` with `line` added as its last line (an agent's note): as they
+/// are when they end with it already or it is empty.
+#[uniffi::export]
+pub fn with_note_line(notes: String, line: String) -> String {
+    vault::with_note_line(&notes, &line)
 }
 
 /// How a held save's password compares with the login it would update, for
@@ -5799,6 +5836,8 @@ mod pending_password_tests {
             edit_of: None,
             second_factor: None,
             keeps_password: false,
+            changes: Vec::new(),
+        note_line: String::new(),
             saved_at,
             retire: false,
             matches: vec!["a".into()],

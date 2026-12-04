@@ -384,6 +384,9 @@ actor QuickTier {
         entry.editOf = before
         // The password as this device had it: approving keeps the login's own, which may be newer.
         entry.keepsPassword = password == was.password
+        // Only what it changes (SPEC.md 6.20): approving it keeps the rest of the login.
+        entry.changes = [password != was.password ? "password" : nil, username != before ? "username" : nil].compactMap { $0 }
+        if entry.changes.isEmpty { entry.changes = ["password"] }
         try main.addProposal(entry, noteKey: noteKey)
         UnsyncedReminder.saved(main)
         let credential = Credential(username: username, password: password, totp: was.totp, notes: was.notes)

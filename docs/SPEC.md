@@ -2027,15 +2027,27 @@ a page on the same site to a login it creates, and nothing else: it cannot
 point a new login at another site or repoint an existing one. A page on
 another site (a shared identity provider) can be set only while unlocked.
 
-**A locked Edit that leaves the password.** The locked device's copy of a
-password may be older than the vault's, if the password changed elsewhere
-after it last synced. A locked Edit whose password is still what the form
-showed (only the username, notes, code or second factor changed) carries
-`keeps_password: true`. An Update of it keeps the login's own password: no
-password change, no history entry. `reconcile` holds it only when something
-else differs, and the review shows no password line for it. Keep both
-still makes the new login with the proposal's password. The flag is never on
-an accepted entry.
+**A locked Edit changes only what it changed.** A locked device's copy of
+a login may be older than the vault's. So a locked Edit names the fields
+it changes in `changes`: `password`, `username`, `notes`, `note_line`,
+`second_factor`, `label` (`EDIT_FIELDS`). An Update sets only those and
+the login keeps the rest, whatever the edit carries for them; `reconcile`
+holds it only when one of them differs, and the review shows only those.
+An edit never names nothing. It still carries the whole login, for an
+owner device from before `changes`, which sets it all.
+
+`note_line` is one line added under the login's notes as they are when it
+is kept (`with_note_line`: not again when they end with it), not the
+sender's copy of them: how an agent notes something. Agents read a
+login's notes and add a line; they replace all of the notes only with the
+notes they read (6.22, docs/REMOTE-AGENT.md).
+
+An edit from before `changes` sets the password (unless
+`keeps_password`: its password is still what the form showed), the
+username and the notes, and a second factor or label it carries. Only an
+agent's edit carries those two, and an agent's sends no notes, so such an
+edit keeps the login's notes. Keep both still makes the new login with the
+proposal's password. Neither field is ever on an accepted entry.
 
 **What it is for.** `open_site_url(host, login_url)` gives what **Open site**
 on a login's detail and **Change password on site** (6.14) open: the login
@@ -2140,7 +2152,16 @@ password. `vulti_list_logins` gives the same counts and a page of the
 allowed logins in that order, filtered by `site` (contains, any case) and
 `problem` (`any`, `weak`, `reused`, `old`), `limit` 1 to 200 (default 50)
 from `offset`; `next_offset` is there while more match. Neither ever
-includes a password.
+includes a password. Each login comes with its notes.
+
+**Notes.** `vulti_note` {login_id, add | replace + was} writes an
+allowed login's notes, saved at once (the vault is open). `add` is one
+line (at most 500 characters, newlines made spaces) put under the notes
+(`with_note_line`), and nothing else changes. `replace` sets all of the
+notes and is refused unless `was` is the notes exactly as they are, so an
+agent can replace only what it has read. The instructions ask agents to
+read the notes first, add a line, and replace only rarely, when the user
+asks.
 
 **Rotation**, for one granted login:
 
@@ -2595,11 +2616,10 @@ label logins: the Mac's MCP has `vulti_set_label` for a login the user
 allowed, and `vulti_list_logins` shows each login's label and filters by
 one (`none`: not labelled). Agents may give a built-in label or one of
 the user's own; it is cleaned as above. A member agent's `vulti_label` is
-a locked edit (`edit_of`) carrying `label`, cleaned again on the owner's
-device. Reconcile applies a locked edit that
-changes only the label at once, with no pending save: same password,
-username and notes as the login. One that changes more waits as usual,
-and Update brings its label (none keeps the login's).
+a locked edit (`edit_of`) naming only `label` in `changes` (6.20),
+cleaned again on the owner's device. Reconcile applies a locked edit
+whose other changes are already the login's at once, with no pending
+save. One that changes more waits as usual, and Update brings its label.
 
 ## 7. Data formats and storage
 

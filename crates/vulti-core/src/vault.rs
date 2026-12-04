@@ -133,6 +133,18 @@ pub struct Entry {
     /// locked device's copy may be out of date. Never on an accepted entry.
     #[serde(default, skip_serializing_if = "is_false")]
     pub keeps_password: bool,
+    /// Only on a locked Edit (`edit_of`): the fields it changes, by name
+    /// ([`EDIT_FIELDS`]). An Update sets only those and keeps the rest of
+    /// the login. Empty on an edit from before this field (SPEC.md 6.20).
+    /// Never on an accepted entry.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changes: Vec<String>,
+    /// Only on a locked Edit that names "note_line": one line an Update
+    /// adds under the login's notes, whatever they are by then (an agent's
+    /// note). `notes` carries the sender's copy with it, for a device from
+    /// before this field.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note_line: String,
     /// The login's label (SPEC.md 6.29): one of [`LABELS`] or the user's
     /// own ([`clean_label`]), set by the user or an agent; empty when not
     /// labelled yet. Absent on older
@@ -168,6 +180,24 @@ pub const SECOND_FACTOR_METHODS: [&str; 5] = ["app", "sms", "email", "key", "oth
 /// label too: a login an agent or the user looked at that fits none of the
 /// rest, unlike one with no label yet. A label can also be the user's own
 /// words ([`clean_label`]).
+/// The fields a locked Edit can change (`Entry::changes`).
+pub const EDIT_FIELDS: [&str; 6] = ["password", "username", "notes", "note_line", "second_factor", "label"];
+
+/// `notes` with `line` added as its last line; as they are when they end
+/// with it already, or when it is empty.
+pub fn with_note_line(notes: &str, line: &str) -> String {
+    let line = line.trim();
+    if line.is_empty() || notes.lines().last().map(str::trim) == Some(line) {
+        return notes.to_string();
+    }
+    let body = notes.trim_end_matches(['\n', '\r']);
+    if body.is_empty() {
+        line.to_string()
+    } else {
+        format!("{body}\n{line}")
+    }
+}
+
 pub const LABELS: [&str; 11] = [
     "finance",
     "work",

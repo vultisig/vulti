@@ -1373,7 +1373,8 @@ final class AppModel: ObservableObject {
     /// Locked Add, or a normal save when unlocked. Returns true when saved.
     func add(site: String, username: String, password: String, notes: String = "", quick isQuick: Bool = true,
              totp: Totp? = nil, editOf: String? = nil, toShared: Bool? = nil, loginPage: String = "",
-             secondFactor: SecondFactor? = nil, keepsPassword: Bool = false, label: String = "") async -> Bool {
+             secondFactor: SecondFactor? = nil, keepsPassword: Bool = false, label: String = "",
+             changes: [String] = []) async -> Bool {
         var entry = EntryList.new(site: site, username: username, password: password, notes: notes, quick: isQuick, totp: totp,
                                   loginPage: loginPage, label: label)
         entry.secondFactor = secondFactor
@@ -1388,6 +1389,8 @@ final class AppModel: ObservableObject {
         entry.editOf = editOf
         // An Edit that left the password alone: approving it keeps the login's own (this copy may be older).
         entry.keepsPassword = editOf != nil && keepsPassword
+        // What it changes: approving it sets only those (SPEC.md 6.20). Never none, which reads as an edit from before.
+        if editOf != nil { entry.changes = changes.isEmpty ? ["password"] : changes }
         // Into the shared logins (Add's "Save to", an Edit of a shared login, or no vault of its own): their owner gets it.
         let shared = membership != nil && (toShared ?? !hasMain)
         do {

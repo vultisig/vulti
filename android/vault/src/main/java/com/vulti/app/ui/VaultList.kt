@@ -810,11 +810,15 @@ private fun pendingChanges(p: PendingSave, current: Entry?): List<String> {
     if (p.retire) return listOfNotNull(p.username.ifEmpty { null }, "Asked to retire: no longer used")
     if (current == null) return listOfNotNull(p.username.ifEmpty { null })
     val edit = p.editOf != null
-    val lines = mutableListOf(if (!edit || current.username == p.username) p.username else "${current.username} → ${p.username}")
+    // Only what Update sets (`changes`): the login keeps the rest.
+    val sets = p.changes.toSet()
+    val lines = mutableListOf(if (!edit || "username" !in sets || current.username == p.username) current.username.ifEmpty { p.username }
+        else "${current.username} → ${p.username}")
     pendingPasswordLine(uniffi.vulti_ffi.pendingPassword(p, current))?.let { lines += it }
-    if (edit && current.notes != p.notes) lines += if (p.notes.isEmpty()) "Notes removed" else "Notes: ${p.notes}"
+    if (edit && "notes" in sets && current.notes != p.notes) lines += if (p.notes.isEmpty()) "Notes removed" else "Notes: ${p.notes}"
+    if (edit && "note_line" in sets) lines += "Note added: ${p.noteLine}"
     val f = p.secondFactor
-    if (edit && f != null && f != current.secondFactor)
+    if (edit && "second_factor" in sets && f != null && f != current.secondFactor)
         lines += "Other two-factor: " + listOf(uniffi.vulti_ffi.secondFactorLabel(f.method), f.detail).filter { it.isNotEmpty() }.joinToString(" · ")
     return lines.filter { it.isNotEmpty() }
 }
