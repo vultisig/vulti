@@ -103,7 +103,8 @@ if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.conta
     || CommandLine.arguments.contains("--files") || CommandLine.arguments.contains("--locked-inbox")
     || CommandLine.arguments.contains("--backup")
     || CommandLine.arguments.contains("--records") || CommandLine.arguments.contains("--codes")
-    || CommandLine.arguments.contains("--bench") || CommandLine.arguments.contains("--agent") {
+    || CommandLine.arguments.contains("--bench") || CommandLine.arguments.contains("--agent")
+    || CommandLine.arguments.contains("--relay") {
     if let i = CommandLine.arguments.firstIndex(of: "--bench") {
         try await BenchTest.run(CommandLine.arguments.dropFirst(i + 1).first.flatMap { Int($0) } ?? 1500)
     }
@@ -129,6 +130,10 @@ if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.conta
     if CommandLine.arguments.contains("--files") { try await SetupTest.run(); try await FilesTest.run(); try await FilesTest.dropped() }
     if CommandLine.arguments.contains("--tailcat") { try await TailcatTest.run() }
     if CommandLine.arguments.contains("--codes") { try await AutoSyncTest.codes() }
+    // --relay <path to vulti-native-host>: the browser relay alone.
+    if let i = CommandLine.arguments.firstIndex(of: "--relay"), i + 1 < CommandLine.arguments.count {
+        try await BrowserRelayTest.run(helper: CommandLine.arguments[i + 1], dir: tmp)
+    }
     if CommandLine.arguments.contains("--agent") {
         try AgentTest.plan()
         try AgentTest.listing()

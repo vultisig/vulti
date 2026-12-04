@@ -163,7 +163,11 @@ enum BrowserRequests {
         return out
     }
 
-    static func handle(_ req: JSON, _ actions: BrowserActions) async -> JSON {
+    /// `fromBrowser`: the helper that carries this request was started by a
+    /// browser (`PeerCheck.startedByBrowser`). An agent's fill is answered
+    /// only then: it is the one request that returns passwords with no user
+    /// check, and any program can start the helper and speak through it.
+    static func handle(_ req: JSON, _ actions: BrowserActions, fromBrowser: Bool = false) async -> JSON {
         func fail(_ s: String) -> JSON { ["ok": false, "error": s] }
         switch req["type"] as? String {
         case "status":
@@ -230,6 +234,11 @@ enum BrowserRequests {
             return Self.status(st)
         case "agent-fill":
             guard let host = req["host"] as? String, !host.isEmpty else { return fail("missing host") }
+            // Not asked of the rotation at all: asking disarms it.
+            guard fromBrowser else {
+                Log.net("browser: agent fill asked by a helper no browser started")
+                return ["ok": true, "fill": NSNull()]
+            }
             let fill = await actions.agentFill(host: host)
             return ["ok": true, "fill": fill?.json ?? NSNull()]
         case "agent-filled":
@@ -364,6 +373,36 @@ struct PeerCheck: Sendable {
         return ok
     }
 
+    /// The teams that sign the browsers the app registers with
+    /// (BrowserService.browsers): Google, Brave and Mozilla.
+    static let browserTeams = ["EQHXZ8M8AV", "KL8N8XSYF4", "43AQ936H96"]
+
+    /// Whether the helper on `fd` was started by one of those browsers: its
+    /// parent process is validly signed by one of their teams. A browser
+    /// starts the helper only for the Vulti extension (the manifest's
+    /// allowed origins), so this tells the extension's helper from one that
+    /// another program started. A helper whose parent has gone has launchd
+    /// for a parent: not a browser.
+    func startedByBrowser(_ fd: Int32) -> Bool {
+        var token = audit_token_t()
+        var len = socklen_t(MemoryLayout<audit_token_t>.size)
+        guard getsockopt(fd, SOL_LOCAL, LOCAL_PEERTOKEN, &token, &len) == 0 else { return false }
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        // The token's sixth word is the pid (audit_token_to_pid, without linking libbsm).
+        guard proc_pidinfo(pid_t(bitPattern: token.val.5), PROC_PIDTBSDINFO, 0, &info, size) == size else { return false }
+        let parent = pid_t(info.pbi_ppid)
+        guard parent > 1 else { return false }
+        var code: SecCode?
+        guard SecCodeCopyGuestWithAttributes(nil, [kSecGuestAttributePid: parent] as CFDictionary, [], &code)
+                == errSecSuccess, let code else { return false }
+        let teams = Self.browserTeams.map { "certificate leaf[subject.OU] = \"\($0)\"" }.joined(separator: " or ")
+        var requirement: SecRequirement?
+        guard SecRequirementCreateWithString("anchor apple generic and (\(teams))" as CFString, [], &requirement)
+                == errSecSuccess else { return false }
+        return SecCodeCheckValidity(code, [], requirement) == errSecSuccess
+    }
+
     /// The team that signed this process, nil for an ad-hoc build.
     static func ownTeamId() -> String? {
         var me: SecCode?
@@ -384,20 +423,23 @@ final class BrowserBridge: @unchecked Sendable {
     private let check: PeerCheck
     /// One request in, its reply out; nil: answer with an empty frame (an
     /// MCP notification, which has no reply).
-    private let handler: @Sendable (JSON) async -> JSON?
+    /// The flag: the peer is a helper that a browser started.
+    private let handler: @Sendable (JSON, Bool) async -> JSON?
     private let queue = DispatchQueue(label: "vulti.browser")
     private var fd: Int32 = -1
     private var source: DispatchSourceRead?
 
-    convenience init(path: String, check: PeerCheck, actions: BrowserActions) {
-        self.init(path: path, check: check) { await BrowserRequests.handle($0, actions) }
+    init(path: String, check: PeerCheck, actions: BrowserActions) {
+        self.path = path
+        self.check = check
+        self.handler = { await BrowserRequests.handle($0, actions, fromBrowser: $1) }
     }
 
     /// Any request handler: the agent's socket (AgentMCP).
     init(path: String, check: PeerCheck, handler: @escaping @Sendable (JSON) async -> JSON?) {
         self.path = path
         self.check = check
-        self.handler = handler
+        self.handler = { req, _ in await handler(req) }
     }
 
     static func defaultPath() -> String {
@@ -454,12 +496,13 @@ final class BrowserBridge: @unchecked Sendable {
         setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
         guard check.allows(c) else { close(c); return }
         let handler = self.handler
+        let fromBrowser = check.startedByBrowser(c)
         Thread.detachNewThread {
             defer { close(c) }
             while let body = NativeFrame.read(c) {
                 let reply: JSON?
                 if let req = try? Wire.parse(body) {
-                    reply = Self.wait { await handler(req) }
+                    reply = Self.wait { await handler(req, fromBrowser) }
                 } else {
                     reply = ["ok": false, "error": "unrecognised request"]
                 }

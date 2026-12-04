@@ -10,6 +10,9 @@ private struct TestActions: BrowserActions {
     func save(host: String, username: String, password: String, url: String) async -> Result<Bool, BrowserFailure> {
         username == "cancel" ? .failure(BrowserFailure("Not saved")) : .success(true)
     }
+    func agentFill(host: String) async -> AgentFill? {
+        AgentFill(rotation: "r", form: "change", username: "alice", current: "old", new: "new", code: nil)
+    }
 }
 
 enum BrowserRelayTest {
@@ -61,8 +64,9 @@ enum BrowserRelayTest {
             ["type": "save", "host": "bank.com", "username": "cancel", "password": "x"],
             ["type": "save", "host": "bank.com", "username": "bob", "password": ""],
             ["type": "nope"],
+            ["type": "agent-fill", "host": "bank.com"],
         ])
-        check(r.count == 7, "helper relays every message and answers in order (\(r.count) replies)")
+        check(r.count == 8, "helper relays every message and answers in order (\(r.count) replies)")
         check(r[0]["ok"] as? Bool == true && r[0]["dev"] == nil, "status: ok, not the dev host")
         let creds = r[1]["credentials"] as? [[String: String]]
         check(creds == [["username": "alice", "password": "pw"]], "query returns the credentials")
@@ -71,6 +75,8 @@ enum BrowserRelayTest {
         check(r[4]["ok"] as? Bool == false && r[4]["error"] as? String == "Not saved", "a cancelled save answers an error")
         check(r[5]["ok"] as? Bool == false, "empty password refused")
         check(r[6]["error"] as? String == "unrecognised request", "unknown type refused")
+        // This process started the helper, and it is no browser.
+        check(r[7]["ok"] as? Bool == true && r[7]["fill"] is NSNull, "an agent's fill is not given to a helper no browser started")
 
         // A copy of the same signed helper elsewhere is not the bundled helper.
         let copy = dir.appendingPathComponent("vulti-native-host")
