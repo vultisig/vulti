@@ -609,6 +609,32 @@ class QuickTier(
             .map { siteKey(it.host) ?: it.host.lowercase() }.toSortedSet().toList()
     }
 
+    /**
+     * A member's withdrawn Edit (a remote agent's, before it was delivered):
+     * its own copy of the shared login, now named [editOf], goes back to
+     * [cred]. The shared quick store only; one approval.
+     */
+    fun restoreShared(host: String, editOf: String, cred: Credential) {
+        synchronized(this) { takeApproval() }
+        settled()
+        val quick = loadShared() ?: return
+        quick.upsertEdit(Limited(storeKey(true), 2), host, editOf, cred)
+        vaults.saveSharedQuick(quick.toBytes())
+    }
+
+    /**
+     * The logins in the last package taken, with their entry ids (a remote
+     * agent finds a login by id). One key operation, under an approval still
+     * in its window. Null: no package kept.
+     */
+    fun sharedLogins(): List<Entry>? {
+        val m = vaults.membership() ?: return null
+        val sealed = vaults.sharedPackage() ?: return null
+        synchronized(this) { if (approvedAt == 0L || clockMs() - approvedAt > authWindowMs) throw NotApprovedException() }
+        val p = try { openSharePackage(Limited(keyFor(m.key), 1), m.key, sealed) } catch (e: VultiException.DeviceKey) { throw NotApprovedException() }
+        return p.logins.filter { !it.deleted && it.file == null && it.host.isNotEmpty() }
+    }
+
     /** The sites a package's logins put in the quick store (for its decoys). */
     fun sharedSites(logins: List<Entry>): Int =
         logins.filter { it.quick && !it.deleted && inQuick(it) }.mapNotNull { quickSite(it) }.toSet().size

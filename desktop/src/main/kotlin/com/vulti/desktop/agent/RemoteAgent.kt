@@ -43,8 +43,19 @@ class AgentNet(
     val engine: EngineConfig = EngineConfig(),
 )
 
-/** A login as the agent gets it: never a 2FA secret. */
-data class AgentLogin(val site: String, val username: String, val password: String, val notes: String = "")
+/** A login as the agent gets it: never a 2FA secret. [id]: its entry id in the owner's vault ("" until the owner took it in). */
+data class AgentLogin(val site: String, val username: String, val password: String, val notes: String = "", val id: String = "")
+
+/** Which shared login a call means: [id] (from vulti_get), or [site] and [username]. */
+data class LoginRef(val site: String = "", val username: String = "", val id: String = "") {
+    override fun toString() = if (id.isNotEmpty()) "id $id" else "$username on $site"
+}
+
+/** One login of a batch call and how it went: [error] null when it was saved. */
+data class BatchResult(val ref: LoginRef, val login: AgentLogin?, val error: String?)
+
+/** A save as vulti_status lists it: [state] in words. */
+data class SaveState(val save: AgentSave, val pending: Boolean, val state: String)
 
 /** The longest line an agent may add to a login's notes. */
 const val NOTE_LINE_MAX = 500
@@ -68,6 +79,8 @@ class RemoteAgent(
     val vaults = Vaults(store, key).also { it.ensureSlots() }
     private val quick = QuickTier(vaults, key, WINDOW_MS, publicKey = { key.publicKey })
     private val lock = Any()
+
+    private val saves = AgentSaves(dir.resolve("saves.json"))
 
     @Volatile var lastUpdateMs = 0L; private set
     @Volatile var removed = false; private set
@@ -125,8 +138,13 @@ class RemoteAgent(
     /** The shared logins for [site] ("github" or "github.com"). */
     fun get(site: String): List<AgentLogin> = synchronized(lock) {
         requireMember()
-        approve()
         find(site)
+    }
+
+    /** The shared login with entry id [id] (vulti_get gives each login's id). */
+    fun byId(id: String): AgentLogin = synchronized(lock) {
+        requireMember()
+        locate(LoginRef(id = id))
     }
 
     /** A new login in the shared list, for the owner to take in. */
@@ -136,30 +154,36 @@ class RemoteAgent(
         if (password.isEmpty()) throw AgentException("empty password")
         approve()
         if (find(host).any { it.username == username }) throw AgentException("$username on $host is already shared: use vulti_edit")
-        approve()
-        quick.saveLocked(host, username, password, toShared = true, secondFactor = secondFactor)
+        logged("add", "new login", AgentLogin(host, username, ""), password = password) {
+            approve()
+            quick.saveLocked(host, username, password, toShared = true, secondFactor = secondFactor)
+        }
         sendNow()
         AgentLogin(host, username, password)
     }
 
     /** A new password (or username) for a shared login; the owner keeps it or not. */
-    fun edit(site: String, username: String, password: String, newUsername: String? = null,
+    fun edit(ref: LoginRef, password: String, newUsername: String? = null,
              secondFactor: SecondFactor? = null): AgentLogin = synchronized(lock) {
         requireMember()
         if (password.isEmpty()) throw AgentException("empty password")
-        approve()
-        val found = find(site).firstOrNull { it.username == username }
-            ?: throw AgentException("no shared login for $username on $site: vulti_get lists them, vulti_add adds one")
+        val found = locate(ref, ", vulti_add adds one")
+        val username = found.username
         val user = newUsername?.takeIf { it.isNotBlank() } ?: username
         // Only what it changes (SPEC.md 6.20): the owner's Vulti keeps the rest of the login.
         val changes = listOfNotNull("password".takeIf { password != found.password }, "username".takeIf { user != username },
             "second_factor".takeIf { secondFactor != null })
         if (changes.isEmpty()) throw AgentException("nothing to change: that is the password Vulti has")
-        approve()
-        quick.saveLocked(found.site, user, password, notes = found.notes, editOf = username, toShared = true, secondFactor = secondFactor,
-            keepsPassword = password == found.password, changes = changes)
+        val what = listOfNotNull("new password".takeIf { "password" in changes }, "username → $user".takeIf { "username" in changes },
+            secondFactor?.let { "second factor ${it.method}" }).joinToString(", ")
+        logged("edit", what, found, newUsername = user.takeIf { it != username }.orEmpty(),
+            password = password.takeIf { "password" in changes }) {
+            approve()
+            quick.saveLocked(found.site, user, password, notes = found.notes, editOf = username, toShared = true, secondFactor = secondFactor,
+                keepsPassword = password == found.password, changes = changes)
+        }
         sendNow()
-        AgentLogin(found.site, user, password)
+        AgentLogin(found.site, user, password, found.notes, found.id)
     }
 
     /**
@@ -168,35 +192,48 @@ class RemoteAgent(
      * puts it aside on every device (SPEC.md 6.28). Nothing is deleted, and
      * until then Get here still gives it.
      */
-    fun retire(site: String, username: String): AgentLogin = synchronized(lock) {
+    fun retire(ref: LoginRef): AgentLogin = synchronized(lock) { retireOne(ref).also { sendNow() } }
+
+    /** [retire] for each of [refs], sent together: one call, not one per login. */
+    fun retireAll(refs: List<LoginRef>): List<BatchResult> = synchronized(lock) {
+        batch(refs) { retireOne(it) }
+    }
+
+    private fun retireOne(ref: LoginRef): AgentLogin {
         requireMember()
-        approve()
-        val found = find(site).firstOrNull { it.username == username }
-            ?: throw AgentException("no shared login for $username on $site: vulti_get lists them")
-        approve()
-        quick.saveLocked(found.site, username, found.password, notes = found.notes, editOf = username, toShared = true, retire = true,
-            keepsPassword = true)
-        sendNow()
-        found
+        val found = locate(ref)
+        logged("retire", "asked to retire", found) {
+            approve()
+            quick.saveLocked(found.site, found.username, found.password, notes = found.notes, editOf = found.username, toShared = true,
+                retire = true, keepsPassword = true)
+        }
+        return found
     }
 
     /**
      * Label a shared login (SPEC.md 6.29) so the owner can sort by it. The
      * owner's device applies it at once: it changes nothing else.
      */
-    fun label(site: String, username: String, label: String): AgentLogin = synchronized(lock) {
+    fun label(ref: LoginRef, label: String): AgentLogin = synchronized(lock) { labelOne(ref, label).also { sendNow() } }
+
+    /** [label] for each (login, label) of [items], sent together: one call, not one per login. */
+    fun labelAll(items: List<Pair<LoginRef, String>>): List<BatchResult> = synchronized(lock) {
+        val labels = items.toMap()
+        batch(items.map { it.first }) { labelOne(it, labels.getValue(it)) }
+    }
+
+    private fun labelOne(ref: LoginRef, label: String): AgentLogin {
         requireMember()
         // A built-in's name gives the built-in; anything else is a label of the owner's own words.
         val clean = uniffi.vulti_ffi.cleanLabel(label)?.takeIf { it.isNotEmpty() }
             ?: throw AgentException("label is one of " + uniffi.vulti_ffi.loginLabels().joinToString(", ") + ", or the owner's own (24 characters at most)")
-        approve()
-        val found = find(site).firstOrNull { it.username == username }
-            ?: throw AgentException("no shared login for $username on $site: vulti_get lists them")
-        approve()
-        quick.saveLocked(found.site, username, found.password, notes = found.notes, editOf = username, toShared = true, label = clean,
-            keepsPassword = true, changes = listOf("label"))
-        sendNow()
-        found
+        val found = locate(ref)
+        logged("label", "label ${uniffi.vulti_ffi.loginLabelName(clean)}", found) {
+            approve()
+            quick.saveLocked(found.site, found.username, found.password, notes = found.notes, editOf = found.username, toShared = true,
+                label = clean, keepsPassword = true, changes = listOf("label"))
+        }
+        return found
     }
 
     /**
@@ -205,21 +242,22 @@ class RemoteAgent(
      * spaces). [replace]: all of the notes, only with [was], the notes as
      * [get] gave them, so nothing unread is lost. The owner keeps it or not.
      */
-    fun note(site: String, username: String, add: String?, replace: String?, was: String?): AgentLogin = synchronized(lock) {
+    fun note(ref: LoginRef, add: String?, replace: String?, was: String?): AgentLogin = synchronized(lock) {
         requireMember()
         if ((add == null) == (replace == null)) throw AgentException("give add (a line to append) or replace, not both")
-        approve()
-        val found = find(site).firstOrNull { it.username == username }
-            ?: throw AgentException("no shared login for $username on $site: vulti_get lists them")
+        val found = locate(ref)
+        val username = found.username
         if (add != null) {
             val line = add.replace(Regex("\\s+"), " ").trim()
             if (line.isEmpty()) throw AgentException("empty note")
             if (line.length > NOTE_LINE_MAX) throw AgentException("a note line is $NOTE_LINE_MAX characters at most")
             val notes = uniffi.vulti_ffi.withNoteLine(found.notes, line)
             if (notes == found.notes) throw AgentException("the notes end with that line already")
-            approve()
-            quick.saveLocked(found.site, username, found.password, notes = notes, editOf = username, toShared = true,
-                keepsPassword = true, changes = listOf("note_line"), noteLine = line)
+            logged("note", "note line added", found) {
+                approve()
+                quick.saveLocked(found.site, username, found.password, notes = notes, editOf = username, toShared = true,
+                    keepsPassword = true, changes = listOf("note_line"), noteLine = line)
+            }
             sendNow()
             return found.copy(notes = notes)
         }
@@ -227,19 +265,154 @@ class RemoteAgent(
             throw AgentException("read the notes with vulti_get first and pass them, unchanged, as was: replace is only for notes you have read")
         }
         if (replace == found.notes) throw AgentException("those are the notes already")
-        approve()
-        quick.saveLocked(found.site, username, found.password, notes = replace!!, editOf = username, toShared = true,
-            keepsPassword = true, changes = listOf("notes"))
+        logged("note", "notes replaced", found) {
+            approve()
+            quick.saveLocked(found.site, username, found.password, notes = replace!!, editOf = username, toShared = true,
+                keepsPassword = true, changes = listOf("notes"))
+        }
         sendNow()
-        return found.copy(notes = replace)
+        return found.copy(notes = replace!!)
+    }
+
+    /**
+     * The saves this agent made, newest first, each waiting to be delivered
+     * or delivered (and, where the owner's last package shows it, kept); and
+     * how many undelivered saves it made before it kept this list.
+     */
+    fun saveStates(): Pair<List<SaveState>, Int> = synchronized(lock) {
+        val pending = store.inboxIds()
+        val all = saves.all()
+        val earlier = (pending - all.map { it.id }.toSet()).size
+        val pkg = if (isMember && all.any { it.id !in pending }) {
+            approve()
+            quick.useWaiting()
+            packageLogins()
+        } else emptyList()
+        all.asReversed().map { SaveState(it, it.id in pending, stateOf(it, it.id in pending, pkg)) } to earlier
+    }
+
+    private fun stateOf(s: AgentSave, pending: Boolean, pkg: List<uniffi.vulti_ffi.Entry>): String {
+        if (pending) return "waiting to be delivered"
+        val atSite = pkg.filter { hostOf(it.host) == hostOf(s.site) }
+        return when (s.kind) {
+            "add", "edit" -> if (s.check.isEmpty()) "delivered; the owner keeps it or not" else {
+                val match = atSite.filter { s.carries(it.password) }
+                when {
+                    match.isEmpty() -> "delivered, not kept yet: it waits under the owner's pending saves, or they did not keep it"
+                    s.kind == "edit" && s.login.isNotEmpty() && match.none { it.id == s.login } && atSite.any { it.id == s.login } ->
+                        "kept as a second login (Keep both)"
+                    else -> "kept"
+                }
+            }
+            "label" -> "delivered: the owner's Vulti applies a label as it arrives"
+            else -> "delivered; the owner keeps it or not (the shared logins do not show it)"
+        }
+    }
+
+    /**
+     * Withdraw a save not yet delivered ([saveId] from [saveStates]). An
+     * edit's login here goes back to the owner's copy, so cancel an edit
+     * only when the site never took its password. Delivered ones are the
+     * owner's to keep or not.
+     */
+    fun cancel(saveId: String): AgentSave = synchronized(lock) {
+        requireMember()
+        val all = saves.all()
+        val s = all.firstOrNull { it.id == saveId } ?: throw AgentException("no save $saveId: vulti_status lists them")
+        val pending = store.inboxIds()
+        if (s.id !in pending) throw AgentException("already delivered: the owner keeps it or not now")
+        if (s.kind == "edit") {
+            val names = setOf(s.username, s.newUsername).filter { it.isNotEmpty() }.toSet()
+            val others = all.filter { it.id != s.id && it.id in pending && it.kind == "edit" && hostOf(it.site) == hostOf(s.site) &&
+                (it.username in names || it.newUsername in names) }
+            if (others.isNotEmpty()) throw AgentException("another edit of this login waits too (${others.joinToString { it.id }}): " +
+                "cancel works only when one edit of a login waits")
+            val e = packageLogins().firstOrNull { it.id == s.login }
+                ?: throw AgentException("cannot put this login back as the owner has it, so the edit stays")
+            approve()
+            quick.restoreShared(hostOf(s.site), s.newUsername.ifEmpty { s.username },
+                uniffi.vulti_ffi.Credential(e.username, e.password, notes = e.notes))
+        }
+        vaults.removeInbox(listOf(s.id))
+        saves.remove(s.id, pending - s.id)
+        s
     }
 
     private fun find(site: String): List<AgentLogin> {
+        approve()
         val found = quick.find(site)
         quick.settled()
-        return found.filter { it.shared && it.file == null }.map { AgentLogin(it.site, it.username, it.password, it.notes) }
+        val logins = found.filter { it.shared && it.file == null }
+        if (logins.isEmpty()) return emptyList()
+        val ids = packageLogins().groupBy { hostOf(it.host) to it.username }
+        return logins.map { AgentLogin(it.site, it.username, it.password, it.notes,
+            ids[hostOf(it.site) to it.username]?.singleOrNull()?.id.orEmpty()) }
     }
 
+    private fun hostOf(site: String): String = siteToHost(site) ?: site.lowercase()
+
+    /** The last package's logins (with entry ids), opened once for each package that comes. */
+    private var opened: Pair<ByteArray, List<uniffi.vulti_ffi.Entry>>? = null
+
+    private fun packageLogins(): List<uniffi.vulti_ffi.Entry> {
+        val sealed = vaults.sharedPackage() ?: return emptyList()
+        opened?.let { (b, l) -> if (b.contentEquals(sealed)) return l }
+        approve()
+        val logins = try { quick.sharedLogins().orEmpty() } catch (_: Exception) { return emptyList() }
+        opened = sealed to logins
+        return logins
+    }
+
+    /** The shared login [ref] means, as Get gives it here (with this agent's own edits). */
+    private fun locate(ref: LoginRef, hint: String = ""): AgentLogin {
+        if (ref.id.isNotEmpty()) {
+            val e = packageLogins().firstOrNull { it.id == ref.id }
+                ?: throw AgentException("no shared login with id ${ref.id}: vulti_get gives each login's id")
+            return find(e.host).firstOrNull { it.username == e.username }
+                ?: AgentLogin(hostOf(e.host), e.username, e.password, e.notes, e.id)
+        }
+        if (ref.site.isEmpty() || ref.username.isEmpty()) throw AgentException("give id, or site and username")
+        return find(ref.site).firstOrNull { it.username == ref.username }
+            ?: throw AgentException("no shared login for ${ref.username} on ${ref.site}: vulti_get lists them$hint")
+    }
+
+    /** Each of [refs] through [one]; what failed is reported, the rest go to the owner together. */
+    private fun batch(refs: List<LoginRef>, one: (LoginRef) -> AgentLogin): List<BatchResult> {
+        if (refs.isEmpty()) throw AgentException("no logins given")
+        if (refs.size > MAX_BATCH) throw AgentException("at most $MAX_BATCH logins in one call")
+        val made = ArrayList<AgentSave>()
+        collecting = made
+        val out = try {
+            refs.map { r ->
+                try {
+                    BatchResult(r, one(r), null)
+                } catch (e: AgentException) {
+                    BatchResult(r, null, e.message)
+                } catch (e: Exception) {
+                    BatchResult(r, null, e.message ?: e.javaClass.simpleName)
+                }
+            }
+        } finally {
+            collecting = null
+            saves.add(made, store.inboxIds())
+        }
+        if (out.any { it.error == null }) sendNow()
+        return out
+    }
+
+    /** While a batch runs: its saves, written to the log once at the end. */
+    private var collecting: MutableList<AgentSave>? = null
+
+    /** Runs [save] and remembers the inbox item it made as an [AgentSave]. */
+    private fun logged(kind: String, what: String, l: AgentLogin, newUsername: String = "", password: String? = null, save: () -> Unit) {
+        val before = store.inboxIds()
+        save()
+        val now = store.inboxIds()
+        val id = (now - before).singleOrNull() ?: return
+        val entry = AgentSave(id, System.currentTimeMillis(), kind, what, l.site, l.username, newUsername, l.id,
+            password?.let { AgentSave.checkOf(id, it) }.orEmpty())
+        collecting?.add(entry) ?: saves.add(listOf(entry), now)
+    }
     private fun requireMember() {
         if (!vaults.isMember()) throw AgentException(if (removed) "no longer shared: the owner removed this agent" else "nothing shared yet: run vulti-agent join with a share code")
     }
@@ -249,6 +422,9 @@ class RemoteAgent(
     companion object {
         /** How long the key stays open after each call's approval. */
         const val WINDOW_MS = 5_000L
+
+        /** The most logins one batch call takes. */
+        const val MAX_BATCH = 2_000
 
         /** A new password: [words] 2 to 5 words, or [length] 12 to 64 characters. */
         fun generate(words: Int? = null, length: Int? = null, symbols: Boolean = true): String {

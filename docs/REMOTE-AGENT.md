@@ -63,9 +63,10 @@ change the passwords. Locally: `./gradlew agentDist` in `desktop/`
 (desktop/README.md).
 
 ```sh
-vulti-agent join 'VULTI…'     # answer a share code (the owner confirms)
+vulti-agent join 'VULTI…'     # answer a share code (the owner confirms); says every 15 s it still waits, tries 3 times
 vulti-agent mcp               # the MCP server (stdio), with automatic sync
 vulti-agent status            # who shares with it, sites, unsynced saves
+vulti-agent --version         # the release it is (0.1.8)
 ```
 
 **Reaching the owner.** The share code carries the owner device's tailcat
@@ -84,15 +85,16 @@ locked"). A newer package comes back from an unlocked one.
 | Tool | Does |
 |---|---|
 | `vulti_list` | The shared sites, from the package (no passwords). A login it added shows once the owner took it in; `vulti_get` finds it at once. |
-| `vulti_get` {site} | The logins for that site (username, password, notes). |
+| `vulti_get` {site \| id} | The logins for that site (id, username, password, notes), or the one login with that id. Every tool that takes site and username takes `id` instead. |
 | `vulti_add` {site, username, password} | A new login, queued for the owner (refused when that username is already shared there: use `vulti_edit`). |
-| `vulti_edit` {site, username, password, new_username?} | A new password (or username) for a shared login, queued for the owner. |
-| `vulti_retire` {site, username} | Asks the owner to retire a shared login no longer used: it waits under their pending saves, and Retire there sets it aside on every device (SPEC.md 6.28). Nothing is deleted. |
-| `vulti_label` {site, username, label} | Labels a shared login so the owner can sort by it: finance, work, home, health, shopping, social, entertainment, travel, government, education or other, or a label of the owner's own (24 characters at most). The owner's Vulti applies it with nothing to review (SPEC.md 6.29). |
-| `vulti_note` {site, username, add \| replace + was} | A note on a shared login. `add`: one line (at most 500 characters, newlines made spaces) that goes under the owner's notes as they are when the owner keeps it; nothing else changes. `replace`: all of the notes, refused unless `was` is the notes exactly as `vulti_get` gave them. Agents are told to read first, add a line, and replace only rarely. The owner reviews it as "Note added: …" (SPEC.md 6.20). |
+| `vulti_edit` {id \| site + username, password, new_username?} | A new password (or username) for a shared login, queued for the owner. |
+| `vulti_retire` {id \| site + username, or logins} | `logins`: many at once (up to 2,000, each an id or {site, username}), one call. Asks the owner to retire a shared login no longer used: it waits under their pending saves, and Retire there sets it aside on every device (SPEC.md 6.28). Nothing is deleted. |
+| `vulti_label` {id \| site + username, label; or logins} | `logins`: many at once (up to 2,000, each an id or {id \| site + username, label?}), one call, `label` for those without their own. Labels a shared login so the owner can sort by it: finance, work, home, health, shopping, social, entertainment, travel, government, education or other, or a label of the owner's own (24 characters at most). The owner's Vulti applies it with nothing to review (SPEC.md 6.29). |
+| `vulti_note` {id \| site + username, add \| replace + was} | A note on a shared login. `add`: one line (at most 500 characters, newlines made spaces) that goes under the owner's notes as they are when the owner keeps it; nothing else changes. `replace`: all of the notes, refused unless `was` is the notes exactly as `vulti_get` gave them. Agents are told to read first, add a line, and replace only rarely. The owner reviews it as "Note added: …" (SPEC.md 6.20). |
 | `vulti_generate_password` {kind?, words?, length?, symbols?} | A new password, made on the server: 4 words by default, or `kind` "characters" (12 to 64, default 20). |
 | `vulti_need_code` {site} | What to ask the owner for a 2FA code. |
-| `vulti_status` | Who shares, when it last synced, saves not yet delivered. |
+| `vulti_status` | Its version, who shares, when it last synced, and each save it made (the newest 50): waiting to be delivered, delivered, or, where the owner's package shows it, kept (or kept as a second login: Keep both), with its save id. Saves are listed for 14 days after delivery (`saves.json`, no passwords: a new password only as a SHA-256 check). |
+| `vulti_cancel` {save} | Withdraws a save still waiting to be delivered; replace one by cancelling it and saving again. A cancelled edit puts the login here back to the owner's password, so it is only for a password the site never took. Refused when another edit of the same login waits too. |
 
 The tools' instructions tell the agent to save a new password with
 `vulti_edit` **before** submitting it on the site (so it is never lost),

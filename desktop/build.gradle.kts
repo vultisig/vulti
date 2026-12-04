@@ -19,7 +19,18 @@ plugins {
 }
 
 group = "com.vulti"
-version = "1.0.0"
+// The release's version: -PvultiVersion=0.1.7, else a v* tag CI builds, else
+// the last v* tag here (with "+dev" after it), else 0.0.0-dev. The app's About
+// and `vulti-agent --version` show it. The installers keep packageVersion.
+version = (findProperty("vultiVersion") as String?)
+    ?: System.getenv("GITHUB_REF_NAME")?.takeIf { System.getenv("GITHUB_REF_TYPE") == "tag" && it.startsWith("v") }?.removePrefix("v")
+    ?: try {
+        val p = ProcessBuilder("git", "describe", "--tags", "--match", "v[0-9]*").directory(rootDir).redirectErrorStream(true).start()
+        val out = p.inputStream.bufferedReader().readText().trim()
+        if (p.waitFor() != 0 || !out.startsWith("v")) null
+        else out.removePrefix("v").let { d -> Regex("^(.*)-\\d+-g[0-9a-f]+$").find(d)?.let { it.groupValues[1] + "+dev" } ?: d }
+    } catch (_: Exception) { null }
+    ?: "0.0.0-dev"
 
 kotlin {
     jvmToolchain(17)

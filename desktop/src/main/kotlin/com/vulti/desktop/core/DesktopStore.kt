@@ -209,6 +209,11 @@ class DesktopStore(val dir: Path) : DeviceStore {
     @Synchronized override fun inbox(): Map<String, ByteArray> =
         files(inboxDir).filter { !it.name.endsWith(NOTE) && !it.name.endsWith(META) && !it.name.endsWith(NOTES) }.associate { it.name to Files.readAllBytes(it) }
 
+    /** The inbox's item ids, without reading the items (a remote agent's list of what it has not delivered). */
+    @Synchronized fun inboxIds(): Set<String> = if (!inboxDir.isDirectory()) emptySet() else
+        Files.newDirectoryStream(inboxDir).use { d -> d.map { it.fileName.toString() } }
+            .filter { it.all(Char::isLetterOrDigit) }.toSet()
+
     override fun addInbox(item: ByteArray) = addInbox(item, null)
 
     /** The unsynced note is the item's name with ".note": written, listed and removed with it. */

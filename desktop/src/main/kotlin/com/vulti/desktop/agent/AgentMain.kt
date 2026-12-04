@@ -3,6 +3,7 @@
 //   vulti-agent [--dir DIR] [--name NAME] join 'VULTI…'
 //   vulti-agent [--dir DIR] mcp
 //   vulti-agent [--dir DIR] status
+//   vulti-agent --version
 //
 // stdout belongs to MCP in `mcp`: everything else goes to stderr.
 package com.vulti.desktop.agent
@@ -16,6 +17,7 @@ import kotlin.system.exitProcess
 private const val USAGE = """usage: vulti-agent [--dir DIR] [--name NAME] join '<share code>'
        vulti-agent [--dir DIR] mcp
        vulti-agent [--dir DIR] status
+       vulti-agent --version
 DIR defaults to ~/.vulti-agent. NAME (what the owner sees) is kept from join."""
 
 fun main(argv: Array<String>) {
@@ -28,6 +30,7 @@ fun main(argv: Array<String>) {
             "--dir" -> dir = Paths.get(argv.getOrNull(++i) ?: fail("--dir needs a folder"))
             "--name" -> name = argv.getOrNull(++i) ?: fail("--name needs a name")
             "-h", "--help" -> { System.err.println(USAGE); exitProcess(0) }
+            "-V", "--version" -> { println("vulti-agent $agentVersion"); exitProcess(0) }
             else -> rest += a
         }
         i++
@@ -42,7 +45,7 @@ fun main(argv: Array<String>) {
             RemoteAgent(dir, shown).use { agent ->
                 if (name != null || kept == null) Files.writeString(nameFile, shown)
                 System.err.println("Waiting for the owner to answer \"Share with $shown?\"…")
-                when (val o = agent.join(code)) {
+                when (val o = joinWithRetry(agent, code)) {
                     is Outcome.SharedBy -> println(if (o.updated) "Updated from ${o.from}." else "Shared by ${o.from}.")
                     Outcome.NotShared -> fail("Not shared.")
                     Outcome.NoLongerShared -> fail("No longer shared: the owner removed this agent.")
@@ -52,7 +55,7 @@ fun main(argv: Array<String>) {
             }
         }
         "mcp" -> RemoteAgent(dir, shown).use { agent ->
-            val mcp = AgentMcp(agent)
+            val mcp = AgentMcp(agent, agentVersion)
             agent.startSync()
             val out = System.out
             System.setOut(System.err) // nothing else may write to the MCP stream
@@ -74,6 +77,44 @@ fun main(argv: Array<String>) {
         else -> fail(USAGE)
     }
     exitProcess(0)
+}
+
+/** How many times join tries when the owner's device cannot be reached. */
+private const val JOIN_TRIES = 3
+
+/**
+ * Join, saying every 15 s that it is still waiting (so a caller that stops
+ * a quiet command keeps it), and trying again, up to [JOIN_TRIES] times,
+ * when it failed to reach the owner's device. A No from the owner is final.
+ */
+private fun joinWithRetry(agent: RemoteAgent, code: String): Outcome {
+    val started = System.currentTimeMillis()
+    val ticker = Thread {
+        try {
+            while (true) {
+                Thread.sleep(15_000)
+                System.err.println("Still waiting (${(System.currentTimeMillis() - started) / 1000} s): reaching the owner's device, " +
+                    "or for them to say Share…")
+            }
+        } catch (_: InterruptedException) {}
+    }.apply { isDaemon = true; start() }
+    try {
+        var o: Outcome = Outcome.NotShared
+        for (attempt in 1..JOIN_TRIES) {
+            o = agent.join(code)
+            if (o !is Outcome.Failed || attempt == JOIN_TRIES) break
+            System.err.println("Could not finish (${o.reason}); trying again (${attempt + 1} of $JOIN_TRIES)…")
+            Thread.sleep(3_000)
+        }
+        return o
+    } finally { ticker.interrupt() }
+}
+
+/** The release it is (build.gradle.kts `version`), from the resource the build writes. */
+val agentVersion: String by lazy {
+    try {
+        RemoteAgent::class.java.getResourceAsStream("/vulti-version.txt")?.use { it.readBytes().toString(Charsets.UTF_8).trim() }
+    } catch (_: Exception) { null }?.takeIf { it.isNotEmpty() } ?: "unknown"
 }
 
 private fun hostName(): String = try { java.net.InetAddress.getLocalHost().hostName.substringBefore('.') } catch (_: Exception) { "server" }

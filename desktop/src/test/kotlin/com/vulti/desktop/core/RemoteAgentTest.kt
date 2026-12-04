@@ -57,7 +57,7 @@ class RemoteAgentTest : LoopbackHarness() {
         @Suppress("UNCHECKED_CAST")
         val tools = ((Json.parseObject(mcp.handleLine("""{"jsonrpc":"2.0","id":1,"method":"tools/list"}""")!!)["result"] as JsonObject)["tools"] as List<JsonObject>)
             .map { it["name"] }
-        assertEquals(listOf("vulti_list", "vulti_get", "vulti_add", "vulti_edit", "vulti_retire", "vulti_label", "vulti_note", "vulti_generate_password", "vulti_need_code", "vulti_status"), tools)
+        assertEquals(listOf("vulti_list", "vulti_get", "vulti_add", "vulti_edit", "vulti_retire", "vulti_label", "vulti_note", "vulti_generate_password", "vulti_need_code", "vulti_status", "vulti_cancel"), tools)
 
         // Join: the owner shows the share code (as text: Copy code), the agent answers it, the owner says Share.
         d.model.openSettings()
@@ -118,7 +118,7 @@ class RemoteAgentTest : LoopbackHarness() {
             "a kept edit brings its second factor")
         assertTrue(eventually(20_000) { call(mcp, "vulti_list").first.contains("new.example") }, "the new login comes back in a package")
         assertTrue(call(mcp, "vulti_get", mapOf("site" to "mail.example")).first.contains(chars))
-        assertTrue(call(mcp, "vulti_status").first.startsWith("Shared by Test PC"))
+        assertTrue("Shared by Test PC" in call(mcp, "vulti_status").first)
 
         // Label (SPEC.md 6.29): applied by the owner's device at once, with nothing to review.
         assertTrue(call(mcp, "vulti_label", mapOf("site" to "mail.example", "username" to "bot@mail.example", "label" to "p".repeat(25))).second,
@@ -160,5 +160,78 @@ class RemoteAgentTest : LoopbackHarness() {
         d.model.resolve(retire, SaveResolution.Update(added.id))
         val retired = d.await("retired") { s -> s.entries.any { it.id == added.id && it.retiredAt != 0uL } }
         assertEquals("n3w-pw", retired.entries.single { it.id == added.id }.password, "nothing else changes")
+    }
+
+    /** The agent joins [d]'s vault with its share code; the owner says Share. */
+    private fun join(d: Desk, agent: RemoteAgent) {
+        d.model.openSettings()
+        d.screen<Screen.Settings>("settings")
+        d.model.showShareCode()
+        val code = d.screen<Screen.ShowCode>("share code") { it.title == "Scan with their device" }.qr
+        val joined = LinkedBlockingQueue<Outcome>()
+        thread(isDaemon = true) { joined.put(agent.join(code)) }
+        d.screen<Screen.ShareAsk>("asked")
+        d.model.answerShare(true)
+        assertTrue(joined.next() is Outcome.SharedBy)
+        d.screen<Screen.Sharing>("shared with") { it.end == true }
+        Thread.sleep(300)
+        d.model.done()
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun gotIds(json: String): List<String> = (Json.parse(json) as List<JsonObject>).map { it["id"] as String }
+
+    /** Save ids in vulti_status, newest first, with their lines. */
+    private fun statusSaves(mcp: AgentMcp): List<Pair<String, String>> =
+        call(mcp, "vulti_status").first.lines().filter { it.startsWith("- ") }.map { it.removePrefix("- ").substringBefore(" · ") to it }
+
+    @Test fun idsBatchLabelsStatusAndCancel() {
+        val (d, _, _) = newVault()
+        d.add("a.example", "alice-with-a-rather-long-name@a.example", "pw-a")
+        d.add("b.example", "bob", "pw-b")
+        d.add("c.example", "carol", "pw-c")
+        val ids = listOf("a.example", "b.example", "c.example").map { login(d.state.entries, it)!!.id }
+        ids.forEach { d.model.setShared(it, true) }
+        d.await("shared") { s -> ids.all { it in s.sharedIds } }
+        val agent = agent()
+        val mcp = AgentMcp(agent, "9.9.9")
+        join(d, agent)
+
+        // Get gives each login's id, and finds a login by it.
+        assertEquals(listOf(ids[0]), gotIds(call(mcp, "vulti_get", mapOf("site" to "a.example")).first))
+        assertTrue("pw-b" in call(mcp, "vulti_get", mapOf("id" to ids[1])).first)
+        assertTrue(call(mcp, "vulti_get", mapOf("id" to "nope")).second, "an unknown id is refused")
+
+        // One call labels many: by id, by site and username, each with its own label or the call's.
+        val (batch, batchErr) = call(mcp, "vulti_label", mapOf("label" to "finance", "logins" to listOf(
+            ids[0], mapOf("id" to ids[1], "label" to "work"), mapOf("site" to "c.example", "username" to "carol"), "nope")))
+        assertFalse(batchErr, batch)
+        assertTrue(batch.startsWith("Labelled 3 of 4") && "id nope" in batch, batch)
+        assertEquals(3, agent.unsynced())
+
+        // An edit by id, then cancelled before delivery: Get gives the owner's password again.
+        assertFalse(call(mcp, "vulti_edit", mapOf("id" to ids[1], "password" to "pw-b-new")).second)
+        assertTrue("pw-b-new" in call(mcp, "vulti_get", mapOf("id" to ids[1])).first)
+        val status = call(mcp, "vulti_status").first
+        assertTrue(status.startsWith("vulti-agent 9.9.9."), status)
+        val listed = statusSaves(mcp)
+        assertEquals(4, listed.size, status)
+        assertTrue(listed.all { "waiting to be delivered" in it.second }, status)
+        assertTrue("new password" in listed[0].second && "label Finance" in listed[3].second, status)
+        val (cancelled, cancelErr) = call(mcp, "vulti_cancel", mapOf("save" to listed[0].first))
+        assertFalse(cancelErr, cancelled)
+        assertTrue("pw-b\"" in call(mcp, "vulti_get", mapOf("id" to ids[1])).first, "the owner's password again")
+        assertTrue(call(mcp, "vulti_cancel", mapOf("save" to listed[0].first)).second, "only once")
+        assertEquals(3, agent.unsynced())
+
+        // Delivered: the labels apply with nothing to review; then an edit the owner keeps shows as kept.
+        agent.startSync()
+        d.await("labelled") { s -> listOf("finance", "work", "finance").zip(ids).all { (l, id) -> s.entries.single { it.id == id }.label == l } }
+        assertTrue(eventually { agent.unsynced() == 0 })
+        assertTrue(statusSaves(mcp).all { "delivered" in it.second }, call(mcp, "vulti_status").first)
+        assertFalse(call(mcp, "vulti_edit", mapOf("id" to ids[2], "password" to "pw-c-new")).second)
+        val pending = d.await("the edit waits") { s -> s.pending.any { it.host == "c.example" } }.pending.single { it.host == "c.example" }
+        d.model.resolve(pending, SaveResolution.Update(ids[2]))
+        assertTrue(eventually(20_000) { statusSaves(mcp).firstOrNull()?.second?.endsWith(" · kept") == true }, call(mcp, "vulti_status").first)
     }
 }

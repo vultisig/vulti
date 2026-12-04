@@ -5,7 +5,7 @@ package com.vulti.desktop.agent
 import com.vulti.engine.Json
 import com.vulti.engine.JsonObject
 
-class AgentMcp(private val agent: RemoteAgent, private val version: String = "1") {
+class AgentMcp(private val agent: RemoteAgent, private val version: String = agentVersion) {
 
     /** The reply line for one request line, or null for a notification. */
     fun handleLine(line: String): String? {
@@ -47,27 +47,39 @@ class AgentMcp(private val agent: RemoteAgent, private val version: String = "1"
             "vulti_list" -> agent.sites().let { s ->
                 if (s.isEmpty()) "No shared sites." else "Shared sites (${s.size}):\n" + s.joinToString("\n")
             }
-            "vulti_get" -> agent.get(arg(args, "site")).let { l ->
+            "vulti_get" -> (opt(args, "id")?.let { listOf(agent.byId(it)) } ?: agent.get(arg(args, "site"))).let { l ->
                 if (l.isEmpty()) "No shared login for ${arg(args, "site")}."
-                else Json.write(l.map { mapOf("site" to it.site, "username" to it.username, "password" to it.password, "notes" to it.notes) })
+                else Json.write(l.map { mapOf("id" to it.id, "site" to it.site, "username" to it.username, "password" to it.password, "notes" to it.notes) })
             }
             "vulti_add" -> agent.add(arg(args, "site"), arg(args, "username"), arg(args, "password"), secondFactor(args)).let {
                 "Saved ${it.username} on ${it.site}, queued for the owner (${agent.unsynced()} not yet delivered)."
             }
-            "vulti_edit" -> agent.edit(arg(args, "site"), arg(args, "username"), arg(args, "password"),
+            "vulti_edit" -> agent.edit(ref(args), arg(args, "password"),
                 args["new_username"] as? String, secondFactor(args)).let {
                 "Saved the new password for ${it.username} on ${it.site}. The owner keeps it or not; " +
                     "until then Get here gives the new one (${agent.unsynced()} not yet delivered)."
             }
-            "vulti_retire" -> agent.retire(arg(args, "site"), arg(args, "username")).let {
+            "vulti_retire" -> logins(args)?.let { refs ->
+                batchReply("Asked the owner to retire", agent.retireAll(refs.map { it.first })) +
+                    " Each waits under their pending saves until they Retire it or not; nothing is deleted."
+            } ?: agent.retire(ref(args)).let {
                 "Asked the owner to retire ${it.username} on ${it.site}. It waits under their pending saves until they " +
                     "Retire it or not; nothing is deleted (${agent.unsynced()} not yet delivered)."
             }
-            "vulti_label" -> arg(args, "label").let { l -> agent.label(arg(args, "site"), arg(args, "username"), l).let {
+            "vulti_label" -> logins(args)?.let { items ->
+                val all = opt(args, "label")
+                batchReply("Labelled", agent.labelAll(items.map { (r, l) -> r to (l ?: all ?: throw AgentException("each login needs a label, or give label for all")) })) +
+                    " The owner's Vulti applies them as they arrive, with nothing to review."
+            } ?: arg(args, "label").let { l -> agent.label(ref(args), l).let {
                 "Labelled ${it.username} on ${it.site} ${uniffi.vulti_ffi.loginLabelName(l)}. The owner's Vulti applies it " +
                     "when it next hears from you (${agent.unsynced()} not yet delivered)."
             } }
-            "vulti_note" -> agent.note(arg(args, "site"), arg(args, "username"),
+            "vulti_cancel" -> agent.cancel(arg(args, "save")).let {
+                "Cancelled: ${it.what} for ${it.username} on ${it.site}; it will not reach the owner." +
+                    (if (it.kind == "edit") " Get here gives the owner's password again." else "") +
+                    (if (it.kind == "add") " Get here may still find it until the owner's next update." else "")
+            }
+            "vulti_note" -> agent.note(ref(args),
                 args["add"] as? String, args["replace"] as? String, args["was"] as? String).let {
                 (if (args["add"] != null) "Added the line to the notes of ${it.username} on ${it.site}."
                 else "Replaced the notes of ${it.username} on ${it.site}.") +
@@ -92,7 +104,35 @@ class AgentMcp(private val agent: RemoteAgent, private val version: String = "1"
         text("Vulti: ${e.message ?: e.javaClass.simpleName}", isError = true)
     }
 
+    /** A batch call's `logins`: each an id, or site and username, with its own label if given. Null: not a batch call. */
+    private fun logins(args: JsonObject): List<Pair<LoginRef, String?>>? {
+        val list = args["logins"] as? List<*> ?: return null
+        return list.map { item ->
+            when (item) {
+                is String -> LoginRef(id = item) to null
+                is Map<*, *> -> {
+                    @Suppress("UNCHECKED_CAST") val o = item as JsonObject
+                    LoginRef(opt(o, "site").orEmpty(), opt(o, "username").orEmpty(), opt(o, "id").orEmpty()) to opt(o, "label")
+                }
+                else -> throw AgentException("each of logins is an id, or {\"id\"} or {\"site\",\"username\"}")
+            }
+        }
+    }
+
+    private fun batchReply(done: String, results: List<BatchResult>): String {
+        val ok = results.count { it.error == null }
+        val failed = results.filter { it.error != null }
+        return "$done $ok of ${results.size} (${agent.unsynced()} not yet delivered)." +
+            (if (failed.isEmpty()) "" else " Not done:\n" + failed.joinToString("\n") { "- ${it.ref}: ${it.error}" })
+    }
+
+    private fun ref(args: JsonObject): LoginRef =
+        opt(args, "id")?.let { LoginRef(id = it) } ?: LoginRef(arg(args, "site"), arg(args, "username"))
+
+    private fun opt(args: JsonObject, key: String): String? = (args[key] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+
     private fun status(): String = buildString {
+        append("vulti-agent $version. ")
         val by = agent.sharedBy
         append(when {
             agent.removed -> "No longer shared: the owner removed this agent."
@@ -105,6 +145,17 @@ class AgentMcp(private val agent: RemoteAgent, private val version: String = "1"
             if (n > 0) append(" They go when one of the owner's devices is unlocked with Vulti open.")
             val t = agent.lastUpdateMs
             append(if (t > 0) "\nLast reached the owner: ${java.time.Instant.ofEpochMilli(t)}." else "\nNot in touch with the owner since this started.")
+            val (states, earlier) = agent.saveStates()
+            if (states.isNotEmpty()) {
+                append("\nSaves (newest first; cancel a waiting one with vulti_cancel and its save id):")
+                states.take(STATUS_SAVES).forEach { st ->
+                    val s = st.save
+                    append("\n- ${s.id} · ${java.time.Instant.ofEpochMilli(s.atMs)} · ${s.what} · ${s.username} on ${s.site}" +
+                        (if (s.login.isNotEmpty()) " (id ${s.login})" else "") + " · ${st.state}")
+                }
+                if (states.size > STATUS_SAVES) append("\n…and ${states.size - STATUS_SAVES} older (${states.count { it.pending }} waiting in all).")
+            }
+            if (earlier > 0) append("\n$earlier waiting save(s) from before this list was kept: they cannot be listed or cancelled.")
         }
     }
 
@@ -120,6 +171,9 @@ class AgentMcp(private val agent: RemoteAgent, private val version: String = "1"
 
     companion object {
         val VERSIONS = listOf("2025-06-18", "2025-03-26", "2024-11-05")
+
+        /** The saves vulti_status lists. */
+        const val STATUS_SAVES = 50
 
         const val INSTRUCTIONS = "Vulti holds the logins the owner shared with you. " +
             "Get a login with vulti_get before signing in. When you change a password on a site: make it with " +
@@ -141,6 +195,20 @@ class AgentMcp(private val agent: RemoteAgent, private val version: String = "1"
 
         private fun str(d: String) = mapOf("type" to "string", "description" to d)
 
+        /** Which login: id, or site and username. */
+        private val WHICH = mapOf(
+            "id" to str("The login's id, as vulti_get gave it (instead of site and username)"),
+            "site" to str("The site, as vulti_get gave it"),
+            "username" to str("The login's username"),
+        )
+
+        /** A batch call's logins. */
+        private fun loginsProp(withLabel: Boolean) = mapOf("type" to "array", "maxItems" to RemoteAgent.MAX_BATCH,
+            "description" to "Instead of one login: many in one call (up to ${RemoteAgent.MAX_BATCH}), each an id, or {\"id\"} or " +
+                "{\"site\",\"username\"}" + (if (withLabel) ", with its own \"label\" if it differs from label" else ""),
+            "items" to mapOf("anyOf" to listOf(mapOf("type" to "string"), mapOf("type" to "object", "properties" to
+                (WHICH + if (withLabel) mapOf("label" to str("This login's label")) else emptyMap())))))
+
         /** The 2FA a site uses when it is not a code Vulti holds (SPEC.md 6.28): optional on vulti_add and vulti_edit. */
         private val SECOND_FACTOR_PROPS = mapOf(
             "second_factor" to mapOf("type" to "string", "enum" to uniffi.vulti_ffi.secondFactorMethods(),
@@ -150,37 +218,37 @@ class AgentMcp(private val agent: RemoteAgent, private val version: String = "1"
 
         val TOOLS = listOf(
             tool("vulti_list", "The sites shared with you (no passwords). A login you added shows once the owner took it in; vulti_get finds it at once."),
-            tool("vulti_get", "The shared logins for a site: username, password and notes. \"github\" finds every github site; \"github.com\" only that one.",
-                mapOf("site" to str("A site name or address")), listOf("site")),
+            tool("vulti_get", "The shared logins for a site: id, username, password and notes. \"github\" finds every github site; " +
+                "\"github.com\" only that one. Or one login by its id. Pass the id to the other tools when site and username are awkward.",
+                mapOf("site" to str("A site name or address"), "id" to str("Instead of site: a login's id"))),
             tool("vulti_add", "A new login in the shared list (a new account). The owner gets it by sync.",
                 mapOf("site" to str("The site's address"), "username" to str("The username or email"), "password" to str("The password"))
                     + SECOND_FACTOR_PROPS,
                 listOf("site", "username", "password")),
-            tool("vulti_edit", "A new password (or username) for a shared login. Call it before submitting the new password on the site. The owner keeps the change or not.",
-                mapOf("site" to str("The site, as vulti_get gave it"), "username" to str("The login's current username"),
-                    "password" to str("The new password"), "new_username" to str("Optional: a new username")) + SECOND_FACTOR_PROPS,
-                listOf("site", "username", "password")),
+            tool("vulti_edit", "A new password (or username) for a shared login. Call it before submitting the new password on the site. " +
+                "The owner keeps the change or not. Give id, or site and username.",
+                WHICH + mapOf("password" to str("The new password"), "new_username" to str("Optional: a new username")) + SECOND_FACTOR_PROPS,
+                listOf("password")),
             tool("vulti_retire", "Ask the owner to retire a shared login that is no longer used (an account closed or abandoned). " +
-                "It waits for the owner, who retires it or not; a retired login is set aside on every device, not deleted, and can be restored.",
-                mapOf("site" to str("The site, as vulti_get gave it"), "username" to str("The login's username")),
-                listOf("site", "username")),
+                "It waits for the owner, who retires it or not; a retired login is set aside on every device, not deleted, and can be restored. " +
+                "Give id, or site and username; or logins for many at once.",
+                WHICH + mapOf("logins" to loginsProp(false))),
             tool("vulti_label", "Label a shared login so the owner can sort by it: finance (banks, cards, payments, crypto), " +
                 "work, home (utilities, internet, phone plan, insurance, rent), health (doctors, pharmacies, fitness), shopping, " +
                 "social (social networks, messaging, forums), entertainment (streaming, games, music), " +
                 "travel (airlines, hotels, transport, maps), government (tax office, licences, benefits), education (schools, courses) " +
                 "or other (fits none). A label the owner already uses of their own may be given too (24 characters at most). " +
-                "Changes nothing else; the owner's Vulti applies it.",
-                mapOf("site" to str("The site, as vulti_get gave it"), "username" to str("The login's username"),
-                    "label" to str("A built-in label above, or one of the owner's own")),
-                listOf("site", "username", "label")),
+                "Changes nothing else; the owner's Vulti applies it, with nothing to review. Give id, or site and username; " +
+                "or logins for many at once (one call, not one per login).",
+                WHICH + mapOf("label" to str("A built-in label above, or one of the owner's own (for every login, with logins)"),
+                    "logins" to loginsProp(true))),
             tool("vulti_note", "A note on a shared login. add: one line appended under its notes (the usual way; " +
                 "nothing else changes). replace: all of the notes, only rarely and only with was, the notes exactly as " +
                 "vulti_get gave them. The owner keeps it or not.",
-                mapOf("site" to str("The site, as vulti_get gave it"), "username" to str("The login's username"),
+                WHICH + mapOf(
                     "add" to str("One line to append, at most $NOTE_LINE_MAX characters"),
                     "replace" to str("All the notes, replacing them (rarely)"),
-                    "was" to str("With replace: the notes as vulti_get gave them")),
-                listOf("site", "username")),
+                    "was" to str("With replace: the notes as vulti_get gave them"))),
             tool("vulti_generate_password", "A new strong password. Default: 4 words. kind \"characters\" with length 12-64 for sites that refuse words.",
                 mapOf("kind" to mapOf("type" to "string", "enum" to listOf("words", "characters")),
                     "words" to mapOf("type" to "integer", "minimum" to 2, "maximum" to 5),
@@ -188,7 +256,12 @@ class AgentMcp(private val agent: RemoteAgent, private val version: String = "1"
                     "symbols" to mapOf("type" to "boolean"))),
             tool("vulti_need_code", "A site asks for a 2FA code: what to ask the owner in your chat. Vulti never gives codes to agents.",
                 mapOf("site" to str("The site asking")), listOf("site")),
-            tool("vulti_status", "Who shares with you, saves not yet delivered to the owner, and the last contact."),
+            tool("vulti_status", "Who shares with you, this vulti-agent's version, the last contact, and each save you made: waiting to be " +
+                "delivered, delivered, or kept by the owner (as their shared logins show it), with its save id."),
+            tool("vulti_cancel", "Withdraw a save that is still waiting to be delivered (its save id from vulti_status). To replace one, " +
+                "cancel it, then save again. Cancel an edit only when the site never took its password: the login here goes back " +
+                "to the owner's password. A delivered save is the owner's to keep or not.",
+                mapOf("save" to str("The save id from vulti_status")), listOf("save")),
         )
     }
 }
