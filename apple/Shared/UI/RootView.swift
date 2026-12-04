@@ -875,7 +875,7 @@ struct FileCard: View {
                     .frame(maxWidth: .infinity, minHeight: 48)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
             .foregroundStyle(Palette.primary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -910,7 +910,7 @@ struct FoundLogins: View {
                         }
                         .foregroundStyle(Palette.primary)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                 }
                 card(one)
             }
@@ -989,7 +989,7 @@ struct FoundLogins: View {
                     .padding(.horizontal, 18).padding(.vertical, 14)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1020,7 +1020,7 @@ struct PaymentCardView: View {
             }
             row("Number", reveal ? spacedCardNumber(card.number) : "•••• " + String(card.number.filter(\.isNumber).suffix(4)), mono: !reveal) {
                 Button { reveal.toggle() } label: { icon(reveal ? "eye.slash" : "eye") }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                     .accessibilityLabel(reveal ? "Hide" : "Reveal")
                 copy(card.number, secret: true, label: "Copy number")
             }
@@ -1062,7 +1062,7 @@ struct PaymentCardView: View {
 
     private func copy(_ value: String, secret: Bool, label: String) -> some View {
         Button { Clipboard.copy(value, secret: secret) } label: { icon("doc.on.doc") }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
             .accessibilityLabel(label)
     }
 }
@@ -1124,7 +1124,7 @@ struct FoundItemView: View {
                         Button { if revealed.contains(r.key) { revealed.remove(r.key) } else { revealed.insert(r.key) } } label: {
                             icon(shown ? "eye.slash" : "eye")
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.press)
                         .accessibilityLabel(shown ? "Hide" : "Reveal")
                     }
                     copy(r.value, secret: r.secret, label: "Copy \(r.label.lowercased())")
@@ -1195,7 +1195,7 @@ struct FoundItemView: View {
 
     private func copy(_ value: String, secret: Bool, label: String) -> some View {
         Button { Clipboard.copy(value, secret: secret) } label: { icon("doc.on.doc") }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
             .accessibilityLabel(label)
     }
 }
@@ -1221,7 +1221,7 @@ struct LoginCard: View {
                 Spacer()
                 if let onEdit, !standalone {
                     Button("Edit", action: onEdit)
-                        .buttonStyle(.plain)
+                        .buttonStyle(.press)
                         .font(.body.weight(.semibold))
                         .foregroundStyle(Palette.primary)
                 }
@@ -1235,7 +1235,7 @@ struct LoginCard: View {
                 row("Password", reveal ? login.password : String(repeating: "•", count: 10), mono: !reveal) {
                     // Showing the password counts as a use, as a copy does.
                     Button { if !reveal { onCopy?() }; reveal.toggle() } label: { icon(reveal ? "eye.slash" : "eye") }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.press)
                         .accessibilityLabel(reveal ? "Hide" : "Reveal")
                     copy(login.password, secret: true, label: "Copy password")
                 }
@@ -1291,7 +1291,7 @@ struct LoginCard: View {
 
     private func copy(_ value: String, secret: Bool, label: String) -> some View {
         Button { Clipboard.copy(value, secret: secret); onCopy?() } label: { icon("doc.on.doc") }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
             .disabled(value.isEmpty)
             .accessibilityLabel(label)
     }
@@ -1306,29 +1306,40 @@ struct CodeAskSheet: View {
     let ask: AppModel.CodeAsk
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text(ask.host).font(.title2.weight(.semibold)).foregroundStyle(Palette.primary)
-            Text("\(ask.username.isEmpty ? "—" : ask.username) · \(ask.theirs.fixed ? "CVV" : "2FA")").font(.headline).foregroundStyle(Palette.onSurface)
-            if let code = model.codeAsk?.code {
-                TotpCardRow(totp: code, large: true)
-                    .background(Palette.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 16))
-            } else if model.codeAsk?.failed == true {
-                Text(ask.theirs.fixed ? "No CVV here for this card. It comes after this device's next unlock."
-                     : "No code here for this login. It comes after this device's next unlock.")
-                    .font(.callout).foregroundStyle(Palette.onSurfaceVariant)
-            } else {
-                Button { Task { await model.showCode() } } label: {
-                    Text(ask.theirs.fixed ? "Show CVV" : "Show code").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
+        // Centred, with room: the site and who, the code (or Show code), Done.
+        VStack(spacing: 28) {
+            VStack(spacing: 6) {
+                Text(ask.host).font(.title2.weight(.semibold)).foregroundStyle(Palette.primary)
+                Text("\(ask.username.isEmpty ? "—" : ask.username) · \(ask.theirs.fixed ? "CVV" : "2FA")")
+                    .font(.headline).foregroundStyle(Palette.onSurfaceVariant)
             }
-            Button("Done") { model.codeAsk = nil }
-                .frame(maxWidth: .infinity)
+            .multilineTextAlignment(.center)
+            VStack(spacing: 14) {
+                if let code = model.codeAsk?.code {
+                    TotpCardRow(totp: code, large: true)
+                        .background(Palette.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 20))
+                } else if model.codeAsk?.failed == true {
+                    Text(ask.theirs.fixed ? "No CVV here for this card. It comes after this device's next unlock."
+                         : "No code here for this login. It comes after this device's next unlock.")
+                        .font(.callout).foregroundStyle(Palette.onSurfaceVariant)
+                        .multilineTextAlignment(.center)
+                } else {
+                    Button { Task { await model.showCode() } } label: {
+                        Text(ask.theirs.fixed ? "Show CVV" : "Show code").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                }
+                Button("Done") { model.codeAsk = nil }
+                    .controlSize(.large)
+                    .frame(maxWidth: .infinity)
+            }
         }
-        .padding(24)
+        .padding(.horizontal, 32)
+        .padding(.top, 36)
+        .padding(.bottom, 28)
         #if os(macOS)
-        .frame(width: 360)
+        .frame(width: 400)
         #else
         .presentationDetents([.medium])
         #endif
@@ -1488,12 +1499,13 @@ struct TotpCardRow: View {
                         .font(.title3).foregroundStyle(Palette.onSurfaceVariant)
                         .frame(width: 32, height: 32).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
                 .disabled(code.isEmpty)
                 .accessibilityLabel("Copy code")
             }
         }
-        .padding(.horizontal, 18).padding(.vertical, 12)
+        // Large (Show code's card): room around the digits.
+        .padding(.horizontal, large ? 24 : 18).padding(.vertical, large ? 20 : 12)
         .onAppear(perform: refresh)
         .onReceive(tick) { _ in refresh() }
     }
@@ -1530,7 +1542,7 @@ struct ShareLines: View {
                         .multilineTextAlignment(.center)
                     Button("Use") { model.useOffer(offer) }.buttonStyle(SecondaryStyle())
                     Button("Not now") { model.putOff(offer) }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.press)
                         .foregroundStyle(Palette.primary)
                 }
                 .padding(16)
@@ -1553,7 +1565,7 @@ struct LeaveSharing: View {
             HStack(spacing: 8) {
                 Hint("Shared by \(from)")
                 Button("Leave") { leaving = true }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                     .font(.callout.weight(.semibold))
                     .foregroundStyle(Palette.error)
             }

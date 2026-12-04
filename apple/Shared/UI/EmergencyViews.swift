@@ -188,8 +188,9 @@ struct KeyActionStyle: ButtonStyle {
             .foregroundStyle(Palette.primary)
             .padding(.horizontal, 12)
             .frame(height: 44)
-            .opacity(enabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
+            .opacity(enabled ? 1 : 0.4)
             .contentShape(Rectangle())
+            .pressEffect(configuration.isPressed)
     }
 }
 
@@ -234,7 +235,7 @@ struct EmergencyPictureScreen: View {
                                     .frame(width: 40, height: 40)
                                     .background(Palette.primary, in: Circle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.press)
                             .padding(8)
                             .accessibilityLabel("Choose another picture") }
                         }
@@ -307,7 +308,7 @@ struct PictureChoice: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: Self.thumb), spacing: 10)], spacing: 10) {
                     ForEach(0 ..< KeyGallery.count, id: \.self) { i in
                         Button { model.hideInGallery(i) } label: { tile(i) }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.press)
                             .accessibilityLabel("\(KeyGallery.style(i)) picture \(i + 1)")
                     }
                 }
@@ -676,7 +677,7 @@ struct EmergencyOpenView: View {
             VStack(spacing: 8) {
                 Primary("Open", action: submit).disabled(!valid)
                 Button("Cancel", role: .cancel) { model.done() }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                     .foregroundStyle(Palette.primary)
                     .frame(width: PageButton.width, height: 44)
                     .contentShape(Rectangle())

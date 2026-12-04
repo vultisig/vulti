@@ -209,7 +209,7 @@ struct VaultList: View {
                             .frame(width: 28, height: 28)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                     .accessibilityLabel("Back to \(up.isEmpty ? "Files" : FileTree.name(up))")
                     // A file dropped here goes up a folder.
                     .fileDropTarget(up, model: model)
@@ -350,7 +350,7 @@ struct VaultList: View {
                             }
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.press)
                         .accessibilityLabel("\(loginLabelName(label: g.label)), \(g.entries.count)")
                         .accessibilityHint(folded ? "Shows this label's logins" : "Hides this label's logins")
                     }
@@ -587,7 +587,7 @@ struct VaultList: View {
                             LinkStatus(linkedTo: model.linkedTo, lastSync: model.lastSync)
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.press)
                         .accessibilityHint("Shows the code your other device scans to open")
                     }
                 }
@@ -706,7 +706,7 @@ struct WithMePill: View {
                 .overlay(Capsule().stroke(Palette.primary, lineWidth: 1))
                 .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .accessibilityAddTraits(on ? .isSelected : [])
         .animation(.smooth(duration: 0.2), value: on)
     }
@@ -770,7 +770,7 @@ struct FileExplorer<Row: View>: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .fileDropTarget(p, model: model)
         .accessibilityIdentifier("folder-" + p)
         .swipeActions(edge: .trailing) {
@@ -1849,7 +1849,7 @@ struct RenameVaultView: View {
             VStack(spacing: 8) {
                 Primary("Rename", action: submit).disabled(!valid)
                 Button("Cancel", role: .cancel, action: cancel)
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                     .foregroundStyle(Palette.primary)
                     .frame(width: PageButton.width, height: 44)
                     .contentShape(Rectangle())
@@ -2029,7 +2029,7 @@ struct LetterTiles: View {
             .background(on ? Palette.primary : Palette.surfaceContainer, in: RoundedRectangle(cornerRadius: 10))
             .contentShape(RoundedRectangle(cornerRadius: 10))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .accessibilityLabel("\(spoken), \(count)")
         .accessibilityAddTraits(on ? .isSelected : [])
     }
@@ -2063,7 +2063,7 @@ struct ModeSwitch: View {
                 .background(on ? Palette.primary : Color.clear, in: Capsule())
                 .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .accessibilityLabel(name)
         .accessibilityAddTraits(on ? .isSelected : [])
     }

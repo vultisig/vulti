@@ -71,7 +71,7 @@ struct AddCodeSheet: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
     }
 
     /// The normal + form, with the code and what the link says filled in.

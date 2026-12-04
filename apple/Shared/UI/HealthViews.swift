@@ -310,7 +310,7 @@ struct HealthPage: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
             if issue == .unused {
                 Button(HealthWords.retire) { model.setRetired(e, true) }
                     .buttonStyle(.borderless).font(.caption).foregroundStyle(Palette.primary)

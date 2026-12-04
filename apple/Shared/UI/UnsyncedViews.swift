@@ -20,7 +20,7 @@ struct UnsyncedLabel: View {
                         .frame(minHeight: 28)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
                 .transition(.opacity)
             }
         }
@@ -35,7 +35,7 @@ struct UnsyncedLabel: View {
                     .frame(minHeight: 32)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
             .transition(.opacity)
         } else if model.hasMain, let at = model.lockedSync {
             // Nothing waiting: the last automatic sync while locked, in the same place.

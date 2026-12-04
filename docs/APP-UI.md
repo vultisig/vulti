@@ -1443,13 +1443,13 @@ answers "No vault".
 - **The login's 2FA** (the popup's page for the login it got, which it
   also opens on while the tab stays on that site; not on the first page).
   The login has a code and none is showing (not got yet, or **Expired.**):
-  **Get 2FA code**, a Get of that login (a fresh check, a fresh code). A
-  member's shared login whose code the owner keeps: **Ask owner for
-  code** (SPEC.md 6.30), then "Asking the owner's devices…" until the
-  code comes, which the popup fills into the page's code field and shows
-  with its seconds left and Copy; or "Declined." / "No answer." with Ask
-  again. It has none: **Save 2FA code**, onto that login. Neither until a Get says
-  which.
+  **Get 2FA code**, under **Edit**, a Get of that login (a fresh check, a
+  fresh code); not until a Get says it has one. A member's shared login
+  whose code the owner keeps: **Ask owner for code** (SPEC.md 6.30), then
+  "Asking the owner's devices…" until the code comes, which the popup
+  fills into the page's code field and shows with its seconds left and
+  Copy; or "Declined." / "No answer." with Ask again. **Save 2FA code** is
+  on the login's **Edit** page, under Save, onto that login.
 - **Save 2FA code** = a site's "set up an authenticator app" page, saved
   onto the login without a phone, like an Edit. The extension takes a
   picture of the visible tab, cut to the square images that could be a QR

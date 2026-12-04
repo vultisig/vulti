@@ -33,7 +33,7 @@ struct Quiet: View {
     }
     var body: some View {
         Button(title, role: .cancel, action: action)
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
             .font(.body.weight(.medium))
             .foregroundStyle(Palette.primary)
             .frame(width: width, height: 44)
@@ -390,6 +390,34 @@ struct ButtonPair<Content: View>: View {
     }
 }
 
+/// What every button does under the finger, so no tap is blind: it
+/// shrinks a little and dims while held, and on iPhone a light tick
+/// as it goes down.
+extension View {
+    @ViewBuilder func pressEffect(_ pressed: Bool, dim: Double = 0.55) -> some View {
+        let shown = self.opacity(pressed ? dim : 1)
+            .scaleEffect(pressed ? 0.95 : 1)
+            .animation(.easeOut(duration: pressed ? 0.06 : 0.18), value: pressed)
+        #if os(iOS)
+        shown.sensoryFeedback(.impact(weight: .light, intensity: 0.7), trigger: pressed) { _, now in now }
+        #else
+        shown
+        #endif
+    }
+}
+
+/// A plain button (an icon, a word, a whole row) that still answers the
+/// tap: in place of `.plain`, which gives no sign at all on the Mac.
+struct PressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.pressEffect(configuration.isPressed)
+    }
+}
+
+extension ButtonStyle where Self == PressStyle {
+    static var press: PressStyle { PressStyle() }
+}
+
 /// The filled, rounded primary button, as on Android.
 struct PrimaryStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
@@ -401,6 +429,7 @@ struct PrimaryStyle: ButtonStyle {
             .foregroundStyle(Palette.onPrimary)
             .background(Palette.primary.opacity(enabled ? (configuration.isPressed ? 0.85 : 1) : 0.4), in: Capsule())
             .contentShape(Capsule())
+            .pressEffect(configuration.isPressed, dim: 0.8)
     }
 }
 
@@ -419,6 +448,7 @@ struct GetStyle: ButtonStyle {
             .foregroundStyle(Palette.onPrimary)
             .background(Palette.primary.opacity(enabled ? (configuration.isPressed ? 0.85 : 1) : 0.4), in: Capsule())
             .contentShape(Capsule())
+            .pressEffect(configuration.isPressed, dim: 0.8)
     }
 }
 
@@ -436,8 +466,9 @@ struct SecondaryStyle: ButtonStyle {
             // A plain word unless filled (over the camera): an outline would
             // echo the rounded fields and clash with them.
             .background(filled ? Palette.surface : Color.clear, in: Capsule())
-            .opacity(enabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
+            .opacity(enabled ? 1 : 0.4)
             .contentShape(Capsule())
+            .pressEffect(configuration.isPressed)
     }
 }
 
@@ -454,6 +485,7 @@ struct PlusStyle: ButtonStyle {
             .frame(width: GetStyle.width, height: GetStyle.height)
             .background(Palette.primary.opacity(enabled ? (configuration.isPressed ? 0.85 : 1) : 0.4), in: Capsule())
             .contentShape(Capsule())
+            .pressEffect(configuration.isPressed, dim: 0.8)
     }
 }
 
@@ -467,8 +499,9 @@ struct WordStyle: ButtonStyle {
             .lineLimit(1)
             .foregroundStyle(Palette.primary)
             .frame(minWidth: 120, minHeight: 44)
-            .opacity(enabled ? (configuration.isPressed ? 0.5 : 1) : 0.4)
+            .opacity(enabled ? 1 : 0.4)
             .contentShape(Rectangle())
+            .pressEffect(configuration.isPressed)
     }
 }
 
@@ -505,7 +538,7 @@ struct CapsuleField: View {
                         .font(.title3)
                         .foregroundStyle(Palette.onSurfaceVariant)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
                 .accessibilityLabel(reveal ? "Hide" : "Show")
             } else if !text.isEmpty {
                 Button { text = "" } label: {
@@ -513,7 +546,7 @@ struct CapsuleField: View {
                         .font(.title3)
                         .foregroundStyle(Palette.onSurfaceVariant)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
                 .accessibilityLabel("Clear")
             }
         }

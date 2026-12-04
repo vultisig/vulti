@@ -138,7 +138,7 @@ struct HelpButton: View {
                 .frame(width: 32, height: 32)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .accessibilityLabel("Help: \(topic.title)")
         .sheet(isPresented: $showing) { HelpSheet(topic: topic).vultiTheme() }
     }

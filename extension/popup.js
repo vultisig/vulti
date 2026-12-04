@@ -98,15 +98,14 @@ function hideCode() {
   $("code").hidden = true;
 }
 
-// The login page's 2FA buttons: Get 2FA code when the login has a code and
-// none shows (not got yet, or run out), Save 2FA code when it has none.
-// Neither while that is not known (Get tells).
+// Get 2FA code, under Edit: the login has a code and none shows (not got
+// yet, or run out). Not while that is not known (Get tells). Save 2FA code
+// is on the Edit page.
 function codeButtons() {
   const showing = !$("code").hidden && !$("code").classList.contains("expired");
   const owners = current?.ownerCode === true;
   $("account-code-get").hidden = owners || !(current?.hasCode === true && !showing);
   $("ask-code").hidden = !owners || showing || asking;
-  $("add-code").hidden = owners || current?.hasCode !== false;
 }
 
 // A login shared with this device whose code its owner keeps (docs/SPEC.md
@@ -426,8 +425,8 @@ async function saveCode(username, button) {
   }
   const why = reply.error === "no-code" ? "That isn't a setup key." : reply.error;
   if (!$("code-page").hidden && !$("code-form").hidden) return show($("code-status"), why, true);
-  page("account-page");
-  show($("account-status"), why, true);
+  page("edit-page");
+  show($("edit-status"), why, true);
 }
 
 // Several logins on this site: which one gets the code.
@@ -447,18 +446,19 @@ function pickCodeLogin(usernames) {
 }
 
 // Save 2FA code, from the login's page: onto that login.
+// Save 2FA code, from the Edit page: onto the login being edited.
 $("add-code").addEventListener("click", () => {
-  show($("account-status"), "");
+  show($("edit-status"), "");
   codeText = "";
-  saveCode(current?.username || "", $("add-code"));
+  saveCode(editing?.username ?? current?.username ?? "", $("add-code"));
 });
-$("code-back").addEventListener("click", () => page("account-page"));
+$("code-back").addEventListener("click", () => page("edit-page"));
 $("code-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   codeText = $("code-key").value.trim();
   show($("code-status"), "");
   $("code-save").disabled = true;
-  await saveCode(current?.username || "", null);
+  await saveCode(editing?.username ?? current?.username ?? "", null);
   $("code-save").disabled = false;
 });
 $("back").addEventListener("click", () => page("home"));

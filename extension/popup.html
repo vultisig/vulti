@@ -105,6 +105,8 @@
 
       .bar { display: flex; align-items: center; gap: 4px; margin: -4px 0 0 -8px; }
       .bar b { font-size: 15px; }
+      .bar-end { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; }
+      .bar-end .word { white-space: nowrap; }
       label { display: block; font-size: 12px; color: var(--muted); margin: 0 0 4px 4px; }
       .field { display: flex; align-items: center; background: var(--field); border: 1px solid var(--line);
                border-radius: 12px; padding: 0 4px 0 12px; }
@@ -114,6 +116,11 @@
       .field .word { font-size: 12px; }
       form { display: flex; flex-direction: column; gap: 10px; }
       [hidden] { display: none !important; }
+      /* Every button answers the click: it sinks a little and darkens while held. */
+      button { transition: transform 0.12s ease-out, filter 0.12s ease-out, background-color 0.12s ease-out; }
+      button:not(:disabled):active { transform: scale(0.96); filter: brightness(0.85); transition-duration: 0.04s; }
+      .row:not(:disabled):active { transform: scale(0.985); background: var(--tonal); }
+      .word:not(:disabled):active, .quiet:not(:disabled):active { background: var(--tonal); }
     </style>
   </head>
   <body>
@@ -179,7 +186,13 @@
           <svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6" /></svg>
         </button>
         <b id="account-name"></b>
-        <button id="account-edit" class="word" style="margin-left: auto" hidden>Edit</button>
+        <!-- Edit, and under it Get 2FA code when the login has a code and none shows. -->
+        <div class="bar-end">
+          <button id="account-edit" class="word" hidden>Edit</button>
+          <button id="account-code-get" class="word" hidden>
+            <span class="label">Get 2FA code</span><span class="spin" hidden></span>
+          </button>
+        </div>
       </div>
       <div class="center" id="account-busy" hidden><span class="spin"></span></div>
       <p class="done" id="account-filled" hidden></p>
@@ -198,19 +211,10 @@
         <div class="meter"><i id="code-bar"></i></div>
       </div>
 
-      <!-- This login's 2FA: Get 2FA code when it has one and none shows, Save 2FA code when it has none. -->
-      <button id="account-code-get" class="pill tonal" hidden>
-        <svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg>
-        <span class="label">Get 2FA code</span><span class="spin" hidden></span>
-      </button>
       <!-- A login shared with this device whose code its owner keeps: ask the owner's devices for it (docs/SPEC.md 6.30). -->
       <button id="ask-code" class="pill tonal" hidden>
         <svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg>
         <span class="label">Ask owner for code</span><span class="spin" hidden></span>
-      </button>
-      <button id="add-code" class="pill quiet" hidden>
-        <svg viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2" /></svg>
-        <span class="label">Save 2FA code</span><span class="spin" hidden></span>
       </button>
 
       <p class="status" id="account-status" hidden></p>
@@ -238,6 +242,11 @@
             <button type="button" id="edit-reveal" class="word">Show</button>
           </div></div>
         <button class="pill primary" id="edit-save">Save</button>
+        <!-- Save 2FA code onto this login: the page's QR, or a setup key typed in. -->
+        <button type="button" id="add-code" class="pill quiet">
+          <svg viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2" /></svg>
+          <span class="label">Save 2FA code</span><span class="spin" hidden></span>
+        </button>
         <p class="status" id="edit-status" hidden></p>
       </form>
     </main>

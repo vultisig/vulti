@@ -4,6 +4,10 @@
 
 package com.vulti.app.ui
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import android.app.Activity
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedContent
@@ -248,13 +252,26 @@ private val ButtonWidth = 240.dp
 private val ButtonHeight = 56.dp
 internal val PageButton = Modifier.width(ButtonWidth).heightIn(min = ButtonHeight)
 
+/** What every page button does under the finger, so no tap is blind: it
+ *  shrinks a little while held, on top of the ripple, and a light tick. */
+@Composable
+internal fun rememberPress(): Pair<MutableInteractionSource, Modifier> {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.95f else 1f, tween(if (pressed) 60 else 180), label = "press")
+    val haptic = LocalHapticFeedback.current
+    LaunchedEffect(pressed) { if (pressed) haptic.performHapticFeedback(HapticFeedbackType.VirtualKey) }
+    return source to Modifier.graphicsLayer { scaleX = scale; scaleY = scale }
+}
+
 /** The one prominent button of a screen. */
 @Composable
 internal fun Primary(text: String, onClick: () -> Unit, icon: ImageVector? = null, enabled: Boolean = true) {
+    val (press, shrink) = rememberPress()
     Button(
         onClick = onClick,
         enabled = enabled,
-        modifier = PageButton,
+        interactionSource = press, modifier = shrink.then(PageButton),
         contentPadding = PaddingValues(horizontal = 32.dp, vertical = 12.dp),
     ) {
         if (icon != null) {
@@ -304,7 +321,8 @@ private fun CancelButton(onClick: () -> Unit) {
 /** The way out of a screen (Cancel, Not now): a gold word under the Primary, smaller than it. */
 @Composable
 private fun Quiet(text: String, onClick: () -> Unit, width: androidx.compose.ui.unit.Dp = ButtonWidth) {
-    TextButton(onClick = onClick, modifier = Modifier.width(width).heightIn(min = 48.dp)) {
+    val (press, shrink) = rememberPress()
+    TextButton(onClick = onClick, interactionSource = press, modifier = shrink.then(Modifier.width(width).heightIn(min = 48.dp))) {
         Text(text, style = MaterialTheme.typography.titleSmall)
     }
 }
@@ -314,7 +332,8 @@ private fun Quiet(text: String, onClick: () -> Unit, width: androidx.compose.ui.
 internal fun Secondary(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
                       icon: ImageVector? = null) {
     // A plain word, no outline: an outline would echo the rounded fields and clash with them.
-    TextButton(onClick = onClick, enabled = enabled, modifier = modifier.then(PageButton)) {
+    val (press, shrink) = rememberPress()
+    TextButton(onClick = onClick, enabled = enabled, interactionSource = press, modifier = shrink.then(modifier.then(PageButton))) {
         if (icon != null) {
             Icon(icon, contentDescription = null, Modifier.size(22.dp))
             Spacer(Modifier.width(10.dp))
@@ -326,7 +345,8 @@ internal fun Secondary(text: String, onClick: () -> Unit, modifier: Modifier = M
 /** A word in gold with no outline (the home screen's Scan and Unlock). */
 @Composable
 private fun Word(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null) {
-    TextButton(onClick = onClick, modifier = modifier.heightIn(min = 48.dp).widthIn(min = 120.dp)) {
+    val (press, shrink) = rememberPress()
+    TextButton(onClick = onClick, interactionSource = press, modifier = shrink.then(modifier.heightIn(min = 48.dp).widthIn(min = 120.dp))) {
         if (icon != null) {
             Icon(icon, contentDescription = null, Modifier.size(22.dp))
             Spacer(Modifier.width(8.dp))
@@ -910,21 +930,30 @@ internal fun FixedRow(label: String, value: String) {
  */
 @Composable
 private fun CodeAskScreen(s: Screen.CodeAsk, a: Actions) = CenteredPage {
-    Text(s.host, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
-    Text(listOf(s.username, if (s.cvv) "CVV" else "2FA").filter { it.isNotEmpty() }.joinToString(" · "),
-        style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Spacer(Modifier.height(24.dp))
-    val code = s.code
-    when {
-        code != null -> Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
-            TotpRow(code, a, large = true)
+    // Wider margins than the page's own, the site and who above, the code or Show code, then Done.
+    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(32.dp)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(s.host, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+            Text(listOf(s.username, if (s.cvv) "CVV" else "2FA").filter { it.isNotEmpty() }.joinToString(" · "),
+                style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center)
         }
-        s.failed -> Hint(if (s.cvv) "No CVV here for this card. It comes after this device's next unlock."
-            else "No code here for this login. It comes after this device's next unlock.")
-        else -> Primary(if (s.cvv) "Show CVV" else "Show code", { a.showCode(s.host, s.username) })
+        val code = s.code
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            when {
+                code != null -> Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                    TotpRow(code, a, large = true)
+                }
+                s.failed -> Hint(if (s.cvv) "No CVV here for this card. It comes after this device's next unlock."
+                    else "No code here for this login. It comes after this device's next unlock.")
+                else -> Primary(if (s.cvv) "Show CVV" else "Show code", { a.showCode(s.host, s.username) })
+            }
+            Secondary("Done", { a.home() })
+        }
     }
-    Spacer(Modifier.height(16.dp))
-    Secondary("Done", { a.home() })
 }
 
 /**

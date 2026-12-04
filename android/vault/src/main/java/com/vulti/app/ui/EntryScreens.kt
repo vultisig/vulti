@@ -478,7 +478,9 @@ internal fun TotpRow(totp: Totp, a: Actions? = null, sent: Boolean? = null,
             kotlinx.coroutines.delay(1000)
         }
     }
-    Row(Modifier.fillMaxWidth().padding(start = Gutter, end = 4.dp, top = 10.dp, bottom = 10.dp),
+    // Large (Show code's card): room around the digits.
+    Row(Modifier.fillMaxWidth().padding(start = if (large) 24.dp else Gutter, end = if (large) 12.dp else 4.dp,
+            top = if (large) 20.dp else 10.dp, bottom = if (large) 20.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -4,6 +4,9 @@
 // never wider than reads well, centred in the window.
 package com.vulti.desktop.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
@@ -107,10 +110,21 @@ const val DASH = "—"
 const val SHARED = "shared"
 const val DECOY = "decoy"
 
+/** What every page button does under the finger, so no tap is blind: it
+ *  shrinks a little while held, on top of the ripple. */
+@Composable
+internal fun rememberPress(): Pair<MutableInteractionSource, Modifier> {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.95f else 1f, tween(if (pressed) 60 else 180), label = "press")
+    return source to Modifier.graphicsLayer { scaleX = scale; scaleY = scale }
+}
+
 /** The one prominent button of a screen. */
 @Composable
 fun Primary(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true) {
-    Button(onClick = onClick, enabled = enabled, modifier = modifier.then(PageButton),
+    val (press, shrink) = rememberPress()
+    Button(onClick = onClick, enabled = enabled, interactionSource = press, modifier = shrink.then(modifier.then(PageButton)),
         contentPadding = PaddingValues(horizontal = 32.dp, vertical = 10.dp)) {
         if (icon != null) {
             Icon(icon, contentDescription = null, Modifier.size(20.dp))
@@ -124,7 +138,8 @@ fun Primary(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, ic
 @Composable
 fun Secondary(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector? = null,
               color: Color? = null) {
-    TextButton(onClick = onClick, enabled = enabled, modifier = modifier.then(PageButton),
+    val (press, shrink) = rememberPress()
+    TextButton(onClick = onClick, enabled = enabled, interactionSource = press, modifier = shrink.then(modifier.then(PageButton)),
         colors = if (color != null) ButtonDefaults.textButtonColors(contentColor = color) else ButtonDefaults.textButtonColors()) {
         if (icon != null) {
             Icon(icon, contentDescription = null, Modifier.size(20.dp))
@@ -137,7 +152,8 @@ fun Secondary(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, 
 /** A word in gold with no outline (the home screen's Scan and Unlock). */
 @Composable
 fun Word(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true) {
-    TextButton(onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = 44.dp).widthIn(min = 110.dp)) {
+    val (press, shrink) = rememberPress()
+    TextButton(onClick = onClick, enabled = enabled, interactionSource = press, modifier = shrink.then(modifier.heightIn(min = 44.dp).widthIn(min = 110.dp))) {
         if (icon != null) {
             Icon(icon, contentDescription = null, Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
@@ -149,7 +165,8 @@ fun Word(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon:
 /** A small action in a row or a bar: Edit, Save, Remove. */
 @Composable
 fun Small(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, color: Color? = null) {
-    TextButton(onClick = onClick, enabled = enabled, modifier = modifier,
+    val (press, shrink) = rememberPress()
+    TextButton(onClick = onClick, enabled = enabled, interactionSource = press, modifier = shrink.then(modifier),
         colors = if (color != null) ButtonDefaults.textButtonColors(contentColor = color) else ButtonDefaults.textButtonColors()) {
         Text(text, style = MaterialTheme.typography.titleSmall)
     }
