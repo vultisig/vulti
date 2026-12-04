@@ -145,6 +145,14 @@ class UiFlowTest {
             onNodeWithTag("group-all").assertDoesNotExist()
             val order = listOf("group-label-finance", "row-a1", "group-label-shopping", "row-a3", "group-label-none", "row-a2").map(::top)
             assertEquals(order.sorted(), order, "Finance, its login, Shopping, its login, then No label")
+            // A group folds from its header, and opens again.
+            onNodeWithTag("group-label-finance").performClick()
+            mainClock.advanceTimeBy(300)
+            onNodeWithTag("row-a1").assertDoesNotExist()
+            onNodeWithTag("row-a3").assertExists()
+            onNodeWithTag("group-label-finance").performClick()
+            mainClock.advanceTimeBy(300)
+            onNodeWithTag("row-a1").assertExists()
         }
     }
 

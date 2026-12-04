@@ -70,6 +70,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -198,6 +199,8 @@ internal fun VaultList(state: UiState, a: Actions) {
                 withMe && state.withMeOnly -> SharedWithMe(state, a)
                 empty -> EmptyVault()
                 else -> {
+                  // Sort Label: the groups folded from their header (kept while the app runs).
+                  var foldedLabels by rememberSaveable { mutableStateOf("") }
                   LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
                     if (state.pending.isNotEmpty()) item(key = "pending") { PendingBanner(state.pending.size, a) }
                     // The shared filter is where sharing is run from: the share code and who gets what, above its list.
@@ -221,10 +224,12 @@ internal fun VaultList(state: UiState, a: Actions) {
                     if (long) longListItems(recent, secs, row) { site -> a.openSitePage(site.host) }
                     else if (view.labels != null) view.labels.forEachIndexed { i, g ->
                         // Sort Label: a group a label, headed by its name, as Recent and All are.
+                        val folded = foldKey(g.label) in foldedSet(foldedLabels)
                         item(key = "group:label:${g.label}") {
-                            GroupHeader(g.name, Modifier.padding(start = 16.dp, end = 16.dp, top = if (i == 0) 0.dp else RECENT_GROUP_GAP))
+                            GroupHeader(g.name, Modifier.padding(start = 16.dp, end = 16.dp, top = if (i == 0) 0.dp else RECENT_GROUP_GAP),
+                                count = g.entries.size, folded = folded) { foldedLabels = toggleFold(foldedLabels, g.label) }
                         }
-                        items(g.entries, key = { it.id }) { e -> VaultRow(e, state, a, firstId = flat.firstOrNull()?.id, recent = e.id in recentIds) }
+                        if (!folded) items(g.entries, key = { it.id }) { e -> VaultRow(e, state, a, firstId = flat.firstOrNull()?.id, recent = e.id in recentIds) }
                     }
                     else if (recent.isEmpty() || recent.size == flat.size) items(flat, key = { it.id }) { e -> VaultRow(e, state, a, firstId = flat.firstOrNull()?.id, recent = e.id in recentIds) }
                     else {
@@ -419,14 +424,32 @@ internal fun RecentMark(modifier: Modifier = Modifier) =
 /** The space between a list's Recent group and the rest (APP-UI.md "Recent groups"). */
 internal val RECENT_GROUP_GAP = 20.dp
 
-/** The header over a group of sort Label: the label's name, drawn as "All" is. */
+/**
+ * The header over a group of sort Label: the label's name, drawn as "All" is.
+ * With [onToggle] it folds the group: a chevron (right folded, down open) and its [count].
+ */
 @Composable
-internal fun GroupHeader(title: String, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 6.dp)
+internal fun GroupHeader(title: String, modifier: Modifier = Modifier, count: Int? = null, folded: Boolean = false,
+                         onToggle: (() -> Unit)? = null) {
+    val tap = if (onToggle == null) Modifier
+        else Modifier.clickable(onClickLabel = if (folded) "Show $title" else "Hide $title") { onToggle() }
+    Row(modifier.fillMaxWidth().then(tap).padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 6.dp)
         .semantics(mergeDescendants = true) { heading() }, verticalAlignment = Alignment.CenterVertically) {
+        if (onToggle != null) Icon(Icons.Chevron, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(end = 4.dp).size(18.dp).rotate(if (folded) 0f else 90f))
         Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (count != null) {
+            Spacer(Modifier.weight(1f))
+            Text("$count", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
+
+/** Sort Label's folded groups, by label ("none" for No label), as one saveable string. */
+internal fun foldedSet(raw: String): Set<String> = raw.split(',').filter { it.isNotEmpty() }.toSet()
+internal fun foldKey(label: String) = label.ifEmpty { "none" }
+internal fun toggleFold(raw: String, label: String): String =
+    foldedSet(raw).let { s -> if (foldKey(label) in s) s - foldKey(label) else s + foldKey(label) }.sorted().joinToString(",")
 
 /** The header over a list's Recent group ("Recent", with the clock) or over the rest ("All"). */
 @Composable

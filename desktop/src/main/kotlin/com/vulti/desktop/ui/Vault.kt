@@ -189,6 +189,8 @@ private fun PasswordRows(state: UiState, a: DesktopActions) {
     val labels = remember(state.visible, state.sort) { if (state.sort == Sort.LABEL) labelGroups(state.visible) else null }
     val flat = remember(state.visible, recent, long, labels) { if (long || labels != null) state.visible else recentFirst(state.visible, recent) }
     val recentIds = remember(recent) { recent.mapTo(HashSet()) { it.id } }
+    // Sort Label: the groups folded from their header (kept while the app runs).
+    var foldedLabels by remember { mutableStateOf("") }
     LazyColumn(Modifier.fillMaxSize().testTag("list"), contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 88.dp)) {
         // Password health: the whole vault's logins only, once there is a report.
         val health = state.health
@@ -202,10 +204,12 @@ private fun PasswordRows(state: UiState, a: DesktopActions) {
         if (long) longListItems(recent, secs, row) { site -> a.openSitePage(site.host) }
         else if (labels != null) labels.forEachIndexed { i, g ->
             // A group a label, headed by its name, as Recent and All are.
+            val folded = foldKey(g.label) in foldedSet(foldedLabels)
             item(key = "group:label:${g.label}") {
-                GroupHeader(g.name, Modifier.padding(top = if (i == 0) 0.dp else RECENT_GROUP_GAP).testTag("group-label-${g.label.ifEmpty { "none" }}"))
+                GroupHeader(g.name, Modifier.padding(top = if (i == 0) 0.dp else RECENT_GROUP_GAP).testTag("group-label-${g.label.ifEmpty { "none" }}"),
+                    count = g.entries.size, folded = folded) { foldedLabels = toggleFold(foldedLabels, g.label) }
             }
-            items(g.entries, key = { it.id }) { e ->
+            if (!folded) items(g.entries, key = { it.id }) { e ->
                 EntryRow(e, state, a, recent = e.id in recentIds)
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             }
@@ -467,14 +471,32 @@ internal fun RecentMark(modifier: Modifier = Modifier) =
 /** The gap between a list's Recent group and the rest (docs/APP-UI.md "Recent groups"). */
 internal val RECENT_GROUP_GAP = 20.dp
 
-/** The header over a group of sort Label: the label's name, drawn as "All" is. */
+/**
+ * The header over a group of sort Label: the label's name, drawn as "All" is.
+ * With [onToggle] it folds the group: a chevron (right folded, down open) and its [count].
+ */
 @Composable
-internal fun GroupHeader(title: String, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 6.dp)
+internal fun GroupHeader(title: String, modifier: Modifier = Modifier, count: Int? = null, folded: Boolean = false,
+                         onToggle: (() -> Unit)? = null) {
+    val tap = if (onToggle == null) Modifier
+        else Modifier.clickable(onClickLabel = if (folded) "Show $title" else "Hide $title") { onToggle() }
+    Row(modifier.fillMaxWidth().then(tap).padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 6.dp)
         .semantics(mergeDescendants = true) { heading() }, verticalAlignment = Alignment.CenterVertically) {
+        if (onToggle != null) Icon(Icons.Chevron, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(end = 4.dp).size(18.dp).rotate(if (folded) 0f else 90f))
         Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (count != null) {
+            Spacer(Modifier.weight(1f))
+            Text("$count", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
+
+/** Sort Label's folded groups, by label ("none" for No label), as one saveable string. */
+internal fun foldedSet(raw: String): Set<String> = raw.split(',').filter { it.isNotEmpty() }.toSet()
+internal fun foldKey(label: String) = label.ifEmpty { "none" }
+internal fun toggleFold(raw: String, label: String): String =
+    foldedSet(raw).let { s -> if (foldKey(label) in s) s - foldKey(label) else s + foldKey(label) }.sorted().joinToString(",")
 
 /** No label, then the labels in menu order (`loginLabels`); the current one ticked. */
 @Composable

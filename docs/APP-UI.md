@@ -480,7 +480,10 @@ Unlock: Add vault takes its place (Apple devices and Android).
   changed**, **Label**. Label groups the list under each label's heading,
   in menu order (Finance, Work, Shopping, Social, Entertainment, Travel,
   Other), then **No label**; Name order inside a group. Files, codes and
-  items go under No label.
+  items go under No label. There is no Recent group: every row sits under
+  its label. Each heading shows its count and folds or opens its group
+  (a chevron: right folded, down open); the iPhone and Mac remember the
+  folded ones, Android and desktop while the app runs.
 - **Label** (SPEC.md 6.29): a login's detail shows a Label row, a menu of
   No label and the seven labels that saves at once; the edit form has the
   same menu.

@@ -62,6 +62,8 @@ struct VaultList: View {
     @State private var openLetter: String?
     /// A flat list (a search, another sort or pill) draws this many rows; Show more adds to it.
     @State private var flatShown = EntryList.flatFirst
+    /// Sort Label's groups the user folded, by label ("none" for No label), kept on this device.
+    @AppStorage("list.collapsedLabels") private var collapsedLabels = ""
     /// Passwords (everything but files) or Files, the file explorer.
     @State private var mode: ListMode = .passwords
     /// The folder the explorer shows ("" for the top).
@@ -320,18 +322,36 @@ struct VaultList: View {
             let recentIds = list.recentIds
             let rows = Array(all.prefix(flatShown))
             let recentRows = rows.filter { recentIds.contains($0.id) }
-            if !recentRows.isEmpty {
+            // Sort Label has no Recent group: every row is under its label, No label last.
+            if !recentRows.isEmpty && sort != .label {
                 Section {
                     ForEach(recentRows, id: \.id) { e in entryRow(e, recent: true).id("recent:" + e.id) }
                 } header: { RecentMark.header }
             }
             if sort == .label {
                 // Grouped by label in menu order, No label last; empty groups not shown.
-                ForEach(EntryList.labelGroups(rows.filter { !recentIds.contains($0.id) }), id: \.label) { g in
+                // A group folds and unfolds from its header.
+                ForEach(EntryList.labelGroups(rows), id: \.label) { g in
+                    let folded = isFolded(g.label)
                     Section {
-                        ForEach(g.entries, id: \.id) { e in entryRow(e) }
+                        if !folded {
+                            ForEach(g.entries, id: \.id) { e in entryRow(e, recent: recentIds.contains(e.id)) }
+                        }
                     } header: {
-                        Text(loginLabelName(label: g.label))
+                        Button { setFolded(g.label, !folded) } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "chevron.right")
+                                    .rotationEffect(.degrees(folded ? 0 : 90))
+                                    .font(.caption.weight(.semibold))
+                                Text(loginLabelName(label: g.label))
+                                Spacer()
+                                Text("\(g.entries.count)").foregroundStyle(.secondary)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("\(loginLabelName(label: g.label)), \(g.entries.count)")
+                        .accessibilityHint(folded ? "Shows this label's logins" : "Hides this label's logins")
                     }
                 }
             }
@@ -439,6 +459,17 @@ struct VaultList: View {
                 Text("\(logins.count) accounts").font(.caption).foregroundStyle(.secondary)
             }
         }
+    }
+
+    private func isFolded(_ label: String) -> Bool {
+        collapsedLabels.split(separator: ",").contains(Substring(label.isEmpty ? "none" : label))
+    }
+
+    private func setFolded(_ label: String, _ on: Bool) {
+        let key = label.isEmpty ? "none" : label
+        var set = Set(collapsedLabels.split(separator: ",").map(String.init))
+        if on { set.insert(key) } else { set.remove(key) }
+        collapsedLabels = set.sorted().joined(separator: ",")
     }
 
     /// Long lists (docs/APP-UI.md): Recent, letter sections, site rows and
