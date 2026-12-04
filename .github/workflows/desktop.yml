@@ -162,10 +162,11 @@ jobs:
           name: test-reports-${{ matrix.res }}
           path: desktop/build/reports/tests/
 
-  # vulti-agent (docs/REMOTE-AGENT.md) for AI agents on Linux servers, apart
-  # from the desktop job so a release does not wait on the app's tests: the
-  # release asset vulti-agent-linux-<arch>.tar.gz with the core and libtailcat
-  # for that Linux, after its own test (RemoteAgentTest) and a start check.
+  # vulti-agent (docs/REMOTE-AGENT.md) for AI agents on their own machine,
+  # apart from the desktop job so a release does not wait on the app's tests:
+  # the release asset vulti-agent-<os>-<arch>.tar.gz with the core and
+  # libtailcat for that OS, after its own test (RemoteAgentTest) and a start
+  # check.
   agent:
     strategy:
       fail-fast: false
@@ -174,10 +175,27 @@ jobs:
           - os: ubuntu-24.04
             jna: linux-x86-64
             res: linux-x64
+            lib: libvulti_ffi.so
           - os: ubuntu-24.04-arm
             jna: linux-aarch64
             res: linux-arm64
+            lib: libvulti_ffi.so
+          - os: macos-15
+            jna: darwin-aarch64
+            res: macos-arm64
+            lib: libvulti_ffi.dylib
+          - os: macos-15-intel
+            jna: darwin-x86-64
+            res: macos-x64
+            lib: libvulti_ffi.dylib
+          - os: windows-2025
+            jna: win32-x86-64
+            res: windows-x64
+            lib: vulti_ffi.dll
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -197,7 +215,7 @@ jobs:
           cargo build -p vulti-ffi
           cargo build --release -p vulti-ffi
           mkdir -p "desktop/native/${{ matrix.jna }}"
-          cp target/release/libvulti_ffi.so "desktop/native/${{ matrix.jna }}/"
+          cp "target/release/${{ matrix.lib }}" "desktop/native/${{ matrix.jna }}/"
           sh scripts/build-tailcat.sh host
 
       - name: Test and pack
@@ -206,7 +224,8 @@ jobs:
           ./gradlew test --tests com.vulti.desktop.core.RemoteAgentTest agentTar -PagentRes=${{ matrix.res }} --no-daemon
           t=$(mktemp -d)
           tar xzf build/dist/vulti-agent-${{ matrix.res }}.tar.gz -C "$t"
-          "$t/vulti-agent/bin/vulti-agent" --dir "$t/state" status | grep -q "Nothing shared yet"
+          if [ "$RUNNER_OS" = Windows ]; then run="$t/vulti-agent/bin/vulti-agent.cmd"; else run="$t/vulti-agent/bin/vulti-agent"; fi
+          "$run" --dir "$t/state" status | grep -q "Nothing shared yet"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -253,6 +272,9 @@ jobs:
           ls -la dist
           test -f dist/vulti-agent-linux-x64.tar.gz
           test -f dist/vulti-agent-linux-arm64.tar.gz
+          test -f dist/vulti-agent-macos-arm64.tar.gz
+          test -f dist/vulti-agent-macos-x64.tar.gz
+          test -f dist/vulti-agent-windows-x64.tar.gz
           python3 src/scripts/changelog-entry.py "$TAG" > notes.md
           gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "Vulti $TAG" --notes-file notes.md --generate-notes --latest
       - name: Update vulti.org

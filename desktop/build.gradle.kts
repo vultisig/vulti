@@ -191,7 +191,8 @@ for ((kind, tasksNamed) in listOf("deb" to listOf("packageDeb", "packageReleaseD
 
 // vulti-agent (docs/REMOTE-AGENT.md): the desktop's engine without its window,
 // for an AI agent's server. `./gradlew agentDist` puts it in
-// build/vulti-agent: lib/*.jar and bin/vulti-agent (needs Java 17+).
+// build/vulti-agent: lib/*.jar, bin/vulti-agent and bin/vulti-agent.cmd for
+// Windows (needs Java 17+).
 // Only what the engine needs: no window on a server, so no Compose or Skia.
 val agentRuntime by configurations.creating
 dependencies {
@@ -208,15 +209,16 @@ val agentDist by tasks.registering(Sync::class) {
         from(agentRuntime)
     }
     into("bin") {
-        from(project.file("packaging/agent/vulti-agent"))
+        from(project.file("packaging/agent/vulti-agent"), project.file("packaging/agent/vulti-agent.cmd"))
         filePermissions { unix("rwxr-xr-x") }
     }
 }
 
 // The release asset: vulti-agent-<os>-<arch>.tar.gz (one folder, vulti-agent/),
 // with the core and libtailcat for the OS it is built on. CI builds it on each
-// Linux runner (-PagentRes=linux-x64 / linux-arm64); releases attach it, and
-// the Mac's Password Health prompt downloads it from releases/latest.
+// runner (-PagentRes=linux-x64, linux-arm64, macos-arm64, macos-x64,
+// windows-x64); releases attach them, and the Mac's Password Health prompt
+// downloads the Linux ones from releases/latest.
 val agentTar by tasks.registering(Tar::class) {
     val res = (findProperty("agentRes") as String?) ?: run {
         val os = System.getProperty("os.name").lowercase()

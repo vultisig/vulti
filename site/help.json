@@ -727,7 +727,7 @@
      },
      {
       "ul": [
-       "`curl -fsSL https://github.com/vultisig/vulti/releases/latest/download/vulti-agent-linux-x64.tar.gz | tar xz` (on ARM: `vulti-agent-linux-arm64.tar.gz`)",
+       "`curl -fsSL https://github.com/vultisig/vulti/releases/latest/download/vulti-agent-linux-x64.tar.gz | tar xz` (on ARM: `vulti-agent-linux-arm64.tar.gz`; on a Mac: `vulti-agent-macos-arm64.tar.gz` or `macos-x64`; on Windows: `vulti-agent-windows-x64.tar.gz`, run with `vulti-agent\\bin\\vulti-agent.cmd`)",
        "`vulti-agent join '<share code>'`",
        "`vulti-agent mcp`, the MCP server its agent connects to"
       ]
@@ -761,7 +761,7 @@
       "p": "No password crosses the MCP connection. A page can still hold the filled passwords, so an agent that reads field values or runs script in the page could see them; its instructions tell it not to, but nothing enforces that."
      },
      {
-      "p": "**Server.** `vulti-agent` is a command-line Vulti member for Linux. It joins like a phone, holds a package of the shared logins under software keys in `~/.vulti-agent`, and syncs with your devices over the local network or tailcat. Tools: `vulti_list`, `vulti_get`, `vulti_add`, `vulti_edit`, `vulti_retire`, `vulti_label`, `vulti_note`, `vulti_generate_password`, `vulti_need_code`, `vulti_status`, `vulti_cancel`. Retire and label take up to 2,000 logins in one call. `vulti_note` adds one line under the owner's notes, and replaces them only if it read them first. `vulti_need_code` waits up to 90 seconds for your answer. `vulti_status` shows each save it made, waiting, delivered or kept, and `vulti_cancel` withdraws one not yet delivered. It sees every password it is given, and a server with no user check means whoever can read that folder has them."
+      "p": "**Server.** `vulti-agent` is a command-line Vulti member for Linux, Mac and Windows. It joins like a phone, holds a package of the shared logins under software keys in `~/.vulti-agent`, and syncs with your devices over the local network or tailcat. Tools: `vulti_list`, `vulti_get`, `vulti_add`, `vulti_edit`, `vulti_retire`, `vulti_label`, `vulti_note`, `vulti_generate_password`, `vulti_need_code`, `vulti_status`, `vulti_cancel`. Retire and label take up to 2,000 logins in one call. `vulti_note` adds one line under the owner's notes, and replaces them only if it read them first. `vulti_need_code` waits up to 90 seconds for your answer. `vulti_status` shows each save it made, waiting, delivered or kept, and `vulti_cancel` withdraws one not yet delivered. It sees every password it is given, and a server with no user check means whoever can read that folder has them."
      }
     ]
    },
@@ -1069,6 +1069,7 @@
        "Windows and Linux show a login's password history.",
        "Windows and Linux add a 2FA code from a picture of the site's QR code.",
        "On Windows and Linux, the extension lists logins you used lately under Recent.",
+       "**vulti-agent for Mac and Windows,** beside Linux.",
        "**One-device vaults open with the picture key.** Unlock asks for the key, and the QR code is the backup, behind **Lost your key? Use your code**. Adding a second device makes a new emergency key, saved and checked on both devices as at a two-device setup.",
        "**Ask the owner for a 2FA code.** A person or agent you share a login with chooses **Ask for code**, in the app, the browser extension or `vulti-agent`. Your devices show **Send code** and **Decline**, and a locked device needs your other device to approve too."
       ]
