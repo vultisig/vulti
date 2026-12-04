@@ -170,7 +170,7 @@
        "**Mac:** System Settings, General, AutoFill & Passwords for Safari and apps. For Chrome, Brave and Firefox, add the Vulti extension.",
        "**Android:** set Vulti as the autofill service. Passkeys need Android 14.",
        "**Windows and Linux:** add the extension to Chrome, Edge, Brave, Chromium or Firefox.",
-       "**Extension:** click the Vulti button or press Ctrl+Shift+L (Cmd+Shift+L on a Mac), then approve.",
+       "**Extension:** click the Vulti button or press Ctrl+Shift+L (Cmd+Shift+L on a Mac), then approve. On a login's page it also gets or saves that login's 2FA code.",
        "**Cards (Mac, Windows, Linux):** on a checkout page, the extension offers **Fill card** while the vault is unlocked. Approve, pick a card if you have several, and it fills the number, expiry, CVV and name. It never submits the form.",
        "**Share sheet:** share a page to Vulti, then choose **Get** or **New login**."
       ]
@@ -237,6 +237,7 @@
        "**Find:** search, sort or filter.",
        "Logins are grouped by main domain, so `beta.example.com` is under `example.com`. Several accounts on one site share a row.",
        "Lists show **Recent** first, then **All**. Large vaults then show letter tiles.",
+       "**Label** a login Finance, Work, Home, Health, Shopping, Social, Entertainment, Travel, Government, Education or Other, or give it **Your own…** label. Sort by **Label** groups the list, and each heading shows its count and folds its group.",
        "**Password history** keeps the last 10 passwords.",
        "Each login, item and file shows when it was last used, on any of your devices.",
        "A login's **Use** card shows how often you used it, mostly on which device, with a bar for each month.",
@@ -302,10 +303,11 @@
       "ul": [
        "Edit a login, add a code, then scan the setup QR code or type the key.",
        "Or choose Vulti under \"Set Up Codes In\" (Apple), or open the setup link with Vulti (Android). In a browser, the extension's **Save 2FA code** reads the QR code on the page.",
+       "On a login's page, the extension shows **Get 2FA code** when the login has a code, and **Save 2FA code** when it has none. A code never goes on a passkey.",
        "After a Get, the code reads \"On your other device: open Vulti there\". Your other device shows **Show code**: approve, and the code appears with a countdown and Copy.",
        "An unlocked vault shows the code directly.",
        "Turn on **Code on one device** in a login's Edit form to have every device show and fill its code alone, as other managers do.",
-       "Shared logins and agents never get codes."
+       "People and agents you share a login with don't hold its code. They choose **Ask for code**, and your devices show **Send code** and **Decline**. A locked device needs your other device to approve too."
       ]
      }
     ],
@@ -319,6 +321,9 @@
      },
      {
       "p": "Browser fill and AutoFill have no second device at hand, so they fill a code only for a login set to **Code on one device**."
+     },
+     {
+      "p": "A member's ask goes to every device of yours it reaches. An unlocked device sends the current code after one user check. A locked one sends its piece to your other device, whose own approval joins the two, so a code still needs two of your devices. The member gets only that code, in memory until it runs out, and each code sent is in the activity log. One open ask per member and login, at most 10 an hour, each gone after 2 minutes."
      }
     ]
    },
@@ -670,7 +675,7 @@
       "p": "For another account on the same computer, use Settings, Sharing, **Share**. For an AI agent on a server, see [AI agents](#agents)."
      },
      {
-      "p": "**The other person** can Get, AutoFill and add logins, which come back to you. They can't unlock or browse your vault, or see notes, files or 2FA codes. **Leave** removes the shared logins."
+      "p": "**The other person** can Get, AutoFill and add logins, which come back to you. They see each shared login's notes. When a site wants a 2FA code, they choose **Ask for code** and you send it from your devices. They can't unlock or browse your vault, or see files. **Leave** removes the shared logins."
      },
      {
       "ul": [
@@ -690,7 +695,7 @@
       "p": "The vault log has one sharing record (members and shared entries), writable only while unlocked. Members have a device key but no key share."
      },
      {
-      "p": "The owner seals a package of the shared logins (no notes or files) to the member's hybrid device key. The member builds a quick store from it, so it can only look up one site at a time."
+      "p": "The owner seals a package of the shared logins, with their notes and no files, to the member's hybrid device key. The member builds a quick store from it, so it can only look up one site at a time."
      },
      {
       "p": "Member saves are proposals sealed to `E`. New logins become entries, and changes wait for the owner. Phones get packages over a session started from the QR code, then by automatic sync. Other accounts on the computer get them through a shared folder."
@@ -728,7 +733,7 @@
       ]
      },
      {
-      "p": "Confirm with **Share** when your device asks. The bot can then get, add and edit those logins. Its edits wait for you under pending saves. When a site asks it for a 2FA code, it asks you in its chat."
+      "p": "Confirm with **Share** when your device asks. The bot can then get, add and edit those logins. Its edits wait for you under pending saves. When a site asks it for a 2FA code, it asks your devices, and you choose **Send code**. It can also read a login's notes and add a line under them, label logins, and ask you to retire ones not used."
      },
      {
       "p": "**What you can ask.**"
@@ -747,7 +752,7 @@
     "image": null,
     "tech": [
      {
-      "p": "**Mac.** The agent's MCP client starts `vulti-mcp`, a helper inside Vulti.app, over stdio. It holds no keys and forwards each JSON-RPC message to the app over a local socket that only that helper may use. Tools: `vulti_request_access`, `vulti_list_logins`, `vulti_start_rotation`, `vulti_arm_fill`, `vulti_rotation_status`, `vulti_commit_rotation`, `vulti_abort_rotation`, `vulti_end_session`."
+      "p": "**Mac.** The agent's MCP client starts `vulti-mcp`, a helper inside Vulti.app, over stdio. It holds no keys and forwards each JSON-RPC message to the app over a local socket that only that helper may use. Tools: `vulti_request_access`, `vulti_list_logins`, `vulti_start_rotation`, `vulti_arm_fill`, `vulti_rotation_status`, `vulti_commit_rotation`, `vulti_abort_rotation`, `vulti_retire`, `vulti_set_label`, `vulti_set_second_factor`, `vulti_note`, `vulti_end_session`."
      },
      {
       "p": "`vulti_list_logins` returns sites and usernames, never passwords. `vulti_start_rotation` makes a new password and saves it at once as a pending save, so it is in the vault and synced before any site sees it. `vulti_arm_fill` lets the extension fill that login once, for two minutes, into a page whose host is the login's site: the current password into the current field and the new one into the new and confirm fields. The extension reports which fields it filled, not their values. Commit makes the new password the login's password and moves the old one to its history."
@@ -756,7 +761,7 @@
       "p": "No password crosses the MCP connection. A page can still hold the filled passwords, so an agent that reads field values or runs script in the page could see them; its instructions tell it not to, but nothing enforces that."
      },
      {
-      "p": "**Server.** `vulti-agent` is a command-line Vulti member for Linux. It joins like a phone, holds a package of the shared logins under software keys in `~/.vulti-agent`, and syncs with your devices over the local network or tailcat. Tools: `vulti_list`, `vulti_get`, `vulti_add`, `vulti_edit`, `vulti_generate_password`, `vulti_need_code`, `vulti_status`. It sees every password it is given, and a server with no user check means whoever can read that folder has them."
+      "p": "**Server.** `vulti-agent` is a command-line Vulti member for Linux. It joins like a phone, holds a package of the shared logins under software keys in `~/.vulti-agent`, and syncs with your devices over the local network or tailcat. Tools: `vulti_list`, `vulti_get`, `vulti_add`, `vulti_edit`, `vulti_retire`, `vulti_label`, `vulti_note`, `vulti_generate_password`, `vulti_need_code`, `vulti_status`, `vulti_cancel`. Retire and label take up to 2,000 logins in one call. `vulti_note` adds one line under the owner's notes, and replaces them only if it read them first. `vulti_need_code` waits up to 90 seconds for your answer. `vulti_status` shows each save it made, waiting, delivered or kept, and `vulti_cancel` withdraws one not yet delivered. It sees every password it is given, and a server with no user check means whoever can read that folder has them."
      }
     ]
    },
@@ -1054,6 +1059,14 @@
     "use": [
      {
       "p": "Downloads and every commit are on [GitHub releases](https://github.com/vultisig/vulti/releases)."
+     },
+     {
+      "h": "Next release"
+     },
+     {
+      "ul": [
+       "**Ask the owner for a 2FA code.** A person or agent you share a login with chooses **Ask for code**, in the app, the browser extension or `vulti-agent`. Your devices show **Send code** and **Decline**, and a locked device needs your other device to approve too."
+      ]
      },
      {
       "h": "0.1.9 · 4 December 2026"
