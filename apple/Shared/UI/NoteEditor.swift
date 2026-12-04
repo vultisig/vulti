@@ -1,0 +1,1117 @@
+// Notes (docs/APP-UI.md "Notes"): a secure note is Markdown, written in
+// a page like Apple's Notes. The editor shows the Markdown as you type it:
+// headings large, **bold** bold, a checklist's box tappable, links in gold,
+// the marks themselves faint. The text saved is the Markdown, word for
+// word, so every app and agent reads the same note.
+import PhotosUI
+import SwiftUI
+#if os(iOS)
+import UIKit
+typealias NoteFont = UIFont
+typealias NoteColor = UIColor
+typealias NoteImage = UIImage
+#else
+import AppKit
+typealias NoteFont = NSFont
+typealias NoteColor = NSColor
+typealias NoteImage = NSImage
+#endif
+
+extension NSAttributedString.Key {
+    /// On a checklist's `- [ ]`: where its `[` is, for a tap to tick it.
+    static let noteCheck = NSAttributedString.Key("vultiNoteCheck")
+    /// On a link's text: where it goes.
+    static let noteLink = NSAttributedString.Key("vultiNoteLink")
+    /// On a picture's line: the file entry it shows.
+    static let notePicture = NSAttributedString.Key("vultiNotePicture")
+}
+
+/// What a tap or click landed on.
+enum NoteHit {
+    case check(Int)
+    case link(URL)
+}
+
+/// The Markdown a note understands, and how the editor shows it.
+enum NoteMarkdown {
+    // A line's own mark: 1 indent, 2 heading #s, 3-4 checklist (bullet,
+    // state), 5 bullet, 6-7 number and its . or ), 8 quote >s.
+    static let lineMark = try! NSRegularExpression(
+        pattern: #"^([ \t]*)(?:(#{1,6})[ \t]+|([-*+])[ \t]+\[([ xX])\](?:[ \t]+|$)|([-*+])[ \t]+|(\d{1,9})([.)])[ \t]+|(>+)[ \t]?)"#)
+    private static let rule = try! NSRegularExpression(pattern: #"^[ \t]*([-*_])(?:[ \t]*\1){2,}[ \t]*$"#)
+    /// A picture: `![](vulti:<file entry id>)` on a line of its own.
+    static let picture = try! NSRegularExpression(pattern: #"^!\[[^\]\n]*\]\(vulti:([A-Za-z0-9_-]{1,64})\)[ \t]*$"#)
+    private static let tableRow = try! NSRegularExpression(pattern: #"^[ \t]*\|.*\|[ \t]*$"#)
+    private static let tableMarks = try! NSRegularExpression(pattern: #"[|:]|(?<=\|)[ \t]*-{3,}[ \t]*(?=\|)"#)
+    private static let code = try! NSRegularExpression(pattern: #"`([^`\n]+)`"#)
+    private static let image = try! NSRegularExpression(pattern: #"!\[([^\]\n]*)\]\(([^)\s]+)\)"#)
+    private static let link = try! NSRegularExpression(pattern: #"(?<!!)\[([^\]\n]+)\]\(([^)\s]+)\)"#)
+    private static let bold = try! NSRegularExpression(pattern: #"(\*\*|__)(?=\S)(.+?)(?<=\S)\1"#)
+    private static let italic = try! NSRegularExpression(
+        pattern: #"(?<![*\w])\*(?=[^\s*])(.+?)(?<=[^\s*])\*(?!\*)|(?<![_\w])_(?=[^\s_])(.+?)(?<=[^\s_])_(?!\w)"#)
+    private static let strike = try! NSRegularExpression(pattern: #"~~(?=\S)(.+?)(?<=\S)~~"#)
+    private static let bareURL = try! NSRegularExpression(pattern: #"\b(?:https?://|mailto:)[^\s<>()\[\]]+[^\s<>()\[\].,;:!?'"]"#)
+
+    /// The body text size: Notes' own.
+    static var bodySize: CGFloat {
+        #if os(iOS)
+        UIFont.preferredFont(forTextStyle: .body).pointSize
+        #else
+        14
+        #endif
+    }
+
+    // MARK: look
+
+    /// Sets the whole note's look from its Markdown. Only attributes
+    /// change, never a character.
+    static func style(_ s: NSTextStorage, size: CGFloat, pictures: NotePictures? = nil) {
+        let str = s.string as NSString
+        let all = NSRange(location: 0, length: str.length)
+        let para = NSMutableParagraphStyle()
+        para.paragraphSpacing = size * 0.3
+        para.lineSpacing = 2
+        s.setAttributes([.font: NoteFont.systemFont(ofSize: size), .foregroundColor: Ink.text, .paragraphStyle: para],
+                        range: all)
+        var inFence = false
+        var start = 0
+        while start < str.length {
+            var end = 0, contentsEnd = 0
+            str.getLineStart(nil, end: &end, contentsEnd: &contentsEnd, for: NSRange(location: start, length: 0))
+            styleLine(s, NSRange(location: start, length: contentsEnd - start), size: size, para: para, fence: &inFence,
+                      pictures: pictures)
+            start = end
+        }
+    }
+
+    private static func styleLine(_ s: NSTextStorage, _ line: NSRange, size: CGFloat, para: NSParagraphStyle,
+                                  fence: inout Bool, pictures: NotePictures?) {
+        let text = s.string
+        let str = text as NSString
+        let mono = NoteFont.monospacedSystemFont(ofSize: size * 0.9, weight: .regular)
+        if str.substring(with: line).trimmingCharacters(in: .whitespaces).hasPrefix("```") {
+            s.addAttributes([.font: mono, .foregroundColor: Ink.faint], range: line)
+            fence.toggle()
+            return
+        }
+        if fence {
+            s.addAttributes([.font: mono, .backgroundColor: Ink.codeBack], range: line)
+            return
+        }
+        guard line.length > 0 else { return }
+        if rule.firstMatch(in: text, range: line) != nil {
+            s.addAttribute(.foregroundColor, value: Ink.faint, range: line)
+            return
+        }
+        if let m = picture.firstMatch(in: text, range: line) {
+            // The mark stays, small and faint; the picture is drawn in the
+            // space under it (NoteLayoutManager).
+            let id = str.substring(with: m.range(at: 1))
+            let room = NSMutableParagraphStyle()
+            room.setParagraphStyle(para)
+            if let shown = pictures?.shownSize(id) { room.paragraphSpacing = shown.height + 14 } else { pictures?.want(id) }
+            s.addAttributes([.font: NoteFont.systemFont(ofSize: size * 0.7), .foregroundColor: Ink.faint,
+                             .paragraphStyle: room, .notePicture: id], range: line)
+            return
+        }
+        if tableRow.firstMatch(in: text, range: line) != nil {
+            s.addAttribute(.font, value: mono, range: line)
+            for m in tableMarks.matches(in: text, range: line) {
+                s.addAttribute(.foregroundColor, value: Ink.faint, range: m.range)
+            }
+            inline(s, line, size: size)
+            return
+        }
+        var rest = line
+        if let m = lineMark.firstMatch(in: text, range: line) {
+            let mark = m.range
+            rest = NSRange(location: NSMaxRange(mark), length: NSMaxRange(line) - NSMaxRange(mark))
+            let hanging = NSMutableParagraphStyle()
+            hanging.setParagraphStyle(para)
+            if m.range(at: 2).location != NSNotFound {
+                let level = m.range(at: 2).length
+                let scale: [CGFloat] = [1.6, 1.35, 1.15, 1.05, 1, 1]
+                let weight: NoteFont.Weight = level <= 2 ? .bold : .semibold
+                s.addAttribute(.font, value: NoteFont.systemFont(ofSize: (size * scale[level - 1]).rounded(), weight: weight),
+                               range: line)
+                s.addAttribute(.foregroundColor, value: Ink.faint, range: mark)
+                hanging.paragraphSpacingBefore = size * 0.4
+            } else {
+                // A list or a quote: wrapped lines start under the text, not the mark.
+                hanging.headIndent = (str.substring(with: mark) as NSString)
+                    .size(withAttributes: [.font: NoteFont.systemFont(ofSize: size, weight: .semibold)]).width
+                if m.range(at: 3).location != NSNotFound {
+                    let box = NSRange(location: m.range(at: 3).location,
+                                      length: m.range(at: 4).location + 2 - m.range(at: 3).location)
+                    s.addAttributes([.foregroundColor: Ink.gold, .font: mono.with(bold: true, italic: false),
+                                     .noteCheck: m.range(at: 4).location - 1], range: box)
+                    if str.substring(with: m.range(at: 4)) != " " {
+                        s.addAttributes([.strikethroughStyle: NSUnderlineStyle.single.rawValue,
+                                         .foregroundColor: Ink.muted], range: rest)
+                    }
+                } else if m.range(at: 5).location != NSNotFound {
+                    s.addAttributes([.foregroundColor: Ink.gold, .font: NoteFont.systemFont(ofSize: size, weight: .bold)],
+                                    range: m.range(at: 5))
+                } else if m.range(at: 6).location != NSNotFound {
+                    s.addAttribute(.foregroundColor, value: Ink.gold,
+                                   range: NSUnionRange(m.range(at: 6), m.range(at: 7)))
+                } else if m.range(at: 8).location != NSNotFound {
+                    s.addAttribute(.foregroundColor, value: Ink.gold, range: m.range(at: 8))
+                    s.addAttribute(.foregroundColor, value: Ink.muted, range: rest)
+                }
+            }
+            s.addAttribute(.paragraphStyle, value: hanging, range: line)
+        }
+        inline(s, rest, size: size)
+    }
+
+    /// Bold, italic, struck, code, links and pictures within a line.
+    private static func inline(_ s: NSTextStorage, _ r: NSRange, size: CGFloat) {
+        guard r.length > 0 else { return }
+        let text = s.string
+        var taken: [NSRange] = []
+        func free(_ x: NSRange) -> Bool { !taken.contains { NSIntersectionRange($0, x).length > 0 } }
+        for m in code.matches(in: text, range: r) {
+            s.addAttributes([.font: NoteFont.monospacedSystemFont(ofSize: size * 0.9, weight: .regular),
+                             .backgroundColor: Ink.codeBack], range: m.range)
+            faint(s, NSRange(location: m.range.location, length: 1))
+            faint(s, NSRange(location: NSMaxRange(m.range) - 1, length: 1))
+            taken.append(m.range)
+        }
+        for m in image.matches(in: text, range: r) where free(m.range) {
+            faint(s, m.range)
+            taken.append(m.range)
+        }
+        for m in link.matches(in: text, range: r) where free(m.range) {
+            let label = m.range(at: 1)
+            faint(s, NSRange(location: m.range.location, length: 1))
+            faint(s, NSRange(location: NSMaxRange(label), length: NSMaxRange(m.range) - NSMaxRange(label)))
+            if let url = openable((text as NSString).substring(with: m.range(at: 2))) {
+                s.addAttributes([.foregroundColor: Ink.gold, .underlineStyle: NSUnderlineStyle.single.rawValue,
+                                 .noteLink: url], range: label)
+            }
+            taken.append(m.range)
+        }
+        for m in bareURL.matches(in: text, range: r) where free(m.range) {
+            if let url = openable((text as NSString).substring(with: m.range)) {
+                s.addAttributes([.foregroundColor: Ink.gold, .underlineStyle: NSUnderlineStyle.single.rawValue,
+                                 .noteLink: url], range: m.range)
+            }
+            taken.append(m.range)
+        }
+        for m in bold.matches(in: text, range: r) where free(m.range) {
+            trait(s, m.range, bold: true, italic: false)
+            faint(s, NSRange(location: m.range.location, length: 2))
+            faint(s, NSRange(location: NSMaxRange(m.range) - 2, length: 2))
+        }
+        for m in italic.matches(in: text, range: r) where free(m.range) {
+            trait(s, m.range, bold: false, italic: true)
+            faint(s, NSRange(location: m.range.location, length: 1))
+            faint(s, NSRange(location: NSMaxRange(m.range) - 1, length: 1))
+        }
+        for m in strike.matches(in: text, range: r) where free(m.range) {
+            s.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: m.range)
+            faint(s, NSRange(location: m.range.location, length: 2))
+            faint(s, NSRange(location: NSMaxRange(m.range) - 2, length: 2))
+        }
+    }
+
+    private static func faint(_ s: NSTextStorage, _ r: NSRange) {
+        s.addAttribute(.foregroundColor, value: Ink.faint, range: r)
+    }
+
+    private static func trait(_ s: NSTextStorage, _ r: NSRange, bold: Bool, italic: Bool) {
+        s.enumerateAttribute(.font, in: r) { v, sub, _ in
+            if let f = v as? NoteFont { s.addAttribute(.font, value: f.with(bold: bold, italic: italic), range: sub) }
+        }
+    }
+
+    /// Only web and mail links open; anything else in a note is just text.
+    static func openable(_ s: String) -> URL? {
+        guard let url = URL(string: s), let scheme = url.scheme?.lowercased(),
+              ["http", "https", "mailto"].contains(scheme) else { return nil }
+        return url
+    }
+
+    // MARK: hits
+
+    /// What point `p` (in the text container's coordinates) is on: a
+    /// checklist's box, or a link's text. Nil for anything else, and for
+    /// the empty space past a line's end.
+    static func hit(_ p: CGPoint, layout: NSLayoutManager, container: NSTextContainer, storage: NSTextStorage,
+                    links: Bool) -> NoteHit? {
+        guard storage.length > 0 else { return nil }
+        let glyph = layout.glyphIndex(for: p, in: container)
+        let rect = layout.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container)
+        guard rect.insetBy(dx: -8, dy: -4).contains(p) else { return nil }
+        let at = layout.characterIndexForGlyph(at: glyph)
+        guard at < storage.length else { return nil }
+        if let box = storage.attribute(.noteCheck, at: at, effectiveRange: nil) as? Int { return .check(box) }
+        if links, let url = storage.attribute(.noteLink, at: at, effectiveRange: nil) as? URL { return .link(url) }
+        return nil
+    }
+
+    // MARK: title
+
+    /// A note's title: its first line with words in it, without the marks.
+    static func title(_ text: String) -> String {
+        for raw in text.split(separator: "\n", omittingEmptySubsequences: true) {
+            let line = String(raw)
+            let ns = line as NSString
+            let full = NSRange(location: 0, length: ns.length)
+            if line.trimmingCharacters(in: .whitespaces).hasPrefix("```") || rule.firstMatch(in: line, range: full) != nil {
+                continue
+            }
+            var t = line
+            if let m = lineMark.firstMatch(in: line, range: full) { t = ns.substring(from: NSMaxRange(m.range)) }
+            t = image.stringByReplacingMatches(in: t, range: NSRange(location: 0, length: (t as NSString).length),
+                                               withTemplate: "")
+            t = link.stringByReplacingMatches(in: t, range: NSRange(location: 0, length: (t as NSString).length),
+                                              withTemplate: "$1")
+            for mark in ["**", "__", "~~", "`", "|"] { t = t.replacingOccurrences(of: mark, with: mark == "|" ? " " : "") }
+            t = t.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            if t.allSatisfy({ "-:*_ ".contains($0) }) { continue }
+            return String(t.prefix(100))
+        }
+        return ""
+    }
+
+    /// An older note kept its title apart from its text: the editor shows
+    /// it as the first line, so the page reads as one note.
+    static func opening(title: String, notes: String) -> String {
+        let t = title.trimmingCharacters(in: .whitespaces)
+        if t.isEmpty || Self.title(notes) == t { return notes }
+        return notes.isEmpty ? "# \(t)\n" : "# \(t)\n\n\(notes)"
+    }
+
+    // MARK: colours
+
+    enum Ink {
+        static var text: NoteColor { NoteColor(Palette.onSurface) }
+        static var muted: NoteColor { NoteColor(Palette.onSurfaceVariant) }
+        static var gold: NoteColor { NoteColor(Palette.primary) }
+        static var codeBack: NoteColor { NoteColor(Palette.surfaceContainerHigh) }
+        /// The Markdown marks: there, but quiet.
+        static var faint: NoteColor { NoteColor(Palette.onSurfaceVariant).withAlphaComponent(0.45) }
+    }
+}
+
+extension NoteFont {
+    func with(bold: Bool, italic: Bool) -> NoteFont {
+        #if os(iOS)
+        var t = fontDescriptor.symbolicTraits
+        if bold { t.insert(.traitBold) }
+        if italic { t.insert(.traitItalic) }
+        guard let d = fontDescriptor.withSymbolicTraits(t) else { return self }
+        return UIFont(descriptor: d, size: pointSize)
+        #else
+        var t = fontDescriptor.symbolicTraits
+        if bold { t.insert(.bold) }
+        if italic { t.insert(.italic) }
+        return NSFont(descriptor: fontDescriptor.withSymbolicTraits(t), size: pointSize) ?? self
+        #endif
+    }
+}
+
+// MARK: - pictures
+
+/// A note's pictures, opened from their file entries as the note shows
+/// them. In memory only.
+final class NotePictures {
+    private(set) var images: [String: NoteImage] = [:]
+    private var asked: Set<String> = []
+    /// Opens a picture's file entry; nil when it is not on this device.
+    var load: (String) async -> NoteImage? = { _ in nil }
+    /// Called once a picture has arrived, to lay the note out again.
+    var arrived: () -> Void = {}
+    /// The widest a picture is drawn.
+    var maxWidth: CGFloat = 320
+
+    func want(_ id: String) {
+        guard images[id] == nil, !asked.contains(id) else { return }
+        asked.insert(id)
+        Task { @MainActor in
+            if let image = await load(id) {
+                images[id] = image
+                arrived()
+            }
+        }
+    }
+
+    /// A picture's size on the page: the note's width at most, and never
+    /// taller than 420 points.
+    func shownSize(_ id: String) -> CGSize? {
+        guard let image = images[id], image.size.width > 0, image.size.height > 0 else { return nil }
+        var w = min(image.size.width, maxWidth)
+        var h = w * image.size.height / image.size.width
+        if h > 420 { h = 420; w = h * image.size.width / image.size.height }
+        return CGSize(width: w.rounded(), height: h.rounded())
+    }
+}
+
+/// Draws each picture in the space its line leaves under itself.
+final class NoteLayoutManager: NSLayoutManager {
+    var pictures: NotePictures?
+
+    override func drawBackground(forGlyphRange glyphs: NSRange, at origin: CGPoint) {
+        super.drawBackground(forGlyphRange: glyphs, at: origin)
+        guard let pictures, let storage = textStorage else { return }
+        let chars = characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        storage.enumerateAttribute(.notePicture, in: chars) { v, r, _ in
+            guard let id = v as? String, let image = pictures.images[id], let size = pictures.shownSize(id),
+                  r.length > 0 else { return }
+            let last = glyphIndexForCharacter(at: NSMaxRange(r) - 1)
+            let used = lineFragmentUsedRect(forGlyphAt: last, effectiveRange: nil)
+            let pad = textContainers.first?.lineFragmentPadding ?? 0
+            let frame = CGRect(x: origin.x + used.minX + pad, y: origin.y + used.maxY + 6, width: size.width, height: size.height)
+            #if os(iOS)
+            guard let ctx = UIGraphicsGetCurrentContext() else { return }
+            ctx.saveGState()
+            UIBezierPath(roundedRect: frame, cornerRadius: 10).addClip()
+            image.draw(in: frame)
+            ctx.restoreGState()
+            #else
+            NSGraphicsContext.saveGraphicsState()
+            NSBezierPath(roundedRect: frame, xRadius: 10, yRadius: 10).addClip()
+            image.draw(in: frame, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            NSGraphicsContext.restoreGraphicsState()
+            #endif
+        }
+    }
+}
+
+// MARK: - editing
+
+/// The formatting bar's and the keyboard's edits, on the text view.
+@MainActor
+final class NoteEditorController: ObservableObject {
+    #if os(iOS)
+    weak var view: UITextView?
+    #else
+    weak var view: NSTextView?
+    #endif
+    /// The keyboard is up (iPhone): Done shows.
+    @Published var editing = false
+    var changed: (String) -> Void = { _ in }
+    var open: (URL) -> Void = { _ in }
+    let pictures = NotePictures()
+
+    /// Lays the note out again: a picture arrived.
+    func restyle() {
+        #if os(iOS)
+        guard let s = view?.textStorage else { return }
+        #else
+        guard let s = view?.textStorage else { return }
+        #endif
+        s.beginEditing()
+        NoteMarkdown.style(s, size: NoteMarkdown.bodySize, pictures: pictures)
+        s.endEditing()
+    }
+
+    /// A picture's mark, on a line of its own at the cursor.
+    func insertPicture(_ id: String) {
+        let str = string
+        let sel = selection
+        let atStart = sel.location == 0 || str.substring(with: NSRange(location: sel.location - 1, length: 1)) == "\n"
+        let t = (atStart ? "" : "\n") + "![](vulti:\(id))\n"
+        replace(sel, with: t, select: NSRange(location: sel.location + (t as NSString).length, length: 0))
+    }
+
+    enum LineKind: Equatable { case heading, bullet, number, check, quote }
+
+    private var string: NSString {
+        #if os(iOS)
+        (view?.textStorage.string ?? "") as NSString
+        #else
+        (view?.textStorage?.string ?? "") as NSString
+        #endif
+    }
+
+    private var selection: NSRange {
+        get { view?.selectedRangeValue ?? NSRange(location: 0, length: 0) }
+        set {
+            #if os(iOS)
+            view?.selectedRange = newValue
+            #else
+            view?.setSelectedRange(newValue)
+            #endif
+        }
+    }
+
+    /// One edit, undoable, then `select` selected.
+    func replace(_ r: NSRange, with s: String, select: NSRange? = nil) {
+        guard let tv = view else { return }
+        #if os(iOS)
+        guard let a = tv.position(from: tv.beginningOfDocument, offset: r.location),
+              let b = tv.position(from: a, offset: r.length),
+              let range = tv.textRange(from: a, to: b) else { return }
+        tv.replace(range, withText: s)
+        changed(tv.text)
+        #else
+        guard tv.shouldChangeText(in: r, replacementString: s) else { return }
+        tv.textStorage?.replaceCharacters(in: r, with: s)
+        tv.didChangeText()
+        #endif
+        if let select { selection = select }
+    }
+
+    /// Bold, italic, struck or code: around the selection, or off again if
+    /// it already has it; with nothing selected, the two marks with the
+    /// cursor between them.
+    func wrap(_ mark: String) {
+        let str = string
+        let sel = selection
+        let n = (mark as NSString).length
+        if sel.length == 0 {
+            replace(sel, with: mark + mark, select: NSRange(location: sel.location + n, length: 0))
+            return
+        }
+        let before = NSRange(location: sel.location - n, length: n)
+        let after = NSRange(location: NSMaxRange(sel), length: n)
+        if before.location >= 0, NSMaxRange(after) <= str.length,
+           str.substring(with: before) == mark, str.substring(with: after) == mark {
+            let inner = str.substring(with: sel)
+            replace(NSRange(location: before.location, length: sel.length + 2 * n), with: inner,
+                    select: NSRange(location: before.location, length: sel.length))
+            return
+        }
+        let inner = str.substring(with: sel)
+        if inner.hasPrefix(mark), inner.hasSuffix(mark), sel.length >= 2 * n {
+            let bare = (inner as NSString).substring(with: NSRange(location: n, length: sel.length - 2 * n))
+            replace(sel, with: bare, select: NSRange(location: sel.location, length: (bare as NSString).length))
+            return
+        }
+        replace(sel, with: mark + inner + mark, select: NSRange(location: sel.location + n, length: sel.length))
+    }
+
+    /// A list, checklist, quote or heading on every selected line, or off
+    /// again where they all have it. Heading steps # → ## → ### → none.
+    func line(_ kind: LineKind) {
+        let str = string
+        let sel = selection
+        let block = str.lineRange(for: sel)
+        var lines = str.substring(with: block).components(separatedBy: "\n")
+        let trailing = lines.last == "" && lines.count > 1
+        if trailing { lines.removeLast() }
+        let parsed = lines.map(Self.parse)
+        let all = parsed.allSatisfy { $0.kind == kind }
+        var level = 1
+        if kind == .heading, let first = parsed.first, first.kind == .heading { level = first.level + 1 }
+        var out: [String] = []
+        var number = 1
+        for p in parsed {
+            if p.body.isEmpty && lines.count > 1 && p.kind == nil { out.append(p.indent); continue }
+            let mark: String
+            switch kind {
+            case .heading: mark = level > 3 ? "" : String(repeating: "#", count: level) + " "
+            case .bullet: mark = all ? "" : "- "
+            case .check: mark = all ? "" : "- [ ] "
+            case .quote: mark = all ? "" : "> "
+            case .number:
+                mark = all ? "" : "\(number). "
+                number += 1
+            }
+            out.append(p.indent + mark + p.body)
+        }
+        let joined = out.joined(separator: "\n") + (trailing ? "\n" : "")
+        let firstDelta = ((out.first ?? "") as NSString).length - ((lines.first ?? "") as NSString).length
+        let total = (joined as NSString).length - block.length
+        let start = max(block.location, sel.location + firstDelta)
+        replace(block, with: joined,
+                select: NSRange(location: start, length: max(0, sel.length + total - firstDelta)))
+    }
+
+    private struct Parsed { var indent: String; var kind: LineKind?; var level: Int; var body: String }
+
+    private static func parse(_ line: String) -> Parsed {
+        let ns = line as NSString
+        guard let m = NoteMarkdown.lineMark.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)) else {
+            let indent = String(line.prefix { $0 == " " || $0 == "\t" })
+            return Parsed(indent: indent, kind: nil, level: 0, body: String(line.dropFirst(indent.count)))
+        }
+        let indent = ns.substring(with: m.range(at: 1))
+        let body = ns.substring(from: NSMaxRange(m.range))
+        if m.range(at: 2).location != NSNotFound { return Parsed(indent: indent, kind: .heading, level: m.range(at: 2).length, body: body) }
+        if m.range(at: 3).location != NSNotFound { return Parsed(indent: indent, kind: .check, level: 0, body: body) }
+        if m.range(at: 5).location != NSNotFound { return Parsed(indent: indent, kind: .bullet, level: 0, body: body) }
+        if m.range(at: 6).location != NSNotFound { return Parsed(indent: indent, kind: .number, level: 0, body: body) }
+        return Parsed(indent: indent, kind: .quote, level: 0, body: body)
+    }
+
+    /// Return in a list carries the list on (the next number, an empty
+    /// box); Return on an empty item ends the list. False: an ordinary
+    /// Return.
+    func newline(at r: NSRange) -> Bool {
+        guard let (range, text, select) = listReturn(at: r) else { return false }
+        replace(range, with: text, select: select)
+        return true
+    }
+
+    /// What Return at `r` does in a list: the edit, and where the cursor
+    /// goes. Nil outside a list. Changes nothing.
+    func listReturn(at r: NSRange) -> (NSRange, String, NSRange)? {
+        guard r.length == 0 else { return nil }
+        let str = string
+        let lineRange = str.lineRange(for: NSRange(location: r.location, length: 0))
+        var contentsEnd = 0
+        str.getLineStart(nil, end: nil, contentsEnd: &contentsEnd, for: lineRange)
+        let content = NSRange(location: lineRange.location, length: contentsEnd - lineRange.location)
+        let text = str.substring(with: content)
+        let ns = text as NSString
+        guard let m = NoteMarkdown.lineMark.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)),
+              m.range(at: 2).location == NSNotFound, r.location - lineRange.location >= m.range.length else { return nil }
+        if ns.substring(from: m.range.length).trimmingCharacters(in: .whitespaces).isEmpty {
+            // An empty item: the list ends here.
+            return (content, "", NSRange(location: lineRange.location, length: 0))
+        }
+        let indent = ns.substring(with: m.range(at: 1))
+        var next = ns.substring(with: m.range)
+        if m.range(at: 3).location != NSNotFound {
+            next = indent + ns.substring(with: m.range(at: 3)) + " [ ] "
+        } else if m.range(at: 6).location != NSNotFound {
+            next = indent + String((Int(ns.substring(with: m.range(at: 6))) ?? 0) + 1) + ns.substring(with: m.range(at: 7)) + " "
+        }
+        let insert = "\n" + next
+        return (r, insert, NSRange(location: r.location + (insert as NSString).length, length: 0))
+    }
+
+    /// A tap on a checklist's box ticks it, or clears it.
+    func toggleCheck(_ box: Int) {
+        let str = string
+        let at = NSRange(location: box + 1, length: 1)
+        guard NSMaxRange(at) <= str.length else { return }
+        let ticked = str.substring(with: at) != " "
+        let keep = selection
+        replace(at, with: ticked ? " " : "x", select: keep)
+    }
+
+    /// Link: the selection becomes the link's text, the cursor goes where
+    /// its address is typed.
+    func link() {
+        let sel = selection
+        let chosen = string.substring(with: sel)
+        if let url = NoteMarkdown.openable(chosen) {
+            replace(sel, with: "[](\(url.absoluteString))", select: NSRange(location: sel.location + 1, length: 0))
+            return
+        }
+        let text = chosen.isEmpty ? "link" : chosen
+        let n = (text as NSString).length
+        replace(sel, with: "[\(text)](https://)", select: NSRange(location: sel.location + n + 3, length: 8))
+    }
+
+    /// A table of two columns, on lines of its own.
+    func table() {
+        let str = string
+        let sel = selection
+        let atStart = sel.location == 0 || str.substring(with: NSRange(location: sel.location - 1, length: 1)) == "\n"
+        let lead = atStart ? "" : "\n"
+        let t = lead + "| Column | Column |\n| --- | --- |\n|  |  |\n"
+        replace(sel, with: t, select: NSRange(location: sel.location + (lead as NSString).length + 2, length: 6))
+    }
+
+    /// Code: `inline` on one line, a fenced block over several.
+    func code() {
+        let sel = selection
+        let chosen = string.substring(with: sel)
+        if chosen.contains("\n") {
+            replace(sel, with: "```\n\(chosen)\n```", select: NSRange(location: sel.location + 4, length: sel.length))
+        } else {
+            wrap("`")
+        }
+    }
+
+    func endEditing() {
+        #if os(iOS)
+        view?.resignFirstResponder()
+        #endif
+    }
+}
+
+// MARK: - the text view
+
+#if os(iOS)
+final class NoteUITextView: UITextView {
+    weak var controller: NoteEditorController?
+
+    /// Pictures are as wide as the page at most: laid out again when it changes.
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let w = bounds.width - textContainerInset.left - textContainerInset.right - 10
+        MainActor.assumeIsolated {
+            guard let c = controller, w > 50, abs(c.pictures.maxWidth - w) > 1 else { return }
+            c.pictures.maxWidth = w
+            c.restyle()
+        }
+    }
+}
+
+struct NoteTextView: UIViewRepresentable {
+    let initial: String
+    let controller: NoteEditorController
+
+    func makeCoordinator() -> Coordinator { Coordinator(controller) }
+
+    func makeUIView(context: Context) -> UITextView {
+        let c = context.coordinator
+        // TextKit 1, for the hit test on a checklist's box and the pictures.
+        let storage = NSTextStorage()
+        let layout = NoteLayoutManager()
+        layout.pictures = controller.pictures
+        storage.addLayoutManager(layout)
+        let container = NSTextContainer(size: CGSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
+        container.widthTracksTextView = true
+        layout.addTextContainer(container)
+        let tv = NoteUITextView(frame: .zero, textContainer: container)
+        tv.controller = controller
+        tv.textStorage.delegate = c
+        tv.delegate = c
+        tv.backgroundColor = .clear
+        tv.font = .systemFont(ofSize: c.size)
+        tv.textContainerInset = UIEdgeInsets(top: 12, left: 16, bottom: 48, right: 16)
+        tv.alwaysBounceVertical = true
+        tv.keyboardDismissMode = .interactive
+        // Markdown's -- and quotes stay as typed.
+        tv.smartDashesType = .no
+        tv.smartQuotesType = .no
+        tv.allowsEditingTextAttributes = false
+        tv.text = initial
+        let tap = UITapGestureRecognizer(target: c, action: #selector(Coordinator.tapped(_:)))
+        tap.delegate = c
+        tv.addGestureRecognizer(tap)
+        c.view = tv
+        controller.view = tv
+        return tv
+    }
+
+    func updateUIView(_ tv: UITextView, context: Context) {}
+
+    final class Coordinator: NSObject, UITextViewDelegate, NSTextStorageDelegate, UIGestureRecognizerDelegate {
+        let controller: NoteEditorController
+        let size = NoteMarkdown.bodySize
+        weak var view: UITextView?
+        init(_ c: NoteEditorController) { controller = c }
+
+        func textStorage(_ s: NSTextStorage, didProcessEditing mask: NSTextStorage.EditActions, range: NSRange,
+                         changeInLength: Int) {
+            if mask.contains(.editedCharacters) {
+                MainActor.assumeIsolated { NoteMarkdown.style(s, size: size, pictures: controller.pictures) }
+            }
+        }
+
+        func textViewDidChange(_ tv: UITextView) { MainActor.assumeIsolated { controller.changed(tv.text) } }
+        func textViewDidBeginEditing(_ tv: UITextView) { MainActor.assumeIsolated { controller.editing = true } }
+        func textViewDidEndEditing(_ tv: UITextView) { MainActor.assumeIsolated { controller.editing = false } }
+
+        func textView(_ tv: UITextView, shouldChangeTextIn r: NSRange, replacementText text: String) -> Bool {
+            guard text == "\n", tv.markedTextRange == nil else { return true }
+            return MainActor.assumeIsolated { !controller.newline(at: r) }
+        }
+
+        private func hit(_ g: UIGestureRecognizer) -> NoteHit? {
+            guard let tv = view else { return nil }
+            var p = g.location(in: tv)
+            p.x -= tv.textContainerInset.left
+            p.y -= tv.textContainerInset.top
+            // Links open on a tap while reading; while typing, a tap puts the cursor there.
+            return NoteMarkdown.hit(p, layout: tv.layoutManager, container: tv.textContainer, storage: tv.textStorage,
+                                    links: !tv.isFirstResponder)
+        }
+
+        func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { hit(g) != nil }
+
+        // The text view's own single tap waits for this one to fail, so a
+        // tap on a box ticks it without moving the cursor there.
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            (other as? UITapGestureRecognizer)?.numberOfTapsRequired == 1 && other.view === view
+        }
+
+        @objc func tapped(_ g: UITapGestureRecognizer) {
+            guard let h = hit(g) else { return }
+            MainActor.assumeIsolated {
+                switch h {
+                case .check(let box): controller.toggleCheck(box)
+                case .link(let url): controller.open(url)
+                }
+            }
+        }
+    }
+}
+#else
+final class NoteNSTextView: NSTextView {
+    weak var controller: NoteEditorController?
+
+    override func mouseDown(with e: NSEvent) {
+        if e.clickCount == 1, let layoutManager, let textContainer, let textStorage {
+            var p = convert(e.locationInWindow, from: nil)
+            p.x -= textContainerOrigin.x
+            p.y -= textContainerOrigin.y
+            if let h = NoteMarkdown.hit(p, layout: layoutManager, container: textContainer, storage: textStorage, links: true) {
+                MainActor.assumeIsolated {
+                    switch h {
+                    case .check(let box): controller?.toggleCheck(box)
+                    case .link(let url): controller?.open(url)
+                    }
+                }
+                return
+            }
+        }
+        super.mouseDown(with: e)
+    }
+
+    override func setFrameSize(_ size: NSSize) {
+        super.setFrameSize(size)
+        let w = min(size.width - textContainerInset.width * 2 - 10, 640)
+        MainActor.assumeIsolated {
+            guard let c = controller, w > 50, abs(c.pictures.maxWidth - w) > 1 else { return }
+            c.pictures.maxWidth = w
+            c.restyle()
+        }
+    }
+
+    /// A note is Markdown: pasted text comes in plain.
+    override func paste(_ sender: Any?) { pasteAsPlainText(sender) }
+}
+
+struct NoteTextView: NSViewRepresentable {
+    let initial: String
+    let controller: NoteEditorController
+
+    func makeCoordinator() -> Coordinator { Coordinator(controller) }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let c = context.coordinator
+        // TextKit 1, for the hit test on a checklist's box.
+        let storage = NSTextStorage()
+        let layout = NoteLayoutManager()
+        layout.pictures = controller.pictures
+        storage.addLayoutManager(layout)
+        let container = NSTextContainer(containerSize: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
+        container.widthTracksTextView = true
+        layout.addTextContainer(container)
+        let tv = NoteNSTextView(frame: .zero, textContainer: container)
+        tv.controller = controller
+        tv.isVerticallyResizable = true
+        tv.isHorizontallyResizable = false
+        tv.autoresizingMask = [.width]
+        tv.minSize = .zero
+        tv.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        tv.drawsBackground = false
+        tv.textContainerInset = NSSize(width: 28, height: 20)
+        tv.isRichText = true
+        tv.importsGraphics = false
+        tv.allowsUndo = true
+        tv.isAutomaticDashSubstitutionEnabled = false
+        tv.isAutomaticQuoteSubstitutionEnabled = false
+        tv.font = .systemFont(ofSize: c.size)
+        tv.insertionPointColor = NoteMarkdown.Ink.gold
+        storage.delegate = c
+        tv.delegate = c
+        storage.setAttributedString(NSAttributedString(string: initial))
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.drawsBackground = false
+        scroll.documentView = tv
+        controller.view = tv
+        DispatchQueue.main.async { tv.window?.makeFirstResponder(tv) }
+        return scroll
+    }
+
+    func updateNSView(_ v: NSScrollView, context: Context) {}
+
+    final class Coordinator: NSObject, NSTextViewDelegate, NSTextStorageDelegate {
+        let controller: NoteEditorController
+        let size = NoteMarkdown.bodySize
+        init(_ c: NoteEditorController) { controller = c }
+
+        func textStorage(_ s: NSTextStorage, didProcessEditing mask: NSTextStorageEditActions, range: NSRange,
+                         changeInLength: Int) {
+            if mask.contains(.editedCharacters) {
+                MainActor.assumeIsolated { NoteMarkdown.style(s, size: size, pictures: controller.pictures) }
+            }
+        }
+
+        func textDidChange(_ n: Notification) {
+            guard let tv = n.object as? NSTextView else { return }
+            MainActor.assumeIsolated { controller.changed(tv.string) }
+        }
+
+        func textView(_ tv: NSTextView, shouldChangeTextIn r: NSRange, replacementString s: String?) -> Bool {
+            guard s == "\n", !tv.hasMarkedText(),
+                  let edit = MainActor.assumeIsolated({ controller.listReturn(at: r) }) else { return true }
+            // Done after this keystroke, not inside it.
+            DispatchQueue.main.async { [controller] in
+                MainActor.assumeIsolated { controller.replace(edit.0, with: edit.1, select: edit.2) }
+            }
+            return false
+        }
+    }
+}
+#endif
+
+// MARK: - the page
+
+/// A note, full screen: just the text, saved as you go.
+struct NotePage: View {
+    /// The route that opens a new, empty note.
+    static let newRoute = "note:new"
+
+    @ObservedObject var model: AppModel
+    @Binding var path: [String]
+    @StateObject private var editor = NoteEditorController()
+    private let initial: String
+    @State private var noteId: String?
+    @State private var text: String
+    @State private var savedText: String
+    @State private var saveTask: Task<Void, Never>?
+    @State private var creating = false
+    @State private var confirmDelete = false
+    @State private var gone = false
+    @State private var choosingPicture = false
+    @State private var pickedPicture: PhotosPickerItem?
+    /// Pictures added on this page: any no longer in the note when it is
+    /// left are deleted again.
+    @State private var addedPictures: Set<String> = []
+    @Environment(\.openURL) private var openURL
+
+    init(model: AppModel, entry: Entry?, path: Binding<[String]>) {
+        self.model = model
+        _path = path
+        let start = entry.map { NoteMarkdown.opening(title: $0.item?.title ?? "", notes: $0.notes) } ?? ""
+        initial = start
+        _noteId = State(initialValue: entry?.id)
+        _text = State(initialValue: start)
+        _savedText = State(initialValue: entry?.notes ?? "")
+    }
+
+    private var entry: Entry? { noteId.flatMap { id in model.contents.entries.first { $0.id == id } } }
+
+    var body: some View {
+        NoteTextView(initial: initial, controller: editor)
+            .background(Palette.surface.ignoresSafeArea())
+            .onAppear {
+                editor.changed = { t in
+                    text = t
+                    schedule()
+                }
+                editor.open = { openURL($0) }
+                editor.pictures.load = { id in await picture(id) }
+                editor.pictures.arrived = { [weak editor] in editor?.restyle() }
+            }
+            .onDisappear(perform: leave)
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) { NoteFormatBar(editor: editor) { choosingPicture = true } }
+                ToolbarItemGroup(placement: .primaryAction) {
+                    if editor.editing {
+                        Button("Done") { editor.endEditing(); commit() }.fontWeight(.semibold)
+                    }
+                    menu
+                }
+            }
+            #else
+            .safeAreaInset(edge: .top, spacing: 0) {
+                NoteFormatBar(editor: editor) { choosingPicture = true }
+                    .padding(.horizontal, 16).padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.bar)
+            }
+            .navigationTitle(NoteMarkdown.title(text).isEmpty ? "Note" : NoteMarkdown.title(text))
+            .toolbar { ToolbarItem(placement: .primaryAction) { menu } }
+            #endif
+            .photosPicker(isPresented: $choosingPicture, selection: $pickedPicture, matching: .images,
+                          preferredItemEncoding: .current)
+            .onChange(of: pickedPicture) { _, item in
+                guard let item else { return }
+                pickedPicture = nil
+                Task { await addPicture(item) }
+            }
+            .confirmationDialog("Delete this note?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Delete", role: .destructive) {
+                    gone = true
+                    saveTask?.cancel()
+                    if let e = entry {
+                        deletePictures(Set(Self.pictureIds(text)).union(addedPictures))
+                        model.delete(e)
+                    }
+                    if !path.isEmpty { path.removeLast() }
+                }
+            } message: {
+                Text("Deletes it from all your devices")
+            }
+    }
+
+    @ViewBuilder private var menu: some View {
+        Menu {
+            if let e = entry {
+                Toggle("Show in decoy", isOn: Binding(get: { model.decoyIds.contains(e.id) },
+                                                      set: { model.setDecoy(e, $0) }))
+                Divider()
+                Button("Delete", systemImage: "trash", role: .destructive) { confirmDelete = true }
+            }
+        } label: { Image(systemName: "ellipsis.circle") }
+            .vultiMenu()
+            .disabled(entry == nil)
+            .accessibilityLabel("More")
+    }
+
+    /// Saved a moment after typing stops, so a note is not saved at every key.
+    private func schedule() {
+        saveTask?.cancel()
+        saveTask = Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            if !Task.isCancelled { commit() }
+        }
+    }
+
+    private func commit() {
+        guard !gone else { return }
+        let t = text
+        guard t != savedText else { return }
+        let title = NoteMarkdown.title(t)
+        if let e = entry {
+            savedText = t
+            model.save(Items.edited(e, title: title, fields: e.item?.fields ?? [:], notes: t))
+        } else if noteId == nil, !creating, !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            creating = true
+            Task {
+                if let id = await model.addItem(kind: "note", title: title, fields: [:], notes: t) {
+                    noteId = id
+                    savedText = t
+                }
+                creating = false
+                // Typed on while it was being added.
+                if text != savedText { schedule() }
+            }
+        }
+    }
+
+    /// Leaving saves what is left unsaved; a note left empty is deleted,
+    /// as in Notes.
+    private func leave() {
+        saveTask?.cancel()
+        guard !gone else { return }
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if let e = entry { gone = true; model.delete(e) }
+            deletePictures(addedPictures)
+            return
+        }
+        commit()
+        deletePictures(addedPictures.subtracting(Self.pictureIds(text)))
+    }
+}
+
+extension NotePage {
+    /// Where a note's pictures are kept among the files.
+    static let pictureFolder = "Note pictures"
+
+    static func pictureIds(_ text: String) -> [String] {
+        let ns = text as NSString
+        var ids: [String] = []
+        ns.enumerateLines { line, _ in
+            let l = line as NSString
+            if let m = NoteMarkdown.picture.firstMatch(in: line, range: NSRange(location: 0, length: l.length)) {
+                ids.append(l.substring(with: m.range(at: 1)))
+            }
+        }
+        return ids
+    }
+
+    /// A picture's file entry, opened in memory.
+    @MainActor fileprivate func picture(_ id: String) async -> NoteImage? {
+        guard let e = model.contents.entries.first(where: { $0.id == id && !$0.deleted }),
+              let data = await model.imageData(e) else { return nil }
+        return NoteImage(data: data)
+    }
+
+    /// A picked photo: cleaned of everything but its pixels (Photos.clean),
+    /// sealed as a file in Note pictures, and its mark put at the cursor.
+    @MainActor fileprivate func addPicture(_ item: PhotosPickerItem) async {
+        guard let device = model.device else { return }
+        guard let raw = try? await item.loadTransferable(type: Data.self),
+              let clean = try? await Task.detached(operation: { try Photos.clean(raw, maxPixels: 2048) }).value else {
+            model.error = "The picture could not be read"
+            return
+        }
+        do {
+            let e = try await device.addFile(clean, name: Photos.name(at: Date()), mime: Photos.mime, label: "",
+                                             notes: "", folder: Self.pictureFolder)
+            addedPictures.insert(e.id)
+            editor.insertPicture(e.id)
+        } catch {
+            model.error = FailureText.describe(error)
+        }
+    }
+
+    /// Deletes these pictures' files, unless another note shows them too.
+    @MainActor fileprivate func deletePictures(_ ids: Set<String>) {
+        guard !ids.isEmpty else { return }
+        let others = model.contents.entries.filter { $0.item?.kind == "note" && $0.id != noteId && !$0.deleted }
+        let used = Set(others.flatMap { Self.pictureIds($0.notes) })
+        for id in ids.subtracting(used) {
+            if let e = model.contents.entries.first(where: { $0.id == id && $0.file != nil && !$0.deleted }) { model.delete(e) }
+        }
+    }
+}
+
+/// The formatting buttons: over the keyboard on iPhone, along the top on the Mac.
+struct NoteFormatBar: View {
+    @ObservedObject var editor: NoteEditorController
+    var picture: () -> Void = {}
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 2) {
+                tool("Heading", "textformat.size") { editor.line(.heading) }
+                tool("Bold", "bold", key: "b") { editor.wrap("**") }
+                tool("Italic", "italic", key: "i") { editor.wrap("*") }
+                tool("Strikethrough", "strikethrough", key: "x", shift: true) { editor.wrap("~~") }
+                tool("Checklist", "checklist", key: "l", shift: true) { editor.line(.check) }
+                tool("Bulleted list", "list.bullet", key: "7", shift: true) { editor.line(.bullet) }
+                tool("Numbered list", "list.number", key: "8", shift: true) { editor.line(.number) }
+                tool("Quote", "text.quote", key: "'") { editor.line(.quote) }
+                tool("Code", "chevron.left.forwardslash.chevron.right") { editor.code() }
+                tool("Link", "link", key: "k") { editor.link() }
+                tool("Table", "tablecells") { editor.table() }
+                tool("Picture", "photo") { picture() }
+            }
+        }
+    }
+
+    private func tool(_ name: String, _ symbol: String, key: Character? = nil, shift: Bool = false,
+                      _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.body.weight(.medium))
+                .foregroundStyle(Palette.primary)
+                .frame(width: 40, height: 34)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .help(name)
+        .accessibilityLabel(name)
+        .modifier(Shortcut(key: key, shift: shift))
+    }
+
+    private struct Shortcut: ViewModifier {
+        let key: Character?
+        let shift: Bool
+        func body(content: Content) -> some View {
+            if let key {
+                content.keyboardShortcut(KeyEquivalent(key), modifiers: shift ? [.command, .shift] : .command)
+            } else {
+                content
+            }
+        }
+    }
+}
+
+#if os(iOS)
+private extension UITextView {
+    var selectedRangeValue: NSRange { selectedRange }
+}
+#else
+private extension NSTextView {
+    var selectedRangeValue: NSRange { selectedRange() }
+}
+#endif

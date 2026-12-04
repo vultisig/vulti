@@ -164,6 +164,7 @@ private fun Screens(state: UiState, a: DesktopActions) {
                 val e = state.entries.firstOrNull { it.id == s.id }
                 when {
                     e?.file != null -> FileDetail(e, e.file!!.blob in state.held, s.note, a, state.usedBefore[e.id] ?: 0L)
+                    e?.item?.kind == "note" -> NoteScreen(s, e, e.id in state.decoyIds, a)
                     e?.item != null -> ItemDetail(e, state, a)
                     else -> EntryDetail(e, state, a)
                 }
@@ -174,6 +175,7 @@ private fun Screens(state: UiState, a: DesktopActions) {
                 val itemKind = old?.item?.kind ?: s.kind
                 when {
                     f != null -> FileForm(s, old, f.name, f.size.toLong(), tooLarge = false, state.formError, a)
+                    itemKind == "note" -> NoteScreen(s, old, old?.let { it.id in state.decoyIds } ?: false, a)
                     itemKind != null -> ItemForm(s, old, itemKind, state.formError, a)
                     else -> EntryForm(s, old, locked = false, state, a)
                 }

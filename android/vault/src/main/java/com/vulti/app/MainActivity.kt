@@ -436,6 +436,10 @@ class MainActivity : FragmentActivity(), Ui {
         override fun setLabel(id: String, label: String) = c.setLabel(id, label)
         override fun saveItem(id: String?, kind: String, title: String, fields: Map<String, String>, notes: String, error: (String) -> Unit) =
             c.saveItem(id, kind, title, fields, notes, error)
+        override fun saveNote(id: String?, title: String, text: String, saved: (String) -> Unit) = c.saveNote(id, title, text, saved)
+        override fun deleteQuietly(ids: List<String>) = c.deleteQuietly(ids)
+        override fun notePicture(id: String, done: (ByteArray?) -> Unit) = c.notePicture(id, done)
+        override fun pickNotePicture(done: (String) -> Unit) = c.pickNotePicture(done)
         override fun pickFile() = c.pickFile()
         override fun takePhoto() = c.takePhoto()
         override fun pickPhotos() = c.pickPhotos()

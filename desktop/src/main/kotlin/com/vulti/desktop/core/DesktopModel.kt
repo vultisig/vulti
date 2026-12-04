@@ -1901,6 +1901,79 @@ class DesktopModel(
         }
     }
 
+    // ------------------------------------------------------------- notes (APP-UI.md "Notes")
+
+    override fun saveNote(id: String?, title: String, text: String, saved: (String) -> Unit) {
+        val v = vault ?: return
+        io.execute {
+            try {
+                val old = id?.let { v.entry(it) }
+                val e = if (old != null) v.editItem(old, title, old.item?.fields ?: emptyMap(), text)
+                else v.addItem("note", title, emptyMap(), text)
+                onMain { if (vault === v) saved(e.id) }
+            } catch (e: Exception) {
+                warn("save note", e)
+            }
+        }
+    }
+
+    override fun deleteQuietly(ids: List<String>) {
+        val v = vault ?: return
+        if (ids.isEmpty()) return
+        io.execute { ids.forEach { id -> try { v.entry(id)?.let { v.delete(it) } } catch (e: Exception) { warn("delete", e) } } }
+    }
+
+    override fun notePicture(id: String, done: (ByteArray?) -> Unit) {
+        val v = vault ?: return done(null)
+        val e = v.entry(id)?.takeIf { it.file != null } ?: return done(null)
+        io.execute {
+            val bytes = try { v.readFile(e) } catch (x: Exception) { null }
+            onMain { if (vault === v) done(bytes) }
+        }
+    }
+
+    override fun addNotePicture(file: java.nio.file.Path, done: (String) -> Unit) {
+        val v = vault ?: return
+        io.execute {
+            try {
+                val jpeg = notePictureJpeg(file) ?: run { formError("Not a picture"); return@execute }
+                val name = "Photo " + java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH.mm.ss")) + ".jpg"
+                val e = v.addFile("", name, "image/jpeg", jpeg, "", com.vulti.notes.NoteMarkdown.PICTURE_FOLDER)
+                onMain { if (vault === v) done(e.id) }
+            } catch (e: Exception) {
+                warn("note picture", e)
+            }
+        }
+    }
+
+    /** The picture's pixels only, as a JPEG at most 2048 px on its longest side: no EXIF, GPS or other metadata. */
+    private fun notePictureJpeg(file: java.nio.file.Path): ByteArray? {
+        if (java.nio.file.Files.size(file) > 64L * 1024 * 1024) return null
+        val src = java.nio.file.Files.newInputStream(file).use { javax.imageio.ImageIO.read(it) } ?: return null
+        val scale = minOf(1.0, 2048.0 / maxOf(src.width, src.height))
+        val w = maxOf(1, (src.width * scale).toInt())
+        val h = maxOf(1, (src.height * scale).toInt())
+        val out = java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_RGB)
+        val g = out.createGraphics()
+        g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR)
+        g.color = java.awt.Color.WHITE
+        g.fillRect(0, 0, w, h)
+        g.drawImage(src, 0, 0, w, h, null)
+        g.dispose()
+        val bytes = java.io.ByteArrayOutputStream()
+        val writer = javax.imageio.ImageIO.getImageWritersByFormatName("jpeg").next()
+        val param = writer.defaultWriteParam.apply {
+            compressionMode = javax.imageio.ImageWriteParam.MODE_EXPLICIT
+            compressionQuality = 0.85f
+        }
+        javax.imageio.ImageIO.createImageOutputStream(bytes).use { s ->
+            writer.output = s
+            writer.write(null, javax.imageio.IIOImage(out, null, null), param)
+        }
+        writer.dispose()
+        return bytes.toByteArray()
+    }
+
     // ------------------------------------------------------------- files
 
     override fun filePicked(file: Path) {

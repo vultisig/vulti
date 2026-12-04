@@ -1538,6 +1538,13 @@ class Controller private constructor(context: Context) {
      * the vault name is asked. Holds none (or is not an image): one message.
      */
     fun picturePicked(bytes: ByteArray?) {
+        // A picture for a note.
+        notePictureDone?.let { done ->
+            notePictureDone = null
+            inSystemDialog = false
+            if (bytes != null) addNotePicture(bytes, done)
+            return
+        }
         // Upload a picture, on the picture key's screen: the picture the key is hidden in.
         (screen as? Screen.KeyPicture)?.let { if (it.image == null && !it.hiding) { hideKeyInUploaded(bytes); return } }
         // The picture was made on another device (or the connection closed) while the picker was open.
@@ -2157,6 +2164,70 @@ class Controller private constructor(context: Context) {
             } catch (e: Exception) {
                 Log.w(TAG, "save item: ${e::class.java.simpleName}")
                 onMain { error("Not saved") }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------- notes (APP-UI.md "Notes")
+
+    /** The note waiting for the photo picker's answer. */
+    private var notePictureDone: ((String) -> Unit)? = null
+
+    /** A note's page: add or edit the note, staying on the page. */
+    fun saveNote(id: String?, title: String, text: String, saved: (String) -> Unit) {
+        val v = vault ?: return
+        io.execute {
+            try {
+                val old = id?.let { v.entry(it) }
+                val e = if (old != null) v.editItem(old, title, old.item?.fields ?: emptyMap(), text)
+                else v.addItem("note", title, emptyMap(), text)
+                onMain { if (vault === v) saved(e.id) }
+            } catch (e: Exception) {
+                Log.w(TAG, "save note: ${e::class.java.simpleName}")
+            }
+        }
+    }
+
+    /** An emptied note, or pictures a note no longer shows: deleted, and the page stays. */
+    fun deleteQuietly(ids: List<String>) {
+        val v = vault ?: return
+        if (ids.isEmpty()) return
+        io.execute {
+            ids.forEach { id ->
+                try { v.entry(id)?.let { v.delete(it) } } catch (e: Exception) { Log.w(TAG, "delete: ${e::class.java.simpleName}") }
+            }
+        }
+    }
+
+    /** A note's picture, opened in memory. */
+    fun notePicture(id: String, done: (ByteArray?) -> Unit) {
+        val v = vault ?: return done(null)
+        val e = v.entry(id)?.takeIf { it.file != null } ?: return done(null)
+        io.execute {
+            val bytes = try { v.readFile(e) } catch (x: Exception) { null }
+            onMain { if (vault === v) done(bytes) }
+        }
+    }
+
+    /** Picture, on a note's page: the system photo picker (one image). */
+    fun pickNotePicture(done: (String) -> Unit) {
+        val u = ui ?: return
+        if (vault == null) return
+        notePictureDone = done
+        inSystemDialog = true
+        if (!u.pickPicture()) { inSystemDialog = false; notePictureDone = null }
+    }
+
+    /** A picked photo for a note: only its pixels kept (PhotoPrep), sealed as a file in Note pictures. */
+    private fun addNotePicture(bytes: ByteArray, done: (String) -> Unit) {
+        val v = vault ?: return
+        io.execute {
+            try {
+                val jpeg = PhotoPrep.clean(bytes, 0, exif = true)
+                val e = v.addFile("", PhotoClean.name(), PhotoClean.MIME, jpeg, "", com.vulti.notes.NoteMarkdown.PICTURE_FOLDER)
+                onMain { if (vault === v) done(e.id) }
+            } catch (e: Exception) {
+                Log.w(TAG, "note picture: ${e::class.java.simpleName}")
             }
         }
     }

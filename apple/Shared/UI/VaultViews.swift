@@ -165,7 +165,7 @@ struct VaultList: View {
             #endif
             Button("Choose from Photos", systemImage: "photo") { choosingPhotos = true }
             ForEach(Items.kinds) { k in
-                Button(k.name, systemImage: ItemLook.symbol(k.kind)) { addingItem = k }
+                Button(k.name, systemImage: ItemLook.symbol(k.kind)) { if k.kind == "note" { path.append(NotePage.newRoute) } else { addingItem = k } }
             }
             Divider()
             Button("Import Passwords…") { pickTarget = .passwords; picking = true }
@@ -524,12 +524,16 @@ struct VaultList: View {
                     PendingList(model: model)
                 } else if id == HealthPage.route {
                     HealthPage(model: model, health: model.health, path: $path)
+                } else if id == NotePage.newRoute {
+                    NotePage(model: model, entry: nil, path: $path)
                 } else if id.hasPrefix("site:") {
                     SitePage(model: model, site: String(id.dropFirst(5)))
                 } else if let e = model.contents.entries.first(where: { $0.id == id }) {
                     Group {
                     if let f = e.file {
                         FileDetail(model: model, entry: e, file: f, path: $path)
+                    } else if let item = e.item, item.kind == "note" {
+                        NotePage(model: model, entry: e, path: $path)
                     } else if let item = e.item {
                         ItemDetail(model: model, entry: e, item: item, path: $path)
                     } else {

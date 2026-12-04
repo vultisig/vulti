@@ -706,6 +706,14 @@ interface DesktopActions {
     fun openAddItem(kind: String)
     /** Save on an item's form: [id] null adds an item of [kind]; otherwise Edit (unknown fields are kept). */
     fun saveItem(id: String?, kind: String, title: String, fields: Map<String, String>, notes: String)
+    /** A note's page (APP-UI.md "Notes"): adds or edits the note and stays on the page; [saved] gets its id. */
+    fun saveNote(id: String?, title: String, text: String, saved: (String) -> Unit) {}
+    /** Deletes these entries and stays where it is (an emptied note, pictures it no longer shows). */
+    fun deleteQuietly(ids: List<String>) {}
+    /** A note's picture, opened in memory; null when it is not on this device. */
+    fun notePicture(id: String, done: (ByteArray?) -> Unit) { done(null) }
+    /** A picture picked for a note: only its pixels kept, sealed in Note pictures; [done] gets its file entry's id. */
+    fun addNotePicture(file: java.nio.file.Path, done: (String) -> Unit) {}
     /** Open site, Change password on site: [url] (`openSiteUrl`) in the default browser. */
     fun openSite(url: String)
 

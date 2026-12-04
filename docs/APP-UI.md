@@ -946,8 +946,10 @@ device, and the home's "not yet in your vault" reminder counts it (by its
 title). It is in a locked Get from the next unlock on. A locked device can
 only add an item, never change or delete one.
 
-- **Add**: **+**, then the kind. A form with **Name** (a note: **Title**),
-  the kind's fields in order, and **Notes** (a note: **Text**, larger):
+- **Add**: **+**, then the kind. A form with **Name**, the kind's fields
+  in order, and **Notes**. A secure note opens its own page instead
+  ("Notes" below), except from the locked home's **+**, where it is this
+  form (**Title** and **Text**):
   - Card: Cardholder, Number, Expiry (MM/YY), CVV, PIN (optional).
   - ID: Kind (Passport, driver's licence...), Name, Number, Issuer or
     country, Issued, Expires.
@@ -1020,6 +1022,49 @@ only add an item, never change or delete one.
     version does not know shows its title and notes, with no Edit.
 - **Edit**: the same form, filled in. **Delete** removes it everywhere.
 - Copied secrets leave the clipboard after 60 s where the platform allows.
+
+## Notes
+
+A secure note is Markdown, written on a page of its own like Apple's
+Notes, on every app (iPhone and Mac: `apple/Shared/UI/NoteEditor.swift`;
+Android and the desktop: one shared editor, `com.vulti.notes.NoteEditor`).
+**+**, Secure note, or tapping a note in the list, opens the page: just
+the text, the cursor in it, no Save. It saves a moment after typing stops
+and on leaving; a note left empty is deleted, as in Notes. The note's
+title is its first line with words, without the marks. A note from before
+(its title apart from its text) opens with the title as a `#` first line.
+
+- **What it understands**: `#`, `##`, `###` headings; `**bold**`,
+  `*italic*`, `~~struck~~`, `` `code` `` and fenced code blocks; `- ` bullets,
+  `1. ` numbers, `- [ ] ` checklists (`[x]` ticked), `> ` quotes; links
+  `[text](https://…)` and bare addresses; `|` tables; `---` rules. The
+  editor shows it as it is typed: headings large, bold bold, a ticked
+  item struck through, links in gold and underlined, code on a tinted
+  background, the marks themselves faint. What is saved is the Markdown,
+  word for word, so every app and agent reads the same note.
+- **Formatting bar** (over the keyboard on iPhone and Android, along the
+  top on the Mac and the desktop): Heading (# → ## → ### → none), Bold,
+  Italic, Strikethrough, Checklist, Bulleted list, Numbered list, Quote,
+  Code, Link, Table, Picture. Each acts on the selection or on the
+  selected lines, and off again where it is already on. Keys: ⌘B, ⌘I, ⌘K
+  (link), ⇧⌘X (strikethrough), ⇧⌘L (checklist); Ctrl on Windows and Linux.
+- **Typing**: Return in a list goes on with it (the next number, an empty
+  box); Return on an empty item ends the list. A tap on a checklist's box
+  ticks it, without moving the cursor. A link opens on a tap while the
+  keyboard is down (on the Mac and the desktop, on a click); only web and
+  mail links open. Pasted text comes in plain; dashes and quotes stay as
+  typed.
+- **Pictures**: Picture opens the photo picker (the desktop: an image
+  file). The picture is re-encoded with only its pixels (no EXIF, GPS or
+  other metadata), at most 2048 px, and saved as a file in the **Note
+  pictures** folder; the note gets `![](vulti:<its id>)` on a line of its
+  own, and the picture shows under that line, as wide as the page at
+  most. A picture not on this device yet shows only its line. Pictures
+  added on the page and taken out of the note again are deleted on
+  leaving; deleting the note deletes its pictures, unless another note
+  shows them.
+- **More** (⋯): Show in decoy, Delete ("Deletes it from all your
+  devices").
 
 ## Importing passwords (unlocked only)
 

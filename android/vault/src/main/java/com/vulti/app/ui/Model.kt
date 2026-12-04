@@ -209,6 +209,14 @@ interface Actions {
     fun setLabel(id: String, label: String) {}
     /** Save from an item's form: id == null adds a new item of [kind]; otherwise Edit (title, fields, notes). */
     fun saveItem(id: String?, kind: String, title: String, fields: Map<String, String>, notes: String, error: (String) -> Unit) {}
+    /** A note's page (APP-UI.md "Notes"): adds or edits the note and stays on the page; [saved] gets its id. */
+    fun saveNote(id: String?, title: String, text: String, saved: (String) -> Unit) {}
+    /** Deletes these entries and stays where it is (an emptied note, pictures it no longer shows). */
+    fun deleteQuietly(ids: List<String>) {}
+    /** A note's picture, opened in memory; null when it is not on this device. */
+    fun notePicture(id: String, done: (ByteArray?) -> Unit) { done(null) }
+    /** The photo picker for a note: the photo is cleaned and sealed in Note pictures; [done] gets its file entry's id. */
+    fun pickNotePicture(done: (String) -> Unit) {}
     /** "+", File: the system file picker; then the Add form (or "Too large. 16 MB at most"). */
     fun pickFile()
     /** "+", Take Photo: the camera inside Vulti; then the file form for the photo. */
