@@ -100,7 +100,8 @@ fun interopTest(dir: File) {
     check(carried, "interop: locked, this device carries the locked Swift Mac's save (${k.vaults.unsyncedCount()} unsynced)")
     k.biometrics()
     val rows = k.quick.unsynced().changes.map { "${it.title}|${it.what}" }
-    check(rows.any { it.startsWith("Saved on ") && it.endsWith("|Not in the vault yet") }, "interop: listed as Saved on the Mac: $rows")
+    // A carried copy shows the same row as on the device that saved it.
+    check(rows.contains("carry-swift.example|Added"), "interop: the Swift Mac's save is listed as there: $rows")
     put("c.done", if (carried) "ok" else "unsynced ${k.vaults.unsyncedCount()}")
     take("c.swift")
     k.auto.stop()
