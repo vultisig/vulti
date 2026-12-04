@@ -737,7 +737,7 @@ pub struct Entry {
     pub keeps_password: bool,
     /// Only on a locked Edit (`edit_of`): the fields it changes, of
     /// `edit_fields()` ("password", "username", "notes", "note_line",
-    /// "second_factor", "label"). An approved Update sets only those; the
+    /// "totp", "second_factor", "label"). An approved Update sets only those; the
     /// login keeps the rest. Still fill the whole login: a device from
     /// before this field sets it all.
     #[uniffi(default = [])]

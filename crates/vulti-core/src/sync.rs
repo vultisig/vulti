@@ -494,6 +494,8 @@ pub struct Changes {
     pub notes: bool,
     /// A line added under the notes (`Entry::note_line`), not all of them.
     pub note_line: bool,
+    /// A one-time code it carries (whole, not a quick store's piece).
+    pub totp: bool,
     pub second_factor: bool,
     pub label: bool,
 }
@@ -506,6 +508,7 @@ impl Changes {
             (self.username, "username"),
             (self.notes, "notes"),
             (self.note_line, "note_line"),
+            (self.totp, "totp"),
             (self.second_factor, "second_factor"),
             (self.label, "label"),
         ]
@@ -536,6 +539,8 @@ pub fn edit_changes(e: &Entry) -> Changes {
             username: has("username"),
             notes: has("notes"),
             note_line: has("note_line") && !has("notes"),
+            // A code it carries whole: a quick store's piece is not the code.
+            totp: has("totp") && e.totp.as_ref().is_some_and(|t| t.piece == 0),
             second_factor: has("second_factor"),
             label: has("label"),
         };
@@ -549,6 +554,7 @@ pub fn edit_changes(e: &Entry) -> Changes {
         username: true,
         notes: !(label || factor),
         note_line: false,
+        totp: false,
         second_factor: factor,
         label,
     }
@@ -835,6 +841,7 @@ impl UnlockedVault {
                         || (c.note_line
                             && crate::vault::with_note_line(&e.notes, &p.entry.note_line) != e.notes)
                         || (c.second_factor && e.second_factor != p.entry.second_factor)
+                        || (c.totp && e.totp != p.entry.totp)
                 };
                 // A label (SPEC.md 6.29) from a locked Edit that changes
                 // nothing else is applied at once: it is not a secret and
@@ -987,6 +994,12 @@ impl UnlockedVault {
                         crate::vault::with_note_line(&current.notes, &proposal.entry.note_line)
                     } else {
                         current.notes.clone()
+                    },
+                    // A code it sets goes in whole, as a new login's does.
+                    totp: if c.totp {
+                        proposal.entry.totp.clone()
+                    } else {
+                        current.totp.clone()
                     },
                     second_factor: if c.second_factor {
                         proposal.entry.second_factor.clone()

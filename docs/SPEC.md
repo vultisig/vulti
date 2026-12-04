@@ -2030,7 +2030,9 @@ another site (a shared identity provider) can be set only while unlocked.
 **A locked Edit changes only what it changed.** A locked device's copy of
 a login may be older than the vault's. So a locked Edit names the fields
 it changes in `changes`: `password`, `username`, `notes`, `note_line`,
-`second_factor`, `label` (`EDIT_FIELDS`). An Update sets only those and
+`totp`, `second_factor`, `label` (`EDIT_FIELDS`). `totp` is a 2FA code
+saved while locked (the browser's Save 2FA code, a locked Edit's code):
+whole, as a new login's; a quick store's piece sets nothing. An Update sets only those and
 the login keeps the rest, whatever the edit carries for them; `reconcile`
 holds it only when one of them differs, and the review shows only those.
 An edit never names nothing. It still carries the whole login, for an

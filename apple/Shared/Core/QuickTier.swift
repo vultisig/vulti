@@ -419,8 +419,9 @@ actor QuickTier {
         var entry = EntryList.new(site: host, username: was.username, password: was.password, notes: was.notes, quick: true,
                                   totp: t, loginPage: "")
         entry.editOf = was.username
-        // Only the code changes: approving keeps the login's password, which may be newer than this copy.
+        // Only the code changes: approving sets it and keeps the rest of the login, which may be newer (SPEC.md 6.20).
         entry.keepsPassword = true
+        entry.changes = ["totp"]
         try main.addProposal(entry, noteKey: noteKey)
         UnsyncedReminder.saved(main)
         let credential = Credential(username: was.username, password: was.password, totp: t.alone ? t : nil, notes: was.notes)

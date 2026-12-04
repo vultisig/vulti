@@ -606,6 +606,25 @@ class DesktopLoopbackTest : LoopbackHarness() {
         lockBoth(d, a)
     }
 
+    @Test fun lockedSave2faCodeAddsOnlyTheCode() {
+        val (d, a, _) = newVault()
+        d.model.saveEntry(null, "site.com", "old", "p0", "old notes", true, null)
+        d.screen<Screen.Detail>("saved")
+        d.lock()
+        val saved = d.model.browserActions.addCode(uniffi.vulti_ffi.totpFromSecret("JBSWY3DPEHPK3PXP", "Site", "old"), "site.com", "old")
+        assertTrue(saved.getOrNull() is AddedCode.Saved, "saved while locked: $saved")
+        unlockHosted(d, a)
+        val pending = d.await("pending") { it.pending.isNotEmpty() }
+        val p = pending.pending.single()
+        assertEquals(listOf("totp"), p.changes)
+        assertEquals(listOf("old", "2FA code added"), pendingChanges(p, pending.entries))
+        d.model.resolve(p, uniffi.vulti_ffi.SaveResolution.Update(p.matches.single()))
+        val done = d.await("the code is on the login") { st -> login(st.entries, "site.com")?.let { it.totp != null || it.ownerCode } == true }
+        val e = login(done.entries, "site.com")!!
+        assertEquals(listOf("old", "p0", "old notes"), listOf(e.username, e.password, e.notes), "nothing else changes")
+        lockBoth(d, a)
+    }
+
     @Test fun desktopJoinsByScanningAPhonesShareCode() {
         val (d, a, b) = newVault()
         d.add("shared.example", "sue", "s-pw")

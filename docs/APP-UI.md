@@ -672,7 +672,7 @@ Unlock: Add vault takes its place (Apple devices and Android).
     then.
   A locked Edit shows only what it changes (`PendingSave.changes`): "old
   → new" for a username, "Notes: …" or "Notes removed", "Note added: …"
-  for an agent's line, and "Other two-factor: <method> · <detail>" when it
+  for an agent's line, "2FA code added" or "New 2FA code", and "Other two-factor: <method> · <detail>" when it
   names a different one (SPEC.md 6.28). The login keeps everything else.
   A member agent's Retire (`PendingSave.retire`) shows "Asked to retire:
   no longer used" with **Retire** (update) and **Keep it** (reject) only.

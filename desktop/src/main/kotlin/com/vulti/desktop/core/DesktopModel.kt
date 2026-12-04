@@ -3044,7 +3044,7 @@ class DesktopModel(
     }
 
     /** The extension's requests, from the bridge's threads. */
-    private val browserActions = object : BrowserActions {
+    internal val browserActions = object : BrowserActions {
         override fun used(host: String, username: String) { if (hasMain) usedLogin(host, username) }
 
         /** The forms' Generate, with their kept options. */
@@ -3246,7 +3246,9 @@ class DesktopModel(
                                     // The one "Save" check covers the lookup and the save, as for Edit.
                                     quick.approved()
                                     quick.saveLocked(site, was.username, was.password, code.copy(alone = was.totp?.alone == true),
-                                        was.notes, was.username, toShared = false, loginUrl = null, keepsPassword = true)
+                                        was.notes, was.username, toShared = false, loginUrl = null, keepsPassword = true,
+                                        // Only the code: approving it sets that and nothing else (SPEC.md 6.20).
+                                        changes = listOf("totp"))
                                     io.execute { checkReminder() }
                                     Result.success(AddedCode.Saved(was.username, true))
                                 }

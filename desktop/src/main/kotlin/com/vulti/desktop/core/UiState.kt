@@ -947,6 +947,7 @@ fun pendingChanges(p: PendingSave, entries: List<Entry>): List<String> {
     pendingPasswordLine(uniffi.vulti_ffi.pendingPassword(p, current))?.let { lines += it }
     if (edit && "notes" in sets && current.notes != p.notes) lines += if (p.notes.isEmpty()) "Notes removed" else "Notes: ${p.notes}"
     if (edit && "note_line" in sets) lines += "Note added: ${p.noteLine}"
+    if (edit && "totp" in sets) lines += if (current.totp != null || current.ownerCode) "New 2FA code" else "2FA code added"
     val f = p.secondFactor
     if (edit && "second_factor" in sets && f != null && f != current.secondFactor)
         lines += "Other two-factor: " + listOf(uniffi.vulti_ffi.secondFactorLabel(f.method), f.detail).filter { it.isNotEmpty() }.joinToString(" · ")

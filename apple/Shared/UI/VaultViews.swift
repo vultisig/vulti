@@ -1381,7 +1381,8 @@ struct EntryForm: View {
                                      label: locked ? "" : label,
                                      changes: [password != draft?.password ? "password" : nil,
                                                username != draft?.username ? "username" : nil,
-                                               notes != draft?.notes ? "notes" : nil].compactMap { $0 })
+                                               notes != draft?.notes ? "notes" : nil,
+                                               totp != draft?.totp ? "totp" : nil].compactMap { $0 })
             saving = false
             if ok { close(saved: true) }
         }
@@ -1454,6 +1455,7 @@ struct PendingList: View {
         if let line = EntryList.pendingPasswordLine(pendingPassword(save: p, current: current)) { lines.append(line) }
         if edit, sets.contains("notes"), current.notes != p.notes { lines.append(p.notes.isEmpty ? "Notes removed" : "Notes: \(p.notes)") }
         if edit, sets.contains("note_line") { lines.append("Note added: \(p.noteLine)") }
+        if edit, sets.contains("totp") { lines.append(current.totp != nil || current.ownerCode ? "New 2FA code" : "2FA code added") }
         if edit, sets.contains("second_factor"), let f = p.secondFactor, f != current.secondFactor {
             lines.append("Other two-factor: " + [secondFactorLabel(method: f.method), f.detail].filter { !$0.isEmpty }.joined(separator: " · "))
         }

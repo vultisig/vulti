@@ -492,6 +492,49 @@ fn a_note_line_is_added_under_the_logins_notes() {
     assert_eq!(vulti_core::vault::with_note_line("", " x "), "x");
 }
 
+/// A 2FA code saved while locked (`changes: ["totp"]`): Update puts it on
+/// the login and changes nothing else; the same code again is nothing to
+/// review; a quick store's piece is not a code and sets nothing.
+#[test]
+fn a_locked_edit_can_add_a_2fa_code() {
+    use vulti_core::totp::Totp;
+    let (vault, u) = setup();
+    let mut log = VaultLog::default();
+    let first = Entry { notes: "keep me".into(), ..login("a", "one", 10) };
+    save(&vault, &u, &mut log, &first);
+    u.reconcile(&vault, &mut log, 11, &mut OsRng).unwrap();
+    let code = Totp::from_secret("JBSWY3DPEHPK3PXP", "Bank", "alice").unwrap();
+    // The locked copy's notes are old: they are not put back.
+    let add = Entry {
+        notes: "old".into(),
+        totp: Some(code.clone()),
+        edit_of: Some("alice".into()),
+        changes: vec!["totp".into()],
+        ..login("y", "one", 15)
+    };
+    assert!(log.add(&vault.seal_entry(&add, &mut OsRng).unwrap()));
+    let got = u.reconcile(&vault, &mut log, 20, &mut OsRng).unwrap();
+    let p = &got.pending[0];
+    assert!(p.changes.totp && !p.changes.password && !p.changes.notes);
+    u.resolve(&vault, &mut log, &p.record, Resolution::Update { entry_id: "a".into() }, 21, &mut OsRng)
+        .unwrap();
+    let got = u.reconcile(&vault, &mut log, 22, &mut OsRng).unwrap();
+    let bank = got.entries.iter().find(|e| e.id == "a").unwrap();
+    assert_eq!(bank.totp.as_ref().map(|t| t.secret.as_str()), Some("JBSWY3DPEHPK3PXP"));
+    assert_eq!((bank.password.as_str(), bank.notes.as_str()), ("one", "keep me"));
+    // The same code again: nothing to review.
+    assert!(log.add(&vault.seal_entry(&Entry { id: "z".into(), ..add.clone() }, &mut OsRng).unwrap()));
+    assert!(u.reconcile(&vault, &mut log, 30, &mut OsRng).unwrap().pending.is_empty());
+    // A piece only: not a code, nothing set.
+    let piece = Entry {
+        id: "w".into(),
+        totp: Some(Totp { piece: 2, secret: "GEZDGNBVGY3TQOJQ".into(), ..code }),
+        ..add
+    };
+    assert!(log.add(&vault.seal_entry(&piece, &mut OsRng).unwrap()));
+    assert!(u.reconcile(&vault, &mut log, 31, &mut OsRng).unwrap().pending.is_empty());
+}
+
 /// A member's Retire (an agent's, SPEC.md 6.28): a locked edit carrying
 /// `retired_at`. It waits as a pending save marked `retire`; Update retires
 /// the login and changes nothing else; one for a login already retired, or
