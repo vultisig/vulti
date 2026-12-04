@@ -623,7 +623,7 @@ fun emergencyTest(net: LocalNet) {
     val qr1 = (eH as? Outcome.EmergencyKeyMade)?.qr ?: error("export failed: $eH / $e1 / $e2")
     check(gotQr(e1, qr1) && gotQr(e2, qr1) && b.makingKeyFor == "Pixel E1" && c.makingKeyFor == "Pixel E1",
         "export: the host and both others show the same key, the others with no check ($eH / $e1 / $e2)")
-    check(Emergency.isKey(qr1) && qr1.length == 172, "export: the key is a VULTIK1 text of 172 characters")
+    check(Emergency.isKey(qr1) && qr1.length == 268, "export: the key of a version 3 vault is a VULTIK1 text of 268 characters")
     check(listOf(a, b, c).all { epochsOf(it) == listOf(epoch0 + 1u, epoch0 + 1u) } &&
         listOf(a, b, c).all { KeyShare.fromBytes(it.stored("main")!!.share).vaultPublicKey().contentEquals(key) },
         "export: every device holds a new share (vault slot and decoy slot); the vault key is the same")
@@ -840,6 +840,8 @@ fun twoDeviceTest(net: LocalNet) {
     check(emB != null && emB.deviceId().toInt() == EMERGENCY_ID && emB.vaultPublicKey().contentEquals(em!!.vaultPublicKey()) && doneB.check != null,
         "two devices: the guest's outcome carries the key's share (id 4) of the vault, with its check")
     check(b.stored("two")!!.keyNotChecked(), "two devices: the guest sets the flag \"key not checked\" too")
+    check(em!!.isV3() && emB!!.isV3() && listOf(a, b).all { d -> KeyShare.fromBytes(d.stored("two")!!.share).isV3() },
+        "two devices: a version 3 (post-quantum) vault, on both devices and in its key")
     // The connection stays open through the key screens; the guest holds the picture key while it does.
     run {
         val sH = hear(hosted); val sG = hear(doneB)
@@ -1383,7 +1385,7 @@ fun oneDeviceTest(net: LocalNet) {
     val a = OneDevice.prepare(m.vaults.locate(vault), ownIdentity(m.identity))
     check(m.stored(vault) == null, "one device: prepared but not saved, so leaving now leaves nothing behind")
     check(membersOf(VaultState(a.share.toBytes(), a.roster, a.vault.toBytes(), a.log.toBytes())) == listOf(1, EMERGENCY_ID, SPARE_ID) &&
-        a.share.isOneDevice() && a.roster.keys == setOf(1),
+        a.share.isOneDevice() && a.share.isV3() && a.vault.isV3() && a.roster.keys == setOf(1),
         "one device: members 1, 4 and 5; the roster is this device alone")
     check(a.qrKey.deviceId().toInt() == EMERGENCY_ID && a.pictureKey.deviceId().toInt() == SPARE_ID &&
         a.qrKey.vaultPublicKey().contentEquals(a.share.vaultPublicKey()) && a.pictureKey.vaultPublicKey().contentEquals(a.share.vaultPublicKey()),

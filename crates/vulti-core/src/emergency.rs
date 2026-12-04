@@ -27,11 +27,12 @@
 //! characters.
 
 use crate::error::{Error, Result};
-use crate::group::DeviceId;
+use crate::group::{DeviceId, VaultCurve};
 use crate::sharing::{KeyShare, PublicShares};
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{ChaCha20Poly1305, Nonce};
 use hmac::{Hmac, Mac};
+use p256::elliptic_curve::group::Group;
 use p256::elliptic_curve::{Field, PrimeField};
 use p256::{ProjectivePoint, PublicKey, Scalar};
 use p384::NistP384;
@@ -92,6 +93,9 @@ const VERSION3: u8 = 3;
 /// Its body: the epoch (4), the share of `x` (P-384, 48) and of `k` (32).
 const BODY3: usize = 4 + 48 + 32;
 const LEN3: usize = 2 + SALT + NONCE + BODY3 + 16;
+/// A version 3 one-device vault's code: the version 3 body, then the
+/// picture key's sealed share (format 3).
+const VERSION3_WITH_SPARE: u8 = 4;
 
 /// Trimmed passphrase, or an error if it is too short.
 fn passphrase_bytes(passphrase: &str) -> Result<&[u8]> {
@@ -287,6 +291,40 @@ pub fn seal_emergency_code(
     )
 }
 
+/// [`seal_emergency_code`] in a version 3 vault: the code carries share 4
+/// with its share of `k`, and share 5 as [`HiddenKey::seal_v3`] sealed it.
+pub fn seal_emergency_code_v3(
+    share: &KeyShare<NistP384>,
+    spare: &[u8],
+    passphrase: &str,
+    rng: &mut impl CryptoRng,
+) -> Result<String> {
+    if share.id != EMERGENCY_ID || spare.len() != SEALED_LEN3 || spare[0] != SEALED_FORMAT3 {
+        return Err(Error::BadDeviceId);
+    }
+    let mut body = body3_of(share)?;
+    let out = seal_body(VERSION3_WITH_SPARE, &body, Some(spare), passphrase, rng);
+    body.zeroize();
+    out
+}
+
+/// [`decoy_emergency_code`] in a version 3 vault: as long as
+/// [`seal_emergency_code_v3`]'s text.
+pub fn decoy_emergency_code_v3(
+    epoch: u32,
+    passphrase: &str,
+    rng: &mut impl CryptoRng,
+) -> Result<String> {
+    let mut body = [0u8; BODY3];
+    body[..4].copy_from_slice(&epoch.to_be_bytes());
+    body[4..52].copy_from_slice(&p384::Scalar::random(&mut *rng).to_repr());
+    body[52..].copy_from_slice(&Scalar::random(&mut *rng).to_repr());
+    let spare = HiddenKey::decoy_sealed(true, rng);
+    let out = seal_body(VERSION3_WITH_SPARE, &body, Some(&spare), passphrase, rng);
+    body.zeroize();
+    out
+}
+
 /// What the decoy vault shows for Export emergency key: the same text, of
 /// the same length and under the same passphrase, holding a random scalar
 /// that is a share of nothing.
@@ -330,6 +368,7 @@ fn parse(text: &str) -> Result<Vec<u8>> {
         Some(&VERSION) => bytes.len() == LEN,
         Some(&VERSION_WITH_SPARE) => bytes.len() == LEN + SEALED_LEN,
         Some(&VERSION3) => bytes.len() == LEN3,
+        Some(&VERSION3_WITH_SPARE) => bytes.len() == LEN3 + SEALED_LEN3,
         _ => false,
     };
     if !size_ok || !(10..=24).contains(&bytes[1]) {
@@ -393,7 +432,10 @@ pub fn open_emergency_key(text: &str, passphrase: &str) -> Result<OpenedKey> {
         .map_err(|_| Error::Decrypt);
     key.zeroize();
     let mut body = body?;
-    let split = if header[0] == VERSION3 { BODY3 } else { BODY };
+    let split = match header[0] {
+        VERSION3 | VERSION3_WITH_SPARE => BODY3,
+        _ => BODY,
+    };
     let spare = (body.len() > split).then(|| body[split..].to_vec());
     let opened = opened_of(&body[..split], spare);
     body.zeroize();
@@ -507,35 +549,70 @@ pub fn restore_pair(
     if a.epoch != b.epoch {
         return Err(Error::NotAPair);
     }
-    let (sa, sb) = (*a.secret.v1()?, *b.secret.v1()?);
-    let (pa, pb) = (
-        ProjectivePoint::GENERATOR * sa,
-        ProjectivePoint::GENERATOR * sb,
-    );
+    pair_shares(
+        a.epoch,
+        (*a.secret.v1()?, None),
+        (*b.secret.v1()?, None),
+        group_public,
+    )
+}
+
+/// [`restore_pair`] in a version 3 vault (`group_public` from its backup's
+/// public part): shares 4 and 5 of the P-384 key, each with its share of
+/// `k`. Nothing checks the shares of `k` here: a wrong one fails
+/// [`crate::vault::VaultPublic::restore_v3`]. A version 1 key with a
+/// version 3 backup, or the reverse, is another vault's:
+/// [`Error::OtherVault`].
+pub fn restore_pair_v3(
+    a: &OpenedKey,
+    b: &OpenedKey,
+    group_public: &p384::PublicKey,
+) -> Result<(KeyShare<NistP384>, KeyShare<NistP384>)> {
+    let (Secret::V3 { x: xa, k: ka }, Secret::V3 { x: xb, k: kb }) = (&a.secret, &b.secret) else {
+        return Err(Error::OtherVault);
+    };
+    if a.epoch != b.epoch {
+        return Err(Error::NotAPair);
+    }
+    pair_shares(a.epoch, (*xa, Some(*ka)), (*xb, Some(*kb)), group_public)
+}
+
+/// Shares 4 and 5 from two keys' secrets (each with its share of `k`, in a
+/// version 3 vault), whichever is which.
+fn pair_shares<C: VaultCurve>(
+    epoch: u32,
+    a: (C::Scalar, Option<Scalar>),
+    b: (C::Scalar, Option<Scalar>),
+    group_public: &C::Public,
+) -> Result<(KeyShare<C>, KeyShare<C>)> {
+    let (pa, pb) = (C::Point::generator() * a.0, C::Point::generator() * b.0);
     for (ia, ib) in [(EMERGENCY_ID, SPARE_ID), (SPARE_ID, EMERGENCY_ID)] {
-        let at = |x: u64| -> Result<ProjectivePoint> {
-            Ok(pa * lagrange_at(x, ia, ib)? + pb * lagrange_at(x, ib, ia)?)
+        let at = |x: u64| -> Result<C::Point> {
+            Ok(pa * lagrange_at::<C>(x, ia, ib)? + pb * lagrange_at::<C>(x, ib, ia)?)
         };
-        if at(0)? != group_public.to_projective() {
+        if at(0)? != C::point(group_public) {
             continue;
         }
-        let point = |p: ProjectivePoint| crate::group::pk(p);
         let public = PublicShares {
-            epoch: a.epoch,
+            epoch,
             threshold: 2,
             group_public: *group_public,
-            verification_shares: [(1, point(at(1)?)?), (ia, point(pa)?), (ib, point(pb)?)]
-                .into_iter()
-                .collect(),
+            verification_shares: [
+                (1, C::public(at(1)?)?),
+                (ia, C::public(pa)?),
+                (ib, C::public(pb)?),
+            ]
+            .into_iter()
+            .collect(),
         };
-        let share = |id, secret| KeyShare {
+        let share = |id, (secret, pq): (C::Scalar, Option<Scalar>)| KeyShare {
             id,
             secret,
             public: public.clone(),
             sealed_key: None,
-            pq: None,
+            pq,
         };
-        let (ka, kb) = (share(ia, sa), share(ib, sb));
+        let (ka, kb) = (share(ia, a), share(ib, b));
         return Ok(if ia == EMERGENCY_ID {
             (ka, kb)
         } else {
@@ -547,13 +624,13 @@ pub fn restore_pair(
 
 /// The Lagrange coefficient at `x` of the share with id `i`, over the ids
 /// `i` and `j`: `(x - j) / (i - j)`.
-fn lagrange_at(x: u64, i: DeviceId, j: DeviceId) -> Result<Scalar> {
+fn lagrange_at<C: VaultCurve>(x: u64, i: DeviceId, j: DeviceId) -> Result<C::Scalar> {
     let (x, i, j) = (
-        Scalar::from(x),
-        Scalar::from(i as u64),
-        Scalar::from(j as u64),
+        C::Scalar::from(x),
+        C::Scalar::from(i as u64),
+        C::Scalar::from(j as u64),
     );
-    let inv = Option::<Scalar>::from((i - j).invert()).ok_or(Error::BadDeviceId)?;
+    let inv = Option::<C::Scalar>::from((i - j).invert()).ok_or(Error::BadDeviceId)?;
     Ok((x - j) * inv)
 }
 

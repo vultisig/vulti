@@ -210,7 +210,7 @@ object OneDevice {
         try {
             if (!current.isOneDevice()) throw ProtocolException("not a one-device vault")
             // The decoy vault: a picture key of the same kind, sealing nothing.
-            if (at.isDecoy) return NewKeys(at, null, null, null, HiddenPicture.decoy(), null, current.epoch() + 1u)
+            if (at.isDecoy) return NewKeys(at, null, null, null, HiddenPicture.decoy(), null, current.epoch() + 1u, current.isV3())
             val made = reshare(current, key)
             val hidden = hidePictureKey(made[0], made[2])
             return NewKeys(at, hidden.share, made[1], made[2], hidden.picture, hidden.sealed, null)
@@ -280,6 +280,8 @@ class NewKeys internal constructor(
     private val sealedSpare: ByteArray?,
     /** Decoy: the epoch its code and key show; null for the real vault. */
     private val decoyEpoch: UInt?,
+    /** Decoy: the real vault is version 3, whose code is longer. */
+    private val decoyV3: Boolean = false,
 ) {
     /** The vault's name, for the QR code's passphrase rule. */
     val vaultName: String get() = at.slot.name
@@ -289,7 +291,7 @@ class NewKeys internal constructor(
         val k = qrKey
         val sealed = sealedSpare
         return if (k != null && sealed != null) sealEmergencyCode(k, sealed, passphrase, name)
-            else decoyEmergencyCode(decoyEpoch!!, passphrase, name)
+            else decoyEmergencyCode(decoyEpoch!!, passphrase, name, decoyV3)
     }
 
     /** [NotThisVaultKeyException] unless [key] is one of the new keys. The caller destroys [key]. */

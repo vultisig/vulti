@@ -22,22 +22,28 @@ const MEMBERS: [u8; 3] = [1, 2, 3];
 /// A setup of devices 1, 2 and 3 as the apps run it: a DKG of `x` on P-384,
 /// and `k` dealt by device 1, which keeps `k` to create the vault.
 fn setup() -> (Vec<KeyShare<NistP384>>, p256::Scalar) {
-    let dealt: Vec<_> = MEMBERS
+    setup_of(&MEMBERS)
+}
+
+/// The same for any three members: a two-device vault's (1, 2 and the
+/// emergency key 4) or a one-device vault's (1, 4 and 5).
+fn setup_of(members: &[u8; 3]) -> (Vec<KeyShare<NistP384>>, p256::Scalar) {
+    let dealt: Vec<_> = members
         .iter()
         .map(|&m| dkg_deal_on::<NistP384>(m, 2, CTX, &mut OsRng).unwrap())
         .collect();
     let dealings: Vec<_> = dealt.iter().map(|(_, d)| d.clone()).collect();
     let k = <p256::Scalar as p256::elliptic_curve::Field>::random(&mut OsRng);
-    let ks = pq_share::deal(&k, 2, &MEMBERS, &mut OsRng).unwrap();
-    let shares = MEMBERS
+    let ks = pq_share::deal(&k, 2, members, &mut OsRng).unwrap();
+    let shares = members
         .iter()
         .map(|&me| {
             let mine: BTreeMap<u8, p384::Scalar> = dealt
                 .iter()
-                .zip(MEMBERS)
+                .zip(*members)
                 .map(|((secret, _), dealer)| (dealer, secret.share_for(me).unwrap()))
                 .collect();
-            dkg_finalize(me, 2, &MEMBERS, CTX, &dealings, &mine)
+            dkg_finalize(me, 2, members, CTX, &dealings, &mine)
                 .unwrap()
                 .with_pq(ks[&me])
         })
@@ -243,4 +249,108 @@ fn a_backup_restores_on_a_new_device_from_two_shares() {
         VaultPublic::restore_v3(&shares[1], &shares[2], &public.wrapped_m, &mut OsRng).unwrap();
     let opened = u2.open_backup(&v2, head).unwrap();
     assert_eq!(opened.log, log);
+}
+
+fn wrapped(vault: &VaultPublic) -> Vec<u8> {
+    match vault {
+        VaultPublic::V3(v) => hex::decode(&v.wrapped_m).unwrap(),
+        _ => panic!("a version 3 vault"),
+    }
+}
+
+#[test]
+fn a_one_device_code_and_its_picture_key_restore_a_version_3_vault() {
+    use vulti_core::emergency::{
+        decoy_emergency_code_v3, is_emergency_key, open_emergency_key, restore_pair,
+        restore_pair_v3, seal_emergency_code_v3, seal_emergency_key_v3, HiddenKey,
+        EMERGENCY_ID, ONE_DEVICE_MEMBERS, SPARE_ID,
+    };
+    const PASS: &str = "lantern 42 river";
+    let (shares, k) = setup_of(&ONE_DEVICE_MEMBERS);
+    let (device, key, spare) = (&shares[0], &shares[1], &shares[2]);
+    let group = device.public.group_public;
+    let (vault, u) = VaultPublic::create_v3(&group, &k, &mut OsRng).unwrap();
+    let mut log = VaultLog::default();
+    save(
+        &vault,
+        &u,
+        &mut log,
+        &login("a", "bank.com", "alice", "pw1", 10),
+    );
+
+    // The code: share 4 with its share of k, and share 5 sealed under the
+    // picture's key.
+    let picture = HiddenKey::random(&mut OsRng);
+    let sealed = picture.seal_v3(spare, &mut OsRng).unwrap();
+    let code = seal_emergency_code_v3(key, &sealed, PASS, &mut OsRng).unwrap();
+    // version, iterations, salt, nonce, body (84), sealed share (113), tag.
+    assert_eq!(code.len(), 8 + 2 * (2 + 16 + 12 + 84 + 113 + 16));
+    assert!(is_emergency_key(&code));
+    assert_eq!(
+        decoy_emergency_code_v3(1, PASS, &mut OsRng).unwrap().len(),
+        code.len()
+    );
+    // Only share 4, and only with a version 3 sealed share.
+    assert!(seal_emergency_code_v3(spare, &sealed, PASS, &mut OsRng).is_err());
+    assert!(seal_emergency_code_v3(key, &sealed[..65], PASS, &mut OsRng).is_err());
+
+    let opened = open_emergency_key(&code, PASS).unwrap();
+    assert_eq!(opened.spare.as_deref(), Some(&sealed[..]));
+    assert_eq!(
+        open_emergency_key(&code, "another passphrase").err(),
+        Some(Error::Decrypt)
+    );
+    let five = picture.spare_from(&opened).unwrap();
+    // Either order gives 4 and 5, with the device's verification share.
+    for (a, b) in [(&opened, &five), (&five, &opened)] {
+        let (k4, k5) = restore_pair_v3(a, b, &group).unwrap();
+        assert_eq!((k4.id, k5.id), (EMERGENCY_ID, SPARE_ID));
+        assert_eq!(
+            k4.public.verification_shares,
+            device.public.verification_shares
+        );
+        // The pair opens the vault with no device.
+        let (v2, u2) = VaultPublic::restore_v3(&k4, &k5, &wrapped(&vault), &mut OsRng).unwrap();
+        assert_eq!(wrapped(&v2), wrapped(&vault));
+        let mut copy = log.clone();
+        assert_eq!(
+            u2.reconcile(&v2, &mut copy, 20, &mut OsRng).unwrap().entries[0].password,
+            "pw1"
+        );
+        // And either key opens it with the device, as every day.
+        assert!(unlock(&vault, device, &k5).is_ok());
+        assert!(unlock(&vault, device, &k4).is_ok());
+    }
+
+    // Another vault's threshold key: not this pair's vault.
+    let (other, _) = setup_of(&ONE_DEVICE_MEMBERS);
+    assert_eq!(
+        restore_pair_v3(&opened, &five, &other[0].public.group_public).err(),
+        Some(Error::OtherVault)
+    );
+    // The same key twice is no pair of this vault's.
+    assert_eq!(
+        restore_pair_v3(&opened, &opened, &group).err(),
+        Some(Error::OtherVault)
+    );
+    // A code of another epoch with this key: not made together.
+    let mut later = key.clone();
+    later.public.epoch += 1;
+    let later = open_emergency_key(
+        &seal_emergency_key_v3(&later, PASS, &mut OsRng).unwrap(),
+        PASS,
+    )
+    .unwrap();
+    assert_eq!(
+        restore_pair_v3(&later, &five, &group).err(),
+        Some(Error::NotAPair)
+    );
+    // A version 3 key is not a version 1 vault's.
+    let p256_key = *vulti_core::sharing::dkg_deal(1, 2, CTX, &mut OsRng)
+        .unwrap()
+        .1
+        .commitments
+        .first()
+        .unwrap();
+    assert!(restore_pair(&opened, &five, &p256_key).is_err());
 }

@@ -1648,7 +1648,7 @@ impl SetupSession {
     /// makes one for 1 and one for 4; the phone one for 2.
     #[uniffi::constructor]
     pub fn two_devices(device_id: u8, context: Vec<u8>) -> Result<Arc<Self>> {
-        Self::make(device_id, context, &TWO_DEVICE_MEMBERS, false)
+        Self::make(device_id, context, &TWO_DEVICE_MEMBERS, true)
     }
 
     /// One-device setup (docs/SPEC.md 6.27): members 1, 4 and 5. The
@@ -1659,7 +1659,7 @@ impl SetupSession {
             device_id,
             context,
             &vulti_core::emergency::ONE_DEVICE_MEMBERS,
-            false,
+            true,
         )
     }
 
@@ -1977,24 +1977,32 @@ pub fn seal_emergency_code(
     vault_name: String,
 ) -> Result<String> {
     passphrase_ok(&passphrase, &vault_name)?;
-    Ok(vulti_core::emergency::seal_emergency_code(
-        share.v1()?,
-        &spare,
-        &passphrase,
-        &mut OsRng,
-    )?)
+    Ok(match &share.share {
+        Share::V1(s) => {
+            vulti_core::emergency::seal_emergency_code(s, &spare, &passphrase, &mut OsRng)?
+        }
+        Share::V3 { v3 } => {
+            vulti_core::emergency::seal_emergency_code_v3(v3, &spare, &passphrase, &mut OsRng)?
+        }
+    })
 }
 
 /// `decoy_emergency_key` for a one-device vault: as long as
-/// `seal_emergency_code`'s text.
-#[uniffi::export]
-pub fn decoy_emergency_code(epoch: u32, passphrase: String, vault_name: String) -> Result<String> {
+/// `seal_emergency_code`'s text. `v3`: the vault is version 3
+/// (`KeyShare.is_v3`), whose code is longer.
+#[uniffi::export(default(v3 = false))]
+pub fn decoy_emergency_code(
+    epoch: u32,
+    passphrase: String,
+    vault_name: String,
+    v3: bool,
+) -> Result<String> {
     passphrase_ok(&passphrase, &vault_name)?;
-    Ok(vulti_core::emergency::decoy_emergency_code(
-        epoch,
-        &passphrase,
-        &mut OsRng,
-    )?)
+    Ok(if v3 {
+        vulti_core::emergency::decoy_emergency_code_v3(epoch, &passphrase, &mut OsRng)?
+    } else {
+        vulti_core::emergency::decoy_emergency_code(epoch, &passphrase, &mut OsRng)?
+    })
 }
 
 /// What Export emergency key shows in the decoy vault: the same kind of
@@ -5561,14 +5569,21 @@ pub fn restore_unlock(head: Vec<u8>, a: &EmergencyKey, b: &EmergencyKey) -> Resu
         }
         (Opened::Hidden(_), Opened::Hidden(_)) => return Err(vulti_core::Error::NotAPair.into()),
     };
-    let vulti_core::backup::BackupPublic::V1(public) = public else {
-        return Err(not_v3());
+    let (key, spare, (vault, unlocked)) = match public {
+        vulti_core::backup::BackupPublic::V1(public) => {
+            let (k4, k5) = vulti_core::emergency::restore_pair(a, b, &public.p)?;
+            let made = vault::VaultPublic::restore(&k4, &k5, &public.sealed_e, &mut OsRng)?;
+            (Share::V1(k4), Share::V1(k5), made)
+        }
+        vulti_core::backup::BackupPublic::V3(public) => {
+            let (k4, k5) = vulti_core::emergency::restore_pair_v3(a, b, &public.p3)?;
+            let made = vault::VaultPublic::restore_v3(&k4, &k5, &public.wrapped_m, &mut OsRng)?;
+            (Share::V3 { v3: k4 }, Share::V3 { v3: k5 }, made)
+        }
     };
-    let (k4, k5) = vulti_core::emergency::restore_pair(a, b, &public.p)?;
-    let (vault, unlocked) = vault::VaultPublic::restore(&k4, &k5, &public.sealed_e, &mut OsRng)?;
     Ok(RestoredPair {
-        key: KeyShare::of(Share::V1(k4)),
-        spare: KeyShare::of(Share::V1(k5)),
+        key: KeyShare::of(key),
+        spare: KeyShare::of(spare),
         vault: Arc::new(Vault(vault)),
         unlocked: Arc::new(UnlockedVault::new(unlocked)),
     })

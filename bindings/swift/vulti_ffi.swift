@@ -11301,15 +11301,17 @@ public func createVaultUnlocked(share: KeyShare)throws  -> NewVault  {
 }
 /**
  * `decoy_emergency_key` for a one-device vault: as long as
- * `seal_emergency_code`'s text.
+ * `seal_emergency_code`'s text. `v3`: the vault is version 3
+ * (`KeyShare.is_v3`), whose code is longer.
  */
-public func decoyEmergencyCode(epoch: UInt32, passphrase: String, vaultName: String)throws  -> String  {
+public func decoyEmergencyCode(epoch: UInt32, passphrase: String, vaultName: String, v3: Bool = false)throws  -> String  {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
         uniffiCallStatus in
     uniffi_vulti_ffi_fn_func_decoy_emergency_code(
         FfiConverterUInt32.lower(epoch),
         FfiConverterString.lower(passphrase),
-        FfiConverterString.lower(vaultName),uniffiCallStatus
+        FfiConverterString.lower(vaultName),
+        FfiConverterBool.lower(v3),uniffiCallStatus
     )
 })
 }
@@ -12535,7 +12537,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_create_vault_unlocked() != 35366) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_func_decoy_emergency_code() != 36258) {
+    if (uniffi_vulti_ffi_checksum_func_decoy_emergency_code() != 65223) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_decoy_emergency_key() != 37412) {

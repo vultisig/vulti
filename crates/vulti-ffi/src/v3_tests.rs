@@ -207,3 +207,251 @@ fn a_version_3_emergency_key_and_one_device_open_the_vault() {
     assert_eq!(decoy.len(), 268);
     assert!(EmergencyKey::open(decoy, "lantern 42 river".into()).is_ok());
 }
+
+// ---- two-device and one-device vaults (docs/SPEC.md 6.21, 6.27)
+
+type Finalize =
+    fn(u8, Vec<u8>, Vec<u8>, Vec<Vec<u8>>, HashMap<u8, Vec<u8>>) -> Result<Arc<KeyShare>>;
+
+/// A setup the way the apps run it: one session per member.
+fn set_up(sessions: Vec<Arc<SetupSession>>) -> BTreeMap<u8, Arc<KeyShare>> {
+    let dealings: Vec<_> = sessions.iter().map(|s| s.dealing().unwrap()).collect();
+    sessions
+        .iter()
+        .map(|me| {
+            let for_me = sessions
+                .iter()
+                .map(|s| (s.me, s.share_for(me.me).unwrap()))
+                .collect();
+            (me.me, me.finalize(dealings.clone(), for_me).unwrap())
+        })
+        .collect()
+}
+
+/// `participants` (holding `shares`) reshare to `members`.
+fn reshare_to(
+    shares: &[&Arc<KeyShare>],
+    members: &[u8],
+    finalize: Finalize,
+) -> BTreeMap<u8, Arc<KeyShare>> {
+    let participants: Vec<u8> = shares.iter().map(|s| s.device_id()).collect();
+    let sessions: Vec<_> = shares
+        .iter()
+        .map(|s| {
+            (
+                s.device_id(),
+                ReshareSession::new(s, participants.clone()).unwrap(),
+            )
+        })
+        .collect();
+    let dealings: Vec<_> = sessions.iter().map(|(_, s)| s.dealing().unwrap()).collect();
+    let old = shares[0].public_shares().unwrap();
+    members
+        .iter()
+        .map(|&me| {
+            let for_me = sessions
+                .iter()
+                .map(|(p, s)| (*p, s.share_for(me).unwrap()))
+                .collect();
+            let s = finalize(
+                me,
+                old.clone(),
+                participants.clone(),
+                dealings.clone(),
+                for_me,
+            )
+            .unwrap();
+            (me, saved(&s))
+        })
+        .collect()
+}
+
+fn hidden(picture: &HiddenPicture) -> Arc<EmergencyKey> {
+    Arc::new(EmergencyKey(Opened::Hidden(
+        vulti_core::emergency::HiddenKey::from_bytes(&picture.bytes()).unwrap(),
+    )))
+}
+
+const PASS: &str = "lantern 42 river";
+
+#[test]
+fn a_new_two_device_vault_is_version_3_and_opens_with_a_device_and_its_key() {
+    let context = b"two".to_vec();
+    let shares = set_up(
+        [1, 2, 4]
+            .iter()
+            .map(|&id| SetupSession::two_devices(id, context.clone()).unwrap())
+            .collect(),
+    );
+    assert!(shares.values().all(|s| s.is_v3()));
+    assert_eq!(shares[&1].members(), [1, 2, 4]);
+    assert_eq!(shares[&1].vault_public_key().len(), 97);
+    // Only the host's own session (1) dealt k: it creates the vault.
+    assert!(create_vault_unlocked(&shares[&2]).is_err());
+    assert!(create_vault_unlocked(&shares[&4]).is_err());
+    let made = create_vault_unlocked(&shares[&1]).unwrap();
+    assert!(made.vault.is_v3());
+    let log = VaultLog::new();
+    log.add(made.unlocked.seal_entry(&made.vault, login(1)).unwrap());
+    let (one, two) = (saved(&shares[&1]), saved(&shares[&2]));
+    assert_eq!(
+        hosts(&unlock(&made.vault, &one, &two).unwrap(), &made.vault, &log),
+        ["site1.com"]
+    );
+
+    // The code, with either device.
+    let qr = seal_emergency_key(&shares[&4], PASS.into(), "main".into()).unwrap();
+    assert_eq!(qr.len(), 268);
+    let key = EmergencyKey::open(qr, PASS.into()).unwrap();
+    for device in [&one, &two] {
+        let four = key.share_for(device).unwrap();
+        assert_eq!(four.device_id(), 4);
+        assert!(unlock(&made.vault, device, &four).is_ok());
+    }
+    // The picture key, with a device that keeps the sealed share.
+    let picture = HiddenPicture::new();
+    let two = saved(&two.with_sealed_key(picture.seal(&shares[&4]).unwrap()));
+    let four = hidden(&picture).share_for(&two).unwrap();
+    assert!(unlock(&made.vault, &two, &four).is_ok());
+    // One share alone, twice, opens nothing.
+    assert!(unlock(&made.vault, &two, &two).is_err());
+
+    // Add device: 1 and 2 reshare to 1, 2 and 3, which voids the key.
+    let three = reshare_to(&[&one, &two], &MEMBERS, reshare_finalize);
+    assert!(three.values().all(|s| s.is_v3()));
+    let u = unlock(&made.vault, &three[&2], &three[&3]).unwrap();
+    assert_eq!(hosts(&u, &made.vault, &log), ["site1.com"]);
+    assert!(key.share_for(&three[&1]).is_err());
+
+    // A lost device: the other and the key bring in a replacement.
+    let four = key.share_for(&one).unwrap();
+    let back = reshare_to(&[&one, &four], &MEMBERS, reshare_finalize);
+    assert!(unlock(&made.vault, &back[&2], &back[&3]).is_ok());
+}
+
+#[test]
+fn a_new_one_device_vault_is_version_3_and_restores_from_its_code_and_key() {
+    let context = b"one".to_vec();
+    let shares = set_up(
+        vulti_core::emergency::ONE_DEVICE_MEMBERS
+            .iter()
+            .map(|&id| SetupSession::one_device(id, context.clone()).unwrap())
+            .collect(),
+    );
+    assert!(shares.values().all(|s| s.is_v3()));
+    assert!(shares[&1].is_one_device());
+    let made = create_vault_unlocked(&shares[&1]).unwrap();
+    assert!(made.vault.is_v3());
+    let log = VaultLog::new();
+    log.add(made.unlocked.seal_entry(&made.vault, login(5)).unwrap());
+
+    // The picture key opens share 5, which the device and the code keep sealed.
+    let picture = HiddenPicture::new();
+    let sealed = picture.seal(&shares[&5]).unwrap();
+    let device = saved(&shares[&1].with_sealed_key(sealed.clone()));
+    let code =
+        seal_emergency_code(&shares[&4], sealed.clone(), PASS.into(), "main".into()).unwrap();
+    assert!(is_emergency_key(code.clone()));
+    let decoy = decoy_emergency_code(1, PASS.into(), "main".into(), true).unwrap();
+    assert_eq!(decoy.len(), code.len());
+    assert!(EmergencyKey::open(decoy, PASS.into()).is_ok());
+    // Only share 4 goes in a code, with a version 3 sealed share.
+    assert!(seal_emergency_code(&shares[&5], sealed, PASS.into(), "main".into()).is_err());
+    assert!(seal_emergency_code(
+        &shares[&4],
+        emergency_decoy_sealed(false),
+        PASS.into(),
+        "main".into()
+    )
+    .is_err());
+
+    // Every day: the device and the key. Its backup: the device and the code.
+    let key = hidden(&picture);
+    let five = key.share_for(&device).unwrap();
+    assert_eq!(five.device_id(), 5);
+    let u = unlock(&made.vault, &device, &five).unwrap();
+    assert_eq!(hosts(&u, &made.vault, &log), ["site5.com"]);
+    let opened = EmergencyKey::open(code.clone(), PASS.into()).unwrap();
+    assert!(EmergencyKey::open(code, "another passphrase".into()).is_err());
+    let four = opened.share_for(&device).unwrap();
+    assert_eq!(four.device_id(), 4);
+    assert!(unlock(&made.vault, &device, &four).is_ok());
+
+    // The device is lost: a backup, the code and the key, in either order.
+    let head = u
+        .backup_header(&made.vault, &device, &log, vec![], true, 12)
+        .unwrap();
+    for (a, b) in [(&opened, &key), (&key, &opened)] {
+        let Ok(r) = restore_unlock(head.clone(), a, b) else {
+            panic!("the code and the key restore the backup");
+        };
+        assert_eq!((r.key.device_id(), r.spare.device_id()), (4, 5));
+        assert!(r.key.is_v3() && r.vault.is_v3());
+        assert_eq!(r.vault.to_bytes().unwrap(), made.vault.to_bytes().unwrap());
+        let backup = r.unlocked.open_backup(&r.vault, head.clone()).unwrap();
+        assert_eq!(hosts(&r.unlocked, &r.vault, &backup.log), ["site5.com"]);
+    }
+    // Two pictures are not a pair; another picture does not open the code's share.
+    assert!(restore_unlock(head.clone(), &key, &key).is_err());
+    assert!(restore_unlock(head.clone(), &opened, &hidden(&HiddenPicture::new())).is_err());
+
+    // The new device takes id 1: the keys reshare to 1, 4 and 5, and the old
+    // code and key stop working with it.
+    let Ok(r) = restore_unlock(head, &opened, &key) else {
+        panic!("restores");
+    };
+    let new = reshare_to(
+        &[&r.key, &r.spare],
+        &vulti_core::emergency::ONE_DEVICE_MEMBERS,
+        new_keys_finalize,
+    );
+    assert!(new[&1].is_one_device() && new[&1].is_v3());
+    let u = unlock(&r.vault, &new[&1], &new[&4]).unwrap();
+    assert_eq!(hosts(&u, &r.vault, &log), ["site5.com"]);
+    assert!(opened.share_for(&new[&1]).is_err());
+
+    // Add device: the device and one key reshare to a two-device vault's
+    // members, 1, 2 and a new 4.
+    let two = reshare_to(
+        &[&new[&1], &new[&5]],
+        &TWO_DEVICE_MEMBERS,
+        add_device_finalize,
+    );
+    assert_eq!(two[&1].members(), [1, 2, 4]);
+    assert!(unlock(&r.vault, &two[&1], &two[&2]).is_ok());
+    assert!(unlock(&r.vault, &two[&2], &two[&4]).is_ok());
+}
+
+#[test]
+fn a_version_1_key_does_not_restore_a_version_3_backup() {
+    let context = b"mixed".to_vec();
+    let one_device = |v3: bool| {
+        set_up(
+            vulti_core::emergency::ONE_DEVICE_MEMBERS
+                .iter()
+                .map(|&id| {
+                    SetupSession::make(
+                        id,
+                        context.clone(),
+                        &vulti_core::emergency::ONE_DEVICE_MEMBERS,
+                        v3,
+                    )
+                    .unwrap()
+                })
+                .collect(),
+        )
+    };
+    let (new, old) = (one_device(true), one_device(false));
+    let made = create_vault_unlocked(&new[&1]).unwrap();
+    let head = made
+        .unlocked
+        .backup_header(&made.vault, &new[&1], &VaultLog::new(), vec![], true, 1)
+        .unwrap();
+    let key = |shares: &BTreeMap<u8, Arc<KeyShare>>, id: u8| {
+        let qr = seal_emergency_key(&shares[&id], PASS.into(), "main".into()).unwrap();
+        EmergencyKey::open(qr, PASS.into()).unwrap()
+    };
+    assert!(restore_unlock(head.clone(), &key(&new, 4), &key(&new, 5)).is_ok());
+    assert!(restore_unlock(head.clone(), &key(&old, 4), &key(&old, 5)).is_err());
+    assert!(restore_unlock(head, &key(&new, 4), &key(&old, 5)).is_err());
+}

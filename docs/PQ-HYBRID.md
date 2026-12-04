@@ -431,7 +431,12 @@ still open.
 3. Platform post-quantum identity keys (ML-DSA) and pins with both halves
    (built; the ML-KEM device key moved to step 5).
 4. Vault v3: derivation, batches, the `k` shares, rekey, migration,
-   re-issuing the emergency key.
+   re-issuing the emergency key. Built for every vault size: three
+   devices, two devices and their key (members 1, 2, 4) and one device
+   with its code and key (1, 4, 5, with the code as version 4 and
+   `restore_pair_v3` for a restore from a backup). Shares are still dealt
+   by the DKG and the two-dealer reshare, with `k` dealt beside them, not
+   by the trusted-dealer rekey of 5.4.
 5. The ML-KEM device key; quick and slot v3 derivation; sealing to a device.
 6. Update `docs/SPEC.md` and `docs/APP-PROTOCOL.md`, then remove this file.
 

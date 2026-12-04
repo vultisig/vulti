@@ -332,7 +332,7 @@ let vaultBytes = try vault.toBytes()
 check(opened.from == "Test Mac" && opened.member == "m1" && opened.seq == now + 9 && opened.roster == [1: Data([4, 9])]
       && opened.vault == vaultBytes, "the package says who shared it and carries the public vault")
 check(opened.logins.count == 1 && opened.logins[0].host == "shop.example" && opened.logins[0].password == "pw-shop"
-      && opened.logins[0].notes.isEmpty && opened.logins[0].quick, "the member gets the login without its notes")
+      && opened.logins[0].notes == "private note" && opened.logins[0].quick, "the member gets the login with its notes")
 check((try? openSharePackage(key: SoftwareKey(), ownKey: memberPublic, sealed: sealedPackage)) == nil, "another device cannot open it")
 // An unsynced note: what a locked device keeps beside a queued save.
 let unsyncedNote = UnsyncedNote(site: "shop.example", username: "kim", kind: "add", at: now)

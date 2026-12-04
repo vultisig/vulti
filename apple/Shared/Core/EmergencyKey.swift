@@ -104,13 +104,15 @@ enum EmergencyKeys {
 
     /// A one-device vault's code: share 4 and share 5 sealed under the
     /// picture's key (`spare`), so the code and the picture restore with no
-    /// device; in the decoy vault, a code of the same length holding nothing.
-    static func sealCode(_ share: KeyShare?, spare: Data?, decoyEpoch: UInt32, passphrase: String, name: String) throws -> String {
+    /// device; in the decoy vault, a code of the same length holding nothing
+    /// (`v3`: the vault is version 3, whose code is longer).
+    static func sealCode(_ share: KeyShare?, spare: Data?, decoyEpoch: UInt32, v3: Bool = false, passphrase: String,
+                         name: String) throws -> String {
         if let why = problem(passphrase, name: name) { throw EmergencyError.passphrase(why) }
         if let share, let spare {
             return try sealEmergencyCode(share: share, spare: spare, passphrase: passphrase, vaultName: name)
         }
-        return try decoyEmergencyCode(epoch: decoyEpoch, passphrase: passphrase, vaultName: name)
+        return try decoyEmergencyCode(epoch: decoyEpoch, passphrase: passphrase, vaultName: name, v3: v3)
     }
 
     /// What the decoy vault sends where a real export sends a sealed share:

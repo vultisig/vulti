@@ -1586,7 +1586,7 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_create_vault_unlocked(`share`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
-    external fun uniffi_vulti_ffi_fn_func_decoy_emergency_code(`epoch`: Int,`passphrase`: RustBuffer.ByValue,`vaultName`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    external fun uniffi_vulti_ffi_fn_func_decoy_emergency_code(`epoch`: Int,`passphrase`: RustBuffer.ByValue,`vaultName`: RustBuffer.ByValue,`v3`: Byte,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_decoy_emergency_key(`epoch`: Int,`passphrase`: RustBuffer.ByValue,`vaultName`: RustBuffer.ByValue,`v3`: Byte,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1926,7 +1926,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_create_vault_unlocked() and 0xFFFF) != 35366) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_func_decoy_emergency_code() and 0xFFFF) != 36258) {
+    if ((lib.uniffi_vulti_ffi_checksum_func_decoy_emergency_code() and 0xFFFF) != 65223) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_decoy_emergency_key() and 0xFFFF) != 37412) {
@@ -15556,9 +15556,10 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
 
         /**
          * `decoy_emergency_key` for a one-device vault: as long as
-         * `seal_emergency_code`'s text.
+         * `seal_emergency_code`'s text. `v3`: the vault is version 3
+         * (`KeyShare.is_v3`), whose code is longer.
          */
-    @Throws(VultiException::class) fun `decoyEmergencyCode`(`epoch`: kotlin.UInt, `passphrase`: kotlin.String, `vaultName`: kotlin.String): kotlin.String {
+    @Throws(VultiException::class) fun `decoyEmergencyCode`(`epoch`: kotlin.UInt, `passphrase`: kotlin.String, `vaultName`: kotlin.String, `v3`: kotlin.Boolean = false): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VultiException) { _status ->
     UniffiLib.uniffi_vulti_ffi_fn_func_decoy_emergency_code(
@@ -15566,7 +15567,8 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         
         FfiConverterUInt.lower(`epoch`),
         FfiConverterString.lower(`passphrase`),
-        FfiConverterString.lower(`vaultName`),_status)
+        FfiConverterString.lower(`vaultName`),
+        FfiConverterBoolean.lower(`v3`),_status)
 }
     )
     }

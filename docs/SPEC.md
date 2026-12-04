@@ -1577,7 +1577,10 @@ ChaCha20-Poly1305(epoch u32 BE (4) || share scalar (32)) || tag (16)`:
 (a full `KeyShare` JSON is over three times longer). The key is
 PBKDF2-HMAC-SHA256 of the trimmed passphrase, 2^20 iterations; the AAD is
 `"vulti/emergency/v1" || version || log2 iterations`. A reader accepts 2^10
-to 2^24 iterations. The QR carries no vault id: `share_for` ties it to a
+to 2^24 iterations. A version 3 vault's key (every new vault's:
+`docs/PQ-HYBRID.md` 5.3) is version 3 of this format: the body is
+`epoch (4) || P-384 share scalar (48) || share of k (32)`, 130 bytes in
+all, 268 characters. The QR carries no vault id: `share_for` ties it to a
 vault by checking that its epoch is the device's and that `scalar · G` is
 the device's verification share for id 4.
 
@@ -1765,7 +1768,11 @@ stays with whatever the key is used with: a device, or the code.
   (a QR of version 10 to 12). With its passphrase it gives share 4; the key
   opens the sealed share for 5; `restore_pair` takes the two with the group
   key from a version 2 backup (6.27), which also rebuilds the verification
-  shares. So the code, its passphrase and the key make a new device with
+  shares. In a version 3 vault the code is version 4: the version 3 body
+  (84 bytes) followed by the sealed share for 5 in format 3 (113 bytes),
+  243 bytes in all and 494 characters, and `restore_pair_v3` takes the two
+  with the P-384 group key from the backup, each share with its share of
+  `k`. So the code, its passphrase and the key make a new device with
   no device left. The vault's contents come from that backup (6.17): the
   code holds keys, not contents. The decoy code is the same length.
 - **Choosing the picture** (a step of the export, before the key is made).
@@ -2220,7 +2227,12 @@ stream of helpers.
 
 **What this guarantees.** No password crosses the MCP socket or reaches the
 agent through Vulti. A fill reaches only the login's own site, only while
-armed, once per arm, only within the grant. What it does not guarantee: the
+armed, once per arm, only within the grant. The app answers `agent-fill`
+only for a helper whose parent process is a browser it registers with
+(signed by Google, Brave or Mozilla: `PeerCheck.startedByBrowser`), since
+any program can start the helper and that request has no user check; from
+any other helper the answer is "no fill" and the rotation stays armed.
+Not run with a real browser yet. **[unverified]** What it does not guarantee: the
 page holds the filled passwords, so an agent that can run script in the
 page or read field values can read them (the tool instructions tell it not
 to; nothing enforces that). An agent can commit a password the site did

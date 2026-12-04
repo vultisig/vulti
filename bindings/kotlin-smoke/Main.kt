@@ -218,8 +218,8 @@ fun main() {
     check(memberKey.uses == usesBefore + 1, "opening a package is one key operation")
     check(opened.from == "Test Mac" && opened.member == "m1" && opened.seq == now + 9uL && opened.vault.contentEquals(vault.toBytes())
         && opened.roster.getValue(1.toUByte()).contentEquals(byteArrayOf(4, 9)), "the package says who shared it and carries the public vault")
-    check(opened.logins.single().let { it.host == "shop.example" && it.password == "pw-shop" && it.notes.isEmpty() && it.quick },
-        "the member gets the login without its notes")
+    check(opened.logins.single().let { it.host == "shop.example" && it.password == "pw-shop" && it.notes == "private note" && it.quick },
+        "the member gets the login with its notes")
     check(throws<VultiException> { openSharePackage(SoftwareKey(), memberKey.public, sealedPackage) }, "another device cannot open it")
     // An unsynced note: what a locked device keeps beside a queued save.
     val unsyncedNote = UnsyncedNote("shop.example", "kim", "add", now)

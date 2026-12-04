@@ -30,6 +30,8 @@ enum TwoDeviceTest {
               "the roster has the two devices, ids 1 and 2")
         check(try members(m) == [1, 2, 4] && members(p) == [1, 2, 4] && r.stored.share.hasEmergencyKey(),
               "the shares are for 1, 2 and the key (4)")
+        check(r.stored.share.isV3() && ps.share.isV3() && r.stored.vault.isV3() && r.emergency?.isV3() == true,
+              "a version 3 (post-quantum) vault, on both devices and in its key")
         check(try m.load(vault)!.isTwoDevice && p.load(vault)!.isTwoDevice, "both see a two-device vault")
         check(gs[0].emergency?.deviceId() == emergencyDeviceId() && gs[0].emergency?.vaultPublicKey() == r.stored.vaultPublicKey,
               "the guest got the same emergency key from the host, to show it too")

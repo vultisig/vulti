@@ -453,7 +453,7 @@ extension AppModel {
         guard oneStep == .qr, screen == .emergencyForm(setup: true), let stored = checkStored ?? stored,
               case .qr(let passphrase) = form,
               let text = try? EmergencyKeys.sealCode(setupKey, spare: setupSealedSpare, decoyEpoch: oneDecoyEpoch,
-                                                      passphrase: passphrase, name: stored.name)
+                                                      v3: stored.share.isV3(), passphrase: passphrase, name: stored.name)
         else { return }
         keyCheck = oneCheck ?? EmergencyCheck(share: stored.share, decoyEpoch: 0)
         shownKeyQR = text

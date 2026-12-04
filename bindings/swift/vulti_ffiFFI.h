@@ -1138,7 +1138,7 @@ RustBuffer uniffi_vulti_ffi_fn_func_create_vault_unlocked(uint64_t share, RustCa
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DECOY_EMERGENCY_CODE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DECOY_EMERGENCY_CODE
-RustBuffer uniffi_vulti_ffi_fn_func_decoy_emergency_code(uint32_t epoch, RustBuffer passphrase, RustBuffer vault_name, RustCallStatus *_Nonnull out_status
+RustBuffer uniffi_vulti_ffi_fn_func_decoy_emergency_code(uint32_t epoch, RustBuffer passphrase, RustBuffer vault_name, int8_t v3, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DECOY_EMERGENCY_KEY
