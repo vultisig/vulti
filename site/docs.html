@@ -47,65 +47,65 @@
 <section class="feature" id="create">
   <p class="group">Getting started</p>
   <h2>Creating a vault</h2>
-  <p class="desc">A vault lives on one, two or three of your devices. The key is split into parts, and any two together open it.</p>
+  <p class="desc">A vault lives on one, two or three of your devices. Its key is split into parts; any two open it.</p>
   <div class="body">
     <div>
       <h3>How to use</h3>
-      <ol><li>On a device with no vault, choose <b>Add vault</b>.</li><li>Type a vault name twice. Vulti doesn't store it, so pick one you'll remember.</li><li>Choose <b>3 devices</b>, <b>2 devices</b> or <b>1 device</b>, then <b>Create vault</b>.</li><li>On the other device, choose <b>Scan</b>, scan the code and approve. With three devices, repeat on the third.</li><li>With two devices, save the <a href="#emergency">emergency key</a> and let Vulti check it.</li></ol><p><b>One device</b> (iPhone, Mac and Android) needs no other device. Vulti makes a <b>picture key</b>, which you choose each time you open the vault, and a <b>QR code</b> with a passphrase as its backup. Save both away from the device; the vault is saved only once Vulti has checked both. Then back up the vault, since the keys hold none of it, and add a second device when you can.</p><p>Do this somewhere private. Setup has no confirmation code, so it can't catch someone on the same network at that moment.</p>
+      <ol><li>On a device with no vault, choose <b>Add vault</b>.</li><li>Type a vault name twice. Vulti doesn't store it, so pick a memorable one.</li><li>Choose <b>3 devices</b>, <b>2 devices</b> or <b>1 device</b>, then <b>Create vault</b>.</li><li>On each other device, choose <b>Scan</b>, scan the code and approve.</li><li>With two devices, save the <a href="#emergency">emergency key</a> and let Vulti check it.</li></ol><p><b>One device:</b> Vulti makes a <b>picture key</b> for unlocking and a backup <b>QR code</b> with a passphrase (<a href="#emergency">using them</a>). Save both away from the device; Vulti checks both before saving the vault. Then back up the vault (the keys hold none of it) and add a second device when you can.</p><p>Do this somewhere private: setup has no confirmation code to catch someone on the same network.</p>
     </div>
     <div class="iphone"><picture><source srcset="img/ios-key-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-key-light.png" alt="The emergency key screen at the end of a two-device setup" width="690" height="1500" loading="lazy"></picture></div>
   </div>
   <div class="tech">
     <h3>How it works</h3>
-    <p>The vault's keys are P-384, each paired with a post-quantum key (see <a href="#quantum">Post-quantum encryption</a>). The devices run a Feldman DKG: each deals a random degree-1 polynomial, publishes commitments with a Schnorr proof, and sends the others their shares, which they check. The result is a 2-of-3 Shamir sharing of a secret <code>x</code> that no device ever holds, with public key <code>P = x·G</code>.</p><p>The creating device generates the entry key <code>e</code> and wraps it to <code>P</code> with the hybrid seal (P-384 ECDH and ML-KEM-768). Vault contents are sealed to <code>E = e·G</code>.</p><p>A two-device vault uses members 1, 2 and 4, where 4 is the emergency key. The host computes share 4 in memory and sends it to the other device. Neither stores it.</p><p>A one-device vault uses members 1, 4 and 5: the device, the QR code and the picture key. The key opens it with the device, or the code if the key is lost, and Add device works with either.</p><p>The QR code carries the host's identity key, an ephemeral key and a 16-byte secret. The devices do an ephemeral ECDH, sign the transcript with their identity keys and encrypt with ChaCha20-Poly1305. Identity keys are pinned at setup.</p>
+    <p>The vault's keys are P-384, each paired with a <a href="#quantum">post-quantum key</a>. The devices run a Feldman DKG: each deals a random degree-1 polynomial, publishes commitments with a Schnorr proof, and sends the others their shares to check. The result is a 2-of-3 Shamir sharing of a secret <code>x</code>, held by no device, with public key <code>P = x·G</code>.</p><p>The creating device generates entry key <code>e</code> and wraps it to <code>P</code> with the hybrid seal. Vault contents are sealed to <code>E = e·G</code>.</p><p>A two-device vault uses members 1, 2 and 4 (the emergency key). The host computes share 4 in memory and sends it to the other device. Neither stores it.</p><p>A one-device vault uses members 1, 4 and 5: the device, the QR code and the picture key. With the device, either opens it and can add a device.</p><p>The QR code carries the host's identity key, an ephemeral key and a 16-byte secret. The devices do an ephemeral ECDH, sign the transcript with their identity keys and encrypt with ChaCha20-Poly1305. Identity keys are pinned at setup.</p>
   </div>
 </section>
 <section class="feature" id="name">
   <p class="group">Getting started</p>
   <h2>The vault name</h2>
-  <p class="desc">You unlock by typing the vault name. The right name opens your vault, any other opens the decoy, and Vulti never says a name was wrong.</p>
+  <p class="desc">The right name opens your vault; any other opens the <a href="#decoy">decoy</a>, and Vulti never says a name was wrong.</p>
   <div class="body">
     <div>
       <h3>How to use</h3>
-      <ul><li>Capitals and extra spaces are ignored.</li><li>There are no suggestions or history. The field starts empty.</li><li>A forgotten name can't be recovered, and the emergency key needs it too.</li><li>To change it, choose <b>Edit</b> next to the name in Settings on any device, with every device taking part.</li></ul>
+      <ul><li>Capitals and extra spaces are ignored.</li><li>The field starts empty, with no suggestions or history.</li><li>A forgotten name can't be recovered; the emergency key needs it too.</li><li>To change it, choose <b>Edit</b> by the name in Settings on any device; every device must take part.</li></ul>
     </div>
     <div class="iphone"><picture><source srcset="img/ios-unlock-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-unlock-light.png" alt="The Unlock vault screen asking for the vault name" width="690" height="1500" loading="lazy"></picture></div>
   </div>
   <div class="tech">
     <h3>How it works</h3>
-    <p>The name is normalised (trimmed, lowercased, whitespace collapsed, 1 to 64 characters) and hashed to a P-256 point (P256_XMD:SHA-256_SSWU_RO_). The device key does one ECDH on it, and HKDF-SHA256 gives a slot tag and key.</p><p>The slot holds the device's share, the roster and the vault log, encrypted with XChaCha20-Poly1305 and padded to 4,096-byte blocks. A copy of the storage doesn't show how many vaults it holds or their names.</p><p>The decoy's slot comes from a fixed input that no name normalises to.</p>
+    <p>The name is normalised (trimmed, lowercased, whitespace collapsed, 1 to 64 characters) and hashed to a P-256 point (P256_XMD:SHA-256_SSWU_RO_). The device key does one ECDH on it; HKDF-SHA256 gives a slot tag and key.</p><p>The slot holds the device's share, roster and vault log, encrypted with XChaCha20-Poly1305 and padded to 4,096-byte blocks. A storage copy shows neither how many vaults it holds nor their names.</p><p>The decoy's slot uses a fixed input no name normalises to.</p>
   </div>
 </section>
 <section class="feature" id="unlock">
   <p class="group">Getting started</p>
   <h2>Unlocking</h2>
-  <p class="desc">Opening the vault takes two of your devices. Both unlock and stay linked, and they sync while linked.</p>
+  <p class="desc">Unlocking takes two of your devices, which stay linked and sync.</p>
   <div class="body">
     <div>
       <h3>How to use</h3>
-      <ol><li>On one device, choose <b>Unlock</b>, type the name and approve. It shows a code.</li><li>On the other, choose <b>Scan</b>, scan it and approve.</li></ol><ul><li><b>Lock</b> closes the vault. Auto-lock is 1, 5 or 15 minutes.</li><li>Phones lock when you leave Vulti. A Mac locks with its screen, on sleep, or when you switch users.</li><li>To unlock a third device, tap the link status at the bottom of the list.</li><li>The devices don't need to be on the same network (see <a href="#sync">Syncing</a>).</li></ul>
+      <ol><li>On one device, choose <b>Unlock</b>, type the name and approve. It shows a code.</li><li>On the other, choose <b>Scan</b>, scan it and approve.</li></ol><ul><li><b>Lock</b> closes the vault. Auto-lock is 1, 5 or 15 minutes.</li><li>Phones lock when you leave Vulti. A Mac locks with its screen, on sleep or on a user switch.</li><li>For a third device, tap the link status at the bottom of the list.</li><li>The devices can be on different networks (see <a href="#sync">Syncing</a>).</li></ul>
     </div>
     <div class="iphone"><picture><source srcset="img/ios-vault-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-vault-light.png" alt="The unlocked vault list on an iPhone" width="690" height="1500" loading="lazy"></picture></div>
   </div>
   <div class="tech">
     <h3>How it works</h3>
-    <p>The wrapped entry key includes a fixed point <code>R</code>. Each device sends <code>s_i·R</code> with a DLEQ proof against its public share. Two of these combine by Lagrange interpolation into <code>x·R</code>, which unwraps <code>e</code>. <code>x</code> is never formed.</p><p><code>e</code> stays in memory on unlocked devices and is dropped at lock. A device outside the roster is refused at the handshake.</p>
+    <p>The wrapped entry key includes a fixed point <code>R</code>. Each device sends <code>s_i·R</code> with a DLEQ proof against its public share. Two combine by Lagrange interpolation into <code>x·R</code>, which unwraps <code>e</code>. <code>x</code> is never formed.</p><p><code>e</code> stays in memory on unlocked devices and is dropped at lock. The handshake refuses devices outside the roster.</p>
   </div>
 </section>
 <section class="feature" id="get">
   <p class="group">Every day</p>
   <h2>Get: one login without unlocking</h2>
-  <p class="desc">One device can look up a single site's logins after Face ID, a fingerprint or the passcode. It finds logins, cards, IDs, Wi-Fi networks, notes and SSH keys, but can't list or browse the vault.</p>
+  <p class="desc">After Face ID, a fingerprint or the passcode, one device can look up a single site's logins. It can't list or browse the vault.</p>
   <div class="body">
     <div>
       <h3>How to use</h3>
-      <ol><li>On the locked screen, type a site (<code>bank.com</code> or just <code>bank</code>).</li><li>Choose <b>Get</b> and approve.</li><li>Copy the username, password or 2FA code.</li></ol><ul><li>Copied passwords clear after 60 seconds where the system allows.</li><li>Get also finds cards, IDs, Wi-Fi networks, secure notes and SSH keys, by any word of their title or by kind: <code>card</code>, <code>id</code>, <code>wifi</code>, <code>note</code>, <code>ssh</code>.</li><li>A card shows its number and expiry. Its CVV shows on your other device, like a 2FA code. A Wi-Fi network has <b>Show QR</b> and <b>Join</b>. An SSH key shows only its public key.</li><li>If nothing is found, you can <b>Add</b> it.</li><li>What you used recently, on any of your devices, comes first, under <b>Recent</b>.</li><li>After 5 misses you get one try every 10 minutes. After 30 hits, one every 2 minutes.</li><li>Turn off <b>Quick access</b> on a login to keep it out of Get and AutoFill.</li></ul>
+      <ol><li>On the locked screen, type a site (<code>bank.com</code> or <code>bank</code>).</li><li>Choose <b>Get</b> and approve.</li><li>Copy the username, password or 2FA code.</li></ol><ul><li>Copied passwords clear after 60 seconds where the system allows.</li><li>Get also finds <a href="#items">items</a> by any title word or by kind: <code>card</code>, <code>id</code>, <code>wifi</code>, <code>note</code>, <code>ssh</code>.</li><li>A card shows its number and expiry, and its CVV on your other device, like a 2FA code. An SSH key shows only its public key.</li><li>If nothing is found, choose <b>Add</b>.</li><li>Items recently used on any of your devices come first, under <b>Recent</b>.</li><li>After 5 misses, one try every 10 minutes; after 30 hits, one every 2 minutes.</li><li>Turn off <b>Quick access</b> on a login to keep it out of Get and AutoFill.</li></ul>
     </div>
     <div class="iphone"><picture><source srcset="img/ios-locked-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-locked-light.png" alt="The locked home screen with the site field and Get" width="690" height="1500" loading="lazy"></picture></div>
   </div>
   <div class="tech">
     <h3>How it works</h3>
-    <p>Each device keeps a local quick store that never syncs. The site name is hashed to a curve point, the hardware device key does one ECDH on it, and HKDF gives a slot tag and key. The slot holds that site's logins, encrypted. The table contains no host names.</p><p>The device key is in the Secure Enclave, StrongBox or TPM and needs a user check (on Android and desktop, one check lasts 15 seconds). The quick store is rebuilt after each full unlock. A card's PIN and an SSH key's private key and passphrase never go in it, and a card's CVV is in it only as this device's half (see <a href="#codes">2FA codes</a>).</p><p>One site per approval is enforced by the app, not the hardware. Someone with the device and its passcode can approve guesses one at a time. The rate limit slows this down.</p>
+    <p>Each device keeps a local quick store that never syncs. Each site has a slot, found like a <a href="#name">vault name's</a> with the hardware device key. The slot holds that site's logins, encrypted. The table contains no host names.</p><p>The <a href="#settings">device key</a> needs a user check (on Android and desktop, one check lasts 15 seconds). The quick store is rebuilt after each full unlock. What items keep out of it is under <a href="#items">items</a>.</p><p>The app, not the hardware, enforces one site per approval. Someone with the device and its passcode can approve guesses one at a time, slowed by the rate limit.</p>
   </div>
 </section>
 <section class="feature" id="autofill">
@@ -115,13 +115,13 @@
   <div class="body noimg">
     <div>
       <h3>How to use</h3>
-      <ul><li><b>iPhone:</b> Settings, General, AutoFill &amp; Passwords, turn on Vulti. It fills passwords, passkeys and 2FA codes.</li><li><b>Mac:</b> System Settings, General, AutoFill &amp; Passwords for Safari and apps. For Chrome, Brave and Firefox, add the Vulti extension.</li><li><b>Android:</b> set Vulti as the autofill service. Passkeys need Android 14.</li><li><b>Windows and Linux:</b> add the extension to Chrome, Edge, Brave, Chromium or Firefox.</li><li><b>Extension:</b> click the Vulti button or press Ctrl+Shift+L (Cmd+Shift+L on a Mac), then approve. On a login's page it also gets or saves that login's 2FA code.</li><li><b>Cards (Mac, Windows, Linux):</b> on a checkout page, the extension offers <b>Fill card</b> while the vault is unlocked. Approve, pick a card if you have several, and it fills the number, expiry, CVV and name. It never submits the form.</li><li><b>Share sheet:</b> share a page to Vulti, then choose <b>Get</b> or <b>New login</b>.</li></ul>
+      <ul><li><b>iPhone:</b> Settings, General, AutoFill &amp; Passwords, turn on Vulti to fill passwords, passkeys and 2FA codes.</li><li><b>Mac:</b> System Settings, General, AutoFill &amp; Passwords for Safari and apps. For Chrome, Brave and Firefox, add the extension.</li><li><b>Android:</b> set Vulti as the autofill service. Passkeys need Android 14.</li><li><b>Windows and Linux:</b> add the extension to Chrome, Edge, Brave, Chromium or Firefox.</li><li><b>Extension:</b> click the Vulti button or press Ctrl+Shift+L (Cmd+Shift+L on a Mac), then approve. It also handles <a href="#codes">2FA codes</a>.</li><li><b>Cards (Mac, Windows, Linux):</b> on a checkout page with the vault unlocked, the extension offers <b>Fill card</b>. Approve, pick a card if you have several, and it fills the number, expiry, CVV and name, never submitting the form.</li><li><b>Share sheet:</b> share a page to Vulti, then choose <b>Get</b> or <b>New login</b>.</li></ul>
     </div>
     
   </div>
   <div class="tech">
     <h3>How it works</h3>
-    <p>The extension makes no network requests. It sends the page's site to the Vulti app over native messaging. The app does the user check and the lookup and sends the login back.</p><p>Fills match the page's registrable domain (from the Public Suffix List) exactly, so a look-alike domain gets nothing. Passkeys match their relying-party id exactly.</p><p>Cards never enter the quick store, so <b>Fill card</b> asks the unlocked app, after one user check, and is refused while locked. The PIN is never sent. Card fields go only into frames of the tab's own site.</p><p>On Apple platforms and Android, the AutoFill extension shares the quick store and device key with the app but can't reach the unlocked vault.</p>
+    <p>The extension makes no network requests: it sends the page's site to the Vulti app over native messaging, which does the user check and lookup.</p><p>Fills match the page's registrable domain (per the Public Suffix List) exactly; look-alike domains get nothing.</p><p>Cards aren't in the quick store, so <b>Fill card</b> asks the unlocked app (one user check) and is refused while locked. The PIN is never sent. Card fields go only into frames of the tab's own site.</p><p>On Apple platforms and Android, the AutoFill extension shares the quick store and device key with the app but can't reach the unlocked vault.</p>
   </div>
 </section>
 <section class="feature" id="locked-save">
@@ -131,13 +131,13 @@
   <div class="body noimg">
     <div>
       <h3>How to use</h3>
-      <ul><li><b>Login:</b> tap <b>+</b> under Get, fill it in and Save. Get finds it right away.</li><li><b>File:</b> drop it on the locked app, or send it from another app's share sheet.</li><li>"3 unsynced changes" above Get shows what's waiting. Passwords are never shown there.</li><li>Waiting saves move to your other devices when one of them is unlocked nearby.</li><li>If a save would change an existing login, you choose <b>Update</b>, <b>Keep both</b> or <b>Discard</b> after unlocking.</li></ul><p>Cards, IDs, Wi-Fi, notes and SSH keys need an unlocked vault.</p>
+      <ul><li><b>Login:</b> tap <b>+</b> under Get, fill it in and Save. Get finds it immediately.</li><li><b>File:</b> drop it on the locked app, or use another app's share sheet.</li><li>"3 unsynced changes" above Get shows what's waiting, never with passwords.</li><li>Waiting saves move to your other devices when one is unlocked nearby.</li><li>If a save changes an existing login, you choose <b>Update</b>, <b>Keep both</b> or <b>Discard</b> after unlocking.</li></ul><p>Cards, IDs, Wi-Fi, notes and SSH keys need an unlocked vault.</p>
     </div>
     
   </div>
   <div class="tech">
     <h3>How it works</h3>
-    <p>Entries are sealed to the public key <code>E</code>, so adding needs no secret. Unlocked devices tag their records with an HMAC from an author key derived from <code>e</code>. Locked devices can't, so their records are proposals.</p><p>On unlock, a proposal for a new login becomes an entry. Its id comes from the proposal's hash, so two devices accepting it agree. A proposal that changes an existing entry waits for you.</p><p>Deleting needs the retire key, also derived from <code>e</code>, so a locked device can't delete or overwrite. Locked devices carry each other's proposals.</p>
+    <p>Entries are sealed to the public key <code>E</code>, so adding needs no secret. Unlocked devices tag their records with an HMAC from an author key derived from <code>e</code>. Locked devices can't, so their records are proposals.</p><p>On unlock, a proposal for a new login becomes an entry. Its id comes from the proposal's hash, so two devices accepting it agree.</p><p>Deleting needs the retire key, also derived from <code>e</code>, so a locked device can't delete or overwrite.</p>
   </div>
 </section>
 <section class="feature" id="logins">
@@ -147,13 +147,13 @@
   <div class="body">
     <div>
       <h3>How to use</h3>
-      <ul><li><b>Add:</b> the round <b>+</b>, then <b>Login</b>.</li><li><b>Open:</b> tap a row for Copy, Edit, Delete and Open site.</li><li><b>Find:</b> search, sort or filter.</li><li>Logins are grouped by main domain, so <code>beta.example.com</code> is under <code>example.com</code>. Several accounts on one site share a row.</li><li>Lists show <b>Recent</b> first, then <b>All</b>. Large vaults then show letter tiles.</li><li><b>Label</b> a login Finance, Work, Home, Health, Shopping, Social, Entertainment, Travel, Government, Education or Other, or give it <b>Your own…</b> label. Sort by <b>Label</b> groups the list, and each heading shows its count and folds its group.</li><li><b>Password history</b> keeps the last 10 passwords.</li><li>Each login, item and file shows when it was last used, on any of your devices.</li><li>A login's <b>Use</b> card shows how often you used it, mostly on which device, with a bar for each month.</li><li><b>Retire</b> puts aside a login you no longer use. It leaves the list, Get, AutoFill and health on every device, and stays under the <b>Retired</b> filter with <b>Restore</b>.</li><li>If a site uses a text, email, app or security key instead of a code, note it under <b>Other two-factor</b>.</li></ul>
+      <ul><li><b>Add:</b> the round <b>+</b>, then <b>Login</b>.</li><li><b>Open:</b> tap a row for Copy, Edit, Delete and Open site.</li><li><b>Find:</b> search, sort or filter.</li><li>Logins are grouped by main domain, so <code>beta.example.com</code> is under <code>example.com</code>. Several accounts on one site share a row.</li><li>Lists show <b>Recent</b>, then <b>All</b>; large vaults then show letter tiles.</li><li><b>Label</b> a login Finance, Work, Home, Health, Shopping, Social, Entertainment, Travel, Government, Education or Other, or give it <b>Your own…</b> label. Sort by <b>Label</b> groups the list; each heading shows its count and folds its group.</li><li><b>Password history</b> keeps the last 10 passwords.</li><li>Each login, item and file shows its last use, on any of your devices.</li><li>A login's <b>Use</b> card shows how often you used it, mostly on which device, with a bar per month.</li><li><b>Retire</b> puts aside a login you no longer use. It leaves the list, Get, AutoFill and health on every device, and stays under the <b>Retired</b> filter with <b>Restore</b>.</li><li>If a site uses a text, email, app or security key instead of a code, note it under <b>Other two-factor</b>.</li></ul>
     </div>
     <div class="iphone"><picture><source srcset="img/ios-login-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-login-light.png" alt="A login with its password, one-time code and switches" width="690" height="1500" loading="lazy"></picture></div>
   </div>
   <div class="tech">
     <h3>How it works</h3>
-    <p>Each version of an entry is a record: JSON with its author tag, sealed with the hybrid seal to <code>E</code> and named by the SHA-256 of the ciphertext. A device's log is its records plus signed retirements.</p><p>In a conflict the newest authenticated version wins, by timestamp and then record id. Timestamps come from device clocks. A delete leaves a marker so an older edit arriving late can't bring the entry back.</p><p>Each device counts its uses per entry per day, for two years, in its own synced record, so the counts are as private as the rest of the vault.</p><p>The login page keeps only scheme, host and path. Password history never goes into the quick store, a share or the decoy.</p>
+    <p>Each version of an entry is a record: JSON with its author tag, sealed to <code>E</code> and named by its ciphertext's SHA-256. A device's log is its records plus signed retirements.</p><p>In a conflict the newest authenticated version wins, by timestamp and then record id. A delete leaves a marker so a late, older edit can't revive the entry.</p><p>Each device counts its uses per entry per day, for two years, in its own synced record, as private as the vault.</p><p>The login page keeps only scheme, host and path. Password history never goes into the quick store, a share or the decoy.</p>
   </div>
 </section>
 <section class="feature" id="passkeys">
@@ -163,13 +163,13 @@
   <div class="body noimg">
     <div>
       <h3>How to use</h3>
-      <ol><li>Turn on Vulti in AutoFill &amp; Passwords (Apple) or as the passkey provider (Android).</li><li>When a site offers a passkey, choose Vulti and approve.</li><li>To sign in, pick the Vulti passkey and approve.</li></ol><p>Passkeys sync like logins. They aren't available on Windows and Linux.</p>
+      <ol><li>Turn on Vulti in AutoFill &amp; Passwords (Apple) or as the passkey provider (Android).</li><li>When a site offers a passkey, choose Vulti and approve.</li><li>To sign in, pick the Vulti passkey and approve.</li></ol><p>Passkeys sync like logins but aren't available on Windows and Linux.</p>
     </div>
     
   </div>
   <div class="tech">
     <h3>How it works</h3>
-    <p>A passkey is a P-256 key pair for one relying-party id, stored in an entry. Registration uses "none" attestation and an ES256 COSE key. Sign-in signs <code>authData || clientDataHash</code>. The UP, UV, BE and BS flags are set, and the counter is always 0, as usual for synced passkeys.</p><p>The platform checks the origin before asking Vulti. The quick store returns passkeys only for the exact id.</p>
+    <p>A passkey is a P-256 key pair for one relying-party id, stored in an entry. Registration uses "none" attestation and an ES256 COSE key. Sign-in signs <code>authData || clientDataHash</code>. UP, UV, BE and BS flags are set; the counter is always 0, as usual for synced passkeys.</p><p>The platform checks the origin before asking Vulti. The quick store returns passkeys only for the exact id.</p>
   </div>
 </section>
 <section class="feature" id="codes">
@@ -179,45 +179,45 @@
   <div class="body noimg">
     <div>
       <h3>How to use</h3>
-      <ul><li>Edit a login, add a code, then scan the setup QR code (on Mac you can also choose a picture of it; on Windows and Linux, choose one) or type the key.</li><li>Or choose Vulti under "Set Up Codes In" (Apple), or open the setup link with Vulti (Android). In a browser, the extension's <b>Save 2FA code</b> reads the QR code on the page.</li><li>On a login's page, the extension shows <b>Get 2FA code</b> when the login has a code, and <b>Save 2FA code</b> when it has none. A code never goes on a passkey.</li><li>After a Get, the code reads "On your other device: open Vulti there". Your other device shows <b>Show code</b>: approve, and the code appears with a countdown and Copy.</li><li>An unlocked vault shows the code directly.</li><li>Turn on <b>Code on one device</b> in a login's Edit form to have every device show and fill its code alone, as other managers do.</li><li>People and agents you share a login with don't hold its code. They choose <b>Ask for code</b>, and your devices show <b>Send code</b> and <b>Decline</b>. A locked device needs your other device to approve too.</li></ul>
+      <ul><li>Edit a login, add a code, then scan the setup QR code (on Mac you can also choose a picture of it; on Windows and Linux, choose one) or type the key.</li><li>Or choose Vulti under "Set Up Codes In" (Apple), or open the setup link with Vulti (Android).</li><li>On a login's page, the extension shows <b>Get 2FA code</b> if the login has a code, or <b>Save 2FA code</b>, which reads the page's QR code. A code never goes on a passkey.</li><li>After a Get, the code reads "On your other device: open Vulti there". The other device shows <b>Show code</b>: approve to see the code with a countdown and Copy.</li><li>An unlocked vault shows the code directly.</li><li>Turn on <b>Code on one device</b> in a login's Edit form so any device shows and fills its code alone.</li><li>People and agents you share a login with don't hold its code. They choose <b>Ask for code</b>, and your devices show <b>Send code</b> and <b>Decline</b>. A locked device needs your other device to approve too.</li></ul>
     </div>
     
   </div>
   <div class="tech">
     <h3>How it works</h3>
-    <p>The <code>otpauth://</code> secret is a field of the entry, sealed and synced with it. Codes are computed on the device.</p><p>Each device's quick store holds only its own piece of the secret: a 2-of-n Shamir split over GF(2<sup>8</sup>), byte by byte, with coefficients derived from the entry key so every device makes the same pieces. One piece says nothing about the secret. A Get sends this device's piece to your other devices over the automatic-sync session; the other device joins it with its own piece after a user check, shows the code from memory, and drops the piece after two minutes.</p><p>Browser fill and AutoFill have no second device at hand, so they fill a code only for a login set to <b>Code on one device</b>.</p><p>A member's ask goes to every device of yours it reaches. An unlocked device sends the current code after one user check. A locked one sends its piece to your other device, whose own approval joins the two, so a code still needs two of your devices. The member gets only that code, in memory until it runs out, and each code sent is in the activity log. One open ask per member and login, at most 10 an hour, each gone after 2 minutes.</p>
+    <p>The <code>otpauth://</code> secret is an entry field, sealed and synced with it. Codes are computed on the device.</p><p>Each device's quick store holds only its piece of the secret: a 2-of-n Shamir split over GF(2<sup>8</sup>), byte by byte, with coefficients derived from the entry key so every device makes the same pieces. One piece reveals nothing. A Get sends this device's piece to your other devices over the automatic-sync session; the other joins it with its own after a user check, shows the code from memory, and drops the piece after two minutes.</p><p>Browser fill and AutoFill have no second device, so they fill only <b>Code on one device</b> codes.</p><p>A member's ask reaches every device of yours it can. An unlocked device sends the current code after one user check; a locked one sends its piece to your other device, whose approval joins the two. The member gets only that code, in memory until it expires; each code sent is in the activity log. One open ask per member and login, at most 10 an hour, each gone after 2 minutes.</p>
   </div>
 </section>
 <section class="feature" id="generator">
   <p class="group">What the vault holds</p>
   <h2>Password generator</h2>
-  <p class="desc">Makes passwords from random words, digits and a symbol, and estimates how long each would take to crack.</p>
+  <p class="desc">Makes passwords from random words, digits and a symbol, with an estimated time to crack.</p>
   <div class="body noimg">
     <div>
       <h3>How to use</h3>
-      <ul><li>Tap the wand next to the password (Apple) or <b>Generate password</b> (other platforms).</li><li>The default is three words, three digits and a symbol, like <code>BridgeOrbitTiger482!</code>.</li><li>Options: 2 to 5 words, <b>Numbers</b>, <b>Special character</b>. If a site rejects symbols, turn them off and add a word.</li></ul>
+      <ul><li>Tap the wand by the password (Apple) or <b>Generate password</b> (elsewhere).</li><li>By default: three words, three digits and a symbol, like <code>BridgeOrbitTiger482!</code>.</li><li>Options: 2 to 5 words, <b>Numbers</b>, <b>Special character</b>. If a site rejects symbols, turn them off and add a word.</li></ul>
     </div>
     
   </div>
   <div class="tech">
     <h3>How it works</h3>
-    <p>Words come from the 2,048-word BIP-39 list, 11 bits each. The default is about 45 bits.</p><p>The estimate assumes the attacker knows the scheme and is cracking a properly hashed leak at 100,000 guesses a second. For the default that's about 11 years.</p>
+    <p>Words come from the 2,048-word BIP-39 list, 11 bits each. The default is about 45 bits.</p><p>The estimate assumes an attacker who knows the scheme, cracking a properly hashed leak at 100,000 guesses a second: about 11 years for the default.</p>
   </div>
 </section>
 <section class="feature" id="health">
   <p class="group">What the vault holds</p>
   <h2>Password health</h2>
-  <p class="desc">Lists logins with reused, weak, old or breached passwords, logins without 2FA, and logins you no longer use.</p>
+  <p class="desc">Lists logins with reused, weak, old or breached passwords, without 2FA, or no longer used.</p>
   <div class="body">
     <div>
       <h3>How to use</h3>
-      <ul><li>The <b>Password health</b> row at the top of the list shows the count.</li><li>Open it to see each problem. <b>Change password on site</b> opens the site.</li><li>Then edit the login in Vulti with the new password, or let an <a href="#agents">AI agent</a> do it.</li><li>The logins you use most come first.</li><li>Logins not used in six months have <b>Retire</b>.</li><li>A login with <b>Other two-factor</b> set doesn't count as missing 2FA.</li><li>The breach check is off until you turn on <b>Check for breached passwords</b> in Settings.</li></ul>
+      <ul><li>The <b>Password health</b> row at the top shows the count.</li><li>Open it to see each problem. <b>Change password on site</b> opens the site.</li><li>Then edit the login with the new password, or let an <a href="#agents">AI agent</a> do it.</li><li>Most-used logins come first.</li><li>Logins not used in six months have <b>Retire</b>.</li><li>A login with <b>Other two-factor</b> set doesn't count as missing 2FA.</li><li>The breach check is off until you turn on <b>Check for breached passwords</b> in Settings.</li></ul>
     </div>
     <div class="iphone"><picture><source srcset="img/ios-health-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-health-light.png" alt="The Password health page listing reused and weak passwords" width="690" height="1500" loading="lazy"></picture></div>
   </div>
   <div class="tech">
     <h3>How it works</h3>
-    <p>Computed in memory on an unlocked device. Never stored or synced.</p><p>Weak means under a year to crack at 100,000 guesses a second. Old means unchanged for over a year.</p><p>For the breach check, Vulti sends the first 5 hex characters of each password's SHA-1 to the Have I Been Pwned range API and compares the returned suffixes locally. The service sees your IP address, not the password or its hash.</p>
+    <p>Computed in memory on an unlocked device. Never stored or synced.</p><p>Weak means under a year to crack at 100,000 guesses a second. Old means unchanged for over a year.</p><p>The breach check sends the first 5 hex characters of each password's SHA-1 to the Have I Been Pwned range API and compares the returned suffixes locally. The service sees your IP address, not the password or its hash.</p>
   </div>
 </section>
 <section class="feature" id="files">
@@ -227,13 +227,13 @@
   <div class="body">
     <div>
       <h3>How to use</h3>
-      <ul><li>Switch to Files with the folder icon at the top right.</li><li><b>+</b> adds a file, a photo or a <b>New Folder</b>.</li><li>Drag a file onto a folder, or use <b>Move to</b>.</li><li><b>Open</b> previews inside Vulti. <b>Export</b> saves a decrypted copy.</li><li>"Not on this device yet" means the file hasn't arrived. Unlock with a device that has it.</li><li>Deleting a file removes it from every device.</li></ul>
+      <ul><li>Switch to Files with the folder icon at the top right.</li><li><b>+</b> adds a file, a photo or a <b>New Folder</b>.</li><li>Drag a file onto a folder, or use <b>Move to</b>.</li><li><b>Open</b> previews inside Vulti. <b>Export</b> saves a decrypted copy.</li><li>"Not on this device yet": the file hasn't arrived. Unlock with a device that has it.</li><li>Deleting a file removes it from every device.</li></ul>
     </div>
     <div class="iphone"><picture><source srcset="img/ios-files-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-files-light.png" alt="The Files side with folders" width="690" height="1500" loading="lazy"></picture></div>
   </div>
   <div class="tech">
     <h3>How it works</h3>
-    <p>Each file is encrypted with XChaCha20-Poly1305 under its own random key and named by its SHA-256. The vault entry holds the name, folder and key. The encrypted blob syncs separately, between unlocked devices.</p><p>Photos are re-encoded as JPEG without metadata, at most 4,096 pixels, and never saved to the photo library. Preview copies are deleted when the preview closes, at lock and at launch.</p>
+    <p>Each file is encrypted with XChaCha20-Poly1305 under its own random key and named by its SHA-256. The vault entry holds the name, folder and key. The encrypted blob syncs separately, between unlocked devices.</p><p>Photos are re-encoded as metadata-free JPEG, at most 4,096 pixels, never saved to the photo library. Preview copies are deleted on close, at lock and at launch.</p>
   </div>
 </section>
 <section class="feature" id="items">
@@ -243,7 +243,7 @@
   <div class="body">
     <div>
       <h3>How to use</h3>
-      <ul><li><b>+</b>, then pick the kind.</li><li>Secret fields stay hidden until you tap the eye. Every field has Copy.</li><li><b>Scan card</b> fills in the holder, number and expiry from the front of the card, read on the device. Add the CVV yourself.</li><li>On the Wi-Fi form, <b>Scan</b> reads a join code from a router sticker or another phone's Share Wi-Fi. On Android, <b>Use current network</b> fills in the network you're on.</li><li>A Wi-Fi network has <b>Show QR</b>, so another phone can join, and <b>Join</b> on iPhone, Android, Windows and Linux.</li><li><a href="#get">Get</a> finds items while locked. They can go in the decoy, but can't be shared.</li><li>In a browser on a computer, <b>Fill card</b> in the Vulti extension fills a card into a checkout page while the vault is unlocked.</li></ul>
+      <ul><li><b>+</b>, then pick the kind.</li><li>Secret fields stay hidden until you tap the eye. Every field has Copy.</li><li><b>Scan card</b> reads the holder, number and expiry from the card's front. Add the CVV yourself.</li><li>On the Wi-Fi form, <b>Scan</b> reads a join code from a router sticker or another phone's Share Wi-Fi. On Android, <b>Use current network</b> fills in the network you're on.</li><li>A Wi-Fi network has <b>Show QR</b> for another phone to join, and <b>Join</b> on iPhone, Android, Windows and Linux.</li><li><a href="#get">Get</a> finds items while locked. They can go in the decoy, but can't be shared.</li><li>On a computer, see <b>Fill card</b> in <a href="#autofill">AutoFill</a>.</li></ul>
     </div>
     <div class="iphone"><picture><source srcset="img/ios-card-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-card-light.png" alt="A payment card in the vault" width="690" height="1500" loading="lazy"></picture></div>
   </div>
@@ -255,55 +255,55 @@
 <section class="feature" id="decoy">
   <p class="group">Protection and recovery</p>
   <h2>The decoy vault</h2>
-  <p class="desc">Any name other than yours opens the decoy. It holds only what you put in it and looks like the real vault.</p>
+  <p class="desc">Any name other than yours opens the decoy. It holds only what you add and looks like the real vault.</p>
   <div class="body noimg">
     <div>
       <h3>How to use</h3>
-      <ul><li>Swipe a login (right-click on a Mac) and choose <b>Add to decoy</b>, or turn on <b>Show in decoy</b>.</li><li>The <b>decoy</b> filter shows what's in it.</li><li>To open it, unlock with any other name.</li><li>Everything works inside the decoy, and nothing shows which vault is open.</li><li>Files can't go in the decoy.</li></ul>
+      <ul><li>Swipe a login (right-click on a Mac) and choose <b>Add to decoy</b>, or turn on <b>Show in decoy</b>.</li><li>The <b>decoy</b> filter shows what's in it.</li><li>To open it, unlock with any other name.</li><li>Everything works in the decoy; nothing shows which vault is open.</li><li>Files can't go in the decoy.</li></ul>
     </div>
     
   </div>
   <div class="tech">
     <h3>How it works</h3>
-    <p>The decoy has its own entry key, <code>e' = H("vulti/decoy-key/v1", e)</code>, wrapped to the same threshold key with a separate challenge. <code>e'</code> doesn't reveal <code>e</code>, and a partial for the decoy doesn't open the real vault.</p><p>A record in the real vault lists the decoy's entries, and devices copy them over whenever the real vault is unlocked. Exports, backups and activity from the decoy look like real ones.</p>
+    <p>The decoy has its own entry key, <code>e' = H("vulti/decoy-key/v1", e)</code>, wrapped to the same threshold key with a separate challenge. <code>e'</code> doesn't reveal <code>e</code>, and a partial for the decoy doesn't open the real vault.</p><p>A record in the real vault lists the decoy's entries, copied over whenever the real vault is unlocked. Exports, backups and activity from the decoy look like real ones.</p>
   </div>
 </section>
 <section class="feature" id="emergency">
   <p class="group">Protection and recovery</p>
   <h2>Emergency key</h2>
-  <p class="desc">A spare part of the vault key that you keep away from your devices: hidden in a picture you choose, or a QR code with a passphrase. With one device it opens the vault, so you can add new ones.</p>
+  <p class="desc">A spare part of the vault key, hidden in a picture you choose or in a QR code with a passphrase. With one device it opens the vault, so you can add new ones.</p>
   <div class="body">
     <div>
       <h3>How to use</h3>
-      <p><b>Making it.</b> A two-device vault makes one at setup. Otherwise use Settings, Backup and export, <b>Export emergency key</b>, with every device present. A new key replaces the old one, and the old picture stops working.</p><ol><li>Choose <b>Picture</b>, or <b>QR code</b> with a passphrase of 8 or more characters.</li><li>For a picture, choose <b>Upload a picture</b> (Photos or Files) or pick one from the gallery. Vulti hides the key in it, which takes a few seconds. You can choose the picture on any device taking part, for example start on the Mac and pick from your phone's photos.</li><li>Save or print it, somewhere other than the vault's devices. <b>Choose another picture</b> puts the same key in a different picture.</li><li>Choose <b>Check key</b> and give Vulti the copy. A two-device vault isn't ready until this passes. A check on one device counts for all.</li></ol><ul><li>Pick a busy picture with detail and mid tones. A very dark or flat one may be refused: "This picture can't hold the key". The gallery always works.</li><li>A screenshot, a crop, or a phone photo of a print still opens the vault.</li></ul><p><b>One-device vaults</b> have a picture key and a QR code, made at setup. <b>Unlock</b> asks for the key: <b>Choose your key</b> and give it the picture. If the key is lost, <b>Lost your key? Use your code</b> scans the QR code instead. If either is lost, Settings, Backup, <b>Make a new code and key</b> replaces both.</p><p><b>Using it.</b> On your remaining device, choose <b>Scan</b> for a QR code, or <b>Choose image</b> and give it the picture (a saved copy, a screenshot or a photo of the print). Enter the passphrase if there is one and the vault name, choose <b>Open</b>, then <b>Add device</b>.</p><p>The picture plus one device opens the vault, so don't keep the picture on your devices or in a photo library they sync with.</p>
+      <p><b>Making it.</b> A two-device vault makes one at setup. Otherwise use Settings, Backup and export, <b>Export emergency key</b>, with every device present. A new key replaces the old one; the old picture stops working.</p><ol><li>Choose <b>Picture</b>, or <b>QR code</b> with a passphrase of 8 or more characters.</li><li>For a picture, choose <b>Upload a picture</b> (Photos or Files) or pick from the gallery. Hiding the key takes a few seconds. Any device taking part can pick it.</li><li>Save or print it. <b>Choose another picture</b> puts the same key in another picture.</li><li>Choose <b>Check key</b> and give Vulti the copy. A two-device vault isn't ready until this passes. A check on one device counts for all.</li></ol><ul><li>Pick a busy picture with detail and mid tones. A very dark or flat one may be refused: "This picture can't hold the key". The gallery always works.</li><li>A screenshot, a crop, or a phone photo of a print still opens the vault.</li></ul><p>In a <b>one-device vault</b>, <b>Unlock</b> asks for the picture key: <b>Choose your key</b> and give it the picture. If the key is lost, <b>Lost your key? Use your code</b> scans the QR code. If either is lost, Settings, Backup, <b>Make a new code and key</b> replaces both.</p><p><b>Using it.</b> On your remaining device, choose <b>Scan</b> for a QR code, or <b>Choose image</b> for the picture. Enter the passphrase, if any, and the vault name, choose <b>Open</b>, then <b>Add device</b>.</p><p>The picture plus one device opens the vault, so keep it off your devices and any photo library they sync with.</p>
     </div>
     <div class="iphone"><picture><source srcset="img/ios-key-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-key-light.png" alt="A picture with the emergency key hidden in it" width="690" height="1500" loading="lazy"></picture></div>
   </div>
   <div class="tech">
     <h3>How it works</h3>
-    <p>The key is Shamir share 4. Exporting one is a reshare with every device, which bumps the epoch and invalidates the old key. The vault key and contents don't change.</p><p><b>QR code:</b> the share is encrypted with a PBKDF2-HMAC-SHA256 key (2<sup>20</sup> iterations). It doesn't contain the vault name.</p><p><b>Picture:</b> the picture holds only a random 128-bit key <code>K</code> and a 4-byte check. The share is sealed under <code>K</code> (ChaCha20-Poly1305) and kept on every device, so the picture opens nothing without one of them. A new export draws a new <code>K</code>, so an old picture opens nothing.</p><p><code>K</code> is spread over a repeating 32 x 32 tile across the whole picture, in brightness only, with a convolutional code and a pilot pattern for finding it again. The strength follows the picture: more where it is busy, less where it is flat. Before showing it, Vulti tests the picture against a simulated print photographed with a phone, a screenshot, JPEG and shrinking, and uses the weakest mark that survives all of them.</p><p>Reading finds the tile's size, rotation, stretch and perspective, so crops, tilted photos and curled prints work. Anyone with the open-source reader can tell a picture carries a mark, but nothing in it names Vulti, the vault or you.</p>
+    <p>The key is Shamir share 4. Exporting one is a reshare with every device, which bumps the epoch; the vault key and contents don't change.</p><p><b>QR code:</b> the share is encrypted with a PBKDF2-HMAC-SHA256 key (2<sup>20</sup> iterations). It doesn't contain the vault name.</p><p><b>Picture:</b> it holds only a random 128-bit key <code>K</code> and a 4-byte check. The share is sealed under <code>K</code> (ChaCha20-Poly1305) and kept on every device, so the picture alone opens nothing. Each export draws a new <code>K</code>.</p><p><code>K</code> is spread over a repeating 32 x 32 tile across the whole picture, in brightness only, with a convolutional code and a pilot pattern to find it again. The mark is stronger where the picture is busy; Vulti uses the weakest that survives a photo of a simulated print, a screenshot, JPEG and shrinking.</p><p>Reading finds the tile's size, rotation, stretch and perspective, so crops, tilted photos and curled prints work. Anyone with the open-source reader can tell a picture carries a mark, but nothing in it names Vulti, the vault or you.</p>
   </div>
 </section>
 <section class="feature" id="lost">
   <p class="group">Protection and recovery</p>
   <h2>Replacing a lost device</h2>
-  <p class="desc"><b>Add device</b> puts a new device in place of a lost one. The lost device's part of the key stops working.</p>
+  <p class="desc"><b>Add device</b> replaces a lost device with a new one. The lost device's part of the key stops working.</p>
   <div class="body noimg">
     <div>
       <h3>How to use</h3>
-      <ol><li>On a device that has the vault, open Settings and choose <b>Add device</b>.</li><li>Scan with your other remaining device and approve.</li><li>Scan the next code with the new device and approve.</li><li>Unlock with the new device to bring your passwords over.</li></ol><ul><li>In a two-device vault this adds a third device and voids the emergency key. Export a new one.</li><li>With only one device left, open the vault with the <a href="#emergency">emergency key</a> first.</li><li>A one-device vault whose device is lost comes back from a backup and the key and the code: on the new device, open it with the key or the code, choose <b>Choose backup</b>, then give the other. Vulti makes a new code and key, and the old ones stop working.</li><li>Change your important passwords. The lost device still has its Get table, which works with its passcode.</li></ul>
+      <ol><li>On a device with the vault, open Settings and choose <b>Add device</b>.</li><li>Scan with your other remaining device and approve.</li><li>Scan the next code with the new device and approve.</li><li>Unlock with the new device to bring your passwords over.</li></ol><ul><li>In a two-device vault this adds a third device and voids the emergency key. Export a new one.</li><li>With one device left, open the vault with the <a href="#emergency">emergency key</a> first.</li><li>A lost one-device vault comes back from a backup, the key and the code: on the new device, open it with either, choose <b>Choose backup</b>, then give the other. Vulti makes a new code and key; the old ones stop working.</li><li>Change your important passwords. The lost device still has its Get table, which works with its passcode.</li></ul>
     </div>
     
   </div>
   <div class="tech">
     <h3>How it works</h3>
-    <p>Add device is a reshare. The two participants deal new polynomials from their Lagrange-weighted shares, with Feldman commitments. The new shares fit the same secret, so the vault is unchanged, but old shares no longer combine with them. The new device takes the lost device's id.</p><p>The entry key <code>e</code> doesn't change, so a device compromised while unlocked keeps what it saw. A lost device's quick store can't be revoked remotely.</p>
+    <p>Add device is a reshare. The two participants deal new polynomials from their Lagrange-weighted shares, with Feldman commitments. The new shares fit the same secret, so the vault is unchanged but old shares no longer combine. The new device takes the lost device's id.</p><p>The entry key <code>e</code> doesn't change (see <a href="#limits">limits</a>). A lost device's quick store can't be revoked remotely.</p>
   </div>
 </section>
 <section class="feature" id="activity">
   <p class="group">Protection and recovery</p>
   <h2>Activity</h2>
-  <p class="desc">The vault's last 100 events and the device each one happened on.</p>
+  <p class="desc">The vault's last 100 events, each with its device.</p>
   <div class="body noimg">
     <div>
       <h3>How to use</h3>
@@ -319,7 +319,7 @@
 <section class="feature" id="quantum">
   <p class="group">Protection and recovery</p>
   <h2>Post-quantum encryption</h2>
-  <p class="desc">Vulti is moving every key to hybrid encryption: a classical half and a post-quantum half, so it stays closed even if one is broken.</p>
+  <p class="desc">Vulti is moving every key to hybrid encryption: classical plus post-quantum, so it stays closed even if one is broken.</p>
   <div class="body noimg">
     <div>
       <h3>How to use</h3>
@@ -328,13 +328,13 @@
   </div>
   <div class="tech">
     <h3>How it works</h3>
-    <p>The design assumes someone can compute discrete logs on P-256 now or soon, and may be recording data to open later, and that ML-KEM or ML-DSA could also fail. So each key pairs P-384 with ML-KEM-768 (encryption) or ML-DSA-65 (signatures), and an attacker has to break both.</p><p>P-256 stays only where hardware forces it (Secure Enclave, StrongBox and TPM keys), always paired with a post-quantum key that holds on its own, and in passkeys, whose algorithm sites choose.</p><p>The vault key is wrapped by threshold ECDH on P-384 and a Shamir-shared key, which holds against a quantum computer. The handshake adds an ML-KEM exchange within the same three messages.</p><p>ML-KEM comes from libcrux, which is formally verified, and is cross-checked against RustCrypto. Measured on an M5 Max, opening a record takes 663 µs instead of 155 µs, and a record grows by 1,105 bytes. Design: <a href="https://github.com/vultisig/vulti/blob/main/docs/PQ-HYBRID.md">PQ-HYBRID.md</a>.</p>
+    <p>The design assumes someone can compute discrete logs on P-256 now or soon, may record data to open later, and that ML-KEM or ML-DSA could also fail. Each key pairs P-384 with ML-KEM-768 (encryption) or ML-DSA-65 (signatures).</p><p>P-256 stays only where hardware forces it (Secure Enclave, StrongBox and TPM keys), always paired with a post-quantum key that holds on its own, and in passkeys, whose algorithm sites choose.</p><p>The vault key is wrapped by threshold ECDH on P-384 and a Shamir-shared key, which holds against a quantum computer. The handshake adds an ML-KEM exchange within the same three messages.</p><p>ML-KEM comes from the formally verified libcrux and is cross-checked against RustCrypto. On an M5 Max, opening a record takes 663 µs instead of 155 µs, and a record grows by 1,105 bytes. Design: <a href="https://github.com/vultisig/vulti/blob/main/docs/PQ-HYBRID.md">PQ-HYBRID.md</a>.</p>
   </div>
 </section>
 <section class="feature" id="limits">
   <p class="group">Protection and recovery</p>
   <h2>What Vulti protects against, and what it doesn't</h2>
-  <p class="desc">Vulti is designed so that a lost or stolen locked device is useless on its own. It hasn't been independently audited.</p>
+  <p class="desc">A lost or stolen locked device is useless on its own. Vulti hasn't been independently audited.</p>
   <div class="body noimg">
     <div>
       <h3>How to use</h3>
@@ -344,77 +344,77 @@
   </div>
   <div class="tech">
     <h3>How it works</h3>
-    <p>Unlocking needs two partials from different ids, each with a valid DLEQ proof. Dealers in setup and reshare are checked against their Feldman commitments. Edits need the author key and deletes need the retire key, both derived from <code>e</code>.</p><p>Every key that guards the vault is hybrid (<a href="#quantum">post-quantum encryption</a>), so a break of P-256 alone opens nothing. Known weaknesses: the entry key never rotates, so a copy taken from an unlocked device survives a reshare. The creating device holds <code>e</code> from the start. Merges use device clocks, so a wrong clock can win or lose a conflict. Record counts, sizes and sync timing are visible to anyone who sees the files or traffic.</p>
+    <p>Unlocking needs two partials from different ids with valid DLEQ proofs, and dealers are checked against their Feldman commitments. Edits need the author key and deletes the retire key.</p><p>Every key that guards the vault is hybrid (<a href="#quantum">post-quantum encryption</a>), so breaking P-256 alone opens nothing. Known weaknesses: the entry key never rotates, so a copy taken from an unlocked device survives a reshare. The creating device holds <code>e</code> from the start. Merges use device clocks, so a wrong clock can win or lose a conflict. Record counts, sizes and sync timing are visible to anyone who sees the files or traffic.</p>
   </div>
 </section>
 <section class="feature" id="sharing">
   <p class="group">Sharing, moving and devices</p>
   <h2>Sharing</h2>
-  <p class="desc">Share chosen logins with someone else's phone, another account on your computer, or an AI agent on its own server. They can use and add to those logins, and see nothing else.</p>
+  <p class="desc">Share chosen logins with someone else's phone, another account on your computer, or an AI agent on a server. They can use and add to those logins, and see nothing else.</p>
   <div class="body">
     <div>
       <h3>How to use</h3>
-      <p><b>You, with the vault unlocked:</b></p><ol><li>Swipe a login and choose <b>Share</b>, or turn on <b>Share all logins</b> in Settings.</li><li>Pick the <b>shared</b> filter, then <b>Show share code</b>. <b>Copy code</b> or <b>Send code…</b> gives it as text for someone who isn't next to you.</li><li>They choose <b>Scan</b> in Vulti, or paste the code. You confirm with <b>Share</b>.</li></ol><p>For another account on the same computer, use Settings, Sharing, <b>Share</b>. For an AI agent on a server, see <a href="#agents">AI agents</a>.</p><p><b>The other person</b> can Get, AutoFill and add logins, which come back to you. They see each shared login's notes. When a site wants a 2FA code, they choose <b>Ask for code</b> and you send it from your devices. They can't unlock or browse your vault, or see files. <b>Leave</b> removes the shared logins.</p><ul><li>"Shared with" shows each person and whether they're up to date.</li><li>Sharing works across networks: the share code carries the address your devices use to reach each other.</li><li><b>Remove</b> stops sharing, but they keep what they have. Change those passwords if it matters.</li></ul>
+      <p><b>You, with the vault unlocked:</b></p><ol><li>Swipe a login and choose <b>Share</b>, or turn on <b>Share all logins</b> in Settings.</li><li>Pick the <b>shared</b> filter, then <b>Show share code</b>. <b>Copy code</b> or <b>Send code…</b> gives it as text for someone not next to you.</li><li>They choose <b>Scan</b> in Vulti or paste the code, and you confirm with <b>Share</b>.</li></ol><p>For another account on the same computer, use Settings, Sharing, <b>Share</b>. For an AI agent, see <a href="#agents">AI agents</a>.</p><p><b>The other person</b> can Get, AutoFill and add logins, which come back to you, and see each shared login's notes. They <a href="#codes">ask for 2FA codes</a>. They can't unlock or browse your vault, or see files. <b>Leave</b> removes the shared logins.</p><ul><li>"Shared with" shows each person and whether they're up to date.</li><li>Sharing works across networks: the share code carries your devices' address.</li><li><b>Remove</b> stops sharing; they keep what they have, so change those passwords if it matters.</li></ul>
     </div>
     <div class="iphone"><picture><source srcset="img/ios-settings-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-settings-light.png" alt="Settings with the Sharing section" width="690" height="1500" loading="lazy"></picture></div>
   </div>
   <div class="tech">
     <h3>How it works</h3>
-    <p>The vault log has one sharing record (members and shared entries), writable only while unlocked. Members have a device key but no key share.</p><p>The owner seals a package of the shared logins, with their notes and no files, to the member's hybrid device key. The member builds a quick store from it, so it can only look up one site at a time.</p><p>Member saves are proposals sealed to <code>E</code>. New logins become entries, and changes wait for the owner. Phones get packages over a session started from the QR code, then by automatic sync. Other accounts on the computer get them through a shared folder.</p>
+    <p>The vault log has one sharing record (members and shared entries), writable only while unlocked. Members have a device key but no key share.</p><p>The owner seals a package of the shared logins (notes, no files) to the member's hybrid device key. The member builds a quick store from it that can only look up one site at a time.</p><p>Member saves are proposals sealed to <code>E</code>, handled like <a href="#locked-save">locked saves</a>. Phones get packages over a QR-code session, then by automatic sync. Other accounts on the computer use a shared folder.</p>
   </div>
 </section>
 <section class="feature" id="agents">
   <p class="group">Sharing, moving and devices</p>
   <h2>AI agents</h2>
-  <p class="desc">Vulti has MCP servers for AI agents. On a Mac, an agent can change the passwords you pick without seeing them. On a server, a bot can use the logins you share with it.</p>
+  <p class="desc">Vulti has MCP servers for AI agents. On a Mac, an agent changes the passwords you pick without seeing them. On a server, a bot uses the logins you share with it.</p>
   <div class="body noimg">
     <div>
       <h3>How to use</h3>
-      <p><b>Have an agent change your passwords (Mac).</b></p><ol><li>Open <b>Password health</b>. Under <b>Let an agent change them</b>, pick your agent (Claude Code, Codex or Other) and choose <b>Copy prompt</b>.</li><li>Paste the prompt into the agent. It installs Vulti's MCP server and uses your Chrome, Brave or Firefox with the Vulti extension.</li><li>Keep Vulti unlocked. When it asks which logins the agent may change, pick them (weak, reused and old ones start ticked), choose how long (15 minutes to 2 hours) and <b>Allow</b>.</li><li>A banner shows while access lasts. <b>End</b> or locking stops it.</li></ol><p>Each new password shows under pending saves until the agent says the site took it. One left open is yours to <b>Update</b> or reject.</p><p><b>Give a bot its own logins (server).</b> Share the logins as you would with a person, then paste the share code to the bot. <b>Grok bot</b> in Password health gives you a prompt that does this. On its server the bot runs:</p><ul><li><code>curl -fsSL https://github.com/vultisig/vulti/releases/latest/download/vulti-agent-linux-x64.tar.gz | tar xz</code> (on ARM: <code>vulti-agent-linux-arm64.tar.gz</code>; on a Mac: <code>vulti-agent-macos-arm64.tar.gz</code> or <code>macos-x64</code>; on Windows: <code>vulti-agent-windows-x64.tar.gz</code>, run with <code>vulti-agent\bin\vulti-agent.cmd</code>)</li><li><code>vulti-agent join '&lt;share code&gt;'</code></li><li><code>vulti-agent mcp</code>, the MCP server its agent connects to</li></ul><p>Confirm with <b>Share</b> when your device asks. The bot can then get, add and edit those logins. Its edits wait for you under pending saves. When a site asks it for a 2FA code, it asks your devices, and you choose <b>Send code</b>. It can also read a login's notes and add a line under them, label logins, and ask you to retire ones not used.</p><p><b>What you can ask.</b></p><ul><li>“Change my weak and reused passwords.” (Mac) Claude Code works through the logins you ticked while you do something else.</li><li>“My Dropbox password was in a breach. Change it.” (Mac) Codex changes that one login and nothing else.</li><li>“Retire old logins I don't use.” (Mac) Claude Code retires the unused logins you allowed. They stay under Retired if you need one back.</li><li>“Move all my password backup emails to my new email.” (Server) Grok bot signs in to each site you shared with it, using its login from Vulti, and changes the email there.</li><li>“Sign me up for the gym's booking site.” (Server) Your agent on a VPS creates the account and saves the login to your vault.</li><li>“Audit all my finance logins to check they have 2FA.” (Server) Grok bot signs in to each bank and broker you shared, checks its security settings, and notes the second factor in Vulti.</li></ul>
+      <p><b>Have an agent change your passwords (Mac).</b></p><ol><li>Open <b>Password health</b>. Under <b>Let an agent change them</b>, pick your agent (Claude Code, Codex or Other) and choose <b>Copy prompt</b>.</li><li>Paste it into the agent, which installs Vulti's MCP server and uses your Chrome, Brave or Firefox with the Vulti extension.</li><li>Keep Vulti unlocked. When it asks which logins the agent may change, pick them (weak, reused and old ones start ticked), choose how long (15 minutes to 2 hours) and <b>Allow</b>.</li><li>A banner shows while access lasts. <b>End</b> or locking stops it.</li></ol><p>Each new password waits under pending saves until the site takes it. One left open is yours to <b>Update</b> or reject.</p><p><b>Give a bot its own logins (server).</b> Share the logins as with a person, then paste the share code to the bot. <b>Grok bot</b> in Password health gives a prompt for this. On its server the bot runs:</p><ul><li><code>curl -fsSL https://github.com/vultisig/vulti/releases/latest/download/vulti-agent-linux-x64.tar.gz | tar xz</code> (on ARM: <code>vulti-agent-linux-arm64.tar.gz</code>; on a Mac: <code>vulti-agent-macos-arm64.tar.gz</code> or <code>macos-x64</code>; on Windows: <code>vulti-agent-windows-x64.tar.gz</code>, run with <code>vulti-agent\bin\vulti-agent.cmd</code>)</li><li><code>vulti-agent join '&lt;share code&gt;'</code></li><li><code>vulti-agent mcp</code>, the MCP server its agent connects to</li></ul><p>Confirm with <b>Share</b> when your device asks. The bot can then get, add and edit those logins; its edits wait under pending saves. For a 2FA code, it <a href="#codes">asks your devices</a>. It can also read a login's notes and add a line under them, label logins, and ask you to retire unused ones.</p><p><b>What you can ask.</b></p><ul><li>“Change my weak and reused passwords.” (Mac) Claude Code works through the logins you ticked.</li><li>“My Dropbox password was in a breach. Change it.” (Mac) Codex changes only that login.</li><li>“Retire old logins I don't use.” (Mac) Claude Code retires the unused logins you allowed. They stay under Retired.</li><li>“Move all my password backup emails to my new email.” (Server) Grok bot signs in to each shared site and changes the email.</li><li>“Sign me up for the gym's booking site.” (Server) Your agent on a VPS creates the account and saves the login to your vault.</li><li>“Audit all my finance logins to check they have 2FA.” (Server) Grok bot checks each shared bank and broker and notes its second factor in Vulti.</li></ul>
     </div>
 
   </div>
   <div class="tech">
     <h3>How it works</h3>
-    <p><b>Mac.</b> The agent's MCP client starts <code>vulti-mcp</code>, a helper inside Vulti.app, over stdio. It holds no keys and forwards each JSON-RPC message to the app over a local socket that only that helper may use. Tools: <code>vulti_request_access</code>, <code>vulti_list_logins</code>, <code>vulti_start_rotation</code>, <code>vulti_arm_fill</code>, <code>vulti_rotation_status</code>, <code>vulti_commit_rotation</code>, <code>vulti_abort_rotation</code>, <code>vulti_retire</code>, <code>vulti_set_label</code>, <code>vulti_set_second_factor</code>, <code>vulti_note</code>, <code>vulti_end_session</code>.</p><p><code>vulti_list_logins</code> returns sites and usernames, never passwords. <code>vulti_start_rotation</code> makes a new password and saves it at once as a pending save, so it is in the vault and synced before any site sees it. <code>vulti_arm_fill</code> lets the extension fill that login once, for two minutes, into a page whose host is the login's site: the current password into the current field and the new one into the new and confirm fields. The extension reports which fields it filled, not their values. Commit makes the new password the login's password and moves the old one to its history.</p><p>No password crosses the MCP connection. A page can still hold the filled passwords, so an agent that reads field values or runs script in the page could see them; its instructions tell it not to, but nothing enforces that.</p><p><b>Server.</b> <code>vulti-agent</code> is a command-line Vulti member for Linux, Mac and Windows. It joins like a phone, holds a package of the shared logins under software keys in <code>~/.vulti-agent</code>, and syncs with your devices over the local network or tailcat. Tools: <code>vulti_list</code>, <code>vulti_get</code>, <code>vulti_add</code>, <code>vulti_edit</code>, <code>vulti_retire</code>, <code>vulti_label</code>, <code>vulti_note</code>, <code>vulti_generate_password</code>, <code>vulti_need_code</code>, <code>vulti_status</code>, <code>vulti_cancel</code>. Retire and label take up to 2,000 logins in one call. <code>vulti_note</code> adds one line under the owner's notes, and replaces them only if it read them first. <code>vulti_need_code</code> waits up to 90 seconds for your answer. <code>vulti_status</code> shows each save it made, waiting, delivered or kept, and <code>vulti_cancel</code> withdraws one not yet delivered. It sees every password it is given, and a server with no user check means whoever can read that folder has them.</p>
+    <p><b>Mac.</b> The agent's MCP client starts <code>vulti-mcp</code>, a helper inside Vulti.app, over stdio. It holds no keys and forwards each JSON-RPC message to the app over a local socket only that helper may use. Tools: <code>vulti_request_access</code>, <code>vulti_list_logins</code>, <code>vulti_start_rotation</code>, <code>vulti_arm_fill</code>, <code>vulti_rotation_status</code>, <code>vulti_commit_rotation</code>, <code>vulti_abort_rotation</code>, <code>vulti_retire</code>, <code>vulti_set_label</code>, <code>vulti_set_second_factor</code>, <code>vulti_note</code>, <code>vulti_end_session</code>.</p><p><code>vulti_list_logins</code> returns sites and usernames, never passwords. <code>vulti_start_rotation</code> makes a new password and saves it at once as pending, so it is in the vault and synced before any site sees it. <code>vulti_arm_fill</code> lets the extension fill that login once, for two minutes, into a page whose host is the login's site: the current password into the current field, the new one into the new and confirm fields. The extension reports which fields it filled, not their values. Commit makes the new password current and moves the old one to history.</p><p>No password crosses the MCP connection. A page still holds the filled passwords, so an agent that reads field values or runs page script could see them; its instructions forbid this, but nothing enforces it.</p><p><b>Server.</b> <code>vulti-agent</code> is a command-line Vulti member. It joins like a phone, holds the shared-logins package under software keys in <code>~/.vulti-agent</code>, and syncs with your devices over the local network or tailcat. Tools: <code>vulti_list</code>, <code>vulti_get</code>, <code>vulti_add</code>, <code>vulti_edit</code>, <code>vulti_retire</code>, <code>vulti_label</code>, <code>vulti_note</code>, <code>vulti_generate_password</code>, <code>vulti_need_code</code>, <code>vulti_status</code>, <code>vulti_cancel</code>. Retire and label take up to 2,000 logins in one call. <code>vulti_note</code> adds one line under the owner's notes, and replaces them only if it read them first. <code>vulti_need_code</code> waits up to 90 seconds for your answer. <code>vulti_status</code> shows each save as waiting, delivered or kept; <code>vulti_cancel</code> withdraws one not yet delivered. It sees every password it is given; on a server with no user check, whoever can read that folder has them.</p>
   </div>
 </section>
 <section class="feature" id="import">
   <p class="group">Sharing, moving and devices</p>
   <h2>Importing passwords</h2>
-  <p class="desc">Imports logins from a CSV file exported by Apple Passwords, Chrome or another password manager.</p>
+  <p class="desc">Imports logins from a CSV exported by Apple Passwords, Chrome or another password manager.</p>
   <div class="body noimg">
     <div>
       <h3>How to use</h3>
-      <ol><li>Export a CSV from the other app.</li><li>In Vulti, choose <b>+</b>, then <b>Import Passwords…</b>, and pick the file.</li><li>Review the summary. Nothing is saved until you choose <b>Import</b>.</li><li>Choose <b>Move CSV to Trash</b>. The file holds every password in plain text.</li></ol><p>On iOS 26 and macOS 26, Apple Passwords can send logins directly: choose <b>Export to app</b>, then Vulti.</p>
+      <ol><li>Export a CSV from the other app.</li><li>In Vulti, choose <b>+</b>, then <b>Import Passwords…</b>, and pick the file.</li><li>Review the summary. Nothing is saved until you choose <b>Import</b>.</li><li>Choose <b>Move CSV to Trash</b>: the file holds every password in plain text.</li></ol><p>On iOS and macOS 26, Apple Passwords can send logins directly: choose <b>Export to app</b>, then Vulti.</p>
     </div>
     
   </div>
   <div class="tech">
     <h3>How it works</h3>
-    <p>Columns are matched by name (URL, Username, Password, and optionally Title, Notes, OTPAuth). The site is the URL without "www.", and the full URL becomes the login page. Rows matching an existing login on root domain, username and password are skipped.</p><p>Export to app uses Apple's credential exchange. If the vault is locked, only a one-time token is kept until you unlock. No file is written.</p>
+    <p>Columns are matched by name (URL, Username, Password, and optionally Title, Notes, OTPAuth). The site is the URL without "www."; the full URL becomes the login page. Rows matching an existing login's root domain, username and password are skipped.</p><p>Export to app uses Apple's credential exchange. If the vault is locked, only a one-time token is kept until unlock. No file is written.</p>
   </div>
 </section>
 <section class="feature" id="backup">
   <p class="group">Sharing, moving and devices</p>
   <h2>Backup and export</h2>
-  <p class="desc">Encrypted backups of the whole vault, restoring from them, and plain CSV export.</p>
+  <p class="desc">Encrypted whole-vault backups, restoring them, and plain CSV export.</p>
   <div class="body noimg">
     <div>
       <h3>How to use</h3>
-      <ul><li>Open Settings, then <b>Backup and export</b>.</li><li><b>Save encrypted backup…</b> writes a <code>.vultibackup</code> file, with or without your files.</li><li><b>Restore from backup…</b> adds what's missing and never undoes a newer change.</li><li><b>Export passwords as CSV…</b> writes every login in plain text. Delete it once the other app has it.</li></ul><p>A one-device vault reminds you to back up when it has changed and the last backup is over a week old.</p><p>A backup opens only in its own vault, unlocked with two devices, or on a new device with the code and the key of a one-device vault. It doesn't replace your devices or the emergency key.</p>
+      <ul><li>Open Settings, then <b>Backup and export</b>.</li><li><b>Save encrypted backup…</b> writes a <code>.vultibackup</code> file, with or without your files.</li><li><b>Restore from backup…</b> adds what's missing and never undoes a newer change.</li><li><b>Export passwords as CSV…</b> writes every login in plain text. Delete it once imported.</li></ul><p>A one-device vault reminds you to back up when it has changed and the last backup is over a week old.</p><p>A backup opens only in its own vault, unlocked with two devices, or on a new device with a one-device vault's code and key. It doesn't replace your devices or the emergency key.</p>
     </div>
     
   </div>
   <div class="tech">
     <h3>How it works</h3>
-    <p>The file is a plain header (<code>VULTIBAK</code>, version, length), then a header sealed to <code>E</code> and authenticated with the author key, holding the vault material and log, then the encrypted file blobs.</p><p>Version 2 backups also carry the vault's public key and its sealed entry key in the clear, which open nothing alone. That is what lets two keys restore the vault on a device that never had it.</p><p>From outside, it shows only that it's a Vulti backup and roughly how big it is. A decoy's backup looks the same. A backup from another vault, or with a changed header, is rejected.</p>
+    <p>The file is a plain header (<code>VULTIBAK</code>, version, length), then a header sealed to <code>E</code> and authenticated with the author key, holding the vault material and log, then the encrypted file blobs.</p><p>Version 2 backups also carry the vault's public key and its sealed entry key in the clear, which open nothing alone but let two keys restore the vault on a device that never had it.</p><p>From outside, it shows only that it's a Vulti backup and its rough size. A backup from another vault, or with a changed header, is rejected.</p>
   </div>
 </section>
 <section class="feature" id="sync">
   <p class="group">Sharing, moving and devices</p>
   <h2>Syncing and connections</h2>
-  <p class="desc">Your devices send changes directly to each other. There are no servers, and nothing is stored outside your devices.</p>
+  <p class="desc">Your devices send changes directly to each other. Nothing is stored anywhere else.</p>
   <div class="body noimg">
     <div>
       <h3>How to use</h3>
@@ -424,7 +424,7 @@
   </div>
   <div class="tech">
     <h3>How it works</h3>
-    <p>Devices find each other locally with Bonjour (<code>_vulti._tcp</code>) under a random instance name, and talk over TCP inside the encrypted session from <a href="#create">setup</a>.</p><p>tailcat is a Tailscale library for encrypted connections, direct where possible and relayed otherwise. Each device makes its own identity, with no Tailscale account. tailcat addresses are exchanged in the QR code and in sessions with pinned devices. The Vulti session inside is the same as on a local network. Tailscale's relays see device keys, IP addresses and traffic volume, not content. The app times a connection to every relay region and uses the one that answers first.</p><p>Sync compares record ids and retirements and sends what the other device is missing. After that, each side pushes only what is new. Retirement signatures are checked first. Devices can pass the log on without being able to read it.</p>
+    <p>Devices find each other locally with Bonjour (<code>_vulti._tcp</code>) under a random instance name, and talk over TCP inside the encrypted session from <a href="#create">setup</a>.</p><p>tailcat is a Tailscale library for encrypted connections, direct where possible and relayed otherwise. Each device makes its own identity. tailcat addresses are exchanged in the QR code and in sessions with pinned devices. The Vulti session inside is as on a local network. Tailscale's relays see device keys, IP addresses and traffic volume, not content. The app uses the relay region that answers first.</p><p>Sync compares record ids and retirements and sends what the other device lacks, then only what's new. Retirement signatures are checked first. Devices can pass the log on even if they can't read it.</p>
   </div>
 </section>
 <section class="feature" id="settings">
@@ -434,13 +434,13 @@
   <div class="body">
     <div>
       <h3>How to use</h3>
-      <ul><li><b>Auto-lock:</b> 1, 5 or 15 minutes.</li><li><b>Remind me about unsynced passwords:</b> a daily reminder while saves are waiting.</li><li><b>This vault:</b> each device, its last sync, and where this device keeps its keys.</li><li><b>Delete vault:</b> type DELETE to remove the vault and its decoy from this device only.</li><li><b>(?)</b> opens a short guide. <b>Got it</b> hides it.</li></ul>
+      <ul><li><b>Auto-lock:</b> 1, 5 or 15 minutes.</li><li><b>Remind me about unsynced passwords:</b> daily while saves are waiting.</li><li><b>This vault:</b> each device, its last sync, and where this one keeps its keys.</li><li><b>Delete vault:</b> type DELETE to remove the vault and its decoy from this device only.</li><li><b>(?)</b> opens a short guide. <b>Got it</b> hides it.</li></ul>
     </div>
     <div class="iphone"><picture><source srcset="img/ios-settings-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-settings-light.png" alt="The Settings screen" width="690" height="1500" loading="lazy"></picture></div>
   </div>
   <div class="tech">
     <h3>How it works</h3>
-    <p>Each device has two hardware keys, separate from any vault: an ECDSA identity key for handshakes, and an ECDH device key for slots, which needs a user check. They live in the Secure Enclave, StrongBox or TEE, or the TPM. Settings shows "Software" if a device fell back to a software key.</p><p>The key share isn't a hardware key. It's stored in the vault's slot and used in memory.</p>
+    <p>Each device has two hardware keys, separate from any vault: an ECDSA identity key for handshakes, and an ECDH device key for slots, which needs a user check. They live in the Secure Enclave, StrongBox or TEE, or the TPM. Settings shows "Software" if a device fell back to software.</p><p>The key share isn't a hardware key. It's stored in the vault's slot and used in memory.</p>
   </div>
 </section>
 <section class="feature" id="platforms">
@@ -464,19 +464,19 @@
 <tr><td>Share sheet</td><td>No</td><td>Yes</td><td>Yes</td><td>No</td></tr>
 <tr><td>Take Photo</td><td>With an iPhone nearby</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
 <tr><td>Browser fill</td><td>Safari, Chrome, Edge, Brave, Chromium, Vivaldi, Arc, Firefox</td><td>Safari and apps</td><td>Browsers</td><td>Chrome, Edge, Brave, Chromium, Firefox</td></tr>
-</tbody></table></div><p>The Windows and Linux apps use the Mac's screens and haven't been tested on real machines yet.</p>
+</tbody></table></div><p>The Windows and Linux apps use the Mac's screens and aren't yet tested on real machines.</p>
     </div>
     
   </div>
   <div class="tech">
     <h3>How it works</h3>
-    <p>Cryptography and protocol are one Rust core, called through generated Swift and Kotlin bindings. Each app adds its own transport, storage, hardware keys and UI: SwiftUI on Apple, Jetpack Compose on Android, and Compose Multiplatform on Windows and Linux, which reuses the Android engine.</p><p>The extension is Manifest V3 for Chromium browsers and Firefox. On Windows and Linux it reaches the app through a small native-messaging relay.</p>
+    <p>Cryptography and protocol are one Rust core with generated Swift and Kotlin bindings. Each app adds its own transport, storage, hardware keys and UI: SwiftUI on Apple, Jetpack Compose on Android, and Compose Multiplatform on Windows and Linux, which reuses the Android engine.</p><p>The extension is Manifest V3 for Chromium browsers and Firefox. On Windows and Linux it reaches the app through a native-messaging relay.</p>
   </div>
 </section>
 <section class="feature" id="components">
   <p class="group">Sharing, moving and devices</p>
   <h2>Open-source components</h2>
-  <p class="desc">Vulti is built on a small set of open-source libraries. Here's what each app includes, and what checking them for known vulnerabilities found.</p>
+  <p class="desc">The open-source code in each app, and what a check for known vulnerabilities found.</p>
   <div class="body noimg">
     <div>
       <h3>How to use</h3>
@@ -484,17 +484,17 @@
 <thead><tr><th>App</th><th>Open-source code it includes</th></tr></thead>
 <tbody>
 <tr><td>Every app</td><td>The Rust core: RustCrypto (P-256 and P-384 0.14, SHA-2, HKDF, ChaCha20-Poly1305), libcrux (ML-KEM, ML-DSA) and UniFFI. tailcat from Tailscale, for connections across networks.</td></tr>
-<tr><td>Mac, iPhone</td><td>Nothing else. The rest is Apple's own frameworks.</td></tr>
+<tr><td>Mac, iPhone</td><td>Nothing else; the rest is Apple's frameworks.</td></tr>
 <tr><td>Android</td><td>AndroidX and Jetpack Compose, JNA, ZXing (QR codes) and Tesseract (Scan card, on the device).</td></tr>
 <tr><td>Windows, Linux</td><td>Compose Multiplatform, JNA, ZXing, jmdns and dbus-java, with a bundled Java runtime.</td></tr>
 <tr><td>Browser extension</td><td>None.</td></tr>
-</tbody></table></div><p>Last checked on 4 December 2026. No known advisory applies. The P-256 and P-384 libraries are at version 0.14, which fixed the last one, a low-risk timing issue. The full list, with versions: <a href="https://github.com/vultisig/vulti/blob/main/docs/DEPENDENCIES.md">DEPENDENCIES.md</a>.</p>
+</tbody></table></div><p>Last checked 4 December 2026. No known advisory applies. The last, a low-risk timing issue, is fixed in P-256 and P-384 0.14. The full list, with versions: <a href="https://github.com/vultisig/vulti/blob/main/docs/DEPENDENCIES.md">DEPENDENCIES.md</a>.</p>
     </div>
 
   </div>
   <div class="tech">
     <h3>How it works</h3>
-    <p>Every Rust crate, Go module and Java library in the apps, with its exact version, was checked against <a href="https://osv.dev">OSV</a>, which collects the RustSec, Go, GitHub and Maven advisory databases.</p><p>No advisory applies to the apps. The last one, RUSTSEC-2026-0387 in <code>crypto-bigint</code> 0.5, which <code>p256</code> and <code>p384</code> 0.13 used, is fixed by <code>p256</code> and <code>p384</code> 0.14: some operations meant to run in constant time could take slightly different times for different secret values. Stored vaults, keys and passkeys are unchanged by the upgrade, which known-answer tests check byte for byte.</p><p>Not covered: C libraries bundled inside Java packages (Tesseract and its image decoders on Android, Skia on Windows and Linux), the operating systems' own frameworks, and problems not yet published.</p>
+    <p>Every Rust crate, Go module and Java library in the apps, with its exact version, was checked against <a href="https://osv.dev">OSV</a> (RustSec, Go, GitHub and Maven advisories).</p><p>The last advisory, RUSTSEC-2026-0387 in <code>crypto-bigint</code> 0.5, which <code>p256</code> and <code>p384</code> 0.13 used, is fixed in 0.14: some operations meant to run in constant time could vary slightly in timing with secret values. Stored vaults, keys and passkeys are unchanged by the upgrade, which known-answer tests check byte for byte.</p><p>Not covered: C libraries bundled in Java packages (Tesseract and its image decoders on Android, Skia on Windows and Linux), the operating systems' own frameworks, and problems not yet published.</p>
   </div>
 </section>
 <section class="feature" id="changelog">
