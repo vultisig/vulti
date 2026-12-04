@@ -62,6 +62,8 @@ struct VaultList: View {
     @State private var openLetter: String?
     /// A flat list (a search, another sort or pill) draws this many rows; Show more adds to it.
     @State private var flatShown = EntryList.flatFirst
+    /// Sort Label's groups the user folded, by label ("none" for No label), kept on this device.
+    @AppStorage("list.collapsedLabels") private var collapsedLabels = ""
     /// Passwords (everything but files) or Files, the file explorer.
     @State private var mode: ListMode = .passwords
     /// The folder the explorer shows ("" for the top).
@@ -105,7 +107,8 @@ struct VaultList: View {
             let letters = sections.reduce(0) { $0 + $1.rows.count } >= EntryList.indexFrom ? sections.map(\.letter) : []
             let recent = EntryList.recent(shown, used: model.recentUsed)
             return ListCache.Rows(visible: shown, recent: recent,
-                                  flat: sectioned ? shown : EntryList.recentFirst(shown, recent),
+                                  // Sort Label keeps its order: Recent is not moved first, or the label groups would split.
+                                  flat: sectioned || sort == .label ? shown : EntryList.recentFirst(shown, recent),
                                   recentIds: Set(recent.map(\.id)),
                                   sections: sections, letters: letters, hasFiles: hasFiles)
         }
@@ -320,25 +323,57 @@ struct VaultList: View {
             let recentIds = list.recentIds
             let rows = Array(all.prefix(flatShown))
             let recentRows = rows.filter { recentIds.contains($0.id) }
-            if !recentRows.isEmpty {
+            // Sort Label has no Recent group: every row is under its label, No label last.
+            if !recentRows.isEmpty && sort != .label {
                 Section {
                     ForEach(recentRows, id: \.id) { e in entryRow(e, recent: true).id("recent:" + e.id) }
                 } header: { RecentMark.header }
             }
-            Section {
-                ForEach(rows.filter { !recentIds.contains($0.id) }, id: \.id) { e in entryRow(e) }
-                if all.count > flatShown {
-                    Button {
-                        flatShown += EntryList.flatMore
-                    } label: {
-                        Label(EntryList.moreTitle(all.count - flatShown), systemImage: "chevron.down")
+            if sort == .label {
+                // Grouped by label in menu order, No label last; empty groups not shown.
+                // A group folds and unfolds from its header.
+                ForEach(EntryList.labelGroups(rows), id: \.label) { g in
+                    let folded = isFolded(g.label)
+                    Section {
+                        if !folded {
+                            ForEach(g.entries, id: \.id) { e in entryRow(e, recent: recentIds.contains(e.id)) }
+                        }
+                    } header: {
+                        Button { setFolded(g.label, !folded) } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "chevron.right")
+                                    .rotationEffect(.degrees(folded ? 0 : 90))
+                                    .font(.caption.weight(.semibold))
+                                Text(loginLabelName(label: g.label))
+                                Spacer()
+                                Text("\(g.entries.count)").foregroundStyle(.secondary)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("\(loginLabelName(label: g.label)), \(g.entries.count)")
+                        .accessibilityHint(folded ? "Shows this label's logins" : "Hides this label's logins")
                     }
-                    #if os(iOS)
-                    .buttonStyle(.borderless)
-                    #endif
                 }
-            } header: {
-                if !recentRows.isEmpty { Text("All") }
+            }
+            if sort != .label || all.count > flatShown {
+                Section {
+                    if sort != .label {
+                        ForEach(rows.filter { !recentIds.contains($0.id) }, id: \.id) { e in entryRow(e) }
+                    }
+                    if all.count > flatShown {
+                        Button {
+                            flatShown += EntryList.flatMore
+                        } label: {
+                            Label(EntryList.moreTitle(all.count - flatShown), systemImage: "chevron.down")
+                        }
+                        #if os(iOS)
+                        .buttonStyle(.borderless)
+                        #endif
+                    }
+                } header: {
+                    if !recentRows.isEmpty && sort != .label { Text("All") }
+                }
             }
         }
     }
@@ -425,6 +460,17 @@ struct VaultList: View {
                 Text("\(logins.count) accounts").font(.caption).foregroundStyle(.secondary)
             }
         }
+    }
+
+    private func isFolded(_ label: String) -> Bool {
+        collapsedLabels.split(separator: ",").contains(Substring(label.isEmpty ? "none" : label))
+    }
+
+    private func setFolded(_ label: String, _ on: Bool) {
+        let key = label.isEmpty ? "none" : label
+        var set = Set(collapsedLabels.split(separator: ",").map(String.init))
+        if on { set.insert(key) } else { set.remove(key) }
+        collapsedLabels = set.sorted().joined(separator: ",")
     }
 
     /// Long lists (docs/APP-UI.md): Recent, letter sections, site rows and
@@ -906,6 +952,13 @@ struct EntryDetail: View {
                                    value: [secondFactorLabel(method: f.method), f.detail].filter { !$0.isEmpty }.joined(separator: " · "))
                 }
             }
+            // Label (SPEC.md 6.29): changed here, saved straight away.
+            if entry.file == nil && entry.item == nil {
+                Section {
+                    LabelPicker(label: Binding(get: { entry.label }, set: { model.setLabel(entry, $0) }),
+                                entries: model.contents.entries)
+                }
+            }
             HealthSection(health: model.health, entry: entry, retire: { retire() })
             UsageSection(model: model, id: entry.id)
             if entry.passkey == nil || !entry.password.isEmpty { OpenSiteSection(entry: entry) }
@@ -956,6 +1009,38 @@ struct EntryDetail: View {
                 model.delete(entry)
                 if !path.isEmpty { path.removeLast() }
             }
+        }
+    }
+}
+
+/// A login's Label picker (SPEC.md 6.29): No label, then the built-ins and
+/// the labels `entries` use in menu order, by name, then "Your own…", which
+/// asks for a label of the user's own.
+struct LabelPicker: View {
+    @Binding var label: String
+    let entries: [Entry]
+    @State private var asking = false
+    @State private var typed = ""
+    /// The tag of "Your own…": no label can be it (a label has no control characters).
+    private static let own = "\u{1}own"
+
+    var body: some View {
+        let menu = EntryList.labelChoices(entries.filter { !$0.deleted })
+        Picker("Label", selection: Binding(get: { label }, set: { v in
+            if v == Self.own { typed = ""; asking = true } else { label = v }
+        })) {
+            Text(loginLabelName(label: "")).tag("")
+            ForEach(menu, id: \.self) { l in Text(loginLabelName(label: l)).tag(l) }
+            if !label.isEmpty && !menu.contains(label) { Text(loginLabelName(label: label)).tag(label) }
+            Text("Your own…").tag(Self.own)
+        }
+        .alert("Your own label", isPresented: $asking) {
+            TextField("Label", text: $typed)
+            Button("Cancel", role: .cancel) {}
+            Button("Use") { if let l = cleanLabel(text: typed), !l.isEmpty { label = l } }
+                .disabled(cleanLabel(text: typed)?.isEmpty ?? true)
+        } message: {
+            Text("24 characters at most.")
         }
     }
 }
@@ -1073,6 +1158,8 @@ struct EntryForm: View {
     /// Two-factor that is not a code here (SPEC.md 6.28): "" for none.
     @State private var factorMethod = ""
     @State private var factorDetail = ""
+    /// The login's label (SPEC.md 6.29): "" for No label.
+    @State private var label = ""
     @State private var addingCode = false
     @State private var codeError: String?
     #if os(iOS)
@@ -1151,6 +1238,7 @@ struct EntryForm: View {
                 }
                 TextField("Notes", text: $notes, axis: .vertical).lineLimit(3...6)
                 if !locked {
+                    LabelPicker(label: $label, entries: model.contents.entries)
                     Toggle("Quick access", isOn: $quick)
                     Section("One-time code") { oneTimeCodeSection }
                     Section("Other two-factor") {
@@ -1263,6 +1351,7 @@ struct EntryForm: View {
         if let e = editing {
             // The full login address when there is one: Site is where the login is.
             site = e.loginUrl ?? e.host; username = e.username; password = e.password; notes = e.notes; quick = e.quick; totp = e.totp
+            label = e.label
         } else if let d = draft {
             site = d.loginPage.isEmpty ? d.site : d.loginPage
             username = d.username; password = d.password; notes = d.notes
@@ -1273,7 +1362,7 @@ struct EntryForm: View {
     private func save() {
         if let e = editing {
             var x = EntryList.edited(e, site: site, username: username, password: password, notes: notes,
-                                     quick: quick, totp: totp, loginPage: site)
+                                     quick: quick, totp: totp, loginPage: site, label: label)
             x.secondFactor = secondFactor
             model.save(x)
             close(saved: true)
@@ -1287,7 +1376,9 @@ struct EntryForm: View {
                                      editOf: lockedEdit ? draft?.username : nil,
                                      toShared: lockedEdit ? draft?.shared == true : (saveToChoice != nil ? saveToShared : nil),
                                      loginPage: lockedEdit ? "" : site,
-                                     secondFactor: locked ? nil : secondFactor)
+                                     secondFactor: locked ? nil : secondFactor,
+                                     keepsPassword: lockedEdit && password == draft?.password,
+                                     label: locked ? "" : label)
             saving = false
             if ok { close(saved: true) }
         }
@@ -1350,11 +1441,15 @@ struct PendingList: View {
     private func changes(_ p: PendingSave) -> [String] {
         let current = model.contents.entries.first { $0.id == p.matches.first }
         if p.retire { return [p.username, "Asked to retire: no longer used"] }
-        guard let current, p.editOf != nil else { return [p.username] }
+        guard let current else { return [p.username] }
+        let edit = p.editOf != nil
         var lines: [String] = []
-        lines.append(current.username == p.username ? p.username : "\(current.username) → \(p.username)")
-        if current.password != p.password { lines.append("New password") }
-        if current.notes != p.notes { lines.append(p.notes.isEmpty ? "Notes removed" : "Notes: \(p.notes)") }
+        lines.append(!edit || current.username == p.username ? p.username : "\(current.username) → \(p.username)")
+        if let line = EntryList.pendingPasswordLine(pendingPassword(save: p, current: current)) { lines.append(line) }
+        if edit, current.notes != p.notes { lines.append(p.notes.isEmpty ? "Notes removed" : "Notes: \(p.notes)") }
+        if edit, let f = p.secondFactor, f != current.secondFactor {
+            lines.append("Other two-factor: " + [secondFactorLabel(method: f.method), f.detail].filter { !$0.isEmpty }.joined(separator: " · "))
+        }
         return lines
     }
 }

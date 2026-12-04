@@ -88,6 +88,7 @@ locked"). A newer package comes back from an unlocked one.
 | `vulti_add` {site, username, password} | A new login, queued for the owner (refused when that username is already shared there: use `vulti_edit`). |
 | `vulti_edit` {site, username, password, new_username?} | A new password (or username) for a shared login, queued for the owner. |
 | `vulti_retire` {site, username} | Asks the owner to retire a shared login no longer used: it waits under their pending saves, and Retire there sets it aside on every device (SPEC.md 6.28). Nothing is deleted. |
+| `vulti_label` {site, username, label} | Labels a shared login so the owner can sort by it: finance, work, home, health, shopping, social, entertainment, travel, government, education or other, or a label of the owner's own (24 characters at most). The owner's Vulti applies it with nothing to review (SPEC.md 6.29). |
 | `vulti_generate_password` {kind?, words?, length?, symbols?} | A new password, made on the server: 4 words by default, or `kind` "characters" (12 to 64, default 20). |
 | `vulti_need_code` {site} | What to ask the owner for a 2FA code. |
 | `vulti_status` | Who shares, when it last synced, saves not yet delivered. |

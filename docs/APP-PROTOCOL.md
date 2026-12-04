@@ -1160,7 +1160,12 @@ later change winning. A tie goes to not shared. For this to work:
 What a member receives is `sealSharePackage(member.key, SharePackage(vault:
 Vault.toBytes(), roster: <the identity keys of the vault's roster>, from: <owner's
 device or account name>, member: member.id, seq: <now, Unix seconds; above the `seq` its `share_hello` gave (at most an hour ahead), so a package made in the same second still counts>,
-logins: sharedLogins(...), version: <VaultLog.version() of the owner device's log>))`.
+logins: sharedLogins(...), version: <VaultLog.version() of the owner device's log>,
+noteKeys: <this device's quick key and the main vault's other devices' (peers.json), at most 8>))`.
+`noteKeys` lets a member's locked saves say what they are to a locked owner
+device ("A member, while locked"). An unlocked host remembers each guest's
+quick key from its `device_hello` among those peers, so the packages it makes
+carry the vault's devices it has met either way.
 `version` counts every record the device's log holds plus every record it
 knows was retired: it only grows, and two owner devices that hold the same
 records give the same number, so it orders content, not sending times. A
@@ -1188,6 +1193,10 @@ A member device, on a package it accepts:
 3. Stores its **membership** there too (never in a slot): `{"v":1,"member":"<id>","from":"<package.from>","seq":<seq>,"key":"<b64 own public key>","roster":{"1":"<b64>",...},"owner":<owner's uid, Mac only>,"mark":"<vault mark>","version":<version, left out when 0>}`.
    The **vault mark** is the first 8 bytes of SHA-256(`Vault.toBytes()`) as
    16 lowercase hex characters.
+4. Replaces the owner keys it holds with `package.noteKeys` (the member's
+   `peers.json`, or its own file on Android and desktop; none: removed). Each
+   locked save to the shared logins then gets its note sealed to each of
+   them, as a vault's own devices seal theirs to their peers.
 
 A device is a member exactly when it has a membership. Then:
 
@@ -1250,7 +1259,7 @@ on the local network only. Transport, `hello` and `finish` are as for every sess
   the package MUST be opened under an approval that is still valid, asking
   again if it is not. The host waits up to 120 s for `share_done`.
 
-1. G→H `{"t":"share_hello","name":"<guest device name>","key":"<b64 X9.63 of the guest's device key>","member":"<member id, or empty>","mark":"<vault mark of the guest's membership, or empty>","holds":"<vault mark of the guest's own main vault, or empty>","seq":<stored seq, or 0>,"saves":["<b64 save>",...]}`.
+1. G→H `{"t":"share_hello","name":"<guest device name>","key":"<b64 X9.63 of the guest's device key>","member":"<member id, or empty>","mark":"<vault mark of the guest's membership, or empty>","holds":"<vault mark of the guest's own main vault, or empty>","seq":<stored seq, or 0>,"saves":["<b64 save>",...],"notes":[{"<key id>":"<b64 note>"},...]}` (`notes` beside `saves`: each save's notes sealed to the owner's devices, `{}` for none; an older member sends none).
    `saves` is the guest's inbox, at most 256 items; a non-member sends none.
 2. If `member` is not empty and `mark` is not the vault mark of the vault
    the host has unlocked (for example the host is in its decoy vault, the
@@ -1316,6 +1325,9 @@ owned by the account it must come from.
 - `shares/<uid>/<vault mark>.seen`, owned by the member account `<uid>`:
   `{"v":1,"seq":<seq of the package it last accepted>,"at":<Unix seconds>}`.
 - `inbox/<vault mark>/<random>.bin`, owned by a member's account: one save.
+  Beside it, written first, `<same random>.notes`: `{"<key id>":"<b64 note>"}`,
+  its notes sealed to the owner's devices (`noteKeys`), when it has any. They
+  go with the save.
 
 **Owner (Mac, unlocked).** Sharing lists the accounts that have a valid
 card and are not members. Choosing one adds
@@ -1650,9 +1662,12 @@ unlocked one:
   vault's, `member` its id), it takes `share_hello` (the `key` must be the
   kept one, else `sync_none`), keeps each save in `saves` that is neither
   in its inbox (by item hash) nor on its done list as a carried copy
-  marked with the member's id (in the item's meta, `"member":"<id>"`, with
-  a note "Saved on <the hello's name>"), answers `{"t":"share_held"}` and
-  closes. It never sends a package.
+  marked with the member's id (in the item's meta, `"member":"<id>"`). Its
+  note is the one in the hello's `notes` sealed to this device's key, so the
+  locked home shows the site, username and add or edit; without one, "Saved
+  on <the hello's name>". The rest of that save's notes go on with the copy
+  as its peer notes, to the vault's other devices. It answers
+  `{"t":"share_held"}` and closes. It never sends a package.
 - **Carrying.** A member's copy travels between locked devices like any
   carried save, with `members` beside `saves` in `device_hello` and
   `inbox` (the member id, or `""` for the vault's own devices).

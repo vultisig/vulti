@@ -255,11 +255,11 @@ struct SharedContainer: Sendable {
                let n = try? openUnsyncedNote(key: key, ownKey: ownKey, sealed: sealed) {
                 // A copy with the saving device's own note shows as it does there.
                 return UnsyncedChange(site: n.site, username: n.username, kind: n.kind,
-                                      at: Date(timeIntervalSince1970: TimeInterval(n.at)), shared: shared)
+                                      at: Date(timeIntervalSince1970: TimeInterval(n.at)), shared: shared, carried: carried)
             }
             // A copy without its note: still "Saved on" another device.
             return UnsyncedChange(site: carried ? UnsyncedChange.otherDevice : nil, username: "", kind: carried ? "carried" : "",
-                                  at: Self.modified(item), shared: shared)
+                                  at: Self.modified(item), shared: shared, carried: carried)
         }
         return (changes, items.count - changes.count)
     }
@@ -431,6 +431,8 @@ struct UnsyncedChange: Identifiable, Equatable, Sendable {
     let at: Date
     /// Saved to the logins someone shared with this device: their owner gets it.
     let shared: Bool
+    /// A copy this device holds for another device or a member, not its own save.
+    var carried = false
 
     var what: String {
         switch kind {

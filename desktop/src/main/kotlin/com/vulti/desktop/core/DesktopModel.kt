@@ -1370,7 +1370,7 @@ class DesktopModel(
         link = l
         pill = Pill.ALL
         held = emptySet()
-        val owner = folder?.let { FolderOwner(it, accountName) }
+        val owner = folder?.let { FolderOwner(it, accountName, ownKey = { platform.deviceKey.publicKey }) }
         folderOwner = owner
         // A computer has one real vault, and it is the one Get, Add and the browser use.
         // Set before the first contents arrive, so the quick store is built from it.
@@ -1628,7 +1628,7 @@ class DesktopModel(
     override fun openRename() = onMain { if (vault != null) push(Screen.Rename) }
 
     override fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?,
-                           loginPage: String, secondFactor: uniffi.vulti_ffi.SecondFactor?) = onMain {
+                           loginPage: String, secondFactor: uniffi.vulti_ffi.SecondFactor?, label: String?) = onMain {
         val v = vault ?: return@onMain
         // A new login is kept without a leading "www."; an edit keeps its site as typed.
         val host = siteToHost(site)?.let { if (id == null) withoutWww(it) else it } ?: run { formError("Not a site"); return@onMain }
@@ -1642,8 +1642,8 @@ class DesktopModel(
                 // Save never uses the decoy vault: the login also waits for the main vault (no key needed).
                 if (alsoForMain) try { this.quick.saveForMain(host, username, password) } catch (e: Exception) {}
                 val old = id?.let { v.entry(it) }
-                val saved = if (old != null) v.edit(old, host, username, password, notes, quick, totp, page, secondFactor)
-                else v.add(host, username, password, notes, quick, totp, page, secondFactor)
+                val saved = if (old != null) v.edit(old, host, username, password, notes, quick, totp, page, secondFactor, label ?: old.label)
+                else v.add(host, username, password, notes, quick, totp, page, secondFactor, label ?: "")
                 onMain {
                     if (vault !== v) return@onMain
                     if (fromBrowser) answerBrowser(true)
@@ -1928,6 +1928,15 @@ class DesktopModel(
         io.execute {
             try { v.entry(id)?.let { v.setRetired(it, retired) } } catch (e: Exception) { warn("retire", e) }
             onMain { if (vault === v && retired) home() else publish() }
+        }
+    }
+
+    /** The detail's Label menu: saved at once as an edit of the login, nothing else changed. */
+    override fun setLabel(id: String, label: String) {
+        val v = vault ?: return
+        io.execute {
+            try { v.entry(id)?.takeIf { it.label != label }?.let { v.setLabel(it, label) } } catch (e: Exception) { warn("label", e) }
+            onMain { if (vault === v) publish() }
         }
     }
 
@@ -2800,7 +2809,7 @@ class DesktopModel(
         approve("Save $host", id) {
             try {
                 quick.saveLocked(host, username, password, if (edit) form.totp else null, notes, if (edit) form.username else null,
-                    toShared = shared, loginUrl = page)
+                    toShared = shared, loginUrl = page, keepsPassword = edit && password == form.password)
                 // Into the shared logins: their owner gets it.
                 val m = try { if (shared) vaults.membership() else null } catch (e: Exception) { null }
                 val note = when {
@@ -2923,7 +2932,8 @@ class DesktopModel(
                                 // The one "Save" check covers the whole Edit, the lookup and then the save
                                 // (as the Mac's one grant does): the quick tier counts it again for the save.
                                 quick.approved()
-                                quick.saveLocked(site, username, password, was.totp, was.notes, before, toShared = false, loginUrl = null)
+                                quick.saveLocked(site, username, password, was.totp, was.notes, before, toShared = false, loginUrl = null,
+                                    keepsPassword = password == was.password)
                                 io.execute { checkReminder() }
                                 Result.success(true)
                             }
@@ -3061,7 +3071,7 @@ class DesktopModel(
                                     // The one "Save" check covers the lookup and the save, as for Edit.
                                     quick.approved()
                                     quick.saveLocked(site, was.username, was.password, code.copy(alone = was.totp?.alone == true),
-                                        was.notes, was.username, toShared = false, loginUrl = null)
+                                        was.notes, was.username, toShared = false, loginUrl = null, keepsPassword = true)
                                     io.execute { checkReminder() }
                                     Result.success(AddedCode.Saved(was.username, true))
                                 }

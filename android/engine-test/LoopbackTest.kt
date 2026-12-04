@@ -24,8 +24,10 @@ fun main(args: Array<String>) {
     val rounds = args.firstOrNull()?.toIntOrNull() ?: 1
     try {
         listTests()
+        // `list`: only the list model checks above.
+        if (args.firstOrNull() == "list") Unit
         // `auto`: only the automatic-sync checks (quicker while working on them).
-        if (args.firstOrNull() == "auto") autoSyncTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
+        else if (args.firstOrNull() == "auto") autoSyncTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `interop <dir>`: the inbox with the Apple harness in another process (scripts/interop-inbox.sh).
         else if (args.firstOrNull() == "interop") interopTest(java.io.File(args[1]))
         // `share`: only the sharing checks.

@@ -516,6 +516,7 @@ final class AppModel: ObservableObject {
         }.value
         self.identity = identity
         self.quickKey = quickKey
+        ShareOps.ownNoteKey = try? quickKey?.publicKey()
         if let quickKey {
             quick = QuickTier(url: store.quickURL, sharedURL: store.member.quickURL, key: quickKey, auth: auth,
                               throttle: GetThrottle(secrets: store.quickSecrets), activity: store.main)
@@ -1351,9 +1352,9 @@ final class AppModel: ObservableObject {
     /// Locked Add, or a normal save when unlocked. Returns true when saved.
     func add(site: String, username: String, password: String, notes: String = "", quick isQuick: Bool = true,
              totp: Totp? = nil, editOf: String? = nil, toShared: Bool? = nil, loginPage: String = "",
-             secondFactor: SecondFactor? = nil) async -> Bool {
+             secondFactor: SecondFactor? = nil, keepsPassword: Bool = false, label: String = "") async -> Bool {
         var entry = EntryList.new(site: site, username: username, password: password, notes: notes, quick: isQuick, totp: totp,
-                                  loginPage: loginPage)
+                                  loginPage: loginPage, label: label)
         entry.secondFactor = secondFactor
         if let device {
             do { try await device.save(entry); noteSaved(entry.id); return true } catch {
@@ -1364,6 +1365,8 @@ final class AppModel: ObservableObject {
         guard let quick, hasMain || membership != nil else { return false }
         // A locked Edit names the login it changes (its username before).
         entry.editOf = editOf
+        // An Edit that left the password alone: approving it keeps the login's own (this copy may be older).
+        entry.keepsPassword = editOf != nil && keepsPassword
         // Into the shared logins (Add's "Save to", an Edit of a shared login, or no vault of its own): their owner gets it.
         let shared = membership != nil && (toShared ?? !hasMain)
         do {
@@ -1395,6 +1398,17 @@ final class AppModel: ObservableObject {
         var x = e
         let now = UInt64(Date().timeIntervalSince1970)
         x.retiredAt = retired ? now : 0
+        x.updatedAt = max(now, e.updatedAt + 1)
+        save(x)
+    }
+
+    /// Label `e` (SPEC.md 6.29): a built-in label or one of the user's own (cleaned), "" for No label. Nothing else changes.
+    func setLabel(_ e: Entry, _ label: String) {
+        // Built-in names to their key, spaces tidied; over 24 characters is not a label.
+        guard let label = cleanLabel(text: label), e.label != label else { return }
+        var x = e
+        let now = UInt64(Date().timeIntervalSince1970)
+        x.label = label
         x.updatedAt = max(now, e.updatedAt + 1)
         save(x)
     }

@@ -146,6 +146,8 @@ internal fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String,
     // Another second factor (SPEC.md 6.28): a text message, an email, a key. "" method: none.
     var factorMethod by rememberSaveable(key) { mutableStateOf(old?.secondFactor?.method ?: "") }
     var factorDetail by rememberSaveable(key) { mutableStateOf(old?.secondFactor?.detail ?: "") }
+    // The login's label ("" for none).
+    var label by rememberSaveable(key) { mutableStateOf(old?.label ?: "") }
     var addingCode by remember(key) { mutableStateOf(false) }
     var scanning by remember(key) { mutableStateOf(false) }
     // Locked Edit: username, password and notes; the site stays (another
@@ -163,7 +165,7 @@ internal fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String,
                     if (lockedEdit) "" else site) { error = it }
             }
             else a.saveEntry((key as? Screen.Edit)?.id, site, username, password, notes, quick, totp, site,
-                factorMethod.takeIf { it.isNotEmpty() }?.let { uniffi.vulti_ffi.SecondFactor(it, factorDetail.trim()) }) { error = it }
+                factorMethod.takeIf { it.isNotEmpty() }?.let { uniffi.vulti_ffi.SecondFactor(it, factorDetail.trim()) }, label) { error = it }
         }
     }
     Scaffold(
@@ -275,6 +277,7 @@ internal fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String,
                     }
                 }
                 SecondFactorFields(factorMethod, factorDetail, { factorMethod = it }, { factorDetail = it })
+                LabelField(label) { label = it }
             }
         }
     }
@@ -285,6 +288,82 @@ internal fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String,
             if (site.isBlank() && t.issuer.isNotBlank()) site = t.issuer
             if (username.isBlank() && t.account.isNotBlank()) username = t.account
         }
+    }
+}
+
+/** The form's Label: a menu of No label and the labels (`loginLabels`). */
+@Composable
+private fun LabelField(label: String, onPick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Text("Label", style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+    Box {
+        OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
+            Text(uniffi.vulti_ffi.loginLabelName(label), Modifier.weight(1f))
+            Icon(Icons.Chevron, contentDescription = null, Modifier.rotate(90f))
+        }
+        LabelMenu(open, label, { open = false }, onPick)
+    }
+}
+
+/**
+ * No label, the built-in labels, the user's own already in the vault, Other,
+ * then "Your own…" to type a new one; the current one ticked (SPEC.md 6.29).
+ */
+@Composable
+private fun LabelMenu(open: Boolean, current: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    var typing by remember { mutableStateOf(false) }
+    DropdownMenu(expanded = open, onDismissRequest = onDismiss) {
+        val menu = com.vulti.engine.LabelChoices.menu().let { m -> if (current.isEmpty() || m.any { it == current }) m else m + current }
+        (listOf("") + menu).forEach { l ->
+            DropdownMenuItem(text = { Text(uniffi.vulti_ffi.loginLabelName(l)) }, onClick = { onPick(l); onDismiss() },
+                trailingIcon = { if (l == current) Icon(Icons.Check, contentDescription = "Selected") })
+        }
+        DropdownMenuItem(text = { Text(OWN_LABEL) }, onClick = { onDismiss(); typing = true })
+    }
+    if (typing) OwnLabelDialog({ typing = false }) { onPick(it); typing = false }
+}
+
+/** The menu's last item: a label of the user's own words. */
+private const val OWN_LABEL = "Your own…"
+
+/** Typing a label: a built-in's name gives the built-in (`cleanLabel`); at most 24 characters. */
+@Composable
+private fun OwnLabelDialog(onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    val clean = uniffi.vulti_ffi.cleanLabel(text)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Label") },
+        text = {
+            OutlinedTextField(
+                value = text, onValueChange = { text = it },
+                label = { Text("Your own label") }, singleLine = true,
+                isError = clean == null, supportingText = if (clean == null) ({ Text("24 characters at most.") }) else null,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = { TextButton(onClick = { clean?.let(onSave) }, enabled = !clean.isNullOrEmpty()) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** The detail's Label row: the label's name; a tap opens the menu, and a pick is saved at once. */
+@Composable
+private fun LabelRow(label: String, onPick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Row(Modifier.fillMaxWidth().clickable { open = true }.padding(start = Gutter, end = 12.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Label", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(2.dp))
+                Text(uniffi.vulti_ffi.loginLabelName(label), style = MaterialTheme.typography.bodyLarge)
+            }
+            Icon(Icons.Chevron, contentDescription = "Change label", Modifier.rotate(90f))
+        }
+        LabelMenu(open, label, { open = false }, onPick)
     }
 }
 
@@ -512,6 +591,7 @@ internal fun EntryDetail(e: Entry?, inDecoy: Boolean?, confirmOpen: Boolean, a: 
             e.secondFactor?.let { f ->
                 RowCard { InfoRow("Other two-factor", listOf(uniffi.vulti_ffi.secondFactorLabel(f.method), f.detail).filter { it.isNotBlank() }.joinToString(" · ")) }
             }
+            RowCard { LabelRow(e.label) { a.setLabel(e.id, it) } }
             if (e.password.isNotEmpty()) HealthCard(e, health, a)
             UsageCard(e.id, a)
             // The login page, if the login has one, and Open site: that page, or https://<site>/.

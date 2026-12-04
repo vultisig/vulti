@@ -98,6 +98,8 @@ fun recordsTest(net: LocalNet) {
     check(gets(c, "first.example") == 1 && gets(c, "second.example") == 1 && gets(a, "second.example") == 1,
         "activity: C's own unlock reads the same Gets again: each shows once")
 
+    // Unlocked A met locked B above (B carried C's box to it): A keeps B's quick key, so the package it seals names B's too.
+    check(a.vaults.peerKeys().any { it.contentEquals(b.key.publicKey) }, "member: unlocked A kept the quick key of B, which it met as host")
     // ---- a member reaches a locked owner phone, which carries its save to an unlocked one ----
     val m = Device("Rec M", net, windowMs = 14_000)
     a.vault!!.setShared(a.entry(x.id)!!, true)
@@ -120,7 +122,11 @@ fun recordsTest(net: LocalNet) {
     check(m.store.inboxCount == 1, "member: M keeps its own until an unlocked owner phone takes it (share_held)")
     m.auto.stop()
     b.biometrics()
-    check(b.quick.unsynced().changes.any { it.title == "Saved on Rec M" }, "member: B's locked home lists it as saved on M")
+    check(m.vaults.ownerKeys().any { it.contentEquals(b.key.publicKey) },
+        "member: the package named the owner's phones' note keys, B's among them (${m.vaults.ownerKeys().map { k -> listOf(a, b, c).firstOrNull { it.key.publicKey.contentEquals(k) }?.name }})")
+    val memberRows = b.quick.unsynced().changes.map { "${it.title}|${it.what}" }
+    check(memberRows.contains("member.example|Added") && memberRows.none { it.startsWith("Saved on ") },
+        "member: B's locked home lists the member's save by site, from the note M sealed to B's key: $memberRows")
 
     check(unlockBoth(a, c, "records") && eventually { a.vault!!.ready && c.vault!!.ready }, "member: A and C unlock, M away")
     a.auto.start(); c.auto.start()

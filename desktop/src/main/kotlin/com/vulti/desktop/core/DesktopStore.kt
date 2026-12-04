@@ -58,6 +58,7 @@ class DesktopStore(val dir: Path) : DeviceStore {
     private val devicePackageFile = dir.resolve("device.bin")
     private val inboxDoneFile = dir.resolve("inbox-done.txt")
     private val peersFile = dir.resolve("peers.json")
+    private val ownerKeysFile = dir.resolve("owner-keys.json")
     private val activityFile = dir.resolve("activity.bin")
     private val usesFile = dir.resolve("uses.bin")
     private val lockedRecentFile = dir.resolve("locked-recent.bin")
@@ -233,6 +234,8 @@ class DesktopStore(val dir: Path) : DeviceStore {
 
     @Synchronized override fun loadPeers(): ByteArray? = read(peersFile)
     @Synchronized override fun savePeers(bytes: ByteArray?) = put(peersFile, bytes)
+    @Synchronized override fun loadOwnerKeys(): ByteArray? = read(ownerKeysFile)
+    @Synchronized override fun saveOwnerKeys(bytes: ByteArray?) = put(ownerKeysFile, bytes)
 
     @Synchronized override fun removeInbox(id: String) {
         require(id.all { it.isLetterOrDigit() }) { "not an inbox id" }

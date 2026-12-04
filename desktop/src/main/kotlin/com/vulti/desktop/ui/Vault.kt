@@ -41,6 +41,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -51,6 +52,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -93,6 +95,8 @@ import com.vulti.engine.Sort
 import com.vulti.engine.fileLine
 import com.vulti.engine.fileSize
 import com.vulti.engine.isLongList
+import com.vulti.engine.LabelChoices
+import com.vulti.engine.labelGroups
 import com.vulti.engine.recentOf
 import com.vulti.engine.recentFirst
 import com.vulti.engine.sections
@@ -182,8 +186,12 @@ private fun PasswordRows(state: UiState, a: DesktopActions) {
     val secs = remember(state.visible, long) { if (long) sections(state.visible) else emptyList() }
     val recent = remember(state.visible, state.recent) { recentOf(state.visible, state.recent) }
     // A flat list (a search, a short vault, a filter): its Recent first, each with the clock, then the rest.
-    val flat = remember(state.visible, recent, long) { if (long) state.visible else recentFirst(state.visible, recent) }
+    // Sort Label: the groups in their order, Recent not moved out of them (its rows keep the clock).
+    val labels = remember(state.visible, state.sort) { if (state.sort == Sort.LABEL) labelGroups(state.visible) else null }
+    val flat = remember(state.visible, recent, long, labels) { if (long || labels != null) state.visible else recentFirst(state.visible, recent) }
     val recentIds = remember(recent) { recent.mapTo(HashSet()) { it.id } }
+    // Sort Label: the groups folded from their header (kept while the app runs).
+    var foldedLabels by remember { mutableStateOf("") }
     LazyColumn(Modifier.fillMaxSize().testTag("list"), contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 88.dp)) {
         // Password health: the whole vault's logins only, once there is a report.
         val health = state.health
@@ -195,6 +203,18 @@ private fun PasswordRows(state: UiState, a: DesktopActions) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
         }
         if (long) longListItems(recent, secs, row) { site -> a.openSitePage(site.host) }
+        else if (labels != null) labels.forEachIndexed { i, g ->
+            // A group a label, headed by its name, as Recent and All are.
+            val folded = foldKey(g.label) in foldedSet(foldedLabels)
+            item(key = "group:label:${g.label}") {
+                GroupHeader(g.name, Modifier.padding(top = if (i == 0) 0.dp else RECENT_GROUP_GAP).testTag("group-label-${g.label.ifEmpty { "none" }}"),
+                    count = g.entries.size, folded = folded) { foldedLabels = toggleFold(foldedLabels, g.label) }
+            }
+            if (!folded) items(g.entries, key = { it.id }) { e ->
+                EntryRow(e, state, a, recent = e.id in recentIds)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            }
+        }
         else if (recent.isEmpty() || recent.size == flat.size) items(flat, key = { it.id }) { e ->
             EntryRow(e, state, a, recent = e.id in recentIds)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
@@ -452,6 +472,100 @@ internal fun RecentMark(modifier: Modifier = Modifier) =
 /** The gap between a list's Recent group and the rest (docs/APP-UI.md "Recent groups"). */
 internal val RECENT_GROUP_GAP = 20.dp
 
+/**
+ * The header over a group of sort Label: the label's name, drawn as "All" is.
+ * With [onToggle] it folds the group: a chevron (right folded, down open) and its [count].
+ */
+@Composable
+internal fun GroupHeader(title: String, modifier: Modifier = Modifier, count: Int? = null, folded: Boolean = false,
+                         onToggle: (() -> Unit)? = null) {
+    val tap = if (onToggle == null) Modifier
+        else Modifier.clickable(onClickLabel = if (folded) "Show $title" else "Hide $title") { onToggle() }
+    Row(modifier.fillMaxWidth().then(tap).padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 6.dp)
+        .semantics(mergeDescendants = true) { heading() }, verticalAlignment = Alignment.CenterVertically) {
+        if (onToggle != null) Icon(Icons.Chevron, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(end = 4.dp).size(18.dp).rotate(if (folded) 0f else 90f))
+        Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (count != null) {
+            Spacer(Modifier.weight(1f))
+            Text("$count", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** Sort Label's folded groups, by label ("none" for No label), as one saveable string. */
+internal fun foldedSet(raw: String): Set<String> = raw.split(',').filter { it.isNotEmpty() }.toSet()
+internal fun foldKey(label: String) = label.ifEmpty { "none" }
+internal fun toggleFold(raw: String, label: String): String =
+    foldedSet(raw).let { s -> if (foldKey(label) in s) s - foldKey(label) else s + foldKey(label) }.sorted().joinToString(",")
+
+/**
+ * No label, the built-in labels, the user's own already in the vault, Other,
+ * then "Your own…" to type a new one; the current one ticked (SPEC.md 6.29).
+ */
+@Composable
+internal fun LabelMenu(open: Boolean, current: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    var typing by remember { mutableStateOf(false) }
+    DropdownMenu(expanded = open, onDismissRequest = onDismiss) {
+        val menu = LabelChoices.menu().let { m -> if (current.isEmpty() || m.any { it == current }) m else m + current }
+        (listOf("") + menu).forEach { l ->
+            DropdownMenuItem(text = { Text(uniffi.vulti_ffi.loginLabelName(l)) }, onClick = { onPick(l); onDismiss() },
+                modifier = Modifier.testTag("label-${l.ifEmpty { "none" }}"),
+                trailingIcon = { if (l == current) Icon(Icons.Check, contentDescription = "Selected") })
+        }
+        DropdownMenuItem(text = { Text(OWN_LABEL) }, onClick = { onDismiss(); typing = true }, modifier = Modifier.testTag("label-own"))
+    }
+    if (typing) OwnLabelDialog({ typing = false }) { onPick(it); typing = false }
+}
+
+/** The menu's last item: a label of the user's own words. */
+const val OWN_LABEL = "Your own…"
+
+/** Typing a label: a built-in's name gives the built-in (`cleanLabel`); at most 24 characters. */
+@Composable
+internal fun OwnLabelDialog(onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    val clean = uniffi.vulti_ffi.cleanLabel(text)
+    Confirm("Label", text = if (clean == null) "24 characters at most." else null, confirm = "Save",
+        onConfirm = { clean?.takeIf { it.isNotEmpty() }?.let(onSave) }, onDismiss = onDismiss, destructive = false,
+        confirmEnabled = !clean.isNullOrEmpty(),
+        body = { OutlinedTextField(value = text, onValueChange = { text = it }, label = { Text("Your own label") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("ownLabel")) })
+}
+
+/** The detail's Label row: the label's name; a click opens the menu, and a pick is saved at once. */
+@Composable
+internal fun LabelRow(label: String, onPick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Row(Modifier.fillMaxWidth().clickable { open = true }.testTag("labelRow").padding(start = Gutter, end = 12.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Label", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(2.dp))
+                Text(uniffi.vulti_ffi.loginLabelName(label), style = MaterialTheme.typography.bodyLarge)
+            }
+            Icon(Icons.Chevron, contentDescription = "Change label", Modifier.rotate(90f))
+        }
+        LabelMenu(open, label, { open = false }, onPick)
+    }
+}
+
+/** The form's Label: a menu of No label and the labels. */
+@Composable
+internal fun LabelField(label: String, onPick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Text("Label", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 4.dp))
+    Box {
+        androidx.compose.material3.OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth().testTag("labelField")) {
+            Text(uniffi.vulti_ffi.loginLabelName(label), Modifier.weight(1f))
+            Icon(Icons.Chevron, contentDescription = null, Modifier.rotate(90f))
+        }
+        LabelMenu(open, label, { open = false }, onPick)
+    }
+}
+
 /** The header over a list's Recent group ("Recent", with the clock) or over the rest ("All"). */
 @Composable
 internal fun RecentGroupHeader(recent: Boolean, modifier: Modifier = Modifier) {
@@ -669,6 +783,7 @@ fun EntryDetail(e: Entry?, state: UiState, a: DesktopActions) {
             e.secondFactor?.let { f ->
                 VCard { InfoRow("Other two-factor", uniffi.vulti_ffi.secondFactorLabel(f.method) + if (f.detail.isBlank()) "" else " · ${f.detail}") }
             }
+            VCard { LabelRow(e.label) { a.setLabel(e.id, it) } }
             if (e.password.isNotEmpty()) HealthCard(e, health, a)
             UsageCard(e.id, a)
             // The login page, if the login has one, and Open site: that page, or https://<site>/.

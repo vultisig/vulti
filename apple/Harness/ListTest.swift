@@ -24,6 +24,33 @@ enum ListTest {
         check(EntryList.visible([e1, e2, e3], query: "", sort: .changed).map(\.id) == ["1", "3", "2"], "sort Recently changed")
         check(EntryList.visible([e1, e2, e3], query: " GYM", sort: .name).map(\.id) == ["2"], "search matches notes, case-insensitive")
         check(EntryList.visible([e1, e2, e3], query: "bo", sort: .name).map(\.id) == ["3"], "search matches username")
+        // Sort Label (SPEC.md 6.29): menu order, No label last (files and items too), Name order inside.
+        var lw = e1; lw.label = "work"
+        var lf1 = e2; lf1.label = "finance"
+        var lf2 = e3; lf2.label = "finance"
+        let unl = Entry(id: "4", host: "d.com", username: "", password: "x", notes: "", quick: true, createdAt: 1, updatedAt: 1, deleted: false)
+        let byLabel = EntryList.visible([unl, lw, lf2, lf1], query: "", sort: .label)
+        check(byLabel.map(\.id) == ["2", "3", "1", "4"], "sort Label: menu order, Name inside, No label last")
+        check(EntryList.labelGroups(byLabel).map(\.label) == ["finance", "work", ""], "label groups: only those with rows")
+        // Rows out of label order (a Recent row first) still make one group a label.
+        check(EntryList.labelGroups([unl] + byLabel.filter { $0.id != unl.id }).map(\.label) == ["finance", "work", ""],
+              "label groups: one a label, whatever the row order")
+        // The user's own labels: after the built-ins, A to Z, before Other; one group whatever the case.
+        var lp1 = e1; lp1.label = "Pets"
+        var lp2 = e3; lp2.label = "pets"
+        var lo = e2; lo.label = "other"
+        var lb = unl; lb.label = "Boat"
+        check(EntryList.labelGroups([lo, lp1, lb, lp2]).map(\.label) == ["Boat", "Pets", "other"]
+              && EntryList.labelGroups([lo, lp1, lb, lp2]).first { $0.label == "Pets" }?.entries.count == 2,
+              "label groups: own labels A to Z before Other, one group whatever the case")
+        check(EntryList.visible([lo, lp1, lb, lp2], query: "", sort: .label).map { $0.label.lowercased() } == ["boat", "pets", "pets", "other"],
+              "sort Label: own labels in place")
+        check(cleanLabel(text: " Home ") == "home" && cleanLabel(text: "Pet   care") == "Pet care"
+              && cleanLabel(text: String(repeating: "x", count: 25)) == nil, "labels cleaned")
+        check(loginLabelName(label: "") == "No label" && loginLabelName(label: "finance") == "Finance", "label names")
+        check(EntryList.edited(lf1, site: "a.com", username: "amy", password: "x", notes: "", quick: true).label == "finance"
+              && EntryList.edited(lf1, site: "a.com", username: "amy", password: "x", notes: "", quick: true, label: "").label == "",
+              "edit keeps the label unless it changes it")
         let edited = EntryList.edited(e2, site: "https://Www.A.com/x", username: " amy ", password: "y", notes: "", quick: false)
         check(edited.id == "2" && edited.createdAt == 30 && edited.host == "www.a.com" && edited.username == "amy" && !edited.quick,
               "edit keeps id and date added, cleans the site")

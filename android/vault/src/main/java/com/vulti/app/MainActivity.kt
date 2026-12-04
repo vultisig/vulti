@@ -421,12 +421,13 @@ class MainActivity : FragmentActivity(), Ui {
         override fun openHelp(kind: com.vulti.engine.HelpPages.Kind, topic: String?) = c.openHelp(kind, topic)
         override fun openUnsynced() = c.openUnsynced()
         override fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?,
-                               loginPage: String, secondFactor: uniffi.vulti_ffi.SecondFactor?, error: (String) -> Unit) =
-            c.saveEntry(id, site, username, password, notes, quick, totp, loginPage, secondFactor, error)
+                               loginPage: String, secondFactor: uniffi.vulti_ffi.SecondFactor?, label: String?, error: (String) -> Unit) =
+            c.saveEntry(id, site, username, password, notes, quick, totp, loginPage, secondFactor, label, error)
         override fun openNewItem(kind: String) = c.openNewItem(kind)
         override fun retire(id: String) = c.setRetired(id, true)
         override fun usageOf(id: String) = c.usageOf(id)
         override fun restore(id: String) = c.setRetired(id, false)
+        override fun setLabel(id: String, label: String) = c.setLabel(id, label)
         override fun saveItem(id: String?, kind: String, title: String, fields: Map<String, String>, notes: String, error: (String) -> Unit) =
             c.saveItem(id, kind, title, fields, notes, error)
         override fun pickFile() = c.pickFile()

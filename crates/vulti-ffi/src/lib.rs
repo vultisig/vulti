@@ -730,6 +730,15 @@ pub struct Entry {
     /// not touch it.
     #[uniffi(default = None)]
     pub second_factor: Option<SecondFactor>,
+    /// Only on a locked Edit (`edit_of`): set it when the user left the
+    /// password as the form showed it. An approved Update then keeps the
+    /// login's own password, which may be newer than this device's copy.
+    #[uniffi(default = false)]
+    pub keeps_password: bool,
+    /// The login's label (SPEC.md 6.29): one of `login_labels()`, empty
+    /// when not labelled. Keep it on an edit that does not touch it.
+    #[uniffi(default = "")]
+    pub label: String,
 }
 
 /// How a site asks for a second factor (SPEC.md 6.28).
@@ -781,6 +790,43 @@ pub fn second_factor_label(method: String) -> String {
         _ => return method,
     }
     .to_string()
+}
+
+/// The built-in login labels, in menu order (SPEC.md 6.29): "finance",
+/// "work", "home", "health", "shopping", "social", "entertainment",
+/// "travel", "government", "education", "other".
+#[uniffi::export]
+pub fn login_labels() -> Vec<String> {
+    vault::LABELS.iter().map(|s| s.to_string()).collect()
+}
+
+/// A label's words: "Finance", "Home", ..., "Other"; "No label" for an
+/// empty one; a custom label as it is.
+#[uniffi::export]
+pub fn login_label_name(label: String) -> String {
+    if label.is_empty() {
+        return "No label".into();
+    }
+    match vault::LABELS.iter().position(|l| *l == label) {
+        Some(i) => vault::LABEL_NAMES[i].to_string(),
+        None => label,
+    }
+}
+
+/// A label as the user or an agent typed it, made one to store: a
+/// built-in's key or name in any case gives the built-in; anything else is a
+/// custom label, trimmed. `Some("")`: no label. `None`: longer than 24
+/// characters.
+#[uniffi::export]
+pub fn clean_label(text: String) -> Option<String> {
+    vault::clean_label(&text)
+}
+
+/// The labels a menu and the Label sort show, in order: the built-ins but
+/// Other, then the custom labels in `in_use` (A to Z), then "other".
+#[uniffi::export]
+pub fn label_menu(in_use: Vec<String>) -> Vec<String> {
+    vault::label_menu(in_use.iter().map(String::as_str))
 }
 
 /// One earlier password of a login.
@@ -1076,6 +1122,8 @@ impl From<Entry> for vault::Entry {
             item: e.item.map(Into::into),
             retired_at: e.retired_at,
             second_factor: e.second_factor.map(Into::into),
+            keeps_password: e.keeps_password,
+            label: e.label,
         }
     }
 }
@@ -1105,6 +1153,8 @@ impl From<vault::Entry> for Entry {
             login_url: e.login_url,
             retired_at: e.retired_at,
             second_factor: e.second_factor.map(Into::into),
+            keeps_password: e.keeps_password,
+            label: e.label,
         }
     }
 }
@@ -2945,6 +2995,8 @@ impl UnlockedVault {
                     password: p.password,
                     notes: p.notes,
                     edit_of: p.edit_of,
+                    second_factor: p.second_factor.map(Into::into),
+                    keeps_password: p.keeps_password,
                     saved_at: p.saved_at,
                     matches: p.matches,
                     retire: p.retire,
@@ -2997,6 +3049,12 @@ pub struct PendingSave {
     /// A locked Edit: the login's username before it. Then Update also
     /// sets the username and notes. `None` for a locked Add.
     pub edit_of: Option<String>,
+    /// The second factor a locked Edit names (an agent's, SPEC.md 6.28):
+    /// Update sets it. `None`: the login keeps its own.
+    pub second_factor: Option<SecondFactor>,
+    /// A locked Edit that left the password alone: Update keeps the
+    /// login's password (`pending_password` says `Same`).
+    pub keeps_password: bool,
     /// When the saving device says it was saved.
     pub saved_at: u64,
     /// Ids of existing entries for the same site and username.
@@ -3005,6 +3063,46 @@ pub struct PendingSave {
     /// matched entry ("Retire" in place of "Update"); nothing else changes.
     #[uniffi(default = false)]
     pub retire: bool,
+}
+
+/// How a held save's password compares with the login it would update, for
+/// the line the review shows: only `New` is a new password.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum PendingPassword {
+    /// The login has it already: Update leaves the password as it is.
+    Same,
+    /// The login used it before, until `until` (Unix seconds): Update puts
+    /// an earlier password back.
+    Earlier { until: u64 },
+    /// Saved before the login's password last changed (`changed`, Unix
+    /// seconds): Update puts back a password older than the one it has.
+    Older { changed: u64 },
+    /// Not one the login has had: a new password.
+    New,
+}
+
+/// What a held save does to `current`'s password (`PendingPassword`).
+#[uniffi::export]
+pub fn pending_password(save: PendingSave, current: Entry) -> PendingPassword {
+    if save.keeps_password || save.password == current.password {
+        return PendingPassword::Same;
+    }
+    if let Some(p) = current
+        .password_history
+        .iter()
+        .find(|p| p.password == save.password)
+    {
+        return PendingPassword::Earlier {
+            until: p.replaced_at,
+        };
+    }
+    // The newest history entry is when the current password replaced it.
+    match current.password_history.first() {
+        Some(p) if save.saved_at < p.replaced_at => PendingPassword::Older {
+            changed: p.replaced_at,
+        },
+        _ => PendingPassword::New,
+    }
 }
 
 #[derive(Clone, Debug, uniffi::Enum)]
@@ -4052,7 +4150,16 @@ pub struct SharePackage {
     /// cannot replace what another device already sent.
     #[uniffi(default = 0)]
     pub version: u64,
+    /// The quick keys (X9.63) of the owner's devices: the member seals a
+    /// note to each with every locked save, so a locked owner device can
+    /// say what it is (site, username, add or edit). Empty from an older
+    /// owner app.
+    #[uniffi(default = [])]
+    pub note_keys: Vec<Vec<u8>>,
 }
+
+/// How many owner keys a package carries at most (`SharePackage.note_keys`).
+const MAX_NOTE_KEYS: usize = 8;
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct PackageNote {
@@ -4066,6 +4173,14 @@ struct PackageNote {
     logins: Vec<LoginNote>,
     #[serde(default, skip_serializing_if = "is_zero")]
     version: u64,
+    /// Hex X9.63 quick keys of the owner's devices.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    note_keys: Vec<String>,
+}
+
+/// A P-256 public key in X9.63 form, as a quick key is.
+fn is_quick_key(k: &[u8]) -> bool {
+    k.len() == 65 && k[0] == 4 && PublicKey::from_sec1_bytes(k).is_ok()
 }
 
 fn is_zero(v: &u64) -> bool {
@@ -4124,6 +4239,16 @@ pub fn seal_share_package(member_key: Vec<u8>, package: SharePackage) -> Result<
         member: package.member,
         seq: package.seq,
         version: package.version,
+        note_keys: {
+            let mut keys: Vec<String> = Vec::new();
+            for k in package.note_keys.iter().filter(|k| is_quick_key(k)) {
+                let h = hex_of(k);
+                if !keys.contains(&h) && keys.len() < MAX_NOTE_KEYS {
+                    keys.push(h);
+                }
+            }
+            keys
+        },
         logins: package
             .logins
             .into_iter()
@@ -4180,6 +4305,13 @@ pub fn open_share_package(
         member: note.member,
         seq: note.seq,
         version: note.version,
+        note_keys: note
+            .note_keys
+            .iter()
+            .filter_map(|k| parse_hex(k).ok())
+            .filter(|k| is_quick_key(k))
+            .take(MAX_NOTE_KEYS)
+            .collect(),
         logins: note
             .logins
             .into_iter()
@@ -5745,6 +5877,71 @@ mod share_status_tests {
     }
 }
 
+#[cfg(test)]
+mod pending_password_tests {
+    use super::*;
+
+    fn save(password: &str, saved_at: u64) -> PendingSave {
+        PendingSave {
+            record: "r".into(),
+            host: "bank.com".into(),
+            username: "alice".into(),
+            password: password.into(),
+            notes: String::new(),
+            edit_of: None,
+            second_factor: None,
+            keeps_password: false,
+            saved_at,
+            retire: false,
+            matches: vec!["a".into()],
+        }
+    }
+
+    #[test]
+    fn says_new_only_for_a_password_the_login_never_had() {
+        let mut current: Entry = vault::Entry {
+            id: "a".into(),
+            host: "bank.com".into(),
+            username: "alice".into(),
+            password: "three".into(),
+            created_at: 1,
+            updated_at: 300,
+            ..Default::default()
+        }
+        .into();
+        current.password_history = vec![
+            PastPassword {
+                password: "two".into(),
+                replaced_at: 200,
+            },
+            PastPassword {
+                password: "one".into(),
+                replaced_at: 100,
+            },
+        ];
+        assert_eq!(
+            pending_password(save("three", 250), current.clone()),
+            PendingPassword::Same
+        );
+        assert_eq!(
+            pending_password(save("one", 400), current.clone()),
+            PendingPassword::Earlier { until: 100 }
+        );
+        assert_eq!(
+            pending_password(save("four", 150), current.clone()),
+            PendingPassword::Older { changed: 200 }
+        );
+        assert_eq!(
+            pending_password(save("four", 250), current.clone()),
+            PendingPassword::New
+        );
+        current.password_history.clear();
+        assert_eq!(
+            pending_password(save("four", 0), current),
+            PendingPassword::New
+        );
+    }
+}
 #[cfg(test)]
 mod big_vault_tests;
 #[cfg(test)]

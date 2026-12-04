@@ -132,6 +132,28 @@ fun listTests() {
         previewOf(file("f4", "x", "book.docx", 1u, 1u, 1u).file!!) == Preview.NONE &&
         previewOf(file("f5", "x", "picture", 1u, 1u, 1u, "image/png").file!!) == Preview.IMAGE,
         "Open: images, text and PDF have a preview; anything else has none")
+
+    // Sort Label: the labels in menu order, No label last, Name order inside, no empty group.
+    run {
+        fun l(id: String, host: String, user: String, label: String) = Entry(id, host, user, "p", "", true, 1u, 1u, false, label = label)
+        val bank = l("b", "bank.com", "me", "finance")
+        val amex = l("x", "amex.com", "me", "finance")
+        val jira = l("j", "jira.com", "me", "work")
+        val shop = l("s", "shop.com", "me", "")
+        val odd = l("o", "odd.com", "me", "Someday")
+        val odd2 = l("o2", "odd2.com", "me", "someday")
+        val boat = l("bo", "boat.com", "me", "Boat")
+        val misc = l("m", "misc.com", "me", "other")
+        val trip = l("t", "air.com", "me", "travel")
+        val g = labelGroups(listOf(bank, jira, shop, pass, odd, misc, amex, odd2, trip, boat))
+        check(g.map { it.label } == listOf("finance", "work", "travel", "Boat", "Someday", "other", "") &&
+            g.map { it.name } == listOf("Finance", "Work", "Travel", "Boat", "Someday", "Other", "No label") &&
+            g[0].entries.map { it.id } == listOf("x", "b") && g[4].entries.size == 2 && g[6].entries.map { it.id } == listOf("f1", "s"),
+            "sort Label: menu order, own labels A to Z before Other (one group whatever the case), No label last (a file too), Name order inside, empty groups left out")
+        check(visibleEntries(listOf(bank, jira, shop, amex), "", Sort.LABEL).map { it.id } == listOf("x", "b", "j", "s") &&
+            visibleEntries(listOf(bank, jira, amex), "jira", Sort.LABEL).map { it.id } == listOf("j") && labelGroups(emptyList()).isEmpty(),
+            "sort Label: the list in group order; search applies first")
+    }
 }
 
 // ---------------------------------------------------------------- photos

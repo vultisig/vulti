@@ -128,6 +128,21 @@ pub struct Entry {
     /// known, and on older records.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub second_factor: Option<SecondFactor>,
+    /// Only on a locked Edit (`edit_of`): the user left the password as the
+    /// form showed it, so an Update keeps the login's own password. The
+    /// locked device's copy may be out of date. Never on an accepted entry.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub keeps_password: bool,
+    /// The login's label (SPEC.md 6.29): one of [`LABELS`] or the user's
+    /// own ([`clean_label`]), set by the user or an agent; empty when not
+    /// labelled yet. Absent on older
+    /// records.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub label: String,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 fn is_zero(n: &u64) -> bool {
@@ -148,6 +163,88 @@ pub struct SecondFactor {
 /// The second-factor methods, in menu order: an authenticator app (a code
 /// kept elsewhere), a text message, an email, a security key, anything else.
 pub const SECOND_FACTOR_METHODS: [&str; 5] = ["app", "sms", "email", "key", "other"];
+
+/// A login's built-in labels, in menu order (SPEC.md 6.29). "other" is a
+/// label too: a login an agent or the user looked at that fits none of the
+/// rest, unlike one with no label yet. A label can also be the user's own
+/// words ([`clean_label`]).
+pub const LABELS: [&str; 11] = [
+    "finance",
+    "work",
+    "home",
+    "health",
+    "shopping",
+    "social",
+    "entertainment",
+    "travel",
+    "government",
+    "education",
+    "other",
+];
+
+/// The built-in labels' words, as [`LABELS`].
+pub const LABEL_NAMES: [&str; 11] = [
+    "Finance",
+    "Work",
+    "Home",
+    "Health",
+    "Shopping",
+    "Social",
+    "Entertainment",
+    "Travel",
+    "Government",
+    "Education",
+    "Other",
+];
+
+/// The longest custom label, in characters.
+pub const LABEL_MAX: usize = 24;
+
+/// A label as typed, made one to store: spaces trimmed and runs of them
+/// made one, control characters dropped; a built-in's key or name in any
+/// case gives that built-in (`"Home"`, `"home"`: `home`); anything else is a
+/// custom label, kept as typed. `Some("")`: none (no label). `None`: longer
+/// than [`LABEL_MAX`].
+pub fn clean_label(text: &str) -> Option<String> {
+    let t = text
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if t.chars().count() > LABEL_MAX {
+        return None;
+    }
+    let lower = t.to_lowercase();
+    for (k, n) in LABELS.iter().zip(LABEL_NAMES) {
+        if lower == *k || lower == n.to_lowercase() {
+            return Some(k.to_string());
+        }
+    }
+    Some(t)
+}
+
+/// The labels a menu or the Label sort shows, in order: the built-ins but
+/// "other", then the custom labels in `in_use` (A to Z, each once whatever
+/// its case), then "other".
+pub fn label_menu<'a>(in_use: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    let mut custom: Vec<String> = Vec::new();
+    for l in in_use {
+        if l.is_empty() || LABELS.contains(&l) {
+            continue;
+        }
+        if !custom.iter().any(|c| c.to_lowercase() == l.to_lowercase()) {
+            custom.push(l.to_string());
+        }
+    }
+    custom.sort_by_key(|c| c.to_lowercase());
+    let mut out: Vec<String> = LABELS[..LABELS.len() - 1].iter().map(|s| s.to_string()).collect();
+    out.extend(custom);
+    out.push("other".into());
+    out
+}
+
 
 /// How many earlier passwords a login keeps.
 pub const PASSWORD_HISTORY: usize = 10;

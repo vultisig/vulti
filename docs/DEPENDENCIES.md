@@ -1,0 +1,536 @@
+# Third-party dependencies
+
+What each Vulti build ships besides its own code, with exact versions, and
+what known vulnerabilities in them mean for Vulti. The site's short version
+is the "Open-source components" topic in site/docs.html.
+
+Taken on 4 December 2026 from commit `b31f963`. The Rust lists come from
+`Cargo.lock`, the Go list from the module list embedded in the built
+libtailcat, the Android list from the release APK, and the desktop list
+from Gradle's resolved runtime classpath. "Regenerating", at the end, has
+the commands.
+
+## What each build contains
+
+| Build | Rust core | libtailcat (Go) | JVM libraries | Other |
+|---|---|---|---|---|
+| iPhone, Mac | yes | yes | | Apple's frameworks only: no Swift packages, CocoaPods or Carthage |
+| Android | yes | yes | 80 (AndroidX, Kotlin, JNA, ZXing, Tesseract) | |
+| Windows, Linux | yes | yes | 106 (Compose Desktop, JNA, jmdns, dbus-java) | `vulti-relay`, a bundled Java 17 runtime |
+| Browser extension | | | | none: plain JavaScript |
+
+The Rust core (`vulti-ffi`, which wraps `vulti-core`) and libtailcat are the
+same code in every app. Each Apple extension (AutoFill, Share) links its own
+static copy of the core.
+
+## Rust core
+
+Direct dependencies of `vulti-core`:
+
+- Elliptic curves and hashing (RustCrypto): `p256` 0.14, `p384` 0.14,
+  `sha2`, `sha1`, `hkdf`, `hmac`, `chacha20poly1305`
+- Post-quantum (Cryspen, formally verified): `libcrux-ml-kem` 0.0.12
+  (ML-KEM-768), `libcrux-ml-dsa` 0.0.12 (ML-DSA-65)
+- `rand_core` 0.10 and `getrandom` 0.4 (the core's `OsRng`), `zeroize`
+- `serde`, `serde_json`, `psl` (public-suffix list), `base32`, `hex`,
+  `thiserror`
+
+`vulti-ffi` adds `uniffi` 0.33 (Mozilla), which generates the Swift and
+Kotlin bindings. Tests only: `ciborium`, and RustCrypto's `ml-kem` and
+`ml-dsa`, which cross-check libcrux.
+
+<details>
+<summary>All 120 crates the core depends on</summary>
+
+This includes macro crates that run only in the compiler (`syn`, `quote`,
+`proc-macro2`, `serde_derive`, `thiserror-impl` and uniffi's macros with
+the `toml` and `cargo_metadata` crates they read), so somewhat fewer end up
+in the binary.
+
+| Crate | Version |
+|---|---|
+| `aead` | 0.5.2 |
+| `anyhow` | 1.0.105 |
+| `async-trait` | 0.1.92 |
+| `base16ct` | 1.0.0 |
+| `base32` | 0.5.1 |
+| `base64ct` | 1.8.3 |
+| `bitflags` | 2.13.2 |
+| `block-buffer` | 0.10.4 |
+| `block-buffer` | 0.12.1 |
+| `bytes` | 1.12.2 |
+| `camino` | 1.2.6 |
+| `cargo-platform` | 0.3.3 |
+| `cargo_metadata` | 0.23.1 |
+| `cfg-if` | 1.0.5 |
+| `chacha20` | 0.9.1 |
+| `chacha20poly1305` | 0.10.1 |
+| `cipher` | 0.4.4 |
+| `cmov` | 0.5.4 |
+| `const-oid` | 0.10.3 |
+| `cpubits` | 0.1.1 |
+| `cpufeatures` | 0.2.17 |
+| `cpufeatures` | 0.3.1 |
+| `crypto-bigint` | 0.7.11 |
+| `crypto-common` | 0.1.7 |
+| `crypto-common` | 0.2.2 |
+| `ctutils` | 0.4.8 |
+| `der` | 0.8.3 |
+| `digest` | 0.10.7 |
+| `digest` | 0.11.3 |
+| `ecdsa` | 0.17.0 |
+| `elliptic-curve` | 0.14.3 |
+| `equivalent` | 1.0.3 |
+| `errno` | 0.3.15 |
+| `fastrand` | 2.5.0 |
+| `ff` | 0.14.0 |
+| `fs-err` | 3.3.2 |
+| `generic-array` | 0.14.7 |
+| `getrandom` | 0.2.17 |
+| `getrandom` | 0.4.3 |
+| `group` | 0.14.0 |
+| `hash2curve` | 0.14.0 |
+| `hashbrown` | 0.17.2 |
+| `heck` | 0.5.0 |
+| `hex` | 0.4.3 |
+| `hkdf` | 0.12.4 |
+| `hmac` | 0.12.1 |
+| `hmac` | 0.13.0 |
+| `hybrid-array` | 0.4.15 |
+| `indexmap` | 2.14.2 |
+| `inout` | 0.1.4 |
+| `itoa` | 1.0.19 |
+| `libc` | 0.2.191 |
+| `libcrux-intrinsics` | 0.0.10 |
+| `libcrux-macros` | 0.0.4 |
+| `libcrux-ml-dsa` | 0.0.12 |
+| `libcrux-ml-kem` | 0.0.12 |
+| `libcrux-platform` | 0.0.4 |
+| `libcrux-secrets` | 0.0.8 |
+| `libcrux-sha3` | 0.0.12 |
+| `libcrux-traits` | 0.0.10 |
+| `memchr` | 2.8.3 |
+| `num-traits` | 0.2.19 |
+| `once_cell` | 1.21.4 |
+| `opaque-debug` | 0.3.1 |
+| `p256` | 0.14.0 |
+| `p384` | 0.14.0 |
+| `pem-rfc7468` | 1.0.0 |
+| `pkcs8` | 0.11.0 |
+| `poly1305` | 0.8.0 |
+| `primefield` | 0.14.0 |
+| `primeorder` | 0.14.0 |
+| `proc-macro2` | 1.0.107 |
+| `psl` | 2.1.265 |
+| `psl-types` | 2.0.11 |
+| `quote` | 1.0.47 |
+| `rand` | 0.10.4 |
+| `rand_core` | 0.6.4 |
+| `rand_core` | 0.10.1 |
+| `rfc6979` | 0.6.0 |
+| `rustix` | 1.1.6 |
+| `sec1` | 0.8.1 |
+| `semver` | 1.0.28 |
+| `serde` | 1.0.229 |
+| `serde_core` | 1.0.229 |
+| `serde_derive` | 1.0.229 |
+| `serde_json` | 1.0.154 |
+| `serde_spanned` | 1.1.3 |
+| `serdect` | 0.4.3 |
+| `sha1` | 0.10.7 |
+| `sha2` | 0.10.9 |
+| `sha2` | 0.11.3 |
+| `signature` | 3.0.0 |
+| `siphasher` | 1.0.4 |
+| `spki` | 0.8.1 |
+| `static_assertions` | 1.1.0 |
+| `subtle` | 2.6.1 |
+| `syn` | 2.0.119 |
+| `syn` | 3.0.10 |
+| `tempfile` | 3.27.0 |
+| `thiserror` | 1.0.69 |
+| `thiserror` | 2.0.21 |
+| `thiserror-impl` | 1.0.69 |
+| `thiserror-impl` | 2.0.21 |
+| `toml` | 1.2.3+spec-1.1.0 |
+| `toml_datetime` | 1.1.3+spec-1.1.0 |
+| `toml_parser` | 1.1.7+spec-1.1.0 |
+| `toml_writer` | 1.2.0+spec-1.1.0 |
+| `typenum` | 1.20.1 |
+| `unicode-ident` | 1.0.27 |
+| `uniffi` | 0.33.0 |
+| `uniffi_core` | 0.33.0 |
+| `uniffi_internal_macros` | 0.33.0 |
+| `uniffi_macros` | 0.33.0 |
+| `uniffi_meta` | 0.33.0 |
+| `uniffi_pipeline` | 0.33.0 |
+| `universal-hash` | 0.5.1 |
+| `winnow` | 1.0.5 |
+| `wnaf` | 0.14.1 |
+| `zeroize` | 1.9.2 |
+| `zmij` | 1.0.23 |
+
+</details>
+
+Also in `Cargo.lock` but not in the tree above: build scripts, uniffi's
+code generator, other versions pulled in at build time, and crates that
+appear only on other targets: `autocfg` 1.5.1, `bindgen` 0.73.2, `cc` 1.12.0, `cexpr` 0.6.0, `chacha20` 0.10.2, `clang-sys` 1.9.1, `core-models` 0.0.7, `crabgrind` 0.4.0, `fiat-crypto` 0.3.0, `find-msvc-tools` 0.1.16, `glob` 0.3.4, `hax-lib` 0.3.7, `hax-lib` 0.4.2, `hax-lib-macros` 0.3.7, `hax-lib-macros` 0.4.2, `hax-lib-macros-types` 0.3.7, `hax-lib-macros-types` 0.4.2, `libloading` 0.8.9, `linux-raw-sys` 0.12.1, `log` 0.4.35, `minimal-lexical` 0.2.1, `nom` 7.1.3, `num-bigint` 0.4.8, `num-integer` 0.1.47, `pastey` 0.2.3, `pkg-config` 0.3.34, `prettyplease` 0.3.0, `proc-macro-error-attr2` 2.0.0, `proc-macro-error2` 2.0.1, `r-efi` 6.0.0, `regex` 1.13.2, `regex-automata` 0.4.19, `regex-syntax` 0.8.12, `rustc-hash` 2.1.3, `rustversion` 1.0.23, `shlex` 2.0.1, `uuid` 1.29.3, `version_check` 0.9.5, `wasi` 0.11.1+wasi-snapshot-preview1, `windows-link` 0.2.1, `windows-sys` 0.61.2.
+
+## vulti-relay (Windows and Linux)
+
+The browser's native-messaging host has no dependencies on Linux or macOS.
+On Windows it uses `uds_windows` for Unix sockets: `bitflags` 2.13.2, `cfg-if` 1.0.5, `errno` 0.3.15, `fastrand` 2.5.0, `getrandom` 0.4.3, `libc` 0.2.191, `linux-raw-sys` 0.12.1, `memoffset` 0.9.1, `once_cell` 1.21.4, `r-efi` 6.0.0, `rustix` 1.1.6, `tempfile` 3.27.0, `uds_windows` 1.2.1, `windows-link` 0.2.1, `windows-sys` 0.61.2.
+
+## libtailcat (Go)
+
+[tailcat](https://github.com/tailscale/tailcat) v0.8.0
+(`b9491c13c63925af4119aca70bd21b1691ff3d5b`, BSD-3-Clause), built by
+scripts/build-tailcat.sh with Go 1.27.4 and tailcat's
+`build-tags.txt`, which leaves out most of Tailscale's optional features
+(`ts_omit_*`).
+
+| Module | Version |
+|---|---|
+| `github.com/anmitsu/go-shlex` | v0.0.0-20200514113438-38f4b401e2be |
+| `github.com/coder/websocket` | v1.8.15 |
+| `github.com/creack/pty` | v1.1.24 |
+| `github.com/fxamacker/cbor/v2` | v2.9.3 |
+| `github.com/gaissmai/bart` | v0.29.0 |
+| `github.com/go-json-experiment/json` | v0.0.0-20260820222146-c27c302e5fc3 |
+| `github.com/golang/groupcache` | v0.0.0-20241129210726-2c02b8208cf8 |
+| `github.com/google/btree` | v1.1.3 |
+| `github.com/klauspost/compress` | v1.20.2 |
+| `github.com/kr/fs` | v0.1.0 |
+| `github.com/pkg/sftp` | v1.13.11 |
+| `github.com/tailscale/certstore` | v0.1.1-0.20260409135935-3638fb84b77d |
+| `github.com/tailscale/gliderssh` | v0.3.4-0.20261026144310-31f7cf365d3a |
+| `github.com/tailscale/wireguard-go` | v0.0.0-20261117232807-a1800e9c5305 |
+| `github.com/u-root/u-root` | v0.16.0 |
+| `github.com/x448/float16` | v0.8.4 |
+| `go4.org/mem` | v0.0.0-20240501181205-ae6ca9944745 |
+| `go4.org/netipx` | v0.0.0-20260823151212-3075585bcbeb |
+| `golang.org/x/crypto` | v0.59.0 |
+| `golang.org/x/exp` | v0.0.0-20260908205506-85c1c2202aba |
+| `golang.org/x/net` | v0.62.0 |
+| `golang.org/x/sys` | v0.50.0 |
+| `golang.org/x/term` | v0.48.0 |
+| `golang.org/x/text` | v0.44.0 |
+| `golang.org/x/time` | v0.16.0 |
+| `gvisor.dev/gvisor` | v0.0.0-20261117040555-0303b2605d5e |
+| `tailscale.com` | v1.105.0-pre.0.20261118173401-6a92f86aceb2 |
+
+The SSH, SFTP and terminal modules (`gliderssh`, `pkg/sftp`, `kr/fs`,
+`creack/pty`, `u-root`, `go-shlex`) are linked although Vulti does not use
+them. They are dead code unless something calls them, but they add size and
+are worth removing with a build tag if tailcat offers one.
+
+## Android
+
+Direct dependencies (android/vault/build.gradle.kts):
+
+- `net.java.dev.jna:jna` 5.17.0 (calls the Rust core)
+- `com.google.zxing:core` 3.5.3 (QR codes)
+- `cz.adaptech.tesseract4android:tesseract4android` 4.9.0 (Scan card, on
+  the device). It bundles native Tesseract and Leptonica with their image
+  libraries.
+- `androidx.biometric:biometric` 1.1.0, `androidx.credentials:credentials`
+  1.6.0 (passkeys, without Play services), `androidx.camera` 1.4.2,
+  `androidx.activity` 1.12.4, `androidx.fragment` 1.8.5
+- Jetpack Compose (BOM 2026.06.01) with Material 3
+
+<details>
+<summary>All AndroidX and Kotlin libraries in the release APK</summary>
+
+| Library | Version |
+|---|---|
+| `androidx.activity:activity` | 1.12.4 |
+| `androidx.activity:activity-compose` | 1.12.4 |
+| `androidx.activity:activity-ktx` | 1.12.4 |
+| `androidx.annotation:annotation-experimental` | 1.4.1 |
+| `androidx.appcompat:appcompat` | 1.2.0 |
+| `androidx.appcompat:appcompat-resources` | 1.2.0 |
+| `androidx.arch.core:core-runtime` | task |
+| `androidx.autofill:autofill` | 1.0.0 |
+| `androidx.biometric:biometric` | 1.1.0 |
+| `androidx.camera:camera-camera2` | 1.4.2 |
+| `androidx.camera:camera-core` | 1.4.2 |
+| `androidx.camera:camera-lifecycle` | 1.4.2 |
+| `androidx.camera:camera-video` | 1.4.2 |
+| `androidx.camera:camera-view` | 1.4.2 |
+| `androidx.compose.animation:animation` | 1.11.4 |
+| `androidx.compose.animation:animation-core` | 1.11.4 |
+| `androidx.compose.foundation:foundation` | 1.11.4 |
+| `androidx.compose.foundation:foundation-layout` | 1.11.4 |
+| `androidx.compose.material3:material3` | 1.4.0 |
+| `androidx.compose.material:material-ripple` | 1.11.4 |
+| `androidx.compose.runtime:runtime` | 1.11.4 |
+| `androidx.compose.runtime:runtime-annotation` | 1.11.4 |
+| `androidx.compose.runtime:runtime-retain` | 1.11.4 |
+| `androidx.compose.runtime:runtime-saveable` | 1.11.4 |
+| `androidx.compose.ui:ui` | 1.11.4 |
+| `androidx.compose.ui:ui-geometry` | 1.11.4 |
+| `androidx.compose.ui:ui-graphics` | 1.11.4 |
+| `androidx.compose.ui:ui-text` | 1.11.4 |
+| `androidx.compose.ui:ui-unit` | 1.11.4 |
+| `androidx.compose.ui:ui-util` | 1.11.4 |
+| `androidx.core:core` | 1.16.0 |
+| `androidx.core:core-ktx` | 1.16.0 |
+| `androidx.core:core-viewtree` | 1.0.0 |
+| `androidx.credentials:credentials` | 1.6.0 |
+| `androidx.cursoradapter:cursoradapter` | 1.0.0 |
+| `androidx.customview:customview` | 1.0.0 |
+| `androidx.customview:customview-poolingcontainer` | 1.0.0 |
+| `androidx.documentfile:documentfile` | 1.0.0 |
+| `androidx.drawerlayout:drawerlayout` | 1.0.0 |
+| `androidx.dynamicanimation:dynamicanimation` | 1.0.0 |
+| `androidx.emoji2:emoji2` | 1.4.0 |
+| `androidx.exifinterface:exifinterface` | 1.3.2 |
+| `androidx.fragment:fragment` | 1.8.5 |
+| `androidx.graphics:graphics-path` | 1.0.1 |
+| `androidx.interpolator:interpolator` | 1.0.0 |
+| `androidx.legacy:legacy-support-core-utils` | 1.0.0 |
+| `androidx.lifecycle:lifecycle-livedata` | 2.9.4 |
+| `androidx.lifecycle:lifecycle-livedata-core` | 2.9.4 |
+| `androidx.lifecycle:lifecycle-livedata-core-ktx` | 2.9.4 |
+| `androidx.lifecycle:lifecycle-process` | 2.9.4 |
+| `androidx.lifecycle:lifecycle-runtime` | 2.9.4 |
+| `androidx.lifecycle:lifecycle-runtime-compose` | 2.9.4 |
+| `androidx.lifecycle:lifecycle-runtime-ktx` | 2.9.4 |
+| `androidx.lifecycle:lifecycle-viewmodel` | 2.9.4 |
+| `androidx.lifecycle:lifecycle-viewmodel-ktx` | 2.9.4 |
+| `androidx.lifecycle:lifecycle-viewmodel-savedstate` | 2.9.4 |
+| `androidx.loader:loader` | 1.0.0 |
+| `androidx.localbroadcastmanager:localbroadcastmanager` | 1.0.0 |
+| `androidx.navigationevent:navigationevent` | 1.0.2 |
+| `androidx.navigationevent:navigationevent-compose` | 1.0.2 |
+| `androidx.print:print` | 1.0.0 |
+| `androidx.profileinstaller:profileinstaller` | 1.4.0 |
+| `androidx.savedstate:savedstate` | 1.3.2 |
+| `androidx.savedstate:savedstate-compose` | 1.3.2 |
+| `androidx.savedstate:savedstate-ktx` | 1.3.2 |
+| `androidx.startup:startup-runtime` | 1.1.1 |
+| `androidx.tracing:tracing` | 1.2.0 |
+| `androidx.tracing:tracing-ktx` | 1.2.0 |
+| `androidx.transition:transition` | 1.6.0 |
+| `androidx.vectordrawable:vectordrawable` | 1.1.0 |
+| `androidx.vectordrawable:vectordrawable-animated` | 1.1.0 |
+| `androidx.versionedparcelable:versionedparcelable` | 1.1.1 |
+| `androidx.viewpager:viewpager` | 1.0.0 |
+| `androidx.window:window` | 1.5.0 |
+| `androidx.window:window-core` | 1.5.0 |
+| `kotlinx:coroutines_android` | 1.9.0 |
+| `kotlinx:coroutines_core` | 1.9.0 |
+
+</details>
+
+`biometric` 1.1.0 brings `appcompat`, `legacy-support-core-utils` and an
+old `fragment`, which the build overrides. A newer `biometric` would drop
+some of them.
+
+## Windows and Linux
+
+Direct dependencies (desktop/build.gradle.kts): Compose Multiplatform
+Desktop 1.12.2 with Material 3, `kotlinx-coroutines` 1.10.2 (core and
+Swing), `jna` and `jna-platform` 5.17.0, `zxing` 3.5.3, `jmdns` 3.6.5
+(local network discovery), and on Linux `dbus-java` 5.2.2 (core and
+Unix-socket transport). The installers bundle a Java 17 runtime from the
+JDK that builds them (Temurin 17 in CI).
+
+<details>
+<summary>All 106 libraries on the runtime classpath</summary>
+
+| Library | Version |
+|---|---|
+| `androidx.annotation:annotation-jvm` | 1.9.1 |
+| `androidx.annotation:annotation` | 1.9.1 |
+| `androidx.arch.core:core-common` | 2.2.0 |
+| `androidx.collection:collection-jvm` | 1.5.0 |
+| `androidx.collection:collection` | 1.5.0 |
+| `androidx.compose.runtime:runtime-annotation-jvm` | 1.12.1 |
+| `androidx.compose.runtime:runtime-annotation` | 1.12.1 |
+| `androidx.compose.runtime:runtime-desktop` | 1.12.1 |
+| `androidx.compose.runtime:runtime-retain-desktop` | 1.12.1 |
+| `androidx.compose.runtime:runtime-retain` | 1.12.1 |
+| `androidx.compose.runtime:runtime-saveable-desktop` | 1.12.1 |
+| `androidx.compose.runtime:runtime-saveable` | 1.12.1 |
+| `androidx.compose.runtime:runtime` | 1.12.1 |
+| `androidx.lifecycle:lifecycle-common-jvm` | 2.11.0 |
+| `androidx.lifecycle:lifecycle-common` | 2.11.0 |
+| `androidx.lifecycle:lifecycle-runtime-compose-desktop` | 2.11.0 |
+| `androidx.lifecycle:lifecycle-runtime-compose` | 2.11.0 |
+| `androidx.lifecycle:lifecycle-runtime-desktop` | 2.11.0 |
+| `androidx.lifecycle:lifecycle-runtime` | 2.11.0 |
+| `androidx.lifecycle:lifecycle-viewmodel-compose-desktop` | 2.11.0 |
+| `androidx.lifecycle:lifecycle-viewmodel-compose` | 2.11.0 |
+| `androidx.lifecycle:lifecycle-viewmodel-desktop` | 2.11.0 |
+| `androidx.lifecycle:lifecycle-viewmodel-savedstate-desktop` | 2.11.0 |
+| `androidx.lifecycle:lifecycle-viewmodel-savedstate` | 2.11.0 |
+| `androidx.lifecycle:lifecycle-viewmodel` | 2.11.0 |
+| `androidx.navigationevent:navigationevent-compose-desktop` | 1.1.1 |
+| `androidx.navigationevent:navigationevent-compose` | 1.1.1 |
+| `androidx.navigationevent:navigationevent-desktop` | 1.1.1 |
+| `androidx.navigationevent:navigationevent` | 1.1.1 |
+| `androidx.savedstate:savedstate-compose-desktop` | 1.4.0 |
+| `androidx.savedstate:savedstate-compose` | 1.4.0 |
+| `androidx.savedstate:savedstate-desktop` | 1.4.0 |
+| `androidx.savedstate:savedstate` | 1.4.0 |
+| `com.github.hypfvieh:dbus-java-core` | 5.2.2 |
+| `com.github.hypfvieh:dbus-java-transport-native-unixsocket` | 5.2.2 |
+| `com.google.zxing:core` | 3.5.3 |
+| `net.java.dev.jna:jna-platform` | 5.17.0 |
+| `net.java.dev.jna:jna` | 5.17.0 |
+| `org.jetbrains.androidx.lifecycle:lifecycle-common` | 2.9.6 |
+| `org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose-desktop` | 2.9.6 |
+| `org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose` | 2.9.6 |
+| `org.jetbrains.androidx.lifecycle:lifecycle-runtime` | 2.9.6 |
+| `org.jetbrains.androidx.navigationevent:navigationevent-compose-desktop` | 1.1.0 |
+| `org.jetbrains.androidx.navigationevent:navigationevent-compose` | 1.1.0 |
+| `org.jetbrains.androidx.savedstate:savedstate-compose-desktop` | 1.3.6 |
+| `org.jetbrains.androidx.savedstate:savedstate-compose` | 1.3.6 |
+| `org.jetbrains.androidx.savedstate:savedstate` | 1.3.6 |
+| `org.jetbrains.compose.animation:animation-core-desktop` | 1.12.2 |
+| `org.jetbrains.compose.animation:animation-core` | 1.12.2 |
+| `org.jetbrains.compose.animation:animation-desktop` | 1.12.2 |
+| `org.jetbrains.compose.animation:animation` | 1.12.2 |
+| `org.jetbrains.compose.annotation-internal:annotation` | 1.9.1 |
+| `org.jetbrains.compose.collection-internal:collection` | 1.9.1 |
+| `org.jetbrains.compose.desktop:desktop-jvm-macos-arm64` | 1.12.2 |
+| `org.jetbrains.compose.desktop:desktop-jvm` | 1.12.2 |
+| `org.jetbrains.compose.desktop:desktop` | 1.12.2 |
+| `org.jetbrains.compose.foundation:foundation-desktop` | 1.12.2 |
+| `org.jetbrains.compose.foundation:foundation-layout-desktop` | 1.12.2 |
+| `org.jetbrains.compose.foundation:foundation-layout` | 1.12.2 |
+| `org.jetbrains.compose.foundation:foundation` | 1.12.2 |
+| `org.jetbrains.compose.material3:material3-desktop` | 1.9.0 |
+| `org.jetbrains.compose.material3:material3` | 1.9.0 |
+| `org.jetbrains.compose.material:material-desktop` | 1.12.2 |
+| `org.jetbrains.compose.material:material-ripple-desktop` | 1.12.2 |
+| `org.jetbrains.compose.material:material-ripple` | 1.12.2 |
+| `org.jetbrains.compose.material:material` | 1.12.2 |
+| `org.jetbrains.compose.runtime:runtime-desktop` | 1.12.2 |
+| `org.jetbrains.compose.runtime:runtime-saveable-desktop` | 1.12.2 |
+| `org.jetbrains.compose.runtime:runtime-saveable` | 1.12.2 |
+| `org.jetbrains.compose.runtime:runtime` | 1.12.2 |
+| `org.jetbrains.compose.ui:ui-backhandler-desktop` | 1.12.2 |
+| `org.jetbrains.compose.ui:ui-backhandler` | 1.12.2 |
+| `org.jetbrains.compose.ui:ui-desktop` | 1.12.2 |
+| `org.jetbrains.compose.ui:ui-geometry-desktop` | 1.12.2 |
+| `org.jetbrains.compose.ui:ui-geometry` | 1.12.2 |
+| `org.jetbrains.compose.ui:ui-graphics-desktop` | 1.12.2 |
+| `org.jetbrains.compose.ui:ui-graphics` | 1.12.2 |
+| `org.jetbrains.compose.ui:ui-text-desktop` | 1.12.2 |
+| `org.jetbrains.compose.ui:ui-text` | 1.12.2 |
+| `org.jetbrains.compose.ui:ui-tooling-preview-desktop` | 1.12.2 |
+| `org.jetbrains.compose.ui:ui-tooling-preview` | 1.12.2 |
+| `org.jetbrains.compose.ui:ui-unit-desktop` | 1.12.2 |
+| `org.jetbrains.compose.ui:ui-unit` | 1.12.2 |
+| `org.jetbrains.compose.ui:ui-util-desktop` | 1.12.2 |
+| `org.jetbrains.compose.ui:ui-util` | 1.12.2 |
+| `org.jetbrains.compose.ui:ui` | 1.12.2 |
+| `org.jetbrains.kotlin:kotlin-stdlib` | 2.4.21 |
+| `org.jetbrains.kotlinx:atomicfu-jvm` | 0.28.0 |
+| `org.jetbrains.kotlinx:atomicfu` | 0.28.0 |
+| `org.jetbrains.kotlinx:kotlinx-coroutines-bom` | 1.10.2 |
+| `org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm` | 1.10.2 |
+| `org.jetbrains.kotlinx:kotlinx-coroutines-core` | 1.10.2 |
+| `org.jetbrains.kotlinx:kotlinx-coroutines-swing` | 1.10.2 |
+| `org.jetbrains.kotlinx:kotlinx-datetime-jvm` | 0.7.1 |
+| `org.jetbrains.kotlinx:kotlinx-datetime` | 0.7.1 |
+| `org.jetbrains.kotlinx:kotlinx-serialization-bom` | 1.7.3 |
+| `org.jetbrains.kotlinx:kotlinx-serialization-core-jvm` | 1.7.3 |
+| `org.jetbrains.kotlinx:kotlinx-serialization-core` | 1.7.3 |
+| `org.jetbrains.runtime:jbr-api` | 1.9.0 |
+| `org.jetbrains.skiko:skiko-awt-runtime-macos-arm64` | 0.150.2 |
+| `org.jetbrains.skiko:skiko-awt` | 0.150.2 |
+| `org.jetbrains.skiko:skiko` | 0.150.2 |
+| `org.jetbrains:annotations` | 23.0.0 |
+| `org.jmdns:jmdns` | 3.6.5 |
+| `org.jspecify:jspecify` | 1.0.0 |
+| `org.slf4j:slf4j-api` | 2.0.17 |
+
+</details>
+
+## Known vulnerabilities
+
+Checked on 4 December 2026 against [OSV](https://osv.dev), which collects
+RustSec, the Go vulnerability database, GitHub advisories and Maven
+advisories. All 362 package versions above were queried, including the Go
+standard library 1.27.4. Two advisories matched.
+
+Rust checked again on 4 December 2026 after the curve upgrade, against
+every version in `Cargo.lock` (221), including the binding generator's
+crates: RUSTSEC-2026-0387 no longer matches, and RUSTSEC-2026-0374
+(`basic-toml`, below) does, which the first check missed because it ran
+on the crate trees without the generator.
+
+### RUSTSEC-2026-0387: crypto-bigint timing (fixed)
+
+`crypto-bigint` 0.5.5, which `p256` and `p384` 0.13 used for scalar
+arithmetic and for reducing hashes to scalars. Some operations meant to be
+constant-time could branch on secret values, depending on the compiler and
+CPU, so their timing could leak information about the numbers involved.
+Fixed in `crypto-bigint` 0.7.6; the 0.5 line has no fix.
+
+In Vulti, secret values passed through these operations: the device and
+vault scalars (`p256::Scalar`, `p384::Scalar`), ECDSA signing, and
+`hash_to_scalar` on secret input when deriving the retire key and the decoy
+key from the entry key (crates/vulti-core/src/vault.rs). The impact was
+low: it took code already running on the user's device, timing these
+operations over many runs, and the P-384 part of a key alone opens nothing.
+
+Fixed by moving to `p256` and `p384` 0.14, with `elliptic-curve` 0.14 and
+`crypto-bigint` 0.7.11 (`cargo tree -i crypto-bigint` shows no other
+version). `rand_core` 0.10 has no `OsRng`, so the core has its own over
+`getrandom` (crates/vulti-core/src/rng.rs). `crates/vulti-core/tests/known_answers.rs`
+holds what the 0.13 build wrote: DKG dealings and proofs on both curves,
+DLEQ partials, the version 1 and hybrid seals, the retire and decoy keys,
+the quick store's hash-to-curve, passkey ECDSA signatures (RFC 6979) and
+the stored form of every key. The 0.14 build reproduces all of them byte
+for byte, so stored vaults, shares and passkeys are unchanged. The FFI types
+did not change.
+
+### RUSTSEC-2026-0173: proc-macro-error2 unmaintained (no impact)
+
+A build-time macro crate that `libcrux` uses through `hax-lib-macros`. It
+runs only in the compiler and is not in any app. Nothing to do until
+libcrux replaces it.
+
+### RUSTSEC-2026-0374: basic-toml unmaintained (no impact)
+
+A TOML parser that uniffi's binding generator uses through `askama`, only
+with `vulti-ffi`'s `cli` feature (`scripts/build-bindings.sh`). It runs on
+the developer's Mac to write bindings/ and is not in any app. Nothing to do
+until uniffi replaces it.
+
+### Not covered by this check
+
+- Native code inside the Android libraries: Tesseract, Leptonica and their
+  image decoders (in tesseract4android), and CameraX's native helpers. OSV
+  tracks the Java packages, not the C libraries they bundle. Scan card
+  reads only the camera, which limits exposure to crafted images.
+- Skia inside Compose Desktop (`skiko`), the same way.
+- The Java runtime bundled with the desktop installers. It is current when
+  CI builds an installer; Oracle and Temurin patch it every quarter, so
+  rebuild the installers after each Java update.
+- Apple's and Google's system frameworks, which the OS updates.
+- Vulnerabilities not yet published. Run the check again before each
+  release.
+
+## Regenerating
+
+```sh
+# Rust: linked crates, and everything including build-time
+cargo tree -p vulti-ffi -e normal --prefix none | sort -u
+cargo tree -p vulti-ffi -e normal,build --target all --prefix none | sort -u
+cargo tree -p vulti-relay -e normal --target all --prefix none | sort -u
+# Go: the modules really linked into libtailcat
+go version -m target/tailcat/lib/libtailcat.dylib
+# Android: AndroidX and Kotlin versions in the release APK
+unzip -l android/vault/build/outputs/apk/release/vault-release-unsigned.apk 'META-INF/*.version'
+# Windows and Linux
+(cd desktop && ./gradlew -q dependencies --configuration runtimeClasspath)
+```
+
+Then query OSV with each name and version (`POST
+https://api.osv.dev/v1/querybatch`), or use `cargo audit`, `govulncheck` and
+`osv-scanner` where installed.

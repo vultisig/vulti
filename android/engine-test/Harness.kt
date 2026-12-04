@@ -125,6 +125,9 @@ class MemoryStore : DeviceStore {
     @Volatile var peers: ByteArray? = null
     override fun loadPeers() = peers
     override fun savePeers(bytes: ByteArray?) { peers = bytes }
+    @Volatile var ownerKeys: ByteArray? = null
+    override fun loadOwnerKeys() = ownerKeys
+    override fun saveOwnerKeys(bytes: ByteArray?) { ownerKeys = bytes }
     @Synchronized override fun inboxPeerNotes(): Map<String, ByteArray> = peerNotes.toMap()
     @Synchronized override fun addInbox(item: ByteArray, note: ByteArray?, meta: ByteArray?) = addInbox(item, note, meta, null)
     @Synchronized override fun addInbox(item: ByteArray, note: ByteArray?, meta: ByteArray?, peerNotes: ByteArray?) {

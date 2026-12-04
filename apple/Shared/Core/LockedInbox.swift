@@ -98,6 +98,20 @@ extension SharedContainer {
         }
     }
 
+    /// Replaces the remembered keys: a member's are its owner's devices
+    /// (`SharePackage.noteKeys`); none removes them.
+    func setPeerKeys(_ keys: [Data]) {
+        let keep = Array(keys.filter(ShareOps.isDeviceKey).prefix(Self.peerLimit))
+        Self.peersLock.withLock {
+            guard keep != peerKeys() else { return }
+            if keep.isEmpty { try? FileManager.default.removeItem(at: peersURL); return }
+            do {
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                try Wire.json(["v": 1, "keys": keep.map(Wire.b64)]).write(to: peersURL, options: [.atomic, .completeFileProtectionUnlessOpen])
+            } catch { Log.net("peer keys: \(error)") }
+        }
+    }
+
     /// `keys` as `device_hello` and `inbox` send them: this device's, then the peers'.
     func knownKeys(own: Data?) -> [String] { ((own.map { [$0] } ?? []) + peerKeys().filter { $0 != own }).map(Wire.b64) }
 
@@ -249,17 +263,21 @@ extension SharedContainer {
     /// A member's saves that a locked device of the vault took
     /// (docs/APP-PROTOCOL.md "A member, while locked"): each kept as a
     /// carried copy marked with the member, unless it is here already or
-    /// done, its note "Saved on <name>". They join the vault only through an
-    /// unlocked device's member checks. Returns how many were kept.
+    /// done. Its note: the one the member sealed to this device's key
+    /// (`notes`, parallel to `saves`, as `share_hello` sends them), else
+    /// "Saved on <name>"; the others go on with the copy to the vault's
+    /// other devices. They join the vault only through an unlocked device's
+    /// member checks. Returns how many were kept.
     @discardableResult
-    func keepMemberSaves(_ saves: [Data], member: String, name: String, noteKey: Data?) -> Int {
+    func keepMemberSaves(_ saves: [Data], notes: [Any] = [], member: String, name: String, noteKey: Data?) -> Int {
         guard let bytes = vaultBytes(), KeptMember.isMemberId(member) else { return 0 }
         let mark = Self.inboxMark(bytes)
         var held = Set(inboxEntries(limit: Int.max).map(\.hash))
         var kept = 0
-        for save in saves.prefix(ShareOps.maxSaves) where !save.isEmpty && save.count <= ShareOps.maxSave {
+        for (i, save) in saves.prefix(ShareOps.maxSaves).enumerated() where !save.isEmpty && save.count <= ShareOps.maxSave {
             let item = mark + save
-            if keepCopy(item, blob: "", from: name, noteKey: noteKey, held: held, member: member) {
+            let n = Self.cleanPeerNotes(i < notes.count ? notes[i] : nil)
+            if keepCopy(item, blob: "", from: name, noteKey: noteKey, notes: n, held: held, member: member) {
                 held.insert(Self.itemHash(item))
                 kept += 1
             }
@@ -783,9 +801,16 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
             return
         }
         let name = DeviceNames.clean(sh["name"] as? String) ?? "a member"
-        let saves = ((sh["saves"] as? [Any]) ?? []).prefix(ShareOps.maxSaves)
-            .compactMap { ($0 as? String).flatMap { Data(base64Encoded: $0) } }
-        if main.keepMemberSaves(saves, member: member.id, name: name, noteKey: noteKey) > 0 { changed() }
+        // Each save with its notes, kept in step (a save that does not decode drops its notes too).
+        let raw = Array(((sh["saves"] as? [Any]) ?? []).prefix(ShareOps.maxSaves))
+        let rawNotes = (sh["notes"] as? [Any]) ?? []
+        var saves: [Data] = [], notes: [Any] = []
+        for (i, v) in raw.enumerated() {
+            guard let save = (v as? String).flatMap({ Data(base64Encoded: $0) }) else { continue }
+            saves.append(save)
+            notes.append(i < rawNotes.count ? rawNotes[i] : [String: String]())
+        }
+        if main.keepMemberSaves(saves, notes: notes, member: member.id, name: name, noteKey: noteKey) > 0 { changed() }
         // Our tailcat address: the member dials it from any network.
         var held: JSON = ["t": "share_held"]
         if let tc = tailcat?.address { held["tc"] = tc }

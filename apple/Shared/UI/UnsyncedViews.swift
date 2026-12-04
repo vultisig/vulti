@@ -48,9 +48,12 @@ struct UnsyncedLabel: View {
 
 /// How unsynced changes sync, one short line each, in the order shown.
 enum UnsyncedText {
-    /// This device's own vault.
-    static func own(_ device: String) -> [String] {
-        ["Saved on this \(device) while locked.",
+    /// This device's own vault. `carried`: how many of the rows are copies
+    /// it holds for another device or a member, of `count`.
+    static func own(_ device: String, carried: Int = 0, of count: Int = 0) -> [String] {
+        [carried == 0 ? "Saved on this \(device) while locked."
+            : carried == count ? "Saved on other devices while locked. This \(device) holds them for your vault."
+            : "Saved while locked, on this \(device) and on other devices.",
          // Automatic sync first: it needs nothing done here.
          "Syncs when one of your other devices is unlocked nearby, or unlock here."]
     }
@@ -82,7 +85,8 @@ struct UnsyncedSheet: View {
                         .foregroundStyle(Palette.onSurface)
                         .padding(.top, 8)
                     if !own.isEmpty {
-                        group(own, lines: UnsyncedText.own(model.isMac ? "Mac" : "phone"))
+                        group(own, lines: UnsyncedText.own(model.isMac ? "Mac" : "phone",
+                                                                   carried: own.filter(\.carried).count, of: own.count))
                         HStack(spacing: 12) {
                             Button("Unlock") { leave { model.askUnlock() } }.buttonStyle(WordStyle())
                             Button { leave { model.scan() } } label: { Label("Scan", systemImage: "qrcode.viewfinder") }
@@ -157,7 +161,9 @@ struct UnsyncedRow: View {
                 if change.site != nil || change.kind == "carried" {
                     Text(change.what).font(.callout.weight(.medium)).foregroundStyle(Palette.review)
                 }
-                Text(change.at.ago).font(.caption).foregroundStyle(Palette.onSurfaceVariant)
+                // A copy without its note: when it came here, not when it was saved.
+                Text(change.kind == "carried" ? "Came \(change.at.ago)" : change.at.ago)
+                    .font(.caption).foregroundStyle(Palette.onSurfaceVariant)
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 12)

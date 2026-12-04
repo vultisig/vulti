@@ -1011,7 +1011,8 @@ class AutoSync(
             if (m["member"] != member.id || !key.contentEquals(member.key)) { finish(mapOf("t" to "sync_none")); return }
             val name = (m["name"] as? String)?.trim()?.take(64)?.ifEmpty { null } ?: "a member"
             val kept = try {
-                vaults.keepMemberSaves(decodeAll(m["saves"]).filter { it.size <= MAX_SHARE_SAVE }, member.id) { carriedNote(name) }
+                // `notes` beside `saves`: the member's notes for the owner's devices; the one for this device lists the save here.
+                vaults.keepMemberSaves(Vaults.memberSavesWithNotes(m["saves"], m["notes"]), member.id, ownKey()) { carriedNote(name) }
             } catch (_: Exception) { 0 }
             if (kept > 0) listener.onDeviceSynced(System.currentTimeMillis())
             finish(mapOf("t" to "share_held"))
@@ -1062,6 +1063,8 @@ class AutoSync(
                     if (hello != null || key != null) return
                     val k = m.bytes("key")
                     if (!validKey(k)) { finish(); return }
+                    // Its quick key joins the main vault's peers: the share packages this device seals name it ([VaultSession.sealShare]).
+                    try { if (vaults.isMain(session.vaultBytes)) vaults.rememberPeerKeys(listOf(k), ownKey()) } catch (_: Exception) {}
                     hello = m
                     serveHello()
                 }
@@ -1212,7 +1215,7 @@ class AutoSync(
 
         private fun sendShare(after: Long) {
             val mem = member ?: return
-            val sealed = session.sealShare(mem, myName, after)
+            val sealed = session.sealShare(mem, myName, after, ownKey())
             send(mapOf("t" to "share_package", "package" to B64.encode(sealed.bytes), "version" to sealed.version, "seq" to sealed.seq))
             lastDigest = sealed.digest
             lastSeq = sealed.seq
@@ -1489,7 +1492,9 @@ class AutoSync(
             sentIds = saves.map { it.first }
             send(mapOf("t" to "sync_hello", "mark" to m.mark, "device" to 0, "unlocked" to unlocked, "member" to m.member) + tcField())
             send(mapOf("t" to "share_hello", "name" to myName, "key" to B64.encode(m.key), "member" to m.member,
-                "mark" to m.mark, "seq" to m.seq, "saves" to saves.map { B64.encode(it.second) }))
+                "mark" to m.mark, "seq" to m.seq, "saves" to saves.map { B64.encode(it.second) },
+                // Beside `saves`: each save's notes for the owner's devices ({} for none).
+                "notes" to saves.map { it.notes }))
         }
 
         override fun handle(msg: JsonObject) {

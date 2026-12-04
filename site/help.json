@@ -724,10 +724,10 @@
       "ul": [
        "“Change my weak and reused passwords.” (Mac) Claude Code works through the logins you ticked while you do something else.",
        "“My Dropbox password was in a breach. Change it.” (Mac) Codex changes that one login and nothing else.",
-       "“Use 32 random characters for my bank and email.” (Mac) For sites that limit length or symbols.",
-       "“Reorder last week's groceries.” (Server) Grok bot gets the grocery login from Vulti and signs in.",
+       "“Retire old logins I don't use.” (Mac) Claude Code retires the unused logins you allowed. They stay under Retired if you need one back.",
+       "“Move all my password backup emails to my new email.” (Server) Grok bot signs in to each site you shared with it, using its login from Vulti, and changes the email there.",
        "“Sign me up for the gym's booking site.” (Server) Your agent on a VPS creates the account and saves the login to your vault.",
-       "“Download this month's electricity bill.” (Server) When the site asks for a 2FA code, the bot asks you in its chat."
+       "“Audit all my finance logins to check they have 2FA.” (Server) Grok bot signs in to each bank and broker you shared, checks its security settings, and notes the second factor in Vulti."
       ]
      }
     ],
@@ -974,6 +974,62 @@
      },
      {
       "p": "The extension is Manifest V3 for Chromium browsers and Firefox. On Windows and Linux it reaches the app through a small native-messaging relay."
+     }
+    ]
+   },
+   {
+    "id": "components",
+    "group": "Sharing, moving and devices",
+    "title": "Open-source components",
+    "desc": "Vulti is built on a small set of open-source libraries. Here's what each app includes, and what checking them for known vulnerabilities found.",
+    "use": [
+     {
+      "table": {
+       "head": [
+        "App",
+        "Open-source code it includes"
+       ],
+       "rows": [
+        [
+         "Every app",
+         "The Rust core: RustCrypto (P-256, P-384, SHA-2, HKDF, ChaCha20-Poly1305), libcrux (ML-KEM, ML-DSA) and UniFFI. tailcat from Tailscale, for connections across networks."
+        ],
+        [
+         "Mac, iPhone",
+         "Nothing else. The rest is Apple's own frameworks."
+        ],
+        [
+         "Android",
+         "AndroidX and Jetpack Compose, JNA, ZXing (QR codes) and Tesseract (Scan card, on the device)."
+        ],
+        [
+         "Windows, Linux",
+         "Compose Multiplatform, JNA, ZXing, jmdns and dbus-java, with a bundled Java runtime."
+        ],
+        [
+         "Browser extension",
+         "None."
+        ]
+       ]
+      }
+     },
+     {
+      "p": "Last checked on 4 December 2026. One advisory applies, and its risk is low: a timing issue in a library under P-256 and P-384, explained below. The fix is an upgrade of those libraries."
+     },
+     {
+      "p": "The full list, with versions: [DEPENDENCIES.md](https://github.com/vultisig/vulti/blob/main/docs/DEPENDENCIES.md)."
+     }
+    ],
+    "image": null,
+    "tech": [
+     {
+      "p": "Every Rust crate, Go module and Java library in the apps, with its exact version, was checked against [OSV](https://osv.dev), which collects the RustSec, Go, GitHub and Maven advisory databases."
+     },
+     {
+      "p": "No advisory applies to the apps. The last one, RUSTSEC-2026-0387 in `crypto-bigint` 0.5, which `p256` and `p384` 0.13 used, is fixed by `p256` and `p384` 0.14: some operations meant to run in constant time could take slightly different times for different secret values. Stored vaults, keys and passkeys are unchanged by the upgrade, which known-answer tests check byte for byte."
+     },
+     {
+      "p": "Not covered: C libraries bundled inside Java packages (Tesseract and its image decoders on Android, Skia on Windows and Linux), the operating systems' own frameworks, and problems not yet published."
      }
     ]
    }

@@ -7,6 +7,20 @@
 <meta name="description" content="Every feature of Vulti: what it is, how to use it, and how it works.">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" type="image/png" href="logo.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Vulti">
+<meta property="og:title" content="Vulti docs">
+<meta property="og:description" content="What each Vulti feature does, how to use it, and how it works.">
+<meta property="og:url" content="https://vulti.org/docs.html">
+<meta property="og:image" content="https://vulti.org/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Vulti on two iPhones: a private vault with no servers">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Vulti docs">
+<meta name="twitter:description" content="What each Vulti feature does, how to use it, and how it works.">
+<meta name="twitter:image" content="https://vulti.org/og.png">
+<link rel="canonical" href="https://vulti.org/docs.html">
 <link rel="stylesheet" href="pages.css">
 </head>
 <body>
@@ -27,7 +41,7 @@
   </div>
   <div class="docs">
     <nav class="toc" aria-label="Contents">
-      <b>Getting started</b><a href="#create">Creating a vault</a><a href="#name">The vault name</a><a href="#unlock">Unlocking</a><b>Every day</b><a href="#get">Get</a><a href="#autofill">AutoFill and browsers</a><a href="#locked-save">Saving while locked</a><b>What the vault holds</b><a href="#logins">Logins</a><a href="#passkeys">Passkeys</a><a href="#codes">2FA codes</a><a href="#generator">Password generator</a><a href="#health">Password health</a><a href="#files">Files and photos</a><a href="#items">Cards</a><b>Protection and recovery</b><a href="#decoy">The decoy vault</a><a href="#emergency">Emergency key</a><a href="#lost">Replacing a lost device</a><a href="#activity">Activity</a><a href="#quantum">Post-quantum</a><a href="#limits">What Vulti protects against</a><b>Sharing, moving and devices</b><a href="#sharing">Sharing</a><a href="#agents">AI agents</a><a href="#import">Importing passwords</a><a href="#backup">Backup and export</a><a href="#sync">Syncing and connections</a><a href="#settings">Settings and your devices</a><a href="#platforms">Platforms</a>
+      <b>Getting started</b><a href="#create">Creating a vault</a><a href="#name">The vault name</a><a href="#unlock">Unlocking</a><b>Every day</b><a href="#get">Get</a><a href="#autofill">AutoFill and browsers</a><a href="#locked-save">Saving while locked</a><b>What the vault holds</b><a href="#logins">Logins</a><a href="#passkeys">Passkeys</a><a href="#codes">2FA codes</a><a href="#generator">Password generator</a><a href="#health">Password health</a><a href="#files">Files and photos</a><a href="#items">Cards</a><b>Protection and recovery</b><a href="#decoy">The decoy vault</a><a href="#emergency">Emergency key</a><a href="#lost">Replacing a lost device</a><a href="#activity">Activity</a><a href="#quantum">Post-quantum</a><a href="#limits">What Vulti protects against</a><b>Sharing, moving and devices</b><a href="#sharing">Sharing</a><a href="#agents">AI agents</a><a href="#import">Importing passwords</a><a href="#backup">Backup and export</a><a href="#sync">Syncing and connections</a><a href="#settings">Settings and your devices</a><a href="#platforms">Platforms</a><a href="#components">Open-source components</a>
     </nav>
     <div>
 <section class="feature" id="create">
@@ -356,7 +370,7 @@
   <div class="body noimg">
     <div>
       <h3>How to use</h3>
-      <p><b>Have an agent change your passwords (Mac).</b></p><ol><li>Open <b>Password health</b>. Under <b>Let an agent change them</b>, pick your agent (Claude Code, Codex or Other) and choose <b>Copy prompt</b>.</li><li>Paste the prompt into the agent. It installs Vulti's MCP server and uses your Chrome, Brave or Firefox with the Vulti extension.</li><li>Keep Vulti unlocked. When it asks which logins the agent may change, pick them (weak, reused and old ones start ticked), choose how long (15 minutes to 2 hours) and <b>Allow</b>.</li><li>A banner shows while access lasts. <b>End</b> or locking stops it.</li></ol><p>Each new password shows under pending saves until the agent says the site took it. One left open is yours to <b>Update</b> or reject.</p><p><b>Give a bot its own logins (server).</b> Share the logins as you would with a person, then paste the share code to the bot. <b>Grok bot</b> in Password health gives you a prompt that does this. On its server the bot runs:</p><ul><li><code>curl -fsSL https://github.com/vultisig/vulti/releases/latest/download/vulti-agent-linux-x64.tar.gz | tar xz</code> (on ARM: <code>vulti-agent-linux-arm64.tar.gz</code>)</li><li><code>vulti-agent join '&lt;share code&gt;'</code></li><li><code>vulti-agent mcp</code>, the MCP server its agent connects to</li></ul><p>Confirm with <b>Share</b> when your device asks. The bot can then get, add and edit those logins. Its edits wait for you under pending saves. When a site asks it for a 2FA code, it asks you in its chat.</p><p><b>What you can ask.</b></p><ul><li>“Change my weak and reused passwords.” (Mac) Claude Code works through the logins you ticked while you do something else.</li><li>“My Dropbox password was in a breach. Change it.” (Mac) Codex changes that one login and nothing else.</li><li>“Use 32 random characters for my bank and email.” (Mac) For sites that limit length or symbols.</li><li>“Reorder last week's groceries.” (Server) Grok bot gets the grocery login from Vulti and signs in.</li><li>“Sign me up for the gym's booking site.” (Server) Your agent on a VPS creates the account and saves the login to your vault.</li><li>“Download this month's electricity bill.” (Server) When the site asks for a 2FA code, the bot asks you in its chat.</li></ul>
+      <p><b>Have an agent change your passwords (Mac).</b></p><ol><li>Open <b>Password health</b>. Under <b>Let an agent change them</b>, pick your agent (Claude Code, Codex or Other) and choose <b>Copy prompt</b>.</li><li>Paste the prompt into the agent. It installs Vulti's MCP server and uses your Chrome, Brave or Firefox with the Vulti extension.</li><li>Keep Vulti unlocked. When it asks which logins the agent may change, pick them (weak, reused and old ones start ticked), choose how long (15 minutes to 2 hours) and <b>Allow</b>.</li><li>A banner shows while access lasts. <b>End</b> or locking stops it.</li></ol><p>Each new password shows under pending saves until the agent says the site took it. One left open is yours to <b>Update</b> or reject.</p><p><b>Give a bot its own logins (server).</b> Share the logins as you would with a person, then paste the share code to the bot. <b>Grok bot</b> in Password health gives you a prompt that does this. On its server the bot runs:</p><ul><li><code>curl -fsSL https://github.com/vultisig/vulti/releases/latest/download/vulti-agent-linux-x64.tar.gz | tar xz</code> (on ARM: <code>vulti-agent-linux-arm64.tar.gz</code>)</li><li><code>vulti-agent join '&lt;share code&gt;'</code></li><li><code>vulti-agent mcp</code>, the MCP server its agent connects to</li></ul><p>Confirm with <b>Share</b> when your device asks. The bot can then get, add and edit those logins. Its edits wait for you under pending saves. When a site asks it for a 2FA code, it asks you in its chat.</p><p><b>What you can ask.</b></p><ul><li>“Change my weak and reused passwords.” (Mac) Claude Code works through the logins you ticked while you do something else.</li><li>“My Dropbox password was in a breach. Change it.” (Mac) Codex changes that one login and nothing else.</li><li>“Retire old logins I don't use.” (Mac) Claude Code retires the unused logins you allowed. They stay under Retired if you need one back.</li><li>“Move all my password backup emails to my new email.” (Server) Grok bot signs in to each site you shared with it, using its login from Vulti, and changes the email there.</li><li>“Sign me up for the gym's booking site.” (Server) Your agent on a VPS creates the account and saves the login to your vault.</li><li>“Audit all my finance logins to check they have 2FA.” (Server) Grok bot signs in to each bank and broker you shared, checks its security settings, and notes the second factor in Vulti.</li></ul>
     </div>
 
   </div>
@@ -457,6 +471,30 @@
   <div class="tech">
     <h3>How it works</h3>
     <p>Cryptography and protocol are one Rust core, called through generated Swift and Kotlin bindings. Each app adds its own transport, storage, hardware keys and UI: SwiftUI on Apple, Jetpack Compose on Android, and Compose Multiplatform on Windows and Linux, which reuses the Android engine.</p><p>The extension is Manifest V3 for Chromium browsers and Firefox. On Windows and Linux it reaches the app through a small native-messaging relay.</p>
+  </div>
+</section>
+<section class="feature" id="components">
+  <p class="group">Sharing, moving and devices</p>
+  <h2>Open-source components</h2>
+  <p class="desc">Vulti is built on a small set of open-source libraries. Here's what each app includes, and what checking them for known vulnerabilities found.</p>
+  <div class="body noimg">
+    <div>
+      <h3>How to use</h3>
+      <div class="tablewrap"><table>
+<thead><tr><th>App</th><th>Open-source code it includes</th></tr></thead>
+<tbody>
+<tr><td>Every app</td><td>The Rust core: RustCrypto (P-256, P-384, SHA-2, HKDF, ChaCha20-Poly1305), libcrux (ML-KEM, ML-DSA) and UniFFI. tailcat from Tailscale, for connections across networks.</td></tr>
+<tr><td>Mac, iPhone</td><td>Nothing else. The rest is Apple's own frameworks.</td></tr>
+<tr><td>Android</td><td>AndroidX and Jetpack Compose, JNA, ZXing (QR codes) and Tesseract (Scan card, on the device).</td></tr>
+<tr><td>Windows, Linux</td><td>Compose Multiplatform, JNA, ZXing, jmdns and dbus-java, with a bundled Java runtime.</td></tr>
+<tr><td>Browser extension</td><td>None.</td></tr>
+</tbody></table></div><p>Last checked on 4 December 2026. One advisory applies, and its risk is low: a timing issue in a library under P-256 and P-384, explained below. The fix is an upgrade of those libraries.</p><p>The full list, with versions: <a href="https://github.com/vultisig/vulti/blob/main/docs/DEPENDENCIES.md">DEPENDENCIES.md</a>.</p>
+    </div>
+
+  </div>
+  <div class="tech">
+    <h3>How it works</h3>
+    <p>Every Rust crate, Go module and Java library in the apps, with its exact version, was checked against <a href="https://osv.dev">OSV</a>, which collects the RustSec, Go, GitHub and Maven advisory databases.</p><p>No advisory applies to the apps. The last one, RUSTSEC-2026-0387 in <code>crypto-bigint</code> 0.5, which <code>p256</code> and <code>p384</code> 0.13 used, is fixed by <code>p256</code> and <code>p384</code> 0.14: some operations meant to run in constant time could take slightly different times for different secret values. Stored vaults, keys and passkeys are unchanged by the upgrade, which known-answer tests check byte for byte.</p><p>Not covered: C libraries bundled inside Java packages (Tesseract and its image decoders on Android, Skia on Windows and Linux), the operating systems' own frameworks, and problems not yet published.</p>
   </div>
 </section>
 

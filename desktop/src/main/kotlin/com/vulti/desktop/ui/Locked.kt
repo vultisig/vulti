@@ -219,8 +219,12 @@ private fun UnsyncedLabel(count: Int, a: DesktopActions) {
 }
 
 /** How this computer's own unsynced changes sync, one short line each, in the order shown. */
-fun unsyncedOwnLines(): List<String> = listOf(
-    "Saved on this computer while locked.",
+fun unsyncedOwnLines(carried: Int = 0, of: Int = 0): List<String> = listOf(
+    when (carried) {
+        0 -> "Saved on this computer while locked."
+        of -> "Saved on other devices while locked. This computer holds them for your vault."
+        else -> "Saved while locked, on this computer and on other devices."
+    },
     // Automatic sync first: it needs nothing done here.
     "Syncs when one of your other devices is unlocked nearby, or unlock here.",
 )
@@ -242,7 +246,7 @@ fun UnsyncedScreen(s: Screen.Unsynced, state: UiState, a: DesktopActions) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Gutter).padding(bottom = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
             if (own.isNotEmpty()) {
-                UnsyncedGroup(own, unsyncedOwnLines())
+                UnsyncedGroup(own, unsyncedOwnLines(own.count { it.carried }, own.size))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Word("Unlock", { a.startUnlock() })
                     Word("Scan", { a.startScan() }, icon = Icons.QrScan)
@@ -274,7 +278,8 @@ private fun UnsyncedGroup(changes: List<UnsyncedChange>, lines: List<String>) {
                     if (c.site != null) {
                         Text(c.what, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = reviewAmber)
                     }
-                    if (c.atMs > 0) Text(ago(c.atMs, now), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    // A copy without its note: when it came here, not when it was saved.
+                    if (c.atMs > 0) Text(if (c.kind == "carried") "Came ${ago(c.atMs, now)}" else ago(c.atMs, now), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

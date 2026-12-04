@@ -152,12 +152,13 @@ class DemoActivity : ComponentActivity(), Detached {
         override fun openPending() = push(Screen.Pending)
         override fun openSettings() = push(Screen.SettingsPage)
         override fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?,
-                               loginPage: String, secondFactor: uniffi.vulti_ffi.SecondFactor?, error: (String) -> Unit) {
+                               loginPage: String, secondFactor: uniffi.vulti_ffi.SecondFactor?, label: String?, error: (String) -> Unit) {
             if (!site.contains('.')) return error("Not a site")
             val now = System.currentTimeMillis().toULong() / 1000u
             val old = state.entries.firstOrNull { it.id == id }
-            val e = old?.copy(host = site.trim(), username = username, password = password, notes = notes, quick = quick, updatedAt = now)
-                ?: Entry("demo-${state.entries.size + 1}", site.trim(), username, password, notes, quick, now, now, false)
+            val e = old?.copy(host = site.trim(), username = username, password = password, notes = notes, quick = quick,
+                label = label ?: old.label, updatedAt = now)
+                ?: Entry("demo-${state.entries.size + 1}", site.trim(), username, password, notes, quick, now, now, false, label = label ?: "")
             state = state.copy(entries = state.entries.filter { it.id != e.id } + e)
             stack.clear(); stack.addLast(Screen.VaultList); show(Screen.Detail(e.id))
         }
@@ -302,8 +303,8 @@ class DemoActivity : ComponentActivity(), Detached {
         }
 
         fun fakePending(): List<PendingSave> = listOf(
-            PendingSave("p1", "github.com", "sam.rivera", "new-github-pass", notes = "", savedAt = at(1), matches = listOf("e1"), editOf = null),
-            PendingSave("p2", "shop.example.com", "sam.rivera@example.com", "shop-pass-1", notes = "", savedAt = at(1), matches = emptyList(), editOf = null),
+            PendingSave("p1", "github.com", "sam.rivera", "new-github-pass", notes = "", savedAt = at(1), matches = listOf("e1"), editOf = null, secondFactor = null, keepsPassword = false),
+            PendingSave("p2", "shop.example.com", "sam.rivera@example.com", "shop-pass-1", notes = "", savedAt = at(1), matches = emptyList(), editOf = null, secondFactor = null, keepsPassword = false),
         )
 
         fun unlocked(): UiState = UiState(

@@ -6,6 +6,8 @@ enum EntrySort: String, CaseIterable, Identifiable, Sendable {
     case name = "Name"
     case newest = "Newest"
     case changed = "Recently changed"
+    /// Grouped by label (SPEC.md 6.29), in menu order, No label last.
+    case label = "Label"
     var id: String { rawValue }
 }
 
@@ -107,7 +109,50 @@ enum EntryList {
             return keyed.sorted { $0.e.createdAt != $1.e.createdAt ? $0.e.createdAt > $1.e.createdAt : byName($0, $1) }.map(\.e)
         case .changed:
             return keyed.sorted { $0.e.updatedAt != $1.e.updatedAt ? $0.e.updatedAt > $1.e.updatedAt : byName($0, $1) }.map(\.e)
+        case .label:
+            let order = labelOrder(matching)
+            let rank: (Entry) -> Int = { order[labelOf($0).lowercased()] ?? order.count }
+            return keyed.map { ($0, rank($0.e)) }
+                .sorted { $0.1 != $1.1 ? $0.1 < $1.1 : byName($0.0, $1.0) }.map(\.0.e)
         }
+    }
+
+    // MARK: labels (SPEC.md 6.29)
+
+    /// The built-in labels in menu order: Finance, Work, … Other.
+    static let labels: [String] = loginLabels()
+
+    /// The labels `entries` use and the built-ins, in menu order: the
+    /// built-ins, the user's own A to Z, Other (`labelMenu`).
+    static func labelChoices(_ entries: [Entry]) -> [String] {
+        labelMenu(inUse: entries.map(labelOf).filter { !$0.isEmpty })
+    }
+
+    /// Each label's place in `rows`' menu, by its lowercased text: an own
+    /// label typed in another case groups with it.
+    private static func labelOrder(_ rows: [Entry]) -> [String: Int] {
+        var order: [String: Int] = [:]
+        for (i, l) in labelChoices(rows).enumerated() where order[l.lowercased()] == nil { order[l.lowercased()] = i }
+        return order
+    }
+
+    /// The label `e` is grouped under: a login's own label, built-in or the
+    /// user's own; "" (No label) for a file or an item.
+    static func labelOf(_ e: Entry) -> String {
+        e.file == nil && e.item == nil ? e.label : ""
+    }
+
+    /// `rows` as groups: each label that has rows, in menu order, then No
+    /// label; one group a label whatever its case, whatever order `rows` is
+    /// in (the order inside each kept).
+    static func labelGroups(_ rows: [Entry]) -> [(label: String, entries: [Entry])] {
+        let menu = labelChoices(rows)
+        let order = labelOrder(rows)
+        let by = Dictionary(grouping: rows) { e -> String in
+            let l = labelOf(e)
+            return l.isEmpty ? "" : order[l.lowercased()].map { menu[$0] } ?? ""
+        }
+        return (menu + [""]).compactMap { l in by[l].map { (l, $0) } }
     }
 
     // MARK: long lists (docs/APP-UI.md "Long lists")
@@ -234,11 +279,12 @@ enum EntryList {
     /// `loginPage`: an address the user gave (typed, shared, a CSV row's
     /// URL); kept only as far as `loginPage(_:site:)` keeps it.
     static func new(site: String, username: String, password: String, notes: String = "",
-                    quick: Bool = true, totp: Totp? = nil, loginPage: String = "", now: UInt64 = VaultOps.now()) -> Entry {
+                    quick: Bool = true, totp: Totp? = nil, loginPage: String = "", label: String = "",
+                    now: UInt64 = VaultOps.now()) -> Entry {
         let host = Sites.site(site)
         return Entry(id: VaultOps.newId(), host: host, username: username.trimmingCharacters(in: .whitespaces),
                      password: password, notes: notes, quick: quick, createdAt: now, updatedAt: now, deleted: false, totp: totp,
-                     loginUrl: Self.loginPage(loginPage, site: host))
+                     loginUrl: Self.loginPage(loginPage, site: host), label: label)
     }
 
     /// The login page stored for what the user gave: scheme, host and path
@@ -250,10 +296,11 @@ enum EntryList {
     /// An edit keeps `id` and `createdAt`. A changed password goes into
     /// the login's password history (`withPasswordHistory`).
     /// `loginPage`: what the form's Login page field holds; nil leaves the
-    /// login page as it is.
+    /// login page as it is; `label` nil leaves the label as it is.
     static func edited(_ e: Entry, site: String, username: String, password: String, notes: String, quick: Bool,
-                       totp: Totp? = nil, loginPage: String? = nil, now: UInt64 = VaultOps.now()) -> Entry {
+                       totp: Totp? = nil, loginPage: String? = nil, label: String? = nil, now: UInt64 = VaultOps.now()) -> Entry {
         var x = e
+        if let label { x.label = label }
         x.host = Sites.clean(site)
         if let loginPage { x.loginUrl = Self.loginPage(loginPage, site: x.host) }
         x.username = username.trimmingCharacters(in: .whitespaces)
@@ -267,6 +314,18 @@ enum EntryList {
     /// "Replaced 3 Mar 2026": when an earlier password stopped being used.
     static func replacedLine(_ p: PastPassword) -> String {
         "Replaced \(Date(timeIntervalSince1970: TimeInterval(p.replacedAt)).formatted(date: .abbreviated, time: .omitted))"
+    }
+
+    /// A held save's password line (APP-UI.md "Pending saves"): "New password" only when the
+    /// login never had it. Nil: the same password.
+    static func pendingPasswordLine(_ p: PendingPassword) -> String? {
+        func day(_ t: UInt64) -> String { Date(timeIntervalSince1970: TimeInterval(t)).formatted(date: .abbreviated, time: .omitted) }
+        switch p {
+        case .same: return nil
+        case .earlier(let until): return "Earlier password, used until \(day(until))"
+        case .older(let changed): return "Older password, saved before the change on \(day(changed))"
+        case .new: return "New password"
+        }
     }
 
     /// "N saved logins to review"

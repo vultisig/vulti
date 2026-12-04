@@ -382,6 +382,8 @@ actor QuickTier {
         var entry = EntryList.new(site: host, username: username, password: password, notes: was.notes, quick: true,
                                   totp: was.totp, loginPage: "")
         entry.editOf = before
+        // The password as this device had it: approving keeps the login's own, which may be newer.
+        entry.keepsPassword = password == was.password
         try main.addProposal(entry, noteKey: noteKey)
         UnsyncedReminder.saved(main)
         let credential = Credential(username: username, password: password, totp: was.totp, notes: was.notes)
@@ -414,6 +416,8 @@ actor QuickTier {
         var entry = EntryList.new(site: host, username: was.username, password: was.password, notes: was.notes, quick: true,
                                   totp: t, loginPage: "")
         entry.editOf = was.username
+        // Only the code changes: approving keeps the login's password, which may be newer than this copy.
+        entry.keepsPassword = true
         try main.addProposal(entry, noteKey: noteKey)
         UnsyncedReminder.saved(main)
         let credential = Credential(username: was.username, password: was.password, totp: t.alone ? t : nil, notes: was.notes)

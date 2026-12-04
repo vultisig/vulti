@@ -222,6 +222,13 @@ enum RecordsTest {
         await pg.connect(hAt)
         check(await eventually { phone.store.main.keptMembers().contains { $0.id == mId } },
               "the locked phone learned the member from the unlocked host's package")
+        // The member meets the unlocked Mac: its package carries the vault's devices' keys, the phone's too.
+        let (mg0, _) = AutoSyncTest.guest(m)
+        await mg0.connect(hAt)
+        let phoneKey = try phone.key.publicKey()
+        check(await eventually { m.store.member.peerKeys().contains(phoneKey) },
+              "the member has the owner's devices' keys from the package (\(m.store.member.peerKeys().count))")
+        mg0.closeAll()
         pg.closeAll()
         h.stop()
         a.lock()
@@ -239,8 +246,10 @@ enum RecordsTest {
         try await Task.sleep(nanoseconds: 500_000_000)
         check(m.store.member.queuedSaves().count == 1 && me.count(.removed) == 0 && mg.openSessions == 0,
               "the member keeps its own until an unlocked owner device takes it (share_held ends the session)")
-        let rows = try await phone.quick.unsynced(main: phone.store.main).changes.map { "\($0.title)|\($0.what)" }
-        check(rows.contains("Saved on Rec Member|Not in the vault yet"), "the phone's locked home lists it as saved on the member: \(rows)")
+        let changes = try await phone.quick.unsynced(main: phone.store.main).changes
+        let rows = changes.map { "\($0.title)|\($0.username)|\($0.what)" }
+        check(rows.contains("member.example|mm|Added") && changes.allSatisfy(\.carried),
+              "the phone's locked home says what the member saved, from the note the member sealed to it: \(rows)")
         ph.stop()
 
         // At the phone's unlock the member's save waits for the member checks, then joins.

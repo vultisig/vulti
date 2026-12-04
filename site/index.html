@@ -9,13 +9,21 @@
 <meta name="theme-color" content="#fcfaf6" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#12100d" media="(prefers-color-scheme: dark)">
 <link rel="icon" type="image/png" href="logo.png">
-<link rel="apple-touch-icon" href="logo.png">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Vulti — a private vault with no servers">
-<meta property="og:description" content="Passwords, passkeys, files, notes and 2FA codes. No servers, no master password: it opens with two of your own devices.">
-<!-- og:image must be an absolute URL once the site has a domain -->
-<meta property="og:image" content="logo.png">
-<meta name="twitter:card" content="summary">
+<meta property="og:site_name" content="Vulti">
+<meta property="og:title" content="Vulti: a private vault with no servers">
+<meta property="og:description" content="Passwords, passkeys, files and 2FA codes that open with two of your own devices. No servers, no account, no master password. Post-quantum, built for AI agents, open source.">
+<meta property="og:url" content="https://vulti.org/">
+<meta property="og:image" content="https://vulti.org/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Vulti on two iPhones: a private vault with no servers">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Vulti: a private vault with no servers">
+<meta name="twitter:description" content="Passwords, passkeys, files and 2FA codes that open with two of your own devices. No servers, no account, no master password. Post-quantum, built for AI agents, open source.">
+<meta name="twitter:image" content="https://vulti.org/og.png">
+<link rel="canonical" href="https://vulti.org/">
+<link rel="apple-touch-icon" href="logo.png">
 <style>
   :root {
     --bg: #fcfaf6; --panel: #ffffff; --line: #e7dfd2; --text: #231c13; --muted: #6b5f50;
@@ -268,11 +276,11 @@ vulti-agent mcp</div>
       <h3>What you can ask</h3>
       <ul class="ex">
         <li><q>Change my weak and reused passwords.</q><span class="k">Mac</span>Claude Code works through the logins you ticked while you do something else.</li>
-        <li><q>Reorder last week's groceries.</q><span class="k">Server</span>Grok bot gets the grocery login from Vulti and signs in.</li>
+        <li><q>Move all my password backup emails to my new email.</q><span class="k">Server</span>Grok bot signs in to each site you shared with it, using its login from Vulti, and changes the email there.</li>
         <li><q>My Dropbox password was in a breach. Change it.</q><span class="k">Mac</span>Codex changes that one login and nothing else.</li>
         <li><q>Sign me up for the gym's booking site.</q><span class="k">Server</span>Your agent on a VPS creates the account and saves the login to your vault.</li>
-        <li><q>Use 32 random characters for my bank and email.</q><span class="k">Mac</span>For sites that limit length or symbols.</li>
-        <li><q>Download this month's electricity bill.</q><span class="k">Server</span>When the site asks for a 2FA code, the bot asks you in its chat.</li>
+        <li><q>Retire old logins I don't use.</q><span class="k">Mac</span>Claude Code retires the unused logins you allowed. They stay under Retired if you need one back.</li>
+        <li><q>Audit all my finance logins to check they have 2FA.</q><span class="k">Server</span>Grok bot signs in to each bank and broker you shared, checks its security settings, and notes the second factor in Vulti.</li>
       </ul>
     </div>
     <figure class="diagram">
@@ -337,7 +345,7 @@ vulti-agent mcp</div>
       <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h13"/></svg></span><b>Password generator</b><span>Generates passwords of two to five random words and shows how long each would take to guess.</span></li>
       <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v3h16v-3"/></svg></span><b>Import and backup</b><span>Imports a CSV file from Apple Passwords, Safari or Chrome, or takes logins straight from Apple's Passwords app. Makes an encrypted backup that only your vault can open, and exports your passwords as a CSV file if you want to leave.</span></li>
       <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg></span><b>Post-quantum encryption</b><span>Every key is hybrid, classical and post-quantum, so a vault stays closed even if today's elliptic curves are broken by a quantum computer or by new math. <a href="#quantum">How it works</a></span></li>
-      <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg></span><b>Open source</b><span>The apps, the browser extension and the cryptography are public under the Apache 2.0 licence. Every platform uses the same Rust core.</span></li>
+      <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg></span><b>Open source</b><span>The apps, the browser extension and the cryptography are public under the Apache 2.0 licence. Every platform uses the same Rust core. <a href="docs.html#components">What's inside</a></span></li>
     </ul>
   </div>
 </section>

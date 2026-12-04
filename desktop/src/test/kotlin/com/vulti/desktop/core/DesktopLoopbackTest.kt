@@ -406,6 +406,31 @@ class DesktopLoopbackTest : LoopbackHarness() {
         lockBoth(d, a)
     }
 
+    @Test fun folderSaveCarriesItsNotes() {
+        // A member account's save in `inbox/<mark>/` with its `.notes` for the owner's devices: read with it (cleaned), deleted with it.
+        if (LocalSocket.isWindows) return
+        val root = Files.createTempDirectory("vshared").resolve("Vulti")
+        val owners = TestOwners()
+        val names = mapOf(7001L to "Owner Account", 7002L to "Member Account")
+        val member = SharedFolder(root, owners.account(7002, names))
+        val owner = SharedFolder(root, owners.account(7001, names))
+        val mark = "0123456789abcdef"
+        val id = "00112233445566aa"
+        member.deliver(byteArrayOf(1, 2, 3), mark, mapOf(id to "c2VhbGVk", "not-a-key-id" to "eA==", "ffeeddccbbaa9988" to "x".repeat(1025)))
+        member.deliver(byteArrayOf(4, 5, 6), mark)
+        val saves = owner.inbox(mark, setOf(7002))
+        assertEquals(2, saves.size)
+        val withNotes = saves.single { it.save.contentEquals(byteArrayOf(1, 2, 3)) }
+        assertEquals(mapOf(id to "c2VhbGVk"), withNotes.notes, "only well-formed notes are kept")
+        assertTrue(Files.exists(withNotes.notesFile) && withNotes.notesFile.fileName.toString() ==
+            withNotes.file.fileName.toString().removeSuffix(".bin") + ".notes")
+        val plain = saves.single { it.save.contentEquals(byteArrayOf(4, 5, 6)) }
+        assertTrue(plain.notes.isEmpty() && !Files.exists(plain.notesFile), "a save without notes has no .notes")
+        assertTrue(owner.inbox(mark, setOf(7001)).isEmpty(), "another account's saves are not read")
+        saves.forEach { owner.removeSave(it) }
+        assertTrue(!Files.exists(withNotes.file) && !Files.exists(withNotes.notesFile), "the .notes goes with its .bin")
+    }
+
     @Test fun sharingWithAnotherAccount() {
         // Accounts on one computer through a shared folder: POSIX owners and modes (Windows has its own, untested here).
         if (LocalSocket.isWindows) return
@@ -503,12 +528,12 @@ class DesktopLoopbackTest : LoopbackHarness() {
         acct.screen<Screen.Home>("saved") { it.note == "Saved. Owner Account gets it at their next unlock." }
         val inbox = folder.inbox(mark, setOf(7002))
         assertEquals(1, inbox.size)
-        assertEquals("rw-r--r--", fileMode(inbox.single().first))
+        assertEquals("rw-r--r--", fileMode(inbox.single().file))
         assertTrue(acct.model.vaults.sharedSaves().isEmpty(), "and leaves the account's own inbox")
         d.model.cameToFront()
         val took = d.await("taken in") { login(it.entries, "acct-new.example") != null }
         assertTrue(login(took.entries, "acct-new.example")!!.id in took.sharedIds)
-        assertTrue(eventually { !Files.exists(inbox.single().first) }, "the inbox file is deleted")
+        assertTrue(eventually { !Files.exists(inbox.single().file) }, "the inbox file is deleted")
 
         // A .removed not owned by the owner is ignored; the owner's makes the account leave.
         Files.write(folder.removedFile(7002, mark), ByteArray(0))
@@ -560,6 +585,25 @@ class DesktopLoopbackTest : LoopbackHarness() {
         // The options were kept.
         val again = Desk(net, "Again", dir = d.dir).also { desks += it }
         assertEquals(GenStyle(2, false, false), again.state.genStyle)
+    }
+
+    @Test fun lockedEditOfUsernameAndNotesSaysNoNewPassword() {
+        val (d, a, _) = newVault()
+        d.model.saveEntry(null, "site.com", "old", "p0", "old notes", true, null)
+        d.screen<Screen.Detail>("saved")
+        d.lock()
+        d.model.get("site.com")
+        val found = d.screen<Screen.Home>("found") { it.found != null }.found!!.logins.single()
+        d.model.editLocked(found)
+        val form = d.screen<Screen.AddLocked>("edit") { it.edit }
+        d.model.saveLocked("site.com", "new", form.password, "new notes")
+        d.screen<Screen.Home>("saved edit") { it.note == "Saved. Approve it at next unlock." }
+        unlockHosted(d, a)
+        val pending = d.await("pending") { it.pending.isNotEmpty() }
+        val p = pending.pending.single()
+        assertTrue(p.keepsPassword, "the form's password was left alone")
+        assertEquals(listOf("old → new", "Notes: new notes"), pendingChanges(p, pending.entries))
+        lockBoth(d, a)
     }
 
     @Test fun desktopJoinsByScanningAPhonesShareCode() {

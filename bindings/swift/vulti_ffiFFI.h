@@ -1136,6 +1136,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_base64url(RustBuffer data, RustCallStatus *_
 uint32_t uniffi_vulti_ffi_fn_func_changed_since(RustBuffer entries, uint64_t seen, RustBuffer mine, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CLEAN_LABEL
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CLEAN_LABEL
+RustBuffer uniffi_vulti_ffi_fn_func_clean_label(RustBuffer text, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CREATE_VAULT_UNLOCKED
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CREATE_VAULT_UNLOCKED
 RustBuffer uniffi_vulti_ffi_fn_func_create_vault_unlocked(uint64_t share, RustCallStatus *_Nonnull out_status
@@ -1268,6 +1273,22 @@ RustBuffer uniffi_vulti_ffi_fn_func_item_search_text(RustBuffer item, RustCallSt
 RustBuffer uniffi_vulti_ffi_fn_func_item_title(RustBuffer item, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_LABEL_MENU
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_LABEL_MENU
+RustBuffer uniffi_vulti_ffi_fn_func_label_menu(RustBuffer in_use, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_LOGIN_LABEL_NAME
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_LOGIN_LABEL_NAME
+RustBuffer uniffi_vulti_ffi_fn_func_login_label_name(RustBuffer label, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_LOGIN_LABELS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_LOGIN_LABELS
+RustBuffer uniffi_vulti_ffi_fn_func_login_labels(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_LOGINS_CSV
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_LOGINS_CSV
 RustBuffer uniffi_vulti_ffi_fn_func_logins_csv(RustBuffer entries, RustCallStatus *_Nonnull out_status
@@ -1391,6 +1412,11 @@ uint32_t uniffi_vulti_ffi_fn_func_password_bits(RustBuffer style, RustCallStatus
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PASSWORD_STRENGTH
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PASSWORD_STRENGTH
 RustBuffer uniffi_vulti_ffi_fn_func_password_strength(RustBuffer style, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PENDING_PASSWORD
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PENDING_PASSWORD
+RustBuffer uniffi_vulti_ffi_fn_func_pending_password(RustBuffer save, RustBuffer current, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_QR_WITH_TAILCAT
@@ -1907,6 +1933,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_changed_since(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CLEAN_LABEL
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CLEAN_LABEL
+uint16_t uniffi_vulti_ffi_checksum_func_clean_label(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CREATE_VAULT_UNLOCKED
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CREATE_VAULT_UNLOCKED
 uint16_t uniffi_vulti_ffi_checksum_func_create_vault_unlocked(void
@@ -2057,6 +2089,24 @@ uint16_t uniffi_vulti_ffi_checksum_func_item_title(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_LABEL_MENU
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_LABEL_MENU
+uint16_t uniffi_vulti_ffi_checksum_func_label_menu(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_LOGIN_LABEL_NAME
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_LOGIN_LABEL_NAME
+uint16_t uniffi_vulti_ffi_checksum_func_login_label_name(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_LOGIN_LABELS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_LOGIN_LABELS
+uint16_t uniffi_vulti_ffi_checksum_func_login_labels(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_LOGINS_CSV
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_LOGINS_CSV
 uint16_t uniffi_vulti_ffi_checksum_func_logins_csv(void
@@ -2198,6 +2248,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_password_bits(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PASSWORD_STRENGTH
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PASSWORD_STRENGTH
 uint16_t uniffi_vulti_ffi_checksum_func_password_strength(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PENDING_PASSWORD
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PENDING_PASSWORD
+uint16_t uniffi_vulti_ffi_checksum_func_pending_password(void
     
 );
 #endif

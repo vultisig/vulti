@@ -59,7 +59,12 @@ class VaultSession(
     val listeners = CopyOnWriteArrayList<Listener>()
 
     @Volatile var contents: VaultContents = VaultContents(emptyList(), emptyList(), 0u, 0u)
-        private set
+        private set(value) {
+            field = value
+            LabelChoices.inUse = value.entries.mapNotNull { e ->
+                e.label.takeIf { it.isNotEmpty() && !e.deleted && e.file == null && e.item == null }
+            }.distinct()
+        }
     @Volatile var isLocked = false
         private set
     /**
@@ -350,10 +355,10 @@ class VaultSession(
      * [loginUrl]: the login page (SPEC.md 6.20), already through `normalizeLoginUrl`.
      */
     fun add(host: String, username: String, password: String, notes: String, quick: Boolean = true,
-            totp: Totp? = null, loginUrl: String? = null, secondFactor: SecondFactor? = null): Entry {
+            totp: Totp? = null, loginUrl: String? = null, secondFactor: SecondFactor? = null, label: String = ""): Entry {
         val t = now()
         val e = Entry(newEntryId(), host, username, password, notes, quick, t, t, false, totp = totp, loginUrl = loginUrl,
-            secondFactor = secondFactor)
+            secondFactor = secondFactor, label = label)
         mutate { log.add(unlocked.sealEntry(vault, e)) }
         return e
     }
@@ -370,13 +375,14 @@ class VaultSession(
 
     /**
      * Edit keeps id and createdAt. A changed password goes into the login's password history.
-     * The login page stays as it is unless [loginUrl] is given (null removes it).
+     * The login page stays as it is unless [loginUrl] is given (null removes it); the label unless [label] is given.
      */
     fun edit(old: Entry, host: String, username: String, password: String, notes: String, quick: Boolean,
-             totp: Totp? = null, loginUrl: String? = old.loginUrl, secondFactor: SecondFactor? = old.secondFactor): Entry {
+             totp: Totp? = null, loginUrl: String? = old.loginUrl, secondFactor: SecondFactor? = old.secondFactor,
+             label: String = old.label): Entry {
         val t = now()
         val e = withPasswordHistory(old, old.copy(host = host, username = username, password = password, notes = notes, quick = quick,
-            totp = totp, loginUrl = loginUrl, secondFactor = secondFactor, updatedAt = maxOf(t, old.updatedAt + 1u), deleted = false), t)
+            totp = totp, loginUrl = loginUrl, secondFactor = secondFactor, label = label, updatedAt = maxOf(t, old.updatedAt + 1u), deleted = false), t)
         mutate { log.add(unlocked.sealEntry(vault, e)) }
         return e
     }
@@ -393,6 +399,16 @@ class VaultSession(
     fun setSecondFactor(old: Entry, f: SecondFactor?): Entry {
         val t = now()
         val e = old.copy(secondFactor = f, updatedAt = maxOf(t, old.updatedAt + 1u))
+        mutate { log.add(unlocked.sealEntry(vault, e)) }
+        return e
+    }
+
+    /** A login's label (`loginLabels`, "" for none), set or cleared. Nothing else changes. */
+    fun setLabel(old: Entry, label: String): Entry {
+        val t = now()
+        // As typed: a built-in's name gives the built-in; too long is refused.
+        val clean = uniffi.vulti_ffi.cleanLabel(label) ?: throw ProtocolException("a label is 24 characters at most")
+        val e = old.copy(label = clean, updatedAt = maxOf(t, old.updatedAt + 1u))
         mutate { log.add(unlocked.sealEntry(vault, e)) }
         return e
     }
@@ -670,17 +686,28 @@ class VaultSession(
     /** A sealed package with its `seq` and the `sharedDigest` it was built from (a member's `synced`, a Mac member's `sent`). */
     class SealedShare(val bytes: ByteArray, val seq: Long, val digest: String, val version: Long = 0)
 
-    /** [sharePackage], and what the owner records about it: both from the same state and entries. */
-    fun sealShare(member: SharedMember, from: String, after: Long = 0): SealedShare {
+    /**
+     * [sharePackage], and what the owner records about it: both from the same
+     * state and entries. [ownKey]: this device's quick key, public half; with
+     * the main vault's other devices it heard, the package's `noteKeys`, so
+     * the member's locked saves carry their details to a locked owner device.
+     */
+    fun sealShare(member: SharedMember, from: String, after: Long = 0, ownKey: ByteArray? = null): SealedShare {
         val (state, entries, version) = synchronized(lock) {
             if (isLocked) throw LockedException()
             Triple(sharedState(), contents.entries, log.version())
         }
         val roster = slot.state!!.roster.map { (id, key) -> id.toUByte() to key }.toMap()
         val seq = maxOf(clock(), after + 1)
-        val pkg = SharePackage(vaultBytes, roster, from, member.id, seq.toULong(), sharedLogins(state, entries), version)
+        val pkg = SharePackage(vaultBytes, roster, from, member.id, seq.toULong(), sharedLogins(state, entries), version, noteKeys(ownKey))
         return SealedShare(sealSharePackage(member.key, pkg), seq, sharedDigest(state, entries), version.toLong())
     }
+
+    /** This device's quick key and the main vault's other devices' (at most [Vaults.MAX_PEERS]); none on failure. */
+    private fun noteKeys(ownKey: ByteArray?): List<ByteArray> = try {
+        val peers = activity?.takeIf { it.isMain(vaultBytes) }?.peerKeys().orEmpty()
+        (listOfNotNull(ownKey?.takeIf(Vaults::isDeviceKey)) + peers).distinctBy { hex(it) }.take(Vaults.MAX_PEERS)
+    } catch (_: Exception) { emptyList() }
 
     /**
      * A member's tracking (`lastSeen`, `synced`, `sent`, `sentSeq`), as

@@ -198,6 +198,12 @@ pub struct PendingSave {
     /// an Update also sets the username and notes. `None` for a locked Add,
     /// whose Update changes only the password.
     pub edit_of: Option<String>,
+    /// The second factor an edit names (an agent's, SPEC.md 6.28); an
+    /// Update sets it. `None`: the login keeps its own.
+    pub second_factor: Option<crate::vault::SecondFactor>,
+    /// A locked Edit that left the password as it was: an Update keeps the
+    /// login's password, whatever `password` (the editing device's copy) is.
+    pub keeps_password: bool,
     /// When the saving device says it was saved (not trusted for ordering).
     pub saved_at: u64,
     /// Ids of the existing entries for the same site and username.
@@ -526,6 +532,7 @@ fn accepted(record: &str, proposal: &Entry, now: u64) -> Entry {
         created_at: now,
         updated_at: now,
         edit_of: None,
+        keeps_password: false,
         password_history: Vec::new(),
         login_url: crate::login_page::of_proposal(proposal),
         // A locked device's piece of a code (from its quick store) is not
@@ -718,6 +725,7 @@ impl UnlockedVault {
                 proposal_key(&p.entry).unwrap_or_else(|| (format!("\u{0}{i}"), String::new()));
             groups.entry(key).or_default().push(p);
         }
+        let mut relabel: Vec<(String, String)> = Vec::new();
         for (key, mut group) in groups {
             let matches: Vec<&Entry> = live
                 .iter()
@@ -746,16 +754,39 @@ impl UnlockedVault {
             let ids: Vec<String> = matches.iter().map(|e| e.id.clone()).collect();
             for p in group {
                 // Nothing to change: already the stored password (and, for an
-                // edit, username and notes).
+                // edit, username, notes and any second factor it names).
                 // A Retire: nothing to do when the login is already retired.
                 let retire = is_retire(&p.entry);
+                let keeps = p.entry.keeps_password && p.entry.edit_of.is_some();
+                // A label (SPEC.md 6.29) from a locked Edit that changes
+                // nothing else is applied at once: it is not a secret and
+                // changes nothing the login does, so an agent can label a
+                // vault without a review per login.
+                // A label a locked device sent goes in cleaned, as one typed here.
+                let label = crate::vault::clean_label(&p.entry.label).unwrap_or_default();
+                if !retire && p.entry.edit_of.is_some() && !label.is_empty() {
+                    if let Some(e) = matches.iter().find(|e| {
+                        (keeps || e.password == p.entry.password)
+                            && e.username == p.entry.username
+                            && e.notes == p.entry.notes
+                    }) {
+                        if e.label != label {
+                            relabel.push((e.id.clone(), label.clone()));
+                        }
+                        drop.push(p.record);
+                        continue;
+                    }
+                }
                 let same = |e: &&Entry| {
                     if retire {
                         return e.retired_at != 0;
                     }
-                    e.password == p.entry.password
+                    (keeps || e.password == p.entry.password)
                         && (p.entry.edit_of.is_none()
-                            || (e.username == p.entry.username && e.notes == p.entry.notes))
+                            || (e.username == p.entry.username
+                                && e.notes == p.entry.notes
+                                && (p.entry.second_factor.is_none()
+                                    || e.second_factor == p.entry.second_factor)))
                 };
                 if matches.iter().any(same) {
                     drop.push(p.record);
@@ -766,6 +797,8 @@ impl UnlockedVault {
                         username: p.entry.username,
                         password: p.entry.password,
                         notes: p.entry.notes,
+                        second_factor: p.entry.second_factor.filter(|_| p.entry.edit_of.is_some()),
+                        keeps_password: keeps,
                         edit_of: p.entry.edit_of,
                         saved_at: p.entry.updated_at,
                         matches: ids.clone(),
@@ -775,6 +808,17 @@ impl UnlockedVault {
             }
         }
 
+        for (id, label) in relabel {
+            if let Some(e) = live.iter_mut().find(|e| e.id == id) {
+                let entry = Entry {
+                    label,
+                    updated_at: now.max(e.updated_at + 1),
+                    ..e.clone()
+                };
+                self.write(vault, log, &entry, rng)?;
+                *e = entry;
+            }
+        }
         let drop: Vec<String> = drop.into_iter().collect();
         log.retire_all(self, &drop, rng)?;
         live.sort_by(|a, b| (&a.host, &a.username, &a.id).cmp(&(&b.host, &b.username, &b.id)));
@@ -857,7 +901,13 @@ impl UnlockedVault {
                 // quick-tier setting.
                 let edit = proposal.entry.edit_of.is_some();
                 let mut entry = Entry {
-                    password: proposal.entry.password.clone(),
+                    // An edit that left the password alone keeps the login's:
+                    // the editing device's copy may be older.
+                    password: if edit && proposal.entry.keeps_password {
+                        current.password.clone()
+                    } else {
+                        proposal.entry.password.clone()
+                    },
                     username: if edit {
                         proposal.entry.username.clone()
                     } else {
@@ -873,6 +923,11 @@ impl UnlockedVault {
                         proposal.entry.second_factor.clone()
                     } else {
                         current.second_factor.clone()
+                    },
+                    // So does a label it names (SPEC.md 6.29).
+                    label: match crate::vault::clean_label(&proposal.entry.label) {
+                        Some(l) if edit && !l.is_empty() => l,
+                        _ => current.label.clone(),
                     },
                     updated_at: now.max(current.updated_at + 1),
                     ..current.clone()

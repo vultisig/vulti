@@ -19,12 +19,12 @@ generate the final text.
 
 | Family | Crates | Licence | Notes |
 |---|---|---|---|
-| RustCrypto | p256, ecdsa, elliptic-curve, primeorder, sha2, sha1, hkdf, hmac, chacha20, chacha20poly1305, poly1305, aead, cipher, digest, crypto-bigint, ff, group, sec1, der, spki, pkcs8, signature, rfc6979, base16ct, base64ct, pem-rfc7468, const-oid, crypto-common, block-buffer, inout, universal-hash, opaque-debug, cpufeatures, serdect, zeroize | MIT OR Apache-2.0 | Choose MIT or Apache-2.0; include the text and the copyright lines. |
+| RustCrypto | p256, p384, ecdsa, elliptic-curve, primeorder, primefield, hash2curve, wnaf, hybrid-array, ctutils, cmov, cpubits, sha2, sha1, hkdf, hmac, chacha20, chacha20poly1305, poly1305, aead, cipher, digest, crypto-bigint, ff, group, sec1, der, spki, pkcs8, signature, rfc6979, base16ct, base64ct, pem-rfc7468, const-oid, crypto-common, block-buffer, inout, universal-hash, opaque-debug, cpufeatures, serdect, zeroize | MIT OR Apache-2.0 | Choose MIT or Apache-2.0; include the text and the copyright lines. |
 | dalek | subtle | BSD-3-Clause | Notice required in binaries. |
 | serde | serde, serde_core, serde_json, itoa, (serde_derive at build) | MIT OR Apache-2.0 | |
 | UniFFI runtime | uniffi, uniffi_core (+ macros, bindgen at build) | **MPL-2.0** | The generated `bindings/swift/vulti_ffi.swift` and `bindings/kotlin/.../vulti_ffi.kt` contain UniFFI template code. MPL-2.0: tell users where the source of MPL files is available (a link to the uniffi-rs repo at v0.33.0 is enough if unmodified). |
 | Public Suffix List | psl 2.1.x, psl-types | MIT/Apache-2.0 (crate); the embedded list data is **MPL-2.0** (Mozilla) | Same MPL notice as above. |
-| Misc | rand_core, getrandom, base32, hex, thiserror, once_cell, cfg-if, libc, bytes, anyhow, log, static_assertions, generic-array (MIT), typenum, unicode-ident (MIT/Apache + Unicode-3.0) | MIT / Apache-2.0 / Unicode-3.0 | |
+| Misc | rand_core, getrandom, num-traits, base32, hex, thiserror, once_cell, cfg-if, libc, bytes, anyhow, log, static_assertions, generic-array (MIT), typenum, unicode-ident (MIT/Apache + Unicode-3.0) | MIT / Apache-2.0 / Unicode-3.0 | |
 | Windows relay | uds_windows | MIT | Windows build of vulti-relay only. |
 | BIP-39 English word list | `crates/vulti-core/src/words/bip39-english.txt` (from bitcoin/bips) | [OWNER: verify; the bips repo states the licence per BIP] | Used by the password generator. |
 
