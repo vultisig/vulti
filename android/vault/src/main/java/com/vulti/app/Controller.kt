@@ -2192,6 +2192,14 @@ class Controller private constructor(context: Context) {
     private fun derived(v: VaultSession): Derived {
         val c = v.contents
         derived?.let { if (it.vault === v && it.contents === c) return it }
+        // On the main thread (a render) never: the digest waits for the vault, which a first
+        // reconcile holds for a second or more. The last one made for this vault, or nothing
+        // shared yet, until the change's own thread has made it and renders again.
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            derived?.let { if (it.vault === v) return it }
+            io.execute { if (vault === v) { derived(v); data() } }
+            return Derived(v, c, v.decoyIds(), emptySet(), "")
+        }
         return Derived(v, c, v.decoyIds(),
             try { v.sharedIds() } catch (e: Exception) { emptySet() },
             try { v.currentSharedDigest() } catch (e: Exception) { "" }).also { derived = it }

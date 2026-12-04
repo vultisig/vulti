@@ -125,18 +125,35 @@ class VaultState(
         return Pins.same(a, b)
     }
 
-    fun toBlob(): ByteArray = Json.write(mapOf(
-        "v" to 1,
-        "share" to B64.encode(share),
-        "vault" to B64.encode(vault),
-        "log" to B64.encode(log),
-        "roster" to roster.toSortedMap().mapKeys { it.key.toString() }.mapValues { B64.encode(it.value) },
-        "names" to names.toSortedMap().mapKeys { it.key.toString() },
-        "addrs" to addrs.toSortedMap().mapKeys { it.key.toString() },
-    ) + (keyUnchecked?.let { mapOf("key_unchecked" to it.toLong()) } ?: emptyMap())
-        + (if (tcs.isEmpty()) emptyMap() else mapOf("tcs" to Tailcat.wire(tcs)))
-        + (if (recent.isEmpty()) emptyMap() else mapOf("recent" to recent.toSortedMap()))
-        + (backup?.let { mapOf("backup" to it.json()) } ?: emptyMap())).toByteArray(Charsets.UTF_8)
+    /**
+     * The blob as bytes. The key share, vault and log (megabytes of log) go
+     * in as base64 bytes, copied whole: building them as one JSON string took
+     * seconds on a phone, at every save. The rest is written as JSON.
+     */
+    fun toBlob(): ByteArray {
+        val enc = java.util.Base64.getEncoder()
+        val big = listOf("share" to enc.encode(share), "vault" to enc.encode(vault), "log" to enc.encode(log))
+        val rest = Json.write(mapOf("v" to 1,
+            "roster" to roster.toSortedMap().mapKeys { it.key.toString() }.mapValues { B64.encode(it.value) },
+            "names" to names.toSortedMap().mapKeys { it.key.toString() },
+            "addrs" to addrs.toSortedMap().mapKeys { it.key.toString() },
+        ) + (keyUnchecked?.let { mapOf("key_unchecked" to it.toLong()) } ?: emptyMap())
+            + (if (tcs.isEmpty()) emptyMap() else mapOf("tcs" to Tailcat.wire(tcs)))
+            + (if (recent.isEmpty()) emptyMap() else mapOf("recent" to recent.toSortedMap()))
+            + (backup?.let { mapOf("backup" to it.json()) } ?: emptyMap())).toByteArray(Charsets.UTF_8)
+        // {"share":"…","vault":"…","log":"…",  then the rest without its "{".
+        val heads = big.map { (k, _) -> "\"$k\":\"".toByteArray(Charsets.UTF_8) }
+        val out = ByteArray(1 + big.indices.sumOf { heads[it].size + big[it].second.size + 2 } + rest.size - 1)
+        var at = 0
+        out[at++] = '{'.code.toByte()
+        for (i in big.indices) {
+            heads[i].copyInto(out, at); at += heads[i].size
+            big[i].second.copyInto(out, at); at += big[i].second.size
+            out[at++] = '"'.code.toByte(); out[at++] = ','.code.toByte()
+        }
+        rest.copyInto(out, at, 1)
+        return out
+    }
 
     companion object {
         fun fromBlob(plain: ByteArray): VaultState {

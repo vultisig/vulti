@@ -59,10 +59,30 @@ object Json {
         }
     }
 
+    /** A character a string cannot hold as it is: a quote, a backslash, or a control character. */
+    private val special = java.util.regex.Pattern.compile("[\"\\\\\\x00-\\x1f]")
+
+    /**
+     * Runs of characters that need no escape go out whole, found by the
+     * platform's matcher: a vault's blob is megabytes of base64, and a loop
+     * over its characters here takes seconds in a debug build on a phone.
+     */
     private fun str(s: String, out: StringBuilder) {
+        out.ensureCapacity(out.length + s.length + 2)
         out.append('"')
-        for (c in s) {
-            when (c) {
+        var from = 0
+        // A short string (most of them: ids, names) is quicker to look over here than to give a matcher.
+        val m = if (s.length < 256) null else special.matcher(s)
+        var k = 0
+        while (true) {
+            val i = if (m != null) { if (m.find()) m.start() else break } else {
+                while (k < s.length && s[k] >= ' ' && s[k] != '"' && s[k] != '\\') k++
+                if (k == s.length) break
+                k++
+            }
+            out.append(s.substring(from, i))
+            from = i + 1
+            when (val c = s[i]) {
                 '"' -> out.append("\\\"")
                 '\\' -> out.append("\\\\")
                 '\n' -> out.append("\\n")
@@ -70,15 +90,30 @@ object Json {
                 '\t' -> out.append("\\t")
                 '\b' -> out.append("\\b")
                 '\u000C' -> out.append("\\f")
-                else -> if (c < ' ') out.append(String.format("\\u%04x", c.code)) else out.append(c)
+                else -> out.append(String.format("\\u%04x", c.code))
             }
         }
+        out.append(if (from == 0) s else s.substring(from))
         out.append('"')
     }
 
     private class Parser(val s: String) {
         var i = 0
         var depth = 0
+
+        /**
+         * One matcher for the whole text, only ever moved forward: a restart
+         * at each string (find(i)) copies the text again on Android, which
+         * made a summary of a few thousand ids take seconds.
+         */
+        private val m = special.matcher(s)
+        private var next = -1
+
+        /** Where the first quote, backslash or control character at or after [from] is, or -1. */
+        fun special(from: Int): Int {
+            while (next != Int.MAX_VALUE && next < from) next = if (m.find()) m.start() else Int.MAX_VALUE
+            return if (next == Int.MAX_VALUE) -1 else next
+        }
 
         fun ws() {
             while (i < s.length && (s[i] == ' ' || s[i] == '\n' || s[i] == '\r' || s[i] == '\t')) i++
@@ -153,28 +188,32 @@ object Json {
 
         fun string(): String {
             i++
-            val b = StringBuilder()
+            // Runs with no escape are taken whole (a string with none is one substring), as in `str`.
+            var b: StringBuilder? = null
+            var from = i
             while (true) {
-                if (i >= s.length) fail("unterminated string")
+                i = special(i).takeIf { it >= 0 } ?: fail("unterminated string")
                 val c = s[i++]
                 when {
-                    c == '"' -> return b.toString()
+                    c == '"' -> return b?.append(s.substring(from, i - 1))?.toString() ?: s.substring(from, i - 1)
                     c == '\\' -> {
+                        val out = b ?: StringBuilder().also { b = it }
+                        out.append(s.substring(from, i - 1))
                         if (i >= s.length) fail("bad escape")
                         when (val e = s[i++]) {
-                            '"' -> b.append('"'); '\\' -> b.append('\\'); '/' -> b.append('/')
-                            'b' -> b.append('\b'); 'f' -> b.append('\u000C'); 'n' -> b.append('\n')
-                            'r' -> b.append('\r'); 't' -> b.append('\t')
+                            '"' -> out.append('"'); '\\' -> out.append('\\'); '/' -> out.append('/')
+                            'b' -> out.append('\b'); 'f' -> out.append('\u000C'); 'n' -> out.append('\n')
+                            'r' -> out.append('\r'); 't' -> out.append('\t')
                             'u' -> {
                                 if (i + 4 > s.length) fail("bad \\u")
-                                b.append(s.substring(i, i + 4).toIntOrNull(16)?.toChar() ?: fail("bad \\u"))
+                                out.append(s.substring(i, i + 4).toIntOrNull(16)?.toChar() ?: fail("bad \\u"))
                                 i += 4
                             }
                             else -> fail("bad escape '$e'")
                         }
+                        from = i
                     }
-                    c < ' ' -> fail("control character in string")
-                    else -> b.append(c)
+                    else -> fail("control character in string")
                 }
             }
         }
