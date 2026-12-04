@@ -211,6 +211,13 @@ class DesktopModel(
      */
     @Volatile private var hiddenKey: uniffi.vulti_ffi.HiddenPicture? = null
     /**
+     * [hiddenKey] after it was dropped here for a picture made elsewhere,
+     * while [pictureLink] is open: the link holds the same key, privately, to
+     * check the pictures that come. No new picture from it; destroyed once
+     * the link is closed.
+     */
+    private var spentKey: uniffi.vulti_ffi.HiddenPicture? = null
+    /**
      * The picture on every device (APP-PROTOCOL.md): the connections a
      * `done` with `picture_key` left open, while the key screens last.
      * Closed with them (the host's closes every connection, a guest's its own).
@@ -830,9 +837,10 @@ class DesktopModel(
      */
     private fun dropKey() {
         emergencyShare?.let { k -> emergencyShare = null; try { k.destroy() } catch (_: Exception) {} }
-        dropPictureKey()
         keyCheck?.let { c -> keyCheck = null; try { c.close() } catch (_: Exception) {} }
+        // The link first: it may be checking a picture with the picture key.
         pictureLink?.let { l -> pictureLink = null; try { l.close() } catch (_: Exception) {} }
+        dropPictureKey()
         pictureMadeHere = false
         pictureSetup = false
         pictureHostName = null
@@ -843,9 +851,17 @@ class DesktopModel(
         checkQr = null
     }
 
-    /** The picture key alone goes (made elsewhere, or the connection closed): never written anywhere. */
+    /**
+     * The picture key alone goes (made elsewhere, or the connection closed):
+     * never written anywhere. While [pictureLink] is open it only moves to
+     * [spentKey], to check the pictures that come over it.
+     */
     private fun dropPictureKey() {
-        hiddenKey?.let { k -> hiddenKey = null; try { k.destroy() } catch (_: Exception) {} }
+        hiddenKey?.let { k ->
+            hiddenKey = null
+            if (pictureLink != null && spentKey == null) spentKey = k else try { k.destroy() } catch (_: Exception) {}
+        }
+        if (pictureLink == null) spentKey?.let { k -> spentKey = null; try { k.destroy() } catch (_: Exception) {} }
     }
 
     /**
@@ -865,7 +881,29 @@ class DesktopModel(
             override fun onPictureMade(by: String) = onMain { pictureMadeOn(link, by) }
             override fun onKeyChecked(by: String) = onMain { keyCheckedOn(link, by) }
             override fun onClosed() = onMain { pictureLinkClosed(link) }
+            override fun onPicture(by: String, n: Int, png: ByteArray, pixels: EmergencyImages.Pixels) =
+                onMain { pictureArrived(link, by, png, pixels) }
         })
+    }
+
+    /**
+     * The picture [by] made, whole and checked against this device's picture
+     * key (APP-PROTOCOL.md "The picture on every device"): shown as this
+     * device's key screen, "Made on <by>", with no Choose another picture,
+     * in place of "Picture key made on <by>" or of an earlier one from it.
+     * Under the check, it becomes the screen Back returns to. Live only: in
+     * memory, gone with the key screens.
+     */
+    private fun pictureArrived(link: KeyLink, by: String, png: ByteArray, px: EmergencyImages.Pixels) {
+        if (pictureLink !== link || pictureMadeHere) return
+        val shown = Screen.KeyShown(null, px.rgba, px.width, px.height, check = inKeyScreens && !pictureExportGuest,
+            another = false, png = png, madeOn = by)
+        fun here(k: Screen?) = (k is Screen.PictureMade && k.by == by) || (k is Screen.KeyShown && k.madeOn == by)
+        val s = screen
+        when {
+            here(s) -> { keyShown = shown; stack.clear(); show(shown) }
+            (s is Screen.CheckKey || (s is Screen.Scan && s.forKey)) && here(keyShown ?: madeElsewhere) -> keyShown = shown
+        }
     }
 
     /**
@@ -881,7 +919,8 @@ class DesktopModel(
         if (s is Screen.ChoosePicture && s.hiding) { if (madeWhileHiding == null) madeWhileHiding = by; return }
         dropPictureKey()
         if (s is Screen.ChoosePicture || s == Screen.KeyForm) {
-            val made = Screen.PictureMade(by, check = inKeyScreens && !pictureExportGuest)
+            // Its picture comes next over the open connection.
+            val made = Screen.PictureMade(by, check = inKeyScreens && !pictureExportGuest, receiving = true)
             madeElsewhere = made
             stack.clear()
             show(made)
@@ -926,8 +965,11 @@ class DesktopModel(
                 show(Screen.Result(false, NO_PICTURE_MADE, makeItOn(if (pictureSetup) null else pictureHostName)))
             } else keyShown?.let { show(it) }
             is Screen.KeyShown -> if (s.picture != null) keyShown?.let { show(it) }
+            // No picture came before the connection closed: the line stays, with nothing more to wait for.
+            is Screen.PictureMade -> if (s.receiving) { stack.clear(); show(s.copy(receiving = false).also { madeElsewhere = it }) }
             else -> {}
         }
+        madeElsewhere?.let { if (it.receiving) madeElsewhere = it.copy(receiving = false) }
     }
 
     /**
@@ -996,7 +1038,8 @@ class DesktopModel(
     /** Choose another picture, on the key picture: the same key, in another picture. */
     override fun chooseAnotherPicture() = onMain {
         val s = screen as? Screen.KeyShown ?: return@onMain
-        if (s.picture == null || hiddenKey == null) return@onMain
+        // A picture made elsewhere and sent here has none.
+        if (s.picture == null || !s.another || s.madeOn != null || hiddenKey == null) return@onMain
         show(Screen.ChoosePicture(check = s.check, back = true))
     }
 
@@ -1037,7 +1080,10 @@ class DesktopModel(
                     val m = key.hide(px.rgba, px.width.toUInt(), px.height.toUInt())
                     // The first picture made here: the other devices are told (a failed send is ignored).
                     if (link != null && sent.compareAndSet(false, true)) try { link.pictureMade(by) } catch (_: Exception) {}
-                    Screen.KeyShown(null, m.rgba, m.width.toInt(), m.height.toInt(), check = s.check || exportCheck)
+                    // Its file, as Save to Files writes it: each picture made here goes, whole, to the other devices (n = 1, 2, ...).
+                    val png = EmergencyImages.png(EmergencyImages.image(m.rgba, m.width.toInt(), m.height.toInt()))
+                    if (link != null) try { link.sendPicture(by, png) } catch (_: Exception) {}
+                    Screen.KeyShown(null, m.rgba, m.width.toInt(), m.height.toInt(), check = s.check || exportCheck, png = png)
                 }
             } catch (e: VultiException.Other) {
                 null
@@ -1091,8 +1137,10 @@ class DesktopModel(
         val s = screen as? Screen.KeyShown ?: return@onMain
         io.execute {
             val ok = try {
-                val img = if (s.picture != null) EmergencyImages.image(s.picture, s.width, s.height) else QrCodes.image(QrCodes.matrix(s.qr!!), 12)
-                Fs.writeAtomic(target, EmergencyImages.png(img))
+                // The picture's file as made (and sent), or as it came from the device that made it.
+                val png = s.png ?: EmergencyImages.png(
+                    if (s.picture != null) EmergencyImages.image(s.picture, s.width, s.height) else QrCodes.image(QrCodes.matrix(s.qr!!), 12))
+                Fs.writeAtomic(target, png)
                 true
             } catch (e: Exception) {
                 warn("save key", e)

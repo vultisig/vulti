@@ -212,7 +212,9 @@ struct EmergencyPictureScreen: View {
                     Guide(title: "Your picture key", hint: model.keyPicture == nil
                           ? "Choose a picture to hide it in" : "Your spare, for when the QR code is lost")
                 } else {
-                    Guide(title: "Your emergency key", hint: model.keyPicture == nil ? "Choose a picture to hide it in" : nil)
+                    Guide(title: "Your emergency key",
+                          hint: model.keyPicture == nil ? "Choose a picture to hide it in"
+                              : model.pictureFrom.map(PictureKeyLink.Copy.shownFrom))
                 }
                 if let picture = model.keyPicture {
                     Image(decorative: picture.image, scale: 1)
@@ -439,8 +441,10 @@ struct CheckKeyButtons: View {
 }
 
 /// Another device made the picture key first (docs/APP-UI.md "Export
-/// emergency key"): "Picture key made on <device>", with Done, or Check key
-/// where the run ends with the check (it reads the saved picture back).
+/// emergency key"): "Picture key made on <device>" / "Receiving the
+/// picture" until that device's picture arrives (then the picture screen
+/// shows it), with Done, or Check key where the run ends with the check (it
+/// reads the saved picture back).
 struct PictureMadeElsewhereView: View {
     @ObservedObject var model: AppModel
     let by: String
@@ -449,6 +453,14 @@ struct PictureMadeElsewhereView: View {
         VStack(spacing: 24) {
             Badge(systemImage: "photo")
             Guide(title: PictureKeyLink.Copy.madeOn(by))
+            if model.receivingPicture {
+                VStack(spacing: 10) {
+                    ProgressView()
+                    Text(PictureKeyLink.Copy.receiving)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+            }
             if model.keyCheck != nil {
                 Primary("Check key") { model.startKeyCheck() }
             } else {

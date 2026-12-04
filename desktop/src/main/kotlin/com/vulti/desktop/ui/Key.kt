@@ -68,6 +68,8 @@ import com.vulti.desktop.core.KEY_PICTURE_WARNING
 import com.vulti.desktop.core.Screen
 import com.vulti.desktop.core.exportKeyHint
 import com.vulti.desktop.core.pictureMadeOn
+import com.vulti.desktop.core.madeOnLine
+import com.vulti.desktop.core.RECEIVING_PICTURE
 import androidx.compose.ui.focus.FocusRequester
 
 /** A two-way choice in a pill, the first segment chosen to start with (Two devices / Three devices, Picture / QR code). */
@@ -163,14 +165,16 @@ fun OpenKeyScreen(s: Screen.OpenKey, formError: String?, a: DesktopActions) = Ce
 
 /**
  * The key: its QR, or the picture it is hidden in (any shape); Save to
- * Files, Choose another picture (the same key) and Check key. Save image is
+ * Files, Choose another picture (the same key; not on a picture another
+ * device made and sent here, which says "Made on <device>") and Check key. Save image is
  * the share sheet elsewhere; this computer has none, so its "save as"
  * dialog is Save to Files.
  */
 @Composable
 fun KeyShownScreen(s: Screen.KeyShown, a: DesktopActions) = CenteredPage {
     val env = LocalEnv.current
-    Guide("Your emergency key")
+    // A picture another device made and sent here: where it was made.
+    Guide("Your emergency key", s.madeOn?.let(::madeOnLine))
     // Clicked, the picture or QR fills the window alone (FullScreenKey); a click closes it.
     var big by remember(s) { mutableStateOf(false) }
     if (s.picture != null) {
@@ -193,7 +197,7 @@ fun KeyShownScreen(s: Screen.KeyShown, a: DesktopActions) = CenteredPage {
         Small("Save to Files", {
             env.saveFile("Save emergency key", if (s.picture != null) "picture.png" else "emergency-key.png")?.let(a::saveKeyImage)
         })
-        if (s.picture != null && s.another) Small("Choose another picture", { a.chooseAnotherPicture() })
+        if (s.picture != null && s.another && s.madeOn == null) Small("Choose another picture", { a.chooseAnotherPicture() })
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         // A two-device vault's key must be checked: no Not now.
@@ -241,14 +245,15 @@ fun ChoosePictureScreen(s: Screen.ChoosePicture, a: DesktopActions) = CenteredPa
 
 /**
  * The picture was made on another device first (docs/APP-PROTOCOL.md "The
- * picture on every device"): "Picture key made on <device>", then Check key
- * where this device's run ends with the check, else Done.
+ * picture on every device"): "Picture key made on <device>" ("Receiving the
+ * picture" while it may still come; the picture, once here, replaces this),
+ * then Check key where this device's run ends with the check, else Done.
  */
 @Composable
 fun PictureMadeScreen(s: Screen.PictureMade, a: DesktopActions) = CenteredPage {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Badge(Icons.Key)
-        Guide(pictureMadeOn(s.by))
+        Guide(pictureMadeOn(s.by), if (s.receiving) RECEIVING_PICTURE else null)
     }
     if (s.check) Primary("Check key", { a.checkEmergencyKey() }, Modifier.testTag("checkKey"))
     else Primary("Done", { a.done() }, Modifier.testTag("pictureMadeDone"))

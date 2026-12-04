@@ -259,12 +259,18 @@ sealed class Screen {
      * **Save to Files** (the "save as" dialog, [DesktopActions.saveKeyImage])
      * and **Check key** (no Not now; a click on the picture or QR shows it
      * alone over the whole window); without [check] (a key another device's
-     * export handed over, or a three-device export), **Done**. SECRET: memory only.
+     * export handed over, or a three-device export), **Done**. [madeOn]: the
+     * picture was made on that device and sent here (APP-PROTOCOL.md "The
+     * picture on every device"): "Made on <device>" ([madeOnLine]) under the
+     * title, and no Choose another picture. SECRET: memory only.
      */
     class KeyShown(val qr: String?, val picture: ByteArray?, val width: Int, val height: Int = width, val check: Boolean = true,
         /** Choose another picture is offered: the picture key is still held (it goes when the connection closes). */
-        val another: Boolean = true) : Screen() {
-        fun withoutAnother() = KeyShown(qr, picture, width, height, check, another = false)
+        val another: Boolean = true,
+        /** The picture's file, the bytes Save to Files writes: made here, those sent to the other devices; sent here, as they came. */
+        val png: ByteArray? = null,
+        val madeOn: String? = null) : Screen() {
+        fun withoutAnother() = KeyShown(qr, picture, width, height, check, another = false, png = png, madeOn = madeOn)
     }
 
     /**
@@ -272,8 +278,10 @@ sealed class Screen {
      * on every device"), before one was made here: "Picture key made on
      * <by>" ([pictureMadeOn]) with **Check key** where this device's run ends
      * with the check ([check]: [DesktopActions.checkEmergencyKey]), else **Done**.
+     * [receiving]: its picture may still come ([RECEIVING_PICTURE]); once it
+     * comes, whole and checked, a [KeyShown] with its `madeOn` replaces this.
      */
-    data class PictureMade(val by: String, val check: Boolean) : Screen()
+    data class PictureMade(val by: String, val check: Boolean, val receiving: Boolean = false) : Screen()
 
     /**
      * The picture key, before it is shown (docs/APP-UI.md "Export emergency
@@ -869,6 +877,10 @@ const val CHECK_QR_LINE = "Scan the QR you saved, or choose its image"
 const val NO_PICTURE_MADE = "No picture was made here"
 /** "Picture key made on <device>" (docs/APP-UI.md). */
 fun pictureMadeOn(device: String) = "Picture key made on $device"
+/** Under [pictureMadeOn] while the picture may still come from that device. */
+const val RECEIVING_PICTURE = "Receiving the picture"
+/** Under "Your emergency key" on a picture another device made and sent here. */
+fun madeOnLine(device: String) = "Made on $device"
 /** The tick's line when the check passed on another device. */
 fun checkedOn(device: String) = "Checked on $device"
 /**

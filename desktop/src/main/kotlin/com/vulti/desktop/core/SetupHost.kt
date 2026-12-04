@@ -208,7 +208,7 @@ class SetupHost(
             val session = VaultSession(vault, log, created.unlocked, slot, vaults.blobs, decoySlot, activity = vaults)
             // With a picture key the connection stays open through the key screens:
             // a picture made, or a check passed, on one device counts on the other.
-            if (picture != null) return Created(session, emergency, picture, HostKeyLink(host))
+            if (picture != null) return Created(session, emergency, picture, HostKeyLink(host, picture))
             // Let `done` leave before the connections close.
             Thread.sleep(150)
             host.close()

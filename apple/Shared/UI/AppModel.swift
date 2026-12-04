@@ -231,6 +231,11 @@ final class AppModel: ObservableObject {
     /// Another device made the picture key first (this one dropped `K`): its
     /// name, for "Picture key made on" and the check, which reads a picture.
     @Published var pictureMadeOn: String?
+    /// The picture shown (`keyPicture`) was made on this device and sent
+    /// here: "Made on <device>", and no Choose another picture. Live only.
+    @Published var pictureFrom: String?
+    /// Waiting for that picture: "Receiving the picture".
+    @Published var receivingPicture = false
     /// A two-device export's guest: the check its run ends with once the
     /// picture is made here.
     var checkIfMadeHere: EmergencyCheck?

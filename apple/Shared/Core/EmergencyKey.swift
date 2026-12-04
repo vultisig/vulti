@@ -5,6 +5,7 @@
 // reshare to their ids and 4, so the previous
 // key (if any) stops working everywhere. With the key, one device opens the
 // vault on its own and can add new devices. UI-free, like setup.
+import CoreGraphics
 import Foundation
 
 enum EmergencyError: Error, LocalizedError, Equatable {
@@ -189,19 +190,37 @@ struct EmergencyMade: @unchecked Sendable {
     var checkIfMade: EmergencyCheck? = nil
 }
 
+/// A finished picture key another device made and sent (`picture`), whole
+/// and checked against this device's `K`. Live only: held in memory, never
+/// written to a file except by Save to Files or the share sheet.
+struct ReceivedPicture: @unchecked Sendable {
+    let by: String
+    let n: Int
+    /// The PNG exactly as the maker's Save to Files writes it.
+    let png: Data
+    let image: CGImage
+}
+
 /// The picture key's live link between the devices of an export or a
 /// two-device setup (docs/APP-PROTOCOL.md "The picture on every device"):
 /// it holds this device's picture key `K` in memory, passes on
-/// `picture_made` and `key_checked`, and drops `K` when the key screens end
-/// or (a guest) the connection closes. The host's links are star-shaped: it
-/// passes each guest's message on to every other guest. `K` is never saved;
-/// a send that fails is ignored.
+/// `picture_made`, `picture` and `key_checked`, and drops `K` when the key
+/// screens end or (a guest) the connection closes. The host's links are
+/// star-shaped: it passes each guest's message on to every other guest.
+/// `K` and a received picture are never saved; a send that fails is
+/// ignored.
 final class PictureKeyLink: @unchecked Sendable {
     enum Event: Equatable, Sendable {
         /// `picture_made` from another device. `dropped`: this device had
         /// made no picture and was hiding none, so it dropped `K` and
         /// leaves the picture choice for "Picture key made on <by>".
         case made(by: String, dropped: Bool)
+        /// The picture `n` made on `by` arrived whole and is a picture of
+        /// this device's `K`: it is `received`, shown as this device's key.
+        case picture(by: String, n: Int)
+        /// Picture `n` from `by` was dropped: a piece skipped or repeated a
+        /// `seq`, it grew too large, or it is not a picture of `K`.
+        case pictureDropped(by: String, n: Int)
         /// `key_checked` from another device: the flag is cleared here.
         case checked(by: String)
         /// A guest's connection to the host closed: `K` is dropped. `made`:
@@ -213,6 +232,9 @@ final class PictureKeyLink: @unchecked Sendable {
     /// What the screens say (docs/APP-UI.md "Export emergency key").
     enum Copy {
         static func madeOn(_ by: String) -> String { "Picture key made on \(by)" }
+        static let receiving = "Receiving the picture"
+        /// Under a picture key another device made and sent.
+        static func shownFrom(_ by: String) -> String { "Made on \(by)" }
         static func checkedOn(_ by: String) -> String { "Checked on \(by)" }
         static let noPicture = "No picture was made here"
         static func makeItOn(host: String, setup: Bool) -> String {
@@ -247,6 +269,22 @@ final class PictureKeyLink: @unchecked Sendable {
     private var _checkedOn: String?
     private var pending: [Event] = []
     private var handler: (@Sendable (Event) -> Void)?
+    // Sending the pictures made here: the last `n`, and the sends in order.
+    private var sentN = 0
+    private var sending: Task<Void, Never>?
+    // Receiving one: `K` kept only to check what arrives, the picture being
+    // put together, the highest `n` whole so far and the last one dropped.
+    private var checkKey: HiddenPicture?
+    private var incoming: (n: Int, next: Int, data: Data)?
+    private var wholeN = 0
+    private var droppedN = 0
+    private var _received: ReceivedPicture?
+
+    /// The largest piece of a picture, before base64 (its frame stays well
+    /// under `Wire.maxFrame`).
+    static let pieceSize = 262_144
+    /// A picture growing past this is dropped.
+    static let maxPicture = 16 << 20
 
     /// The host's link, to every guest.
     convenience init(host guests: [SecureChannel], key: HiddenPicture, name: String, setup: Bool = false) {
@@ -269,7 +307,7 @@ final class PictureKeyLink: @unchecked Sendable {
             Task.detached { [weak self] in
                 while true {
                     let m: JSON
-                    do { m = try await ch.next { $0.t == "picture_made" || $0.t == "key_checked" } } catch {
+                    do { m = try await ch.next { ["picture_made", "picture", "key_checked"].contains($0.t) } } catch {
                         self?.lost(ch)
                         return
                     }
@@ -291,6 +329,8 @@ final class PictureKeyLink: @unchecked Sendable {
     var closed: Bool { lock.withLock { _closed } }
     /// A picture was made here.
     var madeAPicture: Bool { lock.withLock { madeHere } }
+    /// The latest picture another device sent, whole and checked.
+    var received: ReceivedPicture? { lock.withLock { _received } }
 
     /// Events from here on; those that came before are handed over first.
     func attach(_ h: @escaping @Sendable (Event) -> Void) {
@@ -313,22 +353,55 @@ final class PictureKeyLink: @unchecked Sendable {
         }
     }
 
-    /// Hiding ended: `made` if a picture came of it. The first picture made
-    /// here sends `picture_made` (`hide` returned). False if the picture no
+    /// Hiding ended: `made` if a picture came of it, `png` that picture as
+    /// Save to Files writes it. The first picture made here sends
+    /// `picture_made` (`hide` returned); then each picture made here goes
+    /// to the others as `picture`, `n` counting up. False if the picture no
     /// longer counts: the key screens ended, or the connection closed, while
     /// it was made.
-    @discardableResult func endHiding(made: Bool) -> Bool {
-        let (counts, send): (Bool, Bool) = lock.withLock {
+    @discardableResult func endHiding(made: Bool, png: Data? = nil) -> Bool {
+        let (counts, send, n): (Bool, Bool, Int) = lock.withLock {
             hiding = max(0, hiding - 1)
-            guard made, !ended, _key != nil else { return (false, false) }
+            guard made, !ended, _key != nil else { return (false, false, 0) }
             madeHere = true
-            guard !sentMade else { return (true, false) }
+            if png != nil { sentN += 1 }
+            guard !sentMade else { return (true, false, sentN) }
             sentMade = true
-            return (true, true)
+            return (true, true, sentN)
         }
         if send { broadcast(["t": "picture_made", "by": name]) }
+        if counts, let png { sendPicture(png, n: n) }
         return counts
     }
+
+    /// `png` as the `picture` pieces of number `n`, in `seq` order.
+    static func pieces(_ png: Data, by: String, n: Int) -> [JSON] {
+        let bytes = Data(png)
+        let count = max(1, (bytes.count + pieceSize - 1) / pieceSize)
+        return (0 ..< count).map { i in
+            let piece = bytes[i * pieceSize ..< min((i + 1) * pieceSize, bytes.count)]
+            return ["t": "picture", "by": by, "n": n, "seq": i, "last": i == count - 1, "data": Wire.b64(Data(piece))]
+        }
+    }
+
+    /// Sends picture `n` after the pictures before it, off the caller, so
+    /// this device keeps reading meanwhile; stops if the key screens end.
+    private func sendPicture(_ png: Data, n: Int) {
+        let name = self.name
+        lock.withLock {
+            let before = sending
+            sending = Task.detached(priority: .userInitiated) { [weak self] in
+                await before?.value
+                for piece in Self.pieces(png, by: name, n: n) {
+                    guard let self, !self.lock.withLock({ self.ended }) else { return }
+                    self.broadcast(piece)
+                }
+            }
+        }
+    }
+
+    /// Harness: `m` as it is, to every open connection (a guest: the host).
+    func sendRaw(_ m: JSON) { broadcast(m) }
 
     /// A check of the picture key passed here: `key_checked` to the others.
     func keyChecked() {
@@ -342,6 +415,9 @@ final class PictureKeyLink: @unchecked Sendable {
         let (chs, tasks): ([SecureChannel], [Task<Void, Never>]) = lock.withLock {
             ended = true
             _key = nil
+            checkKey = nil
+            incoming = nil
+            _received = nil
             handler = nil
             pending = []
             defer { channels = []; readers = [] }
@@ -368,11 +444,19 @@ final class PictureKeyLink: @unchecked Sendable {
                 guard !ended else { return nil }
                 let drop = !madeHere && hiding == 0 && _key != nil
                 if drop {
+                    // Kept only to check the picture `by` sends.
+                    checkKey = _key
                     _key = nil
                     _madeOn = by
                 }
                 return .made(by: by, dropped: drop)
             }
+        case "picture":
+            // The host passes each piece on as it comes, whatever it does with it.
+            guard lock.withLock({ !ended }) else { return }
+            if isHost { broadcast(m, except: ch) }
+            piece(m, by: by)
+            return
         case "key_checked":
             event = lock.withLock {
                 guard !ended else { return nil }
@@ -390,6 +474,64 @@ final class PictureKeyLink: @unchecked Sendable {
         if let event { report(event) }
     }
 
+    /// One piece of a picture another device made. Taken only by a device
+    /// that dropped `K` for `by`'s `picture_made` (it made none and is
+    /// hiding none). A picture's pieces come in `seq` order from 0; one
+    /// that skips or repeats a `seq`, or grows too large, is dropped. Only
+    /// a picture later than the last whole one is taken.
+    private func piece(_ m: JSON, by: String) {
+        enum Outcome { case none, dropped(Int), whole(Int, Data, HiddenPicture) }
+        let outcome: Outcome = lock.withLock {
+            guard !ended, !madeHere, hiding == 0, let k = checkKey, by == _madeOn,
+                  let n = m["n"] as? Int, n > wholeN, n > droppedN else { return .none }
+            if let cur = incoming, n < cur.n { return .none }
+            func drop() -> Outcome {
+                incoming = nil
+                droppedN = n
+                return .dropped(n)
+            }
+            guard let seq = m["seq"] as? Int, let last = m["last"] as? Bool, let b64 = m["data"] as? String,
+                  let data = Data(base64Encoded: b64) else { return drop() }
+            var cur = incoming.flatMap { $0.n == n ? $0 : nil } ?? (n: n, next: 0, data: Data())
+            guard seq == cur.next else { return drop() }
+            cur.data.append(data)
+            cur.next += 1
+            guard cur.data.count <= Self.maxPicture else { return drop() }
+            guard last else {
+                incoming = cur
+                return .none
+            }
+            incoming = nil
+            wholeN = n
+            return .whole(n, cur.data, k)
+        }
+        switch outcome {
+        case .none: return
+        case .dropped(let n): report(.pictureDropped(by: by, n: n))
+        case .whole(let n, let png, let k):
+            // Read as any chosen picture is, off the reader: kept only if it is K's.
+            Task.detached(priority: .userInitiated) { [weak self] in
+                var pic: ReceivedPicture?
+                if let px = PictureCodec.rgba(from: png),
+                   let key = try? EmergencyKey.fromPicture(rgba: px.rgba, width: UInt32(px.width), height: UInt32(px.height)),
+                   key.isKeyOf(picture: k),
+                   let image = PictureCodec.image(rgba: px.rgba, width: px.width, height: px.height) {
+                    pic = ReceivedPicture(by: by, n: n, png: png, image: image)
+                }
+                guard let self else { return }
+                let event: Event? = self.lock.withLock {
+                    guard !self.ended else { return nil }
+                    guard let pic else { return .pictureDropped(by: by, n: n) }
+                    // A later picture, checked first, stays.
+                    guard n > (self._received?.n ?? 0) else { return nil }
+                    self._received = pic
+                    return .picture(by: by, n: n)
+                }
+                if let event { self.report(event) }
+            }
+        }
+    }
+
     /// A connection closed. A guest drops `K`; the host carries on with the
     /// guests it still has, and its own `K`.
     private func lost(_ ch: SecureChannel) {
@@ -399,6 +541,8 @@ final class PictureKeyLink: @unchecked Sendable {
             guard !isHost, !_closed else { return nil }
             _closed = true
             _key = nil
+            checkKey = nil
+            incoming = nil
             return .closed(made: madeHere)
         }
         if let event { report(event) }

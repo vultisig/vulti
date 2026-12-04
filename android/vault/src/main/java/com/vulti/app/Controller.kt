@@ -191,13 +191,18 @@ sealed class Screen {
      * picture it goes in (Upload a picture, or one from the gallery), then
      * [image], that picture with [key] hidden in it: Choose another picture,
      * Save image, Done. [hiding]: hiding it (seconds); [error]: why the last
-     * picture was refused.
+     * picture was refused. [png]: [image]'s file, the bytes Save to Files
+     * writes (and, made here, the ones sent to the other devices).
+     * [madeOn]: the picture came from that device ("The picture on every
+     * device"): no [key] here and no Choose another picture.
      */
     class KeyPicture(
-        val key: uniffi.vulti_ffi.HiddenPicture,
+        val key: uniffi.vulti_ffi.HiddenPicture?,
         val image: android.graphics.Bitmap? = null,
         val hiding: Boolean = false,
         val error: String? = null,
+        val png: ByteArray? = null,
+        val madeOn: String? = null,
     ) : Screen() {
         override fun toString() = "KeyPicture"
     }
@@ -205,8 +210,9 @@ sealed class Screen {
      * "Picture key made on <by>" (APP-PROTOCOL.md "The picture on every
      * device"): another device made the picture first, so this one dropped
      * its picture key. Done, or Check key where the run ends with the check.
+     * [receiving]: its picture may still come ("Receiving the picture").
      */
-    data class PictureMadeOn(val by: String) : Screen()
+    data class PictureMadeOn(val by: String, val receiving: Boolean = false) : Screen()
     /** "No picture was made here" / [hint]: the connection closed before a picture was made here. Done. */
     data class NoPictureHere(val hint: String) : Screen()
     /** A chosen picture that holds a key: Vault name, Open (no passphrase). */
@@ -905,7 +911,33 @@ class Controller private constructor(context: Context) {
             override fun onPictureMade(by: String, dropped: Boolean) = onMain { if (pictureLink === link) pictureMadeElsewhere(by, dropped) }
             override fun onKeyChecked(by: String) = onMain { if (pictureLink === link) keyCheckedElsewhere(by) }
             override fun onClosed() = onMain { if (pictureLink === link) pictureLinkClosed(link) }
-        })
+            override fun onPicture(by: String, n: Int, png: ByteArray, pixels: com.vulti.engine.PictureLink.Pixels) {
+                // Off main: the picture as a Bitmap, then shown on main.
+                val bmp = try { com.vulti.app.PictureCodec.bitmap(pixels.rgba, pixels.width, pixels.height) } catch (e: Exception) { return }
+                onMain { if (pictureLink === link) pictureArrived(by, png, bmp) }
+            }
+        }) { png -> com.vulti.app.PictureCodec.rgba(png)?.let { com.vulti.engine.PictureLink.Pixels(it.rgba, it.width, it.height) } }
+    }
+
+    /** "Picture key made on <by>", with "Receiving the picture" while it may still come over [link]. */
+    private fun madeOnScreen(by: String, link: com.vulti.engine.PictureLink?) =
+        Screen.PictureMadeOn(by, receiving = link != null && link.isOpen && !link.made)
+
+    /**
+     * The picture [by] made, whole and checked against this device's picture
+     * key (APP-PROTOCOL.md "The picture on every device"): shown as this
+     * device's key screen, "Made on <by>", in place of "Picture key made on
+     * <by>" or of an earlier one from it. In memory only, gone with the key
+     * screens. Under the check, it becomes the screen the check goes back to.
+     */
+    private fun pictureArrived(by: String, png: ByteArray, image: android.graphics.Bitmap) {
+        val shown = Screen.KeyPicture(null, image, png = png, madeOn = by)
+        val s = screen
+        fun here(k: Screen?) = (k is Screen.PictureMadeOn && k.by == by) || (k is Screen.KeyPicture && k.madeOn == by)
+        when {
+            here(s) -> { stack.clear(); show(shown) }
+            (s is Screen.CheckKey || s is Screen.CheckPassphrase || s == Screen.Scan || s is Screen.Busy) && here(keyScreen) -> keyScreen = shown
+        }
     }
 
     /**
@@ -917,7 +949,7 @@ class Controller private constructor(context: Context) {
     private fun pictureMadeElsewhere(by: String, dropped: Boolean) {
         if (!dropped) return
         val s = screen
-        if ((s is Screen.KeyPicture && s.image == null && !s.hiding) || s == Screen.SaveKey) { stack.clear(); show(Screen.PictureMadeOn(by)) }
+        if ((s is Screen.KeyPicture && s.image == null && !s.hiding) || s == Screen.SaveKey) { stack.clear(); show(madeOnScreen(by, pictureLink)) }
     }
 
     /**
@@ -946,6 +978,9 @@ class Controller private constructor(context: Context) {
         link.close()
         val s = screen
         if (s is Screen.KeyPicture && s.image == null && !s.hiding && !link.made) { stack.clear(); show(Screen.NoPictureHere(link.noPictureLine)) }
+        // No picture came before the connection closed: "Picture key made on <by>" stays, with nothing more to wait for.
+        if (s is Screen.PictureMadeOn && s.receiving) { stack.clear(); show(Screen.PictureMadeOn(s.by)) }
+        (keyScreen as? Screen.PictureMadeOn)?.let { if (it.receiving) keyScreen = Screen.PictureMadeOn(it.by) }
     }
 
     /** The picture key was dropped here: no new picture from it. */
@@ -1388,15 +1423,15 @@ class Controller private constructor(context: Context) {
     /** Choose another picture, on the picture key's screen: the same key, back to the choice. */
     fun anotherPicture() {
         val s = screen as? Screen.KeyPicture ?: return
-        // The picture key was dropped (its connection closed): the picture made stays, no other.
-        if (s.hiding || pictureDropped) return
-        show(Screen.KeyPicture(s.key))
+        // The picture key was dropped (its connection closed), or the picture came from another device: it stays, no other.
+        if (s.hiding || pictureDropped || s.madeOn != null) return
+        show(Screen.KeyPicture(s.key ?: return))
     }
 
     /** Upload a picture, on the picture key's screen: the system photo picker. */
     fun uploadKeyPicture() {
         val s = screen as? Screen.KeyPicture ?: return
-        if (s.image != null || s.hiding || pictureDropped) return
+        if (s.image != null || s.hiding || pictureDropped || s.key == null) return
         val u = ui ?: return
         inSystemDialog = true
         if (!u.pickPicture()) inSystemDialog = false
@@ -1425,6 +1460,7 @@ class Controller private constructor(context: Context) {
         if (s.image != null || s.hiding) return
         // A picture key passed on by its connections: only while it lives here.
         val link = pictureLink
+        if (s.key == null) return
         val key = if (link != null) link.startHiding() ?: return else s.key
         val hiding = Screen.KeyPicture(key, hiding = true)
         show(hiding)
@@ -1432,7 +1468,9 @@ class Controller private constructor(context: Context) {
             val result: Any = try {
                 val px = pixels() ?: throw IllegalArgumentException("not a picture")
                 val m = Emergency.hide(key, px.rgba, px.width, px.height)
-                com.vulti.app.PictureCodec.bitmap(m.rgba, m.width.toInt(), m.height.toInt())
+                val bmp = com.vulti.app.PictureCodec.bitmap(m.rgba, m.width.toInt(), m.height.toInt())
+                // Its file, as Save to Files writes it: what the other devices are sent.
+                bmp to com.vulti.app.PictureCodec.png(bmp)
             } catch (e: com.vulti.engine.PictureCantHoldException) {
                 Emergency.PICTURE_CANT_HOLD
             } catch (e: IllegalArgumentException) {
@@ -1442,17 +1480,20 @@ class Controller private constructor(context: Context) {
                 Emergency.PICTURE_CANT_HOLD
             }
             onMain {
-                // The first picture made here tells the other devices ("picture_made").
-                link?.hidden(result is android.graphics.Bitmap)
+                val made = result as? Pair<*, *>
+                // The first picture made here tells the other devices ("picture_made"); each picture made here
+                // goes to them, whole, right after (n = 1, 2, ...).
+                link?.hidden(made != null)
+                if (made != null) link?.sendPicture(made.second as ByteArray)
                 if (screen !== hiding) return@onMain
-                if (result is android.graphics.Bitmap) {
+                if (made != null) {
                     // An export guest of a two-device vault: its run now ends with the check.
                     guestCheck?.let { keyCheck = it; guestCheck = null }
-                    show(Screen.KeyPicture(key, result))
+                    show(Screen.KeyPicture(key, made.first as android.graphics.Bitmap, png = made.second as ByteArray))
                 } else if (link != null && link.dropped && !link.made) {
                     // Made on another device, or the connection closed, while this one was hiding: no new try here.
                     stack.clear()
-                    show(link.madeOn?.let { Screen.PictureMadeOn(it) } ?: Screen.NoPictureHere(link.noPictureLine))
+                    show(link.madeOn?.let { madeOnScreen(it, link) } ?: Screen.NoPictureHere(link.noPictureLine))
                 } else show(Screen.KeyPicture(key, error = result as String))
             }
         }
@@ -1590,6 +1631,7 @@ class Controller private constructor(context: Context) {
     }
 
     private fun keyImagePng(s: Screen): ByteArray {
+        if (s is Screen.KeyPicture) s.png?.let { return it }
         val bmp = if (s is Screen.KeyPicture) s.image ?: throw IllegalStateException("no picture yet")
             else com.vulti.app.qrBitmap((s as Screen.EmergencyKeyCode).qr, 1024)
         return com.vulti.app.PictureCodec.png(bmp)

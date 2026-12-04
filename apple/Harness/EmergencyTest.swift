@@ -297,22 +297,72 @@ enum EmergencyTest {
             let ea = LinkEvents(host), eb = LinkEvents(lb), ec = LinkEvents(lc)
             guard let png = try makePicture(on: lb) else { throw ProtocolError.unexpected("no picture") }
             let made = PictureKeyLink.Event.made(by: b.name, dropped: true)
-            let reached = await eventually { ea.seen == [made] && ec.seen == [made] }
+            let got1 = PictureKeyLink.Event.picture(by: b.name, n: 1)
+            let pieces = PictureKeyLink.pieces(png, by: b.name, n: 1)
+            let reached = await eventually { ea.seen == [made, got1] && ec.seen == [made, got1] }
             check(reached && eb.seen.isEmpty,
-                  "picture_made from a guest (\(b.name)) reaches the host and, passed on by it, the other guest")
+                  "picture_made, then the picture in \(pieces.count) pieces, from a guest (\(b.name)) reach the host and, passed on by it, the other guest")
+            check(pieces.count > 1 && host.received?.png == png && lc.received?.png == png && lb.received == nil
+                  && host.received?.by == b.name && lc.received?.n == 1,
+                  "each gets the maker's PNG whole, byte for byte; it checks against its picture key and is shown: \"\(PictureKeyLink.Copy.shownFrom(b.name))\"")
             check(host.key == nil && lc.key == nil && lb.key != nil && host.madeOn == b.name && lc.madeOn == b.name,
                   "the host and the other guest, with no picture made, drop the picture key: \"\(PictureKeyLink.Copy.madeOn(b.name))\"")
             check(try makePicture(on: lc) == nil && makePicture(on: host) == nil, "and can no longer make a picture")
-            check(try makePicture(on: lb) != nil, "the guest that made it keeps the key: Choose another picture")
+            // Choose another picture on the maker: picture 2 replaces the first everywhere.
+            guard let png2 = try makePicture(on: lb, gallery: 2) else { throw ProtocolError.unexpected("no second picture") }
+            let got2 = PictureKeyLink.Event.picture(by: b.name, n: 2)
+            let replaced = await eventually { ea.seen == [made, got1, got2] && ec.seen == [made, got1, got2] }
+            check(replaced && png2 != png && host.received?.png == png2 && lc.received?.png == png2 && lc.received?.n == 2,
+                  "the guest that made it keeps the key: Choose another picture sends picture 2, which replaces the first on the others")
+            // Pictures that are dropped: out of order, a repeated piece, a
+            // corrupt piece, and a whole picture of another key.
+            let p3 = PictureKeyLink.pieces(png, by: b.name, n: 3)
+            lb.sendRaw(p3[1])
+            p3.forEach(lb.sendRaw)
+            let p4 = PictureKeyLink.pieces(png, by: b.name, n: 4)
+            lb.sendRaw(p4[0])
+            lb.sendRaw(p4[0])
+            var p5 = PictureKeyLink.pieces(png, by: b.name, n: 5)
+            p5[1]["data"] = "not base64!"
+            p5.forEach(lb.sendRaw)
+            PictureKeyLink.pieces(try hiddenPNG(HiddenPicture()), by: b.name, n: 6).forEach(lb.sendRaw)
+            let bad: [PictureKeyLink.Event] = (3 ... 6).map { .pictureDropped(by: b.name, n: $0) }
+            let dropped = await eventually { ea.seen == [made, got1, got2] + bad && ec.seen == [made, got1, got2] + bad }
+            check(dropped && host.received?.n == 2 && lc.received?.png == png2,
+                  "a picture whose pieces come out of order, repeat, are corrupt, or that is another key's, is dropped; picture 2 stays")
             // The host's key screens end: it closes every connection.
             host.end()
-            let closed = await eventually { eb.seen == [.closed(made: true)] && ec.seen == [made, .closed(made: false)] }
+            let closed = await eventually { eb.seen == [.closed(made: true)] && ec.seen == [made, got1, got2] + bad + [.closed(made: false)] }
             check(closed && lb.key == nil && lb.closed && lc.closed,
                   "the host's key screens end: its connections close, and the guest that made the picture drops the key too")
+            check(host.received == nil && lc.received?.n == 2, "live only: the host dropped the picture with its key screens; the guest still shows it")
             check(try makePicture(on: lb) == nil, "nothing more is made once the connection closed")
             lb.end()
             lc.end()
+            check(lc.received == nil, "and drops it when its own key screens end")
             return ([ea.seen, eb.seen, ec.seen], png)
+        }
+
+        /// `a` (the host) makes the picture; both guests receive it.
+        func hostMakes(_ typed: String) async throws -> [[PictureKeyLink.Event]] {
+            let x = try await exportKeyLive(host: a, typed: typed, guests: [b, c], form: .picture)
+            let host = x.made.link!, lb = x.guests[0].link!, lc = x.guests[1].link!
+            let ea = LinkEvents(host), eb = LinkEvents(lb), ec = LinkEvents(lc)
+            guard let png = try makePicture(on: host) else { throw ProtocolError.unexpected("no picture") }
+            let made = PictureKeyLink.Event.made(by: a.name, dropped: true)
+            let got = PictureKeyLink.Event.picture(by: a.name, n: 1)
+            let reached = await eventually { eb.seen == [made, got] && ec.seen == [made, got] }
+            check(reached && ea.seen.isEmpty && lb.received?.png == png && lc.received?.png == png && host.received == nil,
+                  "\(typed): the host makes the picture; both guests receive it whole and show it")
+            guard let png2 = try makePicture(on: host, gallery: 3) else { throw ProtocolError.unexpected("no second picture") }
+            let got2 = PictureKeyLink.Event.picture(by: a.name, n: 2)
+            let replaced = await eventually { eb.seen == [made, got, got2] && ec.seen == [made, got, got2] }
+            check(replaced && lb.received?.png == png2 && lc.received?.png == png2, "\(typed): the host's second picture replaces it")
+            host.end()
+            _ = await eventually { lb.closed && lc.closed }
+            lb.end()
+            lc.end()
+            return [ea.seen, eb.seen, ec.seen]
         }
 
         let real = try await guestMakes(typed)
@@ -341,6 +391,11 @@ enum EmergencyTest {
         check(fake.events == real.events, "in the decoy vault every device sees the same messages: \(fake.events.map(\.count))")
         check(try epochs([a, b, c]) == before && replaced { try recover(c, picture: fake.png, typed: typed) },
               "and nothing is saved; its picture opens no vault")
+
+        // The host makes the picture: it goes straight to each guest.
+        let hostReal = try await hostMakes(typed)
+        let hostFake = try await hostMakes("not the name")
+        check(hostFake == hostReal, "the decoy vault's picture from the host runs the same messages")
     }
 
     /// Add device on `d`, opened with the key (`r`); `newDevice` scans.

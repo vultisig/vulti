@@ -381,6 +381,45 @@ class UiFlowTest {
         onNodeWithText("Done").assertExists()
     }
 
+    /**
+     * The picture another device made and sent here (APP-PROTOCOL.md "The
+     * picture on every device"): first "Picture key made on Pixel" /
+     * "Receiving the picture"; then the picture as the key, "Made on Pixel",
+     * Save to Files and Check key (or Done), never Choose another picture;
+     * the line alone once nothing more can come.
+     */
+    @Test
+    fun receivedPictureKey() = uiTest(Fixtures.unlocked(screen = Screen.PictureMade("Pixel", check = true, receiving = true))) { fake ->
+        onNodeWithText("Picture key made on Pixel").assertExists()
+        onNodeWithText("Receiving the picture").assertExists()
+        onNodeWithText("Check key").assertExists()
+        // The picture came, whole and checked. Even with `another` left on, a picture made elsewhere has no other.
+        fake.state = fake.state.copy(screen = Screen.KeyShown(null, ByteArray(16 * 12 * 4) { -1 }, 16, 12, check = true,
+            png = byteArrayOf(1), madeOn = "Pixel"))
+        mainClock.advanceTimeBy(300)
+        onNodeWithText("Your emergency key").assertExists()
+        onNodeWithText("Made on Pixel").assertExists()
+        onNodeWithTag("keyPicture").assertExists()
+        onNodeWithText("Receiving the picture").assertDoesNotExist()
+        onNodeWithText("Save to Files").assertExists()
+        onNodeWithText("Choose another picture").assertDoesNotExist()
+        onNodeWithText("Check key").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        mainClock.advanceTimeBy(300)
+        assertTrue("checkEmergencyKey" in fake.calls, "${fake.calls}")
+        // An export's guest: Done.
+        fake.state = fake.state.copy(screen = Screen.KeyShown(null, ByteArray(16 * 12 * 4) { -1 }, 16, 12, check = false,
+            another = false, madeOn = "Pixel"))
+        mainClock.advanceTimeBy(300)
+        onNodeWithText("Made on Pixel").assertExists()
+        onNodeWithText("Done").assertExists()
+        onNodeWithText("Choose another picture").assertDoesNotExist()
+        // Nothing more can come: the line alone.
+        fake.state = fake.state.copy(screen = Screen.PictureMade("Pixel", check = false))
+        mainClock.advanceTimeBy(300)
+        onNodeWithText("Picture key made on Pixel").assertExists()
+        onNodeWithText("Receiving the picture").assertDoesNotExist()
+    }
+
     /** Upload a picture's dialog, answered with a made-up image file. */
     private object PictureEnv : UiEnv {
         override fun now() = Fixtures.NOW

@@ -147,6 +147,8 @@ extension AppModel {
             // One that made a picture already, or is hiding one, keeps it.
             guard dropped else { return }
             setupPicture = nil
+            // The picture follows (`picture`), while the connection is open.
+            receivingPicture = !link.closed && link.received == nil
             // It leaves the picture choice (in setup, the form choice).
             let onChoice = (screen == .emergencyPicture && keyPicture == nil) || screen == .emergencyForm(setup: true)
             guard onChoice else { return }
@@ -158,6 +160,15 @@ extension AppModel {
             hidingPicture = false
             pictureMadeOn = by
             screen = .pictureMadeOn(by)
+        case .picture:
+            // The picture made there, whole and checked against K: this
+            // device's key screen shows it (a later one replaces it). In
+            // setup before the form choice, Make key picks it up.
+            guard pictureMadeOn != nil else { return }
+            showReceivedPicture(from: link)
+        case .pictureDropped:
+            // Picture key made on <by>, with no picture, unless one came.
+            if keyPicture == nil { receivingPicture = false }
         case .checked(let by):
             // The link cleared the saved flag; the open vault's line goes too.
             if let s = stored { keyUnsaved = s.keyNotChecked || s.spareNotChecked }
@@ -169,6 +180,7 @@ extension AppModel {
             // K is gone. A picture made here stays on screen, without
             // Choose another picture.
             setupPicture = nil
+            receivingPicture = false
             objectWillChange.send()
             guard !made else { return }
             guard screen == .emergencyPicture && keyPicture == nil else { return }
@@ -179,9 +191,21 @@ extension AppModel {
         }
     }
 
+    /// The picture another device made and sent, on this device's key
+    /// screen: the picture, its warning, Save image, Save to Files, Done or
+    /// Check key, "Made on <device>". Held in memory only, like K.
+    private func showReceivedPicture(from link: PictureKeyLink) {
+        guard let r = link.received else { return }
+        receivingPicture = false
+        keyPicture = KeyPicture(image: r.image, png: r.png)
+        pictureFrom = r.by
+        // On the check screens it waits for Show key again.
+        if screen == .pictureMadeOn(r.by) || screen == .emergencyPicture { screen = .emergencyPicture }
+    }
+
     /// Choose another picture needs the picture key, which a closed
-    /// connection takes away.
-    var canChooseAnotherPicture: Bool { pictureLink.map { $0.key != nil } ?? true }
+    /// connection takes away; a picture made on another device has none.
+    var canChooseAnotherPicture: Bool { pictureFrom == nil && (pictureLink.map { $0.key != nil } ?? true) }
 
     /// Choose another picture: the same key, in another picture.
     func chooseAnotherPicture() {
@@ -218,8 +242,9 @@ extension AppModel {
         Task {
             do {
                 let picture = try await KeyPicture.hide(key, rgba: rgba, width: width, height: height)
-                // The first picture made here tells the other devices.
-                let counts = link?.endHiding(made: true) ?? true
+                // The first picture made here tells the other devices; each
+                // picture made here is sent to them, as Save to Files writes it.
+                let counts = link?.endHiding(made: true, png: picture.png) ?? true
                 guard counts, id == self.flow, self.screen == .emergencyPicture, self.pictureToHide === key else { return }
                 self.keyPicture = picture
                 // A two-device export's guest: made here, its run ends with the check.
@@ -409,6 +434,8 @@ extension AppModel {
                     if let by = link.madeOn {
                         pictureMadeOn = by
                         screen = .pictureMadeOn(by)
+                        receivingPicture = !link.closed
+                        showReceivedPicture(from: link)
                     } else if link.closed {
                         screen = .noPictureHere(hint: PictureKeyLink.Copy.makeItOn(host: link.hostName, setup: true))
                     }
@@ -460,7 +487,7 @@ extension AppModel {
     func showKeyAgain() {
         guard keyCheck != nil else { return }
         checkError = nil
-        if pictureToHide != nil { screen = .emergencyPicture }
+        if pictureToHide != nil || (pictureFrom != nil && keyPicture != nil) { screen = .emergencyPicture }
         else if let by = pictureMadeOn { screen = .pictureMadeOn(by) }
         else if let q = shownKeyQR { screen = .emergencyKey(qr: q) }
     }
@@ -666,6 +693,10 @@ extension AppModel {
         pictureLink?.end()
         pictureLink = nil
         pictureMadeOn = nil
+        // A picture another device sent goes with them too.
+        if pictureFrom != nil { keyPicture = nil }
+        pictureFrom = nil
+        receivingPicture = false
         checkIfMadeHere = nil
         oneStep = nil
         keyCheck = nil

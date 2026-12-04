@@ -53,6 +53,8 @@ fun main(args: Array<String>) {
         else if (args.firstOrNull() == "two") twoDeviceTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `emergency`: only the emergency key (export, recover, Add device with the key).
         else if (args.firstOrNull() == "emergency") emergencyTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
+        // `picture`: only the picture sent to every device (picture key, export).
+        else if (args.firstOrNull() == "picture") pictureSentTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `one`: only one-device vaults (setup alone, its two keys, Add device with a key).
         else if (args.firstOrNull() == "one") oneDeviceTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `backup`: only the encrypted backup, restore and the CSV.
@@ -450,6 +452,7 @@ fun runAll() {
     linkAgainTest(net)
     backupTest(net)
     emergencyTest(net)
+    pictureSentTest(net)
     twoDeviceTest(net)
     oneDeviceTest(net)
     pqIdentityTest(net)

@@ -1028,6 +1028,9 @@ class Heard(private val onChecked: (String) -> Unit = {}) : PictureLink.Listener
     val made = java.util.concurrent.CopyOnWriteArrayList<Pair<String, Boolean>>()
     val checked = java.util.concurrent.CopyOnWriteArrayList<String>()
     @Volatile var closed = false
+    /** The pictures that came whole and checked: who made each, its n, its PNG. */
+    val pictures = java.util.concurrent.CopyOnWriteArrayList<Triple<String, Int, ByteArray>>()
+    override fun onPicture(by: String, n: Int, png: ByteArray, pixels: PictureLink.Pixels) { pictures += Triple(by, n, png) }
     override fun onPictureMade(by: String, dropped: Boolean) { made += by to dropped }
     override fun onKeyChecked(by: String) { checked += by; onChecked(by) }
     override fun onClosed() { closed = true }
@@ -1041,13 +1044,140 @@ fun linkOf(o: Outcome?): PictureLink? = when (o) {
     else -> null
 }
 
-/** Starts [o]'s link with a [Heard] (as the app does when its key screens begin). */
-fun hear(o: Outcome?, onChecked: (String) -> Unit = {}): Heard = Heard(onChecked).also { linkOf(o)!!.start(it) }
+/** Starts [o]'s link with a [Heard] (as the app does when its key screens begin), reading pictures as Choose image does. */
+fun hear(o: Outcome?, onChecked: (String) -> Unit = {}): Heard = Heard(onChecked).also { linkOf(o)!!.start(it, ::pixelsOf) }
 
-/** A picture made on [link]'s device: `hide` (gallery picture 1), as the picture key's screen does; its PNG. */
-fun makePicture(link: PictureLink): ByteArray {
+/** A picture file's pixels as opaque RGBA (the app's PictureCodec.rgba), or null. */
+fun pixelsOf(file: ByteArray): PictureLink.Pixels? {
+    val img = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(file)) ?: return null
+    val rgba = ByteArray(img.width * img.height * 4)
+    for (y in 0 until img.height) for (x in 0 until img.width) {
+        val p = img.getRGB(x, y); val i = (y * img.width + x) * 4
+        rgba[i] = (p shr 16).toByte(); rgba[i + 1] = (p shr 8).toByte(); rgba[i + 2] = p.toByte(); rgba[i + 3] = -1
+    }
+    return PictureLink.Pixels(rgba, img.width, img.height)
+}
+
+/**
+ * A picture made on [link]'s device: `hide` (gallery picture [index]), as
+ * the picture key's screen does, then sent whole to the other devices; its PNG.
+ */
+fun makePicture(link: PictureLink, index: Int = 1): ByteArray {
     val key = link.startHiding() ?: error("no picture key here")
-    return try { hiddenPng(key).also { link.hidden(true) } } catch (e: Throwable) { link.hidden(false); throw e }
+    val png = try { hiddenPng(key, index).also { link.hidden(true) } } catch (e: Throwable) { link.hidden(false); throw e }
+    link.sendPicture(png)
+    return png
+}
+
+/** [heard] got exactly [want] (by, n, the PNG byte for byte), in order. */
+fun gotPictures(heard: Heard, vararg want: Triple<String, Int, ByteArray>): Boolean =
+    heard.pictures.size == want.size && heard.pictures.zip(want).all { (g, w) -> g.first == w.first && g.second == w.second && g.third.contentEquals(w.third) }
+
+/** The key read back from [png] is [key]. */
+fun picturesKey(png: ByteArray, key: HiddenPicture): Boolean = keyOfPicture(png).let { k -> try { k.isKeyOf(key) } finally { k.destroy() } }
+
+/**
+ * The picture on every device (APP-PROTOCOL.md): the device that makes the
+ * picture sends it whole, in pieces, after `picture_made`; the host passes
+ * each piece on; the others show it once it checks against their picture key.
+ */
+fun pictureSentTest(net: LocalNet) {
+    val a = Device("Pixel S1", net); val b = Device("Pixel S2", net); val c = Device("Pixel S3", net)
+    val (oA, outs) = phoneSetup(a, listOf(b, c), "pics")
+    (oA as? Outcome.SetupHosted)?.let { it.vault.lock(); it.link?.close(); it.check?.close(); it.emergency?.destroy() }
+    outs.forEach { o -> (o as? Outcome.SetupDone)?.let { it.vault?.lock(); it.link?.close(); it.check?.close(); it.emergency?.destroy() } }
+    check(oA is Outcome.SetupHosted && outs.all { it is Outcome.SetupDone }, "picture sent: a vault on three phones ($oA / $outs)")
+
+    /** A picture export hosted by [host]: the host's outcome, then each guest's. */
+    fun pictureExport(host: Device, guests: List<Device>, vaultName: String): List<Outcome.EmergencyPictureMade> =
+        phoneExport(host, guests, vaultName, null).map { it as? Outcome.EmergencyPictureMade ?: error("picture export failed: $it") }
+
+    // ---- made on the host: each guest gets it whole ----
+    run {
+        val (h, g1, g2) = pictureExport(a, listOf(b, c), "pics")
+        val key = h.picture
+        val hH = hear(h); val h1 = hear(g1); val h2 = hear(g2)
+        val png = makePicture(h.link!!)
+        check(png.size > PictureLink.PIECE, "picture sent: the test picture takes more than one piece (${png.size} bytes)")
+        check(eventually(30_000) { gotPictures(h1, Triple(a.name, 1, png)) && gotPictures(h2, Triple(a.name, 1, png)) } && hH.pictures.isEmpty(),
+            "picture sent, made on the host: both guests get it whole, byte for byte, as n 1; the maker gets nothing back")
+        check(g1.link!!.dropped && g2.link!!.dropped && picturesKey(h1.pictures[0].third, key),
+            "picture sent: what came holds the guests' picture key (isKeyOf)")
+        // Choose another picture: n + 1 replaces it.
+        val png2 = makePicture(h.link, 2)
+        check(!png2.contentEquals(png) && eventually(30_000) {
+            gotPictures(h1, Triple(a.name, 1, png), Triple(a.name, 2, png2)) && gotPictures(h2, Triple(a.name, 1, png), Triple(a.name, 2, png2))
+        }, "picture sent: Choose another picture on the host sends it again as n 2, which the guests show in its place")
+        h.link.close()
+        check(eventually { h1.closed && h2.closed }, "picture sent: the host's Done closes both connections")
+        g1.link!!.close(); g2.link!!.close()
+    }
+
+    // ---- made on a guest: the host shows it, and passes it on to the other guest ----
+    run {
+        val (h, g1, g2) = pictureExport(b, listOf(c, a), "pics")
+        val key = h.picture
+        val hH = hear(h); val h1 = hear(g1); val h2 = hear(g2)
+        val png = makePicture(g2.link!!) // a, a guest
+        check(eventually(30_000) { gotPictures(hH, Triple(a.name, 1, png)) && gotPictures(h1, Triple(a.name, 1, png)) } && h2.pictures.isEmpty(),
+            "picture sent, made on a guest: the host and, through it, the other guest get it whole as n 1")
+        check(picturesKey(hH.pictures[0].third, key) && picturesKey(h1.pictures[0].third, key), "picture sent through the host: it checks against the picture key")
+        val png2 = makePicture(g2.link, 3)
+        check(eventually(30_000) { hH.pictures.size == 2 && h1.pictures.size == 2 } &&
+            gotPictures(h1, Triple(a.name, 1, png), Triple(a.name, 2, png2)) && gotPictures(hH, Triple(a.name, 1, png), Triple(a.name, 2, png2)),
+            "picture sent through the host: n 2 replaces it on both")
+        h.link!!.close()
+        g1.link!!.close(); g2.link.close()
+        val r = recoverFromPicture(c, png2, "pics")
+        check(!r.vault.isDecoy, "picture sent: the picture that came opens the vault"); r.vault.lock()
+    }
+
+    // ---- the decoy vault: the same messages ----
+    run {
+        val before = listOf(a, b, c).map { epochsOf(it, "pics") }
+        val (h, g1, g2) = pictureExport(c, listOf(a, b), "not the name")
+        val key = h.picture
+        val hH = hear(h); val h1 = hear(g1); val h2 = hear(g2)
+        val png = makePicture(g1.link!!) // a, a guest
+        check(eventually(30_000) { gotPictures(hH, Triple(a.name, 1, png)) && gotPictures(h2, Triple(a.name, 1, png)) } && h1.pictures.isEmpty() &&
+            picturesKey(png, key), "picture sent, decoy vault: the host and the other guest get the decoy picture the same way")
+        h.link!!.close(); g1.link.close(); g2.link!!.close()
+        check(listOf(a, b, c).map { epochsOf(it, "pics") } == before, "picture sent, decoy vault: nothing saved")
+    }
+
+    // ---- what a receiver drops: a seq skipped or repeated, another key, another device ----
+    run {
+        val key = HiddenPicture()
+        val png = hiddenPng(key)
+        val inbox = LinkedBlockingQueue<Any>()
+        val host = Any()
+        val link = PictureLink("Pixel S9", key, inbox, { it as? PictureLink.Incoming }, listOf(PictureLink.Peer(host, {}, {})),
+            isHost = false, setup = false, hostName = "Mac")
+        val heard = Heard()
+        link.start(heard, ::pixelsOf)
+        fun put(m: JsonObject) = inbox.put(PictureLink.Incoming(host, m))
+        fun pieces(by: String, n: Int, file: ByteArray, seqs: List<Int>? = null) {
+            val count = (file.size + PictureLink.PIECE - 1) / PictureLink.PIECE
+            val order = seqs ?: (0 until count).toList()
+            for ((i, seq) in order.withIndex()) {
+                val from = seq * PictureLink.PIECE
+                put(mapOf("t" to "picture", "by" to by, "n" to n.toLong(), "seq" to seq.toLong(), "last" to (i == order.size - 1),
+                    "data" to B64.encode(file.copyOfRange(from, minOf(file.size, from + PictureLink.PIECE)))))
+            }
+        }
+        val count = (png.size + PictureLink.PIECE - 1) / PictureLink.PIECE
+        pieces("Mac", 1, png) // before picture_made: not this device's to show
+        put(mapOf("t" to "picture_made", "by" to "Mac"))
+        pieces("Mac", 2, png, listOf(0) + (2 until count)) // a seq skipped
+        pieces("Mac", 3, png, listOf(0, 0) + (1 until count)) // a seq repeated
+        pieces("Pixel S7", 4, png) // another device than the one that made it first
+        pieces("Mac", 5, hiddenPng(HiddenPicture())) // another key
+        pieces("Mac", 6, png)
+        pieces("Mac", 5, png) // older than the one shown
+        check(count > 1 && eventually(30_000) { heard.pictures.isNotEmpty() } && Thread.sleep(500).let { true } && gotPictures(heard, Triple("Mac", 6, png)),
+            "picture received: a seq skipped or repeated, another device's, another key's, or an older n is dropped; only the whole picture of the key shows (${heard.pictures.map { it.second }})")
+        link.close()
+    }
 }
 
 // ------------------------------------------------------- rename hosted by a phone

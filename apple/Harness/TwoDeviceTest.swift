@@ -138,8 +138,12 @@ enum TwoDeviceTest {
             let hl = live.made.link!, gl = live.guests[0].link!
             let eh = LinkEvents(hl), eg = LinkEvents(gl)
             guard let png = try makePicture(on: gl) else { throw ProtocolError.unexpected("no picture") }
-            let made = await eventually { eh.seen == [.made(by: n1.name, dropped: true)] }
+            let made = await eventually { eh.seen == [.made(by: n1.name, dropped: true), .picture(by: n1.name, n: 1)] }
             check(made && hl.key == nil && eg.seen.isEmpty, "\(typed): picture_made from the guest reaches the host, which drops its key")
+            check(hl.received?.png == png && hl.received?.by == n1.name && gl.received == nil,
+                  "\(typed): then the picture, whole; it checks against the host's key and the host shows it")
+            let hostShownPass = await thrown { try live.made.check!.verify(try EmergencyKeys.open(picture: hl.received!.png)) } == nil
+            check(hostShownPass, "\(typed): the host's Check key passes with the picture it received, saved")
             let guestCheck = live.guests[0].checkIfMade!
             let guestPass = await thrown { try guestCheck.verify(try EmergencyKeys.open(picture: png)) } == nil
             let hostPass = await thrown { try live.made.check!.verify(try EmergencyKeys.open(picture: png)) } == nil
@@ -241,9 +245,11 @@ enum TwoDeviceTest {
         let eh = LinkEvents(hl), eg = LinkEvents(gl)
         check(gl.key != nil && gl.hostName == host.name && gl.setup, "setup: the guest gets the picture choice, with the host's key")
         guard let png = try makePicture(on: hl) else { throw ProtocolError.unexpected("no picture") }
-        let made = await eventually { eg.seen == [.made(by: host.name, dropped: true)] }
+        let made = await eventually { eg.seen == [.made(by: host.name, dropped: true), .picture(by: host.name, n: 1)] }
         check(made && gl.key == nil && hl.key != nil && eh.seen.isEmpty,
               "picture_made from the host reaches the guest, which drops its key: \"\(PictureKeyLink.Copy.madeOn(host.name))\"")
+        check(gl.received?.png == png && gl.received?.by == host.name,
+              "setup: the host's picture reaches the guest whole, checks against its key, and is shown there")
         // The guest's Check key reads the saved picture back, with no key in memory.
         let guestCheck = EmergencyCheck(share: s.guests[0].stored.share, decoyEpoch: 0)
         check(await thrown { try guestCheck.verify(try EmergencyKeys.open(picture: png)) } == nil,

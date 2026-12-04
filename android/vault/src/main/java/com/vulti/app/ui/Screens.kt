@@ -219,7 +219,7 @@ fun VultiApp(
                 is Screen.HelpPage -> HelpScreen(s.kind, s.topic, a)
                 Screen.ImportPage -> ImportScreen(state.importSheet, a)
                 is Screen.KeyPicture -> KeyPictureScreen(s, state.checkingKey, a, state.oneStep)
-                is Screen.PictureMadeOn -> PictureMadeOnScreen(s.by, state.checkingKey, a)
+                is Screen.PictureMadeOn -> PictureMadeOnScreen(s.by, s.receiving, state.checkingKey, a)
                 is Screen.NoPictureHere -> NoPictureHereScreen(s.hint, a)
                 is Screen.OpenPicture -> OpenPictureScreen(a)
                 is Screen.RestoreOffer -> RestoreOfferScreen(s.error, a)
@@ -1448,14 +1448,16 @@ private fun EmergencyKeyScreen(qr: String, checking: Boolean, a: Actions, one: C
  * The picture key: first the picture it goes in (Upload a picture, or one
  * from the gallery), then that picture with the key hidden in it, shown once,
  * after the device locked: Choose another picture (on the picture), Save
- * image, Save to Files, Done.
+ * image, Save to Files, Done. A picture made on another device and sent
+ * here ([Screen.KeyPicture.madeOn]) says "Made on <device>" and has no
+ * Choose another picture.
  */
 @Composable
 private fun KeyPictureScreen(s: Screen.KeyPicture, checking: Boolean, a: Actions, one: Controller.OneStep? = null) = CenteredPage {
     val image = s.image
     val choose = "Choose a picture to hide it in"
     if (one != null) Guide("Your picture key", if (image == null) choose else "Your spare, for when the QR code is lost")
-    else Guide("Your emergency key", if (image == null) choose else null)
+    else Guide("Your emergency key", if (image == null) choose else s.madeOn?.let { "Made on $it" })
     if (image == null) { PictureChoice(s, checking, a, one); return@CenteredPage }
     var big by remember { mutableStateOf(false) }
     // Any shape: the picture the user chose, at most KeyArt high.
@@ -1465,8 +1467,8 @@ private fun KeyPictureScreen(s: Screen.KeyPicture, checking: Boolean, a: Actions
             bitmap = image.asImageBitmap(), contentDescription = null,
             modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "Show full screen") { big = true },
         )
-        // The same key, in another picture.
-        FilledIconButton(onClick = { a.anotherPicture() }, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).size(40.dp)
+        // The same key, in another picture (only where the picture was made).
+        if (s.madeOn == null) FilledIconButton(onClick = { a.anotherPicture() }, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).size(40.dp)
             .semantics { contentDescription = "Choose another picture" }) {
             Icon(Icons.Gallery, contentDescription = null, Modifier.size(20.dp))
         }
@@ -1549,12 +1551,13 @@ private fun KeyDone(checking: Boolean, a: Actions) = Column(horizontalAlignment 
 /**
  * The picture key was made on another device ([by]) first (APP-PROTOCOL.md
  * "The picture on every device"): Done, or Check key where this run ends
- * with the check (it reads the saved picture back).
+ * with the check (it reads the saved picture back). [receiving]: "Receiving
+ * the picture" while the picture may still come; it then replaces this screen.
  */
 @Composable
-private fun PictureMadeOnScreen(by: String, checking: Boolean, a: Actions) = CenteredPage {
+private fun PictureMadeOnScreen(by: String, receiving: Boolean, checking: Boolean, a: Actions) = CenteredPage {
     StatusIcon(Icons.CheckCircle, linkedGreen)
-    Guide("Picture key made on $by")
+    Guide("Picture key made on $by", if (receiving) "Receiving the picture" else null)
     KeyDone(checking, a)
 }
 

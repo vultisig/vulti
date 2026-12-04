@@ -149,6 +149,13 @@ object EmergencyImages {
         return Pixels(rgba(flat), flat.width, flat.height)
     }
 
+    /** An image file's bytes (a key picture another device sent), read as [pixels] reads a file; null if it is not an image. */
+    fun pixels(file: ByteArray): Pixels? {
+        val img = try { ImageIO.read(ByteArrayInputStream(file)) } catch (e: Exception) { null } ?: return null
+        val flat = flatten(img)
+        return Pixels(rgba(flat), flat.width, flat.height)
+    }
+
     /** Chunks a saved key may carry: the image and its colour, nothing else (no text, time or software tag). */
     private val KEEP = setOf("IHDR", "PLTE", "IDAT", "IEND", "sRGB", "iCCP", "gAMA", "cHRM")
 

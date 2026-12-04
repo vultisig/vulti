@@ -1,6 +1,8 @@
 package com.vulti.engine
 
+import uniffi.vulti_ffi.EmergencyKey
 import uniffi.vulti_ffi.HiddenPicture
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.BlockingQueue
 import java.util.concurrent.Executors
 import kotlin.concurrent.thread
@@ -16,15 +18,33 @@ import kotlin.concurrent.thread
  * - `{"t":"picture_made","by":"<device name>"}`: sent once, when `hide`
  *   first returns on this device ([hidden]). One that comes while this
  *   device has made no picture and is hiding none drops [picture].
+ * - `{"t":"picture","by":"<device name>","n":<1,2,...>,"seq":<0,1,...>,"last":<bool>,"data":"<b64 piece>"}`:
+ *   [sendPicture], the finished picture's PNG right after `picture_made`,
+ *   and again (`n` + 1) for each other picture made here; cut into pieces
+ *   of at most [PIECE] bytes, the pieces of one `n` never mixed with
+ *   another's. A device told `picture_made` that made no picture and is
+ *   hiding none puts the pieces of the device named there back together
+ *   (a `seq` skipped or repeated, or more than [MAX_PICTURE] bytes, drops
+ *   that `n`), decodes the whole PNG with the `decode` given to [start],
+ *   and hands it to [Listener.onPicture] only if `EmergencyKey.fromPicture`
+ *   reads it and the key `isKeyOf` this device's picture key; a later `n`
+ *   replaces it. The received PNG is never kept here.
  * - `{"t":"key_checked","by":"<device name>"}`: [keyChecked], when a check
  *   of the picture key passes here.
  *
  * Incoming ones (this device's own never come back) and, on a guest, the
  * connection closing go to the [Listener] given to [start], on the link's
- * own thread. A send that fails is ignored; nothing is sent after a
- * connection closes. [close] when this device's key screens end: a host
- * closes every connection, a guest its own; [picture] is dropped then, and
- * on a guest when its connection closes. The picture key is never saved.
+ * own threads (a received picture is checked on a thread of its own, so
+ * reading and passing on go on meanwhile). A send that fails is ignored;
+ * nothing is sent after a connection closes. [close] when this device's key
+ * screens end: a host closes every connection, a guest its own; [picture]
+ * is dropped then, and on a guest when its connection closes. The picture
+ * key is never saved.
+ *
+ * A device that dropped [picture] for another's `picture_made` still holds
+ * the key, privately, to check the pictures that come (every later `n`),
+ * until its key screens end or its connection closes: the picture it shows
+ * is the key in any case.
  */
 class PictureLink internal constructor(
     /** This device's name, sent as `by`. */
@@ -49,6 +69,23 @@ class PictureLink internal constructor(
         fun onKeyChecked(by: String) {}
         /** A guest: its connection to the host closed (never on a host); the picture key is gone. */
         fun onClosed() {}
+        /**
+         * The picture [by] made (its [n]th), whole and checked: [png] as it
+         * came (the bytes its Save to Files writes), [pixels] decoded from it.
+         * Only on a device that dropped its picture key for [by]'s
+         * `picture_made`; each [n] higher than the last. In memory only.
+         */
+        fun onPicture(by: String, n: Int, png: ByteArray, pixels: Pixels) {}
+    }
+
+    /** A picture's pixels: opaque RGBA, [width] x [height], as `EmergencyKey.fromPicture` reads them. */
+    class Pixels(val rgba: ByteArray, val width: Int, val height: Int)
+
+    companion object {
+        /** The most bytes of the PNG in one `picture` message (base64 then sealing keep the frame under [MAX_FRAME]). */
+        const val PIECE = 262144
+        /** A picture that grows past this is dropped. */
+        const val MAX_PICTURE = 16 shl 20
     }
 
     internal class Peer(val key: Any, val send: (JsonObject) -> Unit, val close: () -> Unit) {
@@ -88,12 +125,42 @@ class PictureLink internal constructor(
     @Volatile private var started = false
     private var checkedSent = false
 
+    /** The picture key, kept to check pictures that come after [picture] was dropped; null once the key screens end or the connection closes. */
+    private var key: HiddenPicture? = picture
+    /** [close] was called: nothing more goes to the listener. */
+    @Volatile private var ended = false
+    @Volatile private var listener: Listener? = null
+    private var decode: (ByteArray) -> Pixels? = { null }
+    /** The `n` of the last picture sent from here. */
+    private var sentN = 0L
+    /** On the reader thread: the picture being put back together, its next `seq`; [asmBad]: this `n` was dropped. */
+    private var asmN = 0L
+    private var asmSeq = 0L
+    private var asmBad = false
+    private var asm: ByteArrayOutputStream? = null
+    /** The highest `n` that came whole. */
+    private var wholeN = 0L
+    /** The highest `n` handed to the listener. */
+    private var shownN = 0L
+    /** Checks a whole picture off the reader thread. */
+    private val checker = Executors.newSingleThreadExecutor { r -> Thread(r, "vulti-picture-check").apply { isDaemon = true } }
+
     /** Still open: the guest's connection, or any of the host's. */
     val isOpen: Boolean get() = !closed && peers.any { it.open }
 
-    /** Starts reading; [listener] hears what comes (messages already queued too). */
-    fun start(listener: Listener) {
-        synchronized(lock) { if (started || closed) return; started = true }
+    /**
+     * Starts reading; [listener] hears what comes (messages already queued
+     * too). [decode]: a picture file's pixels (as for reading a picture the
+     * user chose), or null if it is not an image; without it no picture that
+     * comes is shown.
+     */
+    fun start(listener: Listener, decode: ((ByteArray) -> Pixels?)? = null) {
+        synchronized(lock) {
+            if (started || closed) return
+            started = true
+            this.listener = listener
+            if (decode != null) this.decode = decode
+        }
         thread(name = "vulti-picture", isDaemon = true) {
             while (true) {
                 val e = inbox.take()
@@ -106,7 +173,8 @@ class PictureLink internal constructor(
                     from.open = false
                     // A guest's one connection: the picture key goes with it. A host keeps its own.
                     if (!isHost) {
-                        val tell = synchronized(lock) { (!closed).also { closed = true; picture = null } }
+                        val tell = synchronized(lock) { (!closed).also { closed = true; picture = null; key = null } }
+                        asm = null
                         if (tell) listener.onClosed()
                     }
                     continue
@@ -114,6 +182,11 @@ class PictureLink internal constructor(
                 if (closed) continue
                 val by = m["by"] as? String ?: continue
                 when (m.type) {
+                    "picture" -> {
+                        // The host passes each piece on as it comes, to every other guest.
+                        if (isHost) for (p in peers) if (p !== from) sendTo(p, m)
+                        piece(by, m)
+                    }
                     "picture_made", "key_checked" -> {
                         // The host passes it on, as it came, to every other guest.
                         if (isHost) for (p in peers) if (p !== from) sendTo(p, m)
@@ -129,6 +202,76 @@ class PictureLink internal constructor(
                 }
             }
         }
+    }
+
+    /**
+     * The picture made here, [png] exactly as Save to Files writes it, to
+     * every other device: call right after [hidden] for each picture made
+     * here (the first one's `picture_made` goes first). Returns its `n`, or
+     * 0 when nothing is sent (no picture made here, or the connection closed).
+     */
+    fun sendPicture(png: ByteArray): Int = synchronized(lock) {
+        if (!made || closed || png.isEmpty()) return@synchronized 0
+        val n = ++sentN
+        // All of one picture's pieces are queued together, so another's never come between them.
+        val count = (png.size + PIECE - 1) / PIECE
+        for (seq in 0 until count) {
+            val from = seq * PIECE
+            broadcast(mapOf(
+                "t" to "picture", "by" to myName, "n" to n, "seq" to seq.toLong(), "last" to (seq == count - 1),
+                "data" to B64.encode(png.copyOfRange(from, minOf(png.size, from + PIECE))),
+            ))
+        }
+        n.toInt()
+    }
+
+    /** A whole number in [m] at [k], or null. */
+    private fun count(m: JsonObject, k: String): Long? =
+        (m[k] as? Number)?.takeIf { it !is Double && it !is Float }?.toLong()?.takeIf { it >= 0 }
+
+    /** On the reader thread: one `picture` piece from [by]. */
+    private fun piece(by: String, m: JsonObject) {
+        val k = synchronized(lock) {
+            // Only a device that dropped its key for [by]'s picture_made, and is making none of its own.
+            if (made || hiding || closed || picture != null || by != madeOn) return
+            key ?: return
+        }
+        val n = count(m, "n")?.takeIf { it >= 1 } ?: return
+        val seq = count(m, "seq") ?: return
+        val last = m["last"] as? Boolean ?: return
+        // Only a later picture than the last whole one; one begun replaces any not finished.
+        if (n <= wholeN || n < asmN) return
+        if (n != asmN) { asmN = n; asmSeq = 0; asmBad = false; asm = ByteArrayOutputStream() }
+        if (asmBad) return
+        val data = (m["data"] as? String)?.let { try { B64.decode(it) } catch (_: Exception) { null } }
+        val buf = asm
+        // A seq skipped or repeated, a bad piece, or too big: this n is dropped.
+        if (seq != asmSeq || data == null || buf == null || buf.size().toLong() + data.size > MAX_PICTURE) {
+            asmBad = true; asm = null; return
+        }
+        buf.write(data)
+        asmSeq++
+        if (!last) return
+        asm = null
+        wholeN = n
+        val png = buf.toByteArray()
+        try { checker.execute { check(by, n, png, k) } } catch (_: Exception) {}
+    }
+
+    /** On [checker]: [png] goes to the listener only if it holds this device's picture key [k]. */
+    private fun check(by: String, n: Long, png: ByteArray, k: HiddenPicture) {
+        val px = try { decode(png) } catch (_: Throwable) { null } ?: return
+        val ok = try {
+            val read: EmergencyKey = EmergencyKey.fromPicture(px.rgba, px.width.toUInt(), px.height.toUInt())
+            try { read.isKeyOf(k) } finally { read.destroy() }
+        } catch (_: Throwable) { false }
+        if (!ok) return
+        val l = synchronized(lock) {
+            if (ended || made || hiding || n <= shownN) return
+            shownN = n
+            listener
+        } ?: return
+        l.onPicture(by, n.toInt(), png, px)
     }
 
     /** `hide` starts here: the picture key to hide, or null when it was dropped. */
@@ -168,7 +311,8 @@ class PictureLink internal constructor(
 
     /** This device's key screens ended: drops the picture key and closes the connection(s), after what is already being sent. */
     fun close() {
-        synchronized(lock) { picture = null; if (closed && out.isShutdown) return; closed = true }
+        synchronized(lock) { picture = null; key = null; ended = true; if (closed && out.isShutdown) return; closed = true }
+        checker.shutdownNow()
         val shut = {
             for (p in peers) { p.open = false; try { p.close() } catch (_: Exception) {} }
             inbox.put(Stop)

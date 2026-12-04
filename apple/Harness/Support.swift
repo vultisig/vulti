@@ -320,12 +320,13 @@ final class LinkEvents: @unchecked Sendable {
 }
 
 /// The picture screen on a device with the link: `K` hidden in a gallery
-/// picture, as `hideIn` does it. The PNG, or nil if `K` was gone.
-func makePicture(on link: PictureKeyLink) throws -> Data? {
+/// picture, as `hideIn` does it, and sent to the other devices. The PNG,
+/// or nil if `K` was gone.
+func makePicture(on link: PictureKeyLink, gallery: Int = 1) throws -> Data? {
     guard let k = link.beginHiding() else { return nil }
     do {
-        let png = try EmergencyTest.hiddenPNG(k)
-        return link.endHiding(made: true) ? png : nil
+        let png = try EmergencyTest.hiddenPNG(k, gallery: gallery)
+        return link.endHiding(made: true, png: png) ? png : nil
     } catch {
         link.endHiding(made: false)
         throw error

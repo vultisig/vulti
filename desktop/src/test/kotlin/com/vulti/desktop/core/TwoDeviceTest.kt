@@ -83,15 +83,42 @@ class TwoDeviceTest : LoopbackHarness() {
     /** The phone's side of a two-device setup the desktop hosted. */
     class PhoneSide(val link: com.vulti.engine.PictureLink, val picture: uniffi.vulti_ffi.HiddenPicture?)
 
-    /** What a phone's open connection heard, in order: "picture_made:<by>", "key_checked:<by>", "closed". */
+    /**
+     * What a phone's open connection heard, in order: "picture_made:<by>",
+     * "picture:<by>:<n>" (its PNG in [pictures]), "key_checked:<by>", "closed".
+     */
     class Heard : com.vulti.engine.PictureLink.Listener {
         val events = java.util.concurrent.LinkedBlockingQueue<String>()
+        val pictures = java.util.concurrent.ConcurrentHashMap<Int, ByteArray>()
         override fun onPictureMade(by: String, dropped: Boolean) { events.put("picture_made:$by") }
         override fun onKeyChecked(by: String) { events.put("key_checked:$by") }
         override fun onClosed() { events.put("closed") }
+        override fun onPicture(by: String, n: Int, png: ByteArray, pixels: com.vulti.engine.PictureLink.Pixels) {
+            pictures[n] = png; events.put("picture:$by:$n")
+        }
     }
 
-    private fun heard(link: com.vulti.engine.PictureLink?) = Heard().also { assertNotNull(link, "an open connection").start(it) }
+    /** The phone's connection, started; a picture that comes is decoded as the desktop decodes one. */
+    private fun heard(link: com.vulti.engine.PictureLink?) = Heard().also {
+        assertNotNull(link, "an open connection").start(it) { png ->
+            EmergencyImages.pixels(png)?.let { px -> com.vulti.engine.PictureLink.Pixels(px.rgba, px.width, px.height) }
+        }
+    }
+
+    /**
+     * The phone made its picture ([pictureFile] of [key], gallery [index])
+     * and sent it, as its [n]th: the desktop shows it as its key, "Made on
+     * Pixel", no Choose another picture, the PNG byte for byte.
+     */
+    private fun phoneSends(d: Desk, link: com.vulti.engine.PictureLink, key: uniffi.vulti_ffi.HiddenPicture, index: Int, n: Int): ByteArray {
+        val png = Files.readAllBytes(pictureFile(dir, key, index))
+        assertTrue(png.size > KeyLink.PIECE, "a picture of several pieces: ${png.size} bytes")
+        assertEquals(n, link.sendPicture(png), "the phone sends its picture as n = $n")
+        val shown = d.screen<Screen.KeyShown>("the phone's picture $n here", 60_000) { it.madeOn == "Pixel" && it.png.contentEquals(png) }
+        assertFalse(shown.another, "no Choose another picture on a picture made elsewhere")
+        assertNotNull(shown.picture)
+        return png
+    }
 
     /** Make key (a picture: Upload a picture, gallery picture 1), Save to Files to [file]: the shown key. */
     private fun makeAndSave(d: Desk, picture: Boolean, passphrase: String, file: Path): Screen.KeyShown {
@@ -464,9 +491,12 @@ class TwoDeviceTest : LoopbackHarness() {
         val shown = d.screen<Screen.KeyShown>("made on the guest", 60_000) { it.picture != null }
         assertTrue(shown.check, "an export guest that made the picture in a two-device vault checks it")
         assertEquals("picture_made:${d.name}", heard.events.next())
+        // An export guest's picture goes to the host too (the engine's guest link here).
+        assertEquals("picture:${d.name}:1", heard.events.next(60), "the host gets the guest's picture")
         val file = dir.resolve("guest-export.png")
         d.model.saveKeyImage(file)
         assertTrue(eventually { Files.isRegularFile(file) && Files.size(file) > 0 })
+        assertTrue(heard.pictures[1]!!.contentEquals(Files.readAllBytes(file)), "byte for byte")
         d.model.checkEmergencyKey()
         d.screen<Screen.CheckKey>("check") { it.picture }
         d.model.keyImage(file)
@@ -605,9 +635,12 @@ class TwoDeviceTest : LoopbackHarness() {
         val shown = d.screen<Screen.KeyShown>("the new key", 60_000) { it.picture != null }
         assertTrue(shown.check, "a two-device vault's key is checked")
         assertEquals("picture_made:${d.name}", heard.events.next(), "the guest hears where the picture was made")
+        // The export's host (the engine's link here) sends the picture too: the guest checks it and has it whole.
+        assertEquals("picture:${d.name}:1", heard.events.next(60), "the guest gets the picture")
         val file = dir.resolve("exported.png")
         d.model.saveKeyImage(file)
         assertTrue(eventually { Files.isRegularFile(file) && Files.size(file) > 0 })
+        assertTrue(heard.pictures[1]!!.contentEquals(Files.readAllBytes(file)), "the guest's picture is the file Save to Files writes")
         // No way out but the check.
         d.model.back()
         Thread.sleep(200)
@@ -664,6 +697,7 @@ class TwoDeviceTest : LoopbackHarness() {
         d.model.hideInPicture(galleryFile(dir))
         d.screen<Screen.KeyShown>("the decoy key", 60_000) { it.picture != null && it.check }
         assertEquals("picture_made:${d.name}", heard.events.next(), "the decoy sends picture_made as the real vault does")
+        assertEquals("picture:${d.name}:1", heard.events.next(60), "and the picture")
         val file = dir.resolve("decoy.png")
         d.model.saveKeyImage(file)
         assertTrue(eventually { Files.isRegularFile(file) && Files.size(file) > 0 })
@@ -774,6 +808,229 @@ class TwoDeviceTest : LoopbackHarness() {
         assertTrue(d.await("opened") { it.unlocked && it.ready }.openedWithKey)
         d.lock()
         assertFalse(d.state.openedWithKey)
+    }
+
+    /**
+     * Setup hosted here: the phone makes the picture first and sends it. The
+     * desktop's own host link puts the pieces back together, checks them
+     * against its picture key and shows the picture as its key, "Made on
+     * Pixel"; the phone's next picture (n = 2) replaces it. Save to Files
+     * writes it as it came, and its check passes here.
+     */
+    @Test fun thePhonesPictureComesToTheSetupHost() {
+        val d = desk(); val p = phone("Pixel")
+        val side = setupTwo(d, p, "home", keepPicture = true)
+        val heard = heard(side.link)
+        side.link.hidden(true)  // the phone made a picture
+        assertTrue(d.screen<Screen.PictureMade>("made on the phone") { it.by == "Pixel" }.receiving, "Receiving the picture")
+        phoneSends(d, side.link, side.picture!!, index = 1, n = 1)
+        val png = phoneSends(d, side.link, side.picture, index = 2, n = 2)
+        receivedThenChecked(d, png, heard)
+        side.picture.destroy(); side.link.close()
+        d.model.done()
+    }
+
+    /**
+     * The phone hosts setup, makes the picture and sends it: this computer,
+     * its guest (the engine's link), shows it as its key, "Made on Pixel";
+     * n = 2 replaces it; saved as it came, its check passes here.
+     */
+    @Test fun thePhonesPictureComesToTheGuest() {
+        val d = desk(); val p = phone("Pixel")
+        val hosted = phoneHostsTwo(d, p, "home")
+        val link = hosted.link!!
+        val heard = heard(link)
+        link.hidden(true)  // the phone made a picture
+        assertTrue(d.screen<Screen.PictureMade>("made on the host") { it.by == "Pixel" }.receiving, "Receiving the picture")
+        phoneSends(d, link, hosted.picture!!, index = 1, n = 1)
+        val png = phoneSends(d, link, hosted.picture!!, index = 2, n = 2)
+        receivedThenChecked(d, png, null)
+        link.close()
+        hosted.emergency!!.destroy(); hosted.check!!.close(); hosted.picture?.destroy(); hosted.vault.lock()
+        d.model.done()
+    }
+
+    /** On a received picture [png]: no other picture, Save to Files writes it byte for byte, and its check passes (the phone hears it, when [heard]). */
+    private fun receivedThenChecked(d: Desk, png: ByteArray, heard: Heard?) {
+        d.model.chooseAnotherPicture()
+        Thread.sleep(200)
+        assertTrue((d.state.screen as? Screen.KeyShown)?.madeOn == "Pixel", "no other picture here")
+        val file = dir.resolve("received.png")
+        d.model.saveKeyImage(file)
+        assertTrue(eventually { Files.isRegularFile(file) && Files.readAllBytes(file).contentEquals(png) }, "saved as it came")
+        d.model.checkEmergencyKey()
+        d.screen<Screen.CheckKey>("the check reads a picture") { it.picture && !it.askPassphrase }
+        d.model.back()
+        d.screen<Screen.KeyShown>("back to the received picture") { it.png.contentEquals(png) }
+        d.model.checkEmergencyKey()
+        d.screen<Screen.CheckKey>("check again")
+        d.model.keyImage(file)
+        assertEquals("Emergency key checked", d.screen<Screen.Result>("checked here") { it.ok }.title)
+        if (heard != null) assertEquals("key_checked:${d.name}", heard.events.next(), "the phone hears the check")
+        assertFalse(d.state.keyNotSaved)
+    }
+
+    /**
+     * Setup hosted here: the picture is made here; the desktop's host link
+     * sends it to the phone in pieces, which the phone puts back together
+     * byte for byte as Save to Files writes it; Choose another picture
+     * sends n = 2, which replaces it there.
+     */
+    @Test fun aPictureMadeHereGoesToThePhoneWhole() {
+        val d = desk(); val p = phone("Pixel")
+        val side = setupTwo(d, p, "home", keepPicture = true)
+        val heard = heard(side.link)
+        val file = dir.resolve("here.png")
+        val shown = makeAndSave(d, picture = true, passphrase = "", file = file)
+        assertEquals("picture_made:${d.name}", heard.events.next())
+        assertEquals("picture:${d.name}:1", heard.events.next(60), "the phone has the picture")
+        val sent = heard.pictures[1]!!
+        assertTrue(sent.size > KeyLink.PIECE, "several pieces: ${sent.size} bytes")
+        assertTrue(sent.contentEquals(Files.readAllBytes(file)), "the phone's picture is the file Save to Files writes")
+        assertTrue(sent.contentEquals(shown.png), "the shown key's file")
+        // Choose another picture: n = 2.
+        d.model.chooseAnotherPicture()
+        d.screen<Screen.ChoosePicture>("choose another") { it.back }
+        d.model.hideInGallery(2)
+        d.screen<Screen.KeyShown>("another picture", 120_000) { it !== shown && it.picture != null }
+        val again = dir.resolve("again.png")
+        d.model.saveKeyImage(again)
+        assertTrue(eventually { Files.isRegularFile(again) && Files.size(again) > 0 })
+        assertEquals("picture:${d.name}:2", heard.events.next(120), "the phone has the other picture")
+        assertTrue(heard.pictures[2]!!.contentEquals(Files.readAllBytes(again)), "byte for byte")
+        assertFalse(heard.pictures[2]!!.contentEquals(sent))
+        side.link.keyChecked()
+        assertEquals("Checked on Pixel", d.screen<Screen.Result>("checked on the phone") { it.ok }.hint)
+        assertEquals("closed", heard.events.next())
+        side.picture!!.destroy(); side.link.close()
+        d.model.done()
+    }
+
+    /**
+     * The desktop's setup host link alone, with two guests: each guest's
+     * message goes on, unchanged, to the other; pieces from the guest that
+     * made the picture first are put back together and checked (a skipped
+     * or repeated `seq`, a picture past 16 MiB, or a picture of another key
+     * shows nothing; a lower `n` is ignored); its own picture goes to both
+     * guests in pieces of at most PIECE bytes.
+     */
+    @Test fun theSetupHostLinkPassesOnAndPutsPicturesTogether() {
+        val key = uniffi.vulti_ffi.HiddenPicture()
+        val other = uniffi.vulti_ffi.HiddenPicture()
+        val a = Any(); val b = Any()
+        val toA = java.util.concurrent.LinkedBlockingQueue<com.vulti.engine.JsonObject>()
+        val toB = java.util.concurrent.LinkedBlockingQueue<com.vulti.engine.JsonObject>()
+        var from: ((Any, com.vulti.engine.JsonObject) -> Unit)? = null
+        var shut = false
+        val link = HostKeyLink({ listOf(a to { m: com.vulti.engine.JsonObject -> toA.put(m) }, b to { m: com.vulti.engine.JsonObject -> toB.put(m) }) },
+            { on -> from = on }, { shut = true }, key)
+        val events = java.util.concurrent.LinkedBlockingQueue<String>()
+        val got = java.util.concurrent.ConcurrentHashMap<Int, ByteArray>()
+        link.start(object : KeyLink.Listener {
+            override fun onPictureMade(by: String) { events.put("picture_made:$by") }
+            override fun onKeyChecked(by: String) { events.put("key_checked:$by") }
+            override fun onPicture(by: String, n: Int, png: ByteArray, pixels: EmergencyImages.Pixels) { got[n] = png; events.put("picture:$by:$n") }
+        })
+        val fromA = { m: com.vulti.engine.JsonObject -> from!!(a, m) }
+        try {
+            // A picture before any picture_made is not taken.
+            val png1 = Files.readAllBytes(pictureFile(dir, key, 1))
+            KeyLink.pieces("A", 1, png1).forEach(fromA)
+            fromA(KeyLink.pictureMade("A"))
+            assertEquals("picture_made:A", events.next())
+            // Passed on to B only, unchanged.
+            assertEquals(KeyLink.pictureMade("A"), toB.drainedUntil { it["t"] == "picture_made" })
+            assertTrue(toA.none { it["t"] == "picture_made" }, "never back to the guest it came from")
+            // A seq skipped: that n is dropped, even with its last piece.
+            val p1 = KeyLink.pieces("A", 1, png1)
+            assertTrue(p1.size > 1, "several pieces")
+            fromA(p1[0]); fromA(p1[2]); p1.drop(3).forEach(fromA)
+            // A seq repeated: n = 2 is dropped.
+            val p2 = KeyLink.pieces("A", 2, png1)
+            fromA(p2[0]); fromA(p2[0]); p2.drop(1).forEach(fromA)
+            // Past 16 MiB: n = 3 is dropped.
+            fromA(mapOf("t" to "picture", "by" to "A", "n" to 3L, "seq" to 0L, "last" to true,
+                "data" to com.vulti.engine.B64.encode(ByteArray(KeyLink.MAX_PICTURE + 1))))
+            // A picture of another key: whole, but not shown.
+            KeyLink.pieces("A", 4, Files.readAllBytes(pictureFile(dir, other, 1))).forEach(fromA)
+            // From a device other than the one that made it first: not taken.
+            KeyLink.pieces("B", 5, png1).forEach { from!!(b, it) }
+            // A whole picture of this key: shown, as it came.
+            KeyLink.pieces("A", 6, png1).forEach(fromA)
+            assertEquals("picture:A:6", events.next(60))
+            assertTrue(got[6]!!.contentEquals(png1))
+            // A lower n than the last whole one: ignored; a higher one replaces it.
+            KeyLink.pieces("A", 5, png1).forEach(fromA)
+            val png2 = Files.readAllBytes(pictureFile(dir, key, 2))
+            KeyLink.pieces("A", 7, png2).forEach(fromA)
+            assertEquals("picture:A:7", events.next(60), "only n = 6 and 7 were shown")
+            assertTrue(got[7]!!.contentEquals(png2))
+            // Every piece went on to B as it came, in order.
+            val relayed = mutableListOf<com.vulti.engine.JsonObject>()
+            assertTrue(eventually { toB.drainTo(relayed); relayed.count { it["t"] == "picture" && it["n"] == 7L && it["last"] == true } == 1 })
+            val sevens = relayed.filter { it["t"] == "picture" && it["n"] == 7L }
+            assertEquals(KeyLink.pieces("A", 7, png2), sevens, "passed on unchanged")
+            fromA(KeyLink.keyChecked("A"))
+            assertEquals("key_checked:A", events.next())
+            assertNull(events.poll(300, java.util.concurrent.TimeUnit.MILLISECONDS), "nothing else was shown")
+        } finally {
+            link.close()
+            key.destroy(); other.destroy()
+        }
+        assertTrue(eventually { shut }, "close closes every connection")
+    }
+
+    /**
+     * The setup host link's own picture: nothing before a picture is made
+     * here; then pieces to every guest, `n` = 1, 2, each picture's pieces
+     * together and in `seq` order, `last` on the final one.
+     */
+    @Test fun theSetupHostLinkSendsItsOwnPictureInPieces() {
+        val key = uniffi.vulti_ffi.HiddenPicture()
+        val a = Any(); val b = Any()
+        val toA = java.util.concurrent.LinkedBlockingQueue<com.vulti.engine.JsonObject>()
+        val toB = java.util.concurrent.LinkedBlockingQueue<com.vulti.engine.JsonObject>()
+        val link = HostKeyLink({ listOf(a to { m: com.vulti.engine.JsonObject -> toA.put(m) }, b to { m: com.vulti.engine.JsonObject -> toB.put(m) }) },
+            {}, {}, key)
+        link.start(object : KeyLink.Listener {
+            override fun onPictureMade(by: String) {}
+            override fun onKeyChecked(by: String) {}
+        })
+        try {
+            val png1 = Files.readAllBytes(pictureFile(dir, key, 1))
+            val png2 = Files.readAllBytes(pictureFile(dir, key, 2))
+            assertEquals(0, link.sendPicture("Desk", png1), "no picture made here yet")
+            link.startHiding()
+            link.pictureMade("Desk")
+            assertEquals(1, link.sendPicture("Desk", png1))
+            link.startHiding()
+            assertEquals(2, link.sendPicture("Desk", png2))
+            for (q in listOf(toA, toB)) {
+                assertEquals(KeyLink.pictureMade("Desk"), q.next())
+                for ((n, png) in listOf(1 to png1, 2 to png2)) {
+                    val pieces = KeyLink.pieces("Desk", n, png)
+                    assertTrue(pieces.size > 1)
+                    val out = java.io.ByteArrayOutputStream()
+                    for ((i, want) in pieces.withIndex()) {
+                        val m = q.next()
+                        assertEquals(want, m)
+                        assertEquals(setOf("t", "by", "n", "seq", "last", "data"), m.keys)
+                        assertEquals(i.toLong(), m["seq"]); assertEquals(i == pieces.size - 1, m["last"])
+                        val data = com.vulti.engine.B64.decode(m["data"] as String)
+                        assertTrue(data.size <= KeyLink.PIECE)
+                        out.write(data)
+                    }
+                    assertTrue(out.toByteArray().contentEquals(png), "n = $n whole")
+                }
+            }
+        } finally {
+            link.close(); key.destroy()
+        }
+    }
+
+    /** Takes from this queue until [cond] holds; that message. */
+    private fun java.util.concurrent.LinkedBlockingQueue<com.vulti.engine.JsonObject>.drainedUntil(cond: (com.vulti.engine.JsonObject) -> Boolean): com.vulti.engine.JsonObject {
+        while (true) { val m = next(); if (cond(m)) return m }
     }
 
     @Test fun aThirdDeviceJoinsATwoDeviceVault() {
