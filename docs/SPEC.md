@@ -2853,7 +2853,7 @@ Written from memory, not checked. **[unverified: needs verification]**
 
 | Browser and OS | Extension possible | Route for fill/save |
 |---|---|---|
-| Chrome on macOS | Yes | This extension + native messaging to the Mac app |
+| Chrome, Brave, Edge, Chromium, Vivaldi, Arc on macOS | Yes | This extension + native messaging to the Mac app (a manifest in each browser's `NativeMessagingHosts`, written when its profile folder exists; Chrome's always) |
 | Safari on macOS | Yes | This extension, wrapped as a Safari web extension by Xcode, talking to the containing app |
 | Safari on iOS | Yes | Same, wrapped by Xcode, talking to the iPhone app |
 | Chrome on iOS | No extensions | iOS system AutoFill credential provider in the iPhone app |
@@ -3037,8 +3037,9 @@ independently audited.
   unlock (6.5).
 - A Safari web extension, on macOS or iOS (8.5).
 - Registration of the native-messaging host for browsers other than Chrome,
-  Brave and Firefox on macOS, and Chrome, Edge, Brave, Chromium and Firefox
-  on Windows and Linux; Snap and Flatpak Firefox (8.5).
+  Brave, Edge, Chromium, Vivaldi, Arc and Firefox on macOS, and Chrome,
+  Edge, Brave, Chromium and Firefox on Windows and Linux; Snap and Flatpak
+  Firefox (8.5).
 - On Windows and Linux: a run on a real machine (8.6).
 - Fill and save for native Android apps (8.5).
 - Agent password rotation (6.22) in the Windows, Linux and Android apps.

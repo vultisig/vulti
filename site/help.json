@@ -301,7 +301,7 @@
     "use": [
      {
       "ul": [
-       "Edit a login, add a code, then scan the setup QR code (on Windows and Linux, choose a picture of it) or type the key.",
+       "Edit a login, add a code, then scan the setup QR code (on Mac you can also choose a picture of it; on Windows and Linux, choose one) or type the key.",
        "Or choose Vulti under \"Set Up Codes In\" (Apple), or open the setup link with Vulti (Android). In a browser, the extension's **Save 2FA code** reads the QR code on the page.",
        "On a login's page, the extension shows **Get 2FA code** when the login has a code, and **Save 2FA code** when it has none. A code never goes on a passkey.",
        "After a Get, the code reads \"On your other device: open Vulti there\". Your other device shows **Show code**: approve, and the code appears with a countdown and Copy.",
@@ -973,7 +973,7 @@
         ],
         [
          "Browser fill",
-         "Safari, Chrome, Brave, Firefox",
+         "Safari, Chrome, Edge, Brave, Chromium, Vivaldi, Arc, Firefox",
          "Safari and apps",
          "Browsers",
          "Chrome, Edge, Brave, Chromium, Firefox"
@@ -1070,6 +1070,8 @@
        "Windows and Linux add a 2FA code from a picture of the site's QR code.",
        "On Windows and Linux, the extension lists logins you used lately under Recent.",
        "**vulti-agent for Mac and Windows,** beside Linux.",
+       "The Mac app works with the extension in Edge, Chromium, Vivaldi and Arc.",
+       "On the Mac, a login's Edit form scans the site's 2FA QR code with the camera, or reads it from a picture.",
        "**One-device vaults open with the picture key.** Unlock asks for the key, and the QR code is the backup, behind **Lost your key? Use your code**. Adding a second device makes a new emergency key, saved and checked on both devices as at a two-device setup.",
        "**Ask the owner for a 2FA code.** A person or agent you share a login with chooses **Ask for code**, in the app, the browser extension or `vulti-agent`. Your devices show **Send code** and **Decline**, and a locked device needs your other device to approve too."
       ]

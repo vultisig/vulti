@@ -1355,7 +1355,7 @@ in code in the app's gold, with the same words on every platform.
 | Unlocking | Beside the hint under Unlock. |
 | While locked | Beside Get. |
 | Filling in browsers | Settings, AutoFill. Opens by itself after the first unlock on each device. |
-| Vulti in Chrome, Brave and Firefox | Settings, AutoFill, beside the browser extension row (Mac). |
+| Vulti in Chrome, Edge, Brave, Arc and Firefox | Settings, AutoFill, beside the browser extension row (Mac). |
 | Bringing passwords in | + menu, "How to import" (where import exists: not Android). |
 | Your vault | Beside the `name` / `shared` / `decoy` pill, while the name is chosen. |
 | The decoy vault | The same (?), while `decoy` is chosen. |
