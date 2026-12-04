@@ -666,17 +666,7 @@ fun ScanScreen(s: Screen.Scan, formError: String?, a: DesktopActions) = Centered
     if (s.camera) {
         if (s.forKey) Guide("Hold the key's QR up to the camera", "Or drop its image here.")
         else Guide("Hold the code up to the camera", "The code on your other device")
-        val frame by env.cameraFrames.collectAsState()
-        Box(Modifier.size(420.dp, 315.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.inverseSurface),
-            contentAlignment = Alignment.Center) {
-            val f = frame
-            if (f != null) {
-                val bitmap = remember(f) { f.toComposeImageBitmap() }
-                Image(bitmap, contentDescription = null, Modifier.fillMaxSize().testTag("camera-preview"), contentScale = ContentScale.Crop, filterQuality = FilterQuality.Low)
-            } else {
-                CircularProgressIndicator(color = MaterialTheme.colorScheme.inversePrimary)
-            }
-        }
+        CameraBox()
     } else {
         Badge(Icons.QrScan)
         Guide("Scan", if (s.forKey) "The emergency key's QR" else "The code on your other device")
@@ -694,6 +684,38 @@ fun ScanScreen(s: Screen.Scan, formError: String?, a: DesktopActions) = Centered
     }
     // On the key check, back to the check.
     Secondary("Cancel", { if (s.forKey) a.back() else a.done() })
+}
+
+/** The camera's live picture, or a spinner until its first frame. */
+@Composable
+fun CameraBox() {
+    val env = LocalEnv.current
+    val frame by env.cameraFrames.collectAsState()
+    Box(Modifier.size(420.dp, 315.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.inverseSurface),
+        contentAlignment = Alignment.Center) {
+        val f = frame
+        if (f != null) {
+            val bitmap = remember(f) { f.toComposeImageBitmap() }
+            Image(bitmap, contentDescription = null, Modifier.fillMaxSize().testTag("camera-preview"), contentScale = ContentScale.Crop, filterQuality = FilterQuality.Low)
+        } else {
+            CircularProgressIndicator(color = MaterialTheme.colorScheme.inversePrimary)
+        }
+    }
+}
+
+/** Take Photo (APP-UI.md "Photos"): the camera, the shutter and Close. With no camera, says so. */
+@Composable
+fun TakePhotoScreen(s: Screen.TakePhoto, a: DesktopActions) = CenteredPage {
+    val env = LocalEnv.current
+    Guide("Take Photo", if (s.camera) null else "No camera found")
+    if (s.camera) {
+        CameraBox()
+        val frame by env.cameraFrames.collectAsState()
+        Primary("Take Photo", { a.takePhoto() }, Modifier.testTag("shutter"), enabled = frame != null)
+    } else {
+        Badge(Icons.Image)
+    }
+    Secondary("Close", { a.back() })
 }
 
 // ---------------------------------------------------- codes, busy, result

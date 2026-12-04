@@ -24,7 +24,7 @@ Everything below is on every platform except:
 | Credential exchange import ("Export to app") | everything but iOS / macOS 26+ |
 | Passkeys | Windows, Linux; Android before 14 |
 | Share sheet | Mac, Windows, Linux |
-| Take Photo | Mac (Continuity Camera instead), Windows, Linux |
+| Take Photo | Mac (Continuity Camera instead) |
 | Agent access (an AI agent changes passwords) | everything but the Mac |
 
 ## States
@@ -892,12 +892,14 @@ dropping one onto the locked app (below, "Files from other apps").
 
 Photos are files (one file entry per photo) and follow everything above.
 
-- **Take Photo** (iPhone, Android): the camera. iPhone: the system camera
+- **Take Photo** (iPhone, Android, Windows, Linux): the camera. iPhone: the system camera
   sheet (`UIImagePickerController`), which saves nothing to the photo
   library. Android: a camera screen inside Vulti (CameraX, the QR
   scanner's library) titled "Take Photo", with a **Take Photo** shutter and
   Close; the camera permission is asked the first time (the app already
-  holds `CAMERA` for scanning). Refused: back to the list.
+  holds `CAMERA` for scanning). Refused: back to the list. Windows and
+  Linux: + > **Take Photo**, the scanner's camera inside Vulti, with a
+  **Take Photo** shutter and Close; no camera: "No camera found".
 - **Choose from Photos** (iPhone, Mac, Android): the system photo picker,
   images only, up to 20 at once. It runs outside Vulti and needs no
   photo-library permission; only the chosen photos reach the app.

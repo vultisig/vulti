@@ -969,7 +969,7 @@
          "With an iPhone nearby",
          "Yes",
          "Yes",
-         "No"
+         "Yes"
         ],
         [
          "Browser fill",
@@ -1069,7 +1069,7 @@
        "**vulti-agent for Mac and Windows,** beside Linux.",
        "The Mac app works with the extension in Edge, Chromium, Vivaldi and Arc.",
        "On the Mac, a login's Edit form scans the site's 2FA QR code with the camera, or reads it from a picture.",
-       "Windows and Linux open PDFs inside Vulti.",
+       "Windows and Linux open PDFs inside Vulti, and take photos with the computer's camera.",
        "On Windows and Linux, **Send code…** puts the share code in a new email.",
        "**One-device vaults open with the picture key.** Unlock asks for the key, and the QR code is the backup, behind **Lost your key? Use your code**. Adding a second device makes a new emergency key, saved and checked on both devices as at a two-device setup.",
        "**Ask the owner for a 2FA code.** A person or agent you share a login with chooses **Ask for code**, in the app, the browser extension or `vulti-agent`. Your devices show **Send code** and **Decline**, and a locked device needs your other device to approve too."

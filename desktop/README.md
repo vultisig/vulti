@@ -10,8 +10,8 @@ development only.
 
 What it does not offer (docs/APP-UI.md "Where each feature exists"):
 passkeys, a share sheet and credential exchange import, which Windows and
-Linux have no system support for; and Take Photo, Wi-Fi Join and agent
-password changes, which are not built here yet.
+Linux have no system support for; and Wi-Fi Join and agent password
+changes, which are not built here yet.
 
 ## Layout
 

@@ -334,6 +334,8 @@ private fun AddMenu(a: DesktopActions, env: UiEnv, newFolder: (() -> Unit)?, but
             }
             DropdownMenuItem(text = { Text("File") }, leadingIcon = { Icon(Icons.File, contentDescription = null) },
                 onClick = { open = false; pickFileToAdd(env, a) })
+            DropdownMenuItem(text = { Text("Take Photo") }, leadingIcon = { Icon(Icons.Image, contentDescription = null) },
+                onClick = { open = false; a.startPhoto() }, modifier = Modifier.testTag("takePhoto"))
             HorizontalDivider()
             DropdownMenuItem(text = { Text("Import Passwords…") }, onClick = { open = false; pickPasswordsToImport(env, a) })
             DropdownMenuItem(text = { Text("How to import") }, leadingIcon = { Icon(Icons.Help, contentDescription = null) },

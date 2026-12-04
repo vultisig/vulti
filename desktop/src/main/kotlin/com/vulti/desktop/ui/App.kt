@@ -156,6 +156,7 @@ private fun Screens(state: UiState, a: DesktopActions) {
             Screen.VaultName -> VaultNameScreen(state.formError, a)
             Screen.NoVault -> NoVaultScreen(state.formError, a)
             is Screen.Scan -> ScanScreen(s, state.formError, a)
+            is Screen.TakePhoto -> TakePhotoScreen(s, a)
             is Screen.ShowCode -> ShowCodeScreen(s, a)
             is Screen.ShareAsk -> ShareAskScreen(s.name, a)
             is Screen.Busy -> BusyScreen(s, a)

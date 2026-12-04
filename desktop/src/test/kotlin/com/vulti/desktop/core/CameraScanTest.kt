@@ -100,4 +100,49 @@ class CameraScanTest : LoopbackHarness() {
         assertTrue(d.screen<Screen.Scan>("scan").camera)
         d.screen<Screen.Scan>("fallback") { !it.camera }
     }
+
+    /**
+     * Take Photo (APP-UI.md "Photos"): the camera without reading codes (a
+     * code in view is no Scan), the shutter's frame a JPEG with no metadata
+     * in the file form, the camera closed; saved as "Photo <date>".
+     */
+    @Test fun takePhotoSavesAPhoto() {
+        val (d, a, _) = newVault()
+        val cam = DevCamera(listOf(frameShowing("NOT-A-VULTI-CODE")), intervalMs = 20)
+        d.platform.camera = { cam }
+        d.model.startPhoto()
+        d.screen<Screen.TakePhoto>("the camera") { it.camera }
+        assertTrue(eventually(5_000) { d.model.cameraFrames.value != null }, "frames arrive")
+        Thread.sleep(300)
+        assertTrue(d.state.screen is Screen.TakePhoto, "a code in view is not read")
+        d.model.takePhoto()
+        val form = d.screen<Screen.AddFile>("the file form")
+        assertTrue(form.name.startsWith("Photo ") && form.name.endsWith(".jpg"), form.name)
+        assertTrue(eventually(5_000) { cam.closed }, "camera closed")
+        d.model.saveFile(null, form.name.removeSuffix(".jpg"), "")
+        d.screen<Screen.Detail>("saved")
+        val e = d.state.entries.first { it.file != null }
+        assertEquals("image/jpeg", e.file!!.mime)
+        val bytes = d.model.let { m -> var b: ByteArray? = null; val out = java.nio.file.Files.createTempFile("vp", ".jpg"); m.exportFile(e.id, out); assertTrue(eventually { java.nio.file.Files.size(out) > 0 }); b = java.nio.file.Files.readAllBytes(out); java.nio.file.Files.delete(out); b!! }
+        assertEquals(emptyList(), com.vulti.engine.PhotoClean.metadata(bytes))
+        val img = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(bytes))
+        assertEquals(640 to 480, img.width to img.height)
+        lockBoth(d, a)
+    }
+
+    @Test fun takePhotoWithNoCameraSaysSo() {
+        val (d, a, _) = newVault()
+        d.platform.camera = { null }
+        d.model.startPhoto()
+        assertFalse(d.screen<Screen.TakePhoto>("no camera").camera)
+        d.model.back()
+        d.screen<Screen.VaultList>("back to the list")
+        lockBoth(d, a)
+    }
+
+    @Test fun aBigFrameIsScaledTo4096() {
+        val jpeg = photoJpeg(BufferedImage(5000, 2500, BufferedImage.TYPE_INT_ARGB))
+        val img = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(jpeg))
+        assertEquals(4096 to 2048, img.width to img.height)
+    }
 }

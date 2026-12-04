@@ -85,6 +85,8 @@ sealed class Screen {
      * vault's key". Cancel goes back to the check.
      */
     data class Scan(val camera: Boolean, val forKey: Boolean = false) : Screen()
+    /** Take Photo (APP-UI.md "Photos"): the camera, a shutter and Close; [camera] false when none opened. Unlocked only. */
+    data class TakePhoto(val camera: Boolean) : Screen()
 
     /**
      * A QR code to scan from this screen ([QrCodes.matrix] of [qr]), [title]
@@ -928,6 +930,10 @@ interface DesktopActions {
 
     /** Copy; [secret] (a password, a code) is cleared from the clipboard after 60 s. */
     fun copy(text: String, secret: Boolean)
+    /** Take Photo from the + menu: the camera screen. */
+    fun startPhoto() {}
+    /** The shutter: the camera's current frame, as a photo, to the file form. */
+    fun takePhoto() {}
     /** Send code…: the share code as text in a new email, for whoever can't scan (an agent on its own server). */
     fun sendCode(code: String) {}
     /** Something copied from a locked Get's login: it moves up in the next Get's results (after the next unlock). */

@@ -583,7 +583,7 @@ class DesktopModel(
         if (s !is Screen.Preview) preview = null
         if (s !is Screen.AddFile) picked = null
         if (s !is Screen.NoVault) noVaultName = null
-        if (s !is Screen.Scan) stopCamera()
+        if (s !is Screen.Scan && s !is Screen.TakePhoto) stopCamera()
         if (!isKeyScreen(s)) dropKey()
         if (s !is Screen.OpenKey) dropOpenKey()
         // Backup and export's line and "CSV saved" belong to its page.
@@ -1629,7 +1629,45 @@ class DesktopModel(
         show(Screen.Scan(camera))
     }
 
-    private fun startCamera(opened: CompletableFuture<Boolean>) {
+    /** Take Photo: the camera, without reading codes; the shutter takes its latest frame. */
+    override fun startPhoto() = onMain {
+        if (vault == null) return@onMain
+        stopCamera()
+        val opened = CompletableFuture<Boolean>()
+        startCamera(opened, codes = false)
+        val camera = try {
+            opened.get(CAMERA_WAIT_MS, TimeUnit.MILLISECONDS)
+        } catch (e: java.util.concurrent.TimeoutException) {
+            true
+        } catch (e: Exception) {
+            false
+        }
+        push(Screen.TakePhoto(camera))
+    }
+
+    /**
+     * The shutter: the frame becomes a JPEG with no metadata, at most 4096
+     * pixels on its longest side, quality 0.85 (APP-UI.md "Photos"), in
+     * memory only, and opens the file form as a picked file does.
+     */
+    override fun takePhoto() = onMain {
+        val v = vault ?: return@onMain
+        if (screen !is Screen.TakePhoto) return@onMain
+        val frame = _camera.value ?: return@onMain
+        stopCamera()
+        io.execute {
+            val jpeg = try { photoJpeg(frame) } catch (e: Exception) { warn("photo", e); null }
+            onMain {
+                if (vault !== v || screen !is Screen.TakePhoto) return@onMain
+                if (jpeg == null) { error = "The photo could not be taken"; publish(); return@onMain }
+                val name = com.vulti.engine.PhotoClean.name()
+                show(Screen.AddFile(name, jpeg.size.toLong(), tooLarge = jpeg.size.toLong() > maxFileSize().toLong()))
+                picked = Picked(name, com.vulti.engine.PhotoClean.MIME, jpeg)
+            }
+        }
+    }
+
+    private fun startCamera(opened: CompletableFuture<Boolean>, codes: Boolean = true) {
         val t = Thread({
             val me = Thread.currentThread()
             val cam = try { platform.openCamera() } catch (e: Exception) { warn("camera", e); null }
@@ -1642,7 +1680,7 @@ class DesktopModel(
                         val f = cam.frame() ?: continue
                         _camera.value = f
                         // Decoding every frame costs more than it finds.
-                        if (n++ % 3 == 0) QrCodes.decode(f)?.let { text -> read = true; scanned(text) }
+                        if (codes && n++ % 3 == 0) QrCodes.decode(f)?.let { text -> read = true; scanned(text) }
                         if (read) break
                     }
                 } catch (_: InterruptedException) {
@@ -1665,6 +1703,7 @@ class DesktopModel(
         cameraThread = null
         val s = screen
         if (s is Screen.Scan && s.camera) show(s.copy(camera = false))
+        if (s is Screen.TakePhoto && s.camera) show(s.copy(camera = false))
     }
 
     private fun stopCamera() {
