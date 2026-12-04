@@ -382,11 +382,23 @@ fn a_locked_edit_that_left_the_notes_keeps_the_logins_notes() {
     let got = u.reconcile(&vault, &mut log, 20, &mut OsRng).unwrap();
     let p = &got.pending[0];
     assert!(p.changes.password && !p.changes.notes && !p.changes.username);
-    u.resolve(&vault, &mut log, &p.record, Resolution::Update { entry_id: "a".into() }, 21, &mut OsRng)
-        .unwrap();
+    u.resolve(
+        &vault,
+        &mut log,
+        &p.record,
+        Resolution::Update {
+            entry_id: "a".into(),
+        },
+        21,
+        &mut OsRng,
+    )
+    .unwrap();
     let got = u.reconcile(&vault, &mut log, 22, &mut OsRng).unwrap();
     let bank = got.entries.iter().find(|e| e.id == "a").unwrap();
-    assert_eq!((bank.password.as_str(), bank.notes.as_str()), ("two", "recovery codes in the safe"));
+    assert_eq!(
+        (bank.password.as_str(), bank.notes.as_str()),
+        ("two", "recovery codes in the safe")
+    );
     assert!(bank.changes.is_empty());
 
     // An older agent's label: notes empty, no changes named. Applied at once, notes kept.
@@ -399,7 +411,10 @@ fn a_locked_edit_that_left_the_notes_keeps_the_logins_notes() {
     let got = u.reconcile(&vault, &mut log, 31, &mut OsRng).unwrap();
     assert!(got.pending.is_empty(), "a label alone needs no review");
     let bank = got.entries.iter().find(|e| e.id == "a").unwrap();
-    assert_eq!((bank.label.as_str(), bank.notes.as_str()), ("finance", "recovery codes in the safe"));
+    assert_eq!(
+        (bank.label.as_str(), bank.notes.as_str()),
+        ("finance", "recovery codes in the safe")
+    );
 
     // An older agent's second factor with a new password: Update keeps the notes.
     let factor = Entry {
@@ -411,11 +426,23 @@ fn a_locked_edit_that_left_the_notes_keeps_the_logins_notes() {
     let got = u.reconcile(&vault, &mut log, 41, &mut OsRng).unwrap();
     let p = &got.pending[0];
     assert!(p.changes.second_factor && !p.changes.notes);
-    u.resolve(&vault, &mut log, &p.record, Resolution::Update { entry_id: "a".into() }, 42, &mut OsRng)
-        .unwrap();
+    u.resolve(
+        &vault,
+        &mut log,
+        &p.record,
+        Resolution::Update {
+            entry_id: "a".into(),
+        },
+        42,
+        &mut OsRng,
+    )
+    .unwrap();
     let got = u.reconcile(&vault, &mut log, 43, &mut OsRng).unwrap();
     let bank = got.entries.iter().find(|e| e.id == "a").unwrap();
-    assert_eq!((bank.password.as_str(), bank.notes.as_str()), ("three", "recovery codes in the safe"));
+    assert_eq!(
+        (bank.password.as_str(), bank.notes.as_str()),
+        ("three", "recovery codes in the safe")
+    );
 
     // Only the username, from a device whose copy is out of date: the
     // password and notes it carries are not put back.
@@ -429,12 +456,25 @@ fn a_locked_edit_that_left_the_notes_keeps_the_logins_notes() {
     assert!(log.add(&vault.seal_entry(&rename, &mut OsRng).unwrap()));
     let got = u.reconcile(&vault, &mut log, 46, &mut OsRng).unwrap();
     let p = &got.pending[0];
-    u.resolve(&vault, &mut log, &p.record, Resolution::Update { entry_id: "a".into() }, 47, &mut OsRng)
-        .unwrap();
+    u.resolve(
+        &vault,
+        &mut log,
+        &p.record,
+        Resolution::Update {
+            entry_id: "a".into(),
+        },
+        47,
+        &mut OsRng,
+    )
+    .unwrap();
     let got = u.reconcile(&vault, &mut log, 48, &mut OsRng).unwrap();
     let bank = got.entries.iter().find(|e| e.id == "a").unwrap();
     assert_eq!(
-        (bank.username.as_str(), bank.password.as_str(), bank.notes.as_str()),
+        (
+            bank.username.as_str(),
+            bank.password.as_str(),
+            bank.notes.as_str()
+        ),
         ("alice2", "three", "recovery codes in the safe")
     );
 
@@ -449,8 +489,17 @@ fn a_locked_edit_that_left_the_notes_keeps_the_logins_notes() {
     let got = u.reconcile(&vault, &mut log, 51, &mut OsRng).unwrap();
     let p = &got.pending[0];
     assert!(p.changes.notes && !p.changes.password);
-    u.resolve(&vault, &mut log, &p.record, Resolution::Update { entry_id: "a".into() }, 52, &mut OsRng)
-        .unwrap();
+    u.resolve(
+        &vault,
+        &mut log,
+        &p.record,
+        Resolution::Update {
+            entry_id: "a".into(),
+        },
+        52,
+        &mut OsRng,
+    )
+    .unwrap();
     let got = u.reconcile(&vault, &mut log, 53, &mut OsRng).unwrap();
     assert_eq!(got.entries.iter().find(|e| e.id == "a").unwrap().notes, "");
 }
@@ -468,7 +517,16 @@ fn a_note_line_is_added_under_the_logins_notes() {
     };
     save(&vault, &u, &mut log, &first);
     // The owner changes the notes after the agent's copy was made.
-    save(&vault, &u, &mut log, &Entry { notes: "pin 9999".into(), updated_at: 12, ..first.clone() });
+    save(
+        &vault,
+        &u,
+        &mut log,
+        &Entry {
+            notes: "pin 9999".into(),
+            updated_at: 12,
+            ..first.clone()
+        },
+    );
     u.reconcile(&vault, &mut log, 13, &mut OsRng).unwrap();
     let note = Entry {
         notes: "pin 1234\n2FA is SMS".into(),
@@ -481,14 +539,33 @@ fn a_note_line_is_added_under_the_logins_notes() {
     let got = u.reconcile(&vault, &mut log, 20, &mut OsRng).unwrap();
     let p = &got.pending[0];
     assert!(p.changes.note_line && !p.changes.notes && p.note_line == "2FA is SMS");
-    u.resolve(&vault, &mut log, &p.record, Resolution::Update { entry_id: "a".into() }, 21, &mut OsRng)
-        .unwrap();
+    u.resolve(
+        &vault,
+        &mut log,
+        &p.record,
+        Resolution::Update {
+            entry_id: "a".into(),
+        },
+        21,
+        &mut OsRng,
+    )
+    .unwrap();
     let got = u.reconcile(&vault, &mut log, 22, &mut OsRng).unwrap();
-    assert_eq!(got.entries.iter().find(|e| e.id == "a").unwrap().notes, "pin 9999\n2FA is SMS");
+    assert_eq!(
+        got.entries.iter().find(|e| e.id == "a").unwrap().notes,
+        "pin 9999\n2FA is SMS"
+    );
     // The same line again: already there, nothing to review.
-    let again = Entry { id: "z".into(), ..note };
+    let again = Entry {
+        id: "z".into(),
+        ..note
+    };
     assert!(log.add(&vault.seal_entry(&again, &mut OsRng).unwrap()));
-    assert!(u.reconcile(&vault, &mut log, 30, &mut OsRng).unwrap().pending.is_empty());
+    assert!(u
+        .reconcile(&vault, &mut log, 30, &mut OsRng)
+        .unwrap()
+        .pending
+        .is_empty());
     assert_eq!(vulti_core::vault::with_note_line("", " x "), "x");
 }
 
@@ -500,7 +577,10 @@ fn a_locked_edit_can_add_a_2fa_code() {
     use vulti_core::totp::Totp;
     let (vault, u) = setup();
     let mut log = VaultLog::default();
-    let first = Entry { notes: "keep me".into(), ..login("a", "one", 10) };
+    let first = Entry {
+        notes: "keep me".into(),
+        ..login("a", "one", 10)
+    };
     save(&vault, &u, &mut log, &first);
     u.reconcile(&vault, &mut log, 11, &mut OsRng).unwrap();
     let code = Totp::from_secret("JBSWY3DPEHPK3PXP", "Bank", "alice").unwrap();
@@ -516,23 +596,60 @@ fn a_locked_edit_can_add_a_2fa_code() {
     let got = u.reconcile(&vault, &mut log, 20, &mut OsRng).unwrap();
     let p = &got.pending[0];
     assert!(p.changes.totp && !p.changes.password && !p.changes.notes);
-    u.resolve(&vault, &mut log, &p.record, Resolution::Update { entry_id: "a".into() }, 21, &mut OsRng)
-        .unwrap();
+    u.resolve(
+        &vault,
+        &mut log,
+        &p.record,
+        Resolution::Update {
+            entry_id: "a".into(),
+        },
+        21,
+        &mut OsRng,
+    )
+    .unwrap();
     let got = u.reconcile(&vault, &mut log, 22, &mut OsRng).unwrap();
     let bank = got.entries.iter().find(|e| e.id == "a").unwrap();
-    assert_eq!(bank.totp.as_ref().map(|t| t.secret.as_str()), Some("JBSWY3DPEHPK3PXP"));
-    assert_eq!((bank.password.as_str(), bank.notes.as_str()), ("one", "keep me"));
+    assert_eq!(
+        bank.totp.as_ref().map(|t| t.secret.as_str()),
+        Some("JBSWY3DPEHPK3PXP")
+    );
+    assert_eq!(
+        (bank.password.as_str(), bank.notes.as_str()),
+        ("one", "keep me")
+    );
     // The same code again: nothing to review.
-    assert!(log.add(&vault.seal_entry(&Entry { id: "z".into(), ..add.clone() }, &mut OsRng).unwrap()));
-    assert!(u.reconcile(&vault, &mut log, 30, &mut OsRng).unwrap().pending.is_empty());
+    assert!(log.add(
+        &vault
+            .seal_entry(
+                &Entry {
+                    id: "z".into(),
+                    ..add.clone()
+                },
+                &mut OsRng
+            )
+            .unwrap()
+    ));
+    assert!(u
+        .reconcile(&vault, &mut log, 30, &mut OsRng)
+        .unwrap()
+        .pending
+        .is_empty());
     // A piece only: not a code, nothing set.
     let piece = Entry {
         id: "w".into(),
-        totp: Some(Totp { piece: 2, secret: "GEZDGNBVGY3TQOJQ".into(), ..code }),
+        totp: Some(Totp {
+            piece: 2,
+            secret: "GEZDGNBVGY3TQOJQ".into(),
+            ..code
+        }),
         ..add
     };
     assert!(log.add(&vault.seal_entry(&piece, &mut OsRng).unwrap()));
-    assert!(u.reconcile(&vault, &mut log, 31, &mut OsRng).unwrap().pending.is_empty());
+    assert!(u
+        .reconcile(&vault, &mut log, 31, &mut OsRng)
+        .unwrap()
+        .pending
+        .is_empty());
 }
 
 /// A member's Retire (an agent's, SPEC.md 6.28): a locked edit carrying

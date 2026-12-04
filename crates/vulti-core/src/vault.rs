@@ -181,8 +181,15 @@ pub const SECOND_FACTOR_METHODS: [&str; 5] = ["app", "sms", "email", "key", "oth
 /// rest, unlike one with no label yet. A label can also be the user's own
 /// words ([`clean_label`]).
 /// The fields a locked Edit can change (`Entry::changes`).
-pub const EDIT_FIELDS: [&str; 7] =
-    ["password", "username", "notes", "note_line", "totp", "second_factor", "label"];
+pub const EDIT_FIELDS: [&str; 7] = [
+    "password",
+    "username",
+    "notes",
+    "note_line",
+    "totp",
+    "second_factor",
+    "label",
+];
 
 /// `notes` with `line` added as its last line; as they are when they end
 /// with it already, or when it is empty.

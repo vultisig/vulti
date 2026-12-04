@@ -839,7 +839,8 @@ impl UnlockedVault {
                         || (c.username && e.username != p.entry.username)
                         || (c.notes && e.notes != p.entry.notes)
                         || (c.note_line
-                            && crate::vault::with_note_line(&e.notes, &p.entry.note_line) != e.notes)
+                            && crate::vault::with_note_line(&e.notes, &p.entry.note_line)
+                                != e.notes)
                         || (c.second_factor && e.second_factor != p.entry.second_factor)
                         || (c.totp && e.totp != p.entry.totp)
                 };
@@ -874,7 +875,11 @@ impl UnlockedVault {
                         second_factor: p.entry.second_factor.filter(|_| c.second_factor),
                         keeps_password: p.entry.edit_of.is_some() && !c.password,
                         changes: c,
-                        note_line: if c.note_line { p.entry.note_line } else { String::new() },
+                        note_line: if c.note_line {
+                            p.entry.note_line
+                        } else {
+                            String::new()
+                        },
                         edit_of: p.entry.edit_of,
                         saved_at: p.entry.updated_at,
                         matches: ids.clone(),
@@ -1008,7 +1013,8 @@ impl UnlockedVault {
                     },
                     // A label it sets goes in cleaned (SPEC.md 6.29).
                     label: if c.label {
-                        crate::vault::clean_label(&proposal.entry.label).unwrap_or_else(|| current.label.clone())
+                        crate::vault::clean_label(&proposal.entry.label)
+                            .unwrap_or_else(|| current.label.clone())
                     } else {
                         current.label.clone()
                     },

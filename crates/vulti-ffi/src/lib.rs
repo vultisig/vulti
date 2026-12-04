@@ -5837,7 +5837,7 @@ mod pending_password_tests {
             second_factor: None,
             keeps_password: false,
             changes: Vec::new(),
-        note_line: String::new(),
+            note_line: String::new(),
             saved_at,
             retire: false,
             matches: vec!["a".into()],
