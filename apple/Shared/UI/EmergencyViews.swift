@@ -140,7 +140,8 @@ struct PicturePNG: Transferable {
     var name = "Picture.png"
     static var transferRepresentation: some TransferRepresentation {
         DataRepresentation(exportedContentType: .png) { $0.data }
-            .suggestedFileName { $0.name }
+            // The system adds ".png" for the type: name it without, or it drops as "Picture.png.png".
+            .suggestedFileName { ($0.name as NSString).deletingPathExtension }
     }
 }
 
