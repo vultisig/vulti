@@ -830,27 +830,33 @@ A file is stored in the vault like a login and reaches the other devices
 the same way. Nothing about files is available while locked, except
 dropping one onto the locked app (below, "Files from other apps").
 
-- **Files side** (the list's **Files**): a file explorer.
-  - **Folders.** A file sits at the top or in a folder; folders hold
-    folders. The folder is part of the file's entry (`FileRef.folder`, a
-    path of names joined by "/"), so it syncs; an older app shows every
-    file at the top. A folder with no file yet is only on the device that
+- **Files side** (the list's **Files**): a file explorer, for files and
+  secure notes (above, "Notes").
+  - **Folders.** A file or note sits at the top or in a folder; folders
+    hold folders. The folder is part of the entry (`FileRef.folder` for a
+    file, `Item.folder` for a note: a path of names joined by "/"), so it
+    syncs; an older app shows every file at the top, and its notes in its
+    list. A folder with no file yet is only on the device that
     made it, in memory, until a file goes in; it is gone at lock (so no
     folder name is written outside the vault or seen from the decoy).
   - **Rows**: the top row says "Files", or inside a folder "‹" (up one
     level) and the folder's name; then its folders by name (a folder icon, the
-    name, "N files" at any depth), then its files by label. Empty: "No
+    name, "N items" at any depth, files and notes), then its files and
+    notes by label (a note: its title, "Note"). Empty: "No
     files yet" at the top, "This folder is empty" inside one.
   - **Search** lists the files of every folder whose label, file name or
-    folder matches.
+    folder matches, and the notes whose title, text or folder does.
+  - **New Note** (on **+**): a note in the folder open, on its own page
+    (above, "Notes"). The passwords side's **+** has no Secure note.
   - **New Folder** (on **+**): one name; a name already used in that folder
     is refused ("There is already a folder with that name here."). A "/" in
     a name becomes "-".
   - **A folder's menu** (a long press, a right click or a swipe): **Rename…**
-    and **Delete**. Delete asks first ("Its N files move to <parent>. No
-    file is deleted.") and moves what the folder held, files and folders,
+    and **Delete**. Delete asks first ("Its N items move to <parent>. Nothing is
+    deleted.") and moves what the folder held, files, notes and folders,
     up one level.
-  - **A file's menu**: **Move to** the top ("Files") or any folder.
+  - **A file's or note's menu**: **Move to** the top ("Files") or any
+    folder. A note's page has it too, under ⋯ (iPhone and Mac).
   - **Drag and drop**: a file's row can be dragged (on a phone, a long
     press, then drag) onto a folder's row, or onto "‹" to go up one level;
     the folder under it lights up, and dropping moves the file there, the
@@ -1028,8 +1034,11 @@ only add an item, never change or delete one.
 A secure note is Markdown, written on a page of its own like Apple's
 Notes, on every app (iPhone and Mac: `apple/Shared/UI/NoteEditor.swift`;
 Android and the desktop: one shared editor, `com.vulti.notes.NoteEditor`).
-**+**, Secure note, or tapping a note in the list, opens the page: just
-the text, the cursor in it, no Save. It saves a moment after typing stops
+Notes live on the **Files side**, in folders beside the files (below,
+"Files"), not in the passwords list; a search on the passwords side still
+finds them, and so does the locked Get. **+**, New Note, on the Files side
+(in the folder open there), or tapping a note, opens the page: just the
+text, the cursor in it, no Save. It saves a moment after typing stops
 and on leaving; a note left empty is deleted, as in Notes. The note's
 title is its first line with words, without the marks. A note from before
 (its title apart from its text) opens with the title as a `#` first line.
@@ -1038,10 +1047,15 @@ title is its first line with words, without the marks. A note from before
   `*italic*`, `~~struck~~`, `` `code` `` and fenced code blocks; `- ` bullets,
   `1. ` numbers, `- [ ] ` checklists (`[x]` ticked), `> ` quotes; links
   `[text](https://…)` and bare addresses; `|` tables; `---` rules. The
-  editor shows it as it is typed: headings large, bold bold, a ticked
-  item struck through, links in gold and underlined, code on a tinted
-  background, the marks themselves faint. What is saved is the Markdown,
-  word for word, so every app and agent reads the same note.
+  page hides the marks and shows what they mean, as Notes does: headings
+  large with no `#`, bold bold with no `**`, a checklist item a round box
+  (gold with a tick when done, its words struck through), a bullet a gold
+  dot, a quote a gold bar, a rule a line, a link only its words (gold,
+  underlined), code on a tinted background, a picture the picture. An
+  empty item keeps its dot or box. Numbers and tables show as typed.
+  Typed Markdown works too: the marks hide once they are complete. What is
+  saved is the Markdown, word for word, so every app and agent reads the
+  same note.
 - **Formatting bar** (over the keyboard on iPhone and Android, along the
   top on the Mac and the desktop): Heading (# → ## → ### → none), Bold,
   Italic, Strikethrough, Checklist, Bulleted list, Numbered list, Quote,
@@ -1049,8 +1063,12 @@ title is its first line with words, without the marks. A note from before
   selected lines, and off again where it is already on. Keys: ⌘B, ⌘I, ⌘K
   (link), ⇧⌘X (strikethrough), ⇧⌘L (checklist); Ctrl on Windows and Linux.
 - **Typing**: Return in a list goes on with it (the next number, an empty
-  box); Return on an empty item ends the list. A tap on a checklist's box
-  ticks it, without moving the cursor. A link opens on a tap while the
+  box); Return on an empty item ends the list. Backspace at the start of
+  an item (or a heading, or a quote) takes its mark away, so the line is
+  plain text again; just after a hidden mark it deletes the letter before
+  it. The cursor never stands inside a hidden mark: on a list line it
+  stays after the dot or box, and moving back from there goes to the line
+  above. A tap on a checklist's box ticks it, without moving the cursor. A link opens on a tap while the
   keyboard is down (on the Mac and the desktop, on a click); only web and
   mail links open. Pasted text comes in plain; dashes and quotes stay as
   typed.
@@ -1058,8 +1076,8 @@ title is its first line with words, without the marks. A note from before
   file). The picture is re-encoded with only its pixels (no EXIF, GPS or
   other metadata), at most 2048 px, and saved as a file in the **Note
   pictures** folder; the note gets `![](vulti:<its id>)` on a line of its
-  own, and the picture shows under that line, as wide as the page at
-  most. A picture not on this device yet shows only its line. Pictures
+  own, and the picture shows in place of that line, as wide as the page
+  at most. A picture not on this device yet shows its line, small and faint. Pictures
   added on the page and taken out of the note again are deleted on
   leaving; deleting the note deletes its pictures, unless another note
   shows them.

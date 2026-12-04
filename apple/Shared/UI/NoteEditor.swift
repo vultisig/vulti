@@ -1,8 +1,9 @@
 // Notes (docs/APP-UI.md "Notes"): a secure note is Markdown, written in
-// a page like Apple's Notes. The editor shows the Markdown as you type it:
-// headings large, **bold** bold, a checklist's box tappable, links in gold,
-// the marks themselves faint. The text saved is the Markdown, word for
-// word, so every app and agent reads the same note.
+// a page like Apple's Notes. The editor hides the marks and shows what
+// they mean: headings large, **bold** bold, a checklist a round box to
+// tick, a bullet a dot, a link its words in gold, a picture the picture.
+// Typed Markdown works too. The text saved is the Markdown, word for word,
+// so every app and agent reads the same note.
 import PhotosUI
 import SwiftUI
 #if os(iOS)
@@ -24,6 +25,14 @@ extension NSAttributedString.Key {
     static let noteLink = NSAttributedString.Key("vultiNoteLink")
     /// On a picture's line: the file entry it shows.
     static let notePicture = NSAttributedString.Key("vultiNotePicture")
+    /// A mark the page does not show: laid out as nothing.
+    static let noteHidden = NSAttributedString.Key("vultiNoteHidden")
+    /// An empty item's mark: laid out, so the line has its place, but not
+    /// shown. The cursor skips it as it skips a hidden mark.
+    static let noteClear = NSAttributedString.Key("vultiNoteClear")
+    /// On a line's own hidden mark: what is drawn in its place, a
+    /// `NoteMarkdown.Drawn`.
+    static let noteMark = NSAttributedString.Key("vultiNoteMark")
 }
 
 /// What a tap or click landed on.
@@ -51,6 +60,14 @@ enum NoteMarkdown {
         pattern: #"(?<![*\w])\*(?=[^\s*])(.+?)(?<=[^\s*])\*(?!\*)|(?<![_\w])_(?=[^\s_])(.+?)(?<=[^\s_])_(?!\w)"#)
     private static let strike = try! NSRegularExpression(pattern: #"~~(?=\S)(.+?)(?<=\S)~~"#)
     private static let bareURL = try! NSRegularExpression(pattern: #"\b(?:https?://|mailto:)[^\s<>()\[\]]+[^\s<>()\[\].,;:!?'"]"#)
+
+    /// What the page draws in place of a line's hidden mark.
+    enum Drawn: String { case heading, bullet, check, checked, quote, rule }
+
+    /// How far a list moves in at each level.
+    static func step(_ size: CGFloat) -> CGFloat { (size * 1.5).rounded() }
+    /// A checklist's round box.
+    static func box(_ size: CGFloat) -> CGFloat { (size * 1.15).rounded() }
 
     /// The body text size: Notes' own.
     static var bodySize: CGFloat {
@@ -100,18 +117,27 @@ enum NoteMarkdown {
         }
         guard line.length > 0 else { return }
         if rule.firstMatch(in: text, range: line) != nil {
-            s.addAttribute(.foregroundColor, value: Ink.faint, range: line)
+            // A line across the page.
+            s.addAttributes([.noteHidden: true, .noteMark: Drawn.rule.rawValue], range: line)
             return
         }
         if let m = picture.firstMatch(in: text, range: line) {
-            // The mark stays, small and faint; the picture is drawn in the
-            // space under it (NoteLayoutManager).
+            // The picture is drawn in the space under its line
+            // (NoteLayoutManager); its mark shows, small and faint, only
+            // while the picture is not here to draw.
             let id = str.substring(with: m.range(at: 1))
             let room = NSMutableParagraphStyle()
             room.setParagraphStyle(para)
-            if let shown = pictures?.shownSize(id) { room.paragraphSpacing = shown.height + 14 } else { pictures?.want(id) }
-            s.addAttributes([.font: NoteFont.systemFont(ofSize: size * 0.7), .foregroundColor: Ink.faint,
-                             .paragraphStyle: room, .notePicture: id], range: line)
+            if let shown = pictures?.shownSize(id) {
+                room.paragraphSpacing = shown.height + 10
+                room.lineSpacing = 0
+                s.addAttributes([.font: NoteFont.systemFont(ofSize: 2), .noteHidden: true,
+                                 .paragraphStyle: room, .notePicture: id], range: line)
+            } else {
+                pictures?.want(id)
+                s.addAttributes([.font: NoteFont.systemFont(ofSize: size * 0.7), .foregroundColor: Ink.faint,
+                                 .paragraphStyle: room, .notePicture: id], range: line)
+            }
             return
         }
         if tableRow.firstMatch(in: text, range: line) != nil {
@@ -126,41 +152,66 @@ enum NoteMarkdown {
         if let m = lineMark.firstMatch(in: text, range: line) {
             let mark = m.range
             rest = NSRange(location: NSMaxRange(mark), length: NSMaxRange(line) - NSMaxRange(mark))
-            let hanging = NSMutableParagraphStyle()
-            hanging.setParagraphStyle(para)
+            let p = NSMutableParagraphStyle()
+            p.setParagraphStyle(para)
+            let indent = str.substring(with: m.range(at: 1))
+            let level = CGFloat(indent.reduce(0) { $0 + ($1 == "\t" ? 2 : 1) } / 2)
+            // An empty item keeps its mark laid out (see `.noteClear`).
+            let empty = str.substring(with: rest).trimmingCharacters(in: .whitespaces).isEmpty
+            func hide(_ drawn: Drawn, _ extra: [NSAttributedString.Key: Any] = [:]) {
+                var a = extra
+                a[.noteMark] = drawn.rawValue
+                if empty {
+                    a[.noteClear] = true
+                    a[.foregroundColor] = NoteColor.clear
+                    let font = s.attribute(.font, at: mark.location, effectiveRange: nil) as? NoteFont
+                    let w = (str.substring(with: mark) as NSString)
+                        .size(withAttributes: [.font: font ?? NoteFont.systemFont(ofSize: size)]).width
+                    p.firstLineHeadIndent = max(0, p.headIndent - w)
+                } else {
+                    a[.noteHidden] = true
+                }
+                s.addAttributes(a, range: mark)
+            }
+            func indented(_ x: CGFloat) {
+                p.firstLineHeadIndent = x
+                p.headIndent = x
+            }
             if m.range(at: 2).location != NSNotFound {
                 let level = m.range(at: 2).length
                 let scale: [CGFloat] = [1.6, 1.35, 1.15, 1.05, 1, 1]
                 let weight: NoteFont.Weight = level <= 2 ? .bold : .semibold
                 s.addAttribute(.font, value: NoteFont.systemFont(ofSize: (size * scale[level - 1]).rounded(), weight: weight),
                                range: line)
-                s.addAttribute(.foregroundColor, value: Ink.faint, range: mark)
-                hanging.paragraphSpacingBefore = size * 0.4
-            } else {
-                // A list or a quote: wrapped lines start under the text, not the mark.
-                hanging.headIndent = (str.substring(with: mark) as NSString)
-                    .size(withAttributes: [.font: NoteFont.systemFont(ofSize: size, weight: .semibold)]).width
-                if m.range(at: 3).location != NSNotFound {
-                    let box = NSRange(location: m.range(at: 3).location,
-                                      length: m.range(at: 4).location + 2 - m.range(at: 3).location)
-                    s.addAttributes([.foregroundColor: Ink.gold, .font: mono.with(bold: true, italic: false),
-                                     .noteCheck: m.range(at: 4).location - 1], range: box)
-                    if str.substring(with: m.range(at: 4)) != " " {
-                        s.addAttributes([.strikethroughStyle: NSUnderlineStyle.single.rawValue,
-                                         .foregroundColor: Ink.muted], range: rest)
-                    }
-                } else if m.range(at: 5).location != NSNotFound {
-                    s.addAttributes([.foregroundColor: Ink.gold, .font: NoteFont.systemFont(ofSize: size, weight: .bold)],
-                                    range: m.range(at: 5))
-                } else if m.range(at: 6).location != NSNotFound {
-                    s.addAttribute(.foregroundColor, value: Ink.gold,
-                                   range: NSUnionRange(m.range(at: 6), m.range(at: 7)))
-                } else if m.range(at: 8).location != NSNotFound {
-                    s.addAttribute(.foregroundColor, value: Ink.gold, range: m.range(at: 8))
-                    s.addAttribute(.foregroundColor, value: Ink.muted, range: rest)
+                hide(.heading)
+                p.paragraphSpacingBefore = size * 0.4
+            } else if m.range(at: 3).location != NSNotFound {
+                let ticked = str.substring(with: m.range(at: 4)) != " "
+                indented(level * step(size) + box(size) + 8)
+                hide(ticked ? .checked : .check, [.noteCheck: m.range(at: 4).location - 1])
+                if ticked {
+                    s.addAttributes([.strikethroughStyle: NSUnderlineStyle.single.rawValue,
+                                     .foregroundColor: Ink.muted], range: rest)
                 }
+            } else if m.range(at: 5).location != NSNotFound {
+                indented((level + 1) * step(size))
+                hide(.bullet)
+            } else if m.range(at: 6).location != NSNotFound {
+                // A number shows as typed, in gold; wrapped lines start
+                // under the text.
+                s.addAttribute(.foregroundColor, value: Ink.gold, range: NSUnionRange(m.range(at: 6), m.range(at: 7)))
+                let shown = NSRange(location: m.range(at: 6).location, length: NSMaxRange(mark) - m.range(at: 6).location)
+                let start = level * step(size)
+                s.addAttribute(.noteHidden, value: true, range: m.range(at: 1))
+                p.firstLineHeadIndent = start
+                p.headIndent = start + (str.substring(with: shown) as NSString)
+                    .size(withAttributes: [.font: NoteFont.systemFont(ofSize: size)]).width
+            } else {
+                indented(level * step(size) + CGFloat(m.range(at: 8).length) * 14)
+                hide(.quote)
+                s.addAttribute(.foregroundColor, value: Ink.muted, range: rest)
             }
-            s.addAttribute(.paragraphStyle, value: hanging, range: line)
+            s.addAttribute(.paragraphStyle, value: p, range: line)
         }
         inline(s, rest, size: size)
     }
@@ -172,10 +223,10 @@ enum NoteMarkdown {
         var taken: [NSRange] = []
         func free(_ x: NSRange) -> Bool { !taken.contains { NSIntersectionRange($0, x).length > 0 } }
         for m in code.matches(in: text, range: r) {
-            s.addAttributes([.font: NoteFont.monospacedSystemFont(ofSize: size * 0.9, weight: .regular),
-                             .backgroundColor: Ink.codeBack], range: m.range)
-            faint(s, NSRange(location: m.range.location, length: 1))
-            faint(s, NSRange(location: NSMaxRange(m.range) - 1, length: 1))
+            s.addAttribute(.font, value: NoteFont.monospacedSystemFont(ofSize: size * 0.9, weight: .regular), range: m.range)
+            s.addAttribute(.backgroundColor, value: Ink.codeBack, range: m.range(at: 1))
+            hidden(s, NSRange(location: m.range.location, length: 1))
+            hidden(s, NSRange(location: NSMaxRange(m.range) - 1, length: 1))
             taken.append(m.range)
         }
         for m in image.matches(in: text, range: r) where free(m.range) {
@@ -184,8 +235,8 @@ enum NoteMarkdown {
         }
         for m in link.matches(in: text, range: r) where free(m.range) {
             let label = m.range(at: 1)
-            faint(s, NSRange(location: m.range.location, length: 1))
-            faint(s, NSRange(location: NSMaxRange(label), length: NSMaxRange(m.range) - NSMaxRange(label)))
+            hidden(s, NSRange(location: m.range.location, length: 1))
+            hidden(s, NSRange(location: NSMaxRange(label), length: NSMaxRange(m.range) - NSMaxRange(label)))
             if let url = openable((text as NSString).substring(with: m.range(at: 2))) {
                 s.addAttributes([.foregroundColor: Ink.gold, .underlineStyle: NSUnderlineStyle.single.rawValue,
                                  .noteLink: url], range: label)
@@ -201,23 +252,71 @@ enum NoteMarkdown {
         }
         for m in bold.matches(in: text, range: r) where free(m.range) {
             trait(s, m.range, bold: true, italic: false)
-            faint(s, NSRange(location: m.range.location, length: 2))
-            faint(s, NSRange(location: NSMaxRange(m.range) - 2, length: 2))
+            hidden(s, NSRange(location: m.range.location, length: 2))
+            hidden(s, NSRange(location: NSMaxRange(m.range) - 2, length: 2))
         }
         for m in italic.matches(in: text, range: r) where free(m.range) {
             trait(s, m.range, bold: false, italic: true)
-            faint(s, NSRange(location: m.range.location, length: 1))
-            faint(s, NSRange(location: NSMaxRange(m.range) - 1, length: 1))
+            hidden(s, NSRange(location: m.range.location, length: 1))
+            hidden(s, NSRange(location: NSMaxRange(m.range) - 1, length: 1))
         }
         for m in strike.matches(in: text, range: r) where free(m.range) {
             s.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: m.range)
-            faint(s, NSRange(location: m.range.location, length: 2))
-            faint(s, NSRange(location: NSMaxRange(m.range) - 2, length: 2))
+            hidden(s, NSRange(location: m.range.location, length: 2))
+            hidden(s, NSRange(location: NSMaxRange(m.range) - 2, length: 2))
         }
     }
 
     private static func faint(_ s: NSTextStorage, _ r: NSRange) {
         s.addAttribute(.foregroundColor, value: Ink.faint, range: r)
+    }
+
+    /// Where a line's own hidden mark is drawn: its line, and the glyph
+    /// whose baseline it sits on. Measured from what follows the mark,
+    /// as hidden glyphs at a line's start are laid out on the line before.
+    static func markLine(_ mark: NSRange, layout: NSLayoutManager, storage: NSAttributedString) -> (CGRect, Int) {
+        var after = NSMaxRange(mark)
+        let str = storage.string as NSString
+        while after < storage.length, str.character(at: after) != 10,
+              storage.attribute(.noteHidden, at: after, effectiveRange: nil) != nil { after += 1 }
+        if after < storage.length, storage.attribute(.noteClear, at: mark.location, effectiveRange: nil) == nil {
+            let g = layout.glyphIndexForCharacter(at: after)
+            return (layout.lineFragmentRect(forGlyphAt: g, effectiveRange: nil), g)
+        }
+        let extra = layout.extraLineFragmentRect
+        if extra.height > 0 { return (extra, -1) }
+        let g = layout.glyphIndexForCharacter(at: mark.location)
+        return (layout.lineFragmentRect(forGlyphAt: g, effectiveRange: nil), g)
+    }
+
+    private static func hidden(_ s: NSTextStorage, _ r: NSRange) {
+        s.addAttribute(.noteHidden, value: true, range: r)
+    }
+
+    // MARK: the cursor
+
+    /// Where the cursor may stand when it lands on `p`, coming from `old`:
+    /// never inside a hidden mark, and on a line with its own mark (a
+    /// list's, a heading's) after it. Moving back past that mark goes to
+    /// the line above.
+    static func caret(_ p: Int, from old: Int, in s: NSAttributedString) -> Int {
+        let n = s.length
+        func skipped(_ i: Int) -> Bool {
+            s.attribute(.noteHidden, at: i, effectiveRange: nil) != nil || s.attribute(.noteClear, at: i, effectiveRange: nil) != nil
+        }
+        guard p < n, skipped(p) else { return p }
+        var lo = p, hi = p
+        while lo > 0, skipped(lo - 1) { lo -= 1 }
+        while hi < n, skipped(hi) { hi += 1 }
+        let run = NSRange(location: lo, length: hi - lo)
+        let str = s.string as NSString
+        let lineStart = run.location == 0 || str.character(at: run.location - 1) == 10
+        if lineStart && s.attribute(.noteMark, at: run.location, effectiveRange: nil) != nil {
+            if p < old && old <= NSMaxRange(run) && run.location > 0 { return run.location - 1 }
+            return NSMaxRange(run)
+        }
+        if p == run.location { return p }
+        return p >= old ? NSMaxRange(run) : run.location
     }
 
     private static func trait(_ s: NSTextStorage, _ r: NSRange, bold: Bool, italic: Bool) {
@@ -242,6 +341,19 @@ enum NoteMarkdown {
                     links: Bool) -> NoteHit? {
         guard storage.length > 0 else { return nil }
         let glyph = layout.glyphIndex(for: p, in: container)
+        // A checklist's round box, in the margin before its first line.
+        let start = (storage.string as NSString)
+            .paragraphRange(for: NSRange(location: min(layout.characterIndexForGlyph(at: glyph), storage.length - 1), length: 0))
+            .location
+        if let box = storage.attribute(.noteCheck, at: start, effectiveRange: nil) as? Int,
+           let style = storage.attribute(.paragraphStyle, at: start, effectiveRange: nil) as? NSParagraphStyle {
+            var mark = NSRange()
+            _ = storage.attribute(.noteCheck, at: start, effectiveRange: &mark)
+            let first = markLine(mark, layout: layout, storage: storage).0
+            if p.y >= first.minY, p.y <= first.maxY, p.x <= style.headIndent + container.lineFragmentPadding + 4 {
+                return .check(box)
+            }
+        }
         let rect = layout.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container)
         guard rect.insetBy(dx: -8, dy: -4).contains(p) else { return nil }
         let at = layout.characterIndexForGlyph(at: glyph)
@@ -349,14 +461,105 @@ final class NotePictures {
     }
 }
 
-/// Draws each picture in the space its line leaves under itself.
-final class NoteLayoutManager: NSLayoutManager {
+/// Lays a note's hidden marks out as nothing, and draws what stands in
+/// their place: a list's dot, a checklist's round box, a quote's bar, a
+/// rule, and each picture in the space its line leaves under itself.
+final class NoteLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
     var pictures: NotePictures?
+
+    override init() {
+        super.init()
+        delegate = self
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        delegate = self
+    }
+
+    func layoutManager(_ lm: NSLayoutManager, shouldGenerateGlyphs glyphs: UnsafePointer<CGGlyph>,
+                       properties props: UnsafePointer<NSLayoutManager.GlyphProperty>,
+                       characterIndexes chars: UnsafePointer<Int>, font: NoteFont, forGlyphRange range: NSRange) -> Int {
+        guard let storage = lm.textStorage else { return 0 }
+        var out: [NSLayoutManager.GlyphProperty]?
+        for i in 0..<range.length where chars[i] < storage.length
+            && storage.attribute(.noteHidden, at: chars[i], effectiveRange: nil) != nil {
+            if out == nil { out = Array(UnsafeBufferPointer(start: props, count: range.length)) }
+            out![i] = .null
+        }
+        guard let out else { return 0 }
+        lm.setGlyphs(glyphs, properties: out, characterIndexes: chars, font: font, forGlyphRange: range)
+        return range.length
+    }
+
+    private var context: CGContext? {
+        #if os(iOS)
+        UIGraphicsGetCurrentContext()
+        #else
+        NSGraphicsContext.current?.cgContext
+        #endif
+    }
 
     override func drawBackground(forGlyphRange glyphs: NSRange, at origin: CGPoint) {
         super.drawBackground(forGlyphRange: glyphs, at: origin)
-        guard let pictures, let storage = textStorage else { return }
+        guard let storage = textStorage else { return }
         let chars = characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        let pad = textContainers.first?.lineFragmentPadding ?? 0
+        let size = NoteMarkdown.bodySize
+        storage.enumerateAttribute(.noteMark, in: chars) { v, r, _ in
+            guard let raw = v as? String, let drawn = NoteMarkdown.Drawn(rawValue: raw), drawn != .heading,
+                  r.length > 0, let ctx = context else { return }
+            let (frag, glyph) = NoteMarkdown.markLine(r, layout: self, storage: storage)
+            let style = storage.attribute(.paragraphStyle, at: r.location, effectiveRange: nil) as? NSParagraphStyle
+            let indent = origin.x + pad + (style?.headIndent ?? 0)
+            let font = NoteFont.systemFont(ofSize: size)
+            // The middle of the first line's capitals.
+            let baseline = origin.y + frag.minY
+                + (glyph >= 0 ? location(forGlyphAt: glyph).y : frag.height - (style?.paragraphSpacing ?? 0) + font.descender - 2)
+            let mid = baseline - font.capHeight / 2
+            ctx.saveGState()
+            defer { ctx.restoreGState() }
+            switch drawn {
+            case .bullet:
+                let d = (size * 0.32).rounded()
+                ctx.setFillColor(NoteMarkdown.Ink.gold.cgColor)
+                ctx.fillEllipse(in: CGRect(x: indent - NoteMarkdown.step(size) * 0.55 - d / 2, y: mid - d / 2, width: d, height: d))
+            case .check, .checked:
+                let d = NoteMarkdown.box(size)
+                let rect = CGRect(x: indent - 8 - d, y: mid - d / 2, width: d, height: d)
+                if drawn == .checked {
+                    ctx.setFillColor(NoteMarkdown.Ink.gold.cgColor)
+                    ctx.fillEllipse(in: rect)
+                    ctx.setStrokeColor(NoteColor.white.cgColor)
+                    ctx.setLineWidth(max(1.6, d * 0.11))
+                    ctx.setLineCap(.round)
+                    ctx.setLineJoin(.round)
+                    ctx.move(to: CGPoint(x: rect.minX + d * 0.28, y: rect.minY + d * 0.52))
+                    ctx.addLine(to: CGPoint(x: rect.minX + d * 0.44, y: rect.minY + d * 0.68))
+                    ctx.addLine(to: CGPoint(x: rect.minX + d * 0.73, y: rect.minY + d * 0.34))
+                    ctx.strokePath()
+                } else {
+                    ctx.setStrokeColor(NoteMarkdown.Ink.muted.withAlphaComponent(0.7).cgColor)
+                    ctx.setLineWidth(1.4)
+                    ctx.strokeEllipse(in: rect.insetBy(dx: 0.7, dy: 0.7))
+                }
+            case .quote:
+                let para = (storage.string as NSString).paragraphRange(for: NSRange(location: r.location, length: 0))
+                var last = NSMaxRange(para) - 1
+                if last > r.location, (storage.string as NSString).character(at: last) == 10 { last -= 1 }
+                let end = lineFragmentUsedRect(forGlyphAt: glyphIndexForCharacter(at: max(last, r.location)), effectiveRange: nil)
+                ctx.setFillColor(NoteMarkdown.Ink.gold.withAlphaComponent(0.55).cgColor)
+                ctx.fill(CGRect(x: indent - 12, y: origin.y + frag.minY + 1, width: 3,
+                                height: max(end.maxY - frag.minY - 2, 4)))
+            case .rule:
+                let width = textContainers.first.map { $0.size.width - pad * 2 } ?? frag.width
+                ctx.setFillColor(NoteMarkdown.Ink.faint.cgColor)
+                ctx.fill(CGRect(x: origin.x + pad, y: (origin.y + frag.midY).rounded() - 0.5, width: min(width, frag.width), height: 1))
+            case .heading:
+                break
+            }
+        }
+        guard let pictures else { return }
         storage.enumerateAttribute(.notePicture, in: chars) { v, r, _ in
             guard let id = v as? String, let image = pictures.images[id], let size = pictures.shownSize(id),
                   r.length > 0 else { return }
@@ -438,9 +641,15 @@ final class NoteEditorController: ObservableObject {
         }
     }
 
+    /// True while `replace` makes its edit: the text view's own rules
+    /// for Return and Backspace stand aside.
+    private(set) var applying = false
+
     /// One edit, undoable, then `select` selected.
     func replace(_ r: NSRange, with s: String, select: NSRange? = nil) {
         guard let tv = view else { return }
+        applying = true
+        defer { applying = false }
         #if os(iOS)
         guard let a = tv.position(from: tv.beginningOfDocument, offset: r.location),
               let b = tv.position(from: a, offset: r.length),
@@ -575,6 +784,43 @@ final class NoteEditorController: ObservableObject {
         return (r, insert, NSRange(location: r.location + (insert as NSString).length, length: 0))
     }
 
+    /// What Backspace at the cursor does on a note: at the start of an
+    /// item (or heading, or quote) the mark goes and the line is plain
+    /// text; just after a hidden mark, the letter before it goes. Nil:
+    /// an ordinary Backspace.
+    func backspace(_ r: NSRange) -> (NSRange, String, NSRange)? {
+        let sel = selection
+        guard r.length == 1, sel.length == 0, NSMaxRange(r) == sel.location else { return nil }
+        let str = string
+        let at = sel.location
+        let lineRange = str.lineRange(for: NSRange(location: r.location, length: 0))
+        var contentsEnd = 0
+        str.getLineStart(nil, end: nil, contentsEnd: &contentsEnd, for: lineRange)
+        let line = NSRange(location: lineRange.location, length: contentsEnd - lineRange.location)
+        if let m = NoteMarkdown.lineMark.firstMatch(in: str as String, range: line), at == NSMaxRange(m.range) {
+            return (m.range, "", NSRange(location: m.range.location, length: 0))
+        }
+        guard let s = storage, s.attribute(.noteHidden, at: r.location, effectiveRange: nil) != nil else { return nil }
+        var q = r.location - 1
+        while q >= line.location, s.attribute(.noteHidden, at: q, effectiveRange: nil) != nil { q -= 1 }
+        guard q >= line.location else { return nil }
+        return (NSRange(location: q, length: 1), "", NSRange(location: q, length: 0))
+    }
+
+    private var storage: NSTextStorage? {
+        #if os(iOS)
+        view?.textStorage
+        #else
+        view?.textStorage
+        #endif
+    }
+
+    /// Where the cursor goes when it would land on `new`: not inside a hidden mark.
+    func caret(_ new: NSRange, from old: NSRange) -> NSRange {
+        guard new.length == 0, let s = storage else { return new }
+        return NSRange(location: NoteMarkdown.caret(new.location, from: old.location, in: s), length: 0)
+    }
+
     /// A tap on a checklist's box ticks it, or clears it.
     func toggleCheck(_ box: Int) {
         let str = string
@@ -703,8 +949,32 @@ struct NoteTextView: UIViewRepresentable {
         func textViewDidEndEditing(_ tv: UITextView) { MainActor.assumeIsolated { controller.editing = false } }
 
         func textView(_ tv: UITextView, shouldChangeTextIn r: NSRange, replacementText text: String) -> Bool {
-            guard text == "\n", tv.markedTextRange == nil else { return true }
+            guard tv.markedTextRange == nil, !MainActor.assumeIsolated({ controller.applying }) else { return true }
+            if text.isEmpty {
+                return MainActor.assumeIsolated {
+                    guard let edit = controller.backspace(r) else { return true }
+                    controller.replace(edit.0, with: edit.1, select: edit.2)
+                    return false
+                }
+            }
+            guard text == "\n" else { return true }
             return MainActor.assumeIsolated { !controller.newline(at: r) }
+        }
+
+        private var lastSelection = NSRange(location: 0, length: 0)
+        private var snapping = false
+
+        /// The cursor never stands inside a hidden mark.
+        func textViewDidChangeSelection(_ tv: UITextView) {
+            guard !snapping, tv.markedTextRange == nil else { return }
+            let now = tv.selectedRange
+            let want = MainActor.assumeIsolated { controller.caret(now, from: lastSelection) }
+            if want != now {
+                snapping = true
+                tv.selectedRange = want
+                snapping = false
+            }
+            lastSelection = want
         }
 
         private func hit(_ g: UIGestureRecognizer) -> NoteHit? {
@@ -835,9 +1105,19 @@ struct NoteTextView: NSViewRepresentable {
             MainActor.assumeIsolated { controller.changed(tv.string) }
         }
 
+        /// The cursor never stands inside a hidden mark.
+        func textView(_ tv: NSTextView, willChangeSelectionFromCharacterRange old: NSRange,
+                      toCharacterRange new: NSRange) -> NSRange {
+            guard !tv.hasMarkedText() else { return new }
+            return MainActor.assumeIsolated { controller.caret(new, from: old) }
+        }
+
         func textView(_ tv: NSTextView, shouldChangeTextIn r: NSRange, replacementString s: String?) -> Bool {
-            guard s == "\n", !tv.hasMarkedText(),
-                  let edit = MainActor.assumeIsolated({ controller.listReturn(at: r) }) else { return true }
+            guard !tv.hasMarkedText(), !MainActor.assumeIsolated({ controller.applying }) else { return true }
+            let edit: (NSRange, String, NSRange)? = MainActor.assumeIsolated {
+                s == "\n" ? controller.listReturn(at: r) : s == "" ? controller.backspace(r) : nil
+            }
+            guard let edit else { return true }
             // Done after this keystroke, not inside it.
             DispatchQueue.main.async { [controller] in
                 MainActor.assumeIsolated { controller.replace(edit.0, with: edit.1, select: edit.2) }
@@ -859,6 +1139,8 @@ struct NotePage: View {
     @Binding var path: [String]
     @StateObject private var editor = NoteEditorController()
     private let initial: String
+    /// Where a new note goes: the folder open on the Files side.
+    private let folder: String
     @State private var noteId: String?
     @State private var text: String
     @State private var savedText: String
@@ -878,6 +1160,7 @@ struct NotePage: View {
         _path = path
         let start = entry.map { NoteMarkdown.opening(title: $0.item?.title ?? "", notes: $0.notes) } ?? ""
         initial = start
+        folder = model.fileFolder
         _noteId = State(initialValue: entry?.id)
         _text = State(initialValue: start)
         _savedText = State(initialValue: entry?.notes ?? "")
@@ -944,6 +1227,7 @@ struct NotePage: View {
     @ViewBuilder private var menu: some View {
         Menu {
             if let e = entry {
+                MoveToMenu(model: model, entry: e)
                 Toggle("Show in decoy", isOn: Binding(get: { model.decoyIds.contains(e.id) },
                                                       set: { model.setDecoy(e, $0) }))
                 Divider()
@@ -975,7 +1259,7 @@ struct NotePage: View {
         } else if noteId == nil, !creating, !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             creating = true
             Task {
-                if let id = await model.addItem(kind: "note", title: title, fields: [:], notes: t) {
+                if let id = await model.addItem(kind: "note", title: title, fields: [:], notes: t, folder: folder) {
                     noteId = id
                     savedText = t
                 }

@@ -77,6 +77,7 @@ import com.vulti.desktop.core.DesktopActions
 import com.vulti.desktop.core.DELETES_EVERYWHERE
 import com.vulti.desktop.core.KEY_NOT_SAVED
 import com.vulti.desktop.core.OPENED_WITH_KEY
+import com.vulti.engine.FileTree
 import com.vulti.engine.Items
 import uniffi.vulti_ffi.LoginHealth
 import uniffi.vulti_ffi.openSiteUrl
@@ -320,13 +321,16 @@ private fun AddMenu(a: DesktopActions, env: UiEnv, newFolder: (() -> Unit)?, but
         button { open = true }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             if (newFolder != null) {
+                DropdownMenuItem(text = { Text("New Note") }, leadingIcon = { Icon(itemIcon("note"), contentDescription = null) },
+                    onClick = { open = false; a.openAddItem("note") }, modifier = Modifier.testTag("add-note"))
                 DropdownMenuItem(text = { Text("New Folder") }, leadingIcon = { Icon(Icons.NewFolder, contentDescription = null) },
                     onClick = { open = false; newFolder() })
                 HorizontalDivider()
             }
             DropdownMenuItem(text = { Text("Login") }, leadingIcon = { Icon(Icons.Key, contentDescription = null) },
                 onClick = { open = false; a.openEdit(null) })
-            Items.kinds.forEach { k ->
+            // Notes live on the Files side, so they are added there.
+            Items.kinds.filter { it.kind != "note" }.forEach { k ->
                 DropdownMenuItem(text = { Text(k.name) }, leadingIcon = { Icon(itemIcon(k.kind), contentDescription = null) },
                     onClick = { open = false; a.openAddItem(k.kind) }, modifier = Modifier.testTag("add-${k.kind}"))
             }
@@ -353,7 +357,7 @@ private fun KindMenu(kind: Kind, counts: Map<Kind, Int>, a: DesktopActions) {
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             // Item kinds (cards, IDs, ...) only while the vault holds one, so the menu stays short.
             // Files are not here: they are on the Files side.
-            Kind.entries.filter { it != Kind.FILES && (it.item == null || it == kind || (counts[it] ?: 0) > 0) }.forEach { k ->
+            Kind.entries.filter { it != Kind.FILES && it != Kind.NOTES && (it.item == null || it == kind || (counts[it] ?: 0) > 0) }.forEach { k ->
                 DropdownMenuItem(
                     text = { Text("${k.label} (${counts[k] ?: 0})") },
                     onClick = { a.setKind(k); open = false },
@@ -651,18 +655,19 @@ internal fun EntryRow(e: Entry, state: UiState, a: DesktopActions, moveTargets: 
                 if (inDecoy) RowLabel(DECOY)
             }
         }
-        if (f == null) DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+        val movable = moveTargets != null && (f != null || FileTree.isNote(e))
+        if (f == null && !movable) DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             // Items are never shared.
             if (e.item == null) DropdownMenuItem(text = { Text(if (shared) "Stop sharing" else "Share") }, enabled = !state.shareAll,
                 onClick = { menu = false; a.setShared(e.id, !shared) })
             DropdownMenuItem(text = { Text(if (inDecoy) "Remove from decoy" else "Add to decoy") },
                 onClick = { menu = false; a.setInDecoy(e.id, !inDecoy) })
         }
-        if (f != null && moveTargets != null) DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+        if (movable && moveTargets != null) DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(text = { Text("Move to", style = MaterialTheme.typography.labelLarge) }, enabled = false, onClick = {},
                 leadingIcon = { Icon(Icons.Folder, contentDescription = null) })
             moveTargets.forEach { p ->
-                DropdownMenuItem(text = { Text(p.ifEmpty { "Files" }) }, enabled = p != f.folder,
+                DropdownMenuItem(text = { Text(p.ifEmpty { "Files" }) }, enabled = p != FileTree.folder(e),
                     onClick = { menu = false; a.moveFile(e.id, p) }, modifier = Modifier.testTag("move-$p"))
             }
         }

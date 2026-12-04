@@ -2180,7 +2180,7 @@ class Controller private constructor(context: Context) {
             try {
                 val old = id?.let { v.entry(it) }
                 val e = if (old != null) v.editItem(old, title, old.item?.fields ?: emptyMap(), text)
-                else v.addItem("note", title, emptyMap(), text)
+                else v.addItem("note", title, emptyMap(), text, addFolder)
                 onMain { if (vault === v) saved(e.id) }
             } catch (e: Exception) {
                 Log.w(TAG, "save note: ${e::class.java.simpleName}")
@@ -2353,8 +2353,8 @@ class Controller private constructor(context: Context) {
         io.execute {
             try {
                 val e = v.entry(id) ?: return@execute
-                val f = e.file ?: return@execute
-                if (f.folder != folder) v.moveFiles(listOf(e.copy(file = f.copy(folder = folder))))
+                val was = FileTree.folder(e) ?: return@execute
+                if (was != folder) v.moveFiles(listOf(FileTree.placed(e, folder)))
             } catch (e: Exception) { Log.w(TAG, "move file: ${e::class.java.simpleName}") }
             data()
         }

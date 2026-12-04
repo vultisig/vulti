@@ -189,13 +189,18 @@ private fun FolderRow(p: String, n: Int, a: Actions, drag: FileDrag, onName: (Fo
  */
 @Composable
 private fun ExplorerFileRow(e: Entry, targets: List<String>, a: Actions, drag: FileDrag) {
-    val f = e.file ?: return
+    val f = e.file
+    if (f == null && !FileTree.isNote(e)) return
     var menu by remember { mutableStateOf(false) }
     Box {
         ListItem(
-            headlineContent = { Text(f.label.ifEmpty { dash }) },
-            supportingContent = { Text(fileLine(f)) },
-            leadingContent = { FileIcon() },
+            headlineContent = { Text(FileTree.label(e).ifEmpty { dash }) },
+            supportingContent = { Text(if (f != null) fileLine(f) else "Note") },
+            leadingContent = {
+                if (f != null) FileIcon() else Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                    Icon(itemIcon("note"), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
+                }
+            },
             modifier = Modifier
                 .clickable { a.openDetail(e.id) }
                 // Inside the click: the drag sees the touch first, so a long press never also opens the file.
@@ -207,7 +212,7 @@ private fun ExplorerFileRow(e: Entry, targets: List<String>, a: Actions, drag: F
             DropdownMenuItem(text = { Text("Move to", style = MaterialTheme.typography.labelLarge) }, enabled = false, onClick = {},
                 leadingIcon = { Icon(Icons.Folder, contentDescription = null) })
             targets.forEach { p ->
-                DropdownMenuItem(text = { Text(p.ifEmpty { "Files" }) }, enabled = p != f.folder,
+                DropdownMenuItem(text = { Text(p.ifEmpty { "Files" }) }, enabled = p != FileTree.folder(e),
                     onClick = { menu = false; a.moveFile(e.id, p) })
             }
         }

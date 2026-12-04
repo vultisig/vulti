@@ -6692,6 +6692,11 @@ public struct Item: Equatable, Hashable {
      * The kind's fields by key. Leave out empty ones.
      */
     public var fields: [String: String]
+    /**
+     * A note's folder on the Files side: names joined by "/", empty for
+     * the top level (`folder_path` cleans a typed one).
+     */
+    public var folder: String
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -6705,10 +6710,15 @@ public struct Item: Equatable, Hashable {
          */title: String, 
         /**
          * The kind's fields by key. Leave out empty ones.
-         */fields: [String: String]) {
+         */fields: [String: String], 
+        /**
+         * A note's folder on the Files side: names joined by "/", empty for
+         * the top level (`folder_path` cleans a typed one).
+         */folder: String = "") {
         self.kind = kind
         self.title = title
         self.fields = fields
+        self.folder = folder
     }
 
     
@@ -6729,7 +6739,8 @@ public struct FfiConverterTypeItem: FfiConverterRustBuffer {
             try Item(
                 kind: FfiConverterString.read(from: &buf), 
                 title: FfiConverterString.read(from: &buf), 
-                fields: FfiConverterDictionaryStringString.read(from: &buf)
+                fields: FfiConverterDictionaryStringString.read(from: &buf), 
+                folder: FfiConverterString.read(from: &buf)
         )
     }
 
@@ -6737,6 +6748,7 @@ public struct FfiConverterTypeItem: FfiConverterRustBuffer {
         FfiConverterString.write(value.kind, into: &buf)
         FfiConverterString.write(value.title, into: &buf)
         FfiConverterDictionaryStringString.write(value.fields, into: &buf)
+        FfiConverterString.write(value.folder, into: &buf)
     }
 }
 

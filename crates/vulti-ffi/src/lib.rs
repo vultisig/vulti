@@ -889,6 +889,10 @@ pub struct Item {
     pub title: String,
     /// The kind's fields by key. Leave out empty ones.
     pub fields: HashMap<String, String>,
+    /// A note's folder on the Files side: names joined by "/", empty for
+    /// the top level (`folder_path` cleans a typed one).
+    #[uniffi(default = "")]
+    pub folder: String,
 }
 
 impl From<Item> for vulti_core::item::Item {
@@ -901,6 +905,7 @@ impl From<Item> for vulti_core::item::Item {
                 .into_iter()
                 .filter(|(_, v)| !v.is_empty())
                 .collect(),
+            folder: vulti_core::blob::folder_path(&i.folder),
         }
     }
 }
@@ -911,6 +916,7 @@ impl From<vulti_core::item::Item> for Item {
             kind: i.kind,
             title: i.title,
             fields: i.fields.into_iter().collect(),
+            folder: i.folder,
         }
     }
 }

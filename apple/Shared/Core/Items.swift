@@ -13,11 +13,13 @@ enum Items {
     static func title(_ item: Item) -> String { itemTitle(item: item) }
 
     /// A new item entry: no site, username or password, not quick, added now.
+    /// `folder` places a note on the Files side ("" for the top).
     static func new(kind: String, title: String, fields: [String: String], notes: String,
-                    now: UInt64 = VaultOps.now()) -> Entry {
+                    folder: String = "", now: UInt64 = VaultOps.now()) -> Entry {
         Entry(id: VaultOps.newId(), host: "", username: "", password: "", notes: notes, quick: false,
               createdAt: now, updatedAt: now, deleted: false,
-              item: Item(kind: kind, title: title.trimmingCharacters(in: .whitespaces), fields: cleaned(fields)))
+              item: Item(kind: kind, title: title.trimmingCharacters(in: .whitespaces), fields: cleaned(fields),
+                         folder: kind == "note" ? folderPath(folder: folder) : ""))
     }
 
     /// An edit keeps `id`, `createdAt`, the kind and any field this version
@@ -28,7 +30,8 @@ enum Items {
         var all = old.fields.filter { !known.contains($0.key) }
         for (k, v) in fields { all[k] = v }
         var x = e
-        x.item = Item(kind: old.kind, title: title.trimmingCharacters(in: .whitespaces), fields: cleaned(all))
+        x.item = Item(kind: old.kind, title: title.trimmingCharacters(in: .whitespaces), fields: cleaned(all),
+                      folder: old.folder)
         x.notes = notes
         x.host = ""; x.username = ""; x.password = ""; x.quick = false
         return x

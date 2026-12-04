@@ -11437,6 +11437,12 @@ data class Item (
      * The kind's fields by key. Leave out empty ones.
      */
     var `fields`: Map<kotlin.String, kotlin.String>
+    , 
+    /**
+     * A note's folder on the Files side: names joined by "/", empty for
+     * the top level (`folder_path` cleans a typed one).
+     */
+    var `folder`: kotlin.String = "" 
     
 ){
     
@@ -11456,19 +11462,22 @@ public object FfiConverterTypeItem: FfiConverterRustBuffer<Item> {
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterMapStringString.read(buf),
+            FfiConverterString.read(buf),
         )
     }
 
     override fun allocationSize(value: Item) = (
             FfiConverterString.allocationSize(value.`kind`) +
             FfiConverterString.allocationSize(value.`title`) +
-            FfiConverterMapStringString.allocationSize(value.`fields`)
+            FfiConverterMapStringString.allocationSize(value.`fields`) +
+            FfiConverterString.allocationSize(value.`folder`)
     )
 
     override fun write(value: Item, buf: ByteBuffer) {
             FfiConverterString.write(value.`kind`, buf)
             FfiConverterString.write(value.`title`, buf)
             FfiConverterMapStringString.write(value.`fields`, buf)
+            FfiConverterString.write(value.`folder`, buf)
     }
 }
 

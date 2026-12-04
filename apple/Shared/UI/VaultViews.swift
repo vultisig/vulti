@@ -83,7 +83,7 @@ struct VaultList: View {
         case .decoy: model.decoyIds
         case .withMe: []
         }
-        return model.contents.entries.filter { $0.file == nil && f.matches($0) && (ids?.contains($0.id) ?? true) }.count
+        return model.contents.entries.filter { FileTree.folder($0) == nil && f.matches($0) && (ids?.contains($0.id) ?? true) }.count
     }
     private var visible: [Entry] { list.visible }
 
@@ -93,8 +93,10 @@ struct VaultList: View {
         let key = ListCache.Key(version: model.contentsVersion, query: query, sort: sort, filter: filter, pill: pill,
                                 mode: mode, used: model.recentUsed)
         return cache.rows(key) {
-            // Files live in the explorer; this side holds everything else.
-            let entries = model.contents.entries.filter { $0.file == nil }
+            // Files and notes live in the explorer; this side holds
+            // everything else. A search here still finds notes.
+            let searching = !query.trimmingCharacters(in: .whitespaces).isEmpty
+            let entries = model.contents.entries.filter { $0.file == nil && (searching || !FileTree.isNote($0)) }
             let hasFiles = EntryFilter.offered(entries)
             let all = EntryList.visible(entries, query: query, sort: sort, filter: hasFiles ? filter : .all)
             let shown: [Entry] = switch pill {
@@ -129,7 +131,7 @@ struct VaultList: View {
         let n = FileTree.count(in: p, model.contents.entries)
         let up = FileTree.parent(p).isEmpty ? "Files" : FileTree.name(FileTree.parent(p))
         if n == 0 { return "It is empty." }
-        return (n == 1 ? "Its 1 file moves" : "Its \(n) files move") + " to \(up). No file is deleted."
+        return (n == 1 ? "Its 1 item moves" : "Its \(n) items move") + " to \(up). Nothing is deleted."
     }
 
     /// "with me": one row per site, nothing to open; who shared them and
@@ -155,6 +157,7 @@ struct VaultList: View {
     private func addMenu<L: View>(@ViewBuilder label: () -> L) -> some View {
         Menu {
             if mode == .files {
+                Button("New Note", systemImage: "note.text") { path.append(NotePage.newRoute) }
                 Button("New Folder", systemImage: "folder.badge.plus") { naming = .new(in: folder) }
                 Divider()
             }
@@ -164,8 +167,9 @@ struct VaultList: View {
             if CameraView.available { Button("Take Photo", systemImage: "camera") { takingPhoto = true } }
             #endif
             Button("Choose from Photos", systemImage: "photo") { choosingPhotos = true }
-            ForEach(Items.kinds) { k in
-                Button(k.name, systemImage: ItemLook.symbol(k.kind)) { if k.kind == "note" { path.append(NotePage.newRoute) } else { addingItem = k } }
+            // Notes live on the Files side, so they are added there.
+            ForEach(Items.kinds.filter { $0.kind != "note" }) { k in
+                Button(k.name, systemImage: ItemLook.symbol(k.kind)) { addingItem = k }
             }
             Divider()
             Button("Import Passwords…") { pickTarget = .passwords; picking = true }
@@ -437,19 +441,14 @@ struct VaultList: View {
         .contextMenu {
             shareButton(e)
             decoyButton(e)
-            if e.file != nil { moveMenu(e) }
+            if FileTree.folder(e) != nil { moveMenu(e) }
         }
         .fileDraggable(e)
     }
 
-    /// Move to: the top or any folder, for a file.
+    /// Move to: the top or any folder, for a file or note.
     private func moveMenu(_ e: Entry) -> some View {
-        Menu("Move to", systemImage: "folder") {
-            ForEach(model.moveTargets, id: \.self) { p in
-                Button(p.isEmpty ? "Files" : p) { model.moveFile(e, to: p) }
-                    .disabled(p == e.file?.folder)
-            }
-        }
+        MoveToMenu(model: model, entry: e)
     }
 
     /// One site's logins as one row: it opens the site page.
@@ -565,7 +564,7 @@ struct VaultList: View {
                     if hasFiles {
                         Menu {
                             Picker("Show", selection: $filter) {
-                                ForEach(EntryFilter.shown(model.contents.entries, current: filter).filter { $0 != .files }) {
+                                ForEach(EntryFilter.shown(model.contents.entries, current: filter).filter { $0 != .files && $0 != .notes }) {
                                     Text("\($0.label) (\(count($0)))").tag($0)
                                 }
                             }
@@ -769,7 +768,7 @@ struct FileExplorer<Row: View>: View {
                 Image(systemName: "folder.fill").foregroundStyle(Palette.primary).frame(width: 22)
                 Text(FileTree.name(p)).foregroundStyle(Palette.onSurface)
                 Spacer(minLength: 8)
-                Text(n == 1 ? "1 file" : "\(n) files").font(.caption).foregroundStyle(.secondary)
+                Text(n == 1 ? "1 item" : "\(n) items").font(.caption).foregroundStyle(.secondary)
                 Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
             }
             .contentShape(Rectangle())
@@ -788,6 +787,21 @@ struct FileExplorer<Row: View>: View {
     }
 }
 
+/// Move to: the top or any folder, for a file or note.
+struct MoveToMenu: View {
+    @ObservedObject var model: AppModel
+    let entry: Entry
+
+    var body: some View {
+        Menu("Move to", systemImage: "folder") {
+            ForEach(model.moveTargets, id: \.self) { p in
+                Button(p.isEmpty ? "Files" : p) { model.moveFile(entry, to: p) }
+                    .disabled(p == FileTree.folder(entry))
+            }
+        }
+    }
+}
+
 /// Dragging a file onto a folder (docs/APP-UI.md "Files"): the drag
 /// carries only the file's id, so nothing of the file leaves the vault.
 enum FileDrag {
@@ -799,9 +813,9 @@ enum FileDrag {
 extension View {
     /// A file's row can be dragged onto a folder; other rows can't.
     @ViewBuilder func fileDraggable(_ e: Entry) -> some View {
-        if let f = e.file {
+        if FileTree.folder(e) != nil {
             draggable(FileDrag.payload(e)) {
-                Label(f.label, systemImage: "doc")
+                Label(FileTree.label(e), systemImage: FileTree.isNote(e) ? "note.text" : "doc")
                     .padding(.horizontal, 12).padding(.vertical, 8)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
             }
@@ -826,7 +840,7 @@ private struct FileDropTarget: ViewModifier {
             .background(RoundedRectangle(cornerRadius: 8).fill(Palette.primary.opacity(over ? 0.14 : 0)).padding(-4))
             .dropDestination(for: String.self) { items, _ in
                 let ids = Set(items.compactMap(FileDrag.id))
-                let files = model.contents.entries.filter { ids.contains($0.id) && $0.file != nil && $0.file?.folder != folder }
+                let files = model.contents.entries.filter { ids.contains($0.id) && (FileTree.folder($0) ?? folder) != folder }
                 for e in files { model.moveFile(e, to: folder) }
                 return !files.isEmpty
             } isTargeted: { over = $0 }

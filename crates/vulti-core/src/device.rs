@@ -79,6 +79,7 @@ pub fn quick_view(entries: &[Entry]) -> Vec<Entry> {
                             kind: q.kind,
                             title: it.title.clone(),
                             fields: q.fields,
+                            folder: String::new(),
                         }),
                         ..Entry::default()
                     };
@@ -96,6 +97,7 @@ pub fn quick_view(entries: &[Entry]) -> Vec<Entry> {
                         kind: crate::item::CARD.to_owned(),
                         title: item.title.clone(),
                         fields,
+                        folder: String::new(),
                     }),
                     totp: e.totp.clone().filter(|t| t.fixed && t.piece != 0),
                     ..Entry::default()

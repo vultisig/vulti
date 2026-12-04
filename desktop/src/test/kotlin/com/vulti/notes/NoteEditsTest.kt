@@ -2,6 +2,7 @@ package com.vulti.notes
 
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.sp
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -68,5 +69,41 @@ class NoteEditsTest {
         assertEquals("# Wifi\n\npw here", NoteMarkdown.opening("Wifi", "pw here"))
         assertEquals("# Groceries\n- eggs", NoteMarkdown.opening("Groceries", "# Groceries\n- eggs"))
         assertNull(NoteMarkdown.openable("javascript:alert(1)"))
+    }
+
+    private fun shown(t: String) = NoteMarkdown.look(t, NoteMarkdown.Ink.plain, 16.sp) { null }.shown()
+
+    @Test fun marksAreHidden() {
+        val bold = shown("a **b** c")
+        assertEquals("a b c", bold.text.text)
+        // The cursor after "a " goes inside the bold; after "b", before its closing mark.
+        assertEquals(4, bold.offsetMapping.transformedToOriginal(2))
+        assertEquals(5, bold.offsetMapping.transformedToOriginal(3))
+        assertEquals(3, bold.offsetMapping.originalToTransformed(7))
+        val list = shown("- [ ] milk\n- eggs\n[site](https://x.y)")
+        assertEquals("\u2003\u2002milk\n\u2003\u2002eggs\nsite", list.text.text)
+        assertEquals("2", list.text.getStringAnnotations(NoteMarkdown.CHECK, 0, 1).single().item)
+        assertEquals("check", list.text.getStringAnnotations(NoteMarkdown.DRAWN, 0, 1).single().item)
+        assertEquals("bullet", list.text.getStringAnnotations(NoteMarkdown.DRAWN, 7, 8).single().item)
+        // Typed Markdown, word for word, is what is saved: only the page hides the marks.
+        assertEquals(listOf(0, 6), (0..1).map { list.offsetMapping.transformedToOriginal(it * 2) })
+    }
+
+    @Test fun cursorStepsAroundMarks() {
+        val t = "- [ ] milk\n- eggs"
+        assertEquals(TextRange(6), NoteEdits.caret(v(t, 5), v(t, 0)).selection)
+        // Back from an item's start: the end of the line above.
+        assertEquals(TextRange(10), NoteEdits.caret(v(t, 13), v(t, 11)).selection)
+        val b = "a **bold** c"
+        assertEquals(TextRange(4), NoteEdits.caret(v(b, 2), v(b, 3)).selection)
+        assertEquals(TextRange(8), NoteEdits.caret(v(b, 10), v(b, 9)).selection)
+    }
+
+    @Test fun backspaceClearsAMark() {
+        assertEquals("milk", NoteEdits.typed(v("- [ ] milk", 6), v("- [ ]milk", 5)).text)
+        assertEquals("Head", NoteEdits.typed(v("## Head", 3), v("##Head", 2)).text)
+        val bold = NoteEdits.typed(v("a **bold** c", 4), v("a *bold** c", 3))
+        assertEquals("a**bold** c", bold.text)
+        assertEquals("plai", NoteEdits.typed(v("plain", 5), v("plai", 4)).text)
     }
 }

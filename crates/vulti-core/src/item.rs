@@ -40,6 +40,11 @@ pub struct Item {
     /// out. Unknown keys are kept.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub fields: BTreeMap<String, String>,
+    /// The folder a note sits in on the Files side, as a file's
+    /// ([`crate::blob::FileRef::folder`]): names joined by "/", empty for the
+    /// top level. Only arranges the explorer. Absent on older records.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub folder: String,
 }
 
 /// One field of a kind, as the forms show it.
@@ -307,6 +312,7 @@ impl Item {
             kind: WIFI.to_owned(),
             title: ssid,
             fields,
+            folder: String::new(),
         })
     }
 }
@@ -328,6 +334,7 @@ mod tests {
 
     fn item(kind: &str, title: &str, fields: &[(&str, &str)]) -> Item {
         Item {
+            folder: String::new(),
             kind: kind.into(),
             title: title.into(),
             fields: fields
@@ -456,5 +463,15 @@ mod tests {
             serde_json::from_str::<Item>(r#"{"kind":"note"}"#).unwrap(),
             item(NOTE, "", &[])
         );
+    }
+
+    #[test]
+    fn a_notes_folder_is_kept_and_left_out_when_empty() {
+        let mut note = item(NOTE, "Plan", &[]);
+        assert!(!serde_json::to_string(&note).unwrap().contains("folder"));
+        note.folder = "Taxes/2025".into();
+        let json = serde_json::to_string(&note).unwrap();
+        assert!(json.contains(r#""folder":"Taxes/2025""#));
+        assert_eq!(serde_json::from_str::<Item>(&json).unwrap(), note);
     }
 }

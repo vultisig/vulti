@@ -1627,13 +1627,10 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Move one file into `folder`.
+    /// Move one file or note into `folder`.
     func moveFile(_ e: Entry, to folder: String) {
-        guard var f = e.file, f.folder != folder else { return }
-        f.folder = folder
-        var x = e
-        x.file = f
-        save(x)
+        guard let old = FileTree.folder(e), old != folder else { return }
+        save(FileTree.placed(e, in: folder))
     }
 
     /// The folders a file may move to: the top, then every folder by path.
@@ -1964,9 +1961,10 @@ final class AppModel: ObservableObject {
     // MARK: items
 
     /// Save on a new item's form (unlocked only). Returns the new entry's id.
-    func addItem(kind: String, title: String, fields: [String: String], notes: String) async -> String? {
+    func addItem(kind: String, title: String, fields: [String: String], notes: String,
+                 folder: String = "") async -> String? {
         guard let device else { return nil }
-        let entry = Items.new(kind: kind, title: title, fields: fields, notes: notes)
+        let entry = Items.new(kind: kind, title: title, fields: fields, notes: notes, folder: folder)
         do {
             try await device.save(entry)
             noteSaved(entry.id)

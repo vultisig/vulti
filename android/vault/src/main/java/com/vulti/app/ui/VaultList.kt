@@ -85,6 +85,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.vulti.engine.shownSite
+import com.vulti.engine.FileTree
 import com.vulti.engine.Items
 import com.vulti.engine.Kind
 import com.vulti.engine.Sort
@@ -276,12 +277,13 @@ internal class ListView(
 }
 
 internal fun listView(all: List<Entry>, query: String, sort: Sort, stateKind: Kind, only: Set<String>?, used: Map<String, Long>): ListView {
-    val logins = all.filter { it.file == null }
+    // Files and notes live in the explorer; a search here still finds notes.
+    val logins = all.filter { it.file == null && (query.isNotBlank() || !FileTree.isNote(it)) }
     val withFiles = hasFiles(logins)
-    val kind = if (withFiles && stateKind != Kind.FILES) stateKind else Kind.ALL
+    val kind = if (withFiles && stateKind != Kind.FILES && stateKind != Kind.NOTES) stateKind else Kind.ALL
     val visible = visibleEntries(logins, query, sort, kind, only)
     val long = isLongList(sort, query, wholeVault = only == null)
-    val counts = if (!withFiles) emptyMap() else shownKinds(logins, kind).filter { it != Kind.FILES }
+    val counts = if (!withFiles) emptyMap() else shownKinds(logins, kind).filter { it != Kind.FILES && it != Kind.NOTES }
         .associateWith { k -> logins.count { k.matches(it) && (only == null || it.id in only) } }
     val recent = recentOf(visible, used)
     // Sort Label: the groups in their order, Recent not moved out of them (its rows keep the clock).
@@ -494,6 +496,8 @@ private fun AddMenu(openAtStart: Boolean, files: Boolean, newFolder: () -> Unit,
         button { open = true }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             if (files) {
+                DropdownMenuItem(text = { Text("New Note") }, leadingIcon = { Icon(itemIcon("note"), contentDescription = null) },
+                    onClick = { open = false; a.openNewItem("note") })
                 DropdownMenuItem(text = { Text("New Folder") }, leadingIcon = { Icon(Icons.NewFolder, contentDescription = null) },
                     onClick = { open = false; newFolder() })
                 HorizontalDivider()
@@ -506,7 +510,8 @@ private fun AddMenu(openAtStart: Boolean, files: Boolean, newFolder: () -> Unit,
                 onClick = { open = false; a.takePhoto() })
             DropdownMenuItem(text = { Text("Choose from Photos") }, leadingIcon = { Icon(Icons.File, contentDescription = null) },
                 onClick = { open = false; a.pickPhotos() })
-            Items.kinds.forEach { k ->
+            // Notes live on the Files side, so they are added there.
+            Items.kinds.filter { it.kind != "note" }.forEach { k ->
                 DropdownMenuItem(text = { Text(k.name) }, leadingIcon = { Icon(itemIcon(k.kind), contentDescription = null) },
                     onClick = { open = false; a.openNewItem(k.kind) })
             }

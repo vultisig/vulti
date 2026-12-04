@@ -324,12 +324,29 @@ fun previewOf(f: FileRef): Preview {
 }
 
 // ---------------------------------------------------------------- folders
-// APP-UI.md "Files": the file explorer. A file's folder is a path of names
-// joined by "/" ("" for the top); a folder exists while a file sits in it
-// (or under it), or as an empty one kept on this device only.
+// APP-UI.md "Files": the file explorer. A file's or secure note's folder is
+// a path of names joined by "/" ("" for the top); a folder exists while a
+// file or note sits in it (or under it), or as an empty one kept on this
+// device only.
 
 object FileTree {
-    private val byLabel = compareBy<Entry, String>(String.CASE_INSENSITIVE_ORDER) { it.file!!.label }.thenBy { it.id }
+    private val byLabel = compareBy<Entry, String>(String.CASE_INSENSITIVE_ORDER) { label(it) }.thenBy { it.id }
+
+    /** True for a secure note: notes sit in folders beside the files. */
+    fun isNote(e: Entry): Boolean = e.file == null && e.item?.kind == "note"
+
+    /** The folder [e] sits in; null when it is neither a file nor a note. */
+    fun folder(e: Entry): String? = e.file?.folder ?: if (isNote(e)) e.item!!.folder else null
+
+    /** A file's label, or a note's title. */
+    fun label(e: Entry): String = e.file?.label ?: e.item?.title.orEmpty()
+
+    /** [e] placed in [folder]. */
+    fun placed(e: Entry, folder: String): Entry = when {
+        e.file != null -> e.copy(file = e.file!!.copy(folder = folder))
+        isNote(e) -> e.copy(item = e.item!!.copy(folder = folder))
+        else -> e
+    }
 
     /** The folder above [path] ("" for a top folder). */
     fun parent(path: String): String = path.substringBeforeLast('/', "")
@@ -340,13 +357,13 @@ object FileTree {
     /** [name] inside [folder]. */
     fun join(folder: String, name: String): String = folderPath(if (folder.isEmpty()) name else "$folder/$name")
 
-    /** The live files. */
-    fun files(entries: List<Entry>): List<Entry> = entries.filter { it.file != null && !it.deleted }
+    /** The live files and notes. */
+    fun files(entries: List<Entry>): List<Entry> = entries.filter { folder(it) != null && !it.deleted }
 
-    /** Every folder: those the files sit in, their parents, and [extra]. */
+    /** Every folder: those the files and notes sit in, their parents, and [extra]. */
     fun folders(entries: List<Entry>, extra: Set<String> = emptySet()): Set<String> {
         val all = HashSet<String>()
-        for (start in files(entries).map { it.file!!.folder } + extra) {
+        for (start in files(entries).map { folder(it)!! } + extra) {
             var p = start
             while (p.isNotEmpty() && all.add(p)) p = parent(p)
         }
@@ -357,15 +374,15 @@ object FileTree {
     fun subfolders(folder: String, folders: Set<String>): List<String> =
         folders.filter { it.isNotEmpty() && parent(it) == folder }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER, ::name))
 
-    /** The files right inside [folder], by label. */
+    /** The files and notes right inside [folder], by label. */
     fun filesIn(folder: String, entries: List<Entry>): List<Entry> =
-        files(entries).filter { it.file!!.folder == folder }.sortedWith(byLabel)
+        files(entries).filter { folder(it) == folder }.sortedWith(byLabel)
 
     /** True when [path] is [folder] or inside it. */
     fun within(path: String, folder: String): Boolean = folder.isEmpty() || path == folder || path.startsWith("$folder/")
 
     /** How many files are in [folder], at any depth. */
-    fun count(folder: String, entries: List<Entry>): Int = files(entries).count { within(it.file!!.folder, folder) }
+    fun count(folder: String, entries: List<Entry>): Int = files(entries).count { within(folder(it)!!, folder) }
 
     /** [path] with the folder [from] (and what is in it) renamed to [to]. */
     fun moved(path: String, from: String, to: String): String =
@@ -376,17 +393,17 @@ object FileTree {
      * with [to] its parent, delete it and move what it held up one level.
      */
     fun movedFiles(entries: List<Entry>, from: String, to: String): List<Entry> = files(entries).mapNotNull { e ->
-        val f = e.file!!
-        val new = moved(f.folder, from, to)
-        if (new == f.folder) null else e.copy(file = f.copy(folder = new))
+        val old = folder(e)!!
+        val new = moved(old, from, to)
+        if (new == old) null else placed(e, new)
     }
 
-    /** Files whose label, name or folder matches [query], by label. */
+    /** Files whose label, name or folder matches [query], and notes whose title, text or folder does, by label. */
     fun search(entries: List<Entry>, query: String): List<Entry> {
         val q = query.trim().lowercase()
         return files(entries).filter {
-            val f = it.file!!
-            q.isEmpty() || f.label.lowercase().contains(q) || f.name.lowercase().contains(q) || f.folder.lowercase().contains(q)
+            q.isEmpty() || label(it).lowercase().contains(q) || (it.file?.name ?: it.notes).lowercase().contains(q) ||
+                folder(it)!!.lowercase().contains(q)
         }.sortedWith(byLabel)
     }
 
@@ -412,11 +429,11 @@ object FileTree {
         val n = count(path, entries)
         if (n == 0) return "It is empty."
         val up = parent(path).let { if (it.isEmpty()) "Files" else name(it) }
-        return (if (n == 1) "Its 1 file moves" else "Its $n files move") + " to $up. No file is deleted."
+        return (if (n == 1) "Its 1 item moves" else "Its $n items move") + " to $up. Nothing is deleted."
     }
 
     /** A folder row's second line. */
-    fun countLine(n: Int): String = if (n == 1) "1 file" else "$n files"
+    fun countLine(n: Int): String = if (n == 1) "1 item" else "$n items"
 }
 
 /**

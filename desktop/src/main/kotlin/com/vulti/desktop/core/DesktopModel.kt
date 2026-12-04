@@ -417,8 +417,9 @@ class DesktopModel(
         val shared = v?.let { try { it.sharedState() } catch (e: Exception) { null } }
         val sharedIds = if (v != null && shared != null) uniffi.vulti_ffi.sharedLogins(shared, entries).map { it.id }.toSet() else emptySet()
         val only = when (pill) { Pill.ALL -> null; Pill.SHARED -> sharedIds; Pill.DECOY -> decoyIds }
-        // Files live in the explorer (the Files side); the Passwords side holds everything else.
-        val logins = entries.filter { it.file == null }
+        // Files and notes live in the explorer (the Files side); the Passwords
+        // side holds everything else. A search there still finds notes.
+        val logins = entries.filter { it.file == null && (query.isNotBlank() || !FileTree.isNote(it)) }
         val inPill = if (only == null) logins else logins.filter { it.id in only }
         val folders = if (v != null) FileTree.folders(entries, emptyFolders) else emptySet()
         // The open folder went away (renamed or deleted elsewhere): back to the top.
@@ -431,7 +432,7 @@ class DesktopModel(
             news = news,
             unlocked = v != null,
             entries = entries,
-            visible = visibleEntries(logins, query, sort, if (kind == Kind.FILES) Kind.ALL else kind, only),
+            visible = visibleEntries(logins, query, sort, if (kind == Kind.FILES || kind == Kind.NOTES) Kind.ALL else kind, only),
             pending = contents.pending,
             ready = v?.ready ?: true,
             linkedTo = links.firstOrNull { it.linked }?.let { linkName(v, it) },
@@ -1909,7 +1910,7 @@ class DesktopModel(
             try {
                 val old = id?.let { v.entry(it) }
                 val e = if (old != null) v.editItem(old, title, old.item?.fields ?: emptyMap(), text)
-                else v.addItem("note", title, emptyMap(), text)
+                else v.addItem("note", title, emptyMap(), text, addFolder)
                 onMain { if (vault === v) saved(e.id) }
             } catch (e: Exception) {
                 warn("save note", e)
@@ -2397,8 +2398,8 @@ class DesktopModel(
         io.execute {
             try {
                 val e = v.entry(id) ?: return@execute
-                val f = e.file ?: return@execute
-                if (f.folder != folder) v.moveFiles(listOf(e.copy(file = f.copy(folder = folder))))
+                val was = FileTree.folder(e) ?: return@execute
+                if (was != folder) v.moveFiles(listOf(FileTree.placed(e, folder)))
             } catch (e: Exception) { warn("move file", e) }
             onMain { publish() }
         }

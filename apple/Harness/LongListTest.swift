@@ -34,6 +34,17 @@ enum LongListTest {
         check(FileTree.moved("Taxes2", from: "Taxes", to: "X") == "Taxes2", "a folder that only starts with the name is not moved")
         check(FileTree.join("Taxes", " 2026 ") == "Taxes/2026" && FileTree.join("", "/") == "", "names come out clean")
         check(FileTree.search(fs, "2025").map(\.id) == ["2"], "search looks at folders too")
+
+        print("-- notes in folders")
+        let note = Items.new(kind: "note", title: "Tax plan", fields: [:], notes: "file in **April**", folder: " Taxes ")
+        let card = Items.new(kind: "card", title: "Visa", fields: [:], notes: "", folder: "Taxes")
+        check(note.item?.folder == "Taxes" && card.item?.folder == "", "only a note takes a folder, cleaned")
+        let both = fs + [note, card]
+        check(FileTree.files(in: "Taxes", both).map(\.id) == ["3", note.id] && FileTree.count(in: "Taxes", both) == 4,
+              "a note sits in its folder beside the files, by label")
+        check(FileTree.movedFiles([note], from: "Taxes", to: "Tax").first?.item?.folder == "Tax", "rename carries notes too")
+        check(FileTree.search(both, "april").map(\.id) == [note.id], "a note is found by its text")
+        check(Items.edited(note, title: "Tax plan", fields: [:], notes: "new").item?.folder == "Taxes", "an edit keeps the folder")
     }
 
     static func run() async throws {

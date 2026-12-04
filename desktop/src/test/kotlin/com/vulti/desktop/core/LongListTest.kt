@@ -85,10 +85,25 @@ class LongListTest {
         assertEquals(setOf("t1", "t2", "x2"), FileTree.search(all, "taxes").map { it.id }.toSet())
 
         assertEquals("Delete folder \u201CTaxes\u201D?", FileTree.deleteTitle("Taxes"))
-        assertEquals("Its 2 files move to Files. No file is deleted.", FileTree.deleteMessage("Taxes", all))
-        assertEquals("Its 1 file moves to Taxes. No file is deleted.", FileTree.deleteMessage("Taxes/2025", all))
+        assertEquals("Its 2 items move to Files. Nothing is deleted.", FileTree.deleteMessage("Taxes", all))
+        assertEquals("Its 1 item moves to Taxes. Nothing is deleted.", FileTree.deleteMessage("Taxes/2025", all))
         assertEquals("It is empty.", FileTree.deleteMessage("Photos", all))
         assertEquals(listOf("", "Photos", "Photos/Trips", "Taxes", "Taxes/2025", "Taxes2"), FileTree.moveTargets(folders))
+    }
+
+    @Test fun notesSitInFoldersBesideFiles() {
+        val note = com.vulti.engine.Items.newEntry("note", "Tax plan", emptyMap(), "# Tax plan\nfile in **April**", 1u, folder = " Taxes ")
+        val card = com.vulti.engine.Items.newEntry("card", "Visa", emptyMap(), "", 1u, folder = "Taxes")
+        assertEquals("Taxes", note.item!!.folder)
+        assertEquals("", card.item!!.folder)
+        val all = listOf(note, card)
+        assertEquals(setOf("Taxes"), FileTree.folders(all))
+        assertEquals(listOf(note.id), FileTree.filesIn("Taxes", all).map { it.id })
+        assertEquals(1, FileTree.count("Taxes", all))
+        assertEquals(mapOf(note.id to "Tax"), FileTree.movedFiles(all, "Taxes", "Tax").associate { it.id to it.item!!.folder })
+        // A note is found by its text too; an edit keeps its folder.
+        assertEquals(listOf(note.id), FileTree.search(all, "april").map { it.id })
+        assertEquals("Taxes", com.vulti.engine.Items.edited(note, "Tax plan", emptyMap(), "new", 2u).item!!.folder)
     }
 
     @Test fun aStoredWwwSiteIsNamedSortedAndGroupedWithoutIt() {

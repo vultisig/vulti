@@ -5,6 +5,7 @@ package com.vulti.engine
 
 import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.Item
+import uniffi.vulti_ffi.folderPath
 import uniffi.vulti_ffi.ItemKind
 import uniffi.vulti_ffi.itemKinds
 import uniffi.vulti_ffi.itemTitle
@@ -18,10 +19,13 @@ object Items {
     /** What a row and the detail are called. */
     fun title(item: Item): String = itemTitle(item)
 
-    /** A new item entry: no site, username or password, not quick, added at [now]. */
-    fun newEntry(kind: String, title: String, fields: Map<String, String>, notes: String, now: ULong): Entry =
+    /**
+     * A new item entry: no site, username or password, not quick, added at [now].
+     * [folder] places a note on the Files side ("" for the top).
+     */
+    fun newEntry(kind: String, title: String, fields: Map<String, String>, notes: String, now: ULong, folder: String = ""): Entry =
         Entry(newEntryId(), "", "", "", notes, false, now, now, false,
-            item = Item(kind, title.trim(), fields.filterValues { it.isNotEmpty() }))
+            item = Item(kind, title.trim(), fields.filterValues { it.isNotEmpty() }, if (kind == "note") folderPath(folder) else ""))
 
     /**
      * An edit keeps id, createdAt, the kind and any field this version does not
@@ -32,7 +36,7 @@ object Items {
         val known = kind(item.kind)?.fields?.map { it.key }?.toSet() ?: emptySet()
         val all = item.fields.filterKeys { it !in known } + fields
         return old.copy(host = "", username = "", password = "", quick = false, notes = notes,
-            item = Item(item.kind, title.trim(), all.filterValues { it.isNotEmpty() }),
+            item = item.copy(title = title.trim(), fields = all.filterValues { it.isNotEmpty() }),
             updatedAt = maxOf(now, old.updatedAt + 1u), deleted = false)
     }
 

@@ -1,8 +1,9 @@
 // Notes (docs/APP-UI.md "Notes"): a secure note is Markdown, written in a
 // page like Apple's Notes. One editor for Android and the desktop app: it
-// shows the Markdown as it is typed (headings large, **bold** bold, a
-// checklist's box tappable, links in gold, the marks themselves faint) and
-// saves the Markdown word for word, as the iPhone and Mac do
+// hides the marks and shows what they mean (headings large, **bold** bold,
+// a checklist a round box to tick, a bullet a dot, a link its words in
+// gold, a picture the picture), takes typed Markdown too, and saves the
+// Markdown word for word, as the iPhone and Mac do
 // (apple/Shared/UI/NoteEditor.swift).
 package com.vulti.notes
 
@@ -27,11 +28,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -96,14 +102,84 @@ object NoteMarkdown {
     /** The colours a note is drawn in. */
     data class Ink(val text: Color, val muted: Color, val gold: Color, val codeBack: Color) {
         val faint get() = muted.copy(alpha = 0.45f)
+        companion object { val plain = Ink(Color.Black, Color.Gray, Color.Black, Color.LightGray) }
     }
 
     /**
-     * The note's look: the same characters, styled. [pictureHeight] is a
-     * picture's height on the page in sp, or null while it is not here.
+     * A run of the note's characters the page does not show, with [with]
+     * shown in its place. A cursor that would stand inside it goes to its
+     * end when [after] (a line's own mark, an opening mark), else to its
+     * start (a closing mark). [line]: a line's own mark (a list's, a
+     * heading's), which the cursor never stands before.
      */
-    fun annotate(text: String, ink: Ink, size: TextUnit, pictureHeight: (String) -> Float?): AnnotatedString =
-        buildAnnotatedString {
+    class Hidden(val start: Int, val end: Int, val with: AnnotatedString = AnnotatedString(""),
+                 val after: Boolean = true, val line: Boolean = false)
+
+    /** The note styled, on its own characters, and the marks the page hides. */
+    class Look(val styled: AnnotatedString, val hidden: List<Hidden>) {
+        /** What the page shows: the styled note without its hidden marks, and where each character went. */
+        fun shown(): TransformedText {
+            val n = styled.length
+            val o2t = IntArray(n + 1)
+            val t2o = ArrayList<Int>(n + 1)
+            val b = AnnotatedString.Builder(n)
+            var pos = 0
+            // A closing mark: the cursor just after the words before it stays before the mark.
+            var before: Int? = null
+            fun visible(until: Int) {
+                for (o in pos until until) {
+                    o2t[o] = b.length
+                    t2o.add(before ?: o)
+                    before = null
+                }
+                if (until > pos) b.append(styled.subSequence(pos, until))
+                pos = until
+            }
+            for (h in hidden.sortedBy { it.start }) {
+                if (h.start < pos || h.end > n || h.end <= h.start) continue
+                visible(h.start)
+                val t = b.length
+                val r = h.with.length
+                b.append(h.with)
+                // On the placeholder: the mark's start; the cursor rules (NoteEdits.caret) step on from there.
+                for (i in 0 until r) t2o.add(h.start)
+                if (r > 0) before = null
+                for (o in h.start until h.end) o2t[o] = if (o == h.start) t else if (h.after) t + r else t
+                if (r == 0 && !h.after) before = before ?: h.start
+                pos = h.end
+            }
+            visible(n)
+            o2t[n] = b.length
+            t2o.add(before ?: n)
+            val shownLength = b.length
+            return TransformedText(b.toAnnotatedString(), object : OffsetMapping {
+                override fun originalToTransformed(offset: Int) = o2t[offset.coerceIn(0, n)]
+                override fun transformedToOriginal(offset: Int) = t2o[offset.coerceIn(0, shownLength)]
+            })
+        }
+    }
+
+    /** What is drawn on a placeholder (tag [DRAWN]): a list's dot, a checklist's round box, a quote's bar, a rule. */
+    const val DRAWN = "drawn"
+    /** An em space: the room a drawn mark stands in. */
+    private const val ROOM = "\u2003"
+
+    /**
+     * The note's look: the same characters, styled, and the marks the page
+     * hides. [pictureHeight] is a picture's height on the page in sp, or
+     * null while it is not here.
+     */
+    fun look(text: String, ink: Ink, size: TextUnit, pictureHeight: (String) -> Float?): Look {
+        val hidden = mutableListOf<Hidden>()
+        fun placeholder(levels: Int, drawn: String, extra: (AnnotatedString.Builder.(Int, Int) -> Unit)? = null): AnnotatedString =
+            buildAnnotatedString {
+                append("$ROOM\u2002".repeat(levels))
+                val a = length
+                append("$ROOM\u2002")
+                addStringAnnotation(DRAWN, drawn, a, a + 1)
+                extra?.invoke(this, a, a + 2)
+            }
+        val styled = buildAnnotatedString {
             append(text)
             addStyle(SpanStyle(color = ink.text), 0, text.length)
             val mono = SpanStyle(fontFamily = FontFamily.Monospace, fontSize = size * 0.9f)
@@ -120,22 +196,30 @@ object NoteMarkdown {
                     }
                     if (fence) { addStyle(mono.copy(background = ink.codeBack), start, nl); return@line }
                     if (line.isEmpty()) return@line
-                    if (rule.matches(line)) { addStyle(SpanStyle(color = ink.faint), start, nl); return@line }
+                    if (rule.matches(line)) {
+                        hidden += Hidden(start, nl, buildAnnotatedString { append(" "); addStringAnnotation(DRAWN, "rule", 0, 1) }, line = true)
+                        return@line
+                    }
                     picture.find(line)?.let { m ->
                         val id = m.groupValues[1]
-                        addStyle(SpanStyle(fontSize = size * 0.7f, color = ink.faint), start, nl)
-                        addStringAnnotation(PICTURE, id, start, nl)
-                        pictureHeight(id)?.let { h ->
-                            // The line is as tall as the picture: its last mark is set that tall, unseen. The
-                            // mark's text stays at the line's foot as a caption; the picture is drawn above it.
-                            addStyle(SpanStyle(fontSize = ((h + size.value * 1.6f) / 1.2f).sp, color = Color.Transparent), nl - 1, nl)
+                        val h = pictureHeight(id)
+                        if (h == null) {
+                            // Not here (yet): the mark shows, small and faint.
+                            addStyle(SpanStyle(fontSize = size * 0.7f, color = ink.faint), start, nl)
+                            return@line
                         }
+                        // The picture's line is as tall as the picture: one unseen space set that tall. The picture is drawn on it.
+                        hidden += Hidden(start, nl, buildAnnotatedString {
+                            append(" ")
+                            addStyle(SpanStyle(fontSize = ((h + 12f) / 1.17f).sp, color = Color.Transparent), 0, 1)
+                            addStringAnnotation(PICTURE, id, 0, 1)
+                        }, line = true)
                         return@line
                     }
                     if (tableRow.matches(line)) {
                         addStyle(mono, start, nl)
                         tableMarks.findAll(line).forEach { span(SpanStyle(color = ink.faint), it.range) }
-                        inline(this, line, start, ink, size)
+                        inline(this, hidden, line, start, ink, size)
                         return@line
                     }
                     val m = lineMark.find(line)
@@ -143,54 +227,64 @@ object NoteMarkdown {
                     if (m != null) {
                         rest = m.range.last + 1
                         val g = m.groups
+                        val indent = g[1]!!.value
+                        val levels = (indent.count { it == '\t' } * 2 + indent.count { it == ' ' }) / 2
+                        val (a, b) = at(m.range)
                         when {
                             g[2] != null -> {
                                 val level = g[2]!!.value.length
                                 val scale = listOf(1.6f, 1.35f, 1.15f, 1.05f, 1f, 1f)[level - 1]
                                 addStyle(SpanStyle(fontSize = size * scale,
                                     fontWeight = if (level <= 2) FontWeight.Bold else FontWeight.SemiBold), start, nl)
-                                span(SpanStyle(color = ink.faint), m.range)
+                                hidden += Hidden(a, b, line = true)
                             }
                             g[3] != null -> {
-                                val box = g[3]!!.range.first..(g[4]!!.range.first + 1)
-                                span(mono.copy(color = ink.gold, fontWeight = FontWeight.Bold), box)
-                                val (a, b) = at(box)
-                                addStringAnnotation(CHECK, "${start + g[4]!!.range.first - 1}", a, b)
-                                if (g[4]!!.value != " " && nl > start + rest) {
+                                val ticked = g[4]!!.value != " "
+                                val box = "${start + g[4]!!.range.first - 1}"
+                                hidden += Hidden(a, b, placeholder(levels, if (ticked) "checked" else "check") { x, y ->
+                                    addStringAnnotation(CHECK, box, x, y)
+                                }, line = true)
+                                if (ticked && nl > start + rest) {
                                     addStyle(SpanStyle(color = ink.muted, textDecoration = TextDecoration.LineThrough), start + rest, nl)
                                 }
                             }
-                            g[5] != null -> span(SpanStyle(color = ink.gold, fontWeight = FontWeight.Bold), g[5]!!.range)
+                            g[5] != null -> hidden += Hidden(a, b, placeholder(levels, "bullet"), line = true)
                             g[6] != null -> span(SpanStyle(color = ink.gold), g[6]!!.range.first..g[7]!!.range.last)
                             g[8] != null -> {
-                                span(SpanStyle(color = ink.gold), g[8]!!.range)
+                                hidden += Hidden(a, b, placeholder(levels, "quote"), line = true)
                                 if (nl > start + rest) addStyle(SpanStyle(color = ink.muted), start + rest, nl)
                             }
                         }
                     }
-                    inline(this, line.substring(rest), start + rest, ink, size)
+                    inline(this, hidden, line.substring(rest), start + rest, ink, size)
                 }
                 start = nl + 1
             }
         }
+        return Look(styled, hidden)
+    }
 
-    /** Bold, italic, struck, code and links within a line. */
-    private fun inline(b: AnnotatedString.Builder, s: String, at: Int, ink: Ink, size: TextUnit) {
+    /** The marks the page hides, for the edits that step around them. */
+    fun hidden(text: String): List<Hidden> = look(text, Ink.plain, 16.sp) { null }.hidden
+
+    /** Bold, italic, struck, code and links within a line: styled, their marks hidden. */
+    private fun inline(b: AnnotatedString.Builder, hidden: MutableList<Hidden>, s: String, at: Int, ink: Ink, size: TextUnit) {
         if (s.isEmpty()) return
         val taken = mutableListOf<IntRange>()
         fun free(r: IntRange) = taken.none { it.first <= r.last && r.first <= it.last }
         fun faint(a: Int, n: Int) = b.addStyle(SpanStyle(color = ink.faint), at + a, at + a + n)
+        fun hide(a: Int, n: Int, after: Boolean) { hidden += Hidden(at + a, at + a + n, after = after) }
         code.findAll(s).forEach { m ->
-            b.addStyle(SpanStyle(fontFamily = FontFamily.Monospace, fontSize = size * 0.9f, background = ink.codeBack),
-                at + m.range.first, at + m.range.last + 1)
-            faint(m.range.first, 1); faint(m.range.last, 1)
+            b.addStyle(SpanStyle(fontFamily = FontFamily.Monospace, fontSize = size * 0.9f), at + m.range.first, at + m.range.last + 1)
+            b.addStyle(SpanStyle(background = ink.codeBack), at + m.range.first + 1, at + m.range.last)
+            hide(m.range.first, 1, true); hide(m.range.last, 1, false)
             taken += m.range
         }
         image.findAll(s).filter { free(it.range) }.forEach { m -> faint(m.range.first, m.range.last - m.range.first + 1); taken += m.range }
         link.findAll(s).filter { free(it.range) }.forEach { m ->
             val label = m.groups[1]!!.range
-            faint(m.range.first, 1)
-            faint(label.last + 1, m.range.last - label.last)
+            hide(m.range.first, 1, true)
+            hide(label.last + 1, m.range.last - label.last, false)
             openable(m.groupValues[2])?.let { url ->
                 b.addStyle(SpanStyle(color = ink.gold, textDecoration = TextDecoration.Underline), at + label.first, at + label.last + 1)
                 b.addStringAnnotation(LINK, url, at + label.first, at + label.last + 1)
@@ -206,15 +300,15 @@ object NoteMarkdown {
         }
         bold.findAll(s).filter { free(it.range) }.forEach { m ->
             b.addStyle(SpanStyle(fontWeight = FontWeight.Bold), at + m.range.first, at + m.range.last + 1)
-            faint(m.range.first, 2); faint(m.range.last - 1, 2)
+            hide(m.range.first, 2, true); hide(m.range.last - 1, 2, false)
         }
         italic.findAll(s).filter { free(it.range) }.forEach { m ->
             b.addStyle(SpanStyle(fontStyle = FontStyle.Italic), at + m.range.first, at + m.range.last + 1)
-            faint(m.range.first, 1); faint(m.range.last, 1)
+            hide(m.range.first, 1, true); hide(m.range.last, 1, false)
         }
         strike.findAll(s).filter { free(it.range) }.forEach { m ->
             b.addStyle(SpanStyle(textDecoration = TextDecoration.LineThrough), at + m.range.first, at + m.range.last + 1)
-            faint(m.range.first, 2); faint(m.range.last - 1, 2)
+            hide(m.range.first, 2, true); hide(m.range.last - 1, 2, false)
         }
     }
 
@@ -394,7 +488,56 @@ object NoteEdits {
         ) {
             listReturn(old)?.let { return it }
         }
-        return new
+        if (old.selection.collapsed && new.composition == null && new.text.length == old.text.length - 1 &&
+            new.selection.collapsed && new.selection.start == old.selection.start - 1 &&
+            new.text.regionMatches(0, old.text, 0, new.selection.start) &&
+            new.text.regionMatches(new.selection.start, old.text, old.selection.start, old.text.length - old.selection.start)
+        ) {
+            backspace(old)?.let { return it }
+        }
+        return if (new.text == old.text || new.selection != old.selection) caret(old, new) else new
+    }
+
+    /**
+     * Backspace at the cursor: at the start of an item (or heading, or
+     * quote) the mark goes and the line is plain text; just after a hidden
+     * mark, the letter before it goes. Null: an ordinary Backspace.
+     */
+    fun backspace(v: TextFieldValue): TextFieldValue? {
+        if (!v.selection.collapsed) return null
+        val at = v.selection.start
+        if (at == 0) return null
+        val t = v.text
+        val start = t.lastIndexOf('\n', at - 1) + 1
+        val end = t.indexOf('\n', start).let { if (it < 0) t.length else it }
+        NoteMarkdown.lineMark.find(t.substring(start, end))?.let { m ->
+            if (at == start + m.range.last + 1) return v.put(start, at, "", TextRange(start))
+        }
+        val hidden = NoteMarkdown.hidden(t)
+        val h = hidden.firstOrNull { at - 1 >= it.start && at - 1 < it.end } ?: return null
+        var q = h.start - 1
+        while (q >= start && hidden.any { q >= it.start && q < it.end }) q--
+        if (q < start) return null
+        return v.put(q, q + 1, "", TextRange(q))
+    }
+
+    /**
+     * Where the cursor goes when it would land in [new]: never inside a
+     * hidden mark, and on a line with its own mark after it. Moving back
+     * past that mark goes to the line above.
+     */
+    fun caret(old: TextFieldValue, new: TextFieldValue): TextFieldValue {
+        if (!new.selection.collapsed) return new
+        val p = new.selection.start
+        val was = old.selection.start
+        val h = NoteMarkdown.hidden(new.text).firstOrNull { p >= it.start && p < it.end && (it.line || p > it.start) } ?: return new
+        val to = when {
+            h.line && p < was && was <= h.end && h.start > 0 -> h.start - 1
+            h.line -> h.end
+            p >= was -> h.end
+            else -> h.start
+        }
+        return new.copy(selection = TextRange(to))
     }
 }
 
@@ -429,15 +572,17 @@ fun NoteEditor(
         if (h > 420f) { h = 420f; w = h * img.width / img.height }
         return w to h
     }
-    val styled = remember(value.text, ink, pictures, maxPictureWidth) {
-        NoteMarkdown.annotate(value.text, ink, size) { id -> shown(id)?.second }
+    val shownText = remember(value.text, ink, pictures, maxPictureWidth) {
+        NoteMarkdown.look(value.text, ink, size) { id -> shown(id)?.second }.shown()
     }
+    // What the page shows, the marks hidden: taps and drawing are on this.
+    val styled = shownText.text
     BasicTextField(
         value = value,
         onValueChange = { onValueChange(NoteEdits.typed(value, it)) },
         textStyle = base.merge(TextStyle(color = c.onSurface)),
         cursorBrush = SolidColor(c.primary),
-        visualTransformation = { TransformedText(styled, OffsetMapping.Identity) },
+        visualTransformation = { shownText },
         onTextLayout = { layout = it },
         modifier = modifier
             .onFocusChanged { focused = it.isFocused }
@@ -465,7 +610,7 @@ fun NoteEditor(
                     val near = down.position.x in (box.left - 24f)..(box.right + 24f) &&
                         down.position.y in (box.top - 8f)..(box.bottom + 8f)
                     if (!near) return@awaitEachGesture
-                    val check = styled.getStringAnnotations(NoteMarkdown.CHECK, at, at + 1).firstOrNull()
+                    val check = styled.getStringAnnotations(NoteMarkdown.CHECK, (at - 1).coerceAtLeast(0), at + 1).firstOrNull()
                     val link = if (!focused || linksWhileTyping) styled.getStringAnnotations(NoteMarkdown.LINK, at, at + 1).firstOrNull() else null
                     if (check == null && link == null) return@awaitEachGesture
                     down.consume()
@@ -478,13 +623,44 @@ fun NoteEditor(
             }
             .drawBehind {
                 val l = layout ?: return@drawBehind
+                if (l.layoutInput.text.length != styled.length) return@drawBehind
+                val em = size.toPx()
+                styled.getStringAnnotations(NoteMarkdown.DRAWN, 0, styled.length).forEach { a ->
+                    val box = l.getBoundingBox(a.start)
+                    val line = l.getLineForOffset(a.start)
+                    val top = l.getLineTop(line)
+                    val bottom = l.getLineBottom(line)
+                    // The middle of the line's capitals.
+                    val mid = l.getLineBaseline(line) - em * 0.35f
+                    // Each stands at the line's start, in the em space before the words.
+                    val cx = box.left + em * 0.58f
+                    when (a.item) {
+                        "bullet" -> drawCircle(ink.gold, radius = em * 0.16f, center = Offset(cx, mid))
+                        "check" -> drawCircle(ink.muted.copy(alpha = 0.7f), radius = em * 0.55f, center = Offset(cx, mid),
+                            style = Stroke(width = 1.4.dp.toPx()))
+                        "checked" -> {
+                            val r = em * 0.575f
+                            drawCircle(ink.gold, radius = r, center = Offset(cx, mid))
+                            val tick = Path().apply {
+                                moveTo(cx - r * 0.44f, mid + r * 0.04f)
+                                lineTo(cx - r * 0.12f, mid + r * 0.36f)
+                                lineTo(cx + r * 0.46f, mid - r * 0.32f)
+                            }
+                            drawPath(tick, Color.White, style = Stroke(width = maxOf(1.6.dp.toPx(), r * 0.22f), cap = StrokeCap.Round,
+                                join = StrokeJoin.Round))
+                        }
+                        "quote" -> drawRect(ink.gold.copy(alpha = 0.55f), topLeft = Offset(box.left + 2.dp.toPx(), top + 1f),
+                            size = Size(3.dp.toPx(), bottom - top - 2f))
+                        "rule" -> drawRect(ink.faint, topLeft = Offset(0f, ((top + bottom) / 2).roundToInt() - 0.5f),
+                            size = Size(this.size.width, 1.dp.toPx()))
+                    }
+                }
                 styled.getStringAnnotations(NoteMarkdown.PICTURE, 0, styled.length).forEach { a ->
                     val img = pictures[a.item] ?: return@forEach
                     val (w, h) = shown(a.item) ?: return@forEach
-                    val line = l.getLineForOffset(a.end - 1)
+                    val line = l.getLineForOffset(a.start)
                     val top = l.getLineTop(line) + 4.dp.toPx()
-                    // Above the caption, which stands on the line's baseline.
-                    val room = l.getLineBaseline(line) - top - (size.value * 1.3f).sp.toPx()
+                    val room = l.getLineBottom(line) - top - 4.dp.toPx()
                     if (room < 20f) return@forEach
                     val scale = minOf(1f, room / h.sp.toPx())
                     val dst = IntSize((w.sp.toPx() * scale).roundToInt(), (h.sp.toPx() * scale).roundToInt())

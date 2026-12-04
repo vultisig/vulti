@@ -6,6 +6,7 @@
 // files dropped on the window from outside (App.kt) work as before.
 package com.vulti.desktop.ui
 
+import com.vulti.engine.FileTree
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -61,7 +62,7 @@ class FileDrag {
         get() = if (id == null) null else targets.entries.firstOrNull { it.key != from && it.value.contains(pointer) }?.key
 
     fun start(e: Entry, at: Offset) {
-        id = e.id; label = e.file?.label.orEmpty().ifEmpty { DASH }; from = e.file?.folder.orEmpty(); pointer = at
+        id = e.id; label = FileTree.label(e).ifEmpty { DASH }; from = FileTree.folder(e).orEmpty(); pointer = at
     }
 
     /** Ends the drag: the folder to move to, or null to leave the file where it is. */

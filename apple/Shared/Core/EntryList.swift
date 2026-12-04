@@ -357,8 +357,9 @@ struct ListSection: Identifiable {
 
 /// The file explorer's folders (docs/APP-UI.md "Files"). A folder is a
 /// path of names joined by "/" ("Taxes/2025"), "" for the top. It is held
-/// on each file (`FileRef.folder`); a folder with no files yet lives only
-/// on this device until a file goes in.
+/// on each file (`FileRef.folder`) and each secure note (`Item.folder`); a
+/// folder with nothing in it yet lives only on this device until something
+/// goes in.
 enum FileTree {
     /// The folder above `path` ("" for a top folder).
     static func parent(_ path: String) -> String {
@@ -376,15 +377,38 @@ enum FileTree {
         folderPath(folder: folder.isEmpty ? name : folder + "/" + name)
     }
 
-    /// The live files.
-    static func files(_ entries: [Entry]) -> [Entry] {
-        entries.filter { $0.file != nil && !$0.deleted }
+    /// True for a secure note: notes sit in folders beside the files.
+    static func isNote(_ e: Entry) -> Bool { e.file == nil && e.item?.kind == "note" }
+
+    /// The folder `e` sits in, nil when it is neither a file nor a note.
+    static func folder(_ e: Entry) -> String? {
+        if let f = e.file { return f.folder }
+        return isNote(e) ? e.item!.folder : nil
     }
 
-    /// Every folder: those the files sit in, their parents, and `extra`.
+    /// A file's label, or a note's title.
+    static func label(_ e: Entry) -> String { e.file?.label ?? e.item?.title ?? "" }
+
+    /// `e` placed in `folder`.
+    static func placed(_ e: Entry, in folder: String) -> Entry {
+        var x = e
+        if x.file != nil { x.file!.folder = folder } else if isNote(x) { x.item!.folder = folder }
+        return x
+    }
+
+    private static func byLabel(_ a: Entry, _ b: Entry) -> Bool {
+        label(a).localizedStandardCompare(label(b)) == .orderedAscending
+    }
+
+    /// The live files and notes.
+    static func files(_ entries: [Entry]) -> [Entry] {
+        entries.filter { folder($0) != nil && !$0.deleted }
+    }
+
+    /// Every folder: those the files and notes sit in, their parents, and `extra`.
     static func folders(_ entries: [Entry], extra: Set<String> = []) -> Set<String> {
         var all = Set<String>()
-        for p in files(entries).map({ $0.file!.folder }) + Array(extra) {
+        for p in files(entries).map({ folder($0)! }) + Array(extra) {
             var p = p
             while !p.isEmpty, all.insert(p).inserted { p = parent(p) }
         }
@@ -397,10 +421,9 @@ enum FileTree {
             .sorted { name($0).localizedStandardCompare(name($1)) == .orderedAscending }
     }
 
-    /// The files right inside `folder`, by label.
+    /// The files and notes right inside `folder`, by label.
     static func files(in folder: String, _ entries: [Entry]) -> [Entry] {
-        files(entries).filter { $0.file!.folder == folder }
-            .sorted { $0.file!.label.localizedStandardCompare($1.file!.label) == .orderedAscending }
+        files(entries).filter { Self.folder($0) == folder }.sorted(by: byLabel)
     }
 
     /// True when `path` is `folder` or inside it.
@@ -410,7 +433,7 @@ enum FileTree {
 
     /// How many files are in `folder`, at any depth.
     static func count(in folder: String, _ entries: [Entry]) -> Int {
-        files(entries).filter { within($0.file!.folder, folder) }.count
+        files(entries).filter { within(Self.folder($0)!, folder) }.count
     }
 
     /// `path` with the folder `from` (and what is in it) renamed to `to`.
@@ -423,24 +446,23 @@ enum FileTree {
     /// with `to` its parent, delete it and move what it held up one level.
     static func movedFiles(_ entries: [Entry], from: String, to: String) -> [Entry] {
         files(entries).compactMap { e in
-            let old = e.file!.folder
+            let old = folder(e)!
             let new = moved(old, from: from, to: to)
-            guard new != old else { return nil }
-            var x = e
-            x.file!.folder = new
-            return x
+            return new == old ? nil : placed(e, in: new)
         }
     }
 
-    /// Files whose label, name or folder matches `query`, by label.
+    /// Files whose label, name or folder matches `query`, and notes whose
+    /// title, text or folder does, by label.
     static func search(_ entries: [Entry], _ query: String) -> [Entry] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        return files(entries).filter {
-            let f = $0.file!
-            return q.isEmpty || f.label.lowercased().contains(q) || f.name.lowercased().contains(q)
-                || f.folder.lowercased().contains(q)
+        return files(entries).filter { e in
+            guard !q.isEmpty else { return true }
+            let other = e.file?.name ?? e.notes
+            return label(e).lowercased().contains(q) || other.lowercased().contains(q)
+                || folder(e)!.lowercased().contains(q)
         }
-        .sorted { $0.file!.label.localizedStandardCompare($1.file!.label) == .orderedAscending }
+        .sorted(by: byLabel)
     }
 }
 

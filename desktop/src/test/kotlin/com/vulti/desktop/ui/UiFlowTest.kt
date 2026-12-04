@@ -809,7 +809,7 @@ class UiFlowTest {
         onNodeWithText("Files").assertExists() // where it is: the top
         // The top: the folder, then the file right in it; the lease is inside "Home".
         onNodeWithTag("folder-Home").assertExists()
-        onNodeWithText("1 file").assertExists()
+        onNodeWithText("1 item").assertExists()
         onNodeWithTag("row-f1").assertExists()
         onNodeWithTag("row-f2").assertDoesNotExist()
         onNodeWithTag("folder-Home").performClick()

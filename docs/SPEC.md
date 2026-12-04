@@ -1331,6 +1331,14 @@ Option<Item>`, serialised only when set (`skip_serializing_if`), read as
 entry, the record format, the log or the protocol changed. A login, file or
 older record serialises exactly as before.
 
+**A note's folder (additive).** `Item` gains `folder`, a string: the folder
+a secure note sits in on the Files side, a path of names joined by "/" like
+a file's `FileRef.folder` (cleaned the same way, `folder_path`), empty for
+the top. It is serialised only when not empty and read as empty when
+absent, so a note at the top, and every other kind, serialises exactly as
+before; an older app ignores it and shows the note in its list. The apps
+set it only on notes.
+
 **Why a string map.** A record that does not parse is retired at the next
 reconcile (6.6). A strict typed enum would make an older device's
 reconcile retire, and so delete everywhere, every item of a kind it does
@@ -2660,7 +2668,7 @@ All serialised objects are JSON via serde unless stated.
 | `Vault` (`VaultPublic`) | `E`, wrapped `e`, retire public key | No | Any; created once, copied to all devices | Yes |
 | `VaultLog` | record id → sealed record (hex); record id → retirement signature (hex, 64-byte r‖s) | No (ciphertext only) | Plain file | Yes, via summary/delta |
 | Sealed record | `R (33) || ChaCha20-Poly1305 ciphertext` of the entry JSON | No | In the vault log | Yes |
-| Entry JSON (inside a record) | id, host, username, password, notes, quick, created_at, updated_at, deleted, for a file `file` = {label, name, mime, size, blob, key}, for an item `item` = {kind, title, fields: {key: value}}, optionally `login_url` (6.20) | Yes | Only inside a sealed record, or in memory while unlocked | Only as ciphertext |
+| Entry JSON (inside a record) | id, host, username, password, notes, quick, created_at, updated_at, deleted, for a file `file` = {label, name, mime, size, blob, key}, for an item `item` = {kind, title, fields: {key: value}, a note's folder when set}, optionally `login_url` (6.20) | Yes | Only inside a sealed record, or in memory while unlocked | Only as ciphertext |
 | Blob | `nonce (24) || XChaCha20-Poly1305 ciphertext` of one file | No without its entry | One file per blob, named by blob id, in a directory shared by the device's vaults | Yes, by blob id over the link |
 | `ActivityBox` | magic `VAB1`, decoy key, salt, 64 marks, 128 cells of two ECIES halves (6.19); always 80,181 bytes | No without the vault key | Plain file beside the main vault's files (iPhone: in the App Group container) | No |
 | Activity record | an entry (id `vulti-activity-<device>`) whose notes hold the newest events, padded to one length | Yes | Inside a sealed record in the vault log | Only as ciphertext |

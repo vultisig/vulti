@@ -423,8 +423,8 @@ class VaultSession(
     // ------------------------------------------------------------- items
 
     /** "+", Card / ID / Wi-Fi / Secure note / SSH key (unlocked only): a new item entry. */
-    fun addItem(kind: String, title: String, fields: Map<String, String>, notes: String): Entry {
-        val e = Items.newEntry(kind, title, fields, notes, now())
+    fun addItem(kind: String, title: String, fields: Map<String, String>, notes: String, folder: String = ""): Entry {
+        val e = Items.newEntry(kind, title, fields, notes, now(), folder)
         mutate { log.add(unlocked.sealEntry(vault, e)) }
         return e
     }
@@ -471,8 +471,9 @@ class VaultSession(
     }
 
     /**
-     * Files with a new folder (FileTree.movedFiles, Move to): every one in one
-     * change, so one reconcile and one save of the log. Only the folder changes.
+     * Files and notes with a new folder (FileTree.movedFiles, Move to): every
+     * one in one change, so one reconcile and one save of the log. Only the
+     * folder changes.
      */
     fun moveFiles(moved: List<Entry>) {
         if (moved.isEmpty()) return
@@ -480,10 +481,10 @@ class VaultSession(
         mutate {
             for (m in moved) {
                 val old = contents.entries.firstOrNull { it.id == m.id && !it.deleted } ?: continue
-                val f = old.file ?: continue
-                val folder = folderPath(m.file?.folder.orEmpty())
-                if (folder == f.folder) continue
-                log.add(unlocked.sealEntry(vault, old.copy(file = f.copy(folder = folder), updatedAt = maxOf(t, old.updatedAt + 1u))))
+                val was = FileTree.folder(old) ?: continue
+                val folder = folderPath(FileTree.folder(m).orEmpty())
+                if (folder == was) continue
+                log.add(unlocked.sealEntry(vault, FileTree.placed(old, folder).copy(updatedAt = maxOf(t, old.updatedAt + 1u))))
             }
         }
     }
