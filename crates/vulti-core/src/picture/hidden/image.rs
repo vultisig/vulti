@@ -86,30 +86,39 @@ impl Gray {
         let sum: f32 = k.iter().sum();
         let k: Vec<f32> = k.iter().map(|v| v / sum).collect();
         let (w, h) = (self.w as isize, self.h as isize);
+        // Rows: tap by tap over the whole row, each pixel summing its taps
+        // in the same order as one pixel at a time (so the same result),
+        // with the edge clamped only where a tap falls off the row.
         let mut tmp = vec![0f32; self.px.len()];
-        for y in 0..h {
-            let row = &self.px[(y * w) as usize..((y + 1) * w) as usize];
-            let out = &mut tmp[(y * w) as usize..((y + 1) * w) as usize];
-            for x in 0..w {
-                let mut acc = 0.0;
-                for (j, kv) in k.iter().enumerate() {
-                    let xx = (x + j as isize - r).clamp(0, w - 1);
-                    acc += kv * row[xx as usize];
+        super::par::rows(&mut tmp, w as usize, |y, out| {
+            let row = &self.px[y * w as usize..(y + 1) * w as usize];
+            for (j, &kv) in k.iter().enumerate() {
+                let d = j as isize - r;
+                // x + d inside the row for x in lo..hi
+                let lo = (-d).clamp(0, w);
+                let hi = (w - d).clamp(lo, w);
+                for x in (0..lo).chain(hi..w) {
+                    out[x as usize] += kv * row[(x + d).clamp(0, w - 1) as usize];
                 }
-                out[x as usize] = acc;
+                if lo == hi {
+                    continue;
+                }
+                let src = &row[(lo + d) as usize..(hi + d) as usize];
+                for (a, b) in out[lo as usize..hi as usize].iter_mut().zip(src) {
+                    *a += kv * b;
+                }
             }
-        }
+        });
         let mut out = vec![0f32; self.px.len()];
-        for y in 0..h {
-            let o = &mut out[(y * w) as usize..((y + 1) * w) as usize];
+        super::par::rows(&mut out, w as usize, |y, o| {
             for (j, kv) in k.iter().enumerate() {
-                let yy = (y + j as isize - r).clamp(0, h - 1);
+                let yy = (y as isize + j as isize - r).clamp(0, h - 1);
                 let src = &tmp[(yy * w) as usize..((yy + 1) * w) as usize];
                 for (a, b) in o.iter_mut().zip(src) {
                     *a += kv * b;
                 }
             }
-        }
+        });
         Gray {
             w: self.w,
             h: self.h,

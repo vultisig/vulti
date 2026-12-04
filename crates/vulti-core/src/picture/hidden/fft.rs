@@ -48,6 +48,8 @@ impl Mul for C {
 pub struct Plan {
     n: usize,
     tw: Vec<C>,
+    /// `tw` conjugated, for the inverse.
+    tw_inv: Vec<C>,
 }
 
 impl Plan {
@@ -58,8 +60,9 @@ impl Plan {
                 let a = -2.0 * std::f64::consts::PI * k as f64 / n as f64;
                 C::new(a.cos() as f32, a.sin() as f32)
             })
-            .collect();
-        Plan { n, tw }
+            .collect::<Vec<C>>();
+        let tw_inv = tw.iter().map(|t| t.conj()).collect();
+        Plan { n, tw, tw_inv }
     }
 
     pub fn run(&self, a: &mut [C], inverse: bool) {
@@ -77,18 +80,21 @@ impl Plan {
                 a.swap(i, j);
             }
         }
+        let tw = if inverse { &self.tw_inv } else { &self.tw };
         let mut len = 2;
         while len <= n {
             let half = len / 2;
             let step = n / len;
-            for start in (0..n).step_by(len) {
-                for k in 0..half {
-                    let t = self.tw[k * step];
-                    let t = if inverse { t.conj() } else { t };
-                    let u = a[start + k];
-                    let v = a[start + k + half] * t;
-                    a[start + k] = u + v;
-                    a[start + k + half] = u - v;
+            for block in a.chunks_exact_mut(len) {
+                let (lo, hi) = block.split_at_mut(half);
+                for ((u, v), &t) in lo
+                    .iter_mut()
+                    .zip(hi.iter_mut())
+                    .zip(tw.iter().step_by(step))
+                {
+                    let (a, b) = (*u, *v * t);
+                    *u = a + b;
+                    *v = a - b;
                 }
             }
             len <<= 1;
@@ -105,19 +111,48 @@ impl Plan {
 
 /// In-place 2-D transform of a row-major `w x h` array (both powers of 2).
 pub fn fft2(a: &mut [C], w: usize, h: usize, inverse: bool) {
+    fft2_part(a, w, h, inverse, |_| true, |_| true);
+}
+
+/// [`fft2`], skipping the rows `row` says are all zero (their transform is
+/// zero) and leaving untransformed the columns `col` says are not wanted;
+/// the columns wanted come out as [`fft2`] makes them.
+pub fn fft2_part(
+    a: &mut [C],
+    w: usize,
+    h: usize,
+    inverse: bool,
+    row: impl Fn(usize) -> bool + Sync,
+    col: impl Fn(usize) -> bool + Sync,
+) {
     let pw = Plan::new(w);
-    for row in a.chunks_exact_mut(w) {
-        pw.run(row, inverse);
-    }
-    let ph = Plan::new(h);
-    let mut col = vec![C::default(); h];
-    for x in 0..w {
-        for y in 0..h {
-            col[y] = a[y * w + x];
+    super::par::rows(a, w, |y, r| {
+        if row(y) {
+            pw.run(r, inverse);
         }
-        ph.run(&mut col, inverse);
+    });
+    // Columns as the rows of the transpose, a block at a time each way.
+    const B: usize = 16;
+    let ph = Plan::new(h);
+    let mut t = vec![C::default(); w * h];
+    for y0 in (0..h).step_by(B) {
+        for x in 0..w {
+            for y in y0..(y0 + B).min(h) {
+                t[x * h + y] = a[y * w + x];
+            }
+        }
+    }
+    super::par::rows(&mut t, h, |x, c| {
+        if col(x) {
+            ph.run(c, inverse);
+        }
+    });
+    for x0 in (0..w).step_by(B) {
+        let xs: Vec<usize> = (x0..(x0 + B).min(w)).filter(|&x| col(x)).collect();
         for y in 0..h {
-            a[y * w + x] = col[y];
+            for &x in &xs {
+                a[y * w + x] = t[x * h + y];
+            }
         }
     }
 }
@@ -178,5 +213,65 @@ mod tests {
         let c = xcorr(&f, &g, n);
         let best = (0..n * n).max_by(|&a, &b| c[a].total_cmp(&c[b])).unwrap();
         assert_eq!((best % n, best / n), (3, 5));
+    }
+
+    /// The 2-D transform as it was: rows, then each column on its own.
+    fn fft2_one_at_a_time(a: &mut [C], w: usize, h: usize, inverse: bool) {
+        let pw = Plan::new(w);
+        for row in a.chunks_exact_mut(w) {
+            pw.run(row, inverse);
+        }
+        let ph = Plan::new(h);
+        let mut col = vec![C::default(); h];
+        for x in 0..w {
+            for y in 0..h {
+                col[y] = a[y * w + x];
+            }
+            ph.run(&mut col, inverse);
+            for y in 0..h {
+                a[y * w + x] = col[y];
+            }
+        }
+    }
+
+    fn bits(a: &[C]) -> Vec<(u32, u32)> {
+        a.iter().map(|c| (c.re.to_bits(), c.im.to_bits())).collect()
+    }
+
+    #[test]
+    fn fft2_is_the_same_as_one_column_at_a_time() {
+        // Big enough to run on threads; the bottom half padding, as the
+        // reader's autocorrelation has.
+        let (w, h) = (512, 256);
+        let mut a: Vec<C> = (0..w * h)
+            .map(|i| {
+                let v = if i / w < h / 2 {
+                    ((i * 7919) % 251) as f32 / 25.0 - 5.0
+                } else {
+                    0.0
+                };
+                C::new(v, 0.0)
+            })
+            .collect();
+        for inverse in [false, true] {
+            let mut want = a.clone();
+            fft2_one_at_a_time(&mut want, w, h, inverse);
+            let mut got = a.clone();
+            fft2(&mut got, w, h, inverse);
+            assert_eq!(bits(&got), bits(&want));
+            // Padding rows skipped; only the edge columns wanted.
+            let mut part = a.clone();
+            let keep = |x: usize| x <= 40 || x >= w - 40;
+            fft2_part(&mut part, w, h, inverse, |y| inverse || y < h / 2, keep);
+            for y in 0..h {
+                for x in (0..w).filter(|&x| keep(x)) {
+                    let (p, q) = (part[y * w + x], want[y * w + x]);
+                    // Skipped zero rows may leave +0 where the transform
+                    // makes -0; equal as numbers.
+                    assert!(p.re == q.re && p.im == q.im, "{x}, {y}");
+                }
+            }
+            a = want;
+        }
     }
 }
