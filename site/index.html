@@ -180,6 +180,7 @@
   .card ul b { color: var(--text); font-weight: 600; }
   .setups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin: 0 0 40px; }
   .setups .card p { margin: 0; color: var(--muted); font-size: 16px; }
+  .lede + .setups { margin-top: 28px; }
   @media (max-width: 800px) { .setups { grid-template-columns: 1fr; } }
   .term { margin-top: 16px; border-radius: 10px; background: #15120e; color: #efe6d8; font: 12.5px/1.6 var(--mono); padding: 14px 16px; overflow-x: auto; white-space: pre; }
   .term .c { color: #9c8f7c; } .term .p { color: #e3b46f; }
@@ -239,7 +240,7 @@
 <div class="wrap intro">
   <div>
   <a class="new" href="#agents"><b>New</b>Your AI agent can change your passwords without seeing them</a>
-  <h1>A private vault with no servers.</h1>
+  <h1>A private vault with no servers, and it syncs automatically.</h1>
   <p>Vulti keeps your passwords, passkeys, files, notes and 2FA codes, with no servers and no master password.</p>
   <p>The vault lives only on your devices: one, two or three of them. It takes two parts of its key to open, so a lost device on its own can't.</p>
   <a class="btn" href="#get">Download</a>
@@ -416,11 +417,23 @@ vulti-agent mcp</div>
   </div>
 </section>
 
+<section id="twofa">
+  <div class="wrap">
+    <h2>Two-factor authentication</h2>
+    <p class="lede">Vulti keeps 2FA codes with their logins, and they stay a real second factor.</p>
+    <div class="setups">
+      <div class="card"><span class="tag">Two devices</span><h3>Shown only with both</h3><p>A code shows only when two of your devices are together, so one device alone never has both factors.</p></div>
+      <div class="card"><span class="tag">On request</span><h3>On your other device</h3><p>Ask for a code on one device and it shows on your other device, ready to copy.</p></div>
+      <div class="card"><span class="tag">Sharing</span><h3>Members ask you</h3><p>People and agents you share a login with ask you for its code. You choose Send code or Decline.</p></div>
+    </div>
+  </div>
+</section>
+
 <section id="how">
   <div class="wrap">
     <h2>Setting it up</h2>
     <div class="setups">
-      <div class="card"><span class="tag">1 device</span><h3>Just one</h3><p>Your phone or computer, a QR code you scan each time it opens, and a picture key as the spare.</p></div>
+      <div class="card"><span class="tag">1 device</span><h3>Just one</h3><p>Your phone or computer and a picture key that opens it, with a QR code as the backup.</p></div>
       <div class="card"><span class="tag">2 devices</span><h3>Phone and computer</h3><p>Both devices open it, or one of them with the emergency key you keep somewhere safe.</p></div>
       <div class="card"><span class="tag">3 devices</span><h3>No spare to keep</h3><p>Any two of the three open it. Lose one, and the other two add a replacement.</p></div>
     </div>
