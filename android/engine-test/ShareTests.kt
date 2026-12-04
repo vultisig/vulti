@@ -736,6 +736,8 @@ fun autoSyncTest(net: LocalNet) {
     check(eventually { ask3 in a.asksDone } && a.auto.memberAsks().none { it.id == ask3 } && eventually { a.auto.codesUnacked == 0 },
         "ask, locked: the ask leaves A, and A's piece is not sent again")
     // Rate: 10 an hour per member and device. A took 3 (ask1 to ask3); the stray one was not taken, so not counted.
+    // B and C are away for the next seven, so that B has taken fewer (each owner device the member reaches takes an ask).
+    listOf(b, c).forEach { it.auto.stop() }
     val more = (1..7).map { i ->
         val id = m.auto.askCode("asked.example", "ask")!!
         check(eventually { a.codeAsks.any { it.id == id } }, "ask: ask ${3 + i} of the hour reaches A")
@@ -743,6 +745,7 @@ fun autoSyncTest(net: LocalNet) {
         check(eventually { m.auto.myAsk(id)?.state == MyAsk.State.DECLINED }, "ask: and is declined")
         id
     }
+    listOf(b, c).forEach { it.auto.start() }
     val eleventh = m.auto.askCode("asked.example", "ask")!!
     check(eleventh !in more && eventually { b.codeAsks.any { it.id == eleventh } }, "ask: the 11th reaches B, which has taken fewer")
     Thread.sleep(1_000)

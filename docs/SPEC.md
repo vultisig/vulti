@@ -1566,7 +1566,9 @@ vault's name, which 6.9 and 6.12 keep secret.
 `version (1) || log2 iterations (1) || salt (16) || nonce (12) ||
 ChaCha20-Poly1305(epoch u32 BE (4) || share scalar (32)) || tag (16)`:
 82 bytes, 172 characters, a version 7 QR at level M in alphanumeric mode
-(a full `KeyShare` JSON is over three times longer). The key is
+(a full `KeyShare` JSON is over three times longer). A version 3 vault's
+key (docs/PQ-HYBRID.md 5.3) is version 3: its body is the epoch, the
+P-384 scalar (48) and the share of `k` (32); 130 bytes, 268 characters. The key is
 PBKDF2-HMAC-SHA256 of the trimmed passphrase, 2^20 iterations; the AAD is
 `"vulti/emergency/v1" || version || log2 iterations`. A reader accepts 2^10
 to 2^24 iterations. The QR carries no vault id: `share_for` ties it to a

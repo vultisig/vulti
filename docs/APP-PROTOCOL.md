@@ -1850,7 +1850,10 @@ most one open ask per member and login, and 10 per member an hour; others
 are dropped with no answer. A locked host that took an ask answers
 `{"t":"share_held","asks":["<id>",...]}` and keeps the session open until
 it has answered them all or 2 minutes pass, instead of closing; the member
-keeps a session open while the host holds one of its open asks.
+keeps a session open while the host holds one of its open asks, or one it
+sent there since as `code_ask`. A session that ends with such a `code_ask`
+still open (the host had just answered the last ask it held, and closed)
+is started again at once, so its `share_hello` carries the ask.
 
 The device shows the ask first, over anything, until answered: "<member>
 asks for the 2FA code · site · username" (with "<member>'s agent (<agent>)"
@@ -1862,7 +1865,8 @@ for one from vulti-agent), **Send code** and **Decline**.
   out the code itself.
 - **Locked:** the device sends its piece as a `code_piece` (as in
   "One-time code pieces", its bookkeeping and resending too) with
-  `"ask":{"id","member","agent"}`. A device of the vault that gets it shows
+  `"ask":{"id","member","agent"}`, and connects again at once to each
+  device of the vault it sees with no session open, so each gets it now. A device of the vault that gets it shows
   "Send <member> the 2FA code? · site · username" with **Send code** and
   **Decline**; its Send code (one user check) joins its own piece with the
   one that came (`totp_join`), as for Show code. A device that has the

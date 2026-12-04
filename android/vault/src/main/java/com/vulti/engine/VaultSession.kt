@@ -868,11 +868,20 @@ class VaultSession(
     }
 
     fun deltaFor(theirSummary: ByteArray): ByteArray = synchronized(lock) { log.deltaFor(theirSummary) }
+    // The vault key passed as an argument is not kept alive by the binding as a method call's receiver is:
+    // under [lock], so that lock() cannot free it meanwhile (a use after free that aborts the process).
+
     /** The quick tier's key memo of the last session, if [sealed] is this vault's ([QuickKeyMemo.open]). */
-    fun openQuickMemo(devicePublic: ByteArray, sealed: ByteArray): QuickKeyMemo = QuickKeyMemo.open(unlocked, devicePublic, sealed)
+    fun openQuickMemo(devicePublic: ByteArray, sealed: ByteArray): QuickKeyMemo = synchronized(lock) {
+        if (isLocked) throw LockedException()
+        QuickKeyMemo.open(unlocked, devicePublic, sealed)
+    }
 
     /** [memo] sealed to this vault for the device's disk. */
-    fun sealQuickMemo(memo: QuickKeyMemo, devicePublic: ByteArray): ByteArray = memo.seal(unlocked, devicePublic)
+    fun sealQuickMemo(memo: QuickKeyMemo, devicePublic: ByteArray): ByteArray = synchronized(lock) {
+        if (isLocked) throw LockedException()
+        memo.seal(unlocked, devicePublic)
+    }
 
     /** The same, cut to fit link frames (base64 adds a third). */
     fun deltaPartsFor(theirSummary: ByteArray): List<ByteArray> =

@@ -539,7 +539,11 @@ fun pictureImage(rgba: ByteArray, w: Int, h: Int, scale: Double = 1.0): java.awt
 /** [key] hidden in gallery picture [index] at 1024 x 768, as the picture key's screen makes it, scaled by [scale]. */
 fun hiddenImage(key: HiddenPicture, index: Int = 1, scale: Double = 1.0): java.awt.image.BufferedImage {
     val (w, h) = 1024 to 768
-    val m = Emergency.hide(key, Emergency.galleryPicture(index, w, h), w, h)
+    // A gallery picture now and then cannot hold a key at any step (about 1 key in 40): as the screen
+    // offers then, the user picks another (index + 6: never the one index + 1 would give).
+    val m = (0 until 6).firstNotNullOfOrNull { i ->
+        try { Emergency.hide(key, Emergency.galleryPicture(index + 6 * i, w, h), w, h) } catch (_: PictureCantHoldException) { null }
+    } ?: throw PictureCantHoldException()
     return pictureImage(m.rgba, m.width.toInt(), m.height.toInt(), scale)
 }
 

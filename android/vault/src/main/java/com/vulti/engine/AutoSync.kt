@@ -1168,12 +1168,16 @@ class AutoSync(
      * Send code, while locked, on a device without the vault's code: its
      * [piece] of the login's code goes to the vault's other devices with the
      * ask, as a Get's would; one of them gives the code after its own
-     * approval. True if a device was there to send to now.
+     * approval. True if a device was there to send to now. The member waits:
+     * every device of the vault on the network is seen again, so each gets
+     * the piece on a new session now rather than at its next one.
      */
     fun sendAskPiece(id: String, piece: Totp): Boolean {
         val held = synchronized(asksHeld) { asksHeld[id] } ?: return false
-        return sendCodePiece(held.ask.host, held.ask.username, piece,
+        val sent = sendCodePiece(held.ask.host, held.ask.username, piece,
             mapOf("id" to id, "member" to held.ask.member, "agent" to held.ask.agent))
+        if (running) seeAgain()
+        return sent
     }
 
     /**
@@ -1299,7 +1303,7 @@ class AutoSync(
             a
         }
         val m = mapOf("t" to "code_ask") + askJson(a)
-        memberConns.toList().forEach { it.post(m) }
+        memberConns.toList().forEach { it.postAsk(m, a.id) }
         if (running) { seeAgain(); startDialing() }
         return a.id
     }
@@ -1762,6 +1766,7 @@ class AutoSync(
             note("guest: ${conn::class.java.simpleName}")
             conn.run()
             guestEnds.remove(ender)
+            if (conn is MemberGuest && conn.lostAsk) retry?.invoke(config.autoRetryMs)
         } catch (e: Exception) {
             note("guest: ${e::class.java.simpleName}")
         } finally {
@@ -1875,12 +1880,33 @@ class AutoSync(
     private inner class MemberGuest(ch: Channel, q: LinkedBlockingQueue<Any>, val m: Membership, val unlocked: Boolean, val host: ByteArray) : Conn(ch, q) {
         private var sentIds: List<String>? = null
         /** A locked owner device holds these asks of ours: the session stays open while one is still asking. */
-        private var held: List<String> = emptyList()
+        @Volatile private var held: List<String> = emptyList()
 
         fun post(msg: JsonObject) = sendCode(CodePiece(msg))
 
+        /**
+         * A new ask on this session. A locked host holding asks of ours takes
+         * it into the same session and answers it there, so the session stays
+         * open for it too, not only for the asks its `share_held` named
+         * (the host closes it if it did not take it).
+         */
+        fun postAsk(msg: JsonObject, id: String) {
+            synchronized(this) { if (held.isNotEmpty()) held = held + id; posted += id }
+            post(msg)
+        }
+
+        /** Asks sent as `code_ask` on this session, not in its hello. */
+        private val posted = HashSet<String>()
+
+        /**
+         * The session ended with an ask posted on it still waiting: the host
+         * had closed it before the ask came (it had just answered the last
+         * one it held). A new session's hello carries it again.
+         */
+        val lostAsk: Boolean get() = synchronized(this) { posted.toList() }.any { myAskOpen(it) }
+
         override fun onTick() {
-            if (held.isNotEmpty() && held.none { myAskOpen(it) }) finish()
+            if (synchronized(this) { held }.let { h -> h.isNotEmpty() && h.none { myAskOpen(it) } }) finish()
         }
 
         override fun onEnd() { memberConns.remove(this) }
