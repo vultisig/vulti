@@ -110,8 +110,8 @@ enum EntryList {
         case .changed:
             return keyed.sorted { $0.e.updatedAt != $1.e.updatedAt ? $0.e.updatedAt > $1.e.updatedAt : byName($0, $1) }.map(\.e)
         case .label:
-            let order = labelOrder
-            let rank: (Entry) -> Int = { order[labelOf($0)] ?? order.count }
+            let order = labelOrder(matching)
+            let rank: (Entry) -> Int = { order[labelOf($0).lowercased()] ?? order.count }
             return keyed.map { ($0, rank($0.e)) }
                 .sorted { $0.1 != $1.1 ? $0.1 < $1.1 : byName($0.0, $1.0) }.map(\.0.e)
         }
@@ -119,23 +119,40 @@ enum EntryList {
 
     // MARK: labels (SPEC.md 6.29)
 
-    /// The labels in menu order: Finance, Work, … Other.
+    /// The built-in labels in menu order: Finance, Work, … Other.
     static let labels: [String] = loginLabels()
-    private static let labelOrder: [String: Int] =
-        Dictionary(uniqueKeysWithValues: labels.enumerated().map { ($0.element, $0.offset) })
 
-    /// The label `e` is grouped under: a login's own label, "" (No label)
-    /// for a file, an item, or a label this app does not know.
+    /// The labels `entries` use and the built-ins, in menu order: the
+    /// built-ins, the user's own A to Z, Other (`labelMenu`).
+    static func labelChoices(_ entries: [Entry]) -> [String] {
+        labelMenu(inUse: entries.map(labelOf).filter { !$0.isEmpty })
+    }
+
+    /// Each label's place in `rows`' menu, by its lowercased text: an own
+    /// label typed in another case groups with it.
+    private static func labelOrder(_ rows: [Entry]) -> [String: Int] {
+        var order: [String: Int] = [:]
+        for (i, l) in labelChoices(rows).enumerated() where order[l.lowercased()] == nil { order[l.lowercased()] = i }
+        return order
+    }
+
+    /// The label `e` is grouped under: a login's own label, built-in or the
+    /// user's own; "" (No label) for a file or an item.
     static func labelOf(_ e: Entry) -> String {
-        e.file == nil && e.item == nil && labelOrder[e.label] != nil ? e.label : ""
+        e.file == nil && e.item == nil ? e.label : ""
     }
 
     /// `rows` as groups: each label that has rows, in menu order, then No
-    /// label; one group a label, whatever order `rows` is in (the order
-    /// inside each kept).
+    /// label; one group a label whatever its case, whatever order `rows` is
+    /// in (the order inside each kept).
     static func labelGroups(_ rows: [Entry]) -> [(label: String, entries: [Entry])] {
-        let by = Dictionary(grouping: rows, by: labelOf)
-        return (labels + [""]).compactMap { l in by[l].map { (l, $0) } }
+        let menu = labelChoices(rows)
+        let order = labelOrder(rows)
+        let by = Dictionary(grouping: rows) { e -> String in
+            let l = labelOf(e)
+            return l.isEmpty ? "" : order[l.lowercased()].map { menu[$0] } ?? ""
+        }
+        return (menu + [""]).compactMap { l in by[l].map { (l, $0) } }
     }
 
     // MARK: long lists (docs/APP-UI.md "Long lists")

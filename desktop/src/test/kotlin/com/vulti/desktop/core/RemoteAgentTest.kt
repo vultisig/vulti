@@ -121,8 +121,8 @@ class RemoteAgentTest : LoopbackHarness() {
         assertTrue(call(mcp, "vulti_status").first.startsWith("Shared by Test PC"))
 
         // Label (SPEC.md 6.29): applied by the owner's device at once, with nothing to review.
-        assertTrue(call(mcp, "vulti_label", mapOf("site" to "mail.example", "username" to "bot@mail.example", "label" to "pets")).second,
-            "an unknown label is refused")
+        assertTrue(call(mcp, "vulti_label", mapOf("site" to "mail.example", "username" to "bot@mail.example", "label" to "p".repeat(25))).second,
+            "a label over 24 characters is refused")
         val (labelled, labelErr) = call(mcp, "vulti_label", mapOf("site" to "mail.example", "username" to "bot@mail.example", "label" to "work"))
         assertFalse(labelErr, labelled)
         val withLabel = d.await("labelled") { login(it.entries, "mail.example")?.label == "work" }

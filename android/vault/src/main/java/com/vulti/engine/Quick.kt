@@ -355,7 +355,7 @@ class QuickTier(
         // the quick store changes until the owner's package says so.
         if (retire && editOf == null) throw ProtocolException("retire needs the login")
         // A label (SPEC.md 6.29): applied by the owner's device at once when the edit changes nothing else.
-        if (label.isNotEmpty() && label !in uniffi.vulti_ffi.loginLabels()) throw ProtocolException("not a label: $label")
+        val label = uniffi.vulti_ffi.cleanLabel(label) ?: throw ProtocolException("a label is 24 characters at most")
         val entry = Entry(newEntryId(), host, username, password, notes, true, t, t, false, totp = totp, editOf = editOf,
             loginUrl = if (editOf == null) loginUrl else null, secondFactor = secondFactor,
             keepsPassword = editOf != null && keepsPassword,

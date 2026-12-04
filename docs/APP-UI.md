@@ -478,15 +478,19 @@ Unlock: Add vault takes its place (Apple devices and Android).
   Folder**.
 - Search field. Sort menu: **Name** (default), **Newest**, **Recently
   changed**, **Label**. Label groups the list under each label's heading,
-  in menu order (Finance, Work, Shopping, Social, Entertainment, Travel,
-  Other), then **No label**; Name order inside a group. Files, codes and
+  in menu order (Finance, Work, Home, Health, Shopping, Social,
+  Entertainment, Travel, Government, Education, the user's own labels A to
+  Z, Other), then **No label**; Name order inside a group. Files, codes and
   items go under No label. There is no Recent group: every row sits under
   its label. Each heading shows its count and folds or opens its group
   (a chevron: right folded, down open); the iPhone and Mac remember the
   folded ones, Android and desktop while the app runs.
 - **Label** (SPEC.md 6.29): a login's detail shows a Label row, a menu of
-  No label and the seven labels that saves at once; the edit form has the
-  same menu.
+  No label, the built-in labels and the user's own in menu order, and
+  **Your own…**, that saves at once; the edit form has the same menu. Your
+  own… asks for a label in a box ("24 characters at most."); **Use** takes
+  it, cleaned (a built-in's name is that built-in), and it is in the menu
+  from then on while a login has it.
 - **Sites without "www."** A new login (typed, imported, shared or saved
   from a browser) is kept without a leading "www.": an import of
   `https://www.bank.com/login` is the site `bank.com`, with that address as

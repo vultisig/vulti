@@ -606,14 +606,16 @@ impl UnlockedVault {
                 // nothing else is applied at once: it is not a secret and
                 // changes nothing the login does, so an agent can label a
                 // vault without a review per login.
-                if !retire && p.entry.edit_of.is_some() && !p.entry.label.is_empty() {
+                // A label a locked device sent goes in cleaned, as one typed here.
+                let label = crate::vault::clean_label(&p.entry.label).unwrap_or_default();
+                if !retire && p.entry.edit_of.is_some() && !label.is_empty() {
                     if let Some(e) = matches.iter().find(|e| {
                         (keeps || e.password == p.entry.password)
                             && e.username == p.entry.username
                             && e.notes == p.entry.notes
                     }) {
-                        if e.label != p.entry.label {
-                            relabel.push((e.id.clone(), p.entry.label.clone()));
+                        if e.label != label {
+                            relabel.push((e.id.clone(), label.clone()));
                         }
                         drop.push(p.record);
                         continue;
@@ -768,10 +770,9 @@ impl UnlockedVault {
                         current.second_factor.clone()
                     },
                     // So does a label it names (SPEC.md 6.29).
-                    label: if edit && !proposal.entry.label.is_empty() {
-                        proposal.entry.label.clone()
-                    } else {
-                        current.label.clone()
+                    label: match crate::vault::clean_label(&proposal.entry.label) {
+                        Some(l) if edit && !l.is_empty() => l,
+                        _ => current.label.clone(),
                     },
                     updated_at: now.max(current.updated_at + 1),
                     ..current.clone()

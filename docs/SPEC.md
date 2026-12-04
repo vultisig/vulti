@@ -2560,19 +2560,33 @@ locked edit that names one replaces the login's when the owner keeps it
 
 ### 6.29 Labels
 
-`Entry.label` (absent when empty) sorts a login into one of seven labels,
-in menu order: `finance` (banks, cards, payments, crypto, tax), `work`,
-`shopping`, `social` (social networks, messaging, forums), `entertainment`
-(streaming, games, music), `travel` (airlines, hotels, transport, maps) and
-`other` (looked at, fits none). Empty means not labelled yet. A label is
-not a secret and changes nothing a login does: the list's **Label** sort
-groups by it, in that order with "No label" last.
+`Entry.label` (absent when empty) sorts a login under a label: a
+built-in one or one of the user's own. The built-ins, in menu order:
+`finance` (banks, cards, payments, crypto, tax), `work`, `home`
+(utilities, internet, insurance, rent, home services), `health` (doctors,
+pharmacy, fitness), `shopping`, `social` (social networks, messaging,
+forums), `entertainment` (streaming, games, music), `travel` (airlines,
+hotels, transport, maps), `government` (tax office, benefits, licences),
+`education` (school, courses, learning) and `other` (looked at, fits
+none). Empty means not labelled yet. A label is not a secret and changes
+nothing a login does.
+
+A label of the user's own is text, kept as typed once cleaned
+(`clean_label`): control characters dropped, spaces trimmed and runs of
+them made one, at most 24 characters (longer is refused). A built-in's key
+or name in any case is that built-in's key ("Home" is `home`). Two own
+labels that differ only in case are one label in menus and groups. The
+menu (`label_menu`) is the built-ins but Other, then the vault's own
+labels A to Z, then Other. The list's **Label** sort groups by it, in menu
+order, with "No label" last.
 
 The user sets it on the login (its detail or edit form). An agent may
 label logins: the Mac's MCP has `vulti_set_label` for a login the user
 allowed, and `vulti_list_logins` shows each login's label and filters by
-one (`none`: not labelled). A member agent's `vulti_label` is a locked
-edit (`edit_of`) carrying `label`. Reconcile applies a locked edit that
+one (`none`: not labelled). Agents may give a built-in label or one of
+the user's own; it is cleaned as above. A member agent's `vulti_label` is
+a locked edit (`edit_of`) carrying `label`, cleaned again on the owner's
+device. Reconcile applies a locked edit that
 changes only the label at once, with no pending save: same password,
 username and notes as the login. One that changes more waits as usual,
 and Update brings its label (none keeps the login's).

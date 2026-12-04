@@ -35,6 +35,18 @@ enum ListTest {
         // Rows out of label order (a Recent row first) still make one group a label.
         check(EntryList.labelGroups([unl] + byLabel.filter { $0.id != unl.id }).map(\.label) == ["finance", "work", ""],
               "label groups: one a label, whatever the row order")
+        // The user's own labels: after the built-ins, A to Z, before Other; one group whatever the case.
+        var lp1 = e1; lp1.label = "Pets"
+        var lp2 = e3; lp2.label = "pets"
+        var lo = e2; lo.label = "other"
+        var lb = unl; lb.label = "Boat"
+        check(EntryList.labelGroups([lo, lp1, lb, lp2]).map(\.label) == ["Boat", "Pets", "other"]
+              && EntryList.labelGroups([lo, lp1, lb, lp2]).first { $0.label == "Pets" }?.entries.count == 2,
+              "label groups: own labels A to Z before Other, one group whatever the case")
+        check(EntryList.visible([lo, lp1, lb, lp2], query: "", sort: .label).map { $0.label.lowercased() } == ["boat", "pets", "pets", "other"],
+              "sort Label: own labels in place")
+        check(cleanLabel(text: " Home ") == "home" && cleanLabel(text: "Pet   care") == "Pet care"
+              && cleanLabel(text: String(repeating: "x", count: 25)) == nil, "labels cleaned")
         check(loginLabelName(label: "") == "No label" && loginLabelName(label: "finance") == "Finance", "label names")
         check(EntryList.edited(lf1, site: "a.com", username: "amy", password: "x", notes: "", quick: true).label == "finance"
               && EntryList.edited(lf1, site: "a.com", username: "amy", password: "x", notes: "", quick: true, label: "").label == "",

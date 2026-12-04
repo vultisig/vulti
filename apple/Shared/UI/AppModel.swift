@@ -1390,9 +1390,10 @@ final class AppModel: ObservableObject {
         save(x)
     }
 
-    /// Label `e` (SPEC.md 6.29): one of `loginLabels()`, "" for No label. Nothing else changes.
+    /// Label `e` (SPEC.md 6.29): a built-in label or one of the user's own (cleaned), "" for No label. Nothing else changes.
     func setLabel(_ e: Entry, _ label: String) {
-        guard e.label != label else { return }
+        // Built-in names to their key, spaces tidied; over 24 characters is not a label.
+        guard let label = cleanLabel(text: label), e.label != label else { return }
         var x = e
         let now = UInt64(Date().timeIntervalSince1970)
         x.label = label

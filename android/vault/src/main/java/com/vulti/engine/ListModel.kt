@@ -7,6 +7,7 @@ import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.FileRef
 import uniffi.vulti_ffi.folderPath
 import uniffi.vulti_ffi.itemSearchText
+import uniffi.vulti_ffi.labelMenu
 import uniffi.vulti_ffi.loginLabelName
 import uniffi.vulti_ffi.loginLabels
 import uniffi.vulti_ffi.normalizeHost
@@ -128,11 +129,19 @@ fun visibleEntries(entries: List<Entry>, query: String, sort: Sort, kind: Kind =
 
 // ----------------------------------------------------------------- labels
 
-/** The labels in menu order (`loginLabels`: "finance" … "other"). */
+/** The built-in labels in menu order (`loginLabels`: "finance" … "other"). */
 val LOGIN_LABELS: List<String> by lazy { loginLabels() }
 
-/** The group a row goes under with sort Label: a login's label; "" (No label) for a file, an item or a label this version does not know. */
-fun labelOf(e: Entry): String = if (e.file == null && e.item == null && e.label in LOGIN_LABELS) e.label else ""
+/** The open vault's labels, the user's own among them: what the Label menus offer (set with its contents). */
+object LabelChoices {
+    @Volatile var inUse: List<String> = emptyList()
+
+    /** The menu: the built-ins, the user's own (A to Z), Other (`labelMenu`). */
+    fun menu(): List<String> = labelMenu(inUse)
+}
+
+/** The group a row goes under with sort Label: a login's label, built-in or the user's own; "" (No label) for a file or an item. */
+fun labelOf(e: Entry): String = if (e.file == null && e.item == null) e.label else ""
 
 /** One group of sort Label: [label] ("" for No label), its [name], its rows in Name order. */
 class LabelGroup(val label: String, val entries: List<Entry>) {
@@ -142,8 +151,10 @@ class LabelGroup(val label: String, val entries: List<Entry>) {
 
 /** [entries] grouped by [labelOf]: the labels in menu order, No label last, Name order inside; no empty group. */
 fun labelGroups(entries: List<Entry>): List<LabelGroup> {
-    val by = entries.groupBy(::labelOf)
-    return (LOGIN_LABELS + "").mapNotNull { l -> by[l]?.let { LabelGroup(l, it.sortedWith(byName)) } }
+    // The user's own labels group whatever their case ("Kids" and "kids" are one).
+    val menu = labelMenu(entries.map(::labelOf))
+    val by = entries.groupBy { e -> labelOf(e).let { l -> if (l.isEmpty()) "" else menu.firstOrNull { it.equals(l, ignoreCase = true) } ?: l } }
+    return (menu + "").mapNotNull { l -> by[l]?.let { LabelGroup(l, it.sortedWith(byName)) } }
 }
 
 /** The filter is offered only when there is more than one kind to choose from. */

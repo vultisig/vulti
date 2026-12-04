@@ -155,11 +155,14 @@ class AgentMcp(private val agent: RemoteAgent, private val version: String = "1"
                 "It waits for the owner, who retires it or not; a retired login is set aside on every device, not deleted, and can be restored.",
                 mapOf("site" to str("The site, as vulti_get gave it"), "username" to str("The login's username")),
                 listOf("site", "username")),
-            tool("vulti_label", "Label a shared login so the owner can sort by it: finance (banks, cards, payments, crypto, tax), " +
-                "work, shopping, social (social networks, messaging, forums), entertainment (streaming, games, music), " +
-                "travel (airlines, hotels, transport, maps) or other (fits none). Changes nothing else; the owner's Vulti applies it.",
+            tool("vulti_label", "Label a shared login so the owner can sort by it: finance (banks, cards, payments, crypto), " +
+                "work, home (utilities, internet, phone plan, insurance, rent), health (doctors, pharmacies, fitness), shopping, " +
+                "social (social networks, messaging, forums), entertainment (streaming, games, music), " +
+                "travel (airlines, hotels, transport, maps), government (tax office, licences, benefits), education (schools, courses) " +
+                "or other (fits none). A label the owner already uses of their own may be given too (24 characters at most). " +
+                "Changes nothing else; the owner's Vulti applies it.",
                 mapOf("site" to str("The site, as vulti_get gave it"), "username" to str("The login's username"),
-                    "label" to mapOf("type" to "string", "enum" to uniffi.vulti_ffi.loginLabels())),
+                    "label" to str("A built-in label above, or one of the owner's own")),
                 listOf("site", "username", "label")),
             tool("vulti_generate_password", "A new strong password. Default: 4 words. kind \"characters\" with length 12-64 for sites that refuse words.",
                 mapOf("kind" to mapOf("type" to "string", "enum" to listOf("words", "characters")),

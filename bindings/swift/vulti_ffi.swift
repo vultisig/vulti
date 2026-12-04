@@ -11169,6 +11169,20 @@ public func changedSince(entries: [Entry], seen: UInt64, mine: [String]) -> UInt
 })
 }
 /**
+ * A label as the user or an agent typed it, made one to store: a
+ * built-in's key or name in any case gives the built-in; anything else is a
+ * custom label, trimmed. `Some("")`: no label. `None`: longer than 24
+ * characters.
+ */
+public func cleanLabel(text: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_clean_label(
+        FfiConverterString.lower(text),uniffiCallStatus
+    )
+})
+}
+/**
  * Create the vault and return it already unlocked, so the device that runs
  * setup can open the vault straight away. Later unlocks need two devices.
  */
@@ -11465,8 +11479,20 @@ public func itemTitle(item: Item) -> String  {
 })
 }
 /**
- * A label's words: "Finance", "Work", ..., "Other"; "No label" for an
- * empty one; the label itself when unknown.
+ * The labels a menu and the Label sort show, in order: the built-ins but
+ * Other, then the custom labels in `in_use` (A to Z), then "other".
+ */
+public func labelMenu(inUse: [String]) -> [String]  {
+    return try!  FfiConverterSequenceString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_label_menu(
+        FfiConverterSequenceString.lower(inUse),uniffiCallStatus
+    )
+})
+}
+/**
+ * A label's words: "Finance", "Home", ..., "Other"; "No label" for an
+ * empty one; a custom label as it is.
  */
 public func loginLabelName(label: String) -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
@@ -11477,8 +11503,9 @@ public func loginLabelName(label: String) -> String  {
 })
 }
 /**
- * The login labels, in menu order (SPEC.md 6.29): "finance", "work",
- * "shopping", "social", "entertainment", "travel", "other".
+ * The built-in login labels, in menu order (SPEC.md 6.29): "finance",
+ * "work", "home", "health", "shopping", "social", "entertainment",
+ * "travel", "government", "education", "other".
  */
 public func loginLabels() -> [String]  {
     return try!  FfiConverterSequenceString.lift(try! rustCall() {
@@ -12359,6 +12386,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_changed_since() != 11604) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_func_clean_label() != 2907) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_func_create_vault_unlocked() != 35366) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -12431,10 +12461,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_item_title() != 28386) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_func_login_label_name() != 20098) {
+    if (uniffi_vulti_ffi_checksum_func_label_menu() != 9922) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_func_login_labels() != 49120) {
+    if (uniffi_vulti_ffi_checksum_func_login_label_name() != 50681) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_login_labels() != 22602) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_logins_csv() != 42487) {

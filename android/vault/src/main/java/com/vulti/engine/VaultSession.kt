@@ -59,7 +59,12 @@ class VaultSession(
     val listeners = CopyOnWriteArrayList<Listener>()
 
     @Volatile var contents: VaultContents = VaultContents(emptyList(), emptyList(), 0u, 0u)
-        private set
+        private set(value) {
+            field = value
+            LabelChoices.inUse = value.entries.mapNotNull { e ->
+                e.label.takeIf { it.isNotEmpty() && !e.deleted && e.file == null && e.item == null }
+            }.distinct()
+        }
     @Volatile var isLocked = false
         private set
     /**
@@ -401,7 +406,9 @@ class VaultSession(
     /** A login's label (`loginLabels`, "" for none), set or cleared. Nothing else changes. */
     fun setLabel(old: Entry, label: String): Entry {
         val t = now()
-        val e = old.copy(label = label, updatedAt = maxOf(t, old.updatedAt + 1u))
+        // As typed: a built-in's name gives the built-in; too long is refused.
+        val clean = uniffi.vulti_ffi.cleanLabel(label) ?: throw ProtocolException("a label is 24 characters at most")
+        val e = old.copy(label = clean, updatedAt = maxOf(t, old.updatedAt + 1u))
         mutate { log.add(unlocked.sealEntry(vault, e)) }
         return e
     }

@@ -955,9 +955,8 @@ struct EntryDetail: View {
             // Label (SPEC.md 6.29): changed here, saved straight away.
             if entry.file == nil && entry.item == nil {
                 Section {
-                    Picker("Label", selection: Binding(get: { entry.label }, set: { model.setLabel(entry, $0) })) {
-                        LabelChoices()
-                    }
+                    LabelPicker(label: Binding(get: { entry.label }, set: { model.setLabel(entry, $0) }),
+                                entries: model.contents.entries)
                 }
             }
             HealthSection(health: model.health, entry: entry, retire: { retire() })
@@ -1014,11 +1013,35 @@ struct EntryDetail: View {
     }
 }
 
-/// A label picker's choices (SPEC.md 6.29): No label, then the labels in menu order, by name.
-struct LabelChoices: View {
+/// A login's Label picker (SPEC.md 6.29): No label, then the built-ins and
+/// the labels `entries` use in menu order, by name, then "Your own…", which
+/// asks for a label of the user's own.
+struct LabelPicker: View {
+    @Binding var label: String
+    let entries: [Entry]
+    @State private var asking = false
+    @State private var typed = ""
+    /// The tag of "Your own…": no label can be it (a label has no control characters).
+    private static let own = "\u{1}own"
+
     var body: some View {
-        Text(loginLabelName(label: "")).tag("")
-        ForEach(EntryList.labels, id: \.self) { l in Text(loginLabelName(label: l)).tag(l) }
+        let menu = EntryList.labelChoices(entries.filter { !$0.deleted })
+        Picker("Label", selection: Binding(get: { label }, set: { v in
+            if v == Self.own { typed = ""; asking = true } else { label = v }
+        })) {
+            Text(loginLabelName(label: "")).tag("")
+            ForEach(menu, id: \.self) { l in Text(loginLabelName(label: l)).tag(l) }
+            if !label.isEmpty && !menu.contains(label) { Text(loginLabelName(label: label)).tag(label) }
+            Text("Your own…").tag(Self.own)
+        }
+        .alert("Your own label", isPresented: $asking) {
+            TextField("Label", text: $typed)
+            Button("Cancel", role: .cancel) {}
+            Button("Use") { if let l = cleanLabel(text: typed), !l.isEmpty { label = l } }
+                .disabled(cleanLabel(text: typed)?.isEmpty ?? true)
+        } message: {
+            Text("24 characters at most.")
+        }
     }
 }
 
@@ -1215,7 +1238,7 @@ struct EntryForm: View {
                 }
                 TextField("Notes", text: $notes, axis: .vertical).lineLimit(3...6)
                 if !locked {
-                    Picker("Label", selection: $label) { LabelChoices() }
+                    LabelPicker(label: $label, entries: model.contents.entries)
                     Toggle("Quick access", isOn: $quick)
                     Section("One-time code") { oneTimeCodeSection }
                     Section("Other two-factor") {

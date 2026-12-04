@@ -293,13 +293,13 @@ actor AgentRotations {
         return out
     }
 
-    /// Label an allowed login (SPEC.md 6.29): one of `loginLabels()`, or
-    /// "" to clear it.
+    /// Label an allowed login (SPEC.md 6.29): a built-in label or one of the
+    /// user's own (`cleanLabel`), or "" to clear it.
     func setLabel(loginId: String, label: String) async throws -> JSON {
         let (s, g) = try await granted()
         guard g.ids.contains(loginId) else { throw AgentFailure("That login is not one the user allowed.") }
-        guard label.isEmpty || loginLabels().contains(label) else {
-            throw AgentFailure("label is one of " + loginLabels().joined(separator: ", ") + ", or empty to clear it")
+        guard let label = cleanLabel(text: label) else {
+            throw AgentFailure("label is one of " + loginLabels().joined(separator: ", ") + ", one of the user's own (24 characters at most), or empty to clear it")
         }
         guard var e = await s.contents.entries.first(where: { $0.id == loginId && !$0.deleted }) else {
             throw AgentFailure("No such login.")

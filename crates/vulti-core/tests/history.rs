@@ -523,3 +523,39 @@ fn a_locked_label_is_applied_at_once_unless_it_changes_more() {
         "work"
     );
 }
+
+#[test]
+fn labels_are_built_in_or_the_users_own() {
+    use vulti_core::vault::{clean_label, label_menu};
+    assert_eq!(clean_label("Home").as_deref(), Some("home"));
+    assert_eq!(clean_label("  GOVERNMENT ").as_deref(), Some("government"));
+    assert_eq!(clean_label("  Kids   school ").as_deref(), Some("Kids school"));
+    assert_eq!(clean_label("   ").as_deref(), Some(""));
+    assert_eq!(clean_label(&"x".repeat(25)), None);
+    assert_eq!(clean_label(&"é".repeat(24)).map(|s| s.chars().count()), Some(24));
+    let menu = label_menu(["Kids", "home", "", "boat", "kids", "other"]);
+    assert_eq!(
+        menu,
+        [
+            "finance", "work", "home", "health", "shopping", "social", "entertainment", "travel",
+            "government", "education", "boat", "Kids", "other"
+        ]
+    );
+}
+
+#[test]
+fn a_locked_label_is_cleaned_before_it_is_applied() {
+    let (vault, u) = setup();
+    let mut log = VaultLog::default();
+    save(&vault, &u, &mut log, &login("a", "one", 10));
+    u.reconcile(&vault, &mut log, 11, &mut OsRng).unwrap();
+    let mut change = Entry { edit_of: Some("alice".into()), label: "  Kids  ".into(), ..login("y", "one", 13) };
+    assert!(log.add(&vault.seal_entry(&change, &mut OsRng).unwrap()));
+    let got = u.reconcile(&vault, &mut log, 20, &mut OsRng).unwrap();
+    assert_eq!(got.entries.iter().find(|e| e.id == "a").unwrap().label, "Kids");
+    // Too long: not a label, and nothing else changed, so the save is held as an ordinary edit.
+    change = Entry { edit_of: Some("alice".into()), label: "x".repeat(40), ..login("z", "one", 21) };
+    assert!(log.add(&vault.seal_entry(&change, &mut OsRng).unwrap()));
+    let got = u.reconcile(&vault, &mut log, 30, &mut OsRng).unwrap();
+    assert_eq!(got.entries.iter().find(|e| e.id == "a").unwrap().label, "Kids");
+}

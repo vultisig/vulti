@@ -811,6 +811,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_changed_since(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_clean_label(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_create_vault_unlocked(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_decoy_emergency_code(
@@ -858,6 +860,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_vulti_ffi_checksum_func_item_search_text(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_item_title(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_label_menu(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_login_label_name(
     ): Int
@@ -1564,6 +1568,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_changed_since(`entries`: RustBuffer.ByValue,`seen`: Long,`mine`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Int
+    external fun uniffi_vulti_ffi_fn_func_clean_label(`text`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_create_vault_unlocked(`share`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_decoy_emergency_code(`epoch`: Int,`passphrase`: RustBuffer.ByValue,`vaultName`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1611,6 +1617,8 @@ internal object UniffiLib {
     external fun uniffi_vulti_ffi_fn_func_item_search_text(`item`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_item_title(`item`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_label_menu(`inUse`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_login_label_name(`label`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1892,6 +1900,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_changed_since() and 0xFFFF) != 11604) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_func_clean_label() and 0xFFFF) != 2907) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_func_create_vault_unlocked() and 0xFFFF) != 35366) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1964,10 +1975,13 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_item_title() and 0xFFFF) != 28386) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_func_login_label_name() and 0xFFFF) != 20098) {
+    if ((lib.uniffi_vulti_ffi_checksum_func_label_menu() and 0xFFFF) != 9922) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_func_login_labels() and 0xFFFF) != 49120) {
+    if ((lib.uniffi_vulti_ffi_checksum_func_login_label_name() and 0xFFFF) != 50681) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_login_labels() and 0xFFFF) != 22602) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_logins_csv() and 0xFFFF) != 42487) {
@@ -15377,6 +15391,23 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
+         * A label as the user or an agent typed it, made one to store: a
+         * built-in's key or name in any case gives the built-in; anything else is a
+         * custom label, trimmed. `Some("")`: no label. `None`: longer than 24
+         * characters.
+         */ fun `cleanLabel`(`text`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_clean_label(
+    
+        
+        FfiConverterString.lower(`text`),_status)
+}
+    )
+    }
+    
+
+        /**
          * Create the vault and return it already unlocked, so the device that runs
          * setup can open the vault straight away. Later unlocks need two devices.
          */
@@ -15751,8 +15782,23 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
-         * A label's words: "Finance", "Work", ..., "Other"; "No label" for an
-         * empty one; the label itself when unknown.
+         * The labels a menu and the Label sort show, in order: the built-ins but
+         * Other, then the custom labels in `in_use` (A to Z), then "other".
+         */ fun `labelMenu`(`inUse`: List<kotlin.String>): List<kotlin.String> {
+            return FfiConverterSequenceString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_label_menu(
+    
+        
+        FfiConverterSequenceString.lower(`inUse`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * A label's words: "Finance", "Home", ..., "Other"; "No label" for an
+         * empty one; a custom label as it is.
          */ fun `loginLabelName`(`label`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCall() { _status ->
@@ -15766,8 +15812,9 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
-         * The login labels, in menu order (SPEC.md 6.29): "finance", "work",
-         * "shopping", "social", "entertainment", "travel", "other".
+         * The built-in login labels, in menu order (SPEC.md 6.29): "finance",
+         * "work", "home", "health", "shopping", "social", "entertainment",
+         * "travel", "government", "education", "other".
          */ fun `loginLabels`(): List<kotlin.String> {
             return FfiConverterSequenceString.lift(
     uniffiRustCall() { _status ->

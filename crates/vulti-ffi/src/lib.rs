@@ -788,29 +788,41 @@ pub fn second_factor_label(method: String) -> String {
     .to_string()
 }
 
-/// The login labels, in menu order (SPEC.md 6.29): "finance", "work",
-/// "shopping", "social", "entertainment", "travel", "other".
+/// The built-in login labels, in menu order (SPEC.md 6.29): "finance",
+/// "work", "home", "health", "shopping", "social", "entertainment",
+/// "travel", "government", "education", "other".
 #[uniffi::export]
 pub fn login_labels() -> Vec<String> {
     vault::LABELS.iter().map(|s| s.to_string()).collect()
 }
 
-/// A label's words: "Finance", "Work", ..., "Other"; "No label" for an
-/// empty one; the label itself when unknown.
+/// A label's words: "Finance", "Home", ..., "Other"; "No label" for an
+/// empty one; a custom label as it is.
 #[uniffi::export]
 pub fn login_label_name(label: String) -> String {
-    match label.as_str() {
-        "" => "No label",
-        "finance" => "Finance",
-        "work" => "Work",
-        "shopping" => "Shopping",
-        "social" => "Social",
-        "entertainment" => "Entertainment",
-        "travel" => "Travel",
-        "other" => "Other",
-        _ => return label,
+    if label.is_empty() {
+        return "No label".into();
     }
-    .to_string()
+    match vault::LABELS.iter().position(|l| *l == label) {
+        Some(i) => vault::LABEL_NAMES[i].to_string(),
+        None => label,
+    }
+}
+
+/// A label as the user or an agent typed it, made one to store: a
+/// built-in's key or name in any case gives the built-in; anything else is a
+/// custom label, trimmed. `Some("")`: no label. `None`: longer than 24
+/// characters.
+#[uniffi::export]
+pub fn clean_label(text: String) -> Option<String> {
+    vault::clean_label(&text)
+}
+
+/// The labels a menu and the Label sort show, in order: the built-ins but
+/// Other, then the custom labels in `in_use` (A to Z), then "other".
+#[uniffi::export]
+pub fn label_menu(in_use: Vec<String>) -> Vec<String> {
+    vault::label_menu(in_use.iter().map(String::as_str))
 }
 
 /// One earlier password of a login.

@@ -41,6 +41,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -94,7 +95,7 @@ import com.vulti.engine.Sort
 import com.vulti.engine.fileLine
 import com.vulti.engine.fileSize
 import com.vulti.engine.isLongList
-import com.vulti.engine.LOGIN_LABELS
+import com.vulti.engine.LabelChoices
 import com.vulti.engine.labelGroups
 import com.vulti.engine.recentOf
 import com.vulti.engine.recentFirst
@@ -498,16 +499,38 @@ internal fun foldKey(label: String) = label.ifEmpty { "none" }
 internal fun toggleFold(raw: String, label: String): String =
     foldedSet(raw).let { s -> if (foldKey(label) in s) s - foldKey(label) else s + foldKey(label) }.sorted().joinToString(",")
 
-/** No label, then the labels in menu order (`loginLabels`); the current one ticked. */
+/**
+ * No label, the built-in labels, the user's own already in the vault, Other,
+ * then "Your own…" to type a new one; the current one ticked (SPEC.md 6.29).
+ */
 @Composable
 internal fun LabelMenu(open: Boolean, current: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    var typing by remember { mutableStateOf(false) }
     DropdownMenu(expanded = open, onDismissRequest = onDismiss) {
-        (listOf("") + LOGIN_LABELS).forEach { l ->
+        val menu = LabelChoices.menu().let { m -> if (current.isEmpty() || m.any { it == current }) m else m + current }
+        (listOf("") + menu).forEach { l ->
             DropdownMenuItem(text = { Text(uniffi.vulti_ffi.loginLabelName(l)) }, onClick = { onPick(l); onDismiss() },
                 modifier = Modifier.testTag("label-${l.ifEmpty { "none" }}"),
                 trailingIcon = { if (l == current) Icon(Icons.Check, contentDescription = "Selected") })
         }
+        DropdownMenuItem(text = { Text(OWN_LABEL) }, onClick = { onDismiss(); typing = true }, modifier = Modifier.testTag("label-own"))
     }
+    if (typing) OwnLabelDialog({ typing = false }) { onPick(it); typing = false }
+}
+
+/** The menu's last item: a label of the user's own words. */
+const val OWN_LABEL = "Your own…"
+
+/** Typing a label: a built-in's name gives the built-in (`cleanLabel`); at most 24 characters. */
+@Composable
+internal fun OwnLabelDialog(onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    val clean = uniffi.vulti_ffi.cleanLabel(text)
+    Confirm("Label", text = if (clean == null) "24 characters at most." else null, confirm = "Save",
+        onConfirm = { clean?.takeIf { it.isNotEmpty() }?.let(onSave) }, onDismiss = onDismiss, destructive = false,
+        confirmEnabled = !clean.isNullOrEmpty(),
+        body = { OutlinedTextField(value = text, onValueChange = { text = it }, label = { Text("Your own label") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("ownLabel")) })
 }
 
 /** The detail's Label row: the label's name; a click opens the menu, and a pick is saved at once. */

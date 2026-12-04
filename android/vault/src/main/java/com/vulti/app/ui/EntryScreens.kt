@@ -306,15 +306,47 @@ private fun LabelField(label: String, onPick: (String) -> Unit) {
     }
 }
 
-/** No label, then the labels in menu order; the current one ticked. */
+/**
+ * No label, the built-in labels, the user's own already in the vault, Other,
+ * then "Your own…" to type a new one; the current one ticked (SPEC.md 6.29).
+ */
 @Composable
 private fun LabelMenu(open: Boolean, current: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    var typing by remember { mutableStateOf(false) }
     DropdownMenu(expanded = open, onDismissRequest = onDismiss) {
-        (listOf("") + com.vulti.engine.LOGIN_LABELS).forEach { l ->
+        val menu = com.vulti.engine.LabelChoices.menu().let { m -> if (current.isEmpty() || m.any { it == current }) m else m + current }
+        (listOf("") + menu).forEach { l ->
             DropdownMenuItem(text = { Text(uniffi.vulti_ffi.loginLabelName(l)) }, onClick = { onPick(l); onDismiss() },
                 trailingIcon = { if (l == current) Icon(Icons.Check, contentDescription = "Selected") })
         }
+        DropdownMenuItem(text = { Text(OWN_LABEL) }, onClick = { onDismiss(); typing = true })
     }
+    if (typing) OwnLabelDialog({ typing = false }) { onPick(it); typing = false }
+}
+
+/** The menu's last item: a label of the user's own words. */
+private const val OWN_LABEL = "Your own…"
+
+/** Typing a label: a built-in's name gives the built-in (`cleanLabel`); at most 24 characters. */
+@Composable
+private fun OwnLabelDialog(onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    val clean = uniffi.vulti_ffi.cleanLabel(text)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Label") },
+        text = {
+            OutlinedTextField(
+                value = text, onValueChange = { text = it },
+                label = { Text("Your own label") }, singleLine = true,
+                isError = clean == null, supportingText = if (clean == null) ({ Text("24 characters at most.") }) else null,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = { TextButton(onClick = { clean?.let(onSave) }, enabled = !clean.isNullOrEmpty()) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 /** The detail's Label row: the label's name; a tap opens the menu, and a pick is saved at once. */

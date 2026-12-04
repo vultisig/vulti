@@ -38,8 +38,8 @@ enum AgentMCP {
         tool("vulti_list_logins",
              "The logins you may change, worst first, \(page) at a time (no passwords), with the counts. Each has its label (\"\" when none). Filter by site, problem or label; next_offset pages on.",
              ["site": ["type": "string", "description": "Only sites containing this text, e.g. \"github\"."],
-              "label": ["type": "string", "enum": ["none"] + loginLabels(),
-                        "description": "Only logins with this label (none: not labelled yet)."],
+              "label": ["type": "string",
+                        "description": "Only logins with this label, built-in or the user's own (none: not labelled yet)."],
               "problem": ["type": "string", "enum": ["any", "weak", "reused", "old"],
                           "description": "Only logins with this problem (any: with at least one)."],
               "offset": ["type": "integer", "description": "Skip this many (from next_offset)."],
@@ -73,9 +73,9 @@ enum AgentMCP {
               "second_factor_detail": ["type": "string", "description": "Where it goes, e.g. the phone number or email address as the site shows it (often partly hidden)."]],
              required: ["login_id", "second_factor"]),
         tool("vulti_set_label",
-             "Labels a login the user allowed, so the user can sort their logins by it: finance (banks, cards, payments, crypto, tax), work, shopping, social (social networks, messaging, forums), entertainment (streaming, games, music), travel (airlines, hotels, transport, maps) or other (fits none). Changes nothing else. An empty label clears it.",
+             "Labels a login the user allowed, so the user can sort their logins by it: finance (banks, cards, payments, crypto, tax), work, home (utilities, internet, insurance, rent, home services), health (doctors, pharmacy, fitness), shopping, social (social networks, messaging, forums), entertainment (streaming, games, music), travel (airlines, hotels, transport, maps), government (tax office, benefits, licences), education (school, courses, learning) or other (fits none). A label the user made themselves, as vulti_list_logins shows it, may be used too (24 characters at most). Changes nothing else. An empty label clears it.",
              ["login_id": ["type": "string"],
-              "label": ["type": "string", "enum": [""] + loginLabels()]],
+              "label": ["type": "string"]],
              required: ["login_id", "label"]),
         tool("vulti_retire",
              "Retires a login the user allowed that is no longer used (an account closed or abandoned): it leaves the list, AutoFill and health on every device. Nothing is deleted; the user can restore it.",
@@ -261,8 +261,8 @@ enum AgentMCP {
         case nil, "": break
         case "none": picked = picked.filter { $0.label.isEmpty }
         case let l?:
-            guard loginLabels().contains(l) else { throw AgentFailure("label is none or one of " + loginLabels().joined(separator: ", ")) }
-            picked = picked.filter { $0.label == l }
+            guard let l = cleanLabel(text: l), !l.isEmpty else { throw AgentFailure("label is none or a label of 24 characters at most") }
+            picked = picked.filter { $0.label.lowercased() == l.lowercased() }
         }
         switch args["problem"] as? String {
         case nil, "": break

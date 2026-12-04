@@ -1116,6 +1116,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_base64url(RustBuffer data, RustCallStatus *_
 uint32_t uniffi_vulti_ffi_fn_func_changed_since(RustBuffer entries, uint64_t seen, RustBuffer mine, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CLEAN_LABEL
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CLEAN_LABEL
+RustBuffer uniffi_vulti_ffi_fn_func_clean_label(RustBuffer text, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CREATE_VAULT_UNLOCKED
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CREATE_VAULT_UNLOCKED
 RustBuffer uniffi_vulti_ffi_fn_func_create_vault_unlocked(uint64_t share, RustCallStatus *_Nonnull out_status
@@ -1241,6 +1246,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_item_search_text(RustBuffer item, RustCallSt
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ITEM_TITLE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ITEM_TITLE
 RustBuffer uniffi_vulti_ffi_fn_func_item_title(RustBuffer item, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_LABEL_MENU
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_LABEL_MENU
+RustBuffer uniffi_vulti_ffi_fn_func_label_menu(RustBuffer in_use, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_LOGIN_LABEL_NAME
@@ -1898,6 +1908,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_changed_since(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CLEAN_LABEL
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CLEAN_LABEL
+uint16_t uniffi_vulti_ffi_checksum_func_clean_label(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CREATE_VAULT_UNLOCKED
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CREATE_VAULT_UNLOCKED
 uint16_t uniffi_vulti_ffi_checksum_func_create_vault_unlocked(void
@@ -2039,6 +2055,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_item_search_text(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ITEM_TITLE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ITEM_TITLE
 uint16_t uniffi_vulti_ffi_checksum_func_item_title(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_LABEL_MENU
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_LABEL_MENU
+uint16_t uniffi_vulti_ffi_checksum_func_label_menu(void
     
 );
 #endif

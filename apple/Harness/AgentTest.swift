@@ -192,8 +192,16 @@ enum AgentTest {
         let unlabelled = labelCount(await call("l3", "vulti_list_logins", ["label": "none"]))
         check(finance == 1 && unlabelled == 0, "mcp: list_logins by label")
         check(await session.contents.entries.first { $0.id == weak.id }?.label == "finance", "mcp: the label is saved")
-        check(await call("l4", "vulti_set_label", ["login_id": weak.id, "label": "pets"])?["isError"] as? Bool == true,
-              "mcp: an unknown label is refused")
+        check(await call("l4", "vulti_set_label", ["login_id": weak.id, "label": String(repeating: "p", count: 25)])?["isError"] as? Bool == true,
+              "mcp: a label over 24 characters is refused")
+        let ownSet = await call("l5", "vulti_set_label", ["login_id": weak.id, "label": "  Pet   care "])?["isError"] as? Bool == false
+        let ownListed = labelCount(await call("l6", "vulti_list_logins", ["label": "pet care"])) == 1
+        let ownSaved = await session.contents.entries.first { $0.id == weak.id }?.label
+        check(ownSet && ownListed && ownSaved == "Pet care", "mcp: a label of the user's own, spaces tidied, listed whatever its case")
+        let homeSet = await call("l7", "vulti_set_label", ["login_id": weak.id, "label": "Home"])?["isError"] as? Bool == false
+        let homeSaved = await session.contents.entries.first { $0.id == weak.id }?.label
+        check(homeSet && homeSaved == "home", "mcp: a built-in label by its name is saved as its key")
+        _ = await call("l8", "vulti_set_label", ["login_id": weak.id, "label": "finance"])
         let started = (await rpc(["jsonrpc": "2.0", "id": 3, "method": "tools/call",
                                   "params": ["name": "vulti_start_rotation",
                                              "arguments": ["login_id": weak.id, "kind": "characters", "length": 20]]]))?["result"] as? JSON

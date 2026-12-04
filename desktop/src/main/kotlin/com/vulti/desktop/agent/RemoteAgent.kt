@@ -178,13 +178,14 @@ class RemoteAgent(
      */
     fun label(site: String, username: String, label: String): AgentLogin = synchronized(lock) {
         requireMember()
-        if (label !in uniffi.vulti_ffi.loginLabels())
-            throw AgentException("label is one of " + uniffi.vulti_ffi.loginLabels().joinToString(", "))
+        // A built-in's name gives the built-in; anything else is a label of the owner's own words.
+        val clean = uniffi.vulti_ffi.cleanLabel(label)?.takeIf { it.isNotEmpty() }
+            ?: throw AgentException("label is one of " + uniffi.vulti_ffi.loginLabels().joinToString(", ") + ", or the owner's own (24 characters at most)")
         approve()
         val found = find(site).firstOrNull { it.username == username }
             ?: throw AgentException("no shared login for $username on $site: vulti_get lists them")
         approve()
-        quick.saveLocked(found.site, username, found.password, editOf = username, toShared = true, label = label)
+        quick.saveLocked(found.site, username, found.password, editOf = username, toShared = true, label = clean)
         sendNow()
         found
     }
