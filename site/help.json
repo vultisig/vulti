@@ -1056,6 +1056,16 @@
       "p": "Downloads and every commit are on [GitHub releases](https://github.com/vultisig/vulti/releases)."
      },
      {
+      "h": "0.1.9 · 4 December 2026"
+     },
+     {
+      "ul": [
+       "**Shared logins carry their notes.** People and agents you share with see each login's notes, and an agent's note lines start from them.",
+       "**vulti-agent:** look a login up by its id, label or retire many logins in one call, see each save (waiting, delivered or kept) and cancel one not yet delivered.",
+       "`vulti-agent --version` says which release it is, and joining says it is still waiting and tries again."
+      ]
+     },
+     {
       "h": "0.1.8 · 4 December 2026"
      },
      {
