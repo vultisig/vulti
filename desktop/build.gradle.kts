@@ -83,6 +83,8 @@ dependencies {
     implementation("net.java.dev.jna:jna:5.17.0")
     implementation("net.java.dev.jna:jna-platform:5.17.0")
     implementation("com.google.zxing:core:3.5.3")
+    // Open on a PDF: its pages drawn in memory (no decrypted copy on disk).
+    implementation("org.apache.pdfbox:pdfbox:3.0.8")
     implementation("org.jmdns:jmdns:3.6.5")
     // Linux: logind / screensaver signals and the Secret Service (platform/linux).
     implementation("com.github.hypfvieh:dbus-java-core:5.2.2")

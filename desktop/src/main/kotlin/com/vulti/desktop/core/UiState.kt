@@ -443,6 +443,8 @@ sealed class FilePreview {
     /** PNG, JPEG, GIF, BMP, WebP bytes, for the UI to decode. */
     class Image(val bytes: ByteArray) : FilePreview()
     class Text(val text: String) : FilePreview()
+    /** A PDF, its pages drawn as they scroll into view. Closed when the preview goes. */
+    class Pdf(val pages: PdfPages) : FilePreview()
 }
 
 /** One line in Settings, Browsers: where the browser host is registered. [note]: found but not registered, and why. */
@@ -926,6 +928,8 @@ interface DesktopActions {
 
     /** Copy; [secret] (a password, a code) is cleared from the clipboard after 60 s. */
     fun copy(text: String, secret: Boolean)
+    /** Send code…: the share code as text in a new email, for whoever can't scan (an agent on its own server). */
+    fun sendCode(code: String) {}
     /** Something copied from a locked Get's login: it moves up in the next Get's results (after the next unlock). */
     fun usedLogin(site: String, username: String) {}
     fun showHelp(h: Help)
@@ -1043,6 +1047,12 @@ const val STALE_KEY = "This key no longer opens the vault"
 const val PICTURE_KEY_HINT = "An emergency key picture can't be scanned. Choose the image instead."
 const val TOO_LARGE = "Too large. 16 MB at most"
 const val NO_PREVIEW = "No preview. Use Export"
+
+/** Send code…: a mailto: address with the share code as the body (spaces as %20, as mail apps expect). */
+fun sendCodeMail(code: String): String {
+    fun enc(s: String) = java.net.URLEncoder.encode(s, Charsets.UTF_8).replace("+", "%20")
+    return "mailto:?subject=${enc("Vulti share code")}&body=${enc(code)}"
+}
 
 /** A scanned share code of this device's own vault (APP-PROTOCOL.md "The package"). */
 const val OWN_VAULT = "This is your own vault"

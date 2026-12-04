@@ -107,8 +107,8 @@ SSH keys) are never shared.
   sharing is run from. Above its list:
   - the button **Show share code**: a QR with "Scan with their device" and
     the hint "A device that already shares scans it again to update". Under
-    the QR, **Copy code** and **Send code…** (the share sheet; not on Windows
-    and Linux) give the same code as text, for a device that cannot scan,
+    the QR, **Copy code** and **Send code…** (the share sheet; on Windows and
+    Linux, a new email with the code) give the same code as text, for a device that cannot scan,
     such as an AI agent on its own server (REMOTE-AGENT.md), with "Keep this
     open until they answer". The copy is cleared like a copied password. When
     a new phone scans: "Share with <name>?", **Share** / **Don't**; then
@@ -872,7 +872,8 @@ dropping one onto the locked app (below, "Files from other apps").
     that has it". Open and Export are then disabled. The line changes by
     itself when the blob arrives over the link.
 - **Open**: shows the file inside Vulti where the platform can (Apple:
-  Quick Look; Android: images, text and PDF). Anything else: "No preview.
+  Quick Look; Android, Windows and Linux: images, text and PDF, from
+  memory). Anything else: "No preview.
   Use Export".
 - **Export**: the system "save as" dialog, prefilled with the file's name.
   This writes a decrypted copy outside Vulti; it is the only way a file

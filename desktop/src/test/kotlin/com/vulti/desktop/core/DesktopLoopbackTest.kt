@@ -55,12 +55,28 @@ class DesktopLoopbackTest : LoopbackHarness() {
         val out = Files.createTempFile("vd", ".png")
         d.model.exportFile(pf.id, out)
         assertTrue(eventually { Files.size(out) == 5000L }, "exported")
+        // A PDF opens inside Vulti too, its pages drawn from memory; closing it closes the document.
+        val pdf = java.io.ByteArrayOutputStream().also { o ->
+            org.apache.pdfbox.pdmodel.PDDocument().use { doc -> repeat(2) { doc.addPage(org.apache.pdfbox.pdmodel.PDPage()) }; doc.save(o) }
+        }.toByteArray()
+        val pp = pv.addFile("Return", "return.pdf", "application/pdf", pdf, "")
+        d.await("phone's PDF") { pp.file!!.blob in it.held }
+        d.model.openDetail(pp.id)
+        d.model.openFile(pp.id)
+        d.screen<Screen.Preview>("PDF preview")
+        assertTrue(eventually { d.state.preview is FilePreview.Pdf }, "PDF opened")
+        val pages = (d.state.preview as FilePreview.Pdf).pages
+        assertEquals(2, pages.count)
+        assertTrue(pages.render(1)!!.width > 0, "a page is drawn")
+        d.model.back()
+        d.screen<Screen.Detail>("back to detail")
+        assertNull(pages.render(0), "closed with the preview")
         lockBoth(d, a)
 
         // Unlock the other way: the phone hosts, the desktop scans.
         unlockScanned(d, b)
         assertTrue(eventually { login(b.entries(), "mail.com") != null && login(b.entries(), "bank.com") != null }, "all on phone B")
-        assertEquals(4, d.state.entries.count { !it.deleted })
+        assertEquals(5, d.state.entries.count { !it.deleted })
         lockBoth(d, b)
     }
 

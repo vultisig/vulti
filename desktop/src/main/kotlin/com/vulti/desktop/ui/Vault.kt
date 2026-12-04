@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -1025,7 +1026,7 @@ fun FileDetail(e: Entry, here: Boolean, note: String?, a: DesktopActions, usedBe
         onConfirm = { confirm = false; a.delete(e.id) }, onDismiss = { confirm = false })
 }
 
-/** Open: an image or a text inside Vulti, from memory. Closing it drops the decrypted bytes. */
+/** Open: an image, a text or a PDF inside Vulti, from memory. Closing it drops the decrypted bytes. */
 @Composable
 fun PreviewScreen(e: Entry?, preview: FilePreview?, a: DesktopActions) {
     BarPage(title = e?.file?.label ?: "", leading = { CloseButton("Close") { a.back() } }) {
@@ -1041,6 +1042,25 @@ fun PreviewScreen(e: Entry?, preview: FilePreview?, a: DesktopActions) {
             is FilePreview.Text -> SelectionContainer(Modifier.fillMaxSize()) {
                 Text(preview.text, Modifier.verticalScroll(rememberScrollState()).padding(Gutter),
                     style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace)
+            }
+            is FilePreview.Pdf -> PdfPreview(preview.pages, e?.file?.label ?: "")
+        }
+    }
+}
+
+/** A PDF's pages one under the other, each drawn when it scrolls into view. */
+@Composable
+private fun PdfPreview(pages: com.vulti.desktop.core.PdfPages, label: String) {
+    LazyColumn(Modifier.fillMaxSize().testTag("pdfPages"), contentPadding = PaddingValues(Gutter),
+        verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        items(pages.count) { i ->
+            val aspect = remember(pages, i) { pages.aspect(i) }
+            val page by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, pages, i) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { pages.render(i)?.toComposeImageBitmap() }
+            }
+            Box(Modifier.widthIn(max = 900.dp).fillMaxWidth().aspectRatio(aspect)
+                .background(androidx.compose.ui.graphics.Color.White, RoundedCornerShape(4.dp))) {
+                page?.let { Image(it, contentDescription = "$label, page ${i + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
             }
         }
     }

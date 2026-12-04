@@ -705,6 +705,7 @@ fun ShowCodeScreen(s: Screen.ShowCode, a: DesktopActions) = CenteredPage {
     QrCard(s.qr)
     if (s.copyable) {
         Secondary("Copy code", { a.copy(s.qr, true) })
+        Secondary("Send code…", { a.sendCode(s.qr) }, Modifier.testTag("sendCode"))
         Hint("Keep this open until they answer.")
     }
     Secondary("Cancel", { a.done() })

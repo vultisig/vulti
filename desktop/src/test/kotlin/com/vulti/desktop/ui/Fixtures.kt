@@ -374,6 +374,7 @@ class FakeActions(initial: UiState) : DesktopActions {
     override fun addDevice() = note("addDevice")
     override fun deleteVault(confirm: String) = note("deleteVault:$confirm")
     override fun copy(text: String, secret: Boolean) = note("copy:$secret")
+    override fun sendCode(code: String) = note("sendCode:$code")
     override fun showHelp(h: Help) { note("showHelp:$h"); state = state.copy(help = h) }
     override fun closeHelp() { note("closeHelp"); state = state.copy(help = null) }
     override fun dismissError() = note("dismissError")

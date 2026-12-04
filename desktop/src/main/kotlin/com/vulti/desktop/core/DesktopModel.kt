@@ -152,6 +152,7 @@ class DesktopModel(
     private var emptyFolders: Set<String> = emptySet()
     @Volatile private var held: Set<String> = emptySet()
     private var preview: FilePreview? = null
+        set(v) { val old = field; field = v; if (old !== v) (old as? FilePreview.Pdf)?.pages?.close() }
     private var help: Help? = null
     private var importSheet: ImportSheet? = null
     private var error: String? = null
@@ -2486,26 +2487,31 @@ class DesktopModel(
     }
 
     /**
-     * Open: images and text inside Vulti, from memory. A PDF and anything else:
-     * "No preview. Use Export" (the Mac uses Quick Look on a temporary
-     * decrypted copy; no decrypted copy is written here).
+     * Open: images, text and PDFs inside Vulti, from memory. Anything else, or
+     * a PDF that can't be read (one with a password): "No preview. Use Export"
+     * (the Mac uses Quick Look on a temporary decrypted copy; no decrypted copy
+     * is written here).
      */
     override fun openFile(id: String) = onMain {
         val v = vault ?: return@onMain
         val e = v.entry(id) ?: return@onMain
         val f = e.file ?: return@onMain
         val kind = previewOf(f)
-        if (kind != Preview.IMAGE && kind != Preview.TEXT) { show(Screen.Detail(id, NO_PREVIEW)); return@onMain }
+        if (kind == Preview.NONE) { show(Screen.Detail(id, NO_PREVIEW)); return@onMain }
         io.execute {
             val p = try {
                 v.readFile(e)?.let { bytes ->
-                    if (kind == Preview.IMAGE) FilePreview.Image(bytes) else FilePreview.Text(String(bytes, Charsets.UTF_8))
+                    when (kind) {
+                        Preview.IMAGE -> FilePreview.Image(bytes)
+                        Preview.PDF -> FilePreview.Pdf(PdfPages.open(bytes))
+                        else -> FilePreview.Text(String(bytes, Charsets.UTF_8))
+                    }
                 }
             } catch (t: Exception) { null }
             onMain {
                 val s = screen
                 when {
-                    vault !== v || s !is Screen.Detail || s.id != id -> {} // locked or moved on meanwhile
+                    vault !== v || s !is Screen.Detail || s.id != id -> (p as? FilePreview.Pdf)?.pages?.close() // locked or moved on meanwhile
                     p == null -> show(Screen.Detail(id, NO_PREVIEW))
                     else -> { push(Screen.Preview(id)); preview = p; publish() }
                 }
@@ -3775,6 +3781,11 @@ class DesktopModel(
             // Only what Vulti put there: something copied since stays.
             try { if (platform.clipboardText() == text) platform.clearClipboard() } catch (e: Exception) { warn("clipboard", e) }
         }, config.clipboardClearMs, TimeUnit.MILLISECONDS)
+    }
+
+    /** No share sheet on Windows and Linux: the mail app, with the code as the message. */
+    override fun sendCode(code: String) {
+        try { (config.openUrl ?: platform::open)(sendCodeMail(code)) } catch (e: Exception) { warn("send code", e) }
     }
 
     override fun showHelp(h: Help) = onMain { help = h; publish() }
