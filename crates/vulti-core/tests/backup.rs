@@ -4,7 +4,7 @@ use vulti_core::vault::GroupPublic;
 mod common;
 
 use common::{login, reshare, save, shares, unlock};
-use rand_core::OsRng;
+use vulti_core::rng::OsRng;
 use vulti_core::backup::{self, BackupBlob, PREAMBLE_LEN};
 use vulti_core::blob::{open_file, seal_file, FileRef};
 use vulti_core::sync::VaultLog;

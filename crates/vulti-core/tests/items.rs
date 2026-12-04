@@ -6,7 +6,7 @@
 mod common;
 
 use common::{save, setup, sync};
-use rand_core::OsRng;
+use vulti_core::rng::OsRng;
 use serde::Deserialize;
 use vulti_core::item::{self, Item};
 use vulti_core::quick::{QuickStore, SoftwareDeviceKey};

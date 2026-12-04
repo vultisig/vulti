@@ -3,7 +3,7 @@
 //! signatures; a P-256 pin from before step 3 still links until the
 //! migration, and the session reports the key to upgrade it with.
 
-use rand_core::OsRng;
+use vulti_core::rng::OsRng;
 use vulti_core::pairing::{
     IdentityKey, Initiator, Offer, Pin, Purpose, Responder, Session, SoftwareIdentity,
 };
@@ -253,7 +253,7 @@ fn an_ml_dsa_signature_is_bound_to_vulti() {
 fn libcrux_ml_dsa_agrees_with_an_independent_implementation() {
     use libcrux_ml_dsa::ml_dsa_65;
     use ml_dsa::{Keypair, MlDsa65, SigningKey};
-    use rand_core::RngCore;
+    use rand_core::Rng as _;
 
     const CONTEXT: &[u8] = b"vulti/id/v3";
     for _ in 0..8 {

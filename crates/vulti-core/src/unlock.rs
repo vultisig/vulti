@@ -16,7 +16,7 @@ use crate::sharing::{KeyShare, PublicShares};
 use p256::elliptic_curve::group::Group;
 use p256::elliptic_curve::Field;
 use p256::NistP256;
-use rand_core::CryptoRngCore;
+use rand_core::CryptoRng;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroize;
 
@@ -65,7 +65,7 @@ fn challenge<C: VaultCurve>(
 pub fn partial_unlock<C: VaultCurve>(
     share: &KeyShare<C>,
     ephemeral: &C::Public,
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
 ) -> Result<PartialUnlock<C>> {
     let vs = share
         .public

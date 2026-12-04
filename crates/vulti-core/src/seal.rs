@@ -13,7 +13,7 @@ use chacha20poly1305::{ChaCha20Poly1305, Nonce};
 use hkdf::Hkdf;
 use p256::elliptic_curve::Field;
 use p256::{ProjectivePoint, PublicKey, Scalar};
-use rand_core::CryptoRngCore;
+use rand_core::CryptoRng;
 use sha2::Sha256;
 use zeroize::Zeroize;
 
@@ -40,7 +40,7 @@ pub fn seal(
     recipient: &PublicKey,
     plaintext: &[u8],
     aad: &[u8],
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
 ) -> Result<Vec<u8>> {
     let mut r = Scalar::random(&mut *rng);
     let ephemeral = pk(ProjectivePoint::GENERATOR * r)?;

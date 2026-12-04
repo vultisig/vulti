@@ -3,7 +3,7 @@
 mod common;
 
 use common::{shares, unlock};
-use rand_core::OsRng;
+use vulti_core::rng::OsRng;
 use vulti_core::activity::{
     self, events_of, kind, logins_of, read_record, record_entry, ActivityBox, Event, BOX_CELLS,
     BOX_SIZE, MAX_SHOWN,

@@ -1,7 +1,7 @@
 mod common;
 
 use common::{cred, Counting};
-use rand_core::OsRng;
+use vulti_core::rng::OsRng;
 use vulti_core::quick::{QuickStore, SoftwareDeviceKey};
 use vulti_core::vaults::{
     decoy, normalize_vault_name, qr_with_route, qr_with_vault, split_qr, split_qr_route, VaultSlot,

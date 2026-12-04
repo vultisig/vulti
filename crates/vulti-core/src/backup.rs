@@ -57,7 +57,7 @@ use crate::error::{Error, Result};
 use crate::sync::{Applied, VaultLog};
 use crate::vault::{GroupPublic, UnlockedVault, VaultPublic};
 use p256::PublicKey;
-use rand_core::CryptoRngCore;
+use rand_core::CryptoRng;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -258,7 +258,7 @@ impl UnlockedVault {
         blobs: &[BackupBlob],
         with_files: bool,
         now: u64,
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<Vec<u8>> {
         if !self.owns(vault) {
             return Err(Error::OtherVault);
@@ -365,7 +365,7 @@ mod tests {
     use super::*;
     use p256::elliptic_curve::Field;
     use p256::{ProjectivePoint, Scalar};
-    use rand_core::OsRng;
+    use crate::rng::OsRng;
 
     /// A version 1 file (before the public part) still opens and restores;
     /// only a restore on a new device needs version 2.

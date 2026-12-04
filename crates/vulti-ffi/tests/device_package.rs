@@ -1,6 +1,6 @@
 //! The FFI's device packages and `SessionPurpose::Sync`, as the apps call them.
 
-use rand_core::OsRng;
+use vulti_core::rng::OsRng;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
@@ -17,11 +17,11 @@ impl Key {
         ))
     }
     fn public(&self) -> Vec<u8> {
-        use p256::elliptic_curve::sec1::ToEncodedPoint;
+        use p256::elliptic_curve::sec1::ToSec1Point;
         self.0
             .public_key()
             .unwrap()
-            .to_encoded_point(false)
+            .to_sec1_point(false)
             .as_bytes()
             .to_vec()
     }
@@ -42,9 +42,9 @@ struct Identity(p256::ecdsa::SigningKey, Vec<u8>);
 
 impl IdentityKeyProvider for Identity {
     fn public_key(&self) -> Result<Vec<u8>, VultiError> {
-        use p256::elliptic_curve::sec1::ToEncodedPoint;
+        use p256::elliptic_curve::sec1::ToSec1Point;
         Ok(p256::PublicKey::from(self.0.verifying_key())
-            .to_encoded_point(false)
+            .to_sec1_point(false)
             .as_bytes()
             .to_vec())
     }
@@ -60,7 +60,7 @@ impl IdentityKeyProvider for Identity {
 
 fn identity() -> Arc<Identity> {
     Arc::new(Identity(
-        p256::ecdsa::SigningKey::random(&mut OsRng),
+        <p256::ecdsa::SigningKey as p256::elliptic_curve::Generate>::generate_from_rng(&mut OsRng),
         new_pq_identity_seed(),
     ))
 }

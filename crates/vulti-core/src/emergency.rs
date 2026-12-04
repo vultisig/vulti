@@ -35,7 +35,7 @@ use hmac::{Hmac, Mac};
 use p256::elliptic_curve::{Field, PrimeField};
 use p256::{ProjectivePoint, PublicKey, Scalar};
 use p384::NistP384;
-use rand_core::CryptoRngCore;
+use rand_core::CryptoRng;
 use sha2::Sha256;
 use zeroize::Zeroize;
 
@@ -166,7 +166,7 @@ fn seal_scalar(
     secret: &Scalar,
     spare: Option<&[u8]>,
     passphrase: &str,
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
 ) -> Result<String> {
     let version = if spare.is_some() {
         VERSION_WITH_SPARE
@@ -181,7 +181,7 @@ fn seal_body(
     plain: &[u8],
     spare: Option<&[u8]>,
     passphrase: &str,
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
 ) -> Result<String> {
     let pass = passphrase_bytes(passphrase)?;
     let mut header = vec![version, LOG2_ITERATIONS];
@@ -214,7 +214,7 @@ fn seal_body(
 pub fn seal_emergency_key(
     share: &KeyShare,
     passphrase: &str,
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
 ) -> Result<String> {
     if !is_key_id(share.id) {
         return Err(Error::BadDeviceId);
@@ -227,7 +227,7 @@ pub fn seal_emergency_key(
 pub fn seal_emergency_key_v3(
     share: &KeyShare<NistP384>,
     passphrase: &str,
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
 ) -> Result<String> {
     if !is_key_id(share.id) {
         return Err(Error::BadDeviceId);
@@ -243,7 +243,7 @@ pub fn seal_emergency_key_v3(
 pub fn decoy_emergency_key_v3(
     epoch: u32,
     passphrase: &str,
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
 ) -> Result<String> {
     let mut body = [0u8; BODY3];
     rng.fill_bytes(&mut body);
@@ -273,7 +273,7 @@ pub fn seal_emergency_code(
     share: &KeyShare,
     spare: &[u8],
     passphrase: &str,
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
 ) -> Result<String> {
     if share.id != EMERGENCY_ID || spare.len() != SEALED_LEN || spare[0] != SEALED_FORMAT {
         return Err(Error::BadDeviceId);
@@ -293,7 +293,7 @@ pub fn seal_emergency_code(
 pub fn decoy_emergency_key(
     epoch: u32,
     passphrase: &str,
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
 ) -> Result<String> {
     let mut s = Scalar::random(&mut *rng);
     let out = seal_scalar(epoch, &s, None, passphrase, rng);
@@ -306,7 +306,7 @@ pub fn decoy_emergency_key(
 pub fn decoy_emergency_code(
     epoch: u32,
     passphrase: &str,
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
 ) -> Result<String> {
     let mut s = Scalar::random(&mut *rng);
     let mut spare = vec![0u8; SEALED_LEN];
@@ -591,7 +591,7 @@ impl PictureKey {
     }
 
     /// What the decoy vault draws: a share of nothing, the same size.
-    pub fn decoy(epoch: u32, rng: &mut impl CryptoRngCore) -> Self {
+    pub fn decoy(epoch: u32, rng: &mut impl CryptoRng) -> Self {
         let mut s = Scalar::random(&mut *rng);
         let k = PictureKey {
             body: body_of(epoch, &s),
@@ -691,7 +691,7 @@ impl PartialEq for HiddenKey {
 impl HiddenKey {
     /// A new key. A decoy vault's export makes one the same way; it seals
     /// nothing anyone keeps.
-    pub fn random(rng: &mut impl CryptoRngCore) -> Self {
+    pub fn random(rng: &mut impl CryptoRng) -> Self {
         let mut k = [0u8; crate::picture::hidden::KEY];
         rng.fill_bytes(&mut k);
         HiddenKey(k)
@@ -725,7 +725,7 @@ impl HiddenKey {
     /// `share` (an emergency share, id 4 or 5) sealed under this key, for
     /// the devices to keep with their own shares (`KeyShare::sealed_key`)
     /// or for a one-device code ([`seal_emergency_code`]).
-    pub fn seal(&self, share: &KeyShare, rng: &mut impl CryptoRngCore) -> Result<Vec<u8>> {
+    pub fn seal(&self, share: &KeyShare, rng: &mut impl CryptoRng) -> Result<Vec<u8>> {
         if !is_key_id(share.id) {
             return Err(Error::BadDeviceId);
         }
@@ -740,7 +740,7 @@ impl HiddenKey {
     /// What the decoy vault sends and keeps where an export of a real
     /// vault has a sealed share: random bytes of the same length and
     /// format (`v3`: the vault is version 3).
-    pub fn decoy_sealed(v3: bool, rng: &mut impl CryptoRngCore) -> Vec<u8> {
+    pub fn decoy_sealed(v3: bool, rng: &mut impl CryptoRng) -> Vec<u8> {
         let (format, len) = if v3 {
             (SEALED_FORMAT3, SEALED_LEN3)
         } else {
@@ -756,7 +756,7 @@ impl HiddenKey {
     pub fn seal_v3(
         &self,
         share: &KeyShare<NistP384>,
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<Vec<u8>> {
         if !is_key_id(share.id) {
             return Err(Error::BadDeviceId);
@@ -772,7 +772,7 @@ impl HiddenKey {
         id: DeviceId,
         format: u8,
         body: &[u8],
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<Vec<u8>> {
         let mut nonce = [0u8; NONCE];
         rng.fill_bytes(&mut nonce);

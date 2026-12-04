@@ -8,10 +8,11 @@
 //!
 //! The vault is fixed at 2-of-3 with device ids 1, 2 and 3.
 
-use p256::elliptic_curve::sec1::ToEncodedPoint;
+use p256::elliptic_curve::sec1::ToSec1Point;
 use p256::elliptic_curve::Field;
 use p384::NistP384;
-use rand_core::{OsRng, RngCore};
+use vulti_core::rng::OsRng;
+use rand_core::Rng as _;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -113,7 +114,7 @@ fn from_blob<T: DeserializeOwned>(bytes: &[u8]) -> Result<T> {
 }
 
 fn x963(point: &PublicKey) -> Vec<u8> {
-    point.to_encoded_point(false).as_bytes().to_vec()
+    point.to_sec1_point(false).as_bytes().to_vec()
 }
 
 fn parse_all<T: DeserializeOwned>(blobs: &[Vec<u8>]) -> Result<Vec<T>> {
@@ -1412,7 +1413,7 @@ impl KeyShare {
             Share::V3 { v3 } => v3
                 .public
                 .group_public
-                .to_encoded_point(false)
+                .to_sec1_point(false)
                 .as_bytes()
                 .to_vec(),
         }
@@ -5266,12 +5267,12 @@ pub fn roster_fingerprint(
     let compressed = match vault_public_key.len() {
         97 => p384::PublicKey::from_sec1_bytes(&vault_public_key)
             .map_err(|_| bad("bad vault key"))?
-            .to_encoded_point(true)
+            .to_sec1_point(true)
             .as_bytes()
             .to_vec(),
         _ => PublicKey::from_sec1_bytes(&vault_public_key)
             .map_err(|_| bad("bad vault key"))?
-            .to_encoded_point(true)
+            .to_sec1_point(true)
             .as_bytes()
             .to_vec(),
     };

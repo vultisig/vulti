@@ -7,14 +7,15 @@
 //!
 //! Not used by any format yet; [`crate::seal`] is still the live primitive.
 
+use p256::elliptic_curve::Generate as _;
 use crate::error::{Error, Result};
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{ChaCha20Poly1305, Nonce};
 use hkdf::Hkdf;
 use libcrux_ml_kem::mlkem768::{self, MlKem768Ciphertext, MlKem768PublicKey};
-use p384::elliptic_curve::sec1::ToEncodedPoint;
+use p384::elliptic_curve::sec1::ToSec1Point;
 use p384::{NonZeroScalar, PublicKey};
-use rand_core::CryptoRngCore;
+use rand_core::CryptoRng;
 use sha2::{Digest, Sha256};
 use zeroize::Zeroize;
 
@@ -80,11 +81,11 @@ impl Drop for HybridSecret {
 }
 
 impl HybridSecret {
-    pub fn random(rng: &mut impl CryptoRngCore) -> Self {
+    pub fn random(rng: &mut impl CryptoRng) -> Self {
         let mut kem_seed = [0u8; 64];
         rng.fill_bytes(&mut kem_seed);
         Self {
-            ec: NonZeroScalar::random(&mut *rng).to_bytes().into(),
+            ec: NonZeroScalar::generate_from_rng(&mut *rng).to_bytes().into(),
             kem_seed,
         }
     }
@@ -113,7 +114,7 @@ fn scalar(bytes: &[u8; 48]) -> Result<NonZeroScalar> {
 
 fn ec_bytes(p: &PublicKey) -> [u8; EC_LEN] {
     let mut out = [0u8; EC_LEN];
-    out.copy_from_slice(p.to_encoded_point(true).as_bytes());
+    out.copy_from_slice(p.to_sec1_point(true).as_bytes());
     out
 }
 
@@ -150,9 +151,9 @@ pub fn seal(
     recipient: &HybridPublic,
     plaintext: &[u8],
     aad: &[u8],
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
 ) -> Result<Vec<u8>> {
-    let mut r = NonZeroScalar::random(&mut *rng);
+    let mut r = NonZeroScalar::generate_from_rng(&mut *rng);
     let eph = ec_bytes(&PublicKey::from_secret_scalar(&r));
     let mut z = ec_bytes(
         &PublicKey::from_affine((recipient.ec.to_projective() * *r).to_affine())

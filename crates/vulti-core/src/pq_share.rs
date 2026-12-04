@@ -16,7 +16,7 @@ use crate::error::{Error, Result};
 use crate::group::{check_ids, id_scalar, lagrange_at_zero, DeviceId};
 use p256::elliptic_curve::Field;
 use p256::{NistP256, Scalar};
-use rand_core::CryptoRngCore;
+use rand_core::CryptoRng;
 use std::collections::BTreeMap;
 use zeroize::Zeroize;
 
@@ -26,7 +26,7 @@ pub fn deal(
     k: &Scalar,
     threshold: u8,
     members: &[DeviceId],
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
 ) -> Result<BTreeMap<DeviceId, Scalar>> {
     check_ids(members)?;
     if threshold < 2 || threshold as usize > members.len() {
@@ -59,7 +59,7 @@ pub fn reshare_part(
     participants: &[DeviceId],
     threshold: u8,
     members: &[DeviceId],
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
 ) -> Result<BTreeMap<DeviceId, Scalar>> {
     let mut weighted = lagrange_at_zero::<NistP256>(me, participants)? * k_me;
     let out = deal(&weighted, threshold, members, rng);
@@ -79,7 +79,7 @@ impl Drop for Poly {
 
 impl Poly {
     /// Degree `threshold - 1`, `constant` at zero.
-    pub fn new(constant: Scalar, threshold: u8, rng: &mut impl CryptoRngCore) -> Result<Self> {
+    pub fn new(constant: Scalar, threshold: u8, rng: &mut impl CryptoRng) -> Result<Self> {
         if threshold < 2 {
             return Err(Error::BadThreshold);
         }
@@ -96,7 +96,7 @@ impl Poly {
         k_me: &Scalar,
         participants: &[DeviceId],
         threshold: u8,
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<Self> {
         let mut weighted = lagrange_at_zero::<NistP256>(me, participants)? * k_me;
         let p = Self::new(weighted, threshold, rng);
@@ -134,7 +134,7 @@ pub fn interpolate(shares: &[(DeviceId, Scalar)]) -> Result<Scalar> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rand_core::OsRng;
+    use crate::rng::OsRng;
 
     #[test]
     fn any_two_shares_give_k_and_a_reshare_keeps_it() {

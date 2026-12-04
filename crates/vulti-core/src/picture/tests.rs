@@ -2,7 +2,8 @@
 //! JPEG, screenshots (margins and bars), blur and damage.
 
 use super::*;
-use rand_core::{OsRng, RngCore};
+use crate::rng::OsRng;
+use rand_core::Rng as _;
 
 struct Img {
     w: usize,

@@ -9,5 +9,5 @@ description = "DEV-ONLY native messaging host for the Vulti browser extension"
 vulti-core = { path = "../vulti-core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-rand_core = { version = "0.6", features = ["getrandom"] }
+rand_core = "0.10"
 hex = "0.4"

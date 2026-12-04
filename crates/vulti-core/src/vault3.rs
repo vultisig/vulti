@@ -13,6 +13,7 @@
 //! Breaking P-384 alone opens nothing: every record also needs ML-KEM, and
 //! `m` also needs `k`. Breaking ML-KEM or ML-DSA alone opens nothing either.
 
+use p256::elliptic_curve::Generate as _;
 use crate::error::{Error, Result};
 use crate::group::VaultCurve;
 use crate::pq_identity::{PqIdentity, PqPublic};
@@ -21,9 +22,9 @@ use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{ChaCha20Poly1305, Nonce};
 use hkdf::Hkdf;
 use p256::elliptic_curve::PrimeField;
-use p384::elliptic_curve::sec1::ToEncodedPoint;
+use p384::elliptic_curve::sec1::ToSec1Point;
 use p384::{NistP384, NonZeroScalar, PublicKey};
-use rand_core::CryptoRngCore;
+use rand_core::CryptoRng;
 use sha2::Sha256;
 use zeroize::Zeroize;
 
@@ -97,7 +98,7 @@ impl Keys {
         })
     }
 
-    pub fn random(rng: &mut impl CryptoRngCore) -> Result<Self> {
+    pub fn random(rng: &mut impl CryptoRng) -> Result<Self> {
         let mut m = [0u8; M_LEN];
         rng.fill_bytes(&mut m);
         Self::from_m(m)
@@ -134,7 +135,7 @@ pub(crate) struct PublicParts {
 
 fn ec(p: &PublicKey) -> [u8; seal3::EC_LEN] {
     let mut out = [0u8; seal3::EC_LEN];
-    out.copy_from_slice(p.to_encoded_point(true).as_bytes());
+    out.copy_from_slice(p.to_sec1_point(true).as_bytes());
     out
 }
 
@@ -162,9 +163,9 @@ pub(crate) fn wrap(
     m: &[u8; M_LEN],
     group: &PublicKey,
     k: &p256::Scalar,
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
 ) -> Result<Vec<u8>> {
-    let r = NonZeroScalar::random(&mut *rng);
+    let r = NonZeroScalar::generate_from_rng(&mut *rng);
     let big_r = PublicKey::from_secret_scalar(&r);
     let x_r = PublicKey::from_affine((group.to_projective() * *r).to_affine())
         .map_err(|_| Error::BadPoint)?;

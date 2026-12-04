@@ -238,7 +238,8 @@ pub fn decode(word: &[u8], nsym: usize, erasures: &[usize]) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rand_core::{OsRng, RngCore};
+    use crate::rng::OsRng;
+use rand_core::Rng as _;
 
     fn pick(n: usize, k: usize) -> Vec<usize> {
         let mut v: Vec<usize> = (0..n).collect();

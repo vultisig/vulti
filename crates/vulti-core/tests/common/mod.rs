@@ -4,7 +4,7 @@
 // Each test binary uses only some of these.
 #![allow(dead_code)]
 
-use rand_core::OsRng;
+use vulti_core::rng::OsRng;
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use vulti_core::quick::{DeviceKey, SoftwareDeviceKey};

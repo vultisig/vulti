@@ -1,7 +1,7 @@
 mod common;
 
 use common::{login, setup};
-use rand_core::OsRng;
+use vulti_core::rng::OsRng;
 use vulti_core::pairing::{Initiator, Offer, Purpose, SoftwareIdentity};
 use vulti_core::quick::SoftwareDeviceKey;
 use vulti_core::share::{open_with_device, seal_to_device, UnsyncedNote};

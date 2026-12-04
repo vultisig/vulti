@@ -3,7 +3,7 @@
 //! P-256-only identities, as devices paired before step 3 (version 3 is in
 //! `pairing_v3.rs`).
 
-use rand_core::OsRng;
+use vulti_core::rng::OsRng;
 use vulti_core::pairing::{
     Ephemeral, IdentityKey, Initiator, Offer, Pin, Purpose, Responder, Session, SoftwareIdentity,
 };

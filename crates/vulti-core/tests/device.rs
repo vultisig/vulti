@@ -3,7 +3,7 @@
 
 mod common;
 
-use rand_core::OsRng;
+use vulti_core::rng::OsRng;
 use vulti_core::blob::FileRef;
 use vulti_core::device::{open_on_own_device, quick_view, seal_to_own_device};
 use vulti_core::pairing::{Initiator, Offer, Pin, Purpose, Responder, SoftwareIdentity};

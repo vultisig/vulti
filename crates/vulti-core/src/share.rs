@@ -17,7 +17,7 @@ use crate::error::{Error, Result};
 use crate::quick::DeviceKey;
 use crate::seal;
 use p256::PublicKey;
-use rand_core::CryptoRngCore;
+use rand_core::CryptoRng;
 use zeroize::Zeroize;
 
 const SHARE_AAD: &[u8] = b"vulti/share/v1";
@@ -26,7 +26,7 @@ const SHARE_AAD: &[u8] = b"vulti/share/v1";
 pub fn seal_to_device(
     recipient: &PublicKey,
     plaintext: &[u8],
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
 ) -> Result<Vec<u8>> {
     seal::seal(recipient, plaintext, SHARE_AAD, rng)
 }
@@ -93,7 +93,7 @@ struct UnsyncedPlain {
 
 impl UnsyncedNote {
     /// Seal to this device's own key (`recipient`: its public half).
-    pub fn seal(&self, recipient: &PublicKey, rng: &mut impl CryptoRngCore) -> Result<Vec<u8>> {
+    pub fn seal(&self, recipient: &PublicKey, rng: &mut impl CryptoRng) -> Result<Vec<u8>> {
         let plain = UnsyncedPlain {
             t: UNSYNCED_TAG.into(),
             v: 1,

@@ -10,9 +10,9 @@ use crate::error::{Error, Result};
 use p256::elliptic_curve::ff::PrimeField;
 use p256::elliptic_curve::group::Group;
 use p256::elliptic_curve::ops::Reduce;
-use p256::elliptic_curve::sec1::ToEncodedPoint;
+use p256::elliptic_curve::sec1::ToSec1Point;
 use p256::elliptic_curve::Field;
-use p256::{ProjectivePoint, PublicKey, Scalar, U256};
+use p256::{ProjectivePoint, PublicKey, Scalar};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use sha2::{Digest, Sha256, Sha384};
@@ -115,12 +115,12 @@ impl VaultCurve for p384::NistP384 {
         p.to_projective()
     }
     fn encode(p: &p384::PublicKey) -> Vec<u8> {
-        p.to_encoded_point(true).as_bytes().to_vec()
+        p.to_sec1_point(true).as_bytes().to_vec()
     }
     /// SHA-384, reduced mod n: the bias is about 2^-190.
     fn hash_to_scalar(dst: &[u8], parts: &[&[u8]]) -> p384::Scalar {
-        let h = length_prefixed::<Sha384>(dst, parts).finalize();
-        <p384::Scalar as Reduce<p384::U384>>::reduce_bytes(&h)
+        let h: [u8; 48] = length_prefixed::<Sha384>(dst, parts).finalize().into();
+        <p384::Scalar as Reduce<p384::FieldBytes>>::reduce(&h.into())
     }
 }
 
@@ -130,7 +130,7 @@ pub(crate) fn pk(p: ProjectivePoint) -> Result<PublicKey> {
 }
 
 pub(crate) fn enc(p: &PublicKey) -> [u8; 33] {
-    let e = p.to_encoded_point(true);
+    let e = p.to_sec1_point(true);
     let mut out = [0u8; 33];
     out.copy_from_slice(e.as_bytes());
     out
@@ -142,6 +142,6 @@ pub(crate) fn dec(bytes: &[u8]) -> Result<PublicKey> {
 
 /// Domain-separated hash to a P-256 scalar. Every part is length-prefixed.
 pub(crate) fn hash_to_scalar(dst: &[u8], parts: &[&[u8]]) -> Scalar {
-    let h = length_prefixed::<Sha256>(dst, parts).finalize();
-    <Scalar as Reduce<U256>>::reduce_bytes(&h)
+    let h: [u8; 32] = length_prefixed::<Sha256>(dst, parts).finalize().into();
+    <Scalar as Reduce<p256::FieldBytes>>::reduce(&h.into())
 }

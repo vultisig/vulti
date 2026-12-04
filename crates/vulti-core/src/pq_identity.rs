@@ -8,7 +8,7 @@
 
 use crate::error::{Error, Result};
 use libcrux_ml_dsa::ml_dsa_65::{self, MLDSA65Signature, MLDSA65VerificationKey};
-use rand_core::CryptoRngCore;
+use rand_core::CryptoRng;
 use zeroize::Zeroize;
 
 /// FIPS 204 key-generation seed ξ.
@@ -34,7 +34,7 @@ impl Drop for PqIdentity {
 }
 
 impl PqIdentity {
-    pub fn generate(rng: &mut impl CryptoRngCore) -> Self {
+    pub fn generate(rng: &mut impl CryptoRng) -> Self {
         let mut seed = [0u8; SEED_LEN];
         rng.fill_bytes(&mut seed);
         Self { seed }
@@ -62,7 +62,7 @@ impl PqIdentity {
 
     /// A hedged signature: fresh randomness, so a fault or a repeated
     /// message gives nothing away.
-    pub fn sign(&self, message: &[u8], rng: &mut impl CryptoRngCore) -> Result<[u8; SIG_LEN]> {
+    pub fn sign(&self, message: &[u8], rng: &mut impl CryptoRng) -> Result<[u8; SIG_LEN]> {
         self.sign_in(CONTEXT, message, rng)
     }
 
@@ -72,7 +72,7 @@ impl PqIdentity {
         &self,
         context: &[u8],
         message: &[u8],
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<[u8; SIG_LEN]> {
         // libcrux does not wipe the expanded signing key on drop; the seed
         // in `self` is wiped.

@@ -7,7 +7,7 @@ mod common;
 
 use common::{login, save};
 use p384::NistP384;
-use rand_core::OsRng;
+use vulti_core::rng::OsRng;
 use std::collections::BTreeMap;
 use vulti_core::activity::{ActivityBox, Event, BOX_SIZE};
 use vulti_core::backup::{self, backup_public, BackupPublic};

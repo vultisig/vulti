@@ -37,7 +37,7 @@ use crate::vault::{Entry, UnlockedVault, VaultPublic};
 use hmac::{Hmac, Mac};
 use p256::elliptic_curve::Field;
 use p256::{ProjectivePoint, PublicKey, Scalar};
-use rand_core::CryptoRngCore;
+use rand_core::CryptoRng;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -145,7 +145,7 @@ impl Event {
         name: &str,
         count: u32,
         at: u64,
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Self {
         let mut id = [0u8; 8];
         rng.fill_bytes(&mut id);
@@ -258,7 +258,7 @@ pub fn newest(events: impl IntoIterator<Item = Event>) -> Vec<Event> {
 
 // ------------------------------------------------------------------ the box
 
-fn random_point(rng: &mut impl CryptoRngCore) -> PublicKey {
+fn random_point(rng: &mut impl CryptoRng) -> PublicKey {
     loop {
         if let Ok(p) = pk(ProjectivePoint::GENERATOR * Scalar::random(&mut *rng)) {
             return p;
@@ -286,7 +286,7 @@ enum Key {
 }
 
 impl Key {
-    fn random(v3: bool, rng: &mut impl CryptoRngCore) -> Self {
+    fn random(v3: bool, rng: &mut impl CryptoRng) -> Self {
         if v3 {
             Self::V3(Box::new(HybridSecret::random(rng).public()))
         } else {
@@ -319,7 +319,7 @@ impl Key {
     }
 }
 
-fn half(to: &Key, plain: &[u8], rng: &mut impl CryptoRngCore) -> Result<Vec<u8>> {
+fn half(to: &Key, plain: &[u8], rng: &mut impl CryptoRng) -> Result<Vec<u8>> {
     match to {
         Key::V1(p) => {
             let out = seal::seal(p, &pad(plain), AAD, rng)?;
@@ -385,12 +385,12 @@ pub struct ActivityBox {
 
 impl ActivityBox {
     /// A box of filler only, for a version 3 vault.
-    pub fn new(rng: &mut impl CryptoRngCore) -> Self {
+    pub fn new(rng: &mut impl CryptoRng) -> Self {
         Self::of_version(true, rng)
     }
 
     /// A box of filler only, of version 3 or 1.
-    fn of_version(v3: bool, rng: &mut impl CryptoRngCore) -> Self {
+    fn of_version(v3: bool, rng: &mut impl CryptoRng) -> Self {
         let mut salt = [0u8; SALT];
         rng.fill_bytes(&mut salt);
         let marks = (0..MARKS)
@@ -469,7 +469,7 @@ impl ActivityBox {
         vault: &VaultPublic,
         event: &Event,
         logins: &[Login],
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<()> {
         // A box of the other version (a new box before the owner's vault
         // is migrated, or an old one after) starts again as this vault's.
@@ -507,7 +507,7 @@ impl ActivityBox {
         drop(real.open_decoy(decoy)?);
         // A box of the other version starts again, as in `record`.
         if self.v3 != decoy.is_v3() {
-            *self = Self::of_version(decoy.is_v3(), &mut rand_core::OsRng);
+            *self = Self::of_version(decoy.is_v3(), &mut crate::rng::OsRng);
         }
         let mut marks: BTreeSet<[u8; 32]> = logins
             .iter()
@@ -649,7 +649,7 @@ pub fn add(
     device: u8,
     events: Vec<Event>,
     now: u64,
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
 ) -> Result<bool> {
     let entries = unlocked.reconcile(vault, log, now, rng)?.entries;
     Ok(add_to(unlocked, vault, log, &entries, device, events, now, rng)?.is_some())
@@ -668,7 +668,7 @@ pub fn add_to(
     device: u8,
     events: Vec<Event>,
     now: u64,
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
 ) -> Result<Option<Entry>> {
     let all = records(entries);
     let known: BTreeSet<String> = all
@@ -785,7 +785,7 @@ pub fn keep_decoy(
     device: u8,
     wanted: &[Entry],
     now: u64,
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
 ) -> Result<DecoyActivity> {
     let entries = real.reconcile(vault, log, now, rng)?.entries;
     Ok(keep_decoy_with(
@@ -808,7 +808,7 @@ pub fn keep_decoy_with(
     device: u8,
     wanted: &[Entry],
     now: u64,
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
 ) -> Result<(DecoyActivity, Option<Entry>)> {
     let key = real.derived_key(b"vulti/activity/copy/v1");
     let r = records(entries);

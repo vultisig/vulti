@@ -23,10 +23,11 @@
 //! the vault's other devices). The signature counter is always 0, as for
 //! other synced passkeys.
 
+use p256::elliptic_curve::Generate as _;
 use crate::error::{Error, Result};
 use crate::vault::Entry;
 use p256::ecdsa::{signature::Signer, Signature, SigningKey};
-use rand_core::CryptoRngCore;
+use rand_core::CryptoRng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroize;
@@ -142,13 +143,13 @@ impl Passkey {
         user_name: &str,
         user_display_name: &str,
         now: u64,
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<Self> {
         let rp_id = check_rp_id(rp_id)?;
         if user_handle.is_empty() || user_handle.len() > MAX_USER_HANDLE {
             return Err(Error::BadPasskey);
         }
-        let key = SigningKey::random(rng);
+        let key = SigningKey::generate_from_rng(rng);
         let mut credential_id = vec![0u8; CREDENTIAL_ID_LEN];
         rng.fill_bytes(&mut credential_id);
         Ok(Self {
@@ -166,8 +167,8 @@ impl Passkey {
         SigningKey::from_slice(&self.private_key).map_err(|_| Error::Malformed)
     }
 
-    fn public_point(&self) -> Result<p256::EncodedPoint> {
-        Ok(self.signing_key()?.verifying_key().to_encoded_point(false))
+    fn public_point(&self) -> Result<p256::Sec1Point> {
+        Ok(self.signing_key()?.verifying_key().to_sec1_point(false))
     }
 
     /// The public key as a COSE_Key: EC2, ES256, P-256, x, y (canonical
@@ -394,7 +395,7 @@ mod tests {
     use super::*;
     use ciborium::Value;
     use p256::ecdsa::{signature::Verifier, VerifyingKey};
-    use rand_core::OsRng;
+    use crate::rng::OsRng;
 
     fn key() -> Passkey {
         Passkey::create(

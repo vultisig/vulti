@@ -56,6 +56,7 @@
 //! Transport (local network, relay server, Bluetooth) is the app's business;
 //! every message here is an opaque byte string.
 
+use p256::elliptic_curve::Generate as _;
 use crate::error::{Error, Result};
 use crate::group::{dec, enc, pk, DeviceId};
 use crate::pq_identity::{self, PqIdentity, PqPublic};
@@ -66,11 +67,11 @@ use libcrux_ml_kem::mlkem768::{self, MlKem768Ciphertext, MlKem768PublicKey};
 use p256::ecdsa::signature::{Signer, Verifier};
 use p256::ecdsa::{Signature, SigningKey, VerifyingKey};
 use p256::elliptic_curve::point::AffineCoordinates;
-use p256::elliptic_curve::sec1::ToEncodedPoint;
+use p256::elliptic_curve::sec1::ToSec1Point;
 use p256::elliptic_curve::subtle::ConstantTimeEq;
 use p256::elliptic_curve::Field;
 use p256::{ProjectivePoint, PublicKey, Scalar};
-use rand_core::CryptoRngCore;
+use rand_core::CryptoRng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -105,16 +106,16 @@ pub struct SoftwareIdentity(SigningKey, Option<PqIdentity>);
 
 impl SoftwareIdentity {
     /// Both halves, as every device has from step 3.
-    pub fn generate(rng: &mut impl CryptoRngCore) -> Self {
-        let ec = SigningKey::random(&mut *rng);
+    pub fn generate(rng: &mut impl CryptoRng) -> Self {
+        let ec = SigningKey::generate_from_rng(&mut *rng);
         Self(ec, Some(PqIdentity::generate(rng)))
     }
 
     /// P-256 alone, as a device paired before step 3. Only for tests of the
     /// older path.
     #[doc(hidden)]
-    pub fn generate_p256_only(rng: &mut impl CryptoRngCore) -> Self {
-        Self(SigningKey::random(rng), None)
+    pub fn generate_p256_only(rng: &mut impl CryptoRng) -> Self {
+        Self(SigningKey::generate_from_rng(rng), None)
     }
 }
 
@@ -302,7 +303,7 @@ fn transcript(offer: &Offer, responder_id: &PublicKey, responder_eph: &PublicKey
 
 fn enc384(p: &p384::PublicKey) -> [u8; P384_LEN] {
     let mut out = [0u8; P384_LEN];
-    out.copy_from_slice(p.to_encoded_point(true).as_bytes());
+    out.copy_from_slice(p.to_sec1_point(true).as_bytes());
     out
 }
 
@@ -522,7 +523,7 @@ fn verify_both(
 fn sign_pq(
     pq: &PqIdentity,
     message: &[u8],
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
 ) -> Result<[u8; pq_identity::SIG_LEN]> {
     pq.sign(message, rng)
 }
@@ -552,7 +553,7 @@ impl Initiator {
     pub fn new(
         purpose: Purpose,
         identity: &dyn IdentityKey,
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<Self> {
         let eph = p384::Scalar::random(&mut *rng);
         let public =
@@ -575,7 +576,7 @@ impl Initiator {
     pub fn new_v1(
         purpose: Purpose,
         identity: &dyn IdentityKey,
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<Self> {
         let eph = Scalar::random(&mut *rng);
         let public = pk(ProjectivePoint::GENERATOR * eph)?;
@@ -593,7 +594,7 @@ impl Initiator {
         identity: &dyn IdentityKey,
         ephemeral: Ephemeral,
         secret_eph: EphemeralSecret,
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<Self> {
         let mut session_id = [0u8; 16];
         let mut secret = [0u8; 16];
@@ -625,7 +626,7 @@ impl Initiator {
         identity: &dyn IdentityKey,
         response: &[u8],
         allowed: Option<&[Pin]>,
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<(Vec<u8>, Session)> {
         match &self.ephemeral {
             EphemeralSecret::P256(eph) => self.finish_v1(eph, identity, response, allowed),
@@ -639,7 +640,7 @@ impl Initiator {
         identity: &dyn IdentityKey,
         response: &[u8],
         allowed: Option<&[Pin]>,
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<(Vec<u8>, Session)> {
         const FIXED: usize = 33 + P384_LEN + EK_LEN;
         let v3 = self.offer.pq_identity;
@@ -802,7 +803,7 @@ impl Responder {
         offer: &Offer,
         identity: &dyn IdentityKey,
         allowed: Option<&[Pin]>,
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<(Vec<u8>, Self)> {
         let pin = find_pin(&offer.identity, allowed)?.cloned();
         // A peer pinned with an ML-DSA key never links below version 3.

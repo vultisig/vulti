@@ -17,7 +17,7 @@ use crate::quick::{in_quick, quick_code, DeviceKey};
 use crate::seal;
 use crate::vault::Entry;
 use p256::PublicKey;
-use rand_core::CryptoRngCore;
+use rand_core::CryptoRng;
 
 const DEVICE_PACKAGE_AAD: &[u8] = b"vulti/device-package/v1";
 
@@ -25,7 +25,7 @@ const DEVICE_PACKAGE_AAD: &[u8] = b"vulti/device-package/v1";
 pub fn seal_to_own_device(
     recipient: &PublicKey,
     plaintext: &[u8],
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
 ) -> Result<Vec<u8>> {
     seal::seal(recipient, plaintext, DEVICE_PACKAGE_AAD, rng)
 }

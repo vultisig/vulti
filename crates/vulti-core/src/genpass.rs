@@ -15,7 +15,7 @@
 //! `strength_line` puts it as time to guess.
 
 use crate::error::{Error, Result};
-use rand_core::CryptoRngCore;
+use rand_core::CryptoRng;
 
 const WORDS: &str = include_str!("words/bip39-english.txt");
 /// The special character is one of these: accepted by nearly every site
@@ -52,7 +52,7 @@ pub(crate) fn word_list() -> Vec<&'static str> {
 }
 
 /// A uniform integer in `0..n` (rejection sampling, so no bias).
-fn below(rng: &mut impl CryptoRngCore, n: u32) -> u32 {
+fn below(rng: &mut impl CryptoRng, n: u32) -> u32 {
     let zone = u32::MAX - (u32::MAX % n);
     loop {
         let x = rng.next_u32();
@@ -62,7 +62,7 @@ fn below(rng: &mut impl CryptoRngCore, n: u32) -> u32 {
     }
 }
 
-pub fn generate_password(style: PasswordStyle, rng: &mut impl CryptoRngCore) -> Result<String> {
+pub fn generate_password(style: PasswordStyle, rng: &mut impl CryptoRng) -> Result<String> {
     if !(MIN_WORDS..=MAX_WORDS).contains(&style.words) {
         return Err(Error::Malformed);
     }
@@ -212,7 +212,7 @@ pub fn strength_line(style: PasswordStyle) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rand_core::OsRng;
+    use crate::rng::OsRng;
 
     #[test]
     fn the_word_list_is_clean() {

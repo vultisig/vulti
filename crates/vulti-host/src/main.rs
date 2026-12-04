@@ -12,7 +12,7 @@
 //!   {"type":"save","host":H,"username":U,"password":P} → {"ok":true}
 //! Errors: {"ok":false,"error":"..."}.
 
-use rand_core::OsRng;
+use vulti_core::rng::OsRng;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -145,7 +145,7 @@ impl State {
                 }
                 let host = normalize_host(&host)?;
                 let mut id = [0u8; 16];
-                rand_core::RngCore::fill_bytes(&mut OsRng, &mut id);
+                rand_core::Rng::fill_bytes(&mut OsRng, &mut id);
                 let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
                 let entry = Entry {
                     id: hex::encode(id),

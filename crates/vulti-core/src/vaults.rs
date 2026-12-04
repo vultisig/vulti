@@ -24,7 +24,7 @@ use crate::error::{Error, Result};
 use crate::quick::{blind_slot, DeviceKey};
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
-use rand_core::CryptoRngCore;
+use rand_core::CryptoRng;
 use zeroize::Zeroize;
 
 // A different suite tag from the quick tier's, so a vault name and a host
@@ -106,7 +106,7 @@ impl VaultSlot {
     }
 
     /// Encrypt this vault's state. The output length is `40 + k·4096` bytes.
-    pub fn seal(&self, plaintext: &[u8], rng: &mut impl CryptoRngCore) -> Result<Vec<u8>> {
+    pub fn seal(&self, plaintext: &[u8], rng: &mut impl CryptoRng) -> Result<Vec<u8>> {
         let len = u32::try_from(plaintext.len()).map_err(|_| Error::Malformed)?;
         let mut padded = Vec::with_capacity((plaintext.len() + 4).div_ceil(BUCKET) * BUCKET);
         padded.extend_from_slice(&len.to_be_bytes());
@@ -155,7 +155,7 @@ impl VaultSlot {
 /// A slot that belongs to no vault: a random tag and a random blob with the
 /// length of a real one. Most are the size of a small vault; some are larger,
 /// since real vaults grow.
-pub fn decoy(rng: &mut impl CryptoRngCore) -> (String, Vec<u8>) {
+pub fn decoy(rng: &mut impl CryptoRng) -> (String, Vec<u8>) {
     let mut tag = [0u8; 32];
     rng.fill_bytes(&mut tag);
     let buckets = match rng.next_u32() % 8 {

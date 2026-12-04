@@ -1,4 +1,4 @@
-use rand_core::OsRng;
+use vulti_core::rng::OsRng;
 use std::collections::BTreeMap;
 use vulti_core::pairing::{
     IdentityKey, Initiator, Offer, Pin, Purpose, Responder, Roster, Session, SoftwareIdentity,

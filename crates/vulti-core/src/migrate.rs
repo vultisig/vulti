@@ -24,7 +24,7 @@ use crate::sync::VaultLog;
 use crate::vault::{UnlockedVault, VaultPublic};
 use p256::elliptic_curve::Field;
 use p384::NistP384;
-use rand_core::CryptoRngCore;
+use rand_core::CryptoRng;
 use zeroize::Zeroize;
 
 /// The members of the vault being migrated.
@@ -55,7 +55,7 @@ pub fn migrate(
     log: &VaultLog,
     decoy: Option<(&VaultPublic, &VaultLog)>,
     epoch: u32,
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
 ) -> Result<Migrated> {
     if vault.is_v3() || unlocked.is_v3() || !unlocked.owns(vault) {
         return Err(Error::OtherVault);
@@ -107,7 +107,7 @@ fn reseal(
     log: &VaultLog,
     vault: &VaultPublic,
     new: &UnlockedVault,
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
 ) -> Result<(VaultLog, usize)> {
     let mut out = VaultLog::default();
     let mut dropped = 0;

@@ -42,6 +42,7 @@ mod picture;
 pub mod pq_identity;
 pub mod pq_share;
 pub mod quick;
+pub mod rng;
 pub mod seal;
 pub mod seal3;
 pub mod share;

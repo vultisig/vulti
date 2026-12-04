@@ -3,7 +3,7 @@
 mod common;
 
 use common::{cred, locked_save, login as entry, save, setup, shares, sync, unlock};
-use rand_core::OsRng;
+use vulti_core::rng::OsRng;
 use vulti_core::blob::{blob_id, is_blob_id, open_file, seal_file, FileRef, MAX_FILE};
 use vulti_core::quick::{QuickStore, SoftwareDeviceKey};
 use vulti_core::sync::{Resolution, VaultLog};

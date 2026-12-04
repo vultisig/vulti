@@ -3,7 +3,7 @@
 mod common;
 
 use common::{save, setup, sync};
-use rand_core::OsRng;
+use vulti_core::rng::OsRng;
 use vulti_core::sync::{Resolution, Summary, VaultLog};
 use vulti_core::vault::{Entry, PastPassword, UnlockedVault, PASSWORD_HISTORY};
 

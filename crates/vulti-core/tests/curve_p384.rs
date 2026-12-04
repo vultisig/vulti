@@ -3,7 +3,7 @@
 
 use p384::elliptic_curve::Field;
 use p384::{NistP384, ProjectivePoint, PublicKey, Scalar};
-use rand_core::OsRng;
+use vulti_core::rng::OsRng;
 use std::collections::BTreeMap;
 use vulti_core::error::Error;
 use vulti_core::sharing::{

@@ -22,7 +22,7 @@ use p256::ecdsa::SigningKey;
 use p256::elliptic_curve::{Field, PrimeField};
 use p256::{ProjectivePoint, PublicKey, Scalar};
 use p384::NistP384;
-use rand_core::CryptoRngCore;
+use rand_core::CryptoRng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroize;
@@ -245,7 +245,7 @@ fn seal_body(
     body: String,
     author: Option<&[u8; 32]>,
     aad: &[u8],
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
 ) -> Result<Vec<u8>> {
     let auth = author.map(|key| tag(key, &body));
     let mut json = serde_json::to_vec(&Record { body, auth }).map_err(|_| Error::Malformed)?;
@@ -258,7 +258,7 @@ fn seal_record(
     vault: &VaultPublic,
     entry: &Entry,
     author: Option<&[u8; 32]>,
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
 ) -> Result<Vec<u8>> {
     let body = serde_json::to_string(entry).map_err(|_| Error::Malformed)?;
     seal_body(vault, body, author, ENTRY_AAD, rng)
@@ -359,10 +359,10 @@ pub enum Challenge {
 impl Challenge {
     /// X9.63 uncompressed: 65 bytes (P-256) or 97 (P-384).
     pub fn to_bytes(&self) -> Vec<u8> {
-        use p256::elliptic_curve::sec1::ToEncodedPoint;
+        use p256::elliptic_curve::sec1::ToSec1Point;
         match self {
-            Self::V1(p) => p.to_encoded_point(false).as_bytes().to_vec(),
-            Self::V3(p) => p.to_encoded_point(false).as_bytes().to_vec(),
+            Self::V1(p) => p.to_sec1_point(false).as_bytes().to_vec(),
+            Self::V3(p) => p.to_sec1_point(false).as_bytes().to_vec(),
         }
     }
 }
@@ -370,7 +370,7 @@ impl Challenge {
 impl VaultPublic {
     /// Create the entry key and wrap it to the threshold key. Run once at
     /// vault setup; the creating device forgets the secret when this returns.
-    pub fn create(group_public: &PublicKey, rng: &mut impl CryptoRngCore) -> Result<Self> {
+    pub fn create(group_public: &PublicKey, rng: &mut impl CryptoRng) -> Result<Self> {
         Ok(Self::create_unlocked(group_public, rng)?.0)
     }
 
@@ -381,7 +381,7 @@ impl VaultPublic {
     /// is gone again as soon as the returned session is dropped.
     pub fn create_unlocked(
         group_public: &PublicKey,
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<(Self, UnlockedVault)> {
         Self::create_with(Scalar::random(&mut *rng), group_public, rng)
     }
@@ -389,7 +389,7 @@ impl VaultPublic {
     fn create_with(
         secret: Scalar,
         group_public: &PublicKey,
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<(Self, UnlockedVault)> {
         let unlocked = UnlockedVault::new(secret)?;
         let mut bytes = secret.to_repr();
@@ -413,7 +413,7 @@ impl VaultPublic {
     pub fn create_v3(
         group_public: &p384::PublicKey,
         k: &p256::Scalar,
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<(Self, UnlockedVault)> {
         Self::create_v3_with(vault3::Keys::random(rng)?.with_k(k), group_public, k, rng)
     }
@@ -422,7 +422,7 @@ impl VaultPublic {
         keys: vault3::Keys,
         group_public: &p384::PublicKey,
         k: &p256::Scalar,
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<(Self, UnlockedVault)> {
         let wrapped = vault3::wrap(&keys.m, group_public, k, rng)?;
         let vault = Self::V3(VaultV3::new(&keys.public(), &wrapped));
@@ -469,7 +469,7 @@ impl VaultPublic {
         &self,
         plaintext: &[u8],
         aad: &[u8],
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<Vec<u8>> {
         match self {
             Self::V1(v) => seal::seal(&v.entry_public, plaintext, aad, rng),
@@ -494,7 +494,7 @@ impl VaultPublic {
     /// it saves a login. The result is a proposal: at the next full unlock it
     /// becomes a new entry if the site and username are new, or waits for the
     /// user to confirm if it would change an existing entry.
-    pub fn seal_entry(&self, entry: &Entry, rng: &mut impl CryptoRngCore) -> Result<Vec<u8>> {
+    pub fn seal_entry(&self, entry: &Entry, rng: &mut impl CryptoRng) -> Result<Vec<u8>> {
         seal_record(self, entry, None, rng)
     }
 
@@ -550,7 +550,7 @@ impl VaultPublic {
         a: &crate::sharing::KeyShare,
         b: &crate::sharing::KeyShare,
         wrapped_entry_secret: &[u8],
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<(Self, UnlockedVault)> {
         let shares: &PublicShares = &a.public;
         let ephemeral = seal::ephemeral_of(wrapped_entry_secret).map_err(|_| Error::OtherVault)?;
@@ -590,7 +590,7 @@ impl VaultPublic {
         a: &crate::sharing::KeyShare<NistP384>,
         b: &crate::sharing::KeyShare<NistP384>,
         wrapped_m: &[u8],
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<(Self, UnlockedVault)> {
         let r = vault3::challenge(wrapped_m).map_err(|_| Error::OtherVault)?;
         let partials = [
@@ -677,7 +677,7 @@ impl UnlockedVault {
     pub(crate) fn sign_retirement(
         &self,
         message: &[u8],
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<RetireSig> {
         use p256::ecdsa::signature::Signer;
         match &self.keys {
@@ -760,7 +760,7 @@ impl UnlockedVault {
     pub fn create_decoy(
         &self,
         group_public: &PublicKey,
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<VaultPublic> {
         match &self.keys {
             Keys::V1 { secret, .. } => {
@@ -776,7 +776,7 @@ impl UnlockedVault {
     pub fn create_decoy_v3(
         &self,
         group_public: &p384::PublicKey,
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<VaultPublic> {
         match &self.keys {
             Keys::V3(keys) => {
@@ -802,7 +802,7 @@ impl UnlockedVault {
         &self,
         vault: &VaultPublic,
         entry: &Entry,
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<Vec<u8>> {
         // A quick store's piece of a code is never the code: writing one
         // would lose the secret (SPEC.md 6.23).
@@ -869,7 +869,7 @@ impl UnlockedVault {
         &self,
         label: &[u8],
         plaintext: &[u8],
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Vec<u8> {
         use chacha20poly1305::aead::{Aead, KeyInit, Payload};
         let mut key = self.derived_key(&[b"vulti/local/v1/".as_slice(), label].concat());
@@ -968,7 +968,7 @@ impl UnlockedVault {
         vault: &VaultPublic,
         body: String,
         aad: &[u8],
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<Vec<u8>> {
         seal_body(vault, body, Some(&self.author), aad, rng)
     }

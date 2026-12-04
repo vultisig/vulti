@@ -20,7 +20,7 @@ use crate::group::{check_ids, id_scalar, lagrange_at_zero, DeviceId, VaultCurve}
 use p256::elliptic_curve::group::Group;
 use p256::elliptic_curve::Field;
 use p256::NistP256;
-use rand_core::CryptoRngCore;
+use rand_core::CryptoRng;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use zeroize::Zeroize;
@@ -126,7 +126,7 @@ fn deal<C: VaultCurve>(
     dealer: DeviceId,
     constant: C::Scalar,
     threshold: u8,
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
 ) -> Result<(DealerSecret<C>, Vec<C::Public>)> {
     id_scalar::<C>(dealer)?;
     if threshold < 2 {
@@ -170,7 +170,7 @@ pub fn dkg_deal(
     dealer: DeviceId,
     threshold: u8,
     context: &[u8],
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
 ) -> Result<(DealerSecret, Dealing)> {
     dkg_deal_on::<NistP256>(dealer, threshold, context, rng)
 }
@@ -183,7 +183,7 @@ pub fn deal_trusted<C: VaultCurve>(
     members: &[DeviceId],
     threshold: u8,
     epoch: u32,
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
 ) -> Result<Vec<KeyShare<C>>> {
     check_ids(members)?;
     if threshold < 2 || threshold as usize > members.len() {
@@ -221,7 +221,7 @@ pub fn dkg_deal_on<C: VaultCurve>(
     dealer: DeviceId,
     threshold: u8,
     context: &[u8],
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
 ) -> Result<(DealerSecret<C>, Dealing<C>)> {
     let constant = C::Scalar::random(&mut *rng);
     let (secret, commitments) = deal::<C>(dealer, constant, threshold, rng)?;
@@ -334,7 +334,7 @@ pub fn reshare_deal<C: VaultCurve>(
     old: &KeyShare<C>,
     participants: &[DeviceId],
     new_threshold: u8,
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
 ) -> Result<(DealerSecret<C>, Dealing<C>)> {
     if participants.len() < old.public.threshold as usize {
         return Err(Error::NotEnoughDevices {

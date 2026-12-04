@@ -17,7 +17,7 @@
 use crate::error::{Error, Result};
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
-use rand_core::CryptoRngCore;
+use rand_core::CryptoRng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroize;
@@ -83,7 +83,7 @@ pub fn is_blob_id(id: &str) -> bool {
 /// in the entry's [`FileRef`].
 pub fn seal_file(
     plaintext: &[u8],
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
 ) -> Result<(Vec<u8>, String, String)> {
     if plaintext.len() > MAX_FILE {
         return Err(Error::FileTooLarge);

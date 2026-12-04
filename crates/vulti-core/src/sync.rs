@@ -34,7 +34,7 @@ use crate::quick::normalize_host;
 use crate::vault::{Entry, RetireSig, UnlockedVault, VaultPublic};
 use p256::ecdsa::signature::Verifier;
 use p256::ecdsa::{Signature, VerifyingKey};
-use rand_core::CryptoRngCore;
+use rand_core::CryptoRng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -391,7 +391,7 @@ impl VaultLog {
         &mut self,
         unlocked: &UnlockedVault,
         ids: &[String],
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<()> {
         if ids.is_empty() {
             return Ok(());
@@ -623,7 +623,7 @@ impl UnlockedVault {
         vault: &VaultPublic,
         log: &mut VaultLog,
         entry: &Entry,
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<()> {
         log.add(&self.seal_entry(vault, entry, rng)?);
         Ok(())
@@ -655,7 +655,7 @@ impl UnlockedVault {
         vault: &VaultPublic,
         log: &mut VaultLog,
         now: u64,
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<Reconciled> {
         self.reconcile_merging(vault, log, now, rng, None)
     }
@@ -676,7 +676,7 @@ impl UnlockedVault {
         vault: &VaultPublic,
         log: &mut VaultLog,
         now: u64,
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
         merge: Option<&Merge>,
     ) -> Result<Reconciled> {
         let Scan {
@@ -813,7 +813,7 @@ impl UnlockedVault {
         record: &str,
         resolution: Resolution,
         now: u64,
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<()> {
         let scan = self.scan(log, None);
         let proposal = scan

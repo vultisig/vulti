@@ -5,7 +5,7 @@
 mod common;
 
 use common::setup;
-use rand_core::OsRng;
+use vulti_core::rng::OsRng;
 use std::collections::BTreeMap;
 use vulti_core::device::quick_view;
 use vulti_core::item::{Item, CARD};

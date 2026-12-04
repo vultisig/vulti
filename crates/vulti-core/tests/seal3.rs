@@ -1,7 +1,8 @@
 //! Hybrid sealing (docs/PQ-HYBRID.md 5.1).
 
 use libcrux_ml_kem::mlkem768;
-use rand_core::{OsRng, RngCore};
+use vulti_core::rng::OsRng;
+use rand_core::Rng as _;
 use vulti_core::error::Error;
 use vulti_core::seal3::{self, HybridPublic, HybridSecret, CT_LEN, EC_LEN, EK_LEN, OVERHEAD};
 

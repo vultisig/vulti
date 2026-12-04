@@ -27,11 +27,11 @@ use crate::vault::{Credential, Entry};
 use chacha20poly1305::aead::{Aead, KeyInit};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use hkdf::Hkdf;
-use p256::elliptic_curve::hash2curve::{ExpandMsgXmd, GroupDigest};
+use p256::hash2curve::GroupDigest;
 use p256::elliptic_curve::point::AffineCoordinates;
 use p256::elliptic_curve::{Field, PrimeField};
 use p256::{NistP256, PublicKey, Scalar};
-use rand_core::CryptoRngCore;
+use rand_core::CryptoRng;
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use std::collections::BTreeMap;
@@ -87,7 +87,7 @@ pub trait DeviceKey {
 pub struct SoftwareDeviceKey(Scalar);
 
 impl SoftwareDeviceKey {
-    pub fn generate(rng: &mut impl CryptoRngCore) -> Self {
+    pub fn generate(rng: &mut impl CryptoRng) -> Self {
         Self(Scalar::random(rng))
     }
     pub fn from_bytes(bytes: [u8; 32]) -> Result<Self> {
@@ -566,7 +566,7 @@ pub(crate) fn blind_slot(
 
 /// The key's answer for `input`: one hardware operation.
 fn blind_z(device: &dyn DeviceKey, input: &[u8], dst: &[u8], bad_input: Error) -> Result<Secret> {
-    let point = NistP256::hash_from_bytes::<ExpandMsgXmd<Sha256>>(&[input], &[dst])
+    let point = NistP256::hash_from_bytes(&[input], &[dst])
         .map_err(|_| bad_input)?;
     Ok(Secret(device.ecdh(&pk(point)?)?))
 }
@@ -664,7 +664,7 @@ impl QuickStore {
         &mut self,
         slot: &Slot,
         creds: &[T],
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<()> {
         if creds.is_empty() {
             self.slots.remove(&slot.tag);
@@ -832,7 +832,7 @@ impl QuickStore {
         device: &dyn DeviceKey,
         host: &str,
         creds: &[Credential],
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<()> {
         let slot = self.slot_for(device, host)?;
         self.write(&slot, creds, rng)
@@ -847,7 +847,7 @@ impl QuickStore {
         device: &dyn DeviceKey,
         host: &str,
         cred: Credential,
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<()> {
         let replacing = cred.username.clone();
         self.save(device, host, &replacing, cred, false, rng)
@@ -862,7 +862,7 @@ impl QuickStore {
         host: &str,
         was_username: &str,
         cred: Credential,
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<()> {
         self.save(device, host, was_username, cred, true, rng)
     }
@@ -874,7 +874,7 @@ impl QuickStore {
         replacing: &str,
         cred: Credential,
         whole: bool,
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<()> {
         // A whole code goes into a quick store only when the user keeps it
         // on one device alone. One saved while locked waits for the next
@@ -925,7 +925,7 @@ impl QuickStore {
         replacing: &str,
         cred: &Credential,
         whole: bool,
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<()> {
         let host = normalize_host(host)?;
         let Some(name) = site_name(&host) else {
@@ -967,7 +967,7 @@ impl QuickStore {
         device: &dyn DeviceKey,
         entries: &[Entry],
         decoys: usize,
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<Self> {
         Self::rebuild_ranked(device, entries, &[], decoys, rng)
     }
@@ -979,7 +979,7 @@ impl QuickStore {
         entries: &[Entry],
         recent: &[String],
         decoys: usize,
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<Self> {
         let (by_host, mut by_name) = group(entries, recent);
         let mut store = Self::default();
@@ -1031,7 +1031,7 @@ impl QuickStore {
 
     /// Insert `n` random slots that look like single-bucket entries, to hide
     /// how many real sites are stored.
-    pub fn add_decoys(&mut self, n: usize, rng: &mut impl CryptoRngCore) {
+    pub fn add_decoys(&mut self, n: usize, rng: &mut impl CryptoRng) {
         for _ in 0..n {
             let mut tag = [0u8; 32];
             let mut blob = [0u8; NONCE_LEN + BUCKET + 16];

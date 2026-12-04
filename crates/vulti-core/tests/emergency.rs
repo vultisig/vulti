@@ -5,7 +5,7 @@ use vulti_core::vault::GroupPublic;
 mod common;
 
 use common::{dkg, login, reshare, shares, MEMBERS};
-use rand_core::OsRng;
+use vulti_core::rng::OsRng;
 use std::collections::BTreeMap;
 use vulti_core::emergency::{
     decoy_emergency_key, export_members, is_emergency_key, open_emergency_key, seal_emergency_key,
@@ -308,7 +308,7 @@ fn a_two_device_vault_opens_with_both_devices_or_either_one_and_its_key() {
 
 #[test]
 fn the_picture_and_one_device_open_the_vault_with_no_passphrase() {
-    use rand_core::RngCore;
+    use rand_core::Rng as _;
     use vulti_core::emergency::{open_picture, PictureKey};
     let old = shares();
     let vault = VaultPublic::create(&old[0].public.group_public, &mut OsRng).unwrap();
@@ -378,7 +378,7 @@ fn the_picture_and_one_device_open_the_vault_with_no_passphrase() {
 
 #[test]
 fn a_one_device_vault_opens_with_its_device_and_either_key() {
-    use rand_core::RngCore;
+    use rand_core::Rng as _;
     use vulti_core::emergency::{open_picture, PictureKey, ONE_DEVICE_MEMBERS, SPARE_ID};
     // The device runs all three setup sessions itself: members 1, 4 and 5.
     let mut all: BTreeMap<u8, KeyShare> = dkg(&ONE_DEVICE_MEMBERS)
@@ -483,7 +483,7 @@ fn new_keys_on_one_device_replace_both_old_keys() {
 
 #[test]
 fn a_one_device_vault_restores_on_a_new_device_from_a_backup_and_both_keys() {
-    use rand_core::RngCore;
+    use rand_core::Rng as _;
     use vulti_core::backup::{self, backup_public};
     use vulti_core::emergency::{
         open_picture, restore_pair, PictureKey, ONE_DEVICE_MEMBERS, SPARE_ID,

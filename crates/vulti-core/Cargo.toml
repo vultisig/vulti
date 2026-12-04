@@ -6,10 +6,10 @@ license.workspace = true
 description = "Vulti crypto core: 2-of-3 threshold vault key, sealed entries, blind quick tier"
 
 [dependencies]
-p256 = { version = "0.13", features = ["arithmetic", "ecdsa", "hash2curve", "serde"] }
+p256 = { version = "=0.14.0", features = ["arithmetic", "ecdsa", "group-digest", "serde"] }
 # Hybrid post-quantum (docs/PQ-HYBRID.md): P-384 for software-held keys,
 # ML-KEM-768 from libcrux (formally verified). Pinned exactly.
-p384 = { version = "=0.13.1", features = ["arithmetic", "ecdsa", "serde"] }
+p384 = { version = "=0.14.0", features = ["arithmetic", "ecdsa", "serde"] }
 libcrux-ml-kem = { version = "=0.0.12", default-features = false, features = ["mlkem768"] }
 # ML-DSA-65 for the post-quantum half of each device's identity key.
 libcrux-ml-dsa = { version = "=0.0.12", default-features = false, features = ["std", "mldsa65"] }
@@ -19,7 +19,8 @@ hkdf = "0.12"
 hmac = "0.12"
 base32 = "0.5"
 chacha20poly1305 = "0.10"
-rand_core = { version = "0.6", features = ["getrandom"] }
+rand_core = "0.10"
+getrandom = "0.4"
 zeroize = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
