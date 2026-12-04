@@ -85,7 +85,8 @@ fun decoyTest(net: LocalNet, hub: TestHub, a: Device, b: Device, bankId: String)
     b.vault!!.edit(b.entry(shown.id)!!, "news.example", "reader", "n3ws-2", "harmless", true)
     check(eventually { decoyShows(hub, a)?.singleOrNull()?.password == "n3ws-2" && decoyShows(hub, b)?.singleOrNull()?.password == "n3ws-2" },
         "decoy: a password changed in the real vault (on the other phone) changes the decoy copy on both")
-    check(a.entry(shown.id)?.passwordHistory?.firstOrNull()?.password == "n3ws" &&
+    // The decoy slots can show the edit before this phone's real vault has reconciled it.
+    check(eventually { a.entry(shown.id)?.passwordHistory?.firstOrNull()?.password == "n3ws" } &&
         decoyShows(hub, a)?.singleOrNull()?.passwordHistory?.isEmpty() == true &&
         decoyShows(hub, b)?.singleOrNull()?.passwordHistory?.isEmpty() == true,
         "decoy: the real login keeps the replaced password in its history; the decoy copy has none")

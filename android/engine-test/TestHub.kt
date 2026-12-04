@@ -340,7 +340,9 @@ class TestHub(val name: String) {
                     try { when (m.type) {
                         "summary" -> {
                             if (awaitingSummary) { awaitingSummary = false; summaryDuringBlob = inProgress != null }
-                            p.send(mapOf("t" to "delta", "delta" to B64.encode(synchronized(logLock) { log.deltaFor(m.bytes("summary")) })))
+                            // In parts that each fit a frame, as the apps send them (a version 3 vault's records are bigger).
+                            synchronized(logLock) { log.deltaPartsFor(m.bytes("summary"), (MAX_FRAME / 2).toULong()) }
+                                .forEach { p.send(mapOf("t" to "delta", "delta" to B64.encode(it))) }
                         }
                         "delta" -> {
                             val (changed, c) = synchronized(logLock) {

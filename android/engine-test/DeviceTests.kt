@@ -623,7 +623,8 @@ fun emergencyTest(net: LocalNet) {
     val qr1 = (eH as? Outcome.EmergencyKeyMade)?.qr ?: error("export failed: $eH / $e1 / $e2")
     check(gotQr(e1, qr1) && gotQr(e2, qr1) && b.makingKeyFor == "Pixel E1" && c.makingKeyFor == "Pixel E1",
         "export: the host and both others show the same key, the others with no check ($eH / $e1 / $e2)")
-    check(Emergency.isKey(qr1) && qr1.length == 172, "export: the key is a VULTIK1 text of 172 characters")
+    // A version 3 vault's key (docs/PQ-HYBRID.md 5.3): the P-384 scalar and the share of k, 268 characters.
+    check(Emergency.isKey(qr1) && qr1.length == 268, "export: the key is a VULTIK1 text of 268 characters (${qr1.length})")
     check(listOf(a, b, c).all { epochsOf(it) == listOf(epoch0 + 1u, epoch0 + 1u) } &&
         listOf(a, b, c).all { KeyShare.fromBytes(it.stored("main")!!.share).vaultPublicKey().contentEquals(key) },
         "export: every device holds a new share (vault slot and decoy slot); the vault key is the same")
