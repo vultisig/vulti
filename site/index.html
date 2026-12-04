@@ -89,6 +89,7 @@
 
   /* screenshots */
   .shot { display: block; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: start; }
   .shot img { display: block; width: 100%; height: auto; filter: drop-shadow(0 18px 36px rgba(0,0,0,.28)); }
   .gallery { display: grid; grid-template-columns: repeat(3, 1fr); gap: 48px 28px; align-items: start; }
   .gallery h3 { margin: 16px 0 4px; }
@@ -338,7 +339,7 @@ vulti-agent mcp</div>
       <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="12" height="14" rx="2"/><path d="M19 7v12a2 2 0 0 1-2 2H8" stroke-dasharray="3 3"/></svg></span><b>Decoy vault</b><span>Typing any name other than the vault's opens a decoy vault that holds only the logins you picked for it.</span></li>
       <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14c2.3 0 4 1.5 4.5 4"/></svg></span><b>Sharing</b><span>Share selected logins with family members' phones, other accounts on your computer, or an AI agent on its own server, from any network. They can use, update and add to those logins but can't see the rest of the vault.</span></li>
       <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3"/><path d="M18 3v4h-4M6 21v-4h4"/></svg></span><b>Lost device</b><span>The remaining device and your emergency key, or the two remaining devices, add a replacement, after which the lost device's part of the key no longer works.</span></li>
-      <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/><path d="M5.6 5.6l3.9 3.9M14.5 14.5l3.9 3.9M18.4 5.6l-3.9 3.9M9.5 14.5l-3.9 3.9"/></svg></span><b>Emergency key</b><span>A backup part of the key, kept away from your devices: a QR code protected by a passphrase, or a picture that looks like a pattern. With one of your devices it opens the vault and lets you add new devices.</span></li>
+      <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/><path d="M5.6 5.6l3.9 3.9M14.5 14.5l3.9 3.9M18.4 5.6l-3.9 3.9M9.5 14.5l-3.9 3.9"/></svg></span><b>Emergency key</b><span>A backup part of the key, kept away from your devices: a QR code protected by a passphrase, or hidden in a picture you choose: a photo of your own, or one from Vulti's gallery. With one of your devices it opens the vault and lets you add new devices.</span></li>
       <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 21s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.6-7 10-7 10z"/></svg></span><b>Password health</b><span>Shows reused, weak and old passwords, and, if you turn it on, which ones appear in known breaches, checked without sending the password. Logins you haven't used in six months can be retired out of the way.</span></li>
       <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg></span><b>Activity</b><span>Each vault lists its last 100 unlocks, lookups and changes with the device they happened on, so you can spot anything you didn't do.</span></li>
       <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4v4M9 13h.01M15 13h.01"/></svg></span><b>AI agents</b><span>An MCP server lets your agent change the passwords you pick without seeing them, and a bot on its own server can use the logins you share with it. <a href="#agents">How it works</a></span></li>
@@ -389,11 +390,11 @@ vulti-agent mcp</div>
   <div class="wrap split">
     <div>
       <h2>The emergency key</h2>
-      <p>A vault on two devices comes with a third part of the key that you keep away from them. It is a picture, like this one, or a QR code protected by a passphrase.</p>
-      <p class="muted">If you lose a device, the other device and the emergency key open the vault and add a replacement. Both devices show the key at setup, and Vulti checks your saved copy before the vault is ready.</p>
-      <p class="muted">A vault on one device gets a QR code with a passphrase, which you scan each time you open the vault, and a picture key as its spare.</p>
+      <p>A vault on two devices comes with a spare part of the key that you keep away from them. Bring your own picture and Vulti hides the key in it, or pick one from Vulti's gallery.</p>
+      <p class="muted">The picture keeps its look, with some added grain or texture. It still works after a screenshot, a crop, JPEG compression, or printing it and taking a photo of the print. Nothing in it says Vulti, and on its own it opens nothing: it takes one of your devices too.</p>
+      <p class="muted">If you lose a device, open the other one with the picture and add a replacement. Prefer a code? Use a QR code with a passphrase instead. A vault on one device gets both: the QR code, which you scan each time you open the vault, and a picture key as its spare.</p>
     </div>
-    <div><div class="iphone"><picture class="shot"><source srcset="img/ios-key-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-key-light.png" alt="Vulti on an iPhone showing an emergency key as a picture, with Save image and Check key" width="690" height="1500" loading="lazy"></picture></div></div>
+    <div class="pair"><div class="iphone"><picture class="shot"><source srcset="img/ios-keypick-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-keypick-light.png" alt="Vulti on an iPhone: choose a picture to hide the emergency key in, with Upload a picture and a gallery" width="690" height="1500" loading="lazy"></picture></div><div class="iphone"><picture class="shot"><source srcset="img/ios-key-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-key-light.png" alt="Vulti on an iPhone showing a picture with the emergency key hidden in it, with Save image and Save to Files" width="690" height="1500" loading="lazy"></picture></div></div>
   </div>
 </section>
 

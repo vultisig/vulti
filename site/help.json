@@ -474,42 +474,55 @@
     "id": "emergency",
     "group": "Protection and recovery",
     "title": "Emergency key",
-    "desc": "A spare part of the vault key that you keep away from your devices. With one device it opens the vault, so you can add new ones.",
+    "desc": "A spare part of the vault key that you keep away from your devices: hidden in a picture you choose, or a QR code with a passphrase. With one device it opens the vault, so you can add new ones.",
     "use": [
      {
-      "p": "**Making it.** A two-device vault makes one at setup. Otherwise use Settings, Backup and export, **Export emergency key**, with every device present. A new key replaces the old one."
+      "p": "**Making it.** A two-device vault makes one at setup. Otherwise use Settings, Backup and export, **Export emergency key**, with every device present. A new key replaces the old one, and the old picture stops working."
+     },
+     {
+      "ol": [
+       "Choose **Picture**, or **QR code** with a passphrase of 8 or more characters.",
+       "For a picture, choose **Upload a picture** (Photos or Files) or pick one from the gallery. Vulti hides the key in it, which takes a few seconds. You can choose the picture on any device taking part, for example start on the Mac and pick from your phone's photos.",
+       "Save or print it, somewhere other than the vault's devices. **Choose another picture** puts the same key in a different picture.",
+       "Choose **Check key** and give Vulti the copy. A two-device vault isn't ready until this passes. A check on one device counts for all."
+      ]
+     },
+     {
+      "ul": [
+       "Pick a busy picture with detail and mid tones. A very dark or flat one may be refused: \"This picture can't hold the key\". The gallery always works.",
+       "A screenshot, a crop, or a phone photo of a print still opens the vault."
+      ]
      },
      {
       "p": "**One-device vaults** have a QR code and a picture key, made at setup. If either is lost, Settings, Backup, **Make a new code and key** replaces both."
      },
      {
-      "ol": [
-       "Choose **Picture**, or **QR code** with a passphrase of 8 or more characters.",
-       "Save or print it, somewhere other than the vault's devices.",
-       "Choose **Check key** and give Vulti the copy. A two-device vault isn't ready until this passes."
-      ]
+      "p": "**Using it.** On your remaining device, choose **Scan** for a QR code, or **Choose image** and give it the picture (a saved copy, a screenshot or a photo of the print). Enter the passphrase if there is one and the vault name, choose **Open**, then **Add device**."
      },
      {
-      "p": "**Using it.** On your remaining device, choose **Scan** (QR) or **Choose image** (picture). Enter the passphrase if there is one and the vault name, choose **Open**, then **Add device**."
-     },
-     {
-      "p": "A picture key plus one device opens the vault, so don't keep the picture on your devices."
+      "p": "The picture plus one device opens the vault, so don't keep the picture on your devices or in a photo library they sync with."
      }
     ],
     "image": {
      "light": "img/ios-key-light.png",
      "dark": "img/ios-key-dark.png",
-     "alt": "An emergency key shown as a picture"
+     "alt": "A picture with the emergency key hidden in it"
     },
     "tech": [
      {
       "p": "The key is Shamir share 4. Exporting one is a reshare with every device, which bumps the epoch and invalidates the old key. The vault key and contents don't change."
      },
      {
-      "p": "**QR code:** the share is encrypted with a PBKDF2-HMAC-SHA256 key (2²⁰ iterations) and fits a version 7 QR code. It doesn't contain the vault name."
+      "p": "**QR code:** the share is encrypted with a PBKDF2-HMAC-SHA256 key (2²⁰ iterations). It doesn't contain the vault name."
      },
      {
-      "p": "**Picture:** the share and a checksum are Reed-Solomon encoded (80 bytes, 40 of them parity, so 20 bad bytes are corrected) and drawn as marks in a 2,048-pixel picture, in a different style each time. It has no passphrase, and the open-source reader can tell it's a Vulti key."
+      "p": "**Picture:** the picture holds only a random 128-bit key `K` and a 4-byte check. The share is sealed under `K` (ChaCha20-Poly1305) and kept on every device, so the picture opens nothing without one of them. A new export draws a new `K`, so an old picture opens nothing."
+     },
+     {
+      "p": "`K` is spread over a repeating 32 x 32 tile across the whole picture, in brightness only, with a convolutional code and a pilot pattern for finding it again. The strength follows the picture: more where it is busy, less where it is flat. Before showing it, Vulti tests the picture against a simulated print photographed with a phone, a screenshot, JPEG and shrinking, and uses the weakest mark that survives all of them."
+     },
+     {
+      "p": "Reading finds the tile's size, rotation, stretch and perspective, so crops, tilted photos and curled prints work. Anyone with the open-source reader can tell a picture carries a mark, but nothing in it names Vulti, the vault or you."
      }
     ]
    },
