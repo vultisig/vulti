@@ -107,7 +107,8 @@ struct VaultList: View {
             let letters = sections.reduce(0) { $0 + $1.rows.count } >= EntryList.indexFrom ? sections.map(\.letter) : []
             let recent = EntryList.recent(shown, used: model.recentUsed)
             return ListCache.Rows(visible: shown, recent: recent,
-                                  flat: sectioned ? shown : EntryList.recentFirst(shown, recent),
+                                  // Sort Label keeps its order: Recent is not moved first, or the label groups would split.
+                                  flat: sectioned || sort == .label ? shown : EntryList.recentFirst(shown, recent),
                                   recentIds: Set(recent.map(\.id)),
                                   sections: sections, letters: letters, hasFiles: hasFiles)
         }

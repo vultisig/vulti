@@ -130,15 +130,12 @@ enum EntryList {
         e.file == nil && e.item == nil && labelOrder[e.label] != nil ? e.label : ""
     }
 
-    /// `sorted` (in `.label` order) as groups: each label that has rows,
-    /// in menu order, then No label; the order inside each kept.
-    static func labelGroups(_ sorted: [Entry]) -> [(label: String, entries: [Entry])] {
-        var groups: [(label: String, entries: [Entry])] = []
-        for e in sorted {
-            let l = labelOf(e)
-            if groups.last?.label == l { groups[groups.count - 1].entries.append(e) } else { groups.append((l, [e])) }
-        }
-        return groups
+    /// `rows` as groups: each label that has rows, in menu order, then No
+    /// label; one group a label, whatever order `rows` is in (the order
+    /// inside each kept).
+    static func labelGroups(_ rows: [Entry]) -> [(label: String, entries: [Entry])] {
+        let by = Dictionary(grouping: rows, by: labelOf)
+        return (labels + [""]).compactMap { l in by[l].map { (l, $0) } }
     }
 
     // MARK: long lists (docs/APP-UI.md "Long lists")

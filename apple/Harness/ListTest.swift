@@ -32,6 +32,9 @@ enum ListTest {
         let byLabel = EntryList.visible([unl, lw, lf2, lf1], query: "", sort: .label)
         check(byLabel.map(\.id) == ["2", "3", "1", "4"], "sort Label: menu order, Name inside, No label last")
         check(EntryList.labelGroups(byLabel).map(\.label) == ["finance", "work", ""], "label groups: only those with rows")
+        // Rows out of label order (a Recent row first) still make one group a label.
+        check(EntryList.labelGroups([unl] + byLabel.filter { $0.id != unl.id }).map(\.label) == ["finance", "work", ""],
+              "label groups: one a label, whatever the row order")
         check(loginLabelName(label: "") == "No label" && loginLabelName(label: "finance") == "Finance", "label names")
         check(EntryList.edited(lf1, site: "a.com", username: "amy", password: "x", notes: "", quick: true).label == "finance"
               && EntryList.edited(lf1, site: "a.com", username: "amy", password: "x", notes: "", quick: true, label: "").label == "",
