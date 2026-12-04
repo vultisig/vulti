@@ -1946,7 +1946,7 @@ class Controller private constructor(context: Context) {
      */
     private fun recentToQuick(v: VaultSession) {
         if (vault !== v || !v.ready || v.isDecoy) return
-        try { quick.noteEntries(v.vaultBytes, v.contents.entries, v); quick.rebuildIfApproved(memoOnly = true) }
+        try { quick.noteEntries(v.vaultBytes, v.contents.entries, v); quick.rebuildIfApproved() }
         catch (e: Exception) { Log.w(TAG, "quick recent: ${e::class.java.simpleName}") }
     }
 
@@ -3111,13 +3111,18 @@ class Controller private constructor(context: Context) {
     /** Lock button. If the quick store missed changes, one prompt brings it up to date first. */
     fun lockPressed() {
         val u = ui
-        if (vault != null && quick.isDirty && u != null) {
-            u.authenticate("Update quick access") { ok ->
-                if (!ok) { lock(); return@authenticate }
-                quick.approved()
-                io.execute {
-                    try { quick.rebuildIfApproved() } catch (_: Exception) {}
-                    onMain { lock() }
+        if (vault != null && quick.isDirty && u != null) io.execute {
+            // Without the key first: only a new site needs the fingerprint.
+            try { quick.rebuildIfApproved() } catch (_: Exception) {}
+            onMain {
+                if (!quick.isDirty) { lock(); return@onMain }
+                u.authenticate("Update quick access") { ok ->
+                    if (!ok) { lock(); return@authenticate }
+                    quick.approved()
+                    io.execute {
+                        try { quick.rebuildIfApproved() } catch (_: Exception) {}
+                        onMain { lock() }
+                    }
                 }
             }
         } else lock()

@@ -798,22 +798,22 @@ class QuickTier(
     }
 
     /**
-     * Rebuild now if the store is dirty and an approval is recent enough. True
-     * if rebuilt. [memoOnly]: past the approval window too, when the key
-     * answers this unlock already has cover every site (a Recent change):
-     * no key operation is made; a rebuild that would need one is left dirty.
+     * Rebuild now if the store is dirty. True if rebuilt. Within an
+     * approval's window, with the key; past it, only when the key answers
+     * this unlock already has cover every site (an edit, a Recent change):
+     * no key operation is made, and a rebuild that would need one (a new
+     * site) is left dirty, for an "Update quick access" approval. So a
+     * change asks for the user only when the key itself is needed, as on
+     * iPhone and Mac, whose one approval lasts the unlock.
      */
-    fun rebuildIfApproved(memoOnly: Boolean = false): Boolean {
+    fun rebuildIfApproved(): Boolean {
         settled()
         try { takeUses() } catch (e: Exception) {}
         var noKey = false
         val (entries, recent) = synchronized(this) {
             val w = wanted ?: return false
             // A store with nothing to seal (a new, empty vault) needs no key: it is built at any time.
-            if (needsKey(w) && (approvedAt == 0L || clockMs() - approvedAt > authWindowMs)) {
-                if (!memoOnly) return false
-                noKey = true
-            }
+            if (needsKey(w) && (approvedAt == 0L || clockMs() - approvedAt > authWindowMs)) noKey = true
             w to wantedRecent
         }
         val sites = slotNames(entries)

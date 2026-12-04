@@ -2126,12 +2126,15 @@ class DesktopModel(
 
     // ------------------------------------------------------------- lock
 
-    /** Lock. If the quick store missed changes, one user check brings it up to date first. */
+    /** Lock. If the quick store missed changes, it is brought up to date first: with the key answers it already
+     *  has (no check), or, when a new site needs the key, after one user check. */
     override fun lock() = onMain {
         if (vault == null) return@onMain
         if (!quick.isDirty) { lockNow(); return@onMain }
         val id = begin()
         auth.execute {
+            try { quick.rebuildIfApproved() } catch (e: Exception) { warn("quick rebuild", e) }
+            if (!quick.isDirty) { onMain { if (id == flow) lockNow() }; return@execute }
             val ok = verify("Update quick access")
             if (ok) {
                 openKeyWindow()

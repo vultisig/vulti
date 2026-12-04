@@ -138,9 +138,11 @@ its screens are not `FLAG_SECURE`.
 - The same key derives a vault's slot from its name and the decoy slot,
   which is why every Scan and every Unlock starts with a BiometricPrompt.
 - The quick store belongs to the main vault and is rebuilt after each
-  reconcile while it is unlocked, but only inside 14 s of an approval (the
-  unlock's, a Fill's, or one "Update quick access" prompt at Lock if
-  changes arrived later). If the app locks by itself with changes not yet in
+  reconcile while it is unlocked. A rebuild that only needs key answers
+  already made this unlock (an edit, a Recent change) runs with no prompt,
+  at any time. One that needs the key (a new site) runs inside 14 s of an
+  approval (the unlock's, a Fill's, or one "Update quick access" prompt,
+  while the list is open or at Lock). If the app locks by itself with changes not yet in
   the quick store, Get returns the older contents until the next unlock or
   automatic sync.
 - A phone without a secure lock screen cannot create the quick key.

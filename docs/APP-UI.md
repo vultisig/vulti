@@ -689,7 +689,11 @@ Unlock: Add vault takes its place (Apple devices and Android).
 - **Preparing Get and AutoFill for these logins…** with a small spinner,
   above the entries, while a quick-store rebuild has run for over a second
   (the first after a large import asks the device key once per site name).
-  A rebuild needs a recent user check. When the vault changes after it has
+  Only a rebuild that needs the device key (a new site name) needs a recent
+  user check; an edit or a Recent change of a known site is rebuilt from the
+  key's answers kept for this unlock, with no prompt, on every platform
+  (iPhone and Mac keep one approval for the unlock; Android, Windows and
+  Linux keep the answers). When a new site arrives after the check has
   lapsed (an unlock whose sync took a while), the app asks once
   ("Update quick access") while the list is open; after a No it asks
   again only at Lock.
