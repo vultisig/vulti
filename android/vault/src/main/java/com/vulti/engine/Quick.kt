@@ -686,14 +686,21 @@ class QuickTier(
      * main one leaves the quick store alone.
      */
     fun noteEntries(vault: ByteArray, entries: List<Entry>, session: VaultSession? = null) {
+        // A reconcile that finished as the vault locked: the session has no Recent any more, and
+        // the store would be rebuilt without its order.
+        if (session?.isLocked == true) return
         val main = vaults.isMain(vault)
         // Each site's logins most recently used first, so a locked Get lists them that way.
-        val recent = if (main && session != null) session.recent else emptyMap()
+        // Recent only grows during an unlock; a session that is locking reads empty for a moment,
+        // so the last one seen for this session stands in.
+        val recent = (if (main && session != null) session.recent else emptyMap()).let { r ->
+            synchronized(this) { if (r.isEmpty() && session != null && session === lastSession) lastRecent else r }
+        }
         val byUse = byRecent(entries, recent)
         // This device's piece of each code, never a whole one (SPEC.md 6.23).
         val ordered = if (main && session != null) session.codePieces(byUse) else byUse
         synchronized(this) {
-            if (main) { lastEntries = entries; lastSession = session }
+            if (main) { lastEntries = entries; lastSession = session; lastRecent = recent }
             wanted = if (!main || built == signature(ordered, recent.keys)) null else ordered
             keyRefused = false
             if (wanted != null) wantedRecent = recent.keys.toList()
@@ -784,6 +791,8 @@ class QuickTier(
     /** The main vault's entries and session as last noted while unlocked, for [takeUses]. */
     private var lastEntries: List<Entry>? = null
     private var lastSession: VaultSession? = null
+    /** [lastSession]'s Recent as [noteEntries] last saw it. */
+    private var lastRecent: Map<String, Long> = emptyMap()
 
     /**
      * A login copied from a locked Get ([site] and [username], as Get showed

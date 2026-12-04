@@ -214,7 +214,9 @@ class VaultFeaturesTest : LoopbackHarness() {
         val before = get()
         assertEquals(setOf("alex", "bob"), before.toSet())
         val last = before.last()
-        // Copy from the one shown last: a sealed note until the next unlock.
+        // Copy from the one shown last: a sealed note until the next unlock. Uses are kept in
+        // seconds: a second after the adds, so the copy is later than both, not a tie.
+        Thread.sleep(1_100)
         d.model.usedLogin("bank.example", last)
         val uses = d.dir.resolve("store").resolve("uses.bin")
         assertTrue(eventually { Files.isRegularFile(uses) }, "the use is kept")
