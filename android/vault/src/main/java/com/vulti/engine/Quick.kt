@@ -296,7 +296,9 @@ class QuickTier(
         } else loadStore().get(Limited(key, 1), host).firstOrNull { it.username == username && it.totp?.piece?.toInt() != 0 && it.totp != null }?.totp
         throttle?.record(mine != null)
         if (mine == null || mine.piece == theirs.piece) return null
-        return try { totpJoin(mine, theirs) } catch (e: VultiException) { null }
+        val whole = try { totpJoin(mine, theirs) } catch (e: VultiException) { return null }
+        vaults.recordActivity(if (theirs.fixed) "cvv_shown" else "code_shown", host ?: site, now = clockS())
+        return whole
     }
 
     /**
@@ -446,7 +448,10 @@ class QuickTier(
         allowed()
         synchronized(this) { takeApproval() }
         settled()
-        return loadStore().passkeys(Limited(storeKey(false), 1), rp, allow).also { throttle?.record(it.isNotEmpty()) }
+        return loadStore().passkeys(Limited(storeKey(false), 1), rp, allow).also {
+            throttle?.record(it.isNotEmpty())
+            if (it.isEmpty()) vaults.recordActivity("get_none", now = clockS()) else vaults.recordActivity("passkey", rp, now = clockS())
+        }
     }
 
     /**

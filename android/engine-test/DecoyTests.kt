@@ -252,19 +252,23 @@ fun activityTest(a: Device, b: Device) {
     // As New login from the share sheet saves it: the shared address is the login page.
     approve(); tier.saveLocked("activity-add.example", "act", "act-pw",
         loginUrl = normalizeLoginUrl("https://jo:pw@Activity-Add.example/signin?next=/home#form", "activity-add.example"))
+    // A passkey made and used while locked: the sign-in is a line of activity.
+    approve(); tier.createPasskey("activity-pk.example", "act", byteArrayOf(9), emptyList())
+    approve(); val signedIn = tier.passkeys("activity-pk.example", emptyList())
     for (i in 0 until 4) { approve(); tier.find("miss$i.example") }
     val refused = throws<GetThrottledException> { tier.find("one-more.example") }
     try { tier.find("and-another.example") } catch (e: GetThrottledException) {} // refused again at once: not recorded twice
     val locked = b.store.activity!!
     val text = String(locked, Charsets.ISO_8859_1)
-    check(found.isNotEmpty() && refused && locked.size == size && "bank.com" !in text && "activity-add" !in text,
+    check(found.isNotEmpty() && signedIn.size == 1 && refused && locked.size == size && "bank.com" !in text && "activity-add" !in text,
         "activity: locked events go into the box sealed: the same size, nothing readable")
 
     fun lines(d: Device) = d.vault?.contents?.activity.orEmpty().map { activityLine(it) }
     fun count(l: List<String>, s: String) = l.count { it == s }
 
     check(unlockBoth(a, b) && !b.vault!!.isDecoy, "activity: the real vault unlocks")
-    val want = listOf("Get for bank.com", "Get found nothing", "Locked Add for activity-add.example", "Get refused (too many tries)", "Unlocked with Pixel A")
+    val want = listOf("Get for bank.com", "Get found nothing", "Locked Add for activity-add.example", "Get refused (too many tries)", "Unlocked with Pixel A",
+        "Passkey sign-in for activity-pk.example")
     check(eventually { lines(b).containsAll(want) }, "activity: the phone's unlock reads what happened while it was locked: ${lines(b)}")
     check(eventually { lines(a).containsAll(want) && "Unlocked with Pixel B" in lines(a) },
         "activity: the other phone shows those events too (synced), and its own unlock: ${lines(a)}")

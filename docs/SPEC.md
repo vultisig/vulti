@@ -173,9 +173,13 @@ Notes on the table:
 - A bare-name lookup (`QuickStore::find` with no dot in the query) returns
   the logins of every registrable domain with that site name, so one approval
   can cover several sites (`google.com` and `google.de`). It matches the
-  whole name only: `goog` finds nothing. Fill from a browser or from system
-  autofill uses the exact lookup (`get`) and never falls back to a name
-  (tested in `find_matches_a_bare_site_name_across_domains`).
+  whole name only: `goog` finds nothing. Fill from a browser uses the exact
+  lookup (`get`) and never falls back to a name (tested in
+  `find_matches_a_bare_site_name_across_domains`). System AutoFill on iPhone
+  and Mac uses it first; only when nothing matches does it list the logins
+  of other sites with the same name, each with its site, for the person to
+  pick (`QuickTier.fill`). A look-alike domain with the same name is offered
+  that list.
 
 ## 4. Threat model
 

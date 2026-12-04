@@ -86,15 +86,17 @@ class AgentRotationTest : LoopbackHarness() {
         assertEquals(16, pending.password.length)
 
         // Not armed: the extension gets nothing.
-        assertNull(BrowserRequests.handle(mapOf("type" to "agent-fill", "host" to "shop.example"), d.model.browserActions)["fill"])
+        assertNull(BrowserRequests.handle(mapOf("type" to "agent-fill", "host" to "shop.example"), d.model.browserActions, fromBrowser = true)["fill"])
         tool(d, "vulti_arm_fill", mapOf("rotation_id" to rot["rotation_id"], "form" to "change"))
         // Another site's page gets nothing; the login's own site gets the fill, once.
-        assertNull(BrowserRequests.handle(mapOf("type" to "agent-fill", "host" to "evil.example"), d.model.browserActions)["fill"])
+        assertNull(BrowserRequests.handle(mapOf("type" to "agent-fill", "host" to "evil.example"), d.model.browserActions, fromBrowser = true)["fill"])
+        // A relay that no browser started gets nothing, and the change stays armed for the browser.
+        assertNull(BrowserRequests.handle(mapOf("type" to "agent-fill", "host" to "www.shop.example"), d.model.browserActions)["fill"])
         @Suppress("UNCHECKED_CAST")
-        val fill = BrowserRequests.handle(mapOf("type" to "agent-fill", "host" to "www.shop.example"), d.model.browserActions)["fill"] as JsonObject
+        val fill = BrowserRequests.handle(mapOf("type" to "agent-fill", "host" to "www.shop.example"), d.model.browserActions, fromBrowser = true)["fill"] as JsonObject
         assertEquals("password1", fill["current"])
         assertEquals(pending.password, fill["new"])
-        assertNull(BrowserRequests.handle(mapOf("type" to "agent-fill", "host" to "shop.example"), d.model.browserActions)["fill"], "once per arm")
+        assertNull(BrowserRequests.handle(mapOf("type" to "agent-fill", "host" to "shop.example"), d.model.browserActions, fromBrowser = true)["fill"], "once per arm")
         BrowserRequests.handle(mapOf("type" to "agent-filled", "rotation" to fill["rotation"],
             "filled" to mapOf("current_password" to true, "new_password_fields" to 2L)), d.model.browserActions)
         val status = tool(d, "vulti_rotation_status", mapOf("rotation_id" to rot["rotation_id"]))

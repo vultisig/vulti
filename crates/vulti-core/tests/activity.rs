@@ -530,6 +530,13 @@ fn rows_read_as_text() {
         Event::new(kind::GET, "westpac.com.au", "", 0, 1, &mut OsRng).line(),
         "Get for westpac.com.au"
     );
+    for (kind, line) in [
+        (kind::PASSKEY, "Passkey sign-in for westpac.com.au"),
+        (kind::CODE_SHOWN, "2FA code shown for westpac.com.au"),
+        (kind::CVV_SHOWN, "CVV shown for westpac.com.au"),
+    ] {
+        assert_eq!(Event::new(kind, "westpac.com.au", "", 0, 1, &mut OsRng).line(), line);
+    }
     assert_eq!(
         Event::new("future_thing", "", "", 0, 1, &mut OsRng).line(),
         "future thing"

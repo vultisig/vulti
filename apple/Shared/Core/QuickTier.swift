@@ -238,8 +238,9 @@ actor QuickTier {
             }?.totp
         }
         throttle?.record(found: mine != nil)
-        guard let mine, mine.piece != theirs.piece else { return nil }
-        return try? totpJoin(mine: mine, theirs: theirs)
+        guard let mine, mine.piece != theirs.piece, let whole = try? totpJoin(mine: mine, theirs: theirs) else { return nil }
+        activity?.recordActivity(theirs.fixed ? "cvv_shown" : "code_shown", site: host ?? site)
+        return whole
     }
 
     /// Send code for a member's ask (SPEC.md 6.30), locked: a fresh user
@@ -540,6 +541,7 @@ actor QuickTier {
         await applyPending(grant)
         let found = try load().passkeys(key: key.provider(grant), rpId: rpId, allow: allow)
         throttle?.record(found: !found.isEmpty)
+        if found.isEmpty { activity?.recordActivity("get_none") } else { activity?.recordActivity("passkey", site: rpId) }
         return found
     }
 

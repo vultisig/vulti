@@ -74,6 +74,14 @@ pub mod kind {
     /// A member asked for a login's one-time code and this device sent it
     /// (`site`, `name`: the member).
     pub const CODE_GIVEN: &str = "code_given";
+    /// A locked passkey sign-in: the site's passkeys were looked up after a
+    /// user check (`site`: the relying party).
+    pub const PASSKEY: &str = "passkey";
+    /// A locked Show code: this device joined its piece of a login's
+    /// one-time code with another device's (`site`).
+    pub const CODE_SHOWN: &str = "code_shown";
+    /// A locked Show CVV, the same for a card (`site`: the card's title).
+    pub const CVV_SHOWN: &str = "cvv_shown";
 }
 
 /// Cells in the box: the locked events a device keeps until its next
@@ -229,6 +237,9 @@ impl Event {
                     format!("2FA code for {} sent to {}", self.site, self.name)
                 }
             }
+            kind::PASSKEY => format!("Passkey sign-in for {}", self.site),
+            kind::CODE_SHOWN => format!("2FA code shown for {}", self.site),
+            kind::CVV_SHOWN => format!("CVV shown for {}", self.site),
             other => other.replace('_', " "),
         };
         if self.in_decoy {

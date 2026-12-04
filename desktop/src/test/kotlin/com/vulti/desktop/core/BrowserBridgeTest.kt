@@ -221,6 +221,28 @@ class BrowserBridgeTest : LoopbackHarness() {
         assertTrue(!Files.exists(path), "socket file removed")
     }
 
+    @Test fun onlyARelayABrowserStartedCountsAsTheBrowser() {
+        val proc = Files.createTempDirectory("proc")
+        val bin = Files.createTempDirectory("bin")
+        fun process(pid: Long, comm: String, parent: Long, exe: String) {
+            val dir = Files.createDirectories(proc.resolve("$pid"))
+            Files.writeString(dir.resolve("stat"), "$pid ($comm) S $parent $pid $pid 0 -1 4194304")
+            Files.createSymbolicLink(dir.resolve("exe"), Files.createDirectories(bin.resolve("$pid")).resolve(exe).also { Files.createFile(it) })
+        }
+        process(50, "chrome", 1, "chrome")
+        process(60, "python3", 1, "python3")
+        process(70, "my (odd) shell", 1, "firefox")
+        process(100, "vulti-relay", 50, "vulti-relay")
+        process(101, "vulti-relay", 60, "vulti-relay")
+        process(102, "vulti relay) S 50", 70, "vulti-relay")
+        val root: (java.nio.file.Path) -> Int? = { 0 }
+        assertTrue(BrowserParent.startedByBrowser(100, proc, root), "started by Chrome")
+        assertTrue(!BrowserParent.startedByBrowser(101, proc, root), "started by an interpreter")
+        assertTrue(BrowserParent.startedByBrowser(102, proc, root), "a name with brackets and spaces is not read as the parent")
+        assertTrue(!BrowserParent.startedByBrowser(100, proc) { 1000 }, "a program named chrome that the user owns is not a browser")
+        assertTrue(!BrowserParent.startedByBrowser(999, proc, root), "no such process")
+    }
+
     @Test fun anotherAccountIsRefused() {
         if (uid == null) return
         val path = socketPath()

@@ -68,12 +68,15 @@
       <li><b>Face ID, fingerprint or device passcode:</b> the check is done by your device. Vulti only learns whether it passed.</li>
       <li><b>Local network:</b> to find and talk to your other devices.</li>
       <li><b>Notifications:</b> for the optional daily reminder about saves that have not synced. The reminder is created on the device.</li>
-      <li><b>Photos:</b> Vulti uses the system photo picker and receives only the photos you choose. Photos are stored without their location, time or camera details.</li>
+      <li><b>Photos:</b> Vulti uses the system photo picker and receives only the photos you choose. A photo you take in Vulti or choose from Photos is stored without its location, time or camera details. A picture you add as a file is stored as it is. On iPhone, Vulti asks to add to Photos when you save your emergency key picture there.</li>
+      <li><b>Location (Android):</b> asked for only when you tap <b>Use current network</b> for a Wi-Fi entry, because Android gives the network's name only with location access. Vulti reads the name and not where you are.</li>
+      <li><b>Wi-Fi (iPhone):</b> to join a saved network when you tap <b>Join</b>. The system asks you first.</li>
+      <li><b>Start at boot (Android):</b> to set the daily reminder again after the phone restarts.</li>
     </ul>
     <p>Passwords you copy are cleared from the clipboard after 60 seconds where the system allows it.</p>
 
     <h2>The browser extension</h2>
-    <p>The extension reads the address of the page you are on, and the login form when you ask it to fill or save. It passes these to the Vulti app on the same computer and to nothing else. It makes no network requests. It keeps a login you are in the middle of saving in the browser's session storage until you finish or close the tab.</p>
+    <p>The extension runs on every https page. It reads the page's address and looks for login forms. When you submit a login form it notes the username and password, so it can offer to save them; they stay in the browser's session storage until you save, dismiss the offer or close the tab, and are ignored after five minutes. When a page has a password field, the extension asks the Vulti app whether an AI agent's password change is waiting for that site, so the app sees that site's address. It fills a login only when you ask. All of this stays on your computer: the extension talks to the Vulti app and to nothing else, and makes no network requests.</p>
 
     <h2>This website</h2>
     <p>The site is static. It sets no cookies, runs no analytics and loads nothing from other companies. The company that hosts it may keep standard access logs, such as IP addresses and the pages requested.</p>

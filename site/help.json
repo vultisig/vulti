@@ -33,13 +33,13 @@
     },
     "tech": [
      {
-      "p": "The vault's keys are P-384, each paired with a [post-quantum key](#quantum). The devices run a Feldman DKG: each deals a random degree-1 polynomial, publishes commitments with a Schnorr proof, and sends the others their shares to check. The result is a 2-of-3 Shamir sharing of a secret `x`, held by no device, with public key `P = x·G`."
+      "p": "The vault's keys are P-384, each paired with a [post-quantum key](#quantum). The devices run a Feldman DKG: each deals a random degree-1 polynomial, publishes commitments with a Schnorr proof, and sends the others their shares to check. The result is a 2-of-3 Shamir sharing of a secret `x` with public key `P = x·G`. With three devices, no device ever holds `x`. With two, the first device makes two of the three shares, and with one it makes all three, so that device could work out `x` while setting up."
      },
      {
       "p": "The creating device generates entry key `e` and wraps it to `P` with the hybrid seal. Vault contents are sealed to `E = e·G`."
      },
      {
-      "p": "A two-device vault uses members 1, 2 and 4 (the emergency key). The host computes share 4 in memory and sends it to the other device. Neither stores it."
+      "p": "A two-device vault uses members 1, 2 and 4 (the emergency key). The host computes share 4 in memory and sends it to the other device. Neither stores it, unless the key is a picture: then each keeps share 4 sealed under the secret hidden in the picture."
      },
      {
       "p": "A one-device vault uses members 1, 4 and 5: the device, the QR code and the picture key. With the device, either opens it and can add a device."
@@ -183,6 +183,9 @@
      },
      {
       "p": "Fills match the page's registrable domain (per the Public Suffix List) exactly; look-alike domains get nothing."
+     },
+     {
+      "p": "AutoFill on iPhone and Mac does the same when a login matches. When none does, it lists logins saved for other sites with the same name, each shown with its own site, and fills one only if you pick it. Check the site shown before you pick."
      },
      {
       "p": "Cards aren't in the quick store, so **Fill card** asks the unlocked app (one user check) and is refused while locked. The PIN is never sent. Card fields go only into frames of the tab's own site."
@@ -490,7 +493,7 @@
        "Choose **Picture**, or **QR code** with a passphrase of 8 or more characters.",
        "For a picture, choose **Upload a picture** (Photos or Files) or pick from the gallery. Hiding the key takes a few seconds. Any device taking part can pick it.",
        "Save or print it. **Choose another picture** puts the same key in another picture.",
-       "Choose **Check key** and give Vulti the copy. A two-device vault isn't ready until this passes. A check on one device counts for all."
+       "Choose **Check key** and give Vulti the copy. A two-device vault says its key is not saved until this passes, or until you tell it the key is saved on your other device. A check on one device counts for all."
       ]
      },
      {
@@ -550,7 +553,7 @@
       "ul": [
        "In a two-device vault this adds a third device and voids the emergency key. Export a new one.",
        "With one device left, open the vault with the [emergency key](#emergency) first.",
-       "A lost one-device vault comes back from a backup, the key and the code: on the new device, open it with either, choose **Choose backup**, then give the other. Vulti makes a new code and key; the old ones stop working.",
+       "A lost one-device vault comes back from a backup, the key and the code: on the new device, open it with either, choose **Choose backup**, then give the other. Vulti makes a new code and key. The old ones no longer work with a device, but together they still open a backup of the vault, so destroy them.",
        "Change your important passwords. The lost device still has its Get table, which works with its passcode."
       ]
      }
@@ -1063,7 +1066,9 @@
      },
      {
       "ul": [
-       "**Two-device and one-device vaults are post-quantum.** New vaults of every size use version 3, with their emergency key, code and picture key. A one-device vault restores from a backup with its code and key as before."
+       "**Two-device and one-device vaults are post-quantum.** New vaults of every size use version 3, with their emergency key, code and picture key. A one-device vault restores from a backup with its code and key as before.",
+       "**Activity shows more of what a locked device did:** a passkey sign-in, Show code and Show CVV.",
+       "On the Mac and on Linux, Vulti hands an agent's password change only to a browser, not to another program that asks."
       ]
      },
      {
@@ -1272,7 +1277,10 @@
      "**Face ID, fingerprint or device passcode:** the check is done by your device. Vulti only learns whether it passed.",
      "**Local network:** to find and talk to your other devices.",
      "**Notifications:** for the optional daily reminder about saves that have not synced. The reminder is created on the device.",
-     "**Photos:** Vulti uses the system photo picker and receives only the photos you choose. Photos are stored without their location, time or camera details."
+     "**Photos:** Vulti uses the system photo picker and receives only the photos you choose. A photo you take in Vulti or choose from Photos is stored without its location, time or camera details. A picture you add as a file is stored as it is. On iPhone, Vulti asks to add to Photos when you save your emergency key picture there.",
+     "**Location (Android):** asked for only when you tap **Use current network** for a Wi-Fi entry, because Android gives the network's name only with location access. Vulti reads the name and not where you are.",
+     "**Wi-Fi (iPhone):** to join a saved network when you tap **Join**. The system asks you first.",
+     "**Start at boot (Android):** to set the daily reminder again after the phone restarts."
     ]
    },
    {
@@ -1282,7 +1290,7 @@
     "h": "The browser extension"
    },
    {
-    "p": "The extension reads the address of the page you are on, and the login form when you ask it to fill or save. It passes these to the Vulti app on the same computer and to nothing else. It makes no network requests. It keeps a login you are in the middle of saving in the browser's session storage until you finish or close the tab."
+    "p": "The extension runs on every https page. It reads the page's address and looks for login forms. When you submit a login form it notes the username and password, so it can offer to save them; they stay in the browser's session storage until you save, dismiss the offer or close the tab, and are ignored after five minutes. When a page has a password field, the extension asks the Vulti app whether an AI agent's password change is waiting for that site, so the app sees that site's address. It fills a login only when you ask. All of this stays on your computer: the extension talks to the Vulti app and to nothing else, and makes no network requests."
    },
    {
     "h": "This website"

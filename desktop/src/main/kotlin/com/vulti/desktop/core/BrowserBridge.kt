@@ -133,7 +133,13 @@ object BrowserRequests {
             "totp" to mapOf("code" to code.code, "remaining" to code.secondsRemaining.toInt()))
     }
 
-    fun handle(req: JsonObject, actions: BrowserActions): JsonObject {
+    /**
+     * [fromBrowser]: the relay that sent this was started by a browser
+     * ([PeerCheck.fromBrowser]). Only then is an agent's fill answered: it
+     * returns passwords with no user check, so a program that merely runs
+     * the relay gets "no fill" and the change stays armed.
+     */
+    fun handle(req: JsonObject, actions: BrowserActions, fromBrowser: Boolean = false): JsonObject {
         fun fail(s: String): JsonObject = mapOf("ok" to false, "error" to s)
         fun failure(e: Throwable) = fail((e as? BrowserFailure)?.message ?: "Failed")
         return when (req["type"]) {
@@ -193,7 +199,7 @@ object BrowserRequests {
             }
             "agent-fill" -> {
                 val host = (req["host"] as? String)?.takeIf { it.isNotEmpty() } ?: return fail("missing host")
-                mapOf("ok" to true, "fill" to actions.agentFill(host)?.json)
+                mapOf("ok" to true, "fill" to if (fromBrowser) actions.agentFill(host)?.json else null)
             }
             "agent-filled" -> {
                 val rotation = req["rotation"] as? String ?: return fail("missing rotation")
@@ -252,7 +258,12 @@ object NativeFrame {
  *   %LOCALAPPDATA%\Vulti, whose inherited ACL lets only this account (and
  *   SYSTEM and administrators) open the socket file, which connecting needs.
  *   Any program running as this user can therefore send requests; each query
- *   still costs a Windows Hello check, and a save opens the Add form.
+ *   still costs a Windows Hello check, and a save opens the Add form. An
+ *   agent's fill (`agent-fill`) has no user check, so on Windows a program
+ *   running as this user can read an armed change's passwords (docs/AUDIT.md V-01).
+ *
+ * [fromBrowser] (Linux): the relay's parent process is a browser, so
+ * `agent-fill` is answered. A program that starts the relay itself is not.
  */
 class PeerCheck(private val uid: Long?, private val relay: Path?) {
     fun allows(peer: PeerInfo): Boolean {
@@ -266,6 +277,36 @@ class PeerCheck(private val uid: Long?, private val relay: Path?) {
             false
         }
     }
+
+    /** Whether the relay that connected was started by a browser. Windows and the development Mac cannot tell: true. */
+    fun fromBrowser(peer: PeerInfo): Boolean {
+        if (!LocalSocket.isLinux || relay == null) return true
+        return BrowserParent.startedByBrowser(peer.pid ?: return false)
+    }
+}
+
+/**
+ * Linux: is the process that started [pid] a browser? The parent's program
+ * (/proc/<ppid>/exe) must be named as a supported browser's is and be owned
+ * by root, so a copy of an interpreter named "chrome" in a home folder does
+ * not count. A browser installed in the home folder does not count either:
+ * an agent's fills are refused there. Not run on a real Linux machine yet.
+ */
+object BrowserParent {
+    val names = setOf("chrome", "chromium", "chromium-browser", "brave", "brave-browser", "msedge",
+        "firefox", "firefox-bin", "firefox-esr")
+
+    fun startedByBrowser(pid: Long, proc: Path = Path.of("/proc"),
+                         owner: (Path) -> Int? = { runCatching { Files.getAttribute(it, "unix:uid") as Int }.getOrNull() }): Boolean =
+        try {
+            // "pid (comm) state ppid ...": comm may hold spaces and brackets, so read after the last ')'.
+            val stat = Files.readString(proc.resolve("$pid").resolve("stat"))
+            val parent = stat.substringAfterLast(')').trim().split(' ')[1].toLong()
+            val exe = Files.readSymbolicLink(proc.resolve("$parent").resolve("exe"))
+            exe.fileName.toString() in names && owner(exe) == 0
+        } catch (e: Exception) {
+            false
+        }
 }
 
 class BrowserBridge(
@@ -290,11 +331,12 @@ class BrowserBridge(
     }
 
     private fun serve(c: LocalConnection) {
+        val fromBrowser = check.fromBrowser(c.peer)
         try {
             while (true) {
                 val body = NativeFrame.read(c.input) ?: break
                 val reply = try {
-                    BrowserRequests.handle(Json.parseObject(String(body, Charsets.UTF_8)), actions)
+                    BrowserRequests.handle(Json.parseObject(String(body, Charsets.UTF_8)), actions, fromBrowser)
                 } catch (e: Exception) {
                     mapOf("ok" to false, "error" to "unrecognised request")
                 }
