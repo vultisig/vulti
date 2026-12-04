@@ -1,10 +1,10 @@
 //! The FFI's device packages and `SessionPurpose::Sync`, as the apps call them.
 
-use vulti_core::rng::OsRng;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 use vulti_core::quick::{DeviceKey, SoftwareDeviceKey};
+use vulti_core::rng::OsRng;
 use vulti_ffi::*;
 
 struct Key(SoftwareDeviceKey, AtomicU32);

@@ -6,10 +6,10 @@ mod common;
 
 use common::{login, save};
 use p384::NistP384;
-use vulti_core::rng::OsRng;
 use std::collections::BTreeMap;
 use vulti_core::activity::{ActivityBox, Event, BOX_SIZE};
 use vulti_core::backup::{self, backup_public, BackupPublic};
+use vulti_core::rng::OsRng;
 use vulti_core::sharing::{dkg_deal_on, dkg_finalize, KeyShare};
 use vulti_core::sync::VaultLog;
 use vulti_core::unlock::partial_unlock;

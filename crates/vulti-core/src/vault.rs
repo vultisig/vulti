@@ -239,12 +239,14 @@ pub fn label_menu<'a>(in_use: impl IntoIterator<Item = &'a str>) -> Vec<String> 
         }
     }
     custom.sort_by_key(|c| c.to_lowercase());
-    let mut out: Vec<String> = LABELS[..LABELS.len() - 1].iter().map(|s| s.to_string()).collect();
+    let mut out: Vec<String> = LABELS[..LABELS.len() - 1]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
     out.extend(custom);
     out.push("other".into());
     out
 }
-
 
 /// How many earlier passwords a login keeps.
 pub const PASSWORD_HISTORY: usize = 10;
@@ -962,12 +964,7 @@ impl UnlockedVault {
     /// unlocked session of this vault opens it ([`Self::open_local`]).
     /// XChaCha20-Poly1305 under a key derived from the author key; the
     /// output is a random 24-byte nonce, then the ciphertext.
-    pub fn seal_local(
-        &self,
-        label: &[u8],
-        plaintext: &[u8],
-        rng: &mut impl CryptoRng,
-    ) -> Vec<u8> {
+    pub fn seal_local(&self, label: &[u8], plaintext: &[u8], rng: &mut impl CryptoRng) -> Vec<u8> {
         use chacha20poly1305::aead::{Aead, KeyInit, Payload};
         let mut key = self.derived_key(&[b"vulti/local/v1/".as_slice(), label].concat());
         let cipher = chacha20poly1305::XChaCha20Poly1305::new((&key).into());

@@ -5,8 +5,8 @@
 mod common;
 
 use common::{cred, locked_save, save, setup};
-use vulti_core::rng::OsRng;
 use vulti_core::quick::{QuickStore, SoftwareDeviceKey};
+use vulti_core::rng::OsRng;
 use vulti_core::sync::VaultLog;
 use vulti_core::totp::Totp;
 use vulti_core::vault::{Credential, Entry};

@@ -23,10 +23,10 @@
 //! the vault's other devices). The signature counter is always 0, as for
 //! other synced passkeys.
 
-use p256::elliptic_curve::Generate as _;
 use crate::error::{Error, Result};
 use crate::vault::Entry;
 use p256::ecdsa::{signature::Signer, Signature, SigningKey};
+use p256::elliptic_curve::Generate as _;
 use rand_core::CryptoRng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -393,9 +393,9 @@ mod hex_bytes {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rng::OsRng;
     use ciborium::Value;
     use p256::ecdsa::{signature::Verifier, VerifyingKey};
-    use crate::rng::OsRng;
 
     fn key() -> Passkey {
         Passkey::create(

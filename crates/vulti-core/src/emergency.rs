@@ -753,11 +753,7 @@ impl HiddenKey {
     }
 
     /// [`Self::seal`] in a version 3 vault.
-    pub fn seal_v3(
-        &self,
-        share: &KeyShare<NistP384>,
-        rng: &mut impl CryptoRng,
-    ) -> Result<Vec<u8>> {
+    pub fn seal_v3(&self, share: &KeyShare<NistP384>, rng: &mut impl CryptoRng) -> Result<Vec<u8>> {
         if !is_key_id(share.id) {
             return Err(Error::BadDeviceId);
         }

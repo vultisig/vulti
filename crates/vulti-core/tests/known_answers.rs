@@ -91,7 +91,11 @@ macro_rules! check_dkg {
     ($v:expr, $curve:ty, $scalar:ty) => {{
         let v: &Value = $v;
         let dealings: Vec<Dealing<$curve>> = de(&v["dealings"]);
-        assert_eq!(s(&dealings), v["dealings"].as_str().unwrap(), "dealings re-encode");
+        assert_eq!(
+            s(&dealings),
+            v["dealings"].as_str().unwrap(),
+            "dealings re-encode"
+        );
         MEMBERS
             .iter()
             .map(|&me| {
@@ -131,7 +135,9 @@ fn write(path: &str) {
         .iter()
         .map(|m| serde_json::from_str(p384["shares"][m.to_string()].as_str().unwrap()).unwrap())
         .collect();
-    let eph3 = p384::PublicKey::from_secret_scalar(&p384::NonZeroScalar::from_repr([9u8; 48].into()).unwrap());
+    let eph3 = p384::PublicKey::from_secret_scalar(
+        &p384::NonZeroScalar::from_repr([9u8; 48].into()).unwrap(),
+    );
     let partials3: Vec<PartialUnlock<NistP384>> = [&shares3[1], &shares3[2]]
         .iter()
         .map(|sh| partial_unlock(sh, &eph3, &mut OsRng).unwrap())
@@ -140,19 +146,30 @@ fn write(path: &str) {
 
     // Seals to fixed keys.
     let secret = Scalar::from(0x5eed_u64);
-    let recipient = vulti_core::PublicKey::from_secret_scalar(&p256::NonZeroScalar::new(secret).unwrap());
+    let recipient =
+        vulti_core::PublicKey::from_secret_scalar(&p256::NonZeroScalar::new(secret).unwrap());
     let sealed1 = seal::seal(&recipient, PLAIN, AAD, &mut OsRng).unwrap();
     let hybrid = HybridSecret::from_parts(HYBRID_EC, HYBRID_KEM).unwrap();
     let sealed3 = seal3::seal(&hybrid.public(), PLAIN, AAD, &mut OsRng).unwrap();
 
     // Passkey: the key is random once, then every signature is deterministic.
-    let passkey = Passkey::create("example.com", b"user-1", "kim", "Kim", 1_700_000_000, &mut OsRng).unwrap();
+    let passkey = Passkey::create(
+        "example.com",
+        b"user-1",
+        "kim",
+        "Kim",
+        1_700_000_000,
+        &mut OsRng,
+    )
+    .unwrap();
     let assertion = passkey.assert(&CLIENT_DATA_HASH).unwrap();
 
     // Quick store: hash-to-curve of the host, answered by a fixed device key.
     let device = SoftwareDeviceKey::from_bytes(DEVICE_KEY).unwrap();
     let mut quick = QuickStore::default();
-    quick.put(&device, "example.com", &[credential()], &mut OsRng).unwrap();
+    quick
+        .put(&device, "example.com", &[credential()], &mut OsRng)
+        .unwrap();
 
     let out = json!({
         "p256": p256,
@@ -195,8 +212,14 @@ fn known_answers() {
     let vault: VaultPublic = de(&v["vault"]);
     assert_eq!(s(&vault), v["vault"].as_str().unwrap(), "vault re-encodes");
     let partials: Vec<PartialUnlock> = de(&v["partials"]);
-    assert_eq!(s(&partials), v["partials"].as_str().unwrap(), "partials re-encode");
-    let unlocked = vault.unlock(&shares[0].public, &partials).expect("stored partials unlock");
+    assert_eq!(
+        s(&partials),
+        v["partials"].as_str().unwrap(),
+        "partials re-encode"
+    );
+    let unlocked = vault
+        .unlock(&shares[0].public, &partials)
+        .expect("stored partials unlock");
     let sealed_entry = hex::decode(v["sealed_entry"].as_str().unwrap()).unwrap();
     let (opened, authenticated) = unlocked.open_record(&sealed_entry).unwrap();
     assert!(authenticated);
@@ -207,39 +230,86 @@ fn known_answers() {
         .iter()
         .map(|sh| partial_unlock(sh, &ch, &mut OsRng).unwrap())
         .collect();
-    vault.unlock(&shares[0].public, &fresh).expect("fresh partials unlock");
+    vault
+        .unlock(&shares[0].public, &fresh)
+        .expect("fresh partials unlock");
     // The decoy key (hash_to_scalar of the entry key) is the same.
     let decoy: VaultPublic = de(&v["decoy"]);
-    unlocked.open_decoy(&decoy).expect("the decoy opens from the entry key");
+    unlocked
+        .open_decoy(&decoy)
+        .expect("the decoy opens from the entry key");
 
     // P-384 partials: proofs verify and combine to the same point.
     let partials3: Vec<PartialUnlock<NistP384>> = de(&v["partials3"]);
-    let eph3 = p384::PublicKey::from_secret_scalar(&p384::NonZeroScalar::from_repr([9u8; 48].into()).unwrap());
-    let combined3 = combine(&shares3[0].public, &eph3, &partials3).expect("P-384 DLEQ proofs verify");
-    assert_eq!(s(&combined3), v["combined3"].as_str().unwrap(), "P-384 combined point");
+    let eph3 = p384::PublicKey::from_secret_scalar(
+        &p384::NonZeroScalar::from_repr([9u8; 48].into()).unwrap(),
+    );
+    let combined3 =
+        combine(&shares3[0].public, &eph3, &partials3).expect("P-384 DLEQ proofs verify");
+    assert_eq!(
+        s(&combined3),
+        v["combined3"].as_str().unwrap(),
+        "P-384 combined point"
+    );
 
     // Seals.
     let secret = Scalar::from(0x5eed_u64);
     let sealed1 = hex::decode(v["sealed1"].as_str().unwrap()).unwrap();
-    assert_eq!(seal::open_with_secret(&secret, &sealed1, AAD).unwrap(), PLAIN, "version 1 seal");
+    assert_eq!(
+        seal::open_with_secret(&secret, &sealed1, AAD).unwrap(),
+        PLAIN,
+        "version 1 seal"
+    );
     let hybrid = HybridSecret::from_parts(HYBRID_EC, HYBRID_KEM).unwrap();
-    assert_eq!(hex::encode(hybrid.public().to_bytes()), v["hybrid_public"].as_str().unwrap(), "hybrid public key");
+    assert_eq!(
+        hex::encode(hybrid.public().to_bytes()),
+        v["hybrid_public"].as_str().unwrap(),
+        "hybrid public key"
+    );
     let sealed3 = hex::decode(v["sealed3"].as_str().unwrap()).unwrap();
-    assert_eq!(seal3::open(&hybrid, &sealed3, AAD).unwrap(), PLAIN, "hybrid seal");
+    assert_eq!(
+        seal3::open(&hybrid, &sealed3, AAD).unwrap(),
+        PLAIN,
+        "hybrid seal"
+    );
 
     // Passkey ECDSA: the same key encodings and the same signature bytes.
     let passkey: Passkey = de(&v["passkey"]);
-    assert_eq!(s(&passkey), v["passkey"].as_str().unwrap(), "passkey re-encodes");
-    assert_eq!(hex::encode(passkey.public_key_cose().unwrap()), v["passkey_cose"].as_str().unwrap());
-    assert_eq!(hex::encode(passkey.public_key_spki().unwrap()), v["passkey_spki"].as_str().unwrap());
+    assert_eq!(
+        s(&passkey),
+        v["passkey"].as_str().unwrap(),
+        "passkey re-encodes"
+    );
+    assert_eq!(
+        hex::encode(passkey.public_key_cose().unwrap()),
+        v["passkey_cose"].as_str().unwrap()
+    );
+    assert_eq!(
+        hex::encode(passkey.public_key_spki().unwrap()),
+        v["passkey_spki"].as_str().unwrap()
+    );
     let assertion = passkey.assert(&CLIENT_DATA_HASH).unwrap();
-    assert_eq!(hex::encode(&assertion.signature), v["passkey_signature"].as_str().unwrap(), "RFC 6979 signature");
+    assert_eq!(
+        hex::encode(&assertion.signature),
+        v["passkey_signature"].as_str().unwrap(),
+        "RFC 6979 signature"
+    );
 
     // Quick store: the same slot for the host (hash-to-curve), which opens.
     let device = SoftwareDeviceKey::from_bytes(DEVICE_KEY).unwrap();
-    assert_eq!(s(&device.public_key().unwrap()), v["device_public"].as_str().unwrap());
+    assert_eq!(
+        s(&device.public_key().unwrap()),
+        v["device_public"].as_str().unwrap()
+    );
     let quick: QuickStore = de(&v["quick"]);
-    assert_eq!(s(&quick), v["quick"].as_str().unwrap(), "quick store re-encodes");
-    let found = quick.get(&device, "example.com").unwrap().expect("the host's slot");
+    assert_eq!(
+        s(&quick),
+        v["quick"].as_str().unwrap(),
+        "quick store re-encodes"
+    );
+    let found = quick
+        .get(&device, "example.com")
+        .unwrap()
+        .expect("the host's slot");
     assert_eq!(found, vec![credential()], "the quick store's login");
 }

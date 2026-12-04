@@ -3,9 +3,9 @@
 mod common;
 
 use common::{cred, login, Counting};
-use vulti_core::rng::OsRng;
 use vulti_core::blob::FileRef;
 use vulti_core::quick::{normalize_host, Found, QuickStore, SoftwareDeviceKey};
+use vulti_core::rng::OsRng;
 use vulti_core::totp::Totp;
 use vulti_core::vault::{Credential, Entry};
 use vulti_core::Error;

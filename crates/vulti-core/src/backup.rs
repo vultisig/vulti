@@ -363,9 +363,9 @@ pub fn read_blobs<'a>(backup: &Backup, rest: &'a [u8]) -> Result<Vec<(String, &'
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rng::OsRng;
     use p256::elliptic_curve::Field;
     use p256::{ProjectivePoint, Scalar};
-    use crate::rng::OsRng;
 
     /// A version 1 file (before the public part) still opens and restores;
     /// only a restore on a new device needs version 2.

@@ -3,10 +3,10 @@
 //! P-256-only identities, as devices paired before step 3 (version 3 is in
 //! `pairing_v3.rs`).
 
-use vulti_core::rng::OsRng;
 use vulti_core::pairing::{
     Ephemeral, IdentityKey, Initiator, Offer, Pin, Purpose, Responder, Session, SoftwareIdentity,
 };
+use vulti_core::rng::OsRng;
 use vulti_core::Error;
 
 const EK: usize = 1184;

@@ -12,7 +12,6 @@
 //!   {"type":"save","host":H,"username":U,"password":P} → {"ok":true}
 //! Errors: {"ok":false,"error":"..."}.
 
-use vulti_core::rng::OsRng;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -20,6 +19,7 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 use vulti_core::quick::{normalize_host, QuickStore, SoftwareDeviceKey};
+use vulti_core::rng::OsRng;
 use vulti_core::sharing::{dkg_deal, dkg_finalize};
 use vulti_core::sync::VaultLog;
 use vulti_core::vault::{Credential, Entry, VaultPublic};

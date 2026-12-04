@@ -3,11 +3,11 @@
 mod common;
 
 use common::{shares, unlock};
-use vulti_core::rng::OsRng;
 use vulti_core::activity::{
     self, events_of, kind, logins_of, read_record, record_entry, ActivityBox, Event, BOX_CELLS,
     BOX_SIZE, MAX_SHOWN,
 };
+use vulti_core::rng::OsRng;
 use vulti_core::sync::VaultLog;
 use vulti_core::vault::{Entry, UnlockedVault, VaultPublic};
 

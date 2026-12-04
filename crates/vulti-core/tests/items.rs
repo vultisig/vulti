@@ -6,10 +6,10 @@
 mod common;
 
 use common::{save, setup, sync};
-use vulti_core::rng::OsRng;
 use serde::Deserialize;
 use vulti_core::item::{self, Item};
 use vulti_core::quick::{QuickStore, SoftwareDeviceKey};
+use vulti_core::rng::OsRng;
 use vulti_core::sync::VaultLog;
 use vulti_core::vault::Entry;
 

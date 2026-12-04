@@ -3,11 +3,11 @@
 //! signatures; a P-256 pin from before step 3 still links until the
 //! migration, and the session reports the key to upgrade it with.
 
-use vulti_core::rng::OsRng;
 use vulti_core::pairing::{
     IdentityKey, Initiator, Offer, Pin, Purpose, Responder, Session, SoftwareIdentity,
 };
 use vulti_core::pq_identity::{PqIdentity, PUBLIC_LEN, SIG_LEN};
+use vulti_core::rng::OsRng;
 use vulti_core::{Error, PublicKey};
 
 const EK: usize = 1184;

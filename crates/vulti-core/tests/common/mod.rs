@@ -4,10 +4,10 @@
 // Each test binary uses only some of these.
 #![allow(dead_code)]
 
-use vulti_core::rng::OsRng;
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use vulti_core::quick::{DeviceKey, SoftwareDeviceKey};
+use vulti_core::rng::OsRng;
 use vulti_core::sharing::{dkg_deal, dkg_finalize, reshare_deal, reshare_finalize, KeyShare};
 use vulti_core::sync::VaultLog;
 use vulti_core::unlock::partial_unlock;

@@ -27,9 +27,9 @@ use crate::vault::{Credential, Entry};
 use chacha20poly1305::aead::{Aead, KeyInit};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use hkdf::Hkdf;
-use p256::hash2curve::GroupDigest;
 use p256::elliptic_curve::point::AffineCoordinates;
 use p256::elliptic_curve::{Field, PrimeField};
+use p256::hash2curve::GroupDigest;
 use p256::{NistP256, PublicKey, Scalar};
 use rand_core::CryptoRng;
 use serde::{Deserialize, Serialize};
@@ -566,8 +566,7 @@ pub(crate) fn blind_slot(
 
 /// The key's answer for `input`: one hardware operation.
 fn blind_z(device: &dyn DeviceKey, input: &[u8], dst: &[u8], bad_input: Error) -> Result<Secret> {
-    let point = NistP256::hash_from_bytes(&[input], &[dst])
-        .map_err(|_| bad_input)?;
+    let point = NistP256::hash_from_bytes(&[input], &[dst]).map_err(|_| bad_input)?;
     Ok(Secret(device.ecdh(&pk(point)?)?))
 }
 

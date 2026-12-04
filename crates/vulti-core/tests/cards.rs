@@ -5,11 +5,11 @@
 mod common;
 
 use common::setup;
-use vulti_core::rng::OsRng;
 use std::collections::BTreeMap;
 use vulti_core::device::quick_view;
 use vulti_core::item::{Item, CARD};
 use vulti_core::quick::{QuickStore, SoftwareDeviceKey};
+use vulti_core::rng::OsRng;
 use vulti_core::totp::Totp;
 use vulti_core::vault::Entry;
 

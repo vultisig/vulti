@@ -1,8 +1,8 @@
-use vulti_core::rng::OsRng;
 use std::collections::BTreeMap;
 use vulti_core::pairing::{
     IdentityKey, Initiator, Offer, Pin, Purpose, Responder, Roster, Session, SoftwareIdentity,
 };
+use vulti_core::rng::OsRng;
 use vulti_core::sharing::{dkg_deal, dkg_finalize};
 use vulti_core::{Error, PublicKey, Scalar};
 

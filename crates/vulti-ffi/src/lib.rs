@@ -11,7 +11,6 @@
 use p256::elliptic_curve::sec1::ToSec1Point;
 use p256::elliptic_curve::Field;
 use p384::NistP384;
-use vulti_core::rng::OsRng;
 use rand_core::Rng as _;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -19,6 +18,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use vulti_core::pairing::{self, IdentityKey};
 use vulti_core::quick::DeviceKey;
+use vulti_core::rng::OsRng;
 use vulti_core::sharing::{self, DealerSecret, Dealing, PublicShares};
 use vulti_core::unlock::PartialUnlock;
 use vulti_core::{activity, pq_share, vault, PublicKey, Scalar};

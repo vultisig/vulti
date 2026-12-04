@@ -81,10 +81,7 @@ pub fn is_blob_id(id: &str) -> bool {
 
 /// Encrypt a file. Returns the blob to store and the blob id and key to put
 /// in the entry's [`FileRef`].
-pub fn seal_file(
-    plaintext: &[u8],
-    rng: &mut impl CryptoRng,
-) -> Result<(Vec<u8>, String, String)> {
+pub fn seal_file(plaintext: &[u8], rng: &mut impl CryptoRng) -> Result<(Vec<u8>, String, String)> {
     if plaintext.len() > MAX_FILE {
         return Err(Error::FileTooLarge);
     }

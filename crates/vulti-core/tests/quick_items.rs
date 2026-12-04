@@ -6,11 +6,11 @@
 mod common;
 
 use common::setup;
-use vulti_core::rng::OsRng;
 use std::collections::BTreeMap;
 use vulti_core::device::quick_view;
 use vulti_core::item::{Item, IDENTITY, NOTE, SSH, WIFI};
 use vulti_core::quick::{QuickStore, SoftwareDeviceKey};
+use vulti_core::rng::OsRng;
 use vulti_core::vault::Entry;
 
 fn item(id: &str, kind: &str, title: &str, fields: &[(&str, &str)], notes: &str) -> Entry {

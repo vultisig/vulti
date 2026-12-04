@@ -13,7 +13,6 @@
 //! Breaking P-384 alone opens nothing: every record also needs ML-KEM, and
 //! `m` also needs `k`. Breaking ML-KEM or ML-DSA alone opens nothing either.
 
-use p256::elliptic_curve::Generate as _;
 use crate::error::{Error, Result};
 use crate::group::VaultCurve;
 use crate::pq_identity::{PqIdentity, PqPublic};
@@ -21,6 +20,7 @@ use crate::seal3::{self, HybridPublic, HybridSecret};
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{ChaCha20Poly1305, Nonce};
 use hkdf::Hkdf;
+use p256::elliptic_curve::Generate as _;
 use p256::elliptic_curve::PrimeField;
 use p384::elliptic_curve::sec1::ToSec1Point;
 use p384::{NistP384, NonZeroScalar, PublicKey};

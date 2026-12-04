@@ -1,9 +1,9 @@
 mod common;
 
 use common::{login, setup};
-use vulti_core::rng::OsRng;
 use vulti_core::pairing::{Initiator, Offer, Purpose, SoftwareIdentity};
 use vulti_core::quick::SoftwareDeviceKey;
+use vulti_core::rng::OsRng;
 use vulti_core::share::{open_with_device, seal_to_device, UnsyncedNote};
 use vulti_core::sync::{accepted_entry_id, VaultLog};
 use vulti_core::Error;

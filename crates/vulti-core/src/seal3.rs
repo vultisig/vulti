@@ -7,12 +7,12 @@
 //!
 //! Not used by any format yet; [`crate::seal`] is still the live primitive.
 
-use p256::elliptic_curve::Generate as _;
 use crate::error::{Error, Result};
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{ChaCha20Poly1305, Nonce};
 use hkdf::Hkdf;
 use libcrux_ml_kem::mlkem768::{self, MlKem768Ciphertext, MlKem768PublicKey};
+use p256::elliptic_curve::Generate as _;
 use p384::elliptic_curve::sec1::ToSec1Point;
 use p384::{NonZeroScalar, PublicKey};
 use rand_core::CryptoRng;
@@ -85,7 +85,9 @@ impl HybridSecret {
         let mut kem_seed = [0u8; 64];
         rng.fill_bytes(&mut kem_seed);
         Self {
-            ec: NonZeroScalar::generate_from_rng(&mut *rng).to_bytes().into(),
+            ec: NonZeroScalar::generate_from_rng(&mut *rng)
+                .to_bytes()
+                .into(),
             kem_seed,
         }
     }

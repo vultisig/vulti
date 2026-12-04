@@ -56,7 +56,6 @@
 //! Transport (local network, relay server, Bluetooth) is the app's business;
 //! every message here is an opaque byte string.
 
-use p256::elliptic_curve::Generate as _;
 use crate::error::{Error, Result};
 use crate::group::{dec, enc, pk, DeviceId};
 use crate::pq_identity::{self, PqIdentity, PqPublic};
@@ -70,6 +69,7 @@ use p256::elliptic_curve::point::AffineCoordinates;
 use p256::elliptic_curve::sec1::ToSec1Point;
 use p256::elliptic_curve::subtle::ConstantTimeEq;
 use p256::elliptic_curve::Field;
+use p256::elliptic_curve::Generate as _;
 use p256::{ProjectivePoint, PublicKey, Scalar};
 use rand_core::CryptoRng;
 use serde::{Deserialize, Serialize};

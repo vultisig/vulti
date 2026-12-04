@@ -5,12 +5,12 @@ use vulti_core::vault::GroupPublic;
 mod common;
 
 use common::{dkg, login, reshare, shares, MEMBERS};
-use vulti_core::rng::OsRng;
 use std::collections::BTreeMap;
 use vulti_core::emergency::{
     decoy_emergency_key, export_members, is_emergency_key, open_emergency_key, seal_emergency_key,
     EMERGENCY_ID, EXPORT_MEMBERS,
 };
+use vulti_core::rng::OsRng;
 use vulti_core::sharing::KeyShare;
 use vulti_core::unlock::partial_unlock;
 use vulti_core::vault::{Entry, VaultPublic};

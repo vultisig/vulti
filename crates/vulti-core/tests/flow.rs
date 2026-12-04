@@ -3,8 +3,8 @@
 mod common;
 
 use common::{login, reshare, shares, CTX, MEMBERS};
-use vulti_core::rng::OsRng;
 use std::collections::BTreeMap;
+use vulti_core::rng::OsRng;
 use vulti_core::sharing::{dkg_deal, dkg_finalize, reshare_deal, reshare_finalize, KeyShare};
 use vulti_core::unlock::partial_unlock;
 use vulti_core::vault::{Entry, VaultPublic};
