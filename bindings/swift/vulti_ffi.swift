@@ -3697,9 +3697,8 @@ open class SetupSession: SetupSessionProtocol, @unchecked Sendable {
         return try! rustCall { uniffi_vulti_ffi_fn_clone_setupsession(self.handle, $0) }
     }
     /**
-     * Three-device setup: members 1, 2 and 3. Version 1 until the
-     * emergency key has its version 3 form; the bindings' tests set up
-     * version 3 already.
+     * Three-device setup: members 1, 2 and 3, a version 3 (post-quantum)
+     * vault.
      */
 public convenience init(deviceId: UInt8, context: Data)throws  {
     let handle =
@@ -11287,15 +11286,17 @@ public func decoyEmergencyCode(epoch: UInt32, passphrase: String, vaultName: Str
 /**
  * What Export emergency key shows in the decoy vault: the same kind of
  * text, under the same rules, holding a share of nothing. `epoch` is the
- * epoch a real export would have given (the current one + 1).
+ * epoch a real export would have given (the current one + 1); `v3`: the
+ * vault is version 3 (`KeyShare.is_v3`), whose key is longer.
  */
-public func decoyEmergencyKey(epoch: UInt32, passphrase: String, vaultName: String)throws  -> String  {
+public func decoyEmergencyKey(epoch: UInt32, passphrase: String, vaultName: String, v3: Bool = false)throws  -> String  {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
         uniffiCallStatus in
     uniffi_vulti_ffi_fn_func_decoy_emergency_key(
         FfiConverterUInt32.lower(epoch),
         FfiConverterString.lower(passphrase),
-        FfiConverterString.lower(vaultName),uniffiCallStatus
+        FfiConverterString.lower(vaultName),
+        FfiConverterBool.lower(v3),uniffiCallStatus
     )
 })
 }
@@ -11356,6 +11357,19 @@ public func deviceEntry(seen: DeviceSeen) -> Entry  {
         uniffiCallStatus in
     uniffi_vulti_ffi_fn_func_device_entry(
         FfiConverterTypeDeviceSeen_lower(seen),uniffiCallStatus
+    )
+})
+}
+/**
+ * What the decoy vault sends and keeps where a real export has a share
+ * sealed under the picture key (`HiddenPicture.seal`): random bytes of
+ * the same length. `v3`: the vault is version 3 (`KeyShare.is_v3`).
+ */
+public func emergencyDecoySealed(v3: Bool = false) -> Data  {
+    return try!  FfiConverterData.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_emergency_decoy_sealed(
+        FfiConverterBool.lower(v3),uniffiCallStatus
     )
 })
 }
@@ -12420,7 +12434,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_decoy_emergency_code() != 36258) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_func_decoy_emergency_key() != 44028) {
+    if (uniffi_vulti_ffi_checksum_func_decoy_emergency_key() != 37412) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_decoy_entry() != 36061) {
@@ -12436,6 +12450,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_device_entry() != 1563) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_emergency_decoy_sealed() != 38849) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_emergency_device_id() != 34178) {
@@ -12993,7 +13010,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_constructor_sessionresponder_new() != 264) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_constructor_setupsession_new() != 49016) {
+    if (uniffi_vulti_ffi_checksum_constructor_setupsession_new() != 6797) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_constructor_setupsession_one_device() != 27172) {

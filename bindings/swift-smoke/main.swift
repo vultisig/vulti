@@ -41,7 +41,7 @@ for me in ids {
     shares.append(try sessions[Int(me) - 1].finalize(dealings: dealings, sharesForMe: mine))
 }
 check(shares[0].vaultPublicKey() == shares[2].vaultPublicKey(), "three devices agree on the vault key")
-check(shares[0].vaultPublicKey().count == 65, "vault key is X9.63")
+check(shares[0].isV3() && shares[0].vaultPublicKey().count == 97, "a new vault is version 3: its key is P-384, X9.63")
 
 // --- add while locked, then full unlock with devices 1 + 2 ---
 let vault = try Vault.fromBytes(bytes: try Vault.create(share: shares[0]).toBytes())
@@ -99,7 +99,7 @@ let emShares = try ([1, 2, 3, emergencyDeviceId()] as [UInt8]).map { me in
                           sharesForMe: Dictionary(uniqueKeysWithValues: try zip(ids, em).map { ($0, try $1.shareFor(recipient: me)) }))
 }
 let emQR = try sealEmergencyKey(share: emShares[3], passphrase: "lantern 42 river", vaultName: "main")
-check(isEmergencyKey(text: emQR) && emQR.count == 172, "the emergency key is a \(emQR.count)-character QR")
+check(isEmergencyKey(text: emQR) && emQR.count == 268, "the emergency key is a \(emQR.count)-character QR")
 let opened4 = try EmergencyKey.open(text: emQR, passphrase: "lantern 42 river")
 check(try unlock(emShares[1], try opened4.shareFor(own: emShares[1])).openEntry(sealed: sealed) == entry,
       "the emergency key and one device unlock")
@@ -112,12 +112,9 @@ do { _ = try opened4.shareFor(own: fresh[0]); check(false, "old epoch") } catch 
 do { _ = try sealEmergencyKey(share: emShares[3], passphrase: " Main  Vault one", vaultName: "main vault one"); check(false, "name") } catch {
     check(true, "the vault's name is refused as the passphrase")
 }
-let pictureKey = try EmergencyPicture.fromShare(share: emShares[3])
-let picture = pictureKey.render(size: 600)
-check(picture.count == 600 * 600 * 4, "the picture is RGBA")
-let fromPicture = try EmergencyKey.fromPicture(rgba: picture, width: 600, height: 600)
-check(try unlock(emShares[2], try fromPicture.shareFor(own: emShares[2])).openEntry(sealed: sealed) == entry,
-      "the picture, with no passphrase, and one device unlock")
+// A version 3 vault's picture key seals the key's share for the devices to keep.
+check(try HiddenPicture().seal(share: emShares[3]).count == emergencyDecoySealed(v3: true).count,
+      "the picture key seals the share; the decoy's is as long")
 do { _ = try EmergencyKey.fromPicture(rgba: Data(repeating: 128, count: 300 * 300 * 4), width: 300, height: 300); check(false, "empty") } catch VultiError.Other {
     check(true, "an image with no key in it is refused")
 }

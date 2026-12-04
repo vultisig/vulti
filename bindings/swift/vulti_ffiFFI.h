@@ -1143,7 +1143,7 @@ RustBuffer uniffi_vulti_ffi_fn_func_decoy_emergency_code(uint32_t epoch, RustBuf
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DECOY_EMERGENCY_KEY
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DECOY_EMERGENCY_KEY
-RustBuffer uniffi_vulti_ffi_fn_func_decoy_emergency_key(uint32_t epoch, RustBuffer passphrase, RustBuffer vault_name, RustCallStatus *_Nonnull out_status
+RustBuffer uniffi_vulti_ffi_fn_func_decoy_emergency_key(uint32_t epoch, RustBuffer passphrase, RustBuffer vault_name, int8_t v3, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DECOY_ENTRY
@@ -1172,6 +1172,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_default_vault_name(RustCallStatus *_Nonnull 
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DEVICE_ENTRY
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_DEVICE_ENTRY
 RustBuffer uniffi_vulti_ffi_fn_func_device_entry(RustBuffer seen, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_EMERGENCY_DECOY_SEALED
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_EMERGENCY_DECOY_SEALED
+RustBuffer uniffi_vulti_ffi_fn_func_emergency_decoy_sealed(int8_t v3, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_EMERGENCY_DEVICE_ID
@@ -1942,6 +1947,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_default_vault_name(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_DEVICE_ENTRY
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_DEVICE_ENTRY
 uint16_t uniffi_vulti_ffi_checksum_func_device_entry(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_EMERGENCY_DECOY_SEALED
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_EMERGENCY_DECOY_SEALED
+uint16_t uniffi_vulti_ffi_checksum_func_emergency_decoy_sealed(void
     
 );
 #endif

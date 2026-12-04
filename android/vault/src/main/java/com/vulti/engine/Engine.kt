@@ -1922,10 +1922,10 @@ class Engine(
             val made: Outcome
             if (passphrase != null) {
                 made = Outcome.EmergencyKeyMade(emergency?.let { sealEmergencyKey(it, passphrase, name) }
-                    ?: decoyEmergencyKey(current.epoch() + 1u, passphrase, name))
+                    ?: decoyEmergencyKey(current.epoch() + 1u, passphrase, name, current.isV3()))
             } else {
                 val picture = HiddenPicture()
-                val sealed = emergency?.let { picture.seal(it) } ?: Emergency.decoySealed()
+                val sealed = emergency?.let { picture.seal(it) } ?: Emergency.decoySealed(current.isV3())
                 commit["sealed_key"] = B64.encode(sealed)
                 newShare = newShare?.withSealedKey(sealed)
                 if (emergency == null) decoyPicture = picture

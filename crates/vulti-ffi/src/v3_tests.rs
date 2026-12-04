@@ -202,3 +202,64 @@ fn a_version_1_vault_migrates_with_its_records_and_decoy() {
         .migrate_to_v3(&new_vault, &new_log, None, None, &shares[&1])
         .is_err());
 }
+
+/// Devices 1, 2 and 3 export an emergency key: shares for 1, 2, 3 and 4.
+fn export(shares: &BTreeMap<u8, Arc<KeyShare>>) -> BTreeMap<u8, Arc<KeyShare>> {
+    let all = vec![1, 2, 3];
+    let sessions: Vec<_> = all
+        .iter()
+        .map(|p| (*p, ReshareSession::new(&shares[p], all.clone()).unwrap()))
+        .collect();
+    let dealings: Vec<_> = sessions.iter().map(|(_, s)| s.dealing().unwrap()).collect();
+    let old = shares[&1].public_shares().unwrap();
+    emergency_members(all.clone())
+        .into_iter()
+        .map(|me| {
+            let for_me = sessions
+                .iter()
+                .map(|(p, s)| (*p, s.share_for(me).unwrap()))
+                .collect();
+            let s =
+                emergency_finalize(me, old.clone(), all.clone(), dealings.clone(), for_me).unwrap();
+            (me, saved(&s))
+        })
+        .collect()
+}
+
+#[test]
+fn a_version_3_emergency_key_and_one_device_open_the_vault() {
+    let shares = setup(true);
+    let made = create_vault_unlocked(&shares[&1]).unwrap();
+    let log = VaultLog::new();
+    log.add(made.unlocked.seal_entry(&made.vault, login(3)).unwrap());
+    let new = export(&shares);
+    assert_eq!(new.keys().copied().collect::<Vec<_>>(), [1, 2, 3, 4]);
+
+    // The QR, under a passphrase.
+    let qr = seal_emergency_key(&new[&4], "lantern 42 river".into(), "main".into()).unwrap();
+    assert!(is_emergency_key(qr.clone()));
+    assert_eq!(qr.len(), 268);
+    let key = EmergencyKey::open(qr, "lantern 42 river".into()).unwrap();
+    assert_eq!(key.epoch(), new[&2].epoch());
+    let four = key.share_for(&new[&2]).unwrap();
+    let u = unlock(&made.vault, &new[&2], &four).unwrap();
+    assert_eq!(hosts(&u, &made.vault, &log), ["site3.com"]);
+    // Not with a share of before the export.
+    assert!(key.share_for(&shares[&2]).is_err());
+
+    // The hidden picture: its key opens the share each device keeps.
+    let picture = HiddenPicture::new();
+    let sealed = picture.seal(&new[&4]).unwrap();
+    let three = saved(&new[&3].with_sealed_key(sealed));
+    let hidden = EmergencyKey(Opened::Hidden(
+        vulti_core::emergency::HiddenKey::from_bytes(&picture.bytes()).unwrap(),
+    ));
+    let four = hidden.share_for(&three).unwrap();
+    let u = unlock(&made.vault, &three, &four).unwrap();
+    assert_eq!(hosts(&u, &made.vault, &log), ["site3.com"]);
+
+    // The decoy vault's key looks the same.
+    let decoy = decoy_emergency_key(5, "lantern 42 river".into(), "main".into(), true).unwrap();
+    assert_eq!(decoy.len(), 268);
+    assert!(EmergencyKey::open(decoy, "lantern 42 river".into()).is_ok());
+}

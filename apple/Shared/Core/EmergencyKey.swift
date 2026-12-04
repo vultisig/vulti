@@ -92,10 +92,12 @@ enum EmergencyKeys {
 
     /// The QR text a real export shows, or in the decoy vault the same kind
     /// of text holding a share of nothing.
-    static func seal(_ share: KeyShare?, decoyEpoch: UInt32, passphrase: String, name: String) throws -> String {
+    /// `v3`: the vault is version 3, whose key is longer (the decoy's too).
+    static func seal(_ share: KeyShare?, decoyEpoch: UInt32, v3: Bool = false, passphrase: String,
+                     name: String) throws -> String {
         if let why = problem(passphrase, name: name) { throw EmergencyError.passphrase(why) }
         if let share { return try sealEmergencyKey(share: share, passphrase: passphrase, vaultName: name) }
-        return try decoyEmergencyKey(epoch: decoyEpoch, passphrase: passphrase, vaultName: name)
+        return try decoyEmergencyKey(epoch: decoyEpoch, passphrase: passphrase, vaultName: name, v3: v3)
     }
 
     /// A one-device vault's code: share 4 and share 5 sealed under the
@@ -111,10 +113,8 @@ enum EmergencyKeys {
 
     /// What the decoy vault sends where a real export sends a sealed share:
     /// random bytes of the same length (format 1).
-    static func decoySealed() -> Data {
-        var d = Wire.random(65)
-        d[d.startIndex] = 1
-        return d
+    static func decoySealed(v3: Bool) -> Data {
+        emergencyDecoySealed(v3: v3)
     }
 
     /// The key in a picture the user chose (any image file), with no
@@ -280,11 +280,12 @@ enum EmergencyHost {
             var decoyPicture: HiddenPicture?
             switch form {
             case .qr(let passphrase):
-                made = .qr(try EmergencyKeys.seal(key, decoyEpoch: stored.share.epoch() + 1, passphrase: passphrase,
+                made = .qr(try EmergencyKeys.seal(key, decoyEpoch: stored.share.epoch() + 1,
+                                                  v3: stored.share.isV3(), passphrase: passphrase,
                                                   name: stored.name))
             case .picture:
                 let picture = HiddenPicture()
-                let sealed = try key.map { try picture.seal(share: $0) } ?? EmergencyKeys.decoySealed()
+                let sealed = try key.map { try picture.seal(share: $0) } ?? EmergencyKeys.decoySealed(v3: stored.share.isV3())
                 commit["sealed_key"] = Wire.b64(sealed)
                 mine = mine?.withSealedKey(sealed: sealed)
                 if mine == nil { decoyPicture = picture }

@@ -827,6 +827,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_device_entry(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_emergency_decoy_sealed(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_emergency_device_id(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_emergency_finalize(
@@ -1574,7 +1576,7 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_decoy_emergency_code(`epoch`: Int,`passphrase`: RustBuffer.ByValue,`vaultName`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
-    external fun uniffi_vulti_ffi_fn_func_decoy_emergency_key(`epoch`: Int,`passphrase`: RustBuffer.ByValue,`vaultName`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    external fun uniffi_vulti_ffi_fn_func_decoy_emergency_key(`epoch`: Int,`passphrase`: RustBuffer.ByValue,`vaultName`: RustBuffer.ByValue,`v3`: Byte,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_decoy_entry(`state`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1585,6 +1587,8 @@ internal object UniffiLib {
     external fun uniffi_vulti_ffi_fn_func_default_vault_name(uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_device_entry(`seen`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_emergency_decoy_sealed(`v3`: Byte,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_emergency_device_id(uniffi_out_err: Pointer, 
     ): Int
@@ -1898,7 +1902,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_decoy_emergency_code() and 0xFFFF) != 36258) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_func_decoy_emergency_key() and 0xFFFF) != 44028) {
+    if ((lib.uniffi_vulti_ffi_checksum_func_decoy_emergency_key() and 0xFFFF) != 37412) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_decoy_entry() and 0xFFFF) != 36061) {
@@ -1914,6 +1918,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_device_entry() and 0xFFFF) != 1563) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_emergency_decoy_sealed() and 0xFFFF) != 38849) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_emergency_device_id() and 0xFFFF) != 34178) {
@@ -2471,7 +2478,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_constructor_sessionresponder_new() and 0xFFFF) != 264) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_constructor_setupsession_new() and 0xFFFF) != 49016) {
+    if ((lib.uniffi_vulti_ffi_checksum_constructor_setupsession_new() and 0xFFFF) != 6797) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_constructor_setupsession_one_device() and 0xFFFF) != 27172) {
@@ -8024,9 +8031,8 @@ open class SetupSession: Disposable, AutoCloseable, SetupSessionInterface
         this.cleanable = null
     }
     /**
-     * Three-device setup: members 1, 2 and 3. Version 1 until the
-     * emergency key has its version 3 form; the bindings' tests set up
-     * version 3 already.
+     * Three-device setup: members 1, 2 and 3, a version 3 (post-quantum)
+     * vault.
      */
     constructor(`deviceId`: kotlin.UByte, `context`: kotlin.ByteArray) :
         this(UniffiWithHandle, 
@@ -15525,9 +15531,10 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         /**
          * What Export emergency key shows in the decoy vault: the same kind of
          * text, under the same rules, holding a share of nothing. `epoch` is the
-         * epoch a real export would have given (the current one + 1).
+         * epoch a real export would have given (the current one + 1); `v3`: the
+         * vault is version 3 (`KeyShare.is_v3`), whose key is longer.
          */
-    @Throws(VultiException::class) fun `decoyEmergencyKey`(`epoch`: kotlin.UInt, `passphrase`: kotlin.String, `vaultName`: kotlin.String): kotlin.String {
+    @Throws(VultiException::class) fun `decoyEmergencyKey`(`epoch`: kotlin.UInt, `passphrase`: kotlin.String, `vaultName`: kotlin.String, `v3`: kotlin.Boolean = false): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VultiException) { _status ->
     UniffiLib.uniffi_vulti_ffi_fn_func_decoy_emergency_key(
@@ -15535,7 +15542,8 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         
         FfiConverterUInt.lower(`epoch`),
         FfiConverterString.lower(`passphrase`),
-        FfiConverterString.lower(`vaultName`),_status)
+        FfiConverterString.lower(`vaultName`),
+        FfiConverterBoolean.lower(`v3`),_status)
 }
     )
     }
@@ -15612,6 +15620,22 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
         
         FfiConverterTypeDeviceSeen.lower(`seen`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * What the decoy vault sends and keeps where a real export has a share
+         * sealed under the picture key (`HiddenPicture.seal`): random bytes of
+         * the same length. `v3`: the vault is version 3 (`KeyShare.is_v3`).
+         */ fun `emergencyDecoySealed`(`v3`: kotlin.Boolean = false): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_emergency_decoy_sealed(
+    
+        
+        FfiConverterBoolean.lower(`v3`),_status)
 }
     )
     }

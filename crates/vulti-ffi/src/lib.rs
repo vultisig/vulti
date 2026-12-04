@@ -1389,7 +1389,10 @@ impl KeyShare {
     pub fn with_sealed_key(&self, sealed: Vec<u8>) -> Arc<KeyShare> {
         let mut share = self.share.clone();
         each!(&mut share, s => s.sealed_key = Some(sealed));
-        Self::of(share)
+        Arc::new(Self {
+            share,
+            dealt_k: self.dealt_k,
+        })
     }
 
     /// Public description of the sharing. Not secret; sync it freely.
@@ -1562,12 +1565,11 @@ impl SetupSession {
 
 #[uniffi::export]
 impl SetupSession {
-    /// Three-device setup: members 1, 2 and 3. Version 1 until the
-    /// emergency key has its version 3 form; the bindings' tests set up
-    /// version 3 already.
+    /// Three-device setup: members 1, 2 and 3, a version 3 (post-quantum)
+    /// vault.
     #[uniffi::constructor]
     pub fn new(device_id: u8, context: Vec<u8>) -> Result<Arc<Self>> {
-        Self::make(device_id, context, &MEMBERS, false)
+        Self::make(device_id, context, &MEMBERS, true)
     }
 
     /// Two-device setup: members 1, 2 and the emergency key (4). The host
@@ -1883,11 +1885,12 @@ pub fn seal_emergency_key(
     vault_name: String,
 ) -> Result<String> {
     passphrase_ok(&passphrase, &vault_name)?;
-    Ok(vulti_core::emergency::seal_emergency_key(
-        share.v1()?,
-        &passphrase,
-        &mut OsRng,
-    )?)
+    Ok(match &share.share {
+        Share::V1(s) => vulti_core::emergency::seal_emergency_key(s, &passphrase, &mut OsRng)?,
+        Share::V3 { v3 } => {
+            vulti_core::emergency::seal_emergency_key_v3(v3, &passphrase, &mut OsRng)?
+        }
+    })
 }
 
 /// The code of a one-device vault: share 4 (`share`) and share 5 sealed
@@ -1924,15 +1927,29 @@ pub fn decoy_emergency_code(epoch: u32, passphrase: String, vault_name: String) 
 
 /// What Export emergency key shows in the decoy vault: the same kind of
 /// text, under the same rules, holding a share of nothing. `epoch` is the
-/// epoch a real export would have given (the current one + 1).
-#[uniffi::export]
-pub fn decoy_emergency_key(epoch: u32, passphrase: String, vault_name: String) -> Result<String> {
+/// epoch a real export would have given (the current one + 1); `v3`: the
+/// vault is version 3 (`KeyShare.is_v3`), whose key is longer.
+#[uniffi::export(default(v3 = false))]
+pub fn decoy_emergency_key(
+    epoch: u32,
+    passphrase: String,
+    vault_name: String,
+    v3: bool,
+) -> Result<String> {
     passphrase_ok(&passphrase, &vault_name)?;
-    Ok(vulti_core::emergency::decoy_emergency_key(
-        epoch,
-        &passphrase,
-        &mut OsRng,
-    )?)
+    Ok(if v3 {
+        vulti_core::emergency::decoy_emergency_key_v3(epoch, &passphrase, &mut OsRng)?
+    } else {
+        vulti_core::emergency::decoy_emergency_key(epoch, &passphrase, &mut OsRng)?
+    })
+}
+
+/// What the decoy vault sends and keeps where a real export has a share
+/// sealed under the picture key (`HiddenPicture.seal`): random bytes of
+/// the same length. `v3`: the vault is version 3 (`KeyShare.is_v3`).
+#[uniffi::export(default(v3 = false))]
+pub fn emergency_decoy_sealed(v3: bool) -> Vec<u8> {
+    vulti_core::emergency::HiddenKey::decoy_sealed(v3, &mut OsRng)
 }
 
 /// The side, in pixels, of the emergency key's picture as the apps save it.
@@ -2041,7 +2058,10 @@ impl HiddenPicture {
     /// bytes every device of the export keeps with its own share
     /// (`KeyShare.with_sealed_key`), or a one-device code carries.
     pub fn seal(&self, share: &KeyShare) -> Result<Vec<u8>> {
-        Ok(self.0.seal(share.v1()?, &mut OsRng)?)
+        Ok(match &share.share {
+            Share::V1(s) => self.0.seal(s, &mut OsRng)?,
+            Share::V3 { v3 } => self.0.seal_v3(v3, &mut OsRng)?,
+        })
     }
 
     /// This key hidden in `rgba` (`width` x `height`, any size; the result
@@ -2176,11 +2196,16 @@ impl EmergencyKey {
     /// `StaleShare` if the key was replaced (a later export, Add device) or
     /// is another vault's.
     pub fn share_for(&self, own: &KeyShare) -> Result<Arc<KeyShare>> {
-        let share = match &self.0 {
-            Opened::Share(k) => k.share_for(own.v1()?)?,
-            Opened::Hidden(k) => k.share_for(own.v1()?)?,
-        };
-        Ok(KeyShare::of(Share::V1(share)))
+        Ok(KeyShare::of(match (&self.0, &own.share) {
+            (Opened::Share(k), Share::V1(own)) => Share::V1(k.share_for(own)?),
+            (Opened::Hidden(k), Share::V1(own)) => Share::V1(k.share_for(own)?),
+            (Opened::Share(k), Share::V3 { v3 }) => Share::V3 {
+                v3: k.share_for_v3(v3)?,
+            },
+            (Opened::Hidden(k), Share::V3 { v3 }) => Share::V3 {
+                v3: k.share_for_v3(v3)?,
+            },
+        }))
     }
 }
 

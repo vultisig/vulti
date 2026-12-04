@@ -45,8 +45,7 @@ object Emergency {
      * What the decoy vault sends where a real export sends a share sealed
      * under the picture key: random bytes of the same length (format 1).
      */
-    internal fun decoySealed(): ByteArray =
-        ByteArray(65).also { java.security.SecureRandom().nextBytes(it); it[0] = 1 }
+    internal fun decoySealed(v3: Boolean): ByteArray = emergencyDecoySealed(v3)
 
     /** The gallery of pictures to hide a key in (APP-UI.md): fixed, the same on every device. */
     val galleryCount: Int get() = emergencyGalleryCount().toInt()
