@@ -178,6 +178,9 @@
   .card h3 { font-size: 20px; margin: 10px 0 12px; }
   .card ul { padding-left: 20px; display: grid; gap: 8px; color: var(--muted); font-size: 16px; }
   .card ul b { color: var(--text); font-weight: 600; }
+  .setups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin: 0 0 40px; }
+  .setups .card p { margin: 0; color: var(--muted); font-size: 16px; }
+  @media (max-width: 800px) { .setups { grid-template-columns: 1fr; } }
   .term { margin-top: 16px; border-radius: 10px; background: #15120e; color: #efe6d8; font: 12.5px/1.6 var(--mono); padding: 14px 16px; overflow-x: auto; white-space: pre; }
   .term .c { color: #9c8f7c; } .term .p { color: #e3b46f; }
   .card .tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; padding: 0; list-style: none; }
@@ -237,8 +240,8 @@
   <div>
   <a class="new" href="#agents"><b>New</b>Your AI agent can change your passwords without seeing them</a>
   <h1>A private vault with no servers.</h1>
-  <p>Vulti is a private vault for passwords, passkeys, files, notes and 2FA codes, with no hosted servers and no master password.</p>
-  <p>The vault is stored only on your own devices, and it takes two of them together to open it, or one of them and your emergency key. A single lost device can't open the vault.</p>
+  <p>Vulti keeps your passwords, passkeys, files, notes and 2FA codes, with no servers and no master password.</p>
+  <p>The vault lives only on your devices: one, two or three of them. It takes two parts of its key to open, so a lost device on its own can't.</p>
   <a class="btn" href="#get">Download</a>
   <a class="link" href="#how">How setup works</a>
   <p class="credit">Built by the <a href="https://vultisig.com">Vultisig</a> team.</p>
@@ -252,16 +255,16 @@
   <div class="wrap">
     <a class="new" href="docs.html#changelog"><b>New release</b><span class="release">v0.1.9</span> · What's new</a>
     <h2>Built for AI agents</h2>
-    <p class="lede">Vulti comes with an MCP server. Claude Code, Codex, Grok or any other MCP client can work with your vault, within limits you set and can end at any time.</p>
+    <p class="lede">Vulti has an MCP server. Claude Code, Codex, Grok or any MCP client can work with your vault, within limits you set and can end at any time.</p>
     <div class="agents">
       <div class="card">
         <span class="tag">On your Mac</span>
         <h3>Have an agent change your passwords</h3>
         <ul>
-          <li>Password health counts your weak and reused passwords and gives you one prompt to paste into your agent.</li>
+          <li>Password health counts weak and reused passwords and gives you one prompt for your agent.</li>
           <li>Vulti asks which logins the agent may change, and for how long: 15 minutes to 2 hours.</li>
           <li><b>The agent never sees a password.</b> It drives your browser, and the Vulti extension fills the old and new passwords into that site only.</li>
-          <li>Each new password is saved in the vault before the site gets it, so a change that stops halfway is never lost.</li>
+          <li>Each new password is saved before the site gets it, so a change that stops halfway is never lost.</li>
           <li>About 2 minutes a login, mostly unattended.</li>
         </ul>
         <div class="term"><span class="c"># Claude Code</span>
@@ -275,9 +278,9 @@ claude mcp add --scope user vulti -- \
         <span class="tag">On a server</span>
         <h3>Give a bot its own logins</h3>
         <ul>
-          <li>A bot on its own server, like Grok bot or your agent on a VPS, joins the way a family member does: you share chosen logins and paste it your share code.</li>
+          <li>A bot on a server, like Grok bot or your agent on a VPS, joins like a family member: share chosen logins and paste it your share code.</li>
           <li>It can get, add and edit those logins over MCP. Its edits wait for your OK.</li>
-          <li><b>It never gets 2FA codes,</b> notes, files or anything you didn't share. Remove it in Sharing whenever you like.</li>
+          <li><b>It sees only what you share.</b> For a 2FA code it asks your devices. Remove it in Sharing any time.</li>
           <li>It syncs directly with your devices, from any network, with no account.</li>
         </ul>
         <div class="term"><span class="c"># on the server</span>
@@ -285,7 +288,7 @@ curl -fsSL https://github.com/vultisig/vulti/releases/\
 latest/download/vulti-agent-linux-x64.tar.gz | tar xz
 vulti-agent join '&lt;share code&gt;'
 vulti-agent mcp</div>
-        <ul class="tools"><li>vulti_list</li><li>vulti_get</li><li>vulti_add</li><li>vulti_edit</li><li>vulti_generate_password</li><li>vulti_need_code</li></ul>
+        <ul class="tools"><li>vulti_list</li><li>vulti_get</li><li>vulti_add</li><li>vulti_edit</li><li>vulti_note</li><li>vulti_need_code</li></ul>
       </div>
     </div>
     <div class="examples">
@@ -300,7 +303,7 @@ vulti-agent mcp</div>
       </ul>
     </div>
     <figure class="diagram">
-      <svg viewBox="0 0 900 362" role="img" aria-label="On your Mac: the agent asks Vulti over MCP, you pick the logins, and the Vulti extension fills the passwords into the site, so they never pass through the agent. On a server: your devices share chosen logins with vulti-agent, the bot gets them over MCP and signs in to the site; it never gets 2FA codes or anything you didn't share, and its edits wait for your OK.">
+      <svg viewBox="0 0 900 362" role="img" aria-label="On your Mac: the agent asks Vulti over MCP, you pick the logins, and the Vulti extension fills the passwords into the site, so they never pass through the agent. On a server: your devices share chosen logins with vulti-agent, the bot gets them over MCP and signs in to the site; it gets only what you shared, and its edits wait for your OK.">
         <text class="d-s" x="20" y="22">ON YOUR MAC</text>
         <rect class="d-box" x="20" y="40" width="160" height="70" rx="12"/><text class="d-t" x="100" y="70" text-anchor="middle">AI agent</text><text class="d-s" x="100" y="90" text-anchor="middle">Claude Code, Codex…</text>
         <path class="d-line" d="M180 75h70m-8-6 8 6-8 6"/><text class="d-s" x="215" y="64" text-anchor="middle">MCP</text>
@@ -320,7 +323,7 @@ vulti-agent mcp</div>
         <rect class="d-box" x="500" y="240" width="170" height="70" rx="12"/><text class="d-t" x="585" y="270" text-anchor="middle">Bot</text><text class="d-s" x="585" y="290" text-anchor="middle">Grok bot, VPS agent</text>
         <path class="d-line" d="M670 275h70m-8-6 8 6-8 6"/><text class="d-s" x="705" y="264" text-anchor="middle">sign in</text>
         <rect class="d-box" x="745" y="240" width="135" height="70" rx="12"/><text class="d-t" x="812" y="270" text-anchor="middle">The site</text><text class="d-s" x="812" y="290" text-anchor="middle">shared login</text>
-        <text class="d-s" x="456" y="350" text-anchor="middle">no 2FA codes, nothing you didn't share; its edits wait for your OK</text>
+        <text class="d-s" x="456" y="350" text-anchor="middle">only what you shared; its edits wait for your OK</text>
       </svg>
     </figure>
   </div>
@@ -344,22 +347,22 @@ vulti-agent mcp</div>
   <div class="wrap">
     <h2>Features</h2>
     <ul class="list">
-      <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="8" cy="12" r="5"/><circle cx="16" cy="12" r="5"/></svg></span><b>Your devices are the key</b><span>The vault key is split into parts: three devices, two devices and an emergency key, or one device with a QR code and a picture key. Any two parts open the vault together.</span></li>
-      <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.5-8A6 6 0 0 1 18 9.5 4.3 4.3 0 0 1 17.5 18z"/><path d="M4 4l16 16"/></svg></span><b>No hosted servers</b><span>Your devices sync directly with each other, on the same network or from anywhere over an encrypted link. Vulti runs no servers and has no accounts.</span></li>
-      <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></span><b>Filling logins</b><span>A single device can fill the login for one site after Face ID, a fingerprint or the device PIN: AutoFill on iPhone and Mac, autofill in Android browsers, and the browser extension in Chrome, Edge, Brave and Firefox. The extension also fills payment cards while the vault is open, generates passwords, edits logins, and gets or saves a login's 2FA code on its page.</span></li>
+      <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="8" cy="12" r="5"/><circle cx="16" cy="12" r="5"/></svg></span><b>Your devices are the key</b><span>The key is split into parts: three devices, two and an emergency key, or one with a QR code and a picture key. Any two parts open the vault.</span></li>
+      <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.5-8A6 6 0 0 1 18 9.5 4.3 4.3 0 0 1 17.5 18z"/><path d="M4 4l16 16"/></svg></span><b>No hosted servers</b><span>Your devices sync directly, nearby or from anywhere over an encrypted link. No servers, no accounts.</span></li>
+      <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></span><b>Filling logins</b><span>One device fills one site's login after Face ID, a fingerprint or the PIN: AutoFill on iPhone and Mac, autofill on Android, and the extension in Chrome, Edge, Brave and Firefox. The extension also fills cards, generates passwords, edits logins, and gets or saves a login's 2FA code.</span></li>
       <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M14 9l2 2"/></svg></span><b>Passwords and passkeys</b><span>Vulti saves both and signs in with both. Passkeys work on iPhone, Mac and Android 14 or later. Each login keeps its earlier passwords and shows how often you use it, and on which device. Label logins with Vulti's labels or your own, and sort by label.</span></li>
       <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><b>2FA codes</b><span>Vulti keeps a site's code with its login and shows it only with two of your devices together, so one stolen phone is never both factors. A login can keep its code on one device if you prefer. People you share a login with ask your devices for its code.</span></li>
       <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5"/></svg></span><b>Files, cards and notes</b><span>Documents and photos in folders, payment cards, IDs, Wi‑Fi networks, secure notes and SSH keys go in the vault too. Scan a card or a Wi‑Fi code to add it, and join a saved network from your phone. A locked device can look up a card, but its CVV shows only on your other device. Photos are stored without their location or camera data.</span></li>
-      <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span><b>Save while locked</b><span>Any device can add a login or a file without unlocking: type it in, drop a file on the app, or send one from another app. It reaches your other devices and joins the vault at the next unlock.</span></li>
+      <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span><b>Save while locked</b><span>Add a login or a file without unlocking: type it, drop it on the app, or send it from another app. It joins the vault at the next unlock.</span></li>
       <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="12" height="14" rx="2"/><path d="M19 7v12a2 2 0 0 1-2 2H8" stroke-dasharray="3 3"/></svg></span><b>Decoy vault</b><span>Typing any name other than the vault's opens a decoy vault that holds only the logins you picked for it.</span></li>
       <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14c2.3 0 4 1.5 4.5 4"/></svg></span><b>Sharing</b><span>Share selected logins with family members' phones, other accounts on your computer, or an AI agent on its own server, from any network. They see those logins and their notes, can update and add to them, and ask you for a 2FA code. They can't see the rest of the vault.</span></li>
       <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3"/><path d="M18 3v4h-4M6 21v-4h4"/></svg></span><b>Lost device</b><span>The remaining device and your emergency key, or the two remaining devices, add a replacement, after which the lost device's part of the key no longer works.</span></li>
       <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/><path d="M5.6 5.6l3.9 3.9M14.5 14.5l3.9 3.9M18.4 5.6l-3.9 3.9M9.5 14.5l-3.9 3.9"/></svg></span><b>Emergency key</b><span>A backup part of the key, kept away from your devices: a QR code protected by a passphrase, or hidden in a picture you choose: a photo of your own, or one from Vulti's gallery. With one of your devices it opens the vault and lets you add new devices.</span></li>
       <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 21s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.6-7 10-7 10z"/></svg></span><b>Password health</b><span>Shows reused, weak and old passwords, and, if you turn it on, which ones appear in known breaches, checked without sending the password. Logins you haven't used in six months can be retired out of the way.</span></li>
-      <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg></span><b>Activity</b><span>Each vault lists its last 100 unlocks, lookups and changes with the device they happened on, so you can spot anything you didn't do.</span></li>
+      <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg></span><b>Activity</b><span>The last 100 unlocks, lookups and changes, each with its device, so you can spot anything you didn't do.</span></li>
       <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4v4M9 13h.01M15 13h.01"/></svg></span><b>AI agents</b><span>An MCP server lets your agent change the passwords you pick without seeing them, and a bot on its own server can use the logins you share with it. <a href="#agents">How it works</a></span></li>
       <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h13"/></svg></span><b>Password generator</b><span>Generates passwords of two to five random words and shows how long each would take to guess.</span></li>
-      <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v3h16v-3"/></svg></span><b>Import and backup</b><span>Imports a CSV file from Apple Passwords, Safari or Chrome, or takes logins straight from Apple's Passwords app. Makes an encrypted backup that only your vault can open, and exports your passwords as a CSV file if you want to leave.</span></li>
+      <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v3h16v-3"/></svg></span><b>Import and backup</b><span>Import a CSV from Apple Passwords, Safari or Chrome, or straight from Apple's Passwords app. Encrypted backups that only your vault opens, and a CSV export if you want to leave.</span></li>
       <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg></span><b>Post-quantum encryption</b><span>Every key is hybrid, classical and post-quantum, so a vault stays closed even if today's elliptic curves are broken by a quantum computer or by new math. <a href="#quantum">How it works</a></span></li>
       <li><span class="fi" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg></span><b>Open source</b><span>The apps, the browser extension and the cryptography are public under the Apache 2.0 licence. Every platform uses the same Rust core. <a href="docs.html#components">What's inside</a></span></li>
     </ul>
@@ -369,7 +372,7 @@ vulti-agent mcp</div>
 <section id="local">
   <div class="wrap">
     <h2>How devices sync</h2>
-    <p class="muted">Most password managers keep an encrypted copy of your vault on their servers. Vulti's devices sync directly with each other. On the same network they connect over it. Apart, they connect through tailcat, an encrypted link from Tailscale that needs no account.</p>
+    <p class="muted">Most password managers keep a copy of your vault on their servers. Vulti's devices sync directly: over your own network, or through tailcat, an encrypted link from Tailscale with no account, when they're apart.</p>
     <figure class="diagram">
       <svg viewBox="0 0 900 270" role="img" aria-label="Other managers sync every device through a company server. Vulti devices sync directly with each other over the local network or tailcat.">
         <text class="d-s" x="20" y="24">OTHER PASSWORD MANAGERS</text>
@@ -394,8 +397,8 @@ vulti-agent mcp</div>
   <div class="wrap split">
     <div>
       <h2>The decoy vault</h2>
-      <p>You unlock by typing the vault's name. The correct name opens the real vault, and any other name opens a decoy that contains only the logins you chose for it.</p>
-      <p class="muted">The decoy has the same screens and settings as the real vault, and Vulti never reports a wrong name, so you can open the decoy if you are ever forced to unlock.</p>
+      <p>You unlock by typing the vault's name. The right name opens the real vault. Any other name opens a decoy with only the logins you chose for it.</p>
+      <p class="muted">The decoy looks the same and Vulti never reports a wrong name, so if you're ever forced to unlock, open the decoy.</p>
     </div>
     <div><div class="iphone"><picture class="shot"><source srcset="img/ios-unlock-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-unlock-light.png" alt="Vulti on an iPhone asking for the vault name" width="690" height="1500" loading="lazy"></picture></div></div>
   </div>
@@ -405,9 +408,9 @@ vulti-agent mcp</div>
   <div class="wrap split">
     <div>
       <h2>The emergency key</h2>
-      <p>A vault on two devices comes with a spare part of the key that you keep away from them. Bring your own picture and Vulti hides the key in it, or pick one from Vulti's gallery.</p>
-      <p class="muted">The picture keeps its look, with some added grain or texture. It still works after a screenshot, a crop, JPEG compression, or printing it and taking a photo of the print. Nothing in it says Vulti, and on its own it opens nothing: it takes one of your devices too.</p>
-      <p class="muted">If you lose a device, open the other one with the picture and add a replacement. Prefer a code? Use a QR code with a passphrase instead. A vault on one device gets both: the QR code, which you scan each time you open the vault, and a picture key as its spare.</p>
+      <p>A two-device vault comes with a spare part of the key, kept away from your devices. Vulti hides it in a picture of your own, or one from its gallery.</p>
+      <p class="muted">The picture keeps its look, with a little added grain. It still works after a screenshot, a crop, JPEG, or a photo of a print. Nothing in it says Vulti, and on its own it opens nothing.</p>
+      <p class="muted">Lose a device? Open the other with the picture and add a replacement. Prefer a code? Use a QR code with a passphrase. A one-device vault gets both: the QR code to scan each time it opens, and a picture key as its spare.</p>
     </div>
     <div class="pair"><div class="iphone"><picture class="shot"><source srcset="img/ios-keypick-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-keypick-light.png" alt="Vulti on an iPhone: choose a picture to hide the emergency key in, with Upload a picture and a gallery" width="690" height="1500" loading="lazy"></picture></div><div class="iphone"><picture class="shot"><source srcset="img/ios-key-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-key-light.png" alt="Vulti on an iPhone showing a picture with the emergency key hidden in it, with Save image and Save to Files" width="690" height="1500" loading="lazy"></picture></div></div>
   </div>
@@ -416,14 +419,19 @@ vulti-agent mcp</div>
 <section id="how">
   <div class="wrap">
     <h2>Setting it up</h2>
+    <div class="setups">
+      <div class="card"><span class="tag">1 device</span><h3>Just one</h3><p>Your phone or computer, a QR code you scan each time it opens, and a picture key as the spare.</p></div>
+      <div class="card"><span class="tag">2 devices</span><h3>Phone and computer</h3><p>Both devices open it, or one of them with the emergency key you keep somewhere safe.</p></div>
+      <div class="card"><span class="tag">3 devices</span><h3>No spare to keep</h3><p>Any two of the three open it. Lose one, and the other two add a replacement.</p></div>
+    </div>
     <div class="how">
       <div>
     <ol class="steps">
-      <li>Create the vault on any of your devices and give it a name.</li>
-      <li>Scan its QR code with your other device. Each device makes its own part of the key.</li>
-      <li>Save the emergency key that setup makes, as a picture or a passphrase-protected QR code, somewhere away from your devices, and let Vulti check the copy. Or choose three devices and add the third the same way, or one device with a QR code and a picture key.</li>
-      <li>Unlock by scanning a QR code on one device with another. The two don't need to be on the same network.</li>
-      <li>For everyday logins, one device fills a single site after Face ID or a fingerprint.</li>
+      <li>Create the vault on any device, give it a name, and choose one, two or three devices.</li>
+      <li>Scan its QR code with each other device. Each makes its own part of the key.</li>
+      <li>Save the emergency key, as a picture or a QR code, away from your devices, and let Vulti check it.</li>
+      <li>Unlock by scanning a QR code on one device with another, on any network.</li>
+      <li>For everyday logins, one device fills one site after Face ID or a fingerprint.</li>
     </ol>
       <div>
     <div class="rig" id="rig">
