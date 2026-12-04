@@ -415,7 +415,7 @@ impl VaultPublic {
         k: &p256::Scalar,
         rng: &mut impl CryptoRngCore,
     ) -> Result<(Self, UnlockedVault)> {
-        Self::create_v3_with(vault3::Keys::random(rng)?, group_public, k, rng)
+        Self::create_v3_with(vault3::Keys::random(rng)?.with_k(k), group_public, k, rng)
     }
 
     fn create_v3_with(
@@ -533,8 +533,9 @@ impl VaultPublic {
         let x_r = combine(shares, &vault3::challenge(&wrapped)?, partials)?;
         let mut k = pq_share::interpolate(ks)?;
         let m = vault3::unwrap(&wrapped, &x_r, &k, &shares.group_public);
+        let keys = m.and_then(vault3::Keys::from_m).map(|keys| keys.with_k(&k));
         k.zeroize();
-        UnlockedVault::checked_v3(vault3::Keys::from_m(m?)?, self)
+        UnlockedVault::checked_v3(keys?, self)
     }
 }
 
@@ -604,8 +605,9 @@ impl VaultPublic {
         let mut k = pq_share::interpolate(&ks)?;
         let m = vault3::unwrap(wrapped_m, &x_r, &k, &a.public.group_public)
             .map_err(|_| Error::OtherVault);
+        let keys = m.and_then(vault3::Keys::from_m).map(|keys| keys.with_k(&k));
         k.zeroize();
-        let keys = vault3::Keys::from_m(m?)?;
+        let keys = keys?;
         let vault = Self::V3(VaultV3::new(&keys.public(), wrapped_m));
         Ok((vault, UnlockedVault::from_keys(Keys::V3(Box::new(keys)))))
     }
@@ -769,17 +771,17 @@ impl UnlockedVault {
     }
 
     /// [`Self::create_decoy`] for a version 3 vault: the decoy's `m` comes
-    /// from this one's, wrapped under the same `x` and `k`, so the dealer
-    /// (which knows `k`) makes it.
+    /// from this one's, wrapped under the same `x` and the `k` this
+    /// session learned when it was made or unlocked.
     pub fn create_decoy_v3(
         &self,
         group_public: &p384::PublicKey,
-        k: &p256::Scalar,
         rng: &mut impl CryptoRngCore,
     ) -> Result<VaultPublic> {
         match &self.keys {
             Keys::V3(keys) => {
-                Ok(VaultPublic::create_v3_with(keys.decoy()?, group_public, k, rng)?.0)
+                let k = keys.k.ok_or(Error::Malformed)?;
+                Ok(VaultPublic::create_v3_with(keys.decoy()?, group_public, &k, rng)?.0)
             }
             Keys::V1 { .. } => Err(Error::Malformed),
         }

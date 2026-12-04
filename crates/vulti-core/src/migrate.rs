@@ -73,7 +73,7 @@ pub fn migrate(
     let group = shares[0].public.group_public;
     let made = VaultPublic::create_v3(&group, &k, rng).and_then(|(v, u)| {
         let d = match &old_decoy {
-            Some(_) => Some(u.create_decoy_v3(&group, &k, rng)?),
+            Some(_) => Some(u.create_decoy_v3(&group, rng)?),
             None => None,
         };
         Ok((v, u, d))

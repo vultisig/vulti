@@ -183,7 +183,7 @@ fn the_decoy_is_a_vault_of_its_own_under_the_same_keys() {
     let (shares, k) = setup();
     let group = shares[0].public.group_public;
     let (real, u) = VaultPublic::create_v3(&group, &k, &mut OsRng).unwrap();
-    let decoy = u.create_decoy_v3(&group, &k, &mut OsRng).unwrap();
+    let decoy = u.create_decoy_v3(&group, &mut OsRng).unwrap();
     assert!(u.open_decoy(&decoy).is_ok());
     // Any two devices unlock the decoy like the real vault.
     assert!(unlock(&decoy, &shares[1], &shares[2]).is_ok());
@@ -198,7 +198,7 @@ fn the_activity_box_seals_to_the_hybrid_key() {
     let (shares, k) = setup();
     let group = shares[0].public.group_public;
     let (real, u) = VaultPublic::create_v3(&group, &k, &mut OsRng).unwrap();
-    let decoy = u.create_decoy_v3(&group, &k, &mut OsRng).unwrap();
+    let decoy = u.create_decoy_v3(&group, &mut OsRng).unwrap();
     let mut b = ActivityBox::new(&mut OsRng);
     assert_eq!(b.to_bytes().len(), BOX_SIZE);
     b.set_decoy(&u, &decoy, &[]).unwrap();

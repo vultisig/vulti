@@ -59,11 +59,18 @@ pub(crate) struct Keys {
     pub retire_pq: PqIdentity,
     pub author: [u8; 32],
     pub codes: [u8; 32],
+    /// The Shamir key `k`, when this session knows it: the dealer, or a
+    /// device that unlocked (it interpolates `k` from two shares). Lets an
+    /// unlocked session make the decoy vault, as a version 1 one does.
+    pub k: Option<p256::Scalar>,
 }
 
 impl Drop for Keys {
     fn drop(&mut self) {
         self.m.zeroize();
+        if let Some(k) = self.k.as_mut() {
+            k.zeroize();
+        }
         self.author.zeroize();
         self.codes.zeroize();
     }
@@ -85,6 +92,7 @@ impl Keys {
             retire_pq,
             author: hkdf32(&m, b"vulti/author-key/v3"),
             codes: hkdf32(&m, b"vulti/code-piece-key/v3"),
+            k: None,
             m,
         })
     }
@@ -97,7 +105,14 @@ impl Keys {
 
     /// The decoy vault's keys: one-way, they say nothing about these.
     pub fn decoy(&self) -> Result<Self> {
-        Self::from_m(hkdf32(&self.m, b"vulti/decoy/v3"))
+        let mut d = Self::from_m(hkdf32(&self.m, b"vulti/decoy/v3"))?;
+        d.k = self.k;
+        Ok(d)
+    }
+
+    pub fn with_k(mut self, k: &p256::Scalar) -> Self {
+        self.k = Some(*k);
+        self
     }
 
     pub fn public(&self) -> PublicParts {

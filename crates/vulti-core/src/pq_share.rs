@@ -67,6 +67,55 @@ pub fn reshare_part(
     out
 }
 
+/// A dealer's polynomial for `k`, kept until each member's share is sent
+/// ([`Self::share_for`]): a setup's dealer, or a reshare's participant.
+pub struct Poly(Vec<Scalar>);
+
+impl Drop for Poly {
+    fn drop(&mut self) {
+        self.0.iter_mut().for_each(|c| c.zeroize());
+    }
+}
+
+impl Poly {
+    /// Degree `threshold - 1`, `constant` at zero.
+    pub fn new(constant: Scalar, threshold: u8, rng: &mut impl CryptoRngCore) -> Result<Self> {
+        if threshold < 2 {
+            return Err(Error::BadThreshold);
+        }
+        let mut c = vec![constant];
+        for _ in 1..threshold {
+            c.push(Scalar::random(&mut *rng));
+        }
+        Ok(Self(c))
+    }
+
+    /// A reshare participant's: `λ_me · k_me` at zero.
+    pub fn reshare(
+        me: DeviceId,
+        k_me: &Scalar,
+        participants: &[DeviceId],
+        threshold: u8,
+        rng: &mut impl CryptoRngCore,
+    ) -> Result<Self> {
+        let mut weighted = lagrange_at_zero::<NistP256>(me, participants)? * k_me;
+        let p = Self::new(weighted, threshold, rng);
+        weighted.zeroize();
+        p
+    }
+
+    /// The share for `member`.
+    pub fn share_for(&self, member: DeviceId) -> Result<Scalar> {
+        let x = id_scalar::<NistP256>(member)?;
+        Ok(self.0.iter().rev().fold(Scalar::ZERO, |acc, c| acc * x + c))
+    }
+
+    /// The constant: the dealt `k` (a setup's dealer keeps it to wrap `m`).
+    pub fn constant(&self) -> Scalar {
+        self.0[0]
+    }
+}
+
 /// The new share from every participant's part for this member.
 pub fn sum(parts: &[Scalar]) -> Scalar {
     parts.iter().fold(Scalar::ZERO, |acc, p| acc + p)

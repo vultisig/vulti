@@ -1059,6 +1059,12 @@ impl Roster {
     /// they match, no device was fed a different roster or vault key by a
     /// compromised relay or first device.
     pub fn fingerprint(&self, vault_public: &PublicKey) -> String {
+        self.fingerprint_of(&enc(vault_public))
+    }
+
+    /// [`Self::fingerprint`] for a vault key given as its compressed SEC1
+    /// bytes: 33 (P-256) or 49 (P-384, a version 3 vault).
+    pub fn fingerprint_of(&self, vault_compressed: &[u8]) -> String {
         let mut h = Sha256::new();
         h.update(b"vulti/roster/v1");
         for (id, key) in &self.devices {
@@ -1069,7 +1075,7 @@ impl Roster {
                 h.update(pq.0);
             }
         }
-        h.update(enc(vault_public));
+        h.update(vault_compressed);
         let d = h.finalize();
         let n = u32::from_be_bytes(d[..4].try_into().unwrap()) % 100_000_000;
         format!("{:04} {:04}", n / 10_000, n % 10_000)
