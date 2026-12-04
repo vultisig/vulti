@@ -57,7 +57,15 @@ class SetupHost(
      * devices also the emergency key's share and the picture key (whose
      * picture the user may choose next), in memory only.
      */
-    class Created(val session: VaultSession, val emergency: KeyShare?, val picture: HiddenPicture? = null)
+    class Created(
+        val session: VaultSession, val emergency: KeyShare?, val picture: HiddenPicture? = null,
+        /**
+         * With [picture]: the other device's connection, still open for the
+         * key screens (APP-PROTOCOL.md "The picture on every device"). The
+         * caller closes it when they end.
+         */
+        val link: KeyLink? = null,
+    )
 
     /**
      * Runs the whole setup of the vault [at] was found for, which must hold
@@ -197,10 +205,14 @@ class SetupHost(
                 tcs = tcs.toMap()))
             decoySlot.save(VaultState(share.toBytes(), roster, decoy.toBytes(), VaultLog().toBytes()))
             vaults.setMain(vaultBytes)
+            val session = VaultSession(vault, log, created.unlocked, slot, vaults.blobs, decoySlot, activity = vaults)
+            // With a picture key the connection stays open through the key screens:
+            // a picture made, or a check passed, on one device counts on the other.
+            if (picture != null) return Created(session, emergency, picture, HostKeyLink(host))
             // Let `done` leave before the connections close.
             Thread.sleep(150)
             host.close()
-            return Created(VaultSession(vault, log, created.unlocked, slot, vaults.blobs, decoySlot, activity = vaults), emergency, picture)
+            return Created(session, emergency, picture)
         } catch (e: Throwable) {
             host.fail(if (e is CancelledException) "cancelled" else e.message ?: "setup failed")
             host.close()

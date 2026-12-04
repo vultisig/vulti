@@ -204,7 +204,8 @@ fun VultiApp(
                 Screen.SettingsPage -> SettingsScreen(state, a)
                 Screen.Health -> HealthScreen(state, a)
                 Screen.ExportKey -> ExportKeyScreen(state.minPassphrase, a)
-                Screen.SaveKey -> ExportKeyScreen(state.minPassphrase, a, setup = true, one = state.oneStep != null)
+                Screen.SaveKey -> ExportKeyScreen(state.minPassphrase, a, setup = true, one = state.oneStep != null,
+                    offerPicture = state.pictureOffered)
                 Screen.KeepBackup -> KeepBackupScreen(state, a)
                 Screen.SecondDevice -> SecondDeviceScreen(a)
                 Screen.AddVault -> AddVaultScreen(a)
@@ -218,6 +219,8 @@ fun VultiApp(
                 is Screen.HelpPage -> HelpScreen(s.kind, s.topic, a)
                 Screen.ImportPage -> ImportScreen(state.importSheet, a)
                 is Screen.KeyPicture -> KeyPictureScreen(s, state.checkingKey, a, state.oneStep)
+                is Screen.PictureMadeOn -> PictureMadeOnScreen(s.by, state.checkingKey, a)
+                is Screen.NoPictureHere -> NoPictureHereScreen(s.hint, a)
                 is Screen.OpenPicture -> OpenPictureScreen(a)
                 is Screen.RestoreOffer -> RestoreOfferScreen(s.error, a)
             }
@@ -1366,9 +1369,11 @@ const val ONE_PICTURE_WARNING = "With this device, this picture opens the vault,
  * Picture (no passphrase) or QR code (the passphrase twice), then Export.
  */
 @Composable
-private fun ExportKeyScreen(minPassphrase: Int, a: Actions, setup: Boolean = false, one: Boolean = false) = CenteredPage {
-    // One device: the QR code first (the picture key follows); no choice.
-    var picture by remember { mutableStateOf(!one) }
+private fun ExportKeyScreen(minPassphrase: Int, a: Actions, setup: Boolean = false, one: Boolean = false, offerPicture: Boolean = true) = CenteredPage {
+    // One device: the QR code first (the picture key follows); no choice. Setup without the
+    // picture key here (an older host, or it was made on the other device or its connection closed): the QR code only.
+    val choice = !one && (!setup || offerPicture)
+    var picture by remember(choice) { mutableStateOf(choice) }
     var pass by remember { mutableStateOf("") }
     var repeat by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -1389,7 +1394,7 @@ private fun ExportKeyScreen(minPassphrase: Int, a: Actions, setup: Boolean = fal
                 else -> "Replaces the current key. Needs every device"
             })
     }
-    if (!one) SingleChoiceSegmentedButtonRow {
+    if (choice) SingleChoiceSegmentedButtonRow {
         SegmentedButton(selected = picture, onClick = { picture = true }, shape = SegmentedButtonDefaults.itemShape(0, 2)) { Text("Picture") }
         SegmentedButton(selected = !picture, onClick = { picture = false }, shape = SegmentedButtonDefaults.itemShape(1, 2)) { Text("QR code") }
     }
@@ -1538,6 +1543,31 @@ private fun GalleryThumb(i: Int, a: Actions) {
  */
 @Composable
 private fun KeyDone(checking: Boolean, a: Actions) = Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    KeyDoneButton(checking, a)
+}
+
+/**
+ * The picture key was made on another device ([by]) first (APP-PROTOCOL.md
+ * "The picture on every device"): Done, or Check key where this run ends
+ * with the check (it reads the saved picture back).
+ */
+@Composable
+private fun PictureMadeOnScreen(by: String, checking: Boolean, a: Actions) = CenteredPage {
+    StatusIcon(Icons.CheckCircle, linkedGreen)
+    Guide("Picture key made on $by")
+    KeyDone(checking, a)
+}
+
+/** A guest whose connection closed before a picture key was made anywhere it knows of: Done. */
+@Composable
+private fun NoPictureHereScreen(hint: String, a: Actions) = CenteredPage {
+    Badge(Icons.Key)
+    Guide("No picture was made here", hint)
+    Primary("Done", { a.home() })
+}
+
+@Composable
+private fun KeyDoneButton(checking: Boolean, a: Actions) {
     if (checking) Primary("Check key", { a.checkKey() })
     else Primary("Done", { a.home() })
 }

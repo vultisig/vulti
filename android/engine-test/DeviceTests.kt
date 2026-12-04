@@ -656,9 +656,39 @@ fun emergencyTest(net: LocalNet) {
 
     // ---- the key as a picture: no passphrase ----
     val (pH, p1, p2) = phoneExport(a, listOf(b, c), "main", null)
-    val picture = (pH as? Outcome.EmergencyPictureMade)?.picture ?: error("picture export failed: $pH / $p1 / $p2")
-    check(p1 == Outcome.EmergencyMade && p2 == Outcome.EmergencyMade && listOf(a, b, c).all { epochsOf(it) == listOf(epoch0 + 2u, epoch0 + 2u) },
-        "picture export: the same three-device export, every share moves on; the picture key is shown on the host only ($pH / $p1 / $p2)")
+    val pm = pH as? Outcome.EmergencyPictureMade ?: error("picture export failed: $pH / $p1 / $p2")
+    val picture = pm.picture
+    val (g1, g2) = listOf(p1, p2).map { it as? Outcome.EmergencyPictureMade ?: error("picture export guest: $it") }
+    check(listOf(g1, g2).all { it.picture.bytes().contentEquals(picture.bytes()) && it.check == null && it.link?.isHost == false } &&
+        listOf(a, b, c).all { epochsOf(it) == listOf(epoch0 + 2u, epoch0 + 2u) },
+        "picture export: every share moves on; each guest gets the host's picture key (done's picture_key) for the same picture choice, no check with three devices ($pH / $p1 / $p2)")
+    check(pm.link?.isHost == true && pm.check == null && pm.link.isOpen && g1.link!!.isOpen && g2.link!!.isOpen,
+        "picture export: the connections stay open after done")
+    // ---- the picture on every device: made on a guest, passed on ----
+    run {
+        val hA = hear(pm); val h1 = hear(g1); val h2 = hear(g2)
+        // c is hiding a picture when b's comes: it keeps its key.
+        val cKey = g2.link!!.startHiding()
+        val bPng = makePicture(g1.link!!)
+        check(eventually { hA.made.toList() == listOf(b.name to true) && h2.made.toList() == listOf(b.name to false) } && h1.made.isEmpty(),
+            "picture_made: a guest's reaches the host and, passed on by it, the other guest (${hA.made} / ${h2.made})")
+        check(pm.link!!.picture == null && pm.link.dropped && pm.link.madeOn == b.name && g1.link!!.made && g1.link.picture != null &&
+            g2.link!!.picture != null && !g2.link.dropped,
+            "picture_made: the host, with no picture made, drops its picture key (\"Picture key made on ${b.name}\"); the one hiding keeps it")
+        val cPng = hiddenPng(cKey!!).also { g2.link!!.hidden(true) }
+        check(eventually { h1.made.toList() == listOf(c.name to false) && hA.made.toList() == listOf(b.name to true, c.name to false) } &&
+            g1.link!!.picture != null, "picture_made: the one that was hiding tells the others too; the device that made one keeps its key")
+        for ((d, png) in listOf(a to bPng, c to cPng)) {
+            val r = recoverFromPicture(d, png)
+            check(r.vault.entry(kept.id)?.password == "s3cret", "picture made on a guest: it opens the vault with ${d.name} (two pictures of one key both do)")
+            r.vault.lock()
+        }
+        // The host's key screens end: it closes every connection; each guest's picture key goes with its connection.
+        pm.link.close()
+        check(eventually { h1.closed && h2.closed } && g1.link!!.picture == null && g2.link!!.picture == null && !hA.closed && pm.link.picture == null,
+            "live only: the host's Done closes every connection; each guest drops its picture key")
+        g1.link!!.close(); g2.link!!.close()
+    }
     check(listOf(a, b, c).all { d -> throws<StaleKeyException> { recoverOn(d, qr1, pass) } }, "picture export: it replaces the QR code")
     val image = hiddenImage(picture)
     val png = pngOf(image)
@@ -687,9 +717,21 @@ fun emergencyTest(net: LocalNet) {
         NoKeyInPictureException().message == "This picture doesn't open a vault",
         "picture: an image with no key says \"This picture doesn't open a vault\"")
     val (qH, q1, q2) = phoneExport(b, listOf(a, c), "not the name", null)
-    val decoyPicture = (qH as? Outcome.EmergencyPictureMade)?.picture ?: error("decoy picture export failed: $qH")
-    check(q1 == Outcome.EmergencyMade && q2 == Outcome.EmergencyMade && listOf(a, b, c).all { epochsOf(it) == listOf(epoch0 + 2u, epoch0 + 2u) },
-        "decoy picture export: the same screens, nothing saved")
+    val qm = qH as? Outcome.EmergencyPictureMade ?: error("decoy picture export failed: $qH")
+    val decoyPicture = qm.picture
+    val (r1, r2) = listOf(q1, q2).map { it as? Outcome.EmergencyPictureMade ?: error("decoy picture export guest: $it") }
+    check(listOf(r1, r2).all { it.picture.bytes().contentEquals(decoyPicture.bytes()) && it.link?.isHost == false } &&
+        listOf(a, b, c).all { epochsOf(it) == listOf(epoch0 + 2u, epoch0 + 2u) },
+        "decoy picture export: the same screens, each guest handed the decoy picture key; nothing saved")
+    // ---- live only: the host's key screens end before any picture is made ----
+    run {
+        val dB = hear(qm); val d1 = hear(r1); val d2 = hear(r2)
+        qm.link!!.close()
+        check(eventually { d1.closed && d2.closed } && listOf(r1, r2).all { it.link!!.picture == null && !it.link.made && it.link.startHiding() == null } &&
+            r1.link!!.noPictureLine == "Make it on ${b.name}, or export the emergency key again" && !dB.closed && d1.made.isEmpty(),
+            "live only: a guest whose connection closes with no picture made drops its picture key: \"No picture was made here\" / \"${r1.link!!.noPictureLine}\"")
+        r1.link!!.close(); r2.link!!.close()
+    }
     check(throws<StaleKeyException> { recoverFromPicture(a, hiddenPng(decoyPicture)) },
         "decoy picture export: its picture reads as a key and opens no vault")
 
@@ -798,6 +840,18 @@ fun twoDeviceTest(net: LocalNet) {
     check(emB != null && emB.deviceId().toInt() == EMERGENCY_ID && emB.vaultPublicKey().contentEquals(em!!.vaultPublicKey()) && doneB.check != null,
         "two devices: the guest's outcome carries the key's share (id 4) of the vault, with its check")
     check(b.stored("two")!!.keyNotChecked(), "two devices: the guest sets the flag \"key not checked\" too")
+    // The connection stays open through the key screens; the guest holds the picture key while it does.
+    run {
+        val sH = hear(hosted); val sG = hear(doneB)
+        check(hosted.link?.isHost == true && doneB.link?.isHost == false && doneB.link.isOpen &&
+            doneB.link.picture?.bytes()?.contentEquals(hosted.picture!!.bytes()) == true,
+            "two devices: the connection stays open after done, the guest holding the picture key")
+        hosted.link!!.close()
+        check(eventually { sG.closed } && doneB.link!!.picture == null && !doneB.link.made && !sH.closed &&
+            doneB.link.noPictureLine == "Make it on your other device",
+            "two devices, live only: the host's key screens end; the guest, with no picture made, drops its picture key: \"No picture was made here\" / \"Make it on your other device\"")
+        doneB.link!!.close()
+    }
     // The guest ends unlocked, as the host: its share and the key's open the vault here, with no link.
     val openB = doneB.vault
     check(openB != null && !openB.isDecoy && openB.slot.state!!.keyNotChecked(),
@@ -881,7 +935,19 @@ fun twoDeviceTest(net: LocalNet) {
         // As a picture: its picture passes its check and opens nothing.
         val (pH, pG) = phoneExport(a, listOf(b), "not the name", null)
         val dp = pH as? Outcome.EmergencyPictureMade ?: error("decoy two-device picture export failed: $pH / $pG")
-        check(pG == Outcome.EmergencyMade && dp.check != null, "decoy two-device picture export: the same screens, with the check")
+        val dg = pG as? Outcome.EmergencyPictureMade
+        check(dg != null && dg.check != null && dp.check != null && dg.picture.bytes().contentEquals(dp.picture.bytes()),
+            "decoy two-device picture export: the same screens on both, each with the check, the guest handed the decoy picture key")
+        // The same messages as in the vault: the picture made on the guest, its check passed there.
+        val hH = hear(dp); val hG = hear(dg)
+        val gPng = makePicture(dg!!.link!!)
+        check(runCatching { dg.check!!.check(keyOfPicture(gPng)) }.isSuccess, "decoy two-device picture export: the guest's picture passes the guest's check")
+        dg.link.keyChecked()
+        check(eventually { hH.made.toList() == listOf(b.name to true) && hH.checked.toList() == listOf(b.name) } && hG.made.isEmpty() && dp.link!!.dropped,
+            "decoy two-device picture export: picture_made and key_checked reach the host as in the vault")
+        dp.link!!.close()
+        check(eventually { hG.closed }, "decoy two-device picture export: the host's Done closes the guest's connection")
+        dg.link.close(); dg.check!!.close()
         val dPng = hiddenPng(dp.picture)
         check(runCatching { dp.check!!.check(keyOfPicture(dPng)) }.isSuccess &&
             throws<NotThisVaultKeyException> { dp.check!!.check(keyOfPicture(hiddenPng(HiddenPicture()))) } &&
@@ -908,7 +974,8 @@ fun twoDeviceTest(net: LocalNet) {
     val (oD, outsE) = phoneSetup(d, listOf(e), "rec")
     val hd = oD as? Outcome.SetupHosted ?: error("second two-device setup failed: $oD")
     // The guest's key screens end at once: its key's share and the vault it opened go.
-    (outsE.single() as? Outcome.SetupDone)?.let { it.emergency?.destroy(); it.check?.close(); it.vault?.lock() }
+    (outsE.single() as? Outcome.SetupDone)?.let { it.link?.close(); it.emergency?.destroy(); it.check?.close(); it.vault?.lock() }
+    hd.link?.close()
     val recKept = hd.vault.add("rec.example", "r", "rpw", "")
     val qrR = sealEmergencyKey(hd.emergency!!, pass, "rec")
     hd.emergency!!.destroy(); hd.check!!.close(); hd.vault.lock()
@@ -928,17 +995,60 @@ fun twoDeviceTest(net: LocalNet) {
     f.lock(); e.lock()
     val (yH, yG) = phoneExport(f, listOf(e), "rec", null)
     val pic = yH as? Outcome.EmergencyPictureMade ?: error("export after recovery failed: $yH / $yG")
-    check(yG == Outcome.EmergencyMade && pic.check != null && listOf(e, f).all { membersOf(it.stored("rec")) == listOf(1, 2, 4) },
-        "two devices, recovery: the next export (both devices) makes it a two-device vault with a key")
-    val png = hiddenPng(pic.picture)
+    val gPic = yG as? Outcome.EmergencyPictureMade
+    check(gPic != null && gPic.check != null && pic.check != null && listOf(e, f).all { membersOf(it.stored("rec")) == listOf(1, 2, 4) },
+        "two devices, recovery: the next export (both devices) makes it a two-device vault with a key; the guest shows the picture choice too")
+    check(f.stored("rec")!!.keyNotChecked() && e.stored("rec")!!.keyUnchecked == null, "two-device picture export: the host keeps the flag \"key not checked\"")
+    // The picture made on the guest, which then runs the check; a pass there clears the host's flag.
+    val hF = hear(pic) { pic.check!!.savedElsewhere() }
+    val hE = hear(gPic)
+    val png = makePicture(gPic!!.link!!)
+    check(eventually { hF.made.toList() == listOf(e.name to true) } && pic.link!!.dropped && !gPic.link.dropped,
+        "two-device picture export: picture_made from the guest reaches the host, which drops its picture key (\"Picture key made on ${e.name}\", Check key)")
+    gPic.check!!.check(keyOfPicture(png))
+    gPic.link.keyChecked()
+    check(eventually { hF.checked.toList() == listOf(e.name) && !f.stored("rec")!!.keyNotChecked() } && hE.checked.isEmpty(),
+        "key_checked: the guest's passed check reaches the host, which clears its flag (\"Checked on ${e.name}\")")
+    // The host's check reads the saved picture back too, with no picture key in memory.
+    pic.check!!.check(keyOfPicture(png))
+    pic.link!!.close()
+    check(eventually { hE.closed }, "two-device picture export: the host's key screens end and close the guest's connection")
+    gPic.link.close(); gPic.check!!.close()
     val rr = recoverFromPicture(e, png, "rec")
-    check(rr.vault.entry(recKept.id)?.password == "rpw", "two devices, recovery: the new picture key opens it")
+    check(rr.vault.entry(recKept.id)?.password == "rpw", "two devices, recovery: the new picture key, made on the guest, opens it")
     rr.vault.lock()
     pic.check!!.close()
 }
 
 /** An export's guest got the host's QR [qr] to show, with no check (the host runs it). */
 private fun gotQr(o: Outcome, qr: String) = o is Outcome.EmergencyKeyMade && o.qr == qr && o.check == null
+
+/** What a picture key's link heard ("The picture on every device"); [onChecked] does what the app does with `key_checked`. */
+class Heard(private val onChecked: (String) -> Unit = {}) : PictureLink.Listener {
+    val made = java.util.concurrent.CopyOnWriteArrayList<Pair<String, Boolean>>()
+    val checked = java.util.concurrent.CopyOnWriteArrayList<String>()
+    @Volatile var closed = false
+    override fun onPictureMade(by: String, dropped: Boolean) { made += by to dropped }
+    override fun onKeyChecked(by: String) { checked += by; onChecked(by) }
+    override fun onClosed() { closed = true }
+}
+
+/** The picture key's link an outcome carries. */
+fun linkOf(o: Outcome?): PictureLink? = when (o) {
+    is Outcome.EmergencyPictureMade -> o.link
+    is Outcome.SetupHosted -> o.link
+    is Outcome.SetupDone -> o.link
+    else -> null
+}
+
+/** Starts [o]'s link with a [Heard] (as the app does when its key screens begin). */
+fun hear(o: Outcome?, onChecked: (String) -> Unit = {}): Heard = Heard(onChecked).also { linkOf(o)!!.start(it) }
+
+/** A picture made on [link]'s device: `hide` (gallery picture 1), as the picture key's screen does; its PNG. */
+fun makePicture(link: PictureLink): ByteArray {
+    val key = link.startHiding() ?: error("no picture key here")
+    return try { hiddenPng(key).also { link.hidden(true) } } catch (e: Throwable) { link.hidden(false); throw e }
+}
 
 // ------------------------------------------------------- rename hosted by a phone
 

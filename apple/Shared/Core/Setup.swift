@@ -36,6 +36,9 @@ enum SetupHost {
         var picture: HiddenPicture? = nil
         /// One device: share 5 sealed under `picture`, for the code.
         var sealedSpare: Data? = nil
+        /// Two devices: the picture key's live link to the guest, open
+        /// through the key screens (`PictureKeyLink`).
+        var link: PictureKeyLink? = nil
     }
 
     /// A one-device vault made but not saved yet: it is saved only once
@@ -255,9 +258,18 @@ enum SetupHost {
             else { doneMsg["partial"] = Wire.b64(try share.partialUnlock(challenge: try vault.unlockChallenge())) }
             for (_, ch) in guests { try ch.send(doneMsg) }
             try store.saveSetup(stored, decoy: decoy)
-            guests.forEach { $0.1.closeSoon() }
+            // Two devices: the connection stays open through the key
+            // screens, for the picture key ("The picture on every device").
+            var link: PictureKeyLink?
+            if let picture {
+                let l = PictureKeyLink(host: guests.map(\.1), key: picture, name: deviceName ?? DeviceNames.fallback, setup: true)
+                l.clearFlag = PictureKeyLink.flagClearer(store: store, vault: stored)
+                link = l
+            } else {
+                guests.forEach { $0.1.closeSoon() }
+            }
             hooks.progress(join.completed())
-            return Result(stored: stored, unlocked: created.unlocked, emergency: emergency, picture: picture)
+            return Result(stored: stored, unlocked: created.unlocked, emergency: emergency, picture: picture, link: link)
         } catch {
             if let offer { server.withdraw(offer) }
             relays.forEach { $0.cancel() }
@@ -343,6 +355,9 @@ enum SetupGuest {
         var hostPartial: Data? = nil
         /// Two devices: the picture key the host made (`SetupHost.Result`).
         var picture: HiddenPicture? = nil
+        /// Two devices with a picture key: the live link to the host, open
+        /// through the key screens (`PictureKeyLink`).
+        var link: PictureKeyLink? = nil
     }
 
     static func run(qr: String, name: String, slot: VaultSlot, decoySlot: VaultSlot? = nil, deviceName: String? = nil,
@@ -487,9 +502,19 @@ enum SetupGuest {
                                      names: NameBook(join.heard(except: me)),
                                      tcs: TailcatBook(tcs.filter { $0.key != me && roster[$0.key] != nil }), decoySlot: decoySlot,
                                      keyCheck: KeyCheckFlag(emergency != nil ? share.epoch() : nil))
-            ch.close()
+            // A picture key: the connection stays open through the key
+            // screens ("The picture on every device"). The caller saves the
+            // vault and sets the link's `clearFlag`.
+            var link: PictureKeyLink?
+            if let picture {
+                link = PictureKeyLink(guest: ch, key: picture, name: deviceName ?? DeviceNames.fallback,
+                                      hostName: join.heard(except: me)[1] ?? DeviceNames.fallback, setup: true)
+            } else {
+                ch.close()
+            }
             hooks.progress(join.completed())
-            return Result(stored: stored, decoy: decoy, emergency: emergency, hostPartial: hostPartial, picture: picture)
+            return Result(stored: stored, decoy: decoy, emergency: emergency, hostPartial: hostPartial, picture: picture,
+                          link: link)
         } catch {
             ch.fail(error.reason)
             throw error

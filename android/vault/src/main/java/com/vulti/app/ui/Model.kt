@@ -119,6 +119,8 @@ data class UiState(
     val checkingKey: Boolean = false,
     /** The key being checked is a picture (else a QR). */
     val checkingPicture: Boolean = true,
+    /** Setup with two devices: this device holds the picture key, so the form offers Picture (else the QR code only). */
+    val pictureOffered: Boolean = true,
     /** The list's top line: the emergency key of this two-device vault is not saved (never checked). */
     val keyNotSaved: Boolean = false,
     /** The unlocked vault has two devices (SPEC.md 6.21): Settings' lines say so. */

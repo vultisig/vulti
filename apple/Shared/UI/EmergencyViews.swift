@@ -223,8 +223,8 @@ struct EmergencyPictureScreen: View {
                         .keyDraggable(picture.png, name: "Picture.png", preview: Image(decorative: picture.image, scale: 1))
                         .fullScreenOnTap(Image(decorative: picture.image, scale: 1).resizable().interpolation(.high))
                         .overlay(alignment: .bottomTrailing) {
-                            // The same key, in another picture.
-                            Button { model.chooseAnotherPicture() } label: {
+                            // The same key, in another picture (while it is held here).
+                            if model.canChooseAnotherPicture { Button { model.chooseAnotherPicture() } label: {
                                 Image(systemName: "photo.on.rectangle.angled")
                                     .font(.body.weight(.semibold))
                                     .foregroundStyle(Palette.onPrimary)
@@ -233,7 +233,7 @@ struct EmergencyPictureScreen: View {
                             }
                             .buttonStyle(.plain)
                             .padding(8)
-                            .accessibilityLabel("Choose another picture")
+                            .accessibilityLabel("Choose another picture") }
                         }
                     Warning(model.oneStep == .picture ? EmergencyCopy.onePictureWarning : EmergencyCopy.pictureWarning)
                         .frame(maxWidth: 400)
@@ -434,6 +434,45 @@ struct CheckKeyButtons: View {
         case .picture: Primary("Check both") { model.startKeyCheck() }
         default: Primary("Check key") { model.startKeyCheck() }
         }
+    }
+}
+
+/// Another device made the picture key first (docs/APP-UI.md "Export
+/// emergency key"): "Picture key made on <device>", with Done, or Check key
+/// where the run ends with the check (it reads the saved picture back).
+struct PictureMadeElsewhereView: View {
+    @ObservedObject var model: AppModel
+    let by: String
+
+    var body: some View {
+        VStack(spacing: 24) {
+            Badge(systemImage: "photo")
+            Guide(title: PictureKeyLink.Copy.madeOn(by))
+            if model.keyCheck != nil {
+                Primary("Check key") { model.startKeyCheck() }
+            } else {
+                Primary("Done") { model.done() }
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// A guest's connection to the host closed before any picture was made
+/// here: the picture key is gone from this device.
+struct NoPictureHereView: View {
+    @ObservedObject var model: AppModel
+    let hint: String
+
+    var body: some View {
+        VStack(spacing: 24) {
+            Badge(systemImage: "photo")
+            Guide(title: PictureKeyLink.Copy.noPicture, hint: hint)
+            Primary("Done") { model.done() }
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

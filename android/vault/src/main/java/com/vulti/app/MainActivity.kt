@@ -297,6 +297,7 @@ class MainActivity : FragmentActivity(), Ui {
             minPassphrase = controller.minPassphrase,
             checkingKey = controller.checkingKey,
             checkingPicture = controller.checkingPicture,
+            pictureOffered = controller.pictureOffered,
             keyNotSaved = controller.keyNotSaved,
             twoDevices = controller.twoDevices,
             oneStep = controller.oneStep,

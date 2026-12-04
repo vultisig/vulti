@@ -83,13 +83,17 @@ extension AppModel {
                             self.show(.working(title: "Making the emergency key", hint: nil, done: false), id)
                         }
                     })
-                guard id == self.flow else { return }
-                guard try await self.showKey(made.key, id) else { return }
+                guard id == self.flow, try await self.showKey(made.key, id) else {
+                    made.link?.end()
+                    return
+                }
                 // A two-device vault: the key screens end with the check.
                 if let check = made.check {
                     self.keyCheck = check
                     self.checkStored = stored
                 }
+                // A picture key: every device that took part offers it.
+                self.attachPictureLink(made.link)
             } catch {
                 self.fail(error, id)
             }
@@ -123,9 +127,65 @@ extension AppModel {
         screen = .emergencyPicture
     }
 
+    /// The picture key's live link (`PictureKeyLink`): its events reach the
+    /// screens here, in order, while it is the current one.
+    func attachPictureLink(_ link: PictureKeyLink?, checkIfMade: EmergencyCheck? = nil) {
+        guard let link else { return }
+        pictureLink?.end()
+        pictureLink = link
+        checkIfMadeHere = checkIfMade
+        link.attach { [weak self] e in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.pictureEvent(e, from: link) } }
+        }
+    }
+
+    /// `picture_made`, `key_checked` or a closed connection, from the link.
+    func pictureEvent(_ e: PictureKeyLink.Event, from link: PictureKeyLink) {
+        guard link === pictureLink else { return }
+        switch e {
+        case .made(let by, let dropped):
+            // One that made a picture already, or is hiding one, keeps it.
+            guard dropped else { return }
+            setupPicture = nil
+            // It leaves the picture choice (in setup, the form choice).
+            let onChoice = (screen == .emergencyPicture && keyPicture == nil) || screen == .emergencyForm(setup: true)
+            guard onChoice else { return }
+            if screen == .emergencyForm(setup: true), keyCheck == nil, let s = checkStored ?? stored {
+                keyCheck = EmergencyCheck(share: s.share, decoyEpoch: 0)
+            }
+            pictureToHide = nil
+            pictureError = nil
+            hidingPicture = false
+            pictureMadeOn = by
+            screen = .pictureMadeOn(by)
+        case .checked(let by):
+            // The link cleared the saved flag; the open vault's line goes too.
+            if let s = stored { keyUnsaved = s.keyNotChecked || s.spareNotChecked }
+            // The key screens are still up (the link ends with them): the tick.
+            endKeyCheck()
+            keyPicture = nil
+            screen = .finished(title: "Emergency key checked", hint: PictureKeyLink.Copy.checkedOn(by))
+        case .closed(let made):
+            // K is gone. A picture made here stays on screen, without
+            // Choose another picture.
+            setupPicture = nil
+            objectWillChange.send()
+            guard !made else { return }
+            guard screen == .emergencyPicture && keyPicture == nil else { return }
+            pictureToHide = nil
+            pictureError = nil
+            hidingPicture = false
+            screen = .noPictureHere(hint: PictureKeyLink.Copy.makeItOn(host: link.hostName, setup: link.setup))
+        }
+    }
+
+    /// Choose another picture needs the picture key, which a closed
+    /// connection takes away.
+    var canChooseAnotherPicture: Bool { pictureLink.map { $0.key != nil } ?? true }
+
     /// Choose another picture: the same key, in another picture.
     func chooseAnotherPicture() {
-        guard screen == .emergencyPicture, pictureToHide != nil, !hidingPicture else { return }
+        guard screen == .emergencyPicture, pictureToHide != nil, !hidingPicture, canChooseAnotherPicture else { return }
         keyPicture = nil
         pictureError = nil
     }
@@ -148,15 +208,24 @@ extension AppModel {
 
     private func hideIn(rgba: Data, width: Int, height: Int) {
         guard screen == .emergencyPicture, let key = pictureToHide, keyPicture == nil, !hidingPicture else { return }
+        // Live: the link must still hold K (another device may have made the
+        // picture, or the connection closed).
+        let link = pictureLink
+        if let link, link.beginHiding() == nil { return }
         hidingPicture = true
         pictureError = nil
         let id = flow
         Task {
             do {
                 let picture = try await KeyPicture.hide(key, rgba: rgba, width: width, height: height)
-                guard id == self.flow, self.screen == .emergencyPicture, self.pictureToHide === key else { return }
+                // The first picture made here tells the other devices.
+                let counts = link?.endHiding(made: true) ?? true
+                guard counts, id == self.flow, self.screen == .emergencyPicture, self.pictureToHide === key else { return }
                 self.keyPicture = picture
+                // A two-device export's guest: made here, its run ends with the check.
+                if self.keyCheck == nil, let check = self.checkIfMadeHere { self.keyCheck = check }
             } catch {
+                link?.endHiding(made: false)
                 guard id == self.flow, self.pictureToHide === key else { return }
                 self.pictureError = FailureText.describe(error)
             }
@@ -332,8 +401,20 @@ extension AppModel {
             shownKeyQR = text
             screen = .emergencyKey(qr: text)
         case .picture:
-            // The picture key setup made (an older host sends none).
-            guard let picture = setupPicture else { return }
+            // The picture key setup made (an older host sends none). Gone if
+            // the other device made the picture, or the connection closed.
+            guard let picture = setupPicture else {
+                if let link = pictureLink {
+                    keyCheck = check
+                    if let by = link.madeOn {
+                        pictureMadeOn = by
+                        screen = .pictureMadeOn(by)
+                    } else if link.closed {
+                        screen = .noPictureHere(hint: PictureKeyLink.Copy.makeItOn(host: link.hostName, setup: true))
+                    }
+                }
+                return
+            }
             keyCheck = check
             showPictureChoice(picture)
         }
@@ -372,14 +453,16 @@ extension AppModel {
     var checkingPicture: Bool {
         if let restoring { return !restoring.firstPicture }
         if let oneStep { return oneStep == .checkPicture }
-        return pictureToHide != nil
+        return pictureToHide != nil || pictureMadeOn != nil
     }
 
     /// Show key again: back to the key as it was shown.
     func showKeyAgain() {
         guard keyCheck != nil else { return }
         checkError = nil
-        if pictureToHide != nil { screen = .emergencyPicture } else if let q = shownKeyQR { screen = .emergencyKey(qr: q) }
+        if pictureToHide != nil { screen = .emergencyPicture }
+        else if let by = pictureMadeOn { screen = .pictureMadeOn(by) }
+        else if let q = shownKeyQR { screen = .emergencyKey(qr: q) }
     }
 
     /// Scan, on the check: the camera, for a printed QR code.
@@ -454,6 +537,8 @@ extension AppModel {
             do { try store.setKeyUnchecked(target, false, reload: reload) } catch { Log.net("emergency: flag: \(error)") }
         }
         keyUnsaved = false
+        // A picture key's check counts on the other devices too.
+        if picture { pictureLink?.keyChecked() }
         endKeyCheck()
         keyPicture = nil
         screen = .finished(title: "Emergency key checked", hint: "Your vault is ready")
@@ -577,6 +662,11 @@ extension AppModel {
         setupSealedSpare = nil
         pictureToHide = nil
         pictureError = nil
+        // Live only: K goes with the key screens, and the connections close.
+        pictureLink?.end()
+        pictureLink = nil
+        pictureMadeOn = nil
+        checkIfMadeHere = nil
         oneStep = nil
         keyCheck = nil
         checkStored = nil

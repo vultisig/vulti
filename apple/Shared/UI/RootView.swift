@@ -243,6 +243,10 @@ struct RootView: View {
             EmergencyKeyScreen(qr: qr, model: model)
         case .emergencyPicture:
             EmergencyPictureScreen(model: model)
+        case .pictureMadeOn(let by):
+            PictureMadeElsewhereView(model: model, by: by)
+        case .noPictureHere(let hint):
+            NoPictureHereView(model: model, hint: hint)
         case .emergencyOpen(let text):
             EmergencyOpenView(model: model, text: text)
         case .emergencyForm(let setup):
@@ -384,6 +388,8 @@ extension AppModel.Screen {
         case .shareAsk: "shareask"
         case .emergencyKey: "emergencykey"
         case .emergencyPicture: "emergencypicture"
+        case .pictureMadeOn: "picturemadeon"
+        case .noPictureHere: "nopicturehere"
         case .emergencyOpen: "emergencyopen"
         case .emergencyForm(let setup): "emergencyform\(setup)"
         case .checkKey: "checkkey"

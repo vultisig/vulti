@@ -23,8 +23,13 @@ class TwoDeviceTest : LoopbackHarness() {
 
     @AfterTest fun deleteDir() = Fs.deleteTree(dir)
 
-    /** Unlock, the name, Create vault with Two devices, the phone scans. The desktop ends unlocked on Save your emergency key. */
-    private fun setupTwo(d: Desk, p: Phone, name: String) {
+    /**
+     * Unlock, the name, Create vault with Two devices, the phone scans. The
+     * desktop ends unlocked on Save your emergency key. Returns the phone's
+     * open connection to the desktop (not started) and, with [keepPicture],
+     * its picture key (the caller destroys it).
+     */
+    private fun setupTwo(d: Desk, p: Phone, name: String, keepPicture: Boolean = false): PhoneSide {
         d.model.startUnlock()
         d.screen<Screen.VaultName>("vault name")
         d.model.unlock(name)
@@ -56,7 +61,9 @@ class TwoDeviceTest : LoopbackHarness() {
                 keyIn(picture).use { k -> assertTrue(k.isHidden()); k.shareFor(own).destroy() }
             }
         } finally { at.close() }
-        em.destroy(); picture.destroy(); o.check!!.close(); opened.lock()
+        em.destroy(); if (!keepPicture) picture.destroy(); o.check!!.close(); opened.lock()
+        val link = assertNotNull(o.link, "the phone's connection stays open for the key screens")
+        assertFalse(link.isHost)
         d.screen<Screen.KeyForm>("save your emergency key")
         // No Not now: back stays on the key screens.
         d.model.back()
@@ -70,7 +77,21 @@ class TwoDeviceTest : LoopbackHarness() {
         assertEquals(p.name, s.devices.first { it.id == 2 }.name)
         assertTrue(s.keyNotSaved, "the flag is set at setup")
         d.model.closeHelp()
+        return PhoneSide(link, if (keepPicture) picture else null)
     }
+
+    /** The phone's side of a two-device setup the desktop hosted. */
+    class PhoneSide(val link: com.vulti.engine.PictureLink, val picture: uniffi.vulti_ffi.HiddenPicture?)
+
+    /** What a phone's open connection heard, in order: "picture_made:<by>", "key_checked:<by>", "closed". */
+    class Heard : com.vulti.engine.PictureLink.Listener {
+        val events = java.util.concurrent.LinkedBlockingQueue<String>()
+        override fun onPictureMade(by: String, dropped: Boolean) { events.put("picture_made:$by") }
+        override fun onKeyChecked(by: String) { events.put("key_checked:$by") }
+        override fun onClosed() { events.put("closed") }
+    }
+
+    private fun heard(link: com.vulti.engine.PictureLink?) = Heard().also { assertNotNull(link, "an open connection").start(it) }
 
     /** Make key (a picture: Upload a picture, gallery picture 1), Save to Files to [file]: the shown key. */
     private fun makeAndSave(d: Desk, picture: Boolean, passphrase: String, file: Path): Screen.KeyShown {
@@ -239,9 +260,20 @@ class TwoDeviceTest : LoopbackHarness() {
         d.model.scanned(qr)
         val made = host.next()
         assertTrue(made is Outcome.EmergencyPictureMade, "exported: $made")
-        // A picture key is shown on the host only: the desktop says it is made.
-        assertEquals("Emergency key made", d.screen<Screen.Result>("guest: made") { it.ok }.title)
+        // The host handed the picture key over: the guest offers the same picture choice, with Cancel (no check of its own yet).
+        val choice = d.screen<Screen.ChoosePicture>("guest: the picture choice") { !it.hiding }
+        assertFalse(choice.check, "the guest's run ends with the check only if the picture is made here")
         assertNull(p.emergencyQrs.poll(), "one guest only")
+        // The host's key screens end with no picture made here: the guest says where to make it.
+        assertTrue(made.link!!.isHost)
+        made.link!!.close()
+        val lost = d.screen<Screen.Result>("no picture here") { it.title == NO_PICTURE_MADE }
+        assertFalse(lost.ok)
+        assertEquals("Make it on Pixel, or export the emergency key again", lost.hint)
+        // Nothing to make it with any more.
+        d.model.hideInGallery(1)
+        Thread.sleep(200)
+        assertTrue(d.state.screen is Screen.Result)
         d.model.done()
 
         // The new key opens with the desktop's new share: both unlock, and the epoch moved on, so no line.
@@ -285,6 +317,165 @@ class TwoDeviceTest : LoopbackHarness() {
         assertTrue(s.keyNotSaved, "the guest's flag is set at setup")
         d.model.closeHelp()
         return hosted as Outcome.SetupHosted
+    }
+
+    /**
+     * Setup hosted here: the phone makes the picture first. The desktop, on
+     * the form choice, drops its picture key for "Picture key made on
+     * Pixel" with Check key; its check of the phone's picture passes and
+     * goes back as `key_checked`; then its key screens end and the
+     * connection closes.
+     */
+    @Test fun aPictureMadeOnThePhoneIsCheckedHere() {
+        val d = desk(); val p = phone("Pixel")
+        val side = setupTwo(d, p, "home", keepPicture = true)
+        val heard = heard(side.link)
+        val png = pictureFile(dir, side.picture!!)
+        side.link.hidden(true)  // the phone made a picture
+        val made = d.screen<Screen.PictureMade>("made on the phone") { it.by == "Pixel" }
+        assertTrue(made.check, "setup's key screens end with the check on both devices")
+        // No picture choice here any more.
+        d.model.makeEmergencyKey(true)
+        Thread.sleep(200)
+        assertEquals(made, d.state.screen)
+        d.model.back()
+        Thread.sleep(200)
+        assertEquals(made, d.state.screen, "no way out but the check")
+        d.model.checkEmergencyKey()
+        d.screen<Screen.CheckKey>("the check reads the phone's picture") { it.picture && !it.askPassphrase }
+        d.model.back()
+        d.screen<Screen.PictureMade>("back to the line")
+        d.model.checkEmergencyKey()
+        d.screen<Screen.CheckKey>("check again")
+        d.model.keyImage(png)
+        assertEquals("Emergency key checked", d.screen<Screen.Result>("checked here") { it.ok }.title)
+        assertEquals("key_checked:${d.name}", heard.events.next(), "the phone hears the check")
+        assertEquals("closed", heard.events.next(), "the host's key screens ended: the connection closes")
+        assertFalse(d.state.keyNotSaved)
+        side.picture.destroy(); side.link.close()
+        d.model.done()
+        d.await("unlocked list") { it.screen == Screen.VaultList }
+    }
+
+    /**
+     * Setup hosted here: the picture is made here first; the phone hears it.
+     * A later `picture_made` from the phone changes nothing here (a picture
+     * made here is kept). The phone's check ticks here, "Checked on Pixel",
+     * and clears this computer's flag.
+     */
+    @Test fun aPictureMadeHereIsCheckedOnThePhone() {
+        val d = desk(); val p = phone("Pixel")
+        val side = setupTwo(d, p, "home")
+        val heard = heard(side.link)
+        val shown = makeAndSave(d, picture = true, passphrase = "", file = dir.resolve("here.png"))
+        assertEquals("picture_made:${d.name}", heard.events.next(), "sent once the picture is made")
+        side.link.hidden(true)  // the phone made a picture
+        Thread.sleep(300)
+        assertTrue(d.state.screen === shown, "a picture made here stays")
+        // Choose another picture: the same key, and no second picture_made.
+        d.model.chooseAnotherPicture()
+        d.screen<Screen.ChoosePicture>("choose another") { it.back }
+        d.model.hideInGallery(2)
+        d.screen<Screen.KeyShown>("another picture", 120_000) { it !== shown && it.picture != null }
+        assertTrue(d.state.keyNotSaved)
+        side.link.keyChecked()
+        val tick = d.screen<Screen.Result>("checked on the phone") { it.ok }
+        assertEquals("Emergency key checked", tick.title)
+        assertEquals("Checked on Pixel", tick.hint)
+        assertTrue(eventually { !d.state.keyNotSaved }, "the phone's check cleared the flag here")
+        assertEquals("closed", heard.events.next(), "only one picture_made; then the connection closes")
+        side.link.close()
+        d.model.done()
+        // The flag stays cleared after the next unlock.
+        d.lock()
+        unlockHosted(d, p)
+        assertFalse(d.state.keyNotSaved)
+        lockBoth(d, p)
+    }
+
+    /**
+     * The phone hosts setup; this computer is the guest. The host's key
+     * screens end while this computer shows the picture choice with no
+     * picture made: "No picture was made here", "Make it on your other device".
+     */
+    @Test fun theGuestShowsNoPictureWhenTheHostCloses() {
+        val d = desk(); val p = phone("Pixel")
+        val hosted = phoneHostsTwo(d, p, "home")
+        val link = assertNotNull(hosted.link, "the host keeps the connection open")
+        assertTrue(link.isHost)
+        val heard = heard(link)
+        d.model.makeEmergencyKey(true)
+        d.screen<Screen.ChoosePicture>("the picture choice") { !it.hiding && it.check }
+        link.close()
+        val lost = d.screen<Screen.Result>("no picture here") { it.title == NO_PICTURE_MADE }
+        assertFalse(lost.ok)
+        assertEquals("Make it on your other device", lost.hint)
+        assertNull(heard.events.poll(500, java.util.concurrent.TimeUnit.MILLISECONDS), "a host is never told of a close")
+        d.model.done()
+        d.await("unlocked list") { it.screen == Screen.VaultList }
+        assertTrue(d.state.keyNotSaved, "nothing was checked")
+        hosted.emergency!!.destroy(); hosted.check!!.close(); hosted.picture?.destroy(); hosted.vault.lock()
+    }
+
+    /**
+     * The phone hosts setup and makes the picture; this computer, on the
+     * form choice, goes to "Picture key made on <phone>" with Check key; the
+     * phone's check then ticks here.
+     */
+    @Test fun theGuestHearsThePictureAndTheCheck() {
+        val d = desk(); val p = phone("Pixel")
+        val hosted = phoneHostsTwo(d, p, "home")
+        val link = hosted.link!!
+        val heard = heard(link)
+        link.hidden(true)  // the phone made a picture
+        val made = d.screen<Screen.PictureMade>("made on the host") { it.by == "Pixel" }
+        assertTrue(made.check)
+        link.keyChecked()
+        assertEquals("Checked on Pixel", d.screen<Screen.Result>("checked on the host") { it.ok }.hint)
+        assertTrue(eventually { !d.state.keyNotSaved })
+        // The guest's key screens ended: it closed its connection (the host is not told).
+        assertNull(heard.events.poll(500, java.util.concurrent.TimeUnit.MILLISECONDS))
+        link.close()
+        hosted.emergency!!.destroy(); hosted.check!!.close(); hosted.picture?.destroy(); hosted.vault.lock()
+        d.model.done()
+    }
+
+    /**
+     * The phone exports a picture (a two-device vault); this computer, its
+     * guest, gets the same picture choice and makes the picture: the host
+     * hears `picture_made`, and the guest's run ends with the check, whose
+     * pass goes back as `key_checked`.
+     */
+    @Test fun anExportGuestMakesThePictureAndChecksIt() {
+        val d = desk(); val p = phone("Pixel")
+        setupTwo(d, p, "home")
+        d.model.keySavedElsewhere()
+        d.await("list") { it.screen == Screen.VaultList }
+        d.lock()
+        val host = p.exportKey("home", null)
+        val (_, qr) = p.emergencyQrs.next()
+        d.model.startScan(); d.screen<Screen.Scan>("scan")
+        d.model.scanned(qr)
+        val made = host.next()
+        assertTrue(made is Outcome.EmergencyPictureMade, "exported: $made")
+        val heard = heard(made.link)
+        d.screen<Screen.ChoosePicture>("guest: the picture choice") { !it.check }
+        d.model.hideInPicture(galleryFile(dir))
+        val shown = d.screen<Screen.KeyShown>("made on the guest", 60_000) { it.picture != null }
+        assertTrue(shown.check, "an export guest that made the picture in a two-device vault checks it")
+        assertEquals("picture_made:${d.name}", heard.events.next())
+        val file = dir.resolve("guest-export.png")
+        d.model.saveKeyImage(file)
+        assertTrue(eventually { Files.isRegularFile(file) && Files.size(file) > 0 })
+        d.model.checkEmergencyKey()
+        d.screen<Screen.CheckKey>("check") { it.picture }
+        d.model.keyImage(file)
+        assertEquals("Emergency key checked", d.screen<Screen.Result>("checked on the guest") { it.ok }.title)
+        assertEquals("key_checked:${d.name}", heard.events.next())
+        // The guest's key screens ended: it closed its connection (a host is not told).
+        assertNull(heard.events.poll(500, java.util.concurrent.TimeUnit.MILLISECONDS))
+        made.link?.close(); made.check?.close(); made.picture.destroy()
+        d.model.done()
     }
 
     @Test fun theGuestEndsUnlockedWithTheVaultReadable() {
@@ -401,7 +592,9 @@ class TwoDeviceTest : LoopbackHarness() {
         assertTrue(eventually { p.link?.linked != true }, "the link ended")
         p.lock()
         val guest = p.scan(code.qr).next()
-        assertTrue(guest == Outcome.EmergencyMade, "the phone took part, and shows no picture: $guest")
+        assertTrue(guest is Outcome.EmergencyPictureMade, "the phone took part, with the same picture choice: $guest")
+        assertNotNull(guest.check, "a two-device vault's guest checks if the picture is made there")
+        val heard = heard(guest.link)
         // First the picture to hide the key in; no way back from there.
         val choice = d.screen<Screen.ChoosePicture>("choose the picture")
         assertTrue(choice.check && !choice.back)
@@ -411,6 +604,7 @@ class TwoDeviceTest : LoopbackHarness() {
         d.model.hideInPicture(galleryFile(dir))
         val shown = d.screen<Screen.KeyShown>("the new key", 60_000) { it.picture != null }
         assertTrue(shown.check, "a two-device vault's key is checked")
+        assertEquals("picture_made:${d.name}", heard.events.next(), "the guest hears where the picture was made")
         val file = dir.resolve("exported.png")
         d.model.saveKeyImage(file)
         assertTrue(eventually { Files.isRegularFile(file) && Files.size(file) > 0 })
@@ -422,6 +616,12 @@ class TwoDeviceTest : LoopbackHarness() {
         d.screen<Screen.CheckKey>("check")
         d.model.keyImage(file)
         assertEquals("Emergency key checked", d.screen<Screen.Result>("checked") { it.ok }.title)
+        assertEquals("key_checked:${d.name}", heard.events.next(), "the check passed here goes to the guest")
+        // The host's key screens ended: its connections close.
+        assertEquals("closed", heard.events.next())
+        // The phone was handed the same picture key: the saved picture is a picture of it.
+        (EmergencyImages.read(file) as KeyRead.Picture).key.use { assertTrue(it.isKeyOf(guest.picture), "the same picture key on the guest") }
+        guest.picture.destroy(); guest.check?.close(); guest.link?.close()
         d.model.done()
 
         // The new key opens with either device's share, and the line is gone.
@@ -457,10 +657,13 @@ class TwoDeviceTest : LoopbackHarness() {
         assertTrue(eventually { p.link?.linked != true }, "the link ended")
         p.lock()
         val guest = p.scan(code.qr).next()
-        assertFalse(guest is Outcome.Failed, "the phone took part: $guest")
+        // The same as from the real vault: the picture key (the decoy one) handed over, the connection open.
+        assertTrue(guest is Outcome.EmergencyPictureMade, "the phone took part, with the same picture choice: $guest")
+        val heard = heard(guest.link)
         d.screen<Screen.ChoosePicture>("choose the picture") { it.check }
         d.model.hideInPicture(galleryFile(dir))
         d.screen<Screen.KeyShown>("the decoy key", 60_000) { it.picture != null && it.check }
+        assertEquals("picture_made:${d.name}", heard.events.next(), "the decoy sends picture_made as the real vault does")
         val file = dir.resolve("decoy.png")
         d.model.saveKeyImage(file)
         assertTrue(eventually { Files.isRegularFile(file) && Files.size(file) > 0 })
@@ -468,6 +671,10 @@ class TwoDeviceTest : LoopbackHarness() {
         d.screen<Screen.CheckKey>("check")
         d.model.keyImage(file)
         assertEquals("Emergency key checked", d.screen<Screen.Result>("the decoy picture passes its check") { it.ok }.title)
+        assertEquals("key_checked:${d.name}", heard.events.next(), "and key_checked")
+        assertEquals("closed", heard.events.next())
+        (EmergencyImages.read(file) as KeyRead.Picture).key.use { assertTrue(it.isKeyOf(guest.picture), "the decoy picture key went to the guest") }
+        guest.picture.destroy(); guest.check?.close(); guest.link?.close()
         d.model.done()
 
         // Nothing was saved: the real vault keeps its epoch, and the picture opens nothing.

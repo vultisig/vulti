@@ -210,6 +210,29 @@ class DesktopModel(
      * only, gone with the key screens.
      */
     @Volatile private var hiddenKey: uniffi.vulti_ffi.HiddenPicture? = null
+    /**
+     * The picture on every device (APP-PROTOCOL.md): the connections a
+     * `done` with `picture_key` left open, while the key screens last.
+     * Closed with them (the host's closes every connection, a guest's its own).
+     */
+    private var pictureLink: KeyLink? = null
+    /** `picture_made` went (or is going) out from here: once per [pictureLink]. */
+    private var pictureMadeSent = java.util.concurrent.atomic.AtomicBoolean(false)
+    /** A picture was made here (`hide` returned) in these key screens: a `picture_made` from elsewhere leaves it be. */
+    private var pictureMadeHere = false
+    /** [pictureLink]'s run: setup (else an export), and the export's host (a guest's "Make it on <host>"). */
+    private var pictureSetup = false
+    private var pictureHostName: String? = null
+    /**
+     * [pictureLink] is an export guest's: its picture choice has Cancel, and
+     * its run ends with the check only if the picture is made here (in a
+     * two-device vault, with the engine's [keyCheck]).
+     */
+    private var pictureExportGuest = false
+    /** A `picture_made` that came while a picture was being hidden here: applied if that hide makes none. */
+    private var madeWhileHiding: String? = null
+    /** "Picture key made on <device>" as shown: Back from the check returns to it. */
+    private var madeElsewhere: Screen.PictureMade? = null
     /** The check read a QR: its text, until its passphrase is typed. Memory only. */
     private var checkQr: String? = null
 
@@ -521,7 +544,7 @@ class DesktopModel(
         if (s !is Screen.AddFile) picked = null
         if (s !is Screen.NoVault) noVaultName = null
         if (s !is Screen.Scan) stopCamera()
-        if (s !is Screen.KeyForm && s !is Screen.KeyShown && s !is Screen.ChoosePicture && s !is Screen.CheckKey && !(s is Screen.Scan && s.forKey)) dropKey()
+        if (!isKeyScreen(s)) dropKey()
         if (s !is Screen.OpenKey) dropOpenKey()
         // Backup and export's line and "CSV saved" belong to its page.
         if (s != Screen.Backup) { exportNote = null; csvSaved = null }
@@ -653,12 +676,14 @@ class DesktopModel(
             Screen.VaultList, Screen.Loading -> {}
             is Screen.Home -> if (s.found != null || s.notFound != null || s.note != null) show(Screen.Home())
             // Scan on the key check: back to the check.
-            is Screen.Scan -> if (s.forKey) { if (inKeyScreens) show(Screen.CheckKey(picture = keyShown?.picture != null)) else done() } else done()
+            is Screen.Scan -> if (s.forKey) { if (inKeyScreens) show(Screen.CheckKey(picture = checkingPicture)) else done() } else done()
             is Screen.Busy, is Screen.ShowCode, is Screen.ShareAsk -> done()
             Screen.VaultName, Screen.NoVault, is Screen.Result -> done()
             // From the check, back to the key. A two-device vault's key screens have no
             // Not now: they stay until the key is checked (or saved on the other device).
-            is Screen.CheckKey -> keyShown?.let { if (inKeyScreens) { checkQr = null; show(it) } }
+            is Screen.CheckKey -> (keyShown ?: madeElsewhere)?.let { if (inKeyScreens) { checkQr = null; show(it) } }
+            // "Picture key made on <device>": its Done or Check key is the way on.
+            is Screen.PictureMade -> if (!inKeyScreens) done()
             Screen.KeyForm, is Screen.KeyShown -> if (!inKeyScreens) done()
             // Back to the picture shown before, or to the key form; Cancel without the check.
             is Screen.ChoosePicture -> {
@@ -667,7 +692,7 @@ class DesktopModel(
                     s.hiding -> {}
                     shown?.picture != null && hiddenKey != null -> show(shown)
                     emergencyShare != null -> show(Screen.KeyForm)
-                    !inKeyScreens -> done()
+                    !inKeyScreens || pictureExportGuest -> done()
                 }
             }
             // Cancel on "Emergency key": back to the locked home.
@@ -772,10 +797,11 @@ class DesktopModel(
                     enterUnlocked(created.session, null, id)
                     val key = created.emergency
                     val picture = created.picture
-                    if (key == null) return@onMain
-                    if (vault !== created.session) { key.destroy(); picture?.destroy(); return@onMain }
+                    if (key == null) { created.link?.close(); return@onMain }
+                    if (vault !== created.session) { key.destroy(); picture?.destroy(); created.link?.close(); return@onMain }
                     emergencyShare = key
                     hiddenKey = picture
+                    created.link?.let { startKeyLink(it, setup = true, hostName = null) }
                     show(Screen.KeyForm)
                 }
             }
@@ -790,13 +816,118 @@ class DesktopModel(
      */
     private val inKeyScreens: Boolean get() = emergencyShare != null || keyCheck != null
 
-    /** The key screens' secrets go: the key's share, the key shown, a QR read for the check. */
+    /** The key screens: leaving them for any other screen ends them ([dropKey]). */
+    private fun isKeyScreen(s: Screen) = s is Screen.KeyForm || s is Screen.KeyShown || s is Screen.ChoosePicture || s is Screen.CheckKey ||
+        s is Screen.PictureMade || (s is Screen.Scan && s.forKey)
+
+    /** The check reads back a picture first: the key shown is one, or the picture was made on another device. */
+    private val checkingPicture: Boolean get() = keyShown?.let { it.picture != null } ?: (madeElsewhere != null)
+
+    /**
+     * The key screens' secrets go: the key's share, the picture key, the key
+     * shown, a QR read for the check; and the connections still open for
+     * them close (APP-PROTOCOL.md "The picture on every device", live only).
+     */
     private fun dropKey() {
         emergencyShare?.let { k -> emergencyShare = null; try { k.destroy() } catch (_: Exception) {} }
-        hiddenKey?.let { k -> hiddenKey = null; try { k.destroy() } catch (_: Exception) {} }
+        dropPictureKey()
         keyCheck?.let { c -> keyCheck = null; try { c.close() } catch (_: Exception) {} }
+        pictureLink?.let { l -> pictureLink = null; try { l.close() } catch (_: Exception) {} }
+        pictureMadeHere = false
+        pictureSetup = false
+        pictureHostName = null
+        pictureExportGuest = false
+        madeWhileHiding = null
+        madeElsewhere = null
         keyShown = null
         checkQr = null
+    }
+
+    /** The picture key alone goes (made elsewhere, or the connection closed): never written anywhere. */
+    private fun dropPictureKey() {
+        hiddenKey?.let { k -> hiddenKey = null; try { k.destroy() } catch (_: Exception) {} }
+    }
+
+    /**
+     * The connections a `done` with `picture_key` left open, for these key
+     * screens: [setup] (else an export, hosted by [hostName] when this
+     * computer is its guest). The other devices' messages come to the model.
+     */
+    private fun startKeyLink(link: KeyLink, setup: Boolean, hostName: String?, exportGuest: Boolean = false) {
+        pictureLink?.let { try { it.close() } catch (_: Exception) {} }
+        pictureLink = link
+        pictureMadeSent = java.util.concurrent.atomic.AtomicBoolean(false)
+        pictureMadeHere = false
+        pictureSetup = setup
+        pictureHostName = hostName
+        pictureExportGuest = exportGuest
+        link.start(object : KeyLink.Listener {
+            override fun onPictureMade(by: String) = onMain { pictureMadeOn(link, by) }
+            override fun onKeyChecked(by: String) = onMain { keyCheckedOn(link, by) }
+            override fun onClosed() = onMain { pictureLinkClosed(link) }
+        })
+    }
+
+    /**
+     * `picture_made` from device [by]: if no picture was made here and none
+     * is being hidden, the picture key goes and the picture choice (in
+     * setup, the form choice) gives way to "Picture key made on <by>". One
+     * made here, or being hidden, is kept: two pictures of one key both open
+     * the vault.
+     */
+    private fun pictureMadeOn(link: KeyLink, by: String) {
+        if (pictureLink !== link || pictureMadeHere) return
+        val s = screen
+        if (s is Screen.ChoosePicture && s.hiding) { if (madeWhileHiding == null) madeWhileHiding = by; return }
+        dropPictureKey()
+        if (s is Screen.ChoosePicture || s == Screen.KeyForm) {
+            val made = Screen.PictureMade(by, check = inKeyScreens && !pictureExportGuest)
+            madeElsewhere = made
+            stack.clear()
+            show(made)
+        }
+    }
+
+    /**
+     * `key_checked` from device [by]: a device that keeps the "key not
+     * checked" flag clears it, as a pass here would; if the key screens are
+     * still up, the check's tick, "Checked on <by>".
+     */
+    private fun keyCheckedOn(link: KeyLink, by: String) {
+        if (pictureLink !== link) return
+        val v = vault
+        val c = keyCheck
+        val flagged = inKeyScreens
+        io.execute {
+            try { if (c != null) c.savedElsewhere() else if (flagged && v != null) KeyFlag.clear(v.slot) } catch (e: Exception) { warn("key checked elsewhere", e) }
+            onMain {
+                if (pictureLink !== link || !isKeyScreen(screen)) return@onMain
+                stack.clear()
+                show(Screen.Result(true, "Emergency key checked", checkedOn(by)))
+            }
+        }
+    }
+
+    /**
+     * A guest's connection to the host closed: the picture key goes. On the
+     * picture choice with no picture made here: "No picture was made here",
+     * where to make it now, and Done. A picture made here stays shown, with
+     * no Choose another picture.
+     */
+    private fun pictureLinkClosed(link: KeyLink) {
+        if (pictureLink !== link) return
+        pictureLink = null
+        try { link.close() } catch (_: Exception) {}
+        dropPictureKey()
+        keyShown = keyShown?.takeIf { it.picture != null }?.withoutAnother() ?: keyShown
+        when (val s = screen) {
+            is Screen.ChoosePicture -> if (!pictureMadeHere) {
+                stack.clear()
+                show(Screen.Result(false, NO_PICTURE_MADE, makeItOn(if (pictureSetup) null else pictureHostName)))
+            } else keyShown?.let { show(it) }
+            is Screen.KeyShown -> if (s.picture != null) keyShown?.let { show(it) }
+            else -> {}
+        }
     }
 
     /**
@@ -812,7 +943,12 @@ class DesktopModel(
         val name = vault?.slot?.name ?: keyCheck?.vaultName ?: return@onMain
         if (picture) {
             // The picture key setup made; an older host sends none.
-            if (hiddenKey == null) { formError("Could not make the key"); return@onMain }
+            if (hiddenKey == null) {
+                // The connection to the host closed (the picture key went with it); else an older host sent none.
+                if (pictureSetup && pictureLink == null) { stack.clear(); show(Screen.Result(false, NO_PICTURE_MADE, makeItOn(null))) }
+                else formError("Could not make the key")
+                return@onMain
+            }
             show(Screen.ChoosePicture(check = true, back = true))
             return@onMain
         }
@@ -887,13 +1023,21 @@ class DesktopModel(
         if (s.hiding) return
         val busy = s.copy(hiding = true, error = null)
         show(busy)
+        val link = pictureLink
+        val sent = pictureMadeSent
+        val by = platform.deviceName
+        // An export guest that makes the picture in a two-device vault: its run ends with the check too.
+        val exportCheck = pictureExportGuest && keyCheck != null
+        link?.startHiding()
         pictures.execute {
             var why = PICTURE_CANT_HOLD
             val shown = try {
                 val px = pixels()
                 if (px == null) { why = PICTURE_NOT_AN_IMAGE; null } else {
                     val m = key.hide(px.rgba, px.width.toUInt(), px.height.toUInt())
-                    Screen.KeyShown(null, m.rgba, m.width.toInt(), m.height.toInt(), check = s.check)
+                    // The first picture made here: the other devices are told (a failed send is ignored).
+                    if (link != null && sent.compareAndSet(false, true)) try { link.pictureMade(by) } catch (_: Exception) {}
+                    Screen.KeyShown(null, m.rgba, m.width.toInt(), m.height.toInt(), check = s.check || exportCheck)
                 }
             } catch (e: VultiException.Other) {
                 null
@@ -902,8 +1046,16 @@ class DesktopModel(
                 null
             }
             onMain {
+                if (shown == null) link?.hideFailed()
                 if (screen !== busy || hiddenKey !== key) return@onMain
-                if (shown == null) { show(busy.copy(hiding = false, error = why)); return@onMain }
+                if (shown == null) {
+                    show(busy.copy(hiding = false, error = why))
+                    // Made elsewhere while this one was hiding, and none made here: the picture key goes now.
+                    madeWhileHiding?.let { by -> madeWhileHiding = null; if (link != null) pictureMadeOn(link, by) }
+                    return@onMain
+                }
+                madeWhileHiding = null
+                pictureMadeHere = true
                 keyShown = shown
                 show(shown)
             }
@@ -912,19 +1064,26 @@ class DesktopModel(
 
     /**
      * The key an export made. Hosted by another device: a QR it handed
-     * over, here too, with Done (the host runs a two-device vault's check; a
-     * picture key is shown on the host only). Hosted here: a QR, or the
-     * picture to hide the picture key in; with [check] in a two-device vault
-     * (Check key, then the check), with Done in a three-device one.
+     * over, here too, with Done (the host runs a two-device vault's check);
+     * or the picture key it handed over, with the same picture choice and
+     * [link] open to the host, ending with the check only if the picture is
+     * made here in a two-device vault. Hosted here: a QR, or the picture to
+     * hide the picture key in ([link] open to the guests); with [check] in a
+     * two-device vault (Check key, then the check), with Done in a
+     * three-device one.
      */
-    private fun showHandedKey(qr: String?, picture: uniffi.vulti_ffi.HiddenPicture?, check: com.vulti.engine.KeyCheck? = null) {
+    private fun showHandedKey(qr: String?, picture: uniffi.vulti_ffi.HiddenPicture?, check: com.vulti.engine.KeyCheck? = null,
+        link: com.vulti.engine.PictureLink? = null) {
         dropKey()
         if (qr != null) { keyCheck = check; val s = Screen.KeyShown(qr, null, 0, check = check != null); keyShown = s; show(s); return }
-        val key = picture ?: run { check?.close(); return }
+        val key = picture ?: run { check?.close(); link?.close(); return }
         // After: leaving the key screens drops them.
         hiddenKey = key
         keyCheck = check
-        show(Screen.ChoosePicture(check = check != null))
+        // A guest's picture choice (the host handed the picture key over): Cancel, and the check only once the picture is made here.
+        val guest = link != null && !link.isHost
+        if (link != null) startKeyLink(EngineKeyLink(link), setup = false, hostName = link.hostName.ifBlank { null }, exportGuest = guest)
+        show(Screen.ChoosePicture(check = check != null && !guest))
     }
 
     /** Save image: the key shown, as a PNG with no metadata, to [target] (the "save as" dialog's choice). */
@@ -945,9 +1104,10 @@ class DesktopModel(
 
     /** Check key: "Check your emergency key". */
     override fun checkEmergencyKey() = onMain {
-        if (!inKeyScreens || screen !is Screen.KeyShown) return@onMain
+        val s = screen
+        if (!inKeyScreens || !(s is Screen.KeyShown || s is Screen.PictureMade && s.check)) return@onMain
         checkQr = null
-        show(Screen.CheckKey(picture = keyShown?.picture != null))
+        show(Screen.CheckKey(picture = checkingPicture))
     }
 
     /**
@@ -1003,7 +1163,7 @@ class DesktopModel(
             show(Screen.CheckKey(askPassphrase = true))
         } else {
             checkQr = null
-            show(Screen.CheckKey(picture = keyShown?.picture != null))
+            show(Screen.CheckKey(picture = checkingPicture))
             formError = "That isn't this vault's key"
             publish()
         }
@@ -1015,9 +1175,13 @@ class DesktopModel(
         // The guest of a two-device setup checks with the engine's check, the host with KeyFlag.
         val c = keyCheck
         if (v == null && c == null) { key.destroy(); return }
+        val link = pictureLink
+        val by = platform.deviceName
         io.execute {
             val line = try {
                 if (c != null) c.check(key) else KeyFlag.check(v!!.slot, key)
+                // A picture key's check passed: the other devices are told, before the key screens end.
+                if (link != null && key.isHidden()) try { link.keyChecked(by) } catch (_: Exception) {}
                 null
             } catch (e: com.vulti.engine.NotThisVaultKeyException) {
                 "That isn't this vault's key"
@@ -1263,9 +1427,10 @@ class DesktopModel(
                 if (id != flow) {
                     // Cancelled or moved on meanwhile: nothing stays unlocked.
                     if (outcome is Outcome.Unlocked) { outcome.link.bye(); outcome.vault.lock() }
-                    if (outcome is Outcome.SetupDone) { outcome.emergency?.destroy(); outcome.picture?.destroy(); outcome.check?.close(); outcome.vault?.lock() }
+                    if (outcome is Outcome.SetupDone) { outcome.emergency?.destroy(); outcome.picture?.destroy(); outcome.check?.close(); outcome.vault?.lock(); outcome.link?.close() }
+                    if (outcome is Outcome.SetupHosted) outcome.link?.close()
                     if (outcome is Outcome.EmergencyKeyMade) outcome.check?.close()
-                    if (outcome is Outcome.EmergencyPictureMade) { outcome.check?.close(); outcome.picture.destroy() }
+                    if (outcome is Outcome.EmergencyPictureMade) { outcome.check?.close(); outcome.picture.destroy(); outcome.link?.close() }
                     publish()
                     return@onMain
                 }
@@ -1309,26 +1474,29 @@ class DesktopModel(
                             // Two devices: its own share and the key's opened the vault here, as on the
                             // host (no link, no emergency line); then this computer shows the key too.
                             enterUnlocked(opened, null, id)
-                            if (vault !== opened) { key.destroy(); outcome.picture?.destroy(); check.close(); return@onMain }
+                            if (vault !== opened) { key.destroy(); outcome.picture?.destroy(); check.close(); outcome.link?.close(); return@onMain }
                             emergencyShare = key
                             keyCheck = check
-                            // The picture key the host made, should the user pick a picture here.
+                            // The picture key the host made, should the user pick a picture here; the connection
+                            // to the host stays open through the key screens ("The picture on every device").
                             hiddenKey = outcome.picture
+                            outcome.link?.let { startKeyLink(EngineKeyLink(it), setup = true, hostName = null) }
                             show(Screen.KeyForm)
                         } else if (key == null && opened != null && !outcome.twoDevices) {
                             // Three devices: the host's partial and this computer's opened the vault
                             // here, as on the host (no link): straight to the list.
                             check?.close()
+                            outcome.link?.close()
                             enterUnlocked(opened, null, id)
                         } else {
-                            key?.destroy(); outcome.picture?.destroy(); check?.close(); opened?.lock()
+                            key?.destroy(); outcome.picture?.destroy(); check?.close(); opened?.lock(); outcome.link?.close()
                             // An older host keeps the key to itself.
                             show(Screen.Result(true, "Vault created",
                                 if (outcome.twoDevices && key == null) "Finish on your other device: save the emergency key" else null))
                         }
                     }
                     // The engine's setup host is the phones'; this computer hosts setup itself (SetupHost).
-                    is Outcome.SetupHosted -> { outcome.emergency?.destroy(); outcome.check?.close(); outcome.vault.lock(); show(resting()) }
+                    is Outcome.SetupHosted -> { outcome.emergency?.destroy(); outcome.check?.close(); outcome.link?.close(); outcome.vault.lock(); show(resting()) }
                     // This computer stays locked; the new name is on this screen only, until Done.
                     is Outcome.Renamed -> show(Screen.Result(true, "Renamed", "Unlock with ${outcome.newName} from now on"))
                     is Outcome.Added, is Outcome.AddedDevice -> show(Screen.Result(true, "Device added", when {
@@ -1346,7 +1514,7 @@ class DesktopModel(
                     // Export from another device, which handed over the key: shown here too.
                     // Hosted here: the same, and in a two-device vault the check after it.
                     is Outcome.EmergencyKeyMade -> showHandedKey(outcome.qr, null, outcome.check)
-                    is Outcome.EmergencyPictureMade -> showHandedKey(null, outcome.picture, outcome.check)
+                    is Outcome.EmergencyPictureMade -> showHandedKey(null, outcome.picture, outcome.check, outcome.link)
                     is Outcome.Recovered -> { outcome.vault.lock(); show(resting()) }
                     is Outcome.Cancelled -> show(resting())
                     is Outcome.Failed -> {
