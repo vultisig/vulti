@@ -38,7 +38,7 @@ class RemoteAgentTest : LoopbackHarness() {
 
     @Test fun ownerSharesAgentGetsAddsEdits() {
         val (d, _, _) = newVault()
-        d.add("mail.example", "bot@mail.example", "old-pw")
+        d.add("mail.example", "bot@mail.example", "old-pw", notes = "Recovery: the blue notebook")
         d.add("private.example", "me", "secret")
         val mail = login(d.state.entries, "mail.example")!!
         d.model.setShared(mail.id, true)
@@ -78,6 +78,7 @@ class RemoteAgentTest : LoopbackHarness() {
         assertEquals("Shared sites (1):\nmail.example", call(mcp, "vulti_list").first)
         val got = call(mcp, "vulti_get", mapOf("site" to "mail")).first
         assertTrue("old-pw" in got && "bot@mail.example" in got, got)
+        assertTrue("Recovery: the blue notebook" in got, "the owner's notes reach the agent: $got")
         assertTrue(call(mcp, "vulti_get", mapOf("site" to "private")).first.startsWith("No shared login"))
         assertTrue("2FA" in call(mcp, "vulti_need_code", mapOf("site" to "mail.example")).first)
 

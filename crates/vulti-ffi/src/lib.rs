@@ -4008,6 +4008,11 @@ pub fn shared_digest(state: SharedState, entries: Vec<Entry>) -> String {
         parts.push(totp.unwrap_or_default());
         // Adding or removing a code changes what members show.
         parts.push(vec![u8::from(e.owner_code)]);
+        // Notes go to members too; a login without them keeps the digest it had.
+        if !e.notes.is_empty() {
+            parts.push(b"notes".to_vec());
+            parts.push(e.notes.into_bytes());
+        }
     }
     vulti_core::share::digest(&parts)
 }
@@ -4143,6 +4148,9 @@ struct LoginNote {
     /// The login has a one-time code; the owner keeps it (`Entry.owner_code`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     owner_code: bool,
+    /// The login's notes. A member from before notes ignores them.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    notes: String,
 }
 
 fn hex_of(bytes: &[u8]) -> String {
@@ -4204,10 +4212,18 @@ pub fn seal_share_package(member_key: Vec<u8>, package: SharePackage) -> Result<
                 password: e.password,
                 totp: e.totp.map(Into::into),
                 owner_code: e.owner_code,
+                notes: e.notes,
             })
             .collect(),
     };
-    let plain = to_blob(&note)?;
+    let mut plain = to_blob(&note)?;
+    // Notes go with the logins; when they would make the package too big,
+    // the logins go without them rather than not at all.
+    if plain.len() > MAX_SHARE_PACKAGE {
+        let mut note = note;
+        note.logins.iter_mut().for_each(|l| l.notes.clear());
+        plain = to_blob(&note)?;
+    }
     if plain.len() > MAX_SHARE_PACKAGE {
         return Err(VultiError::Other {
             reason: "too many shared logins".into(),
@@ -4270,6 +4286,7 @@ pub fn open_share_package(
                 updated_at: note.seq,
                 totp: l.totp.map(Into::into),
                 owner_code: l.owner_code,
+                notes: l.notes,
                 ..Entry::default()
             })
             .collect(),

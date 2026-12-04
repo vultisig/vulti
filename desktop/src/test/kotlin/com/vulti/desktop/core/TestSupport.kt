@@ -328,8 +328,8 @@ class Desk(net: LocalNet, val name: String = "Test PC", val dir: Path = Files.cr
     fun lock() { model.lock(); screen<Screen.Home>("locked") }
 
     /** "+", a login saved from the form; its detail opens. */
-    fun add(site: String, username: String = "u", password: String = "p") {
-        model.saveEntry(null, site, username, password, "", true, null)
+    fun add(site: String, username: String = "u", password: String = "p", notes: String = "") {
+        model.saveEntry(null, site, username, password, notes, true, null)
         await("saved $site") { s -> val shown = s.screen as? Screen.Detail; shown != null && s.entries.any { it.id == shown.id && it.host == site } }
     }
 

@@ -371,3 +371,91 @@ fn a_members_new_key_wins_over_the_other_devices_copy() {
     assert_eq!(s.members[0].key, vec![1; 65], "the new key is kept on both");
     assert_eq!(s.ids, ["login-1"]);
 }
+
+struct MemberKey(vulti_core::quick::SoftwareDeviceKey);
+
+impl DeviceKeyProvider for MemberKey {
+    fn ecdh(&self, p: Vec<u8>) -> Result<Vec<u8>> {
+        use vulti_core::quick::DeviceKey;
+        let peer = p256::PublicKey::from_sec1_bytes(&p).unwrap();
+        Ok(self.0.ecdh(&peer).unwrap().to_vec())
+    }
+}
+
+#[test]
+fn notes_go_to_members_unless_the_package_would_be_too_big() {
+    let p = Pair::new();
+    let key = vulti_core::quick::SoftwareDeviceKey::generate(&mut OsRng);
+    let public = key.public_key().unwrap().to_sec1_bytes().to_vec();
+    let member = Arc::new(MemberKey(key));
+    let login = |i: usize, notes: String| Entry {
+        id: format!("{i:032x}"),
+        host: format!("site{i}.com"),
+        username: format!("user{i}"),
+        password: format!("pw-{i}"),
+        notes,
+        quick: true,
+        ..Entry::default()
+    };
+    let package = |logins: Vec<Entry>| SharePackage {
+        vault: p.vault.to_bytes().unwrap(),
+        roster: HashMap::new(),
+        from: "Mac".into(),
+        member: "m".into(),
+        seq: 1,
+        version: 1,
+        note_keys: vec![],
+        logins,
+    };
+    let state = SharedState {
+        all: true,
+        codes: true,
+        ids: vec![],
+        members: vec![],
+        created_at: 1,
+        updated_at: 1,
+        base: String::new(),
+    };
+
+    // The notes reach the member, and a change to them is a change for members.
+    let noted = vec![
+        login(1, "Recovery: the blue notebook".into()),
+        login(2, String::new()),
+    ];
+    let sealed = seal_share_package(
+        public.clone(),
+        package(shared_logins(state.clone(), noted.clone())),
+    )
+    .unwrap();
+    let got = open_share_package(member.clone(), public.clone(), sealed).unwrap();
+    assert_eq!(got.logins[0].notes, "Recovery: the blue notebook");
+    assert_eq!(got.logins[1].notes, "");
+    assert_ne!(
+        shared_digest(state.clone(), noted.clone()),
+        shared_digest(
+            state.clone(),
+            vec![login(1, "changed".into()), login(2, String::new())]
+        ),
+    );
+    // A login without notes keeps the digest it had before notes went.
+    let mut old = Vec::new();
+    for e in shared_logins(state.clone(), vec![login(2, String::new())]) {
+        old.push(e.id.into_bytes());
+        old.push(e.host.into_bytes());
+        old.push(e.username.into_bytes());
+        old.push(e.password.into_bytes());
+        old.push(Vec::new());
+        old.push(vec![0]);
+    }
+    assert_eq!(
+        shared_digest(state.clone(), vec![login(2, String::new())]),
+        vulti_core::share::digest(&old)
+    );
+
+    // Too big with its notes: the logins still go, without them.
+    let big: Vec<Entry> = (0..400).map(|i| login(i, "n".repeat(1000))).collect();
+    let sealed = seal_share_package(public.clone(), package(shared_logins(state, big))).unwrap();
+    let got = open_share_package(member, public, sealed).unwrap();
+    assert_eq!(got.logins.len(), 400);
+    assert!(got.logins.iter().all(|l| l.notes.is_empty()));
+}

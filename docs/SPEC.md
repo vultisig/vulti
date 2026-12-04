@@ -1030,8 +1030,11 @@ the owner's devices together can change what is shared or with whom.
 
 **What a member gets.** A package: the vault's public material, the
 identity keys of the owner's devices, the owner's name, a sequence number,
-and the shared logins (site, username, password; no one-time codes, no
-notes, no files). A login with only a code is left out: a code needs two of
+and the shared logins (site, username, password and notes; no one-time
+codes, no files). Notes give way to size: when the package would pass its
+cap (384 KiB before sealing) with them, it goes without any. A member from
+before notes ignores them. The shared digest counts a login's notes only
+when it has some, so a login without notes kept the digest it had. A login with only a code is left out: a code needs two of
 the owner's devices (6.23). A login that has a code carries only that
 fact (`owner_code`), so the member can say a code is needed; inside the
 core it rides as a marker code with no secret, which can never make a code.
