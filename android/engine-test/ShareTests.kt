@@ -24,7 +24,7 @@ fun shareTest(net: LocalNet) {
     val a = Device("Owner A", net)
     val b = Device("Owner B", net)
     check(setupVault(hub, a, b, "home") && unlockBoth(a, b, "home"), "share: an owner's vault on two phones, unlocked")
-    val bank = a.vault!!.add("bank.com", "alice", "b4nk", "the notes stay home")
+    val bank = a.vault!!.add("bank.com", "alice", "b4nk", "the notes go with it")
     val mail = a.vault!!.add("mail.example", "alice", "m41l", "")
     val wiki = a.vault!!.add("wiki.example", "", "", "a note, no password")
     val paper = a.vault!!.addFile("paper", "paper.txt", "text/plain", "never shared".toByteArray(), "")
@@ -87,7 +87,8 @@ fun shareTest(net: LocalNet) {
 
     // ---- what a member can Get ----
     m.biometrics()
-    check(m.quick.find("bank").map { it.password } == listOf("b4nk"), "share: the member's Get finds the shared login")
+    check(m.quick.find("bank").map { it.password to it.notes } == listOf("b4nk" to "the notes go with it"),
+        "share: the member's Get finds the shared login, with its notes")
     m.biometrics()
     check(m.quick.lookup("mail.example").isEmpty(), "share: and not one that is not shared")
     m.biometrics()
@@ -226,8 +227,8 @@ fun shareTest(net: LocalNet) {
     var qrDoc = a.qrs.next()
     val first = thread { a.asked.next(); a.engine.answerShare(true) }
     check(doc.scan(net.advertised.getValue("Owner A"), qrDoc) == "share_package" && doc.member.isNotEmpty() &&
-        doc.logins.map { it.id }.toSet() == a.vault!!.sharedIds() && doc.logins.all { it.notes.isEmpty() && it.file == null } &&
-        hDoc.next() is Outcome.SharedWith, "share: a phone host answers a member phone written from the document; logins carry no notes")
+        doc.logins.map { it.id }.toSet() == a.vault!!.sharedIds() && doc.logins.all { l -> l.file == null && l.notes == a.entries().single { it.id == l.id }.notes } &&
+        hDoc.next() is Outcome.SharedWith, "share: a phone host answers a member phone written from the document; logins carry their notes")
     first.join()
     val docSaves = listOf(ByteArray(70_000) { 1 }) + (0 until 299).map { memberSave(doc.vault!!, "doc$it.example", "d", "p$it") }
     a.qrs.clear(); a.asked.clear()
