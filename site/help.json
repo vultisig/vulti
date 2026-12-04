@@ -1056,6 +1056,28 @@
       "p": "Downloads and every commit are on [GitHub releases](https://github.com/vultisig/vulti/releases)."
      },
      {
+      "h": "0.1.8 · 4 December 2026"
+     },
+     {
+      "ul": [
+       "**Downloads for Windows and Linux** with every release: an installer for Windows (.msi or .exe), and .deb and .rpm packages for Linux on x64 and arm64.",
+       "The browser extension can get a 2FA code, or save one, on the login's own page. A code never goes on a passkey.",
+       "Android opens to your list in under 2 seconds after unlocking, down from 20.",
+       "A finished picture key goes to every connected device, live only."
+      ]
+     },
+     {
+      "h": "0.1.7 · 4 December 2026"
+     },
+     {
+      "ul": [
+       "**Edits change only what you changed.** A save made while locked, or by an agent, says which fields it changes, and Update sets only those. A label, a new password or a 2FA change no longer clears a login's notes or puts back an older copy.",
+       "**Agents read notes and add to them.** An agent sees each login's notes and adds a line under them with `vulti_note`. It can replace the notes only after reading them.",
+       "A 2FA code saved from the browser while locked now reaches the login.",
+       "Dragging the picture key out names it Picture.png, not Picture.png.png."
+      ]
+     },
+     {
       "h": "0.1.6 · 4 December 2026"
      },
      {

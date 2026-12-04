@@ -213,7 +213,8 @@ jobs:
           if-no-files-found: error
 
   # On a v* tag: a release with the vulti-agent tarballs (the installers join
-  # once the desktop job passes; until then it does not hold the release up).
+  # once the desktop job passes: the installers job, below; until then it
+  # does not hold the release up).
   # The Mac app's remote-agent prompt downloads
   # releases/latest/download/vulti-agent-linux-<x64|arm64>.tar.gz, so those
   # names must stay as they are and the release must not be a prerelease.
@@ -257,3 +258,38 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
+
+  # On a v* tag, once every desktop build passed: the Windows and Linux
+  # installers join the release, named the same in every release so
+  # releases/latest/download/<name> always works: vulti-windows-x64.msi and
+  # .exe, vulti-linux-<x64|arm64>.deb and .rpm.
+  installers:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [desktop, release]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: vulti-linux-*
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: vulti-windows-*
+      - name: Attach
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          mkdir out
+          for a in linux-x64 linux-arm64; do
+            cp dist/vulti-$a/deb/*.deb out/vulti-$a.deb
+            cp dist/vulti-$a/rpm/*.rpm out/vulti-$a.rpm
+          done
+          cp dist/vulti-windows-x64/msi/*.msi out/vulti-windows-x64.msi
+          cp dist/vulti-windows-x64/exe/*.exe out/vulti-windows-x64.exe
+          ls -la out
+          gh release upload "$TAG" out/* --repo "$GITHUB_REPOSITORY" --clobber
