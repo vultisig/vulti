@@ -1158,9 +1158,12 @@ only add an item, never change or delete one.
     device that took part shows the key; for a picture, every device shows
     the picture choice, so the user can pick the picture on any of them
     (start on the Mac, choose from the phone's photos). The first device to
-    make a picture tells the others, which show "Picture key made on
-    <device>" with **Done** (**Check key** where the run ends with the
-    check). The picture key lives only while the devices are connected: a
+    make a picture sends it to the others: they show "Picture key made on
+    <device>" / "Receiving the picture", then the same picture on the key
+    screen with "Made on <device>", **Save image**, **Save to Files** (and
+    Print where the share sheet has it) and **Done** (**Check key** where
+    the run ends with the check), without **Choose another picture**. If
+    the maker chooses another picture, the others show the new one. The picture key lives only while the devices are connected: a
     device whose connection to the host closes before any picture was made
     shows "No picture was made here" / "Make it on <host>, or export the
     emergency key again". A host from before this does not hand it over:

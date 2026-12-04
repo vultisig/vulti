@@ -853,10 +853,31 @@ on to every other guest.
   a picture is first made there (`hide` returned). The host sends its own
   to every guest; a guest sends its own to the host, which passes it on
   unchanged. A device that gets it while it has made no picture and is
-  hiding none drops its picture key and leaves the picture choice (or, in
-  setup, the form choice) for "Picture key made on <by>". One that made
-  a picture already, or is hiding one, keeps it: two pictures of one key
-  both open the vault.
+  hiding none leaves the picture choice (or, in setup, the form choice)
+  for "Picture key made on <by>" / "Receiving the picture" and waits for
+  `picture` below; it keeps its picture key only to check what arrives.
+  One that made a picture already, or is hiding one, keeps its own and
+  ignores `picture`: two pictures of one key both open the vault.
+- `{"t":"picture","by":"<device name>","n":<1,2,...>,"seq":<0,1,2,...>,"last":<bool>,"data":"<b64 piece>"}`:
+  the finished picture, sent by the device that made it right after its
+  `picture_made`, and again each time it makes another (**Choose another
+  picture**: `n` + 1). The PNG (as "The picture" below writes it, the
+  same bytes Save to Files would) is cut into pieces of at most 262144
+  bytes, sent in `seq` order with `last` on the final one; the pieces of
+  one `n` are never mixed with another's. The host passes each piece on
+  to every other guest as it comes, as for `picture_made`. Other messages
+  may come between pieces; a device keeps reading while it sends. A
+  receiver drops a picture whose pieces skip or repeat a `seq`, or that
+  grows past 16 MiB, and keeps only the highest `n` it has whole. A whole
+  picture is decoded as for reading ("The picture"), and shown only if
+  `EmergencyKey.fromPicture` reads it and the key `isKeyOf` this device's
+  picture key: then the device shows it as its own key screen (the
+  picture, its warning, **Save image**, **Save to Files**, Print where
+  the platform has it, and **Done** or **Check key**), with "Made on
+  <by>" and no **Choose another picture**, and drops its picture key; a
+  later `n` replaces it. A picture that does not check, or none by the
+  time the connection closes, leaves "Picture key made on <by>" with no
+  picture.
 - `{"t":"key_checked","by":"<device name>"}`: sent, the same way, when a
   check of a picture key passes on a device (a two-device vault's check:
   the setup's on either device, an export's on the device that made the
@@ -868,7 +889,11 @@ on to every other guest.
   guest if the guest made the picture) goes on to the check as usual: the
   check reads the key back from the saved picture, so it needs no picture
   key in memory.
-- **Live only.** A device drops its picture key when its key screens end
+- **Live only.** A received picture is the key too: it is held in memory
+  only, written to a file only by **Save to Files** or the share sheet
+  (whose temporary file Android deletes as for the maker's), and dropped
+  with the key screens, like the picture key.
+- A device drops its picture key when its key screens end
   (Done, the check's tick, Cancel, locking, the app closing) or its
   connection closes. The host closes every connection when its own key
   screens end; a guest closes its connection when its own end. A guest
@@ -881,7 +906,8 @@ on to every other guest.
   device**.
 - An older device never sees either message: it closes its connection after
   `done`, so they are not sent to it (a send that fails is ignored).
-- **In the decoy vault** the same messages run; the decoy picture key is
+- **In the decoy vault** the same messages run, `picture` included (a
+  picture of the decoy key); the decoy picture key is
   `HiddenPicture.decoy()` and its check passes by `isKeyOf`, as above.
 
 ### The picture

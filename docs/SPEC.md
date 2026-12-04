@@ -1736,8 +1736,10 @@ stays with whatever the key is used with: a device, or the code.
   device: the one where the user starts) also hands `K` to every device
   that took part, so the user can choose the picture on whichever device
   holds it (start on the Mac, pick from the phone's camera roll). The
-  first device to make one tells the others, which drop `K`; a check
-  passed on one device counts for all. `K` stays in memory only, and only
+  first device to make one sends the finished picture to the others, so
+  every device shows it and can save or print it; each then drops `K`. A
+  check passed on one device counts for all. The picture is `K` too, so it
+  lives by the same rule. `K` stays in memory only, and only
   while the ceremony's connections are open: a device holding `K` beside
   its sealed share could open the vault alone, so `K` is never saved and
   is dropped when its device's key screens end or its connection closes.
