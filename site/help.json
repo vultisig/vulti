@@ -596,7 +596,7 @@
     "desc": "Vulti is moving every key to hybrid encryption: classical plus post-quantum, so it stays closed even if one is broken.",
     "use": [
      {
-      "p": "Nothing to do. Every new vault is created with hybrid keys, and sync uses the hybrid handshake. A two-device or one-device vault made with version 0.1.9 or earlier keeps its P-256 keys."
+      "p": "Nothing to do. Every new vault is created with hybrid keys, and sync uses the hybrid handshake. A two-device or one-device vault made with version 0.1.10 or earlier keeps its P-256 keys."
      }
     ],
     "image": null,
@@ -619,7 +619,7 @@
     "id": "limits",
     "group": "Protection and recovery",
     "title": "What Vulti protects against, and what it doesn't",
-    "desc": "A lost or stolen locked device is useless on its own. Vulti hasn't been independently audited.",
+    "desc": "A lost or stolen locked device is useless on its own. Vulti hasn't been independently audited. An AI review of its claims against the code is in the [claims audit](https://vulti.org/audit.html).",
     "use": [
      {
       "p": "**Protected:**"

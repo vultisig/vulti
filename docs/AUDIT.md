@@ -3,20 +3,20 @@
 What Vulti tells people it does, checked against the code.
 
 - **Date:** 4 December 2026
-- **Commit:** `848b35b` (main). Uncommitted work in the tree was not reviewed.
+- **Commit:** first review at `848b35b`; refreshed at `1264ff5` (main, which includes release 0.1.10).
 - **Reviewer:** Claude (Anthropic's AI model), asked to do this by the project's owner.
-- **Result:** 74 claims checked. 35 hold, 27 hold with limits, 12 are not met, in whole or in part. 3 findings are high, 14 medium, 13 low.
+- **Result:** 74 claims checked. 37 hold, 28 hold with limits, 9 are not met, in whole or in part. Of 30 findings, 1 is fixed; of the rest, 1 is high, 15 medium, 13 low.
 
-## Changes since this review
+## What changed in this refresh
 
-Made on 4 December 2026, after the review, and not yet reviewed by anyone else:
+The first review was of commit `848b35b`. Since then:
 
-- **V-01: fixed in code.** The Mac app now answers an agent's fill only when the helper that asks was started by a browser it registers with (Chrome, Brave or Firefox, checked by code signature). Any other helper gets "no fill" and the change stays armed. Tested with the real helper started by a non-browser; the signature check was tried against a running Brave. Not yet tried through a real browser and extension. An agent that reads the page it is driving can still read what was filled; the site's Limits now say so.
-- **V-02: fixed in code.** New two-device and one-device vaults are now created on the hybrid format, like three-device vaults: their records, vault key, emergency key, code and picture key. A one-device vault restores from a backup with its code and key on the new format. Tested in the Rust core and bindings, the Apple harness and the Android engine. A two-device or one-device vault made with version 0.1.9 or earlier keeps its P-256 keys; nothing converts it.
-- **V-03: the site is corrected, the code is not changed.** The landing page and docs page now say that each device's hardware key still rests on P-256. Claims D1 to D4 below are judged against the wording and code at the time of the review.
-- **V-28, in part.** The one-device card on the landing page now says the picture key opens the vault and the QR code is the backup.
+- **V-01 is fixed on the Mac and open on Windows and Linux.** The Mac app now answers an agent's fill only when the helper that asks was started by a browser (Chrome, Brave or Firefox, checked by code signature). Release 0.1.10 added agent password changes to the Windows and Linux app, whose helper has no such check.
+- **V-02 is fixed.** New two-device and one-device vaults are created on the hybrid format, like three-device vaults. A two-device or one-device vault made with 0.1.10 or earlier keeps its P-256 keys; nothing converts it.
+- **V-03 is now stated on the site.** The code is unchanged: each device's hardware key rests on P-256. The landing page and docs page say so, so the claims in section D are judged against the new wording.
+- **V-28, in part.** The one-device card and the advisory sentence are corrected.
 
-Everything else is open.
+The fixes were written by the same reviewer and have not been reviewed by anyone else. The rest of release 0.1.10 (one-device vaults, PDFs, the camera and Wi-Fi on Windows and Linux, 2FA codes filling while unlocked, `vulti-agent` for Mac and Windows) and the new Notes page were not reviewed; findings outside the list above stand as first written, and their file and line references are from `848b35b`.
 
 ## Read this first
 
@@ -28,10 +28,11 @@ What was done:
 - Five reviewers, each a separate Claude instance, read the code for one area: the cryptographic core, what a locked device can do, privacy and network, sharing and agents, and recovery and features. Each was told to look for where the code does not do what is claimed.
 - The main findings were then re-read in the source by the lead reviewer. Findings marked **confirmed** were checked that way. Findings marked **reported** come from one reviewer's reading and were not re-checked.
 - `cargo test --workspace` was run once: 271 tests passed, 0 failed, 3 ignored.
+- For the refresh, the two fixes were tested: in the Rust core and bindings, in the Apple test harness on a Mac, and in the Android engine on a desktop JVM. The Mac fix was tried with the real helper started by a program that is not a browser, which was refused. It was not tried through a real browser and extension.
 
 What was not done:
 
-- Nothing was run on a phone, a Mac, a Windows or Linux machine, or in a browser. No attack was tried. Every finding is from reading code.
+- Apart from the tests of the two fixes, nothing was run on a phone, a Mac, a Windows or Linux machine, or in a browser. No attack was tried. Every finding is from reading code.
 - How the Secure Enclave, the Android keystore and a TPM behave is taken from the code, not observed.
 - The Tailscale code that tailcat links, the prebuilt libraries and third-party packages were not read.
 - Not every file was read. Each reviewer listed what it skipped; the largest gaps are the Android engine, the desktop app's platform code, and the picture key's reader.
@@ -45,12 +46,13 @@ Vulti's central promise holds in the code: the vault opens only with two parts o
 
 The problems are mostly where the public pages say more than the code does:
 
-1. **"The agent never sees a password" is not enforced on the Mac.** While a password change is armed, any program running as the user, the agent included, can ask Vulti's browser helper for the old password, the new one and the 2FA code, with no approval (V-01).
-2. **"Every vault is hybrid from the start" is true only for three-device vaults.** Two-device and one-device vaults are still created on the older format, which rests on P-256 alone (V-02).
-3. **"P-256 never on its own" is not true of the device key.** The store that a locked device reads, the slot that holds its part of the vault key, and shared logins in transit to a member are protected by P-256 only (V-03).
-4. Several smaller statements are wider than the code: what one approval can return, what the extension reads, what happens to photo locations, which permissions Android asks for, what Activity records, and how well the picture key survives a print.
+1. **"The agent never sees a password" is not enforced on Windows and Linux.** While a password change is armed, any program running as the user, the agent included, can ask Vulti's browser helper for the old password, the new one and the 2FA code, with no approval. The Mac app now refuses this (V-01).
+2. **Each device's hardware key is P-256 only.** The store that a locked device reads, the slot that holds its part of the vault key, and shared logins in transit to a member have no post-quantum protection. The site now says so (V-03).
+3. Several smaller statements are wider than the code: what one approval can return, what the extension reads, what happens to photo locations, which permissions Android asks for, what Activity records, and how well the picture key survives a print.
 
-None of these lets someone who holds one locked device open the vault today. The first is a real gap in the agent feature. The second and third matter only if P-256 is broken, which is the case the post-quantum design exists for.
+None of these lets someone who holds one locked device open the vault today. The first is a real gap in the agent feature. The second matters only if P-256 is broken, which is the case the post-quantum design exists for.
+
+Fixed since the first review: two-device and one-device vaults were not post-quantum (V-02).
 
 ## Part 1. What Vulti claims, and whether it holds
 
@@ -62,7 +64,7 @@ Verdicts: **Holds**, **Holds, with limits** (true, with a condition the public p
 |---|---|---|---|
 | A1 | The vault opens with any two of three key parts. One part cannot open it. | Holds | The core refuses fewer than two partials from different parts, each with a valid proof (`crates/vulti-core/src/unlock.rs:93-125`). No copy of the vault's key is kept on disk. |
 | A2 | Someone with one locked device, or a copy of its storage, can't open the vault. | Holds, with limits | They cannot open the vault. With the device's passcode they can look things up one approval at a time, which the site says. See B1 to B4. |
-| A3 | Setup makes a secret "that no device ever holds". | Not met for two- and one-device vaults | With three devices, each device deals its own part and the claim holds. With two devices the first device makes two of the three parts; with one device it makes all three (`crates/vulti-ffi/src/lib.rs:1641-1657`). The spec says so; the docs page does not. V-18. |
+| A3 | Setup makes a secret "that no device ever holds". | Not met for two- and one-device vaults | With three devices, each device deals its own part and the claim holds. With two devices the first device makes two of the three parts; with one device it makes all three (`crates/vulti-ffi/src/lib.rs:1650-1664`). The spec says so; the docs page does not. V-18. |
 | A4 | In a two-device vault the emergency part is made in memory and "neither [device] stores it". | Holds, with limits | True for a QR code. With a picture key, each device keeps that part sealed under the secret hidden in the picture, by design. V-18. |
 | A5 | After a lost device is replaced, its part of the key no longer works. | Holds, with limits | The old part fails against the new parts. The vault's key itself is never changed, so anything already copied from an unlocked device still opens it, and two old parts still work together. The spec says this (issue 7). V-23. |
 | A6 | Cheating during setup or unlock is caught (Feldman checks, Schnorr and DLEQ proofs). | Holds | Checked on every dealing and every partial (`sharing.rs:229-274`, `unlock.rs`). |
@@ -96,10 +98,10 @@ Verdicts: **Holds**, **Holds, with limits** (true, with a condition the public p
 
 | # | Claim | Verdict | Notes |
 |---|---|---|---|
-| D1 | Every vault is hybrid from the start. | Not met | Only three-device vaults. V-02. |
-| D2 | Every key is hybrid; an attacker has to break both halves. | Not met | The device key is P-256 only. V-03. |
-| D3 | P-256 stays only where hardware forces it, and never on its own. | Not met | Same. V-03. |
-| D4 | Sync and every record use both locks. | Holds, with limits | The handshake is hybrid for all vaults. Records in two- and one-device vaults are P-256 only. V-02. |
+| D1 | Every new vault is hybrid from the start, with one, two or three devices. | Holds, with limits | True of vaults made from the next release on. A two-device or one-device vault made with 0.1.10 or earlier stays on P-256, and nothing converts it; the landing page says so under Limits. V-02. |
+| D2 | The vault and its records, pairing and sync, and device identity are hybrid; an attacker has to break both halves. | Holds | For the keys named. |
+| D3 | P-256 stays in each device's hardware key, whose post-quantum half is not built, and in passkeys. | Holds | The site now states the gap. What it costs is in V-03. |
+| D4 | Sync and every record use both locks. | Holds, with limits | The handshake is hybrid for all vaults. Records are hybrid in every new vault; see D1 for older ones. |
 | D5 | The combination is sound: both secrets go into the key. | Holds | `seal3.rs:125-149`, `pairing.rs:383-405`. Both signatures are checked. |
 | D6 | The hybrid handshake adds no round trip. | Holds | Three messages. Older, non-hybrid handshakes are still accepted from a device that was pinned before the change. V-23. |
 | D7 | ML-KEM comes from libcrux and is cross-checked against RustCrypto. | Holds, with limits | The cross-check is in the tests, not at run time. The formal verification of libcrux was not assessed. |
@@ -114,7 +116,7 @@ Verdicts: **Holds**, **Holds, with limits** (true, with a condition the public p
 | E4 | The picture key still works after a screenshot, a crop, JPEG, or a photo of a print. | Holds, with limits | Tested against simulations of these, not a real printer or camera, and the one end-to-end test does not run in CI. V-12. |
 | E5 | A two-device vault isn't ready until Vulti has checked the saved key. | Not met | "Saved on my other device" and "Not now" both skip the check. V-27. |
 | E6 | A one-device vault is saved only once both the code and the key are checked. | Holds | On iPhone and Mac. Android was not read. |
-| E7 | A one-device vault opens with the picture key each time; the QR code is the backup. | Holds | One card on the landing page still says the opposite. V-28. |
+| E7 | A one-device vault opens with the picture key each time; the QR code is the backup. | Holds | |
 | E8 | After making a new code and key, the old ones stop working. | Not met | They stop working with the device. An old code and old key together still open any backup of the vault. The spec says so. V-13. |
 | E9 | With one device the emergency key opens the vault and adds new devices. | Holds | Covered by tests. |
 
@@ -151,8 +153,8 @@ Verdicts: **Holds**, **Holds, with limits** (true, with a condition the public p
 
 | # | Claim | Verdict | Notes |
 |---|---|---|---|
-| H1 | You choose which logins an agent may change and for how long (15 minutes to 2 hours), and can end it. | Holds, with limits | Checked in the app on every call. The grant is not tied to one agent: any program that starts `vulti-mcp` can use it. V-17. |
-| H2 | The agent never sees a password. | Not met | No MCP tool returns one. But the browser helper gives both passwords and the 2FA code to any local program that asks while a change is armed. V-01. Separately, an agent that reads the page can read what was filled, which the spec says and the site does not. |
+| H1 | You choose which logins an agent may change and for how long (15 minutes to 2 hours), and can end it. | Holds, with limits | Checked in the app on every call. The grant is not tied to one agent: any program that starts `vulti-mcp` can use it. V-17. Read on the Mac; the Windows and Linux version was not. |
+| H2 | The agent never sees a password. | Not met on Windows and Linux | No MCP tool returns one. On the Mac the browser helper now answers only a browser. On Windows and Linux it gives both passwords and the 2FA code to any local program that asks while a change is armed. V-01. Separately, an agent that reads the page can read what was filled, which the site now says. |
 | H3 | The extension fills the old and new passwords into that site only. | Holds, with limits | Checked in the app and again in the extension. Any subdomain counts. |
 | H4 | Each new password is saved before the site gets it. | Holds | The save is sealed before the change exists (`AgentRotation.swift:386-397`). |
 | H5 | A bot on a server sees only what you share. | Holds | It is a member. Its keys and logins sit in files on the server, unencrypted, which the docs say. |
@@ -172,7 +174,7 @@ Verdicts: **Holds**, **Holds, with limits** (true, with a condition the public p
 | I6 | Files and photos are encrypted and synced like logins. | Holds | A random key per file, XChaCha20-Poly1305, 16 MiB limit. Sizes are visible, as the spec says. |
 | I7 | Activity shows the last 100 unlocks, lookups and changes. | Not met in part | A locked passkey sign-in, Show code and Show CVV are not recorded, and Windows and Linux record nothing. V-07. |
 | I8 | Open source under Apache 2.0; every platform uses the same Rust core. | Holds | |
-| I9 | No known advisory applies to the libraries used. | Holds, with limits | `Cargo.lock` has the fixed versions (p256 and p384 0.14.0). The databases were not queried. One sentence on the docs page still says an advisory applies. V-28. |
+| I9 | No known advisory applies to the libraries used. | Holds, with limits | `Cargo.lock` has the fixed versions (p256 and p384 0.14.0). The databases were not queried. |
 | I10 | Windows and Linux apps are untested on real machines; no independent audit. | Holds | Stated plainly on the site. |
 
 ## Part 2. Findings
@@ -181,27 +183,21 @@ Severity is the reviewer's judgement of the harm to a user if nothing changes: *
 
 ### High
 
-**V-01. A program on the Mac can read the passwords of an agent's password change.** Confirmed by reading; not exercised.
+**V-01. A program on a Windows or Linux computer can read the passwords of an agent's password change.** Confirmed by reading; not exercised there. Fixed on the Mac.
 The browser extension gets a change's passwords by sending `agent-fill` through Vulti's helper program. The app checks that the caller is its own helper, but any program can start that helper and speak through it. Unlike every other request that returns a password, `agent-fill` needs no approval. While a change is armed (up to two minutes), a program running as the user that sends `{"type":"agent-fill","host":"<site>"}` receives the username, the current password, the new password and the 2FA code. The agents the site names have a shell, so the agent can do this itself.
-Where: `apple/Shared/Core/BrowserBridge.swift:231-234`, `:340-365`; `apple/Shared/Core/AgentRotation.swift:421-436`; `apple/NativeHost/main.swift:120-135`.
-Disclosed: no. The spec says no password "reaches the agent through Vulti".
-Fix: tie the fill to the browser. For example, check that the helper's parent process is a browser the extension is registered with, or have the extension prove itself with a secret the agent cannot read. Until then, say on the site that the agent is trusted not to look.
+On the Mac this is closed: the app answers only when the helper's parent process is signed by Google, Brave or Mozilla, and anything else gets "no fill" while the change stays armed. That check was tested with the real helper started by a non-browser, and against a running Brave; a full change through a real browser was not run. The Windows and Linux app, which gained agent password changes in 0.1.10, answers any caller that comes through `vulti-relay`; on Windows it checks nothing about the caller at all.
+Where: `desktop/src/main/kotlin/com/vulti/desktop/core/BrowserBridge.kt:194-197`, `:242-262`; on the Mac, `apple/Shared/Core/BrowserBridge.swift` (`startedByBrowser`).
+Disclosed: on the landing page's Limits, since this refresh.
+Fix: check on Windows and Linux that the relay was started by a browser, or have the extension prove itself with a secret the agent cannot read.
 
-**V-02. Two-device and one-device vaults are not post-quantum.** Confirmed.
-Only three-device setup asks for the hybrid format. Two-device and one-device setup pass `v3 = false`, so their records, the wrapped vault key, the delete key, their backups and their emergency keys rest on P-256 alone.
-Where: `crates/vulti-ffi/src/lib.rs:1637-1657`, `:2379-2389`, `:5558-5560`.
-Needs: a copy of the vault's files or a backup, and a break of P-256. Gains: the whole vault.
-Disclosed: no. The site says "Every vault is hybrid from the start".
-Fix: make the two smaller setups hybrid and finish the hybrid emergency key and restore, or say on the site that only three-device vaults are hybrid today.
+### Medium
 
 **V-03. The device key is P-256 only.** Confirmed.
 The key each device keeps in its hardware is P-256 with no post-quantum partner. It protects the table a locked device looks logins up in, the slot that holds the device's part of the vault key, and the packages that carry shared logins to a member.
 Where: `crates/vulti-core/src/quick.rs:540-571`, `vaults.rs:89-99`, `share.rs:26-32`, `device.rs:25-31`.
 Needs: a device's storage, or a recorded share package, and a break of P-256. Gains: that device's saved logins, shared logins, and one part of the vault key, with no biometric.
-Disclosed: `docs/PQ-HYBRID.md` says this half is "not built yet". The site says P-256 is "never on its own".
-Fix: build it, or qualify the site.
-
-### Medium
+Disclosed: yes, since this refresh, on the landing page and the docs page. It was High while the site said P-256 was "never on its own".
+Fix: build the device key's post-quantum half (`docs/PQ-HYBRID.md`).
 
 **V-04. A member, a bot or a locked device can add entries nobody reviews.** Reported; the filter was confirmed.
 A member's change to an existing login waits for the owner. Anything new does not: a login for a site the vault lacks, and also a passkey, a card, a note or a file, none of which sharing is meant to carry. Labels from a member apply at once. A bot whose server is taken over could plant a login or passkey for a bank's site, which every device would then offer.
@@ -294,20 +290,26 @@ Fix: tie the grant to one connection, clear open changes on a new grant, and war
 | V-25 | Help pages: on Apple an image address in the downloaded file is not held to vulti.org; on Android a help link can open any kind of address. Both need vulti.org to be compromised. | `apple/Shared/UI/HelpViews.swift:929-931`, `android/.../ui/HelpScreens.kt:187` | Reported |
 | V-26 | A Mac copy is not marked as a password, so Universal Clipboard and clipboard managers get it. Decrypted previews sit in a temp folder and survive a crash. | `apple/Shared/Core/Clipboard.swift:14-22`, `apple/Shared/UI/AppModel.swift:2014-2033` | Reported |
 | V-27 | The emergency key check can be skipped in a two-device vault, against "isn't ready until this passes". | `apple/Shared/UI/EmergencyViews.swift:82`, `EmergencyModel.swift:656-676` | Confirmed |
-| V-28 | Pages that contradict themselves or the code. `site/index.html:423` says a one-device vault opens with the QR code and keeps the picture as the spare; it is the other way round. `site/docs.html` says both "One advisory applies" and "No advisory applies". The spec still describes P-256 only (10.5), lists one-device vaults and shared notes as not built (10.6), and `docs/PQ-HYBRID.md` says the hybrid seal is unused. | as named | Confirmed |
+| V-28 | Stale lines in the design documents. The spec still names P-256 only among its primitives (10.5), and `docs/PQ-HYBRID.md` opens by saying the hybrid seal is unused. The two site lines first listed here are corrected. | as named | Confirmed |
 | V-29 | Anyone with Vulti's reader can tell a picture is a key, and gallery pictures are the same for everyone. The landing page says only "Nothing in it says Vulti". | `crates/vulti-core/src/picture/hidden/mod.rs:61-66`, `:213-218` | Reported |
 | V-30 | Android's lookup key is in the TEE, never StrongBox. On Apple, a Secure Enclave failure falls back to a software key without asking (Settings shows it). | `android/.../app/Keys.kt:281`, `apple/Shared/Core/DeviceKeys.swift:150-158` | Reported |
 
 Also seen, not security: in the extension, a 2FA code sent by the owner is never filled, because `fillInPage` assigns to a constant when it fills a code alone (`extension/background.js:189`, `:206`). Passwords and codes the extension is holding are dropped the next time it looks, not on a timer.
 
+### Fixed
+
+**V-02. Two-device and one-device vaults were not post-quantum.** Was High.
+Only three-device setup asked for the hybrid format, so the smaller vaults' records, vault key, backups and emergency keys rested on P-256 alone while the site said "Every vault is hybrid from the start". Both setups now make hybrid vaults, with a hybrid emergency key, code and picture key, and a one-device vault restores from a backup with its code and key. Tested in the Rust core and bindings, the Apple harness and the Android engine.
+Where: `crates/vulti-ffi/src/lib.rs:1650-1664`, `crates/vulti-core/src/emergency.rs`.
+Left over: a two-device or one-device vault made with 0.1.10 or earlier is not converted.
+
 ## Part 3. What to do first
 
-1. **V-01.** Close the helper path, or change "The agent never sees a password" on the site today.
-2. **V-02, V-03.** Either make the smaller vaults and the device key hybrid, or change three sentences on the landing page: "Every vault is hybrid from the start", "Every key is hybrid", "never on its own".
-3. **V-04, V-05.** Two code changes that remove ways to put the wrong login in front of someone.
-4. **V-08, V-09, V-10, V-20.** Bring the privacy policy in line with the code. These are the statements a store reviewer or regulator would hold you to.
-5. **V-11.** Checksums and signatures on releases.
-6. **V-28.** Fix the stale lines. They cost nothing and they are what a reader meets first.
+1. **V-01.** Close the helper path on Windows and Linux as on the Mac, and run one agent password change through a real browser on each.
+2. **V-04, V-05.** Two code changes that remove ways to put the wrong login in front of someone.
+3. **V-08, V-09, V-10, V-20.** Bring the privacy policy in line with the code. These are the statements a store reviewer or regulator would hold you to.
+4. **V-11.** Checksums and signatures on releases.
+5. **V-03, and older vaults under V-02.** Build the device key's post-quantum half, and a way to move an older two-device or one-device vault to the hybrid format.
 
 ## What held up well
 

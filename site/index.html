@@ -535,11 +535,11 @@ vulti-agent mcp</div>
       <li>Losing two parts of the key (two devices, or a device and the emergency key) loses the vault and its backups.</li>
       <li>Post-quantum encryption covers sync and the vault's own keys. Each device's hardware key, which guards what one locked device can look up, still rests on P-256. A two-device or one-device vault made with version 0.1.10 or earlier is not post-quantum.</li>
       <li>Passkeys are not available on Windows, Linux, or Android before 14.</li>
-      <li>Agent password changes need the Mac, Windows or Linux app and the Vulti extension. Vulti never gives the agent a password, but an agent that reads the page it is driving can read what was filled there. A bot on its own server sees the passwords you share with it, since it types them in.</li>
+      <li>Agent password changes need the Mac, Windows or Linux app and the Vulti extension. An agent that reads the page it is driving can read what was filled there. On Windows and Linux, a program on the computer can also ask Vulti's browser helper for a change's passwords while it waits to be filled; the Mac app answers only a browser. A bot on its own server sees the passwords you share with it, since it types them in.</li>
       <li>Browser fill and AutoFill fill a 2FA code only for logins that keep their code on one device.</li>
       <li>A one-device vault needs a key each time it opens, and if that device is lost only a backup brings the passwords back.</li>
       <li>The Windows and Linux apps have not been tested on real machines yet.</li>
-      <li>Vulti has not had an independent security audit yet.</li>
+      <li>Vulti has not had an independent security audit yet. An AI review of what these pages claim, checked against the code, is public: <a href="audit.html">claims audit</a>.</li>
     </ul>
   </div>
 </section>
@@ -559,7 +559,7 @@ vulti-agent mcp</div>
 
 </main>
 
-<footer><div class="wrap footrow"><span>© 2026 Vulti Holdings Limited. Built by the <a href="https://vultisig.com">Vultisig</a> team.</span><nav><a href="docs.html">Docs</a><a href="docs.html#changelog">Changelog</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><a href="https://github.com/vultisig/vulti">GitHub</a></nav></div></footer>
+<footer><div class="wrap footrow"><span>© 2026 Vulti Holdings Limited. Built by the <a href="https://vultisig.com">Vultisig</a> team.</span><nav><a href="docs.html">Docs</a><a href="docs.html#changelog">Changelog</a><a href="audit.html">Audit</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><a href="https://github.com/vultisig/vulti">GitHub</a></nav></div></footer>
 
 <script>
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
