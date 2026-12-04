@@ -262,8 +262,8 @@ fn wrapped(vault: &VaultPublic) -> Vec<u8> {
 fn a_one_device_code_and_its_picture_key_restore_a_version_3_vault() {
     use vulti_core::emergency::{
         decoy_emergency_code_v3, is_emergency_key, open_emergency_key, restore_pair,
-        restore_pair_v3, seal_emergency_code_v3, seal_emergency_key_v3, HiddenKey,
-        EMERGENCY_ID, ONE_DEVICE_MEMBERS, SPARE_ID,
+        restore_pair_v3, seal_emergency_code_v3, seal_emergency_key_v3, HiddenKey, EMERGENCY_ID,
+        ONE_DEVICE_MEMBERS, SPARE_ID,
     };
     const PASS: &str = "lantern 42 river";
     let (shares, k) = setup_of(&ONE_DEVICE_MEMBERS);
@@ -314,7 +314,10 @@ fn a_one_device_code_and_its_picture_key_restore_a_version_3_vault() {
         assert_eq!(wrapped(&v2), wrapped(&vault));
         let mut copy = log.clone();
         assert_eq!(
-            u2.reconcile(&v2, &mut copy, 20, &mut OsRng).unwrap().entries[0].password,
+            u2.reconcile(&v2, &mut copy, 20, &mut OsRng)
+                .unwrap()
+                .entries[0]
+                .password,
             "pw1"
         );
         // And either key opens it with the device, as every day.
