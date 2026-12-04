@@ -189,6 +189,17 @@ enum AutoSyncTest {
         check(net.sent.contains { $0["t"] as? String == "code_ask_done" && $0["id"] as? String == id2 && $0["declined"] as? Bool == true }
               && net.asks[1]!.asks().isEmpty, "decline: code_ask_done declined to the other devices, and the ask leaves them")
         check(given.value?.count == 1, "decline: nothing in the activity log")
+        // The member was away when it was declined: asking again on a new session, it hears the answer again; another member does not.
+        let back = Box<[JSON]>(), stray = Box<[JSON]>()
+        back.value = []; stray.value = []
+        let again = net.asks[2]!.registerOwner(member: "member-1", send: { m in back.value = (back.value ?? []) + [m] }, isOpen: { true })
+        let other = net.asks[2]!.registerOwner(member: "member-9", send: { m in stray.value = (stray.value ?? []) + [m] }, isOpen: { true })
+        net.asks[2]!.take([["id": id2, "host": "ask.example", "username": "otto"]], member: "member-1", name: "Mia", session: again, allowed: shared)
+        net.asks[2]!.take([["id": id2, "host": "ask.example", "username": "otto"]], member: "member-9", name: "Eve", session: other, allowed: shared)
+        check(back.value?.count == 1 && back.value?.first?["t"] as? String == "code_declined" && back.value?.first?["id"] as? String == id2
+              && stray.value?.isEmpty == true && net.asks[2]!.asks().isEmpty,
+              "decline: asked again on a new session, the member hears the decline again; another member hears nothing")
+        net.asks[2]!.unregisterOwner(again); net.asks[2]!.unregisterOwner(other)
 
         // What an owner device drops.
         let before = net.asks[1]!.asks().count

@@ -123,8 +123,8 @@ final class CodeAsks: @unchecked Sendable {
 
     private static func key(_ host: String, _ username: String) -> String { host + "\u{0}" + username }
 
-    /// What the app does when an ask is made: dial every owner device it
-    /// knows at once.
+    /// What the app does when an ask is made, or a locked device sends its
+    /// piece for one: dial every device it knows at once.
     func onAsk(_ f: (@Sendable () -> Void)?) { lock.withLock { dialHook = f } }
 
     /// A Get here found `username` on `host` with `ownerCode` (the browser
@@ -183,6 +183,12 @@ final class CodeAsks: @unchecked Sendable {
     /// session open while the host holds one).
     func anyOpen(_ ids: [String], now: Date = Date()) -> Bool {
         lock.withLock { ids.contains { id in mine[id].map { !$0.answered && now.timeIntervalSince($0.at) < Self.lifetime } ?? false } }
+    }
+
+    /// An ask of ours made at or after `since` still waits: it went on every
+    /// session open then, so one a locked owner device holds stays open for it.
+    func anyOpen(madeSince since: Date, now: Date = Date()) -> Bool {
+        lock.withLock { mine.values.contains { $0.at >= since && !$0.answered && now.timeIntervalSince($0.at) < Self.lifetime } }
     }
 
     func status(_ id: String, now: Date = Date()) -> Status? {
@@ -281,6 +287,10 @@ final class CodeAsks: @unchecked Sendable {
     private var taken: [String: [Date]] = [:]
     /// Asks answered or dropped here: the same id is not taken again.
     private var finished: [String: Date] = [:]
+    /// The answer given for each ask a member made here (the member's id,
+    /// and the message), sent again when that member asks again: its session
+    /// may have ended before the answer went. A code only while it is good.
+    private var answers: [String: (member: String, msg: JSON)] = [:]
     private var recorder: (@Sendable (_ site: String, _ member: String) -> Void)?
 
     /// Where `code_given` goes in the activity log (site, the member's name).
@@ -302,6 +312,7 @@ final class CodeAsks: @unchecked Sendable {
             finished[id] = now
         }
         finished = finished.filter { now.timeIntervalSince($0.value) < Self.lifetime * 2 }
+        answers = answers.filter { finished[$0.key] != nil }
         taken = taken.mapValues { $0.filter { now.timeIntervalSince($0) < 3600 } }.filter { !$0.value.isEmpty }
     }
 
@@ -370,6 +381,13 @@ final class CodeAsks: @unchecked Sendable {
                 return true
             }
             if already { continue }
+            // Answered while the member was away: the answer again, on this session.
+            let again: (Peer, JSON)? = lock.withLock {
+                guard finished[id] != nil, let session, let a = answers[id], a.member == member,
+                      Self.stillGood(a.msg, now: now), let peer = ownerSessions[session]?.peer else { return nil }
+                return (peer, a.msg)
+            }
+            if let again { again.0.send(again.1); continue }
             guard allowed(host, username) else { continue }
             let ok: Bool = lock.withLock {
                 if finished[id] != nil { return false }
@@ -409,6 +427,18 @@ final class CodeAsks: @unchecked Sendable {
             return false
         }
         return true
+    }
+
+    /// A code answer still in its period (a decline always is).
+    private static func stillGood(_ m: JSON, now: Date) -> Bool {
+        guard m.t == "code_give" else { return true }
+        return ((m["until"] as? NSNumber)?.doubleValue ?? 0) > now.timeIntervalSince1970
+    }
+
+    /// Under `lock`: `p`'s answer `msg`, sent again if its member asks again.
+    private func keepAnswer(_ p: Pending?, _ msg: JSON) {
+        guard let p, !p.memberId.isEmpty else { return }
+        answers[p.id] = (p.memberId, msg)
     }
 
     /// Under `lock`: the ask leaves this device.
@@ -452,6 +482,7 @@ final class CodeAsks: @unchecked Sendable {
         give["t"] = "code_give"
         give["id"] = id
         for s in to { s.send(give) }
+        lock.withLock { keepAnswer(p, give) }
         var done = a
         done["t"] = "code_ask_done"
         done["id"] = id
@@ -470,6 +501,8 @@ final class CodeAsks: @unchecked Sendable {
         let sent = pieces.send(piece, host: p.host, username: p.username,
                                ask: CodePieces.AskRef(id: id, member: p.member, agent: p.agent))
         lock.withLock { pending[id]?.pieceSent = true }
+        // The devices with no session now are dialed: the ask waits only `lifetime`.
+        lock.withLock { dialHook }?()
         changed()
         return sent
     }
@@ -480,6 +513,7 @@ final class CodeAsks: @unchecked Sendable {
         let p: Pending? = lock.withLock { pending[id] }
         guard let p else { return }
         for s in holderPeers(id) { s.send(["t": "code_declined", "id": id]) }
+        lock.withLock { keepAnswer(p, ["t": "code_declined", "id": id]) }
         pieces.broadcast(["t": "code_ask_done", "id": id, "declined": true])
         _ = lock.withLock { drop(id) }
         settle(p)
@@ -519,15 +553,21 @@ final class CodeAsks: @unchecked Sendable {
     private func doneArrived(_ m: JSON) {
         guard let id = m["id"] as? String else { return }
         let to = holderPeers(id)
+        var answer: JSON?
         if m["declined"] as? Bool == true {
-            for s in to { s.send(["t": "code_declined", "id": id]) }
+            answer = ["t": "code_declined", "id": id]
         } else if let code = m["code"] as? String, Self.isCode(code), let until = m["until"] as? NSNumber {
             var give: JSON = ["t": "code_give", "id": id, "code": code, "until": until.intValue]
             if let next = m["next"] as? String, Self.isCode(next) { give["next"] = next }
             if let period = m["period"] as? NSNumber { give["period"] = period.intValue }
-            for s in to { s.send(give) }
+            answer = give
         }
-        let p: Pending? = lock.withLock { drop(id) }
+        if let answer { for s in to { s.send(answer) } }
+        let p: Pending? = lock.withLock {
+            let p = drop(id)
+            if let answer { keepAnswer(p, answer) }
+            return p
+        }
         if let p { settle(p) }
         changed()
     }

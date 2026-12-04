@@ -647,6 +647,7 @@ class AutoSync(
 
         fun run() {
             var lastReceived = System.currentTimeMillis()
+            var lost = false
             thread(name = "vulti-auto-tick", isDaemon = true) {
                 while (open) {
                     try { Thread.sleep(minOf(1000L, config.pingMs / 4).coerceAtLeast(10)) } catch (_: InterruptedException) { break }
@@ -671,7 +672,7 @@ class AutoSync(
                             else if (m?.type == "code_ask_done") { if (ownDevices) askDone(m) }
                             else if (m != null && pipe?.handle(m) != true) handle(m)
                         }
-                        is Channel.Closed -> { open = false; break }
+                        is Channel.Closed -> { lost = true; open = false; break }
                         changedEvent -> onChanged()
                         tickEvent -> { sweepAsks(); onTick() }
                         byeEvent -> { try { send(mapOf("t" to "bye")) } catch (_: Exception) {}; open = false; break }
@@ -681,14 +682,20 @@ class AutoSync(
                     if (open && busy) pipe?.pump()
                     if (!open) break
                     val now = System.currentTimeMillis()
-                    if (now - maxOf(lastReceived, ch.lastReceived) >= config.deadMs) { open = false; break }
+                    if (now - maxOf(lastReceived, ch.lastReceived) >= config.deadMs) { lost = true; open = false; break }
                     if (now - ch.lastSent >= config.pingMs) send(mapOf("t" to "ping"))
                 }
             } catch (e: Exception) {
+                lost = true
                 note("session: ${e::class.java.simpleName}")
             } finally {
                 open = false
                 codeSessions.remove(this)
+                // Answers and pieces queued before the session ended here (a decline just as a member's hold ends) still go.
+                val rest = ArrayList<Any>()
+                q.drainTo(rest)
+                val gone = lost || rest.any { it is Channel.Closed }
+                rest.forEach { e -> if (e !is CodePiece) q.put(e) else if (!gone) try { send(e.message) } catch (_: Exception) {} }
                 val last = closing
                 if (last != null) lastWord(ch, q, last) else ch.close()
                 try { onEnd() } catch (_: Exception) {}
@@ -1075,6 +1082,13 @@ class AutoSync(
     private val asksHeld = LinkedHashMap<String, HeldAsk>()
     /** Owner: ids answered, declined or ended here, with when ([ASK_MS]): never shown again. */
     private val asksDone = HashMap<String, Long>()
+    /**
+     * Owner: the answer given for each ask taken here (by id: the member
+     * that asked, and the message), sent again when that member asks again:
+     * its session may have ended before the answer went ([ASK_MS] kept, a
+     * code only while it is good).
+     */
+    private val asksAnswered = HashMap<String, Pair<String, JsonObject>>()
     /** Owner: when each member asked, for [ASKS_PER_HOUR]. */
     private val asksRate = HashMap<String, ArrayDeque<Long>>()
 
@@ -1113,7 +1127,12 @@ class AutoSync(
         if (!shared) return null
         val new = synchronized(asksHeld) {
             asksDone.values.removeIf { now - it >= ASK_MS }
-            if (id in asksDone) return null
+            asksAnswered.keys.retainAll(asksDone.keys)
+            if (id in asksDone) {
+                // Answered while the member was away: the answer again, on this session.
+                asksAnswered[id]?.takeIf { it.first == memberId && stillGood(it.second, now) }?.let { conn.sendCode(CodePiece(it.second)) }
+                return null
+            }
             val held = asksHeld[id]
             if (held != null) {
                 if (held.memberId != memberId && held.memberId.isNotEmpty()) return null
@@ -1130,6 +1149,14 @@ class AutoSync(
         note("code ask taken")
         try { listener.onCodeAsk(new.ask) } catch (_: Exception) {}
         return id
+    }
+
+    /** A code answer still in its period (a decline always is). */
+    private fun stillGood(msg: JsonObject, nowMs: Long): Boolean = msg["t"] != "code_give" || number(msg["until"]) * 1000 > nowMs
+
+    /** Under asksHeld's lock: [held]'s answer [msg], to send again if the member asks again. */
+    private fun keepAnswer(held: HeldAsk, msg: JsonObject) {
+        if (held.memberId.isNotEmpty()) asksAnswered[held.ask.id] = held.memberId to msg
     }
 
     /** `code_ask_end` from the member: answered by another device, or it gave up. */
@@ -1188,10 +1215,11 @@ class AutoSync(
      * log. False if the ask is no longer open.
      */
     fun giveCode(id: String, code: String, untilSec: Long, period: Long, next: String? = null): Boolean {
+        val msg = giveMessage(id, code, untilSec, period, next)
         val held = synchronized(asksHeld) {
-            asksHeld.remove(id)?.also { asksDone[id] = System.currentTimeMillis() }
+            asksHeld.remove(id)?.also { asksDone[id] = System.currentTimeMillis(); keepAnswer(it, msg) }
         } ?: return false
-        held.conn?.sendCode(CodePiece(giveMessage(id, code, untilSec, period, next)))
+        held.conn?.sendCode(CodePiece(msg))
         dropAskPieces(id)
         toOwnDevices(mapOf("t" to "code_ask_done", "id" to id, "code" to code, "until" to untilSec, "period" to period) +
             (if (next.isNullOrEmpty()) emptyMap() else mapOf("next" to next)))
@@ -1213,10 +1241,11 @@ class AutoSync(
 
     /** Decline: the member hears so, and the vault's other devices drop the ask. */
     fun declineAsk(id: String): Boolean {
+        val msg = mapOf("t" to "code_declined", "id" to id)
         val held = synchronized(asksHeld) {
-            asksHeld.remove(id)?.also { asksDone[id] = System.currentTimeMillis() }
+            asksHeld.remove(id)?.also { asksDone[id] = System.currentTimeMillis(); keepAnswer(it, msg) }
         } ?: return false
-        held.conn?.sendCode(CodePiece(mapOf("t" to "code_declined", "id" to id)))
+        held.conn?.sendCode(CodePiece(msg))
         dropAskPieces(id)
         toOwnDevices(mapOf("t" to "code_ask_done", "id" to id, "declined" to true))
         return true
@@ -1231,15 +1260,15 @@ class AutoSync(
     private fun askDone(m: JsonObject) {
         val id = (m["id"] as? String)?.takeIf { it.length in 1..64 } ?: return
         dropAskPieces(id)
-        val held = synchronized(asksHeld) {
-            if (id in asksDone) return
-            asksDone[id] = System.currentTimeMillis()
-            asksHeld.remove(id)
-        } ?: return
         val code = askCode(m["code"])
         val msg = if (m["declined"] == true) mapOf("t" to "code_declined", "id" to id)
             else if (code != null) giveMessage(id, code, number(m["until"]), number(m["period"]).coerceIn(1, 3600), askCode(m["next"]))
             else null
+        val held = synchronized(asksHeld) {
+            if (id in asksDone) return
+            asksDone[id] = System.currentTimeMillis()
+            asksHeld.remove(id)?.also { if (msg != null) keepAnswer(it, msg) }
+        } ?: return
         if (msg != null) held.conn?.sendCode(CodePiece(msg))
         try { listener.onCodeAskDone(id) } catch (_: Exception) {}
     }

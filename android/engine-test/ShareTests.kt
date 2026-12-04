@@ -666,7 +666,7 @@ fun autoSyncTest(net: LocalNet) {
     check(!a.auto.giveCode(ask1, code1.code, now1 + 30, 30), "ask: an answered ask cannot be answered again")
 
     val ask2 = m.auto.askCode("asked.example", "ask")!!
-    check(ask2 != ask1 && eventually { b.codeAsks.any { it.id == ask2 } }, "ask: a new ask after the answer")
+    check(ask2 != ask1 && eventually { listOf(a, b).all { d -> d.codeAsks.any { it.id == ask2 } } }, "ask: a new ask after the answer, on both phones")
     check(b.auto.declineAsk(ask2) && eventually { m.auto.myAsk(ask2)?.state == MyAsk.State.DECLINED }, "ask: B's Decline reaches M")
     check(eventually { ask2 in a.asksDone }, "ask: and the ask leaves A")
 
