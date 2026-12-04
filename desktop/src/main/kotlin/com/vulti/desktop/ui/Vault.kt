@@ -313,9 +313,9 @@ private fun PillSearch(text: String, onChange: (String) -> Unit, modifier: Modif
 }
 
 /**
- * "+": Login, the item kinds (Card, ID, Wi-Fi, Secure note, SSH key), File,
+ * "+": Login, the item kinds but notes (Card, ID, Wi-Fi, SSH key), File,
  * Import Passwords…, How to import; [newFolder] (the Files side) adds New
- * Folder first. [button] opens it.
+ * Note and New Folder first. [button] opens it.
  */
 @Composable
 private fun AddMenu(a: DesktopActions, env: UiEnv, newFolder: (() -> Unit)?, button: @Composable (open: () -> Unit) -> Unit) {
