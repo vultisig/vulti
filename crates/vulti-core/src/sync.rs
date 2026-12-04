@@ -133,6 +133,9 @@ pub struct PendingSave {
     pub saved_at: u64,
     /// Ids of the existing entries for the same site and username.
     pub matches: Vec<String>,
+    /// A member's Retire of the login (an agent's, SPEC.md 6.28): Update
+    /// retires the matched entry and changes nothing else.
+    pub retire: bool,
 }
 
 /// What to do with a [`PendingSave`].
@@ -322,6 +325,12 @@ fn proposable(e: &Entry) -> bool {
         Some(_) => e.password.is_empty() && e.edit_of.is_none(),
         None => !e.password.is_empty() || e.file.is_some(),
     }
+}
+
+/// A member's Retire of a shared login: a locked edit (`edit_of`) that
+/// carries `retired_at`. Only ever a pending save for the owner.
+fn is_retire(e: &Entry) -> bool {
+    e.edit_of.is_some() && e.retired_at != 0
 }
 
 /// The login a proposal is for: an edit names the username it had. A new
@@ -559,6 +568,14 @@ impl UnlockedVault {
                 .filter(|e| login_key(e).as_ref() == Some(&key))
                 .collect();
             if matches.is_empty() {
+                // A Retire of a login that is not there has nothing to do.
+                let (retires, rest): (Vec<Version>, Vec<Version>) =
+                    group.into_iter().partition(|v| is_retire(&v.entry));
+                drop.extend(retires.into_iter().map(|v| v.record));
+                group = rest;
+                if group.is_empty() {
+                    continue;
+                }
                 // New login: accept the newest proposal, drop the rest.
                 group.sort_by(|a, b| a.rank().cmp(&b.rank()));
                 let chosen = group.last().expect("group is never empty");
@@ -574,7 +591,12 @@ impl UnlockedVault {
             for p in group {
                 // Nothing to change: already the stored password (and, for an
                 // edit, username and notes).
+                // A Retire: nothing to do when the login is already retired.
+                let retire = is_retire(&p.entry);
                 let same = |e: &&Entry| {
+                    if retire {
+                        return e.retired_at != 0;
+                    }
                     e.password == p.entry.password
                         && (p.entry.edit_of.is_none()
                             || (e.username == p.entry.username && e.notes == p.entry.notes))
@@ -591,6 +613,7 @@ impl UnlockedVault {
                         edit_of: p.entry.edit_of,
                         saved_at: p.entry.updated_at,
                         matches: ids.clone(),
+                        retire,
                     });
                 }
             }
@@ -645,8 +668,27 @@ impl UnlockedVault {
             .ok_or(Error::NoSuchRecord)?;
         match resolution {
             Resolution::Reject => {}
+            // A Retire is not a login of its own: kept as new, it adds nothing.
+            Resolution::AddAsNew if is_retire(&proposal.entry) => {}
             Resolution::AddAsNew => {
                 self.write(vault, log, &accepted(record, &proposal.entry, now), rng)?;
+            }
+            Resolution::Update { entry_id } if is_retire(&proposal.entry) => {
+                let current = scan
+                    .winners
+                    .get(&entry_id)
+                    .map(|v| &v.entry)
+                    .filter(|e| !e.deleted)
+                    .ok_or(Error::NoSuchRecord)?;
+                // Retired, as the user's Retire does (SPEC.md 6.28): nothing else changes.
+                if current.retired_at == 0 {
+                    let entry = Entry {
+                        retired_at: now,
+                        updated_at: now.max(current.updated_at + 1),
+                        ..current.clone()
+                    };
+                    self.write(vault, log, &entry, rng)?;
+                }
             }
             Resolution::Update { entry_id } => {
                 let current = scan

@@ -67,6 +67,9 @@ enum AgentMCP {
               "second_factor": ["type": "string", "enum": [""] + secondFactorMethods()],
               "second_factor_detail": ["type": "string", "description": "Where it goes, e.g. the phone number or email address as the site shows it (often partly hidden)."]],
              required: ["login_id", "second_factor"]),
+        tool("vulti_retire",
+             "Retires a login the user allowed that is no longer used (an account closed or abandoned): it leaves the list, AutoFill and health on every device. Nothing is deleted; the user can restore it.",
+             ["login_id": ["type": "string"]], required: ["login_id"]),
         tool("vulti_end_session", "Ends your access. Open rotations stay as pending saves for the user.", [:]),
     ]
 
@@ -226,6 +229,8 @@ enum AgentMCP {
         case "vulti_set_second_factor":
             return try await agent.setSecondFactor(loginId: try string("login_id"), method: args["second_factor"] as? String ?? "",
                                                    detail: args["second_factor_detail"] as? String ?? "")
+        case "vulti_retire":
+            return try await agent.retire(loginId: try string("login_id"))
         case "vulti_end_session":
             await agent.end()
             return ["ended": true]

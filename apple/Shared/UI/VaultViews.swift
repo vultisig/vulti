@@ -1317,12 +1317,15 @@ struct PendingList: View {
                         }
                         HStack(spacing: 8) {
                             if let match = p.matches.first {
-                                Button("Update") { model.resolve(p, .update(entryId: match)) }
+                                // A member agent's Retire: retired as the user's Retire does (SPEC.md 6.28).
+                                Button(p.retire ? "Retire" : "Update") { model.resolve(p, .update(entryId: match)) }
                                     .buttonStyle(.borderedProminent)
                             }
-                            Button("Keep both") { model.resolve(p, .addAsNew) }
-                                .buttonStyle(.bordered)
-                            Button("Discard", role: .destructive) { model.resolve(p, .reject) }
+                            if !p.retire {
+                                Button("Keep both") { model.resolve(p, .addAsNew) }
+                                    .buttonStyle(.bordered)
+                            }
+                            Button(p.retire ? "Keep it" : "Discard", role: p.retire ? nil : .destructive) { model.resolve(p, .reject) }
                                 .buttonStyle(.bordered)
                         }
                         .padding(.top, 6)
@@ -1346,6 +1349,7 @@ struct PendingList: View {
     /// What a held save would change, against the login it matches.
     private func changes(_ p: PendingSave) -> [String] {
         let current = model.contents.entries.first { $0.id == p.matches.first }
+        if p.retire { return [p.username, "Asked to retire: no longer used"] }
         guard let current, p.editOf != nil else { return [p.username] }
         var lines: [String] = []
         lines.append(current.username == p.username ? p.username : "\(current.username) → \(p.username)")

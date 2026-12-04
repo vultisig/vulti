@@ -908,11 +908,16 @@ fun PendingList(state: UiState, a: DesktopActions) {
                         Spacer(Modifier.height(12.dp))
                         @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            // A member agent's Retire: retired as the user's Retire does (SPEC.md 6.28).
                             updateTarget(p.matches)?.let { target ->
-                                FilledTonalButton(onClick = { a.resolve(p, SaveResolution.Update(target)) }) { Text("Update") }
+                                FilledTonalButton(onClick = { a.resolve(p, SaveResolution.Update(target)) }) { Text(if (p.retire) "Retire" else "Update") }
                             }
-                            TextButton(onClick = { a.resolve(p, SaveResolution.AddAsNew) }) { Text("Keep both") }
-                            Small("Discard", { a.resolve(p, SaveResolution.Reject) }, color = MaterialTheme.colorScheme.error)
+                            if (p.retire) {
+                                TextButton(onClick = { a.resolve(p, SaveResolution.Reject) }) { Text("Keep it") }
+                            } else {
+                                TextButton(onClick = { a.resolve(p, SaveResolution.AddAsNew) }) { Text("Keep both") }
+                                Small("Discard", { a.resolve(p, SaveResolution.Reject) }, color = MaterialTheme.colorScheme.error)
+                            }
                         }
                     }
                 }

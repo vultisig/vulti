@@ -7869,6 +7869,11 @@ public struct PendingSave: Equatable, Hashable {
      * Ids of existing entries for the same site and username.
      */
     public var matches: [String]
+    /**
+     * A member's Retire of the login (an agent's): Update retires the
+     * matched entry ("Retire" in place of "Update"); nothing else changes.
+     */
+    public var retire: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -7888,7 +7893,11 @@ public struct PendingSave: Equatable, Hashable {
          */savedAt: UInt64, 
         /**
          * Ids of existing entries for the same site and username.
-         */matches: [String]) {
+         */matches: [String], 
+        /**
+         * A member's Retire of the login (an agent's): Update retires the
+         * matched entry ("Retire" in place of "Update"); nothing else changes.
+         */retire: Bool = false) {
         self.record = record
         self.host = host
         self.username = username
@@ -7897,6 +7906,7 @@ public struct PendingSave: Equatable, Hashable {
         self.editOf = editOf
         self.savedAt = savedAt
         self.matches = matches
+        self.retire = retire
     }
 
     
@@ -7922,7 +7932,8 @@ public struct FfiConverterTypePendingSave: FfiConverterRustBuffer {
                 notes: FfiConverterString.read(from: &buf), 
                 editOf: FfiConverterOptionString.read(from: &buf), 
                 savedAt: FfiConverterUInt64.read(from: &buf), 
-                matches: FfiConverterSequenceString.read(from: &buf)
+                matches: FfiConverterSequenceString.read(from: &buf), 
+                retire: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -7935,6 +7946,7 @@ public struct FfiConverterTypePendingSave: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.editOf, into: &buf)
         FfiConverterUInt64.write(value.savedAt, into: &buf)
         FfiConverterSequenceString.write(value.matches, into: &buf)
+        FfiConverterBool.write(value.retire, into: &buf)
     }
 }
 

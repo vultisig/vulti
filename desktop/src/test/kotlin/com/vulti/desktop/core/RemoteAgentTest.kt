@@ -57,7 +57,7 @@ class RemoteAgentTest : LoopbackHarness() {
         @Suppress("UNCHECKED_CAST")
         val tools = ((Json.parseObject(mcp.handleLine("""{"jsonrpc":"2.0","id":1,"method":"tools/list"}""")!!)["result"] as JsonObject)["tools"] as List<JsonObject>)
             .map { it["name"] }
-        assertEquals(listOf("vulti_list", "vulti_get", "vulti_add", "vulti_edit", "vulti_generate_password", "vulti_need_code", "vulti_status"), tools)
+        assertEquals(listOf("vulti_list", "vulti_get", "vulti_add", "vulti_edit", "vulti_retire", "vulti_generate_password", "vulti_need_code", "vulti_status"), tools)
 
         // Join: the owner shows the share code (as text: Copy code), the agent answers it, the owner says Share.
         d.model.openSettings()
@@ -119,5 +119,18 @@ class RemoteAgentTest : LoopbackHarness() {
         assertTrue(eventually(20_000) { call(mcp, "vulti_list").first.contains("new.example") }, "the new login comes back in a package")
         assertTrue(call(mcp, "vulti_get", mapOf("site" to "mail.example")).first.contains(chars))
         assertTrue(call(mcp, "vulti_status").first.startsWith("Shared by Test PC"))
+
+        // Retire: asked here, it waits for the owner, who retires the login; nothing is deleted.
+        assertTrue(call(mcp, "vulti_retire", mapOf("site" to "new.example", "username" to "nobody")).second, "no such login")
+        val (asked, askErr) = call(mcp, "vulti_retire", mapOf("site" to "new.example", "username" to "bot"))
+        assertFalse(askErr, asked)
+        val retire = d.await("the retire waits for the owner") { s -> s.pending.any { it.host == "new.example" && it.retire } }
+            .pending.single { it.host == "new.example" }
+        assertEquals(listOf("bot", "Asked to retire: no longer used"), pendingChanges(retire, d.state.entries))
+        val added = login(d.state.entries, "new.example")!!
+        assertEquals(0uL, added.retiredAt, "not retired until the owner keeps it")
+        d.model.resolve(retire, SaveResolution.Update(added.id))
+        val retired = d.await("retired") { s -> s.entries.any { it.id == added.id && it.retiredAt != 0uL } }
+        assertEquals("n3w-pw", retired.entries.single { it.id == added.id }.password, "nothing else changes")
     }
 }

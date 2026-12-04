@@ -257,3 +257,88 @@ fn an_approved_locked_edit_brings_its_second_factor() {
     assert_eq!(bank.password, "two");
     assert_eq!(bank.second_factor, Some(sms));
 }
+
+/// A member's Retire (an agent's, SPEC.md 6.28): a locked edit carrying
+/// `retired_at`. It waits as a pending save marked `retire`; Update retires
+/// the login and changes nothing else; one for a login already retired, or
+/// for no login, is dropped.
+#[test]
+fn a_member_retire_waits_and_retires_only_when_kept() {
+    let (vault, u) = setup();
+    let mut log = VaultLog::default();
+    save(&vault, &u, &mut log, &login("a", "one", 10));
+    u.reconcile(&vault, &mut log, 11, &mut OsRng).unwrap();
+    let retire = |id: &str, host: &str| Entry {
+        edit_of: Some("alice".into()),
+        retired_at: 13,
+        ..common::login(id, host, "alice", "one", 13)
+    };
+    assert!(log.add(
+        &vault
+            .seal_entry(&retire("y", "bank.com"), &mut OsRng)
+            .unwrap()
+    ));
+    // For a login that is not there: nothing, and not kept as a new login.
+    assert!(log.add(
+        &vault
+            .seal_entry(&retire("z", "gone.example"), &mut OsRng)
+            .unwrap()
+    ));
+    let got = u.reconcile(&vault, &mut log, 20, &mut OsRng).unwrap();
+    assert_eq!(got.accepted, 0);
+    assert!(got.entries.iter().all(|e| e.host != "gone.example"));
+    assert_eq!(got.pending.len(), 1);
+    let p = got.pending[0].clone();
+    assert!(p.retire);
+    // Still in the list until the owner keeps it.
+    assert_eq!(
+        got.entries.iter().find(|e| e.id == "a").unwrap().retired_at,
+        0
+    );
+    // Kept as new, it adds nothing.
+    u.resolve(
+        &vault,
+        &mut log,
+        &p.record,
+        Resolution::AddAsNew,
+        25,
+        &mut OsRng,
+    )
+    .unwrap();
+    let got = u.reconcile(&vault, &mut log, 26, &mut OsRng).unwrap();
+    assert_eq!(got.entries.len(), 1);
+    assert!(got.pending.is_empty());
+
+    assert!(log.add(
+        &vault
+            .seal_entry(&retire("w", "bank.com"), &mut OsRng)
+            .unwrap()
+    ));
+    let got = u.reconcile(&vault, &mut log, 27, &mut OsRng).unwrap();
+    let p = got.pending[0].clone();
+    u.resolve(
+        &vault,
+        &mut log,
+        &p.record,
+        Resolution::Update {
+            entry_id: "a".into(),
+        },
+        30,
+        &mut OsRng,
+    )
+    .unwrap();
+    let got = u.reconcile(&vault, &mut log, 31, &mut OsRng).unwrap();
+    let bank = got.entries.iter().find(|e| e.id == "a").unwrap();
+    assert_eq!(bank.retired_at, 30);
+    assert_eq!(bank.password, "one");
+    assert!(bank.password_history.is_empty());
+
+    // Once retired, another Retire is dropped.
+    assert!(log.add(
+        &vault
+            .seal_entry(&retire("v", "bank.com"), &mut OsRng)
+            .unwrap()
+    ));
+    let got = u.reconcile(&vault, &mut log, 32, &mut OsRng).unwrap();
+    assert!(got.pending.is_empty());
+}

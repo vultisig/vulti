@@ -290,6 +290,25 @@ actor AgentRotations {
         return out
     }
 
+    /// Retire an allowed login that is no longer used (SPEC.md 6.28): set
+    /// aside on every device, not deleted; the user can Restore it.
+    func retire(loginId: String) async throws -> JSON {
+        let (s, g) = try await granted()
+        guard g.ids.contains(loginId) else { throw AgentFailure("That login is not one the user allowed.") }
+        guard var e = await s.contents.entries.first(where: { $0.id == loginId && !$0.deleted }) else {
+            throw AgentFailure("No such login.")
+        }
+        guard e.retiredAt == 0 else { return ["login_id": loginId, "retired": true] }
+        if rotations.values.contains(where: { $0.entryId == loginId && $0.open }) {
+            throw AgentFailure("A rotation of this login is open: commit or abort it first.")
+        }
+        let t = max(UInt64(clock().timeIntervalSince1970), e.updatedAt + 1)
+        e.retiredAt = t
+        e.updatedAt = t
+        try await s.save(e)
+        return ["login_id": loginId, "retired": true]
+    }
+
     // MARK: rotation
 
     func start(loginId: String, style: AgentPasswordStyle) async throws -> Rotation {

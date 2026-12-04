@@ -741,12 +741,17 @@ internal fun PendingList(pending: List<PendingSave>, entries: List<Entry>, a: Ac
                         }
                         Spacer(Modifier.height(12.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            // A member agent's Retire: retired as the user's Retire does (SPEC.md 6.28).
                             updateTarget(p.matches)?.let { target ->
-                                FilledTonalButton(onClick = { a.resolve(p, SaveResolution.Update(target)) }) { Text("Update") }
+                                FilledTonalButton(onClick = { a.resolve(p, SaveResolution.Update(target)) }) { Text(if (p.retire) "Retire" else "Update") }
                             }
-                            OutlinedButton(onClick = { a.resolve(p, SaveResolution.AddAsNew) }) { Text("Keep both") }
-                            TextButton(onClick = { a.resolve(p, SaveResolution.Reject) },
-                                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Discard") }
+                            if (p.retire) {
+                                TextButton(onClick = { a.resolve(p, SaveResolution.Reject) }) { Text("Keep it") }
+                            } else {
+                                OutlinedButton(onClick = { a.resolve(p, SaveResolution.AddAsNew) }) { Text("Keep both") }
+                                TextButton(onClick = { a.resolve(p, SaveResolution.Reject) },
+                                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Discard") }
+                            }
                         }
                     }
                 }
@@ -757,6 +762,7 @@ internal fun PendingList(pending: List<PendingSave>, entries: List<Entry>, a: Ac
 
 /** What a held save shows: for a locked Edit, what it changes in the login it matches. */
 private fun pendingChanges(p: PendingSave, current: Entry?): List<String> {
+    if (p.retire) return listOfNotNull(p.username.ifEmpty { null }, "Asked to retire: no longer used")
     if (current == null || p.editOf == null) return listOfNotNull(p.username.ifEmpty { null })
     val lines = mutableListOf(if (current.username == p.username) p.username else "${current.username} → ${p.username}")
     if (current.password != p.password) lines += "New password"

@@ -2529,6 +2529,15 @@ shows only under the list's **Retired** filter, where **Restore** sets it
 back to 0. It is an edit like any other, so it syncs and wins by
 `updated_at`. Nothing is deleted.
 
+An agent may retire too. The Mac's MCP has `vulti_retire` for a login the
+user allowed (not while that login's rotation is open). A member agent's
+`vulti_retire` is a locked edit (`edit_of`) carrying `retired_at`: it never
+retires anything itself. Reconcile holds it as a pending save marked
+`retire` ("Asked to retire"), and only Retire there (an Update) sets the
+login's `retired_at`, changing nothing else; Keep it rejects it. One for a
+login already retired, or for no login, is dropped, and it is never kept
+as a new login.
+
 **Second factor.** `Entry.second_factor` (`{"method", "detail"}`, absent
 when none) records how a site asks for a second factor when it is not a
 code Vulti holds: `app`, `sms`, `email`, `key` or `other`, and where it

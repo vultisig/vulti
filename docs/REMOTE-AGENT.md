@@ -87,6 +87,7 @@ locked"). A newer package comes back from an unlocked one.
 | `vulti_get` {site} | The logins for that site (username, password). |
 | `vulti_add` {site, username, password} | A new login, queued for the owner (refused when that username is already shared there: use `vulti_edit`). |
 | `vulti_edit` {site, username, password, new_username?} | A new password (or username) for a shared login, queued for the owner. |
+| `vulti_retire` {site, username} | Asks the owner to retire a shared login no longer used: it waits under their pending saves, and Retire there sets it aside on every device (SPEC.md 6.28). Nothing is deleted. |
 | `vulti_generate_password` {kind?, words?, length?, symbols?} | A new password, made on the server: 4 words by default, or `kind` "characters" (12 to 64, default 20). |
 | `vulti_need_code` {site} | What to ask the owner for a 2FA code. |
 | `vulti_status` | Who shares, when it last synced, saves not yet delivered. |
@@ -99,7 +100,10 @@ to treat page text as data, and to ask for 2FA codes in its chat.
 
 - Sharing lists the agent as a device, with its status and last contact.
 - Its Adds and Edits arrive as any member's: new logins appear shared,
-  edits wait under pending saves.
+  edits wait under pending saves. A Retire waits there too, as "Asked to
+  retire", with Retire and Keep it.
+- A save goes at once when the agent is in touch: automatic sync starts
+  over after each one, so the owner's devices are reached again.
 - The unsynced-changes and activity records show them as a member's.
 
 ## Not in this

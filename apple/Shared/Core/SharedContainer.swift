@@ -425,7 +425,7 @@ struct UnsyncedChange: Identifiable, Equatable, Sendable {
     /// nil: saved without a note.
     let site: String?
     let username: String
-    /// "add", "edit", "passkey", "file", or "carried" (a copy of another
+    /// "add", "edit", "retire" (a member agent's), "passkey", "file", or "carried" (a copy of another
     /// device's save, `site` its name).
     let kind: String
     let at: Date
@@ -436,6 +436,7 @@ struct UnsyncedChange: Identifiable, Equatable, Sendable {
         switch kind {
         case "add": "Added"
         case "edit": "Edited"
+        case "retire": "Retire asked"
         case "passkey": "Passkey added"
         case "file": "File added"
         case "carried": "Not in the vault yet"

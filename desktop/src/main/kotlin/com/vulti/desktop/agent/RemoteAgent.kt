@@ -96,7 +96,14 @@ class RemoteAgent(
     val sharedBy: String? get() = vaults.membership()?.from?.takeIf { it.isNotBlank() }
 
     /** Automatic sync as a member: saves go to the owner, newer packages come back. */
-    fun startSync() = auto.start()
+    fun startSync() { syncing = true; auto.start() }
+
+    @Volatile private var syncing = false
+
+    /** A new save goes now, not at the next round: sync starts over, so the owner's devices are reached again. */
+    private fun sendNow() {
+        if (syncing) try { auto.stop(); auto.start() } catch (_: Exception) {}
+    }
 
     /** Saves not yet delivered to the owner. */
     fun unsynced(): Int = vaults.sharedSaves().size
@@ -127,6 +134,7 @@ class RemoteAgent(
         if (find(host).any { it.username == username }) throw AgentException("$username on $host is already shared: use vulti_edit")
         approve()
         quick.saveLocked(host, username, password, toShared = true, secondFactor = secondFactor)
+        sendNow()
         AgentLogin(host, username, password)
     }
 
@@ -141,7 +149,25 @@ class RemoteAgent(
         val user = newUsername?.takeIf { it.isNotBlank() } ?: username
         approve()
         quick.saveLocked(found.site, user, password, editOf = username, toShared = true, secondFactor = secondFactor)
+        sendNow()
         AgentLogin(found.site, user, password)
+    }
+
+    /**
+     * Ask the owner to retire a shared login (one no longer used, an account
+     * closed): it waits under the owner's pending saves, and Retire there
+     * puts it aside on every device (SPEC.md 6.28). Nothing is deleted, and
+     * until then Get here still gives it.
+     */
+    fun retire(site: String, username: String): AgentLogin = synchronized(lock) {
+        requireMember()
+        approve()
+        val found = find(site).firstOrNull { it.username == username }
+            ?: throw AgentException("no shared login for $username on $site: vulti_get lists them")
+        approve()
+        quick.saveLocked(found.site, username, found.password, editOf = username, toShared = true, retire = true)
+        sendNow()
+        found
     }
 
     private fun find(site: String): List<AgentLogin> {

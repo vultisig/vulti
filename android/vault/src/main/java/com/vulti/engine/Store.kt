@@ -1753,7 +1753,7 @@ const val USES_KEPT = 20
 /**
  * One save made while locked that has not joined its vault yet, as the
  * locked home lists it. Never a password. [site] null: saved without a note.
- * [kind]: "add", "edit", "passkey" or "file" (a file dropped while locked:
+ * [kind]: "add", "edit", "retire" (a member agent's), "passkey" or "file" (a file dropped while locked:
  * [site] its label, [username] its file name). [shared]: saved to the logins someone
  * shared with this device, so their owner gets it.
  */
@@ -1761,6 +1761,7 @@ data class UnsyncedChange(val site: String?, val username: String, val kind: Str
     val what: String get() = when (kind) {
         "add" -> "Added"
         "edit" -> "Edited"
+        "retire" -> "Retire asked"
         "passkey" -> "Passkey added"
         "file" -> "File added"
         "carried" -> "Not in the vault yet"

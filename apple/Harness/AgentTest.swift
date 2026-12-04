@@ -166,7 +166,7 @@ enum AgentTest {
         check(((ini?["result"] as? JSON)?["serverInfo"] as? JSON)?["name"] as? String == "vulti", "mcp: initialize")
         check(await rpc(["jsonrpc": "2.0", "method": "notifications/initialized"]) == nil, "mcp: a notification has no reply")
         let tools = ((await rpc(["jsonrpc": "2.0", "id": 2, "method": "tools/list"]))?["result"] as? JSON)?["tools"] as? [JSON]
-        check(tools?.count == 9 && tools?.allSatisfy { $0["inputSchema"] != nil } == true, "mcp: nine tools, each with a schema")
+        check(tools?.count == 10 && tools?.allSatisfy { $0["inputSchema"] != nil } == true, "mcp: ten tools, each with a schema")
         // SPEC.md 6.28: the site's 2FA path on an allowed login, then in its listing.
         let factor = (await rpc(["jsonrpc": "2.0", "id": "f", "method": "tools/call",
                                  "params": ["name": "vulti_set_second_factor",
@@ -192,7 +192,17 @@ enum AgentTest {
         check(bad?["isError"] as? Bool == true, "mcp: a tool's failure is a tool error")
         let unknown = await rpc(["jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": ["name": "vulti_get_password"]])
         check((unknown?["error"] as? JSON)?["code"] as? Int == -32602, "mcp: there is no tool to read a password")
+        // SPEC.md 6.28: a login no longer used is retired, not deleted; not while its rotation is open.
+        func retire(_ id: Any) async -> JSON? {
+            (await rpc(["jsonrpc": "2.0", "id": id, "method": "tools/call",
+                        "params": ["name": "vulti_retire", "arguments": ["login_id": weak.id]]]))?["result"] as? JSON
+        }
+        check(await retire("r0")?["isError"] as? Bool == true, "mcp: retire waits for an open rotation")
         if let rid { _ = try await agent.abort(rid) }
+        check(await retire("r1")?["isError"] as? Bool == false, "mcp: retire")
+        check(try await agent.logins().contains { $0.id == weak.id } == false, "mcp: a retired login leaves the listing")
+        let kept = await session.contents.entries.first { $0.id == weak.id }
+        check(kept != nil && kept?.retiredAt != 0 && kept?.deleted == false, "mcp: retired, not deleted")
         await agent.end()
     }
 

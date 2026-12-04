@@ -12220,6 +12220,12 @@ data class PendingSave (
      * Ids of existing entries for the same site and username.
      */
     var `matches`: List<kotlin.String>
+    , 
+    /**
+     * A member's Retire of the login (an agent's): Update retires the
+     * matched entry ("Retire" in place of "Update"); nothing else changes.
+     */
+    var `retire`: kotlin.Boolean = false 
     
 ){
     
@@ -12244,6 +12250,7 @@ public object FfiConverterTypePendingSave: FfiConverterRustBuffer<PendingSave> {
             FfiConverterOptionalString.read(buf),
             FfiConverterULong.read(buf),
             FfiConverterSequenceString.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -12255,7 +12262,8 @@ public object FfiConverterTypePendingSave: FfiConverterRustBuffer<PendingSave> {
             FfiConverterString.allocationSize(value.`notes`) +
             FfiConverterOptionalString.allocationSize(value.`editOf`) +
             FfiConverterULong.allocationSize(value.`savedAt`) +
-            FfiConverterSequenceString.allocationSize(value.`matches`)
+            FfiConverterSequenceString.allocationSize(value.`matches`) +
+            FfiConverterBoolean.allocationSize(value.`retire`)
     )
 
     override fun write(value: PendingSave, buf: ByteBuffer) {
@@ -12267,6 +12275,7 @@ public object FfiConverterTypePendingSave: FfiConverterRustBuffer<PendingSave> {
             FfiConverterOptionalString.write(value.`editOf`, buf)
             FfiConverterULong.write(value.`savedAt`, buf)
             FfiConverterSequenceString.write(value.`matches`, buf)
+            FfiConverterBoolean.write(value.`retire`, buf)
     }
 }
 

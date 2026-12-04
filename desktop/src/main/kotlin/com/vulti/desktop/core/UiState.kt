@@ -909,6 +909,8 @@ fun removeMemberLine(name: String) = "Stop sharing with $name? They keep what th
  * notes; anything else just its username.
  */
 fun pendingChanges(p: PendingSave, entries: List<Entry>): List<String> {
+    // A member agent's Retire (SPEC.md 6.28).
+    if (p.retire) return listOf(p.username, "Asked to retire: no longer used")
     val current = entries.firstOrNull { it.id == p.matches.firstOrNull() }
     if (current == null || p.editOf == null) return listOf(p.username)
     val lines = mutableListOf(if (current.username == p.username) p.username else "${current.username} → ${p.username}")

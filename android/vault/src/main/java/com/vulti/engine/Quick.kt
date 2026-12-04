@@ -328,7 +328,7 @@ class QuickTier(
      */
     fun saveLocked(site: String, username: String, password: String, totp: Totp? = null,
                    notes: String = "", editOf: String? = null, toShared: Boolean? = null, loginUrl: String? = null,
-                   secondFactor: SecondFactor? = null): Entry {
+                   secondFactor: SecondFactor? = null, retire: Boolean = false): Entry {
         val host = siteToHost(site) ?: throw ProtocolException("not a site")
         if (password.isEmpty()) throw ProtocolException("empty password")
         val own = vaults.mainVault()
@@ -340,9 +340,16 @@ class QuickTier(
         val t = clockS().toULong()
         // A locked Edit ([editOf]: the login's username before) may change
         // the username and notes too, once approved at the next unlock.
+        // A Retire ([retire], a member agent's, SPEC.md 6.28): an edit of the
+        // login carrying retiredAt; the owner retires it, or not. Nothing in
+        // the quick store changes until the owner's package says so.
+        if (retire && editOf == null) throw ProtocolException("retire needs the login")
         val entry = Entry(newEntryId(), host, username, password, notes, true, t, t, false, totp = totp, editOf = editOf,
-            loginUrl = if (editOf == null) loginUrl else null, secondFactor = secondFactor)
-        queue(main, Vault.fromBytes(main).sealEntry(entry), UnsyncedNote(host, username, if (editOf == null) "add" else "edit", t))
+            loginUrl = if (editOf == null) loginUrl else null, secondFactor = secondFactor,
+            retiredAt = if (retire) t else 0uL)
+        queue(main, Vault.fromBytes(main).sealEntry(entry),
+            UnsyncedNote(host, username, if (retire) "retire" else if (editOf == null) "add" else "edit", t))
+        if (retire) return entry
         val quick = if (shared) loadShared() ?: QuickStore() else loadStore()
         // Two operations: the site's slot and its name slot.
         val k = Limited(storeKey(shared), 2)

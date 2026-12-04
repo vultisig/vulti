@@ -2419,6 +2419,7 @@ impl UnlockedVault {
                     edit_of: p.edit_of,
                     saved_at: p.saved_at,
                     matches: p.matches,
+                    retire: p.retire,
                 })
                 .collect(),
             accepted: got.accepted as u32,
@@ -2472,6 +2473,10 @@ pub struct PendingSave {
     pub saved_at: u64,
     /// Ids of existing entries for the same site and username.
     pub matches: Vec<String>,
+    /// A member's Retire of the login (an agent's): Update retires the
+    /// matched entry ("Retire" in place of "Update"); nothing else changes.
+    #[uniffi(default = false)]
+    pub retire: bool,
 }
 
 #[derive(Clone, Debug, uniffi::Enum)]

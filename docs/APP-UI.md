@@ -638,7 +638,9 @@ Unlock: Add vault takes its place (Apple devices and Android).
 - **Pending saves**: if `reconcile` returns pending saves, show a banner
   "N saved logins to review"; each shows site, username and offers
   **Update**, **Keep both**, **Discard** (`SaveResolution.update` /
-  `addAsNew` / `reject`).
+  `addAsNew` / `reject`). A member agent's Retire (`PendingSave.retire`)
+  shows "Asked to retire: no longer used" with **Retire** (update) and
+  **Keep it** (reject) only.
 - **Lock** button. Auto-lock after the idle time in Settings; phones also
   lock when the app goes to the background, and the Mac when its screen
   locks, it sleeps, or another account is switched to.
