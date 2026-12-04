@@ -24,7 +24,7 @@ fun shareTest(net: LocalNet) {
     val a = Device("Owner A", net)
     val b = Device("Owner B", net)
     check(setupVault(hub, a, b, "home") && unlockBoth(a, b, "home"), "share: an owner's vault on two phones, unlocked")
-    val bank = a.vault!!.add("bank.com", "alice", "b4nk", "the notes stay home")
+    val bank = a.vault!!.add("bank.com", "alice", "b4nk", "the notes go with it")
     val mail = a.vault!!.add("mail.example", "alice", "m41l", "")
     val wiki = a.vault!!.add("wiki.example", "", "", "a note, no password")
     val paper = a.vault!!.addFile("paper", "paper.txt", "text/plain", "never shared".toByteArray(), "")
@@ -87,7 +87,8 @@ fun shareTest(net: LocalNet) {
 
     // ---- what a member can Get ----
     m.biometrics()
-    check(m.quick.find("bank").map { it.password } == listOf("b4nk"), "share: the member's Get finds the shared login")
+    check(m.quick.find("bank").map { it.password to it.notes } == listOf("b4nk" to "the notes go with it"),
+        "share: the member's Get finds the shared login, with its notes")
     m.biometrics()
     check(m.quick.lookup("mail.example").isEmpty(), "share: and not one that is not shared")
     m.biometrics()
@@ -226,8 +227,8 @@ fun shareTest(net: LocalNet) {
     var qrDoc = a.qrs.next()
     val first = thread { a.asked.next(); a.engine.answerShare(true) }
     check(doc.scan(net.advertised.getValue("Owner A"), qrDoc) == "share_package" && doc.member.isNotEmpty() &&
-        doc.logins.map { it.id }.toSet() == a.vault!!.sharedIds() && doc.logins.all { it.notes.isEmpty() && it.file == null } &&
-        hDoc.next() is Outcome.SharedWith, "share: a phone host answers a member phone written from the document; logins carry no notes")
+        doc.logins.map { it.id }.toSet() == a.vault!!.sharedIds() && doc.logins.all { l -> l.file == null && l.notes == a.entries().single { it.id == l.id }.notes } &&
+        hDoc.next() is Outcome.SharedWith, "share: a phone host answers a member phone written from the document; logins carry their notes")
     first.join()
     val docSaves = listOf(ByteArray(70_000) { 1 }) + (0 until 299).map { memberSave(doc.vault!!, "doc$it.example", "d", "p$it") }
     a.qrs.clear(); a.asked.clear()
@@ -665,7 +666,7 @@ fun autoSyncTest(net: LocalNet) {
     check(!a.auto.giveCode(ask1, code1.code, now1 + 30, 30), "ask: an answered ask cannot be answered again")
 
     val ask2 = m.auto.askCode("asked.example", "ask")!!
-    check(ask2 != ask1 && eventually { b.codeAsks.any { it.id == ask2 } }, "ask: a new ask after the answer")
+    check(ask2 != ask1 && eventually { listOf(a, b).all { d -> d.codeAsks.any { it.id == ask2 } } }, "ask: a new ask after the answer, on both phones")
     check(b.auto.declineAsk(ask2) && eventually { m.auto.myAsk(ask2)?.state == MyAsk.State.DECLINED }, "ask: B's Decline reaches M")
     check(eventually { ask2 in a.asksDone }, "ask: and the ask leaves A")
 
@@ -735,6 +736,8 @@ fun autoSyncTest(net: LocalNet) {
     check(eventually { ask3 in a.asksDone } && a.auto.memberAsks().none { it.id == ask3 } && eventually { a.auto.codesUnacked == 0 },
         "ask, locked: the ask leaves A, and A's piece is not sent again")
     // Rate: 10 an hour per member and device. A took 3 (ask1 to ask3); the stray one was not taken, so not counted.
+    // B and C are away for the next seven, so that B has taken fewer (each owner device the member reaches takes an ask).
+    listOf(b, c).forEach { it.auto.stop() }
     val more = (1..7).map { i ->
         val id = m.auto.askCode("asked.example", "ask")!!
         check(eventually { a.codeAsks.any { it.id == id } }, "ask: ask ${3 + i} of the hour reaches A")
@@ -742,6 +745,7 @@ fun autoSyncTest(net: LocalNet) {
         check(eventually { m.auto.myAsk(id)?.state == MyAsk.State.DECLINED }, "ask: and is declined")
         id
     }
+    listOf(b, c).forEach { it.auto.start() }
     val eleventh = m.auto.askCode("asked.example", "ask")!!
     check(eleventh !in more && eventually { b.codeAsks.any { it.id == eleventh } }, "ask: the 11th reaches B, which has taken fewer")
     Thread.sleep(1_000)

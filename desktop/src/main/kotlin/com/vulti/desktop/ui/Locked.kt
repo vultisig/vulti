@@ -195,7 +195,7 @@ fun LockedHome(s: Screen.Home, state: UiState, a: DesktopActions) {
                     }
                     // Got it on the unlocking help: its (?) is gone, and so is the line beside it.
                     if (!HelpDone.isDone(Help.UNLOCKING)) Row(verticalAlignment = Alignment.CenterVertically) {
-                        Hint("Needs one of your other devices")
+                        Hint(if (state.mainOneDevice) "Needs your key" else "Needs one of your other devices")
                         HelpButton(Help.UNLOCKING, a)
                     }
                 }
@@ -455,7 +455,7 @@ private fun FoundItemCard(c: FoundLogin, item: uniffi.vulti_ffi.FoundItem, a: De
         if (qrText != null) {
             if (rows.isNotEmpty()) CardDivider()
             Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
-                Secondary("Show QR", { qr = true }, icon = Icons.QrScan)
+                WifiButtons(item.fields, a) { qr = true }
             }
         }
     }
@@ -630,22 +630,23 @@ fun VaultNameScreen(formError: String?, a: DesktopActions) = CenteredPage {
 fun NoVaultScreen(formError: String?, a: DesktopActions) = CenteredPage {
     var again by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
-    // 3 devices first and chosen; one-device vaults need opening with a key, not built here.
-    var three by remember { mutableStateOf(true) }
+    // 3 devices first and chosen; then 2, and 1 (with a QR code and a picture key, SPEC.md 6.27).
+    var devices by remember { mutableStateOf(3) }
+    val create = { a.createVault(again, devices == 2, devices == 1) }
     val same = again.isNotEmpty() && a.matchesTypedName(again)
     Guide("No vault on this device", "Create one with that name?")
     Column(Modifier.widthIn(max = 400.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         CapsuleField(again, { again = it }, "Vault name again", Icons.Key, secure = true, error = formError, focus = focus, tag = "vaultNameAgain",
-            onSubmit = { if (same) a.createVault(again, !three) })
+            onSubmit = { if (same) create() })
         if (again.isNotEmpty() && !same) Hint(NAMES_DIFFER) else Warning(NEW_NAME_WARNING)
     }
     Column(Modifier.widthIn(max = 400.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        TwoWay("3 devices", "2 devices", three, { three = it }, "devices")
-        Text(if (three) THREE_DEVICES_LINE else TWO_DEVICES_LINE, style = MaterialTheme.typography.bodyMedium,
+        Segments(listOf("3 devices", "2 devices", "1 device"), 3 - devices, { devices = 3 - it }, "devices")
+        Text(when (devices) { 3 -> THREE_DEVICES_LINE; 2 -> TWO_DEVICES_LINE; else -> com.vulti.desktop.core.ONE_DEVICE_LINE }, style = MaterialTheme.typography.bodyMedium,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Primary("Create vault", { a.createVault(again, !three) }, enabled = same)
+        Primary("Create vault", create, enabled = same)
         Secondary("Scan instead", { a.startScan() }, icon = Icons.QrScan)
     }
     Small("Cancel", { a.done() })
@@ -665,17 +666,7 @@ fun ScanScreen(s: Screen.Scan, formError: String?, a: DesktopActions) = Centered
     if (s.camera) {
         if (s.forKey) Guide("Hold the key's QR up to the camera", "Or drop its image here.")
         else Guide("Hold the code up to the camera", "The code on your other device")
-        val frame by env.cameraFrames.collectAsState()
-        Box(Modifier.size(420.dp, 315.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.inverseSurface),
-            contentAlignment = Alignment.Center) {
-            val f = frame
-            if (f != null) {
-                val bitmap = remember(f) { f.toComposeImageBitmap() }
-                Image(bitmap, contentDescription = null, Modifier.fillMaxSize().testTag("camera-preview"), contentScale = ContentScale.Crop, filterQuality = FilterQuality.Low)
-            } else {
-                CircularProgressIndicator(color = MaterialTheme.colorScheme.inversePrimary)
-            }
-        }
+        CameraBox()
     } else {
         Badge(Icons.QrScan)
         Guide("Scan", if (s.forKey) "The emergency key's QR" else "The code on your other device")
@@ -695,6 +686,38 @@ fun ScanScreen(s: Screen.Scan, formError: String?, a: DesktopActions) = Centered
     Secondary("Cancel", { if (s.forKey) a.back() else a.done() })
 }
 
+/** The camera's live picture, or a spinner until its first frame. */
+@Composable
+fun CameraBox() {
+    val env = LocalEnv.current
+    val frame by env.cameraFrames.collectAsState()
+    Box(Modifier.size(420.dp, 315.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.inverseSurface),
+        contentAlignment = Alignment.Center) {
+        val f = frame
+        if (f != null) {
+            val bitmap = remember(f) { f.toComposeImageBitmap() }
+            Image(bitmap, contentDescription = null, Modifier.fillMaxSize().testTag("camera-preview"), contentScale = ContentScale.Crop, filterQuality = FilterQuality.Low)
+        } else {
+            CircularProgressIndicator(color = MaterialTheme.colorScheme.inversePrimary)
+        }
+    }
+}
+
+/** Take Photo (APP-UI.md "Photos"): the camera, the shutter and Close. With no camera, says so. */
+@Composable
+fun TakePhotoScreen(s: Screen.TakePhoto, a: DesktopActions) = CenteredPage {
+    val env = LocalEnv.current
+    Guide("Take Photo", if (s.camera) null else "No camera found")
+    if (s.camera) {
+        CameraBox()
+        val frame by env.cameraFrames.collectAsState()
+        Primary("Take Photo", { a.takePhoto() }, Modifier.testTag("shutter"), enabled = frame != null)
+    } else {
+        Badge(Icons.Image)
+    }
+    Secondary("Close", { a.back() })
+}
+
 // ---------------------------------------------------- codes, busy, result
 
 /** A code to scan from this screen: setup's phones, an unlock, Add device, the share code. */
@@ -704,6 +727,7 @@ fun ShowCodeScreen(s: Screen.ShowCode, a: DesktopActions) = CenteredPage {
     QrCard(s.qr)
     if (s.copyable) {
         Secondary("Copy code", { a.copy(s.qr, true) })
+        Secondary("Send code…", { a.sendCode(s.qr) }, Modifier.testTag("sendCode"))
         Hint("Keep this open until they answer.")
     }
     Secondary("Cancel", { a.done() })

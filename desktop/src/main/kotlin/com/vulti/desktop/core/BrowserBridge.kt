@@ -8,6 +8,10 @@
 //     left; the secret itself never leaves the app
 //   {"type":"save","host":H,"username":U,"password":P} -> {"ok":true,"locked":Bool}
 //   {"type":"add-code","host":H,"username":U,"images":["<b64 PNG>",...],"text":T} -> {"ok":true,"locked":Bool,"username":U}
+//   {"type":"agent-fill","host":H}                     -> {"ok":true,"fill":{rotation,form,username,current,new,code?}|null}
+//     only while an agent rotation is armed for H's site (AgentRotations.kt, SPEC.md 6.22);
+//     the relay does not start the app for it
+//   {"type":"agent-filled","rotation":R,"filled":{username,current_password,new_password_fields,code}} -> {"ok":true}
 //   {"type":"code-ask","host":H,"username":U}         -> {"ok":true,"id":I}  (a member's shared login whose code the owner keeps, SPEC.md 6.30)
 //   {"type":"code-ask-status","id":I}                  -> {"ok":true,"state":"asking"|"given"|"declined"|"ended","code"?,"remaining"?}
 //     Save 2FA code: the first QR (or `text`) holding a setup code goes on
@@ -60,6 +64,10 @@ interface BrowserActions {
     fun codeAsk(host: String, username: String): Result<String> = Result.failure(BrowserFailure("unrecognised request"))
     /** A member's ask and its answer now, or null. */
     fun codeAskStatus(id: String): com.vulti.engine.MyAsk? = null
+    /** A page on [host] has a password form: the agent's armed rotation for that site, once (SPEC.md 6.22). */
+    fun agentFill(host: String): AgentFill? = null
+    /** What the extension filled for an agent's rotation. */
+    fun agentFilled(rotation: String, report: AgentFillReport) {}
 }
 
 /** A card for the extension to fill (SPEC.md 6.24): never its PIN. */
@@ -109,7 +117,11 @@ object SetupCode {
 
 object BrowserRequests {
     /** One login for the extension: with its current one-time code, if it has one. */
-    fun credential(c: Credential, nowMs: Long = System.currentTimeMillis()): JsonObject {
+    fun credential(c: Credential, nowMs: Long = System.currentTimeMillis()): JsonObject =
+        // Used lately on a device of the vault: the chooser lists it under Recent.
+        login(c, nowMs).let { if (c.recent) it + ("recent" to true) else it }
+
+    private fun login(c: Credential, nowMs: Long): JsonObject {
         // Needs two devices (SPEC.md 6.23): the Get sent this piece on; the popup says the code is ready there.
         if ((c.totp?.piece?.toInt() ?: 0) != 0) return mapOf("username" to c.username, "password" to c.password, "codeElsewhere" to true)
         // A member's shared login: the owner keeps its code; the popup can ask for it (SPEC.md 6.30).
@@ -178,6 +190,18 @@ object BrowserRequests {
                         mapOf("ok" to true, "state" to "given", "code" to code, "remaining" to left.toInt())
                     } ?: mapOf("ok" to true, "state" to "ended")
                 }
+            }
+            "agent-fill" -> {
+                val host = (req["host"] as? String)?.takeIf { it.isNotEmpty() } ?: return fail("missing host")
+                mapOf("ok" to true, "fill" to actions.agentFill(host)?.json)
+            }
+            "agent-filled" -> {
+                val rotation = req["rotation"] as? String ?: return fail("missing rotation")
+                @Suppress("UNCHECKED_CAST")
+                val f = req["filled"] as? JsonObject ?: emptyMap()
+                actions.agentFilled(rotation, AgentFillReport(f["username"] as? Boolean ?: false, f["current_password"] as? Boolean ?: false,
+                    (f["new_password_fields"] as? Number)?.toInt() ?: 0, f["code"] as? Boolean ?: false))
+                mapOf("ok" to true)
             }
             "generate" -> actions.generate()?.let { mapOf("ok" to true, "password" to it) } ?: fail("unrecognised request")
             "used" -> {

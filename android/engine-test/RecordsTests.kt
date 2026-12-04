@@ -61,6 +61,12 @@ fun recordsTest(net: LocalNet) {
 
     // ---- activity while locked: a locked Get and a use on C reach the vault before C unlocks ----
     fun gets(d: Device, site: String) = d.vault?.contents?.activity.orEmpty().count { (it.kind == "get" || it.kind == "fill") && it.site.contains(site) }
+    // Another login is the vault's latest use, so C's use of x below changes Recent's order and is written to the
+    // vault. (A reuse of the top login within the hour is not written again, REUSE_WRITE_AFTER: x can lead
+    // Recent from the unlocks above, tied in the same second with y and ordered by id.)
+    Thread.sleep(1_000)
+    a.vault!!.noteUsedAt(mapOf(y.id to nowSeconds()))
+    check(eventually { a.vault!!.shareRecent(); a.vault!!.contents.recent.firstOrNull()?.id == y.id }, "activity: another login is the vault's latest use")
     a.lock(); c.lock()
     val cId = 1 // C joined as device 1 (above)
     val heldBefore = b.vaults.peerBoxes()[cId]?.seq ?: 0L

@@ -72,22 +72,28 @@ import com.vulti.desktop.core.madeOnLine
 import com.vulti.desktop.core.RECEIVING_PICTURE
 import androidx.compose.ui.focus.FocusRequester
 
-/** A two-way choice in a pill, the first segment chosen to start with (Two devices / Three devices, Picture / QR code). */
+/** A two-way choice in a pill, the first segment chosen to start with (Picture / QR code). */
 @Composable
-fun TwoWay(first: String, second: String, firstChosen: Boolean, onChoose: (Boolean) -> Unit, tag: String) {
+fun TwoWay(first: String, second: String, firstChosen: Boolean, onChoose: (Boolean) -> Unit, tag: String) =
+    Segments(listOf(first, second), if (firstChosen) 0 else 1, { onChoose(it == 0) }, tag)
+
+/** A choice in a pill: [chosen] is the index of the segment chosen (3 devices / 2 devices / 1 device). Tags "<tag>-1", "<tag>-2", … */
+@Composable
+fun Segments(labels: List<String>, chosen: Int, onChoose: (Int) -> Unit, tag: String) {
     val colors = MaterialTheme.colorScheme
     Surface(shape = CircleShape, color = colors.surfaceContainerHigh) {
         Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            for ((label, isFirst) in listOf(first to true, second to false)) {
-                val selected = firstChosen == isFirst
+            labels.forEachIndexed { i, label ->
+                val selected = chosen == i
                 Surface(
                     shape = CircleShape,
                     color = if (selected) colors.secondaryContainer else Color.Transparent,
                     contentColor = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant,
-                    modifier = Modifier.clip(CircleShape).selectable(selected = selected, role = Role.Tab) { onChoose(isFirst) }
-                        .testTag("$tag-${if (isFirst) 1 else 2}"),
+                    modifier = Modifier.clip(CircleShape).selectable(selected = selected, role = Role.Tab) { onChoose(i) }
+                        .testTag("$tag-${i + 1}"),
                 ) {
-                    Box(Modifier.heightIn(min = 38.dp).widthIn(min = 130.dp).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.heightIn(min = 38.dp).widthIn(min = if (labels.size > 2) 110.dp else 130.dp).padding(horizontal = 16.dp),
+                        contentAlignment = Alignment.Center) {
                         Text(label, style = MaterialTheme.typography.labelLarge)
                     }
                 }
@@ -99,20 +105,26 @@ fun TwoWay(first: String, second: String, firstChosen: Boolean, onChoose: (Boole
 /**
  * "Save your emergency key": the form of the key (Picture first, or QR code
  * under a passphrase), then Make key. [export] (Export emergency key, with
- * [twoDevices]'s line): Export and Cancel instead.
+ * [twoDevices]'s line): Export and Cancel instead. [one]: a one-device
+ * vault's "Your QR code" (SPEC.md 6.27), always a QR, with Cancel.
+ * Without [pictureOffered] (no picture key here: Add device to a one-device
+ * vault) the QR code alone.
  */
 @Composable
-fun KeyFormScreen(formError: String?, a: DesktopActions, export: Boolean = false, twoDevices: Boolean = true) = CenteredPage {
-    var picture by remember { mutableStateOf(true) }
+fun KeyFormScreen(formError: String?, a: DesktopActions, export: Boolean = false, twoDevices: Boolean = true, one: Boolean = false,
+                  pictureOffered: Boolean = true) = CenteredPage {
+    val choice = !one && (export || pictureOffered)
+    var picture by remember(choice) { mutableStateOf(choice) }
     var pass by remember { mutableStateOf("") }
     var again by remember { mutableStateOf("") }
     val make = { a.makeEmergencyKey(picture, pass, again) }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Badge(Icons.Key)
         if (export) Guide("Export emergency key", exportKeyHint(twoDevices))
+        else if (one) Guide("Your QR code", com.vulti.desktop.core.ONE_QR_LINE)
         else Guide("Make an emergency key", KEY_FORM_LINE)
     }
-    TwoWay("Picture", "QR code", picture, { picture = it }, "keyForm")
+    if (choice) TwoWay("Picture", "QR code", picture, { picture = it }, "keyForm")
     Column(Modifier.widthIn(max = 400.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (picture) {
             Warning(KEY_PICTURE_WARNING)
@@ -128,7 +140,7 @@ fun KeyFormScreen(formError: String?, a: DesktopActions, export: Boolean = false
         val min = remember { try { uniffi.vulti_ffi.minPassphraseLength().toInt() } catch (e: Throwable) { 8 } }
         Primary(if (export) "Export" else "Make key", make, Modifier.testTag("makeKey"), enabled = picture || (pass.length >= min && pass == again))
         // Setup with two devices: both show the key; saving it on one of them is enough. No Not now.
-        if (export) Secondary("Cancel", { a.back() })
+        if (export || one) Secondary("Cancel", { a.back() })
         else Small("Saved on my other device", { a.keySavedElsewhere() })
     }
 }
@@ -171,10 +183,13 @@ fun OpenKeyScreen(s: Screen.OpenKey, formError: String?, a: DesktopActions) = Ce
  * dialog is Save to Files.
  */
 @Composable
-fun KeyShownScreen(s: Screen.KeyShown, a: DesktopActions) = CenteredPage {
+fun KeyShownScreen(s: Screen.KeyShown, a: DesktopActions, step: com.vulti.desktop.core.OneStep? = null) = CenteredPage {
     val env = LocalEnv.current
+    // A one-device vault (SPEC.md 6.27): the QR code, then the picture key, each with Next.
+    val one = step != null
+    if (one) Guide(if (s.picture != null) "Your picture key" else "Your QR code", if (s.picture != null) com.vulti.desktop.core.ONE_PICTURE_LINE else null)
     // A picture another device made and sent here: where it was made.
-    Guide("Your emergency key", s.madeOn?.let(::madeOnLine))
+    else Guide("Your emergency key", s.madeOn?.let(::madeOnLine))
     // Clicked, the picture or QR fills the window alone (FullScreenKey); a click closes it.
     var big by remember(s) { mutableStateOf(false) }
     if (s.picture != null) {
@@ -186,11 +201,11 @@ fun KeyShownScreen(s: Screen.KeyShown, a: DesktopActions) = CenteredPage {
         if (big) FullScreenKey({ big = false }, ratio) {
             Image(bitmap, contentDescription = "Emergency key picture", Modifier.fillMaxSize(), filterQuality = FilterQuality.High)
         }
-        Warning(KEY_PICTURE_WARNING)
+        Warning(if (one) com.vulti.desktop.core.ONE_PICTURE_WARNING else KEY_PICTURE_WARNING)
     } else {
         Box(Modifier.widthIn(max = 320.dp).clickable(onClickLabel = "Show full screen") { big = true }.testTag("keyQr")) { QrCard(s.qr ?: "") }
         if (big) FullScreenKey({ big = false }) { QrCard(s.qr ?: "", side = 4000.dp) }
-        Warning(KEY_QR_WARNING)
+        Warning(if (one) com.vulti.desktop.core.ONE_QR_WARNING else KEY_QR_WARNING)
     }
     // The saves beside each other under the key, then the one way on.
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -201,7 +216,8 @@ fun KeyShownScreen(s: Screen.KeyShown, a: DesktopActions) = CenteredPage {
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         // A two-device vault's key must be checked: no Not now.
-        if (s.check) Primary("Check key", { a.checkEmergencyKey() })
+        if (one) Primary("Next", { a.nextKey() }, Modifier.testTag("nextKey"))
+        else if (s.check) Primary("Check key", { a.checkEmergencyKey() })
         else Primary("Done", { a.done() })
     }
 }
@@ -213,11 +229,11 @@ fun KeyShownScreen(s: Screen.KeyShown, a: DesktopActions) = CenteredPage {
  * hold it is refused with a line, and another can be tried.
  */
 @Composable
-fun ChoosePictureScreen(s: Screen.ChoosePicture, a: DesktopActions) = CenteredPage {
+fun ChoosePictureScreen(s: Screen.ChoosePicture, a: DesktopActions, one: Boolean = false) = CenteredPage {
     val env = LocalEnv.current
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Badge(Icons.Key)
-        Guide("Your emergency key", CHOOSE_PICTURE_LINE)
+        Guide(if (one) "Your picture key" else "Your emergency key", CHOOSE_PICTURE_LINE)
     }
     if (s.hiding) {
         Column(Modifier.heightIn(min = 120.dp).testTag("hidingPicture"), horizontalAlignment = Alignment.CenterHorizontally,
@@ -325,11 +341,17 @@ private object WholeWindow : PopupPositionProvider {
 
 /** "Check your emergency key": the saved key read back from an image (chosen or dropped) or scanned; a QR asks for its passphrase. */
 @Composable
-fun CheckKeyScreen(s: Screen.CheckKey, formError: String?, a: DesktopActions) = CenteredPage {
+fun CheckKeyScreen(s: Screen.CheckKey, formError: String?, a: DesktopActions, step: com.vulti.desktop.core.OneStep? = null) = CenteredPage {
     val env = LocalEnv.current
+    val restoring = step == com.vulti.desktop.core.OneStep.RESTORE_QR || step == com.vulti.desktop.core.OneStep.RESTORE_PICTURE
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Badge(Icons.Key)
-        Guide("Check your emergency key", if (s.askPassphrase) "Enter its passphrase" else if (s.picture) CHECK_PICTURE_LINE else CHECK_QR_LINE)
+        Guide(com.vulti.desktop.core.checkTitle(step), when {
+            s.askPassphrase -> "Enter its passphrase"
+            step == com.vulti.desktop.core.OneStep.RESTORE_PICTURE -> "Choose or drop its image"
+            s.picture -> CHECK_PICTURE_LINE
+            else -> CHECK_QR_LINE
+        })
     }
     if (s.askPassphrase) {
         var pass by remember { mutableStateOf("") }
@@ -349,5 +371,75 @@ fun CheckKeyScreen(s: Screen.CheckKey, formError: String?, a: DesktopActions) = 
             Primary("Scan", { a.scanForCheck() }, icon = Icons.QrScan)
             Secondary("Choose image", choose, icon = Icons.Image)
         }
+    }
+    // Restore on a new device: the other key may not be at hand.
+    if (restoring) Small("Cancel", { a.back() })
+}
+
+/**
+ * Unlock, one-device main vault (SPEC.md 6.27): the picture key, chosen as
+ * an image file or dropped on the window, then its vault name. The code is
+ * the backup: "Lost your key? Use your code" opens Scan.
+ */
+@Composable
+fun KeyOpenScreen(formError: String?, a: DesktopActions) = CenteredPage {
+    val env = LocalEnv.current
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Badge(Icons.Key)
+        Guide("Open with your key", com.vulti.desktop.core.OPEN_WITH_KEY_LINE)
+        formError?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Primary("Choose your key", { env.openFile("Choose your key", picture = true)?.let(a::chooseKey); Unit }, Modifier.testTag("chooseKey"),
+            icon = Icons.Image)
+        Secondary("Cancel", { a.done() })
+    }
+    Small("Lost your key? Use your code", { a.startScan() }, Modifier.testTag("useCode"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** Opening with a key found no vault here (docs/APP-UI.md "Restore on a new device"): a one-device vault from a backup and the other key. */
+@Composable
+fun RestoreOfferScreen(s: Screen.RestoreOffer, a: DesktopActions) = CenteredPage {
+    val env = LocalEnv.current
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Badge(Icons.Lock)
+        Guide("No vault here", com.vulti.desktop.core.RESTORE_LINE)
+        s.error?.let { Text(it, Modifier.testTag("restoreError"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
+            textAlign = TextAlign.Center) }
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Primary("Choose backup", { env.openFile("Choose backup")?.let(a::restoreChooseBackup); Unit }, Modifier.testTag("chooseBackup"))
+        Secondary("Cancel", { a.done() })
+    }
+}
+
+/** One-device setup, after both keys are checked: the keys open the vault but hold none of it. Saved, or Not now: Add a second device. */
+@Composable
+fun KeepBackupScreen(state: com.vulti.desktop.core.UiState, a: DesktopActions) = CenteredPage {
+    val env = LocalEnv.current
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Badge(Icons.Lock)
+        Guide("Back up your vault", com.vulti.desktop.core.KEEP_BACKUP_LINE)
+        val note = if (state.exportBusy) "Working…" else state.exportNote
+        note?.let { Hint(it) }
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Primary("Save encrypted backup…", {
+            env.saveFile("Save encrypted backup", com.vulti.engine.BackupText.fileName(env.now()))?.let { a.saveBackup(it, false) }; Unit
+        }, Modifier.testTag("keepBackup"), enabled = !state.exportBusy)
+        Secondary("Not now", { a.backupStepDone() })
+    }
+}
+
+/** One-device setup, last: Add a second device, or Not now. */
+@Composable
+fun SecondDeviceScreen(a: DesktopActions) = CenteredPage {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Badge(Icons.Lock)
+        Guide("Add a second device", com.vulti.desktop.core.SECOND_DEVICE_LINE)
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Primary("Add device", { a.addDevice() }, Modifier.testTag("secondDevice"))
+        Secondary("Not now", { a.done() })
     }
 }

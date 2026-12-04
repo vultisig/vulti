@@ -1835,8 +1835,10 @@ final class AutoSyncGuest: @unchecked Sendable {
                 // It holds asks of ours: open until they are answered or end.
                 let held = ((msg["asks"] as? [Any]) ?? []).compactMap { $0 as? String }
                 guard asks.anyOpen(held) else { return false }
+                // And any ask made on this session from now on: the owner device holds that one too.
+                let since = Date()
                 Task.detached {
-                    while session.isOpen, asks.anyOpen(held) {
+                    while session.isOpen, asks.anyOpen(held) || asks.anyOpen(madeSince: since) {
                         try? await Task.sleep(nanoseconds: 500_000_000)
                     }
                     session.close()

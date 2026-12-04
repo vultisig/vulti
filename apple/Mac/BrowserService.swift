@@ -1,4 +1,4 @@
-// Open in app (Mac + Chrome, Brave or Firefox): installs the browsers'
+// Open in app (Mac + Chrome, Brave, Edge, Chromium, Vivaldi, Arc or Firefox): installs the browsers'
 // native-messaging manifests for the Vulti extension and serves the bundled
 // helper's socket.
 import AppKit
@@ -50,10 +50,16 @@ final class BrowserService {
     /// ~/Library/Application Support. Chrome's is always written; another
     /// browser's only when that browser has a profile folder (`profile`) here.
     /// Firefox reads Mozilla/NativeMessagingHosts (MDN Native manifests) and
-    /// keeps its profiles in Firefox/.
+    /// keeps its profiles in Firefox/. Edge, Chromium, Vivaldi and Arc take
+    /// the Chrome Web Store extension, so its id, and read NativeMessagingHosts
+    /// in their own user data folder (Arc's is Arc/User Data).
     private static let browsers: [(profile: String, hosts: String, always: Bool, firefox: Bool)] = [
         ("Google/Chrome", "Google/Chrome/NativeMessagingHosts", true, false),
         ("BraveSoftware/Brave-Browser", "BraveSoftware/Brave-Browser/NativeMessagingHosts", false, false),
+        ("Microsoft Edge", "Microsoft Edge/NativeMessagingHosts", false, false),
+        ("Chromium", "Chromium/NativeMessagingHosts", false, false),
+        ("Vivaldi", "Vivaldi/NativeMessagingHosts", false, false),
+        ("Arc/User Data", "Arc/User Data/NativeMessagingHosts", false, false),
         ("Firefox", "Mozilla/NativeMessagingHosts", false, true),
     ]
 
@@ -146,8 +152,11 @@ extension AppModel {
         guard let quick else { return .failure(BrowserFailure("No device key")) }
         do {
             let stale = device?.staleEntries()
-            let found = try await quick.get(site: host, rebuildFirst: stale, recent: device?.recentIds() ?? []) ?? []
+            var found = try await quick.get(site: host, rebuildFirst: stale, recent: device?.recentIds() ?? []) ?? []
             if stale != nil { device?.markFresh() }
+            // Unlocked here: the vault's whole code fills, as Show code
+            // would show it; no piece goes out (SPEC.md 6.23).
+            if let device { found = Self.wholeCodes(found, host: host, entries: device.state.contents.entries) }
             // Its piece of a code goes to the vault's devices that are here,
             // which show "site · username · 2FA" (SPEC.md 6.23), once the
             // extension fills that login (`browserUsed`): not every login's
@@ -160,6 +169,22 @@ extension AppModel {
             return .failure(BrowserFailure("Cancelled"))
         } catch {
             return .failure(BrowserFailure(FailureText.describe(error)))
+        }
+    }
+
+    /// Each piece of a code swapped for the vault's whole code of the same
+    /// login (its site and username), when this device has the vault open.
+    nonisolated static func wholeCodes(_ found: [Credential], host: String, entries: [Entry]) -> [Credential] {
+        let site = Sites.lookupHost(host) ?? host
+        return found.map { c in
+            guard let t = c.totp, t.isPiece, !t.fixed else { return c }
+            let whole = entries.first {
+                $0.isLive && $0.username == c.username && Sites.lookupHost($0.host) == site
+            }?.totp
+            guard let whole, !whole.isPiece, !whole.secret.isEmpty else { return c }
+            var out = c
+            out.totp = whole
+            return out
         }
     }
 

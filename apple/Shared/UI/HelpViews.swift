@@ -16,7 +16,7 @@ enum HelpTopic: String, Identifiable {
         case .unlocking: "Unlocking"
         case .whileLocked: "While locked"
         case .autofill: "Filling in browsers"
-        case .chrome: "Vulti in Chrome, Brave and Firefox"
+        case .chrome: "Vulti in Chrome, Edge, Brave, Arc and Firefox"
         case .importing: "Bringing passwords in"
         case .newDevice: "Replacing a device"
         case .vault: "Your vault"
@@ -45,7 +45,7 @@ enum HelpTopic: String, Identifiable {
             HelpPanel("In a login field, pick Vulti. One match fills; similar sites ask first.", Draw.fillField),
         ]
         case .chrome: [
-            HelpPanel("Add the Vulti extension in Chrome, Brave or Firefox. Its button sits in the toolbar.", Draw.chromeAdd),
+            HelpPanel("Add the Vulti extension in Chrome, Edge, Brave, Arc or Firefox. Its button sits in the toolbar.", Draw.chromeAdd),
             HelpPanel("On a login page, click it or press ⌘⇧L, then \(Bio.name). That site only.", Draw.chromeFill),
             HelpPanel("After you sign in, it offers to save the login to Vulti.", Draw.chromeSave),
         ]

@@ -42,7 +42,7 @@ it drop what it holds; it cannot take back what it saw (6.11).
 
 ## `vulti-agent`
 
-A command-line Vulti member for Linux (and, for testing, macOS), built
+A command-line Vulti member for Linux, macOS and Windows, built
 with the desktop app on the Kotlin engine (`desktop/src/main/kotlin/com/vulti/desktop/agent`).
 `--name` sets the name the owner sees at `join` (default "Agent on <host>"). It keeps its files in one
 folder (`--dir`, default `~/.vulti-agent`, mode 0700): a software device
@@ -50,10 +50,12 @@ key and identity key, its package and quick store, its unsynced saves.
 There is no hardware key and no user check on a server; whoever can read
 that folder has the shared list.
 
-**Install.** Each GitHub release carries `vulti-agent-linux-x64.tar.gz` and
-`vulti-agent-linux-arm64.tar.gz` (one folder, `vulti-agent/`, with the core
-and libtailcat for that Linux), built by `.github/workflows/desktop.yml`
-(`./gradlew agentTar`). The bot installs the latest with:
+**Install.** Each GitHub release carries `vulti-agent-<os>-<arch>.tar.gz`
+for `linux-x64`, `linux-arm64`, `macos-arm64`, `macos-x64` and
+`windows-x64` (one folder, `vulti-agent/`, with the core and libtailcat for
+that system), built by `.github/workflows/desktop.yml` (`./gradlew agentTar`).
+On Windows the launcher is `bin\vulti-agent.cmd`, and `tar` (built into
+Windows 10 and 11) unpacks it. The bot installs the latest with:
 
 ```sh
 curl -fsSL https://github.com/vultisig/vulti/releases/latest/download/vulti-agent-linux-x64.tar.gz | tar xz

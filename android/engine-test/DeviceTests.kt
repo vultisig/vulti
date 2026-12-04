@@ -539,7 +539,11 @@ fun pictureImage(rgba: ByteArray, w: Int, h: Int, scale: Double = 1.0): java.awt
 /** [key] hidden in gallery picture [index] at 1024 x 768, as the picture key's screen makes it, scaled by [scale]. */
 fun hiddenImage(key: HiddenPicture, index: Int = 1, scale: Double = 1.0): java.awt.image.BufferedImage {
     val (w, h) = 1024 to 768
-    val m = Emergency.hide(key, Emergency.galleryPicture(index, w, h), w, h)
+    // A gallery picture now and then cannot hold a key at any step (about 1 key in 40): as the screen
+    // offers then, the user picks another (index + 6: never the one index + 1 would give).
+    val m = (0 until 6).firstNotNullOfOrNull { i ->
+        try { Emergency.hide(key, Emergency.galleryPicture(index + 6 * i, w, h), w, h) } catch (_: PictureCantHoldException) { null }
+    } ?: throw PictureCantHoldException()
     return pictureImage(m.rgba, m.width.toInt(), m.height.toInt(), scale)
 }
 
@@ -623,7 +627,8 @@ fun emergencyTest(net: LocalNet) {
     val qr1 = (eH as? Outcome.EmergencyKeyMade)?.qr ?: error("export failed: $eH / $e1 / $e2")
     check(gotQr(e1, qr1) && gotQr(e2, qr1) && b.makingKeyFor == "Pixel E1" && c.makingKeyFor == "Pixel E1",
         "export: the host and both others show the same key, the others with no check ($eH / $e1 / $e2)")
-    check(Emergency.isKey(qr1) && qr1.length == 268, "export: the key of a version 3 vault is a VULTIK1 text of 268 characters")
+    // A version 3 vault's key (docs/PQ-HYBRID.md 5.3): the P-384 scalar and the share of k, 268 characters.
+    check(Emergency.isKey(qr1) && qr1.length == 268, "export: the key is a VULTIK1 text of 268 characters (${qr1.length})")
     check(listOf(a, b, c).all { epochsOf(it) == listOf(epoch0 + 1u, epoch0 + 1u) } &&
         listOf(a, b, c).all { KeyShare.fromBytes(it.stored("main")!!.share).vaultPublicKey().contentEquals(key) },
         "export: every device holds a new share (vault slot and decoy slot); the vault key is the same")
@@ -1296,14 +1301,20 @@ fun recentSyncTest(net: LocalNet) {
     Thread.sleep(2_200)
     a.vault!!.add("z.example", "z", "z-pass", "")
     a.quick.noteEntries(a.vault!!.vaultBytes, a.entries(), a.vault)
+    check(a.quick.isDirty && !a.quick.needsApproval, "quick: noted but not yet tried: no prompt")
     check(!a.quick.rebuildIfApproved() && a.quick.isDirty, "recent: a new site still waits for an approval")
+    check(a.quick.needsApproval, "quick: a rebuild that needed the key asks for an approval")
+    // A sync noted again meanwhile (same contents): still the new site's approval, asked once more only after a try.
+    a.quick.noteEntries(a.vault!!.vaultBytes, a.entries(), a.vault)
+    check(a.quick.isDirty && !a.quick.needsApproval, "quick: a sync noted after the refusal waits for its own try")
     // An edit of a site the store has: past the window, no approval either.
     a.biometrics(); check(a.quick.rebuildIfApproved() && !a.quick.isDirty, "quick: the new site, under an approval")
     Thread.sleep(2_200)
     a.vault!!.edit(a.entry(w.id)!!, "w.example", "w", "w-pass-2", "", true)
     a.quick.noteEntries(a.vault!!.vaultBytes, a.entries(), a.vault)
+    check(!a.quick.needsApproval, "quick: an edit of a known site is no reason to ask")
     a.quick.rebuildIfApproved()
-    check(!a.quick.isDirty, "quick: past the window, an edit of a known site rebuilds with no prompt")
+    check(!a.quick.isDirty && !a.quick.needsApproval, "quick: past the window, an edit of a known site rebuilds with no prompt")
     a.biometrics()
     check(a.quick.find("w.example").firstOrNull()?.password == "w-pass-2", "quick: and a locked Get finds the new password")
     // A login used from a locked Get keeps its mark after Android ends the app.

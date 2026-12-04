@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -141,7 +142,9 @@ fun VaultList(state: UiState, a: DesktopActions) {
         },
         bottom = { LinkStatus(state.linkedTo, state.linkedBy, state.syncedAtMs, state.openedWithKey, a) },
     ) {
+        state.agentGrant?.let { AgentBanner(it, a) }
         if (state.keyNotSaved && !state.openedWithKey) KeyNotSavedLine(a)
+        else if (state.backupDue) BackupDueLine(state.lastBackupAt == null, a)
         Box(Modifier.weight(1f).fillMaxWidth()) {
             Column(Modifier.fillMaxSize()) {
                 when {
@@ -336,6 +339,8 @@ private fun AddMenu(a: DesktopActions, env: UiEnv, newFolder: (() -> Unit)?, but
             }
             DropdownMenuItem(text = { Text("File") }, leadingIcon = { Icon(Icons.File, contentDescription = null) },
                 onClick = { open = false; pickFileToAdd(env, a) })
+            DropdownMenuItem(text = { Text("Take Photo") }, leadingIcon = { Icon(Icons.Image, contentDescription = null) },
+                onClick = { open = false; a.startPhoto() }, modifier = Modifier.testTag("takePhoto"))
             HorizontalDivider()
             DropdownMenuItem(text = { Text("Import Passwords…") }, onClick = { open = false; pickPasswordsToImport(env, a) })
             DropdownMenuItem(text = { Text("How to import") }, leadingIcon = { Icon(Icons.Help, contentDescription = null) },
@@ -391,6 +396,45 @@ private fun PendingBanner(count: Int, a: DesktopActions) {
             Spacer(Modifier.width(16.dp))
             Text(pendingTitle(count), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
             Icon(Icons.Chevron, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/**
+ * The list's top line, one-device vaults (SPEC.md 6.27, "Reminders"): the
+ * vault changed since its last backup, 7 days ago or more ([none]: no backup
+ * yet). Back up saves one with its files; Not now hides it until the next unlock.
+ */
+@Composable
+private fun BackupDueLine(none: Boolean, a: DesktopActions) {
+    val env = LocalEnv.current
+    Column(Modifier.padding(horizontal = Gutter, vertical = 8.dp).testTag("backupDue"), horizontalAlignment = Alignment.CenterHorizontally) {
+        Hint(if (none) com.vulti.desktop.core.NO_BACKUP_YET else com.vulti.desktop.core.BACKUP_DUE)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Small("Back up", { env.saveFile("Save encrypted backup", com.vulti.engine.BackupText.fileName(env.now()))?.let { a.saveBackup(it, true) } },
+                Modifier.testTag("backUp"))
+            Small("Not now", { a.backupNotNow() })
+        }
+    }
+}
+
+/**
+ * "Password history (N)" (docs/APP-UI.md "Password history"): the login's
+ * earlier passwords, newest first, folded away until clicked; each masked
+ * until revealed, with Copy, and the date it was replaced.
+ */
+@Composable
+private fun PasswordHistoryCard(history: List<uniffi.vulti_ffi.PastPassword>, a: DesktopActions) {
+    var open by remember { mutableStateOf(false) }
+    VCard {
+        SettingRow("Password history (${history.size})", "Earlier passwords. Only the current one is filled, shared or shown in the decoy.",
+            Modifier.clickable { open = !open }.testTag("passwordHistory")) {
+            Icon(Icons.Chevron, contentDescription = if (open) "Hide" else "Show", Modifier.rotate(if (open) 90f else 0f),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (open) history.forEach { p ->
+            CardDivider()
+            ValueRow("Replaced " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(p.replacedAt.toLong() * 1000)), p.password, secret = true, a)
         }
     }
 }
@@ -805,6 +849,7 @@ fun EntryDetail(e: Entry?, state: UiState, a: DesktopActions) {
                     SelectionContainer { Text(e.notes, style = MaterialTheme.typography.bodyLarge) }
                 }
             }
+            if (e.passwordHistory.isNotEmpty()) PasswordHistoryCard(e.passwordHistory, a)
             VCard {
                 SwitchRow("Shared", e.id in state.sharedIds, enabled = !state.shareAll, tag = "shared") { a.setShared(e.id, it) }
                 CardDivider()
@@ -903,9 +948,7 @@ fun ItemDetail(e: Entry, state: UiState, a: DesktopActions) {
                     ValueRow(k, v, secret = true, a)
                 }
             }
-            if (item.kind == "wifi" && wifiQr(item) != null) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Secondary("Show QR", { qr = true }, icon = Icons.QrScan)
-            }
+            if (item.kind == "wifi" && wifiQr(item) != null) WifiButtons(item.fields, a) { qr = true }
             if (e.notes.isNotEmpty()) VCard {
                 Column(Modifier.padding(horizontal = Gutter, vertical = 12.dp)) {
                     Text(if (item.kind == "note") "Text" else "Notes", style = MaterialTheme.typography.labelMedium,
@@ -989,7 +1032,7 @@ fun FileDetail(e: Entry, here: Boolean, note: String?, a: DesktopActions, usedBe
         onConfirm = { confirm = false; a.delete(e.id) }, onDismiss = { confirm = false })
 }
 
-/** Open: an image or a text inside Vulti, from memory. Closing it drops the decrypted bytes. */
+/** Open: an image, a text or a PDF inside Vulti, from memory. Closing it drops the decrypted bytes. */
 @Composable
 fun PreviewScreen(e: Entry?, preview: FilePreview?, a: DesktopActions) {
     BarPage(title = e?.file?.label ?: "", leading = { CloseButton("Close") { a.back() } }) {
@@ -1005,6 +1048,25 @@ fun PreviewScreen(e: Entry?, preview: FilePreview?, a: DesktopActions) {
             is FilePreview.Text -> SelectionContainer(Modifier.fillMaxSize()) {
                 Text(preview.text, Modifier.verticalScroll(rememberScrollState()).padding(Gutter),
                     style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace)
+            }
+            is FilePreview.Pdf -> PdfPreview(preview.pages, e?.file?.label ?: "")
+        }
+    }
+}
+
+/** A PDF's pages one under the other, each drawn when it scrolls into view. */
+@Composable
+private fun PdfPreview(pages: com.vulti.desktop.core.PdfPages, label: String) {
+    LazyColumn(Modifier.fillMaxSize().testTag("pdfPages"), contentPadding = PaddingValues(Gutter),
+        verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        items(pages.count) { i ->
+            val aspect = remember(pages, i) { pages.aspect(i) }
+            val page by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, pages, i) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { pages.render(i)?.toComposeImageBitmap() }
+            }
+            Box(Modifier.widthIn(max = 900.dp).fillMaxWidth().aspectRatio(aspect)
+                .background(androidx.compose.ui.graphics.Color.White, RoundedCornerShape(4.dp))) {
+                page?.let { Image(it, contentDescription = "$label, page ${i + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
             }
         }
     }

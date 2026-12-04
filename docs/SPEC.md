@@ -1574,7 +1574,9 @@ vault's name, which 6.9 and 6.12 keep secret.
 `version (1) || log2 iterations (1) || salt (16) || nonce (12) ||
 ChaCha20-Poly1305(epoch u32 BE (4) || share scalar (32)) || tag (16)`:
 82 bytes, 172 characters, a version 7 QR at level M in alphanumeric mode
-(a full `KeyShare` JSON is over three times longer). The key is
+(a full `KeyShare` JSON is over three times longer). A version 3 vault's
+key (docs/PQ-HYBRID.md 5.3) is version 3: its body is the epoch, the
+P-384 scalar (48) and the share of `k` (32); 130 bytes, 268 characters. The key is
 PBKDF2-HMAC-SHA256 of the trimmed passphrase, 2^20 iterations; the AAD is
 `"vulti/emergency/v1" || version || log2 iterations`. A reader accepts 2^10
 to 2^24 iterations. A version 3 vault's key (every new vault's:
@@ -2135,7 +2137,7 @@ and not optional. Three devices is the default (it was two); two and one
   three-device vault. Like any Add device it revokes the key; with three
   devices the key is optional again.
 
-### 6.22 Agent password rotation (Mac)
+### 6.22 Agent password rotation (Mac, Windows, Linux)
 
 An AI agent with a browser can change the passwords of logins the user
 picks, on each site, and Vulti keeps the new ones. The agent never gets a
@@ -2145,7 +2147,9 @@ them only into a page whose host is the login's site. Sources:
 `apple/Shared/Core/AgentRotation.swift` (the rotations),
 `apple/Shared/Core/AgentMCP.swift` (the MCP server),
 `apple/Mac/AgentService.swift`, `apple/MCP/main.swift` (the helper),
-`extension/background.js`.
+`extension/background.js`; on Windows and Linux
+`desktop/.../core/AgentRotations.kt`, `AgentMcpLocal.kt` and
+`crates/vulti-relay` (`mcp`).
 
 **Transport.** The agent's MCP client starts `vulti-mcp`, a helper in
 `Vulti.app/Contents/MacOS`, over stdio. Like `vulti-native-host` (8.4) it
@@ -2156,6 +2160,13 @@ notification's) writes nothing. It starts the app if needed. The app
 accepts the socket only from the helper at its bundled path, with the
 helper's identifier and, when signed by a team, the app's team
 (`PeerCheck`). The app answers MCP itself (protocol 2025-06-18, tools only).
+On Windows and Linux the agent's client starts the bundled `vulti-relay`
+with the argument `mcp`; it relays the same way over `agent.sock` beside
+`browser.sock` (8.6), and starts the app if needed. The app checks the
+peer as for the browser socket: on Linux the same uid and the bundled
+relay's executable; on Windows only the folder's ACL (8.6), so any program
+of the same account could also ask for access (the user still answers the
+sheet) or for an armed fill, within its two minutes.
 
 **Access.** Every tool but `vulti_request_access` needs a grant.
 `vulti_request_access` needs the vault unlocked (two devices, 6.4). It
@@ -2289,8 +2300,12 @@ extension hands its pieces to its app through the shared container
 comes to the front. An unlocked B shows the vault's code. The same piece twice, or no
 piece for that login on B, is no code.
 
-**Fill.** Browser fill and system AutoFill have no second device at hand:
-they fill a code only when it is kept on one device.
+**Fill.** Browser fill and system AutoFill have no second device at hand.
+While the vault is unlocked on the device, the browser fill uses the
+vault's whole code, as Show code does: unlocking took two devices (or the
+key), so the device already holds both factors, and no piece goes out.
+Locked, they fill a code only when it is kept on one device
+(`wholeCodes` in apple/Mac/BrowserService.swift and the desktop model).
 
 A one-device vault has no other device to send a piece to: its codes show
 only while it is unlocked, unless kept on one device (6.27).
@@ -2361,7 +2376,7 @@ nothing shows.
 
 ### 6.27 One-device vaults
 
-**Partly built.** Built (core, Apple, Android): setup on one
+**Partly built.** Built (core, Apple, Android, Windows and Linux): setup on one
 device, the code and the key and their checks, opening with either, Add device
 with the code or the key (as built: to `[1, 2, 3]`, below), Make a new code and key, the
 backup reminder and "Last backup", the one-device wording of the locked home's hint and a locked Get's codes and
@@ -2534,10 +2549,9 @@ and **1 device**. Three becomes the default; two was before (6.21).
   name's slot and the old slot goes, as the host's last steps of a rename
   (`RenameHost.alone`). In the decoy vault nothing is written. **Automatic sync** has nobody to sync
   with and starts nothing. **Sharing** (6.11) is unchanged.
-- **Where.** Every app that can open a vault with the emergency key: the
-  Apple and Android apps. The Windows and Linux app (8.6) does not open
-  with a key yet, so it offers 3 devices and 2 devices only, and takes no
-  part in a one-device vault until Add device makes it a second device.
+- **Where.** Every app: Apple, Android, and Windows and Linux (8.6),
+  where the picture key is chosen as an image file or dropped on the
+  window.
 - **Decoy.** The decoy vault of a one-device vault is one too: Unlock with
   a wrong name asks for a key as the real vault does, and any key that
   reads (any passphrase it opens under) opens the decoy, as in 6.18. Making
@@ -2829,7 +2843,7 @@ Sources: `apple/Shared/Core/BrowserBridge.swift`, `apple/Mac/BrowserService.swif
 | Request | Reply |
 |---|---|
 | `{"type":"status"}` | Mac app: `{"ok":true}`. Dev host: `{"ok":true,"dev":true}`; the popup warns when `dev` is set |
-| `{"type":"query","host":H}` | `{"ok":true,"credentials":[{username,password,totp?}...]}`. `totp`, for a login with a one-time code kept on one device (6.23): `{"code","remaining"}`, the current code and its whole seconds left, worked out by the app (Mac app and desktop app; the dev host sends none). The secret never leaves the app. A member's shared login whose code the owner keeps has `"ownerCode":true` and no `totp` (see `code-ask`). A login whose code needs two devices has no `totp` but `"codeElsewhere":true`: its piece goes to the vault's other devices (6.23) when the extension fills that login (`used`), not at the query, so a Get on a site with several logins sends no code until one is picked. The app keeps the query's pieces in memory for 60 seconds for that |
+| `{"type":"query","host":H}` | `{"ok":true,"credentials":[{username,password,totp?}...]}`. `totp`, for a login with a one-time code kept on one device, or any code while the vault is unlocked there (6.23): `{"code","remaining"}`, the current code and its whole seconds left, worked out by the app (Mac app and desktop app; the dev host sends none). The secret never leaves the app. A member's shared login whose code the owner keeps has `"ownerCode":true` and no `totp` (see `code-ask`). A login whose code needs two devices has no `totp` but `"codeElsewhere":true`: its piece goes to the vault's other devices (6.23) when the extension fills that login (`used`), not at the query, so a Get on a site with several logins sends no code until one is picked. The app keeps the query's pieces in memory for 60 seconds for that |
 | `{"type":"save","host":H,"username":U,"password":P}`, optionally `"url":PAGE` | Mac app: `{"ok":true,"locked":Bool}`, where `locked` says it was a locked save. Dev host: `{"ok":true}` |
 | `{"type":"edit","host":H,"username":U,"new_username":N,"password":P}` | The login on H named U gets username N and password P, its notes and code kept, after one user check ("Save H"); no form. Unlocked: the vault's login changes. Locked: a locked Edit (the quick store has it at once; the vault at the next unlock). `{"ok":true,"locked":Bool}`, or an error ("Cancelled", or the login is gone). Not on the dev host |
 | `{"type":"add-code","host":H,"username":U,"images":[PNG...],"text":T}` | Save 2FA code (Mac app and desktop app). `text`, when set, is what the user typed: an `otpauth://` link or a setup key (spaces and dashes dropped, base32, named after H's site). Otherwise `images` are base64 PNGs the extension cut from the visible tab, likeliest QR first (at most 8, read in order); the first QR holding an `otpauth://` link is used. The code goes on H's login named U (empty: H's only login) after one user check ("Save H"), like `edit`; the login's "Code on one device" stays as it was. Unlocked: the vault's login changes, the app comes forward on its page, and it sends its piece of the new code as `code_piece` (6.23), so the vault's other devices show "site · username · 2FA". Locked: a locked Edit, and no code here until the next unlock (its pieces need the vault). `{"ok":true,"locked":Bool,"username":U}`; several logins and no U: `{"ok":false,"error":"pick","usernames":[...]}`; no QR or key: `{"ok":false,"error":"no-code"}`. The secret never comes back to the browser. Not on the dev host |
@@ -2838,8 +2852,8 @@ Sources: `apple/Shared/Core/BrowserBridge.swift`, `apple/Mac/BrowserService.swif
 | `{"type":"cards","host":H}` | Fill card (6.24; Mac app and desktop app): unlocked only, after one user check ("Fill a card on H"), `{"ok":true,"cards":[{title,holder,number,expiry,cvv}...]}`, the open vault's live card items with a number (digits only), never the PIN; none: `[]`. Locked: `{"ok":false,"error":"locked"}`: no device holds a whole card then. The extension offers **Fill card** when the page has a card number field (autocomplete `cc-number`, or an unmistakable name), fills number, expiry (whole, or month and year), CVV and cardholder in the frames of the tab's own site, and keeps the cards in the open popup only. Not on the dev host |
 | `{"type":"code-ask","host":H,"username":U}` | A member's shared login whose code the owner keeps (`"ownerCode":true` in `query`'s credential, 6.30): the app asks the owner's devices, `{"ok":true,"id":I}`; `{"ok":false,"error"}` when it is not such a login |
 | `{"type":"code-ask-status","id":I}` | `{"ok":true,"state":"asking"\|"given"\|"declined"\|"ended","code"?,"remaining"?}`: `code` and its whole seconds left once given, while it lasts; `ended` when no answer came in 2 minutes or the code ran out. Never starts the app |
-| `{"type":"agent-fill","host":H}` | Mac app: `{"ok":true,"fill":{rotation,form,username,current,new,code?}}` while an agent's rotation is armed for H's site, else `"fill":null` (6.22). The helpers do not start the app for it. Others: an error |
-| `{"type":"agent-filled","rotation":R,"filled":{username,current_password,new_password_fields,code}}` | Mac app: `{"ok":true}`; which fields the extension filled, no values (6.22) |
+| `{"type":"agent-fill","host":H}` | Mac and desktop apps: `{"ok":true,"fill":{rotation,form,username,current,new,code?}}` while an agent's rotation is armed for H's site, else `"fill":null` (6.22). The helpers do not start the app for it. Others: an error |
+| `{"type":"agent-filled","rotation":R,"filled":{username,current_password,new_password_fields,code}}` | Mac and desktop apps: `{"ok":true}`; which fields the extension filled, no values (6.22) |
 | any error | `{"ok":false,"error":"..."}` |
 
 **The Mac app** is the product host. On every launch it writes Chrome's
@@ -2874,7 +2888,7 @@ Written from memory, not checked. **[unverified: needs verification]**
 
 | Browser and OS | Extension possible | Route for fill/save |
 |---|---|---|
-| Chrome on macOS | Yes | This extension + native messaging to the Mac app |
+| Chrome, Brave, Edge, Chromium, Vivaldi, Arc on macOS | Yes | This extension + native messaging to the Mac app (a manifest in each browser's `NativeMessagingHosts`, written when its profile folder exists; Chrome's always) |
 | Safari on macOS | Yes | This extension, wrapped as a Safari web extension by Xcode, talking to the containing app |
 | Safari on iOS | Yes | Same, wrapped by Xcode, talking to the iPhone app |
 | Chrome on iOS | No extensions | iOS system AutoFill credential provider in the iPhone app |
@@ -3058,11 +3072,12 @@ independently audited.
   unlock (6.5).
 - A Safari web extension, on macOS or iOS (8.5).
 - Registration of the native-messaging host for browsers other than Chrome,
-  Brave and Firefox on macOS, and Chrome, Edge, Brave, Chromium and Firefox
-  on Windows and Linux; Snap and Flatpak Firefox (8.5).
+  Brave, Edge, Chromium, Vivaldi, Arc and Firefox on macOS, and Chrome,
+  Edge, Brave, Chromium and Firefox on Windows and Linux; Snap and Flatpak
+  Firefox (8.5).
 - On Windows and Linux: a run on a real machine (8.6).
 - Fill and save for native Android apps (8.5).
-- Agent password rotation (6.22) in the Windows, Linux and Android apps.
+- Agent password rotation (6.22) in the Android app.
 - Showing the pairing code or the roster fingerprint (issue 19).
 - Files in the quick tier (6.10).
 - Items in the quick tier or added while locked; card AutoFill on iOS or

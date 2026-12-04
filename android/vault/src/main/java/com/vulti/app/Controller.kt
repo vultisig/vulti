@@ -2002,7 +2002,7 @@ class Controller private constructor(context: Context) {
             }
             // Past the approval window (an unlock whose sync took a while): ask now, as the
             // Apple apps do, rather than leave Get and AutoFill without these logins.
-            if (quick.isDirty) onMain { askQuickUpdate(v) }
+            if (quick.needsApproval) onMain { askQuickUpdate(v) }
             // An unlock, or uses another device wrote: this device's Recent into the vault where it has more.
             try { v.shareRecent() } catch (e: Exception) {}
         }
@@ -2025,7 +2025,7 @@ class Controller private constructor(context: Context) {
 
     private fun askQuickUpdate(v: VaultSession) {
         val u = ui ?: return
-        if (vault !== v || !foreground || askingQuick || quickDeclined || inSystemDialog || !quick.isDirty) return
+        if (vault !== v || !foreground || askingQuick || quickDeclined || inSystemDialog || !quick.needsApproval) return
         askingQuick = true
         u.authenticate("Update quick access") { ok ->
             askingQuick = false
@@ -3256,7 +3256,7 @@ class Controller private constructor(context: Context) {
             // Without the key first: only a new site needs the fingerprint.
             try { quick.rebuildIfApproved() } catch (_: Exception) {}
             onMain {
-                if (!quick.isDirty) { lock(); return@onMain }
+                if (!quick.needsApproval) { lock(); return@onMain }
                 u.authenticate("Update quick access") { ok ->
                     if (!ok) { lock(); return@authenticate }
                     quick.approved()

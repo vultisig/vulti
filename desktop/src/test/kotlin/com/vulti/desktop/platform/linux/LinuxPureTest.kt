@@ -154,4 +154,25 @@ class LinuxPureTest {
         assertFalse(LockDecision.onPropertiesChanged(s, mapOf("IdleHint" to true)))
         assertFalse(LockDecision.onPropertiesChanged("org.freedesktop.login1.User", mapOf("Active" to false)))
     }
+
+    /** Join's NetworkManager connection: the SSID as bytes, wpa-psk for WPA, a WEP key or passphrase, nothing for an open one. */
+    @Test fun wifiSettings() {
+        val wpa = NmWifi.settings(com.vulti.desktop.platform.WifiNetwork("Café", "secret pw", "WPA"), "u-1")
+        assertEquals("Café", wpa["connection"]!!["id"]!!.value)
+        assertEquals("u-1", wpa["connection"]!!["uuid"]!!.value)
+        assertEquals("802-11-wireless", wpa["connection"]!!["type"]!!.value)
+        assertContentEquals("Café".toByteArray(), wpa["802-11-wireless"]!!["ssid"]!!.value as ByteArray)
+        assertEquals("ay", wpa["802-11-wireless"]!!["ssid"]!!.sig)
+        assertEquals("Café", NmWifi.ssidOf(wpa))
+        assertEquals("wpa-psk", wpa["802-11-wireless-security"]!!["key-mgmt"]!!.value)
+        assertEquals("secret pw", wpa["802-11-wireless-security"]!!["psk"]!!.value)
+        val open = NmWifi.settings(com.vulti.desktop.platform.WifiNetwork("Cafe", "", "None"))
+        assertNull(open["802-11-wireless-security"])
+        assertNull(open["802-11-wireless"]!!["security"])
+        fun wepType(key: String) = (NmWifi.settings(com.vulti.desktop.platform.WifiNetwork("Old", key, "WEP"))["802-11-wireless-security"]!!["wep-key-type"]!!.value as org.freedesktop.dbus.types.UInt32).toInt()
+        assertEquals(1, wepType("abcde"))
+        assertEquals(1, wepType("0123456789"))
+        assertEquals(2, wepType("a long passphrase"))
+    }
 }
+

@@ -55,12 +55,28 @@ class DesktopLoopbackTest : LoopbackHarness() {
         val out = Files.createTempFile("vd", ".png")
         d.model.exportFile(pf.id, out)
         assertTrue(eventually { Files.size(out) == 5000L }, "exported")
+        // A PDF opens inside Vulti too, its pages drawn from memory; closing it closes the document.
+        val pdf = java.io.ByteArrayOutputStream().also { o ->
+            org.apache.pdfbox.pdmodel.PDDocument().use { doc -> repeat(2) { doc.addPage(org.apache.pdfbox.pdmodel.PDPage()) }; doc.save(o) }
+        }.toByteArray()
+        val pp = pv.addFile("Return", "return.pdf", "application/pdf", pdf, "")
+        d.await("phone's PDF") { pp.file!!.blob in it.held }
+        d.model.openDetail(pp.id)
+        d.model.openFile(pp.id)
+        d.screen<Screen.Preview>("PDF preview")
+        assertTrue(eventually { d.state.preview is FilePreview.Pdf }, "PDF opened")
+        val pages = (d.state.preview as FilePreview.Pdf).pages
+        assertEquals(2, pages.count)
+        assertTrue(pages.render(1)!!.width > 0, "a page is drawn")
+        d.model.back()
+        d.screen<Screen.Detail>("back to detail")
+        assertNull(pages.render(0), "closed with the preview")
         lockBoth(d, a)
 
         // Unlock the other way: the phone hosts, the desktop scans.
         unlockScanned(d, b)
         assertTrue(eventually { login(b.entries(), "mail.com") != null && login(b.entries(), "bank.com") != null }, "all on phone B")
-        assertEquals(4, d.state.entries.count { !it.deleted })
+        assertEquals(5, d.state.entries.count { !it.deleted })
         lockBoth(d, b)
     }
 
@@ -603,6 +619,22 @@ class DesktopLoopbackTest : LoopbackHarness() {
         val p = pending.pending.single()
         assertTrue(p.keepsPassword, "the form's password was left alone")
         assertEquals(listOf("old → new", "Notes: new notes"), pendingChanges(p, pending.entries))
+        lockBoth(d, a)
+    }
+
+    /** SPEC.md 6.23: unlocked, the browser fills the vault's whole code; locked, only this device's piece, so no code. */
+    @Test fun browserFillsTheCodeOnlyWhileUnlocked() {
+        val (d, a, _) = newVault()
+        d.model.saveEntry(null, "site.com", "old", "p0", "", true, uniffi.vulti_ffi.totpFromSecret("JBSWY3DPEHPK3PXP", "Site", "old"))
+        d.screen<Screen.Detail>("saved")
+        val open = d.model.browserActions.query("site.com").getOrThrow().single()
+        assertTrue(open.totp?.let { it.piece.toInt() == 0 && it.secret.isNotEmpty() } == true, "unlocked: the whole code")
+        assertTrue(BrowserRequests.credential(open).containsKey("totp"), "the extension gets the code")
+        d.lock()
+        val locked = d.model.browserActions.query("site.com").getOrThrow().single()
+        assertTrue((locked.totp?.piece?.toInt() ?: 0) != 0, "locked: only this device's piece")
+        assertEquals(true, BrowserRequests.credential(locked)["codeElsewhere"], "the code shows on the other device")
+        unlockHosted(d, a)
         lockBoth(d, a)
     }
 

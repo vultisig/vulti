@@ -88,7 +88,13 @@ class UiBus {
 }
 
 val LocalEnv = staticCompositionLocalOf<UiEnv> { UiEnv.None }
+
+/** Locked, the main vault is a one-device vault (SPEC.md 6.27): a Get's codes say "Open the vault with your key to see it". */
+val LocalMainOneDevice = staticCompositionLocalOf { false }
 val LocalBus = staticCompositionLocalOf { UiBus() }
+/** Wi-Fi Join: whether this computer can (null: it can't), and the line saying how the last Join went. */
+val LocalWifiJoin = androidx.compose.runtime.compositionLocalOf<WifiJoinUi?> { null }
+class WifiJoinUi(val line: String?)
 
 /** "+", File: the picker, then the Add form (or Too large). */
 fun pickFileToAdd(env: UiEnv, a: DesktopActions) { env.openFile("Add file")?.let(a::filePicked) }
@@ -103,7 +109,9 @@ fun pickPasswordsToImport(env: UiEnv, a: DesktopActions) { env.openFile("Import 
 @Composable
 fun VultiApp(state: UiState, a: DesktopActions, env: UiEnv = UiEnv.None, bus: UiBus = remember { UiBus() }, dark: Boolean = false) {
     VultiTheme(dark) {
-        androidx.compose.runtime.CompositionLocalProvider(LocalEnv provides env, LocalBus provides bus) {
+        androidx.compose.runtime.CompositionLocalProvider(LocalEnv provides env, LocalBus provides bus,
+            LocalMainOneDevice provides state.mainOneDevice,
+            LocalWifiJoin provides (if (state.canJoinWifi) WifiJoinUi(state.joinLine) else null)) {
             // Files hovering over the window.
             var dropping by remember { androidx.compose.runtime.mutableStateOf(false) }
             Surface(Modifier.fillMaxSize().touches(a).fileDrops(state, a) { dropping = it }, color = MaterialTheme.colorScheme.surface) {
@@ -114,6 +122,7 @@ fun VultiApp(state: UiState, a: DesktopActions, env: UiEnv = UiEnv.None, bus: Ui
                     state.help?.let { HelpSheet(it) { a.closeHelp() } }
                     state.importSheet?.let { ImportSheetView(it, a) }
                     state.codeAsk?.let { CodeAskOverlay(it, a) }
+                    state.agentAsk?.let { AgentAccessSheet(it, a) }
                     state.memberAsk?.let { MemberAskOverlay(it, a) }
                     state.error?.let { ErrorAlert(it) { a.dismissError() } }
                     state.asking?.let { AskingOverlay(it) }
@@ -152,6 +161,7 @@ private fun Screens(state: UiState, a: DesktopActions) {
             Screen.VaultName -> VaultNameScreen(state.formError, a)
             Screen.NoVault -> NoVaultScreen(state.formError, a)
             is Screen.Scan -> ScanScreen(s, state.formError, a)
+            is Screen.TakePhoto -> TakePhotoScreen(s, a)
             is Screen.ShowCode -> ShowCodeScreen(s, a)
             is Screen.ShareAsk -> ShareAskScreen(s.name, a)
             is Screen.Busy -> BusyScreen(s, a)
@@ -185,19 +195,23 @@ private fun Screens(state: UiState, a: DesktopActions) {
             Screen.Pending -> PendingList(state, a)
             is Screen.Site -> SitePage(s.host, state, a)
             Screen.Settings -> SettingsScreen(state, a)
-            Screen.Rename -> RenameScreen(state.formError, state.twoDevices, a)
+            Screen.Rename -> RenameScreen(state.formError, state.twoDevices, a, state.oneDevice)
             is Screen.AddCode -> AddCodeScreen(s.totp, state.entries, a, state.recent)
-            Screen.KeyForm -> KeyFormScreen(state.formError, a)
-            is Screen.KeyShown -> KeyShownScreen(s, a)
-            is Screen.ChoosePicture -> ChoosePictureScreen(s, a)
+            Screen.KeyForm -> KeyFormScreen(state.formError, a, one = state.oneStep != null, pictureOffered = state.keyPictureOffered)
+            is Screen.KeyShown -> KeyShownScreen(s, a, state.oneStep)
+            is Screen.ChoosePicture -> ChoosePictureScreen(s, a, one = state.oneStep != null)
             is Screen.PictureMade -> PictureMadeScreen(s, a)
-            is Screen.CheckKey -> CheckKeyScreen(s, state.formError, a)
+            is Screen.CheckKey -> CheckKeyScreen(s, state.formError, a, state.oneStep)
             Screen.Health -> HealthScreen(state, a)
             Screen.Activity -> ActivityScreen(state, a)
             is Screen.Docs -> DocsScreen(s, state.docs, a)
             Screen.Backup -> BackupScreen(state, a)
             Screen.ExportKey -> KeyFormScreen(state.formError, a, export = true, twoDevices = state.twoDevices)
             is Screen.OpenKey -> OpenKeyScreen(s, state.formError, a)
+            Screen.KeyOpen -> KeyOpenScreen(state.formError, a)
+            is Screen.RestoreOffer -> RestoreOfferScreen(s, a)
+            Screen.KeepBackup -> KeepBackupScreen(state, a)
+            Screen.SecondDevice -> SecondDeviceScreen(a)
         }
     }
 }
@@ -223,12 +237,15 @@ private fun Modifier.touches(a: DesktopActions): Modifier = pointerInput(a) {
 private fun Modifier.fileDrops(state: UiState, a: DesktopActions, hovering: (Boolean) -> Unit = {}): Modifier {
     val s = state.screen
     val takes = s is Screen.Scan || (s is Screen.CheckKey && !s.askPassphrase) || (s is Screen.ChoosePicture && !s.hiding) ||
+        s == Screen.KeyOpen || s is Screen.RestoreOffer ||
         (state.unlocked && state.ready && (s == Screen.VaultList || s is Screen.Detail)) ||
         (!state.unlocked && s is Screen.Home)
     if (!takes) return this
     val scan = s is Screen.Scan
     val keyCheck = s is Screen.CheckKey
     val choosing = s is Screen.ChoosePicture
+    val keyOpen = s == Screen.KeyOpen
+    val restoring = s is Screen.RestoreOffer
     return this.then(Modifier.dragAndDropTarget(
         shouldStartDragAndDrop = { e -> e.dragData() is DragData.FilesList },
         target = object : DragAndDropTarget {
@@ -239,12 +256,14 @@ private fun Modifier.fileDrops(state: UiState, a: DesktopActions, hovering: (Boo
                 hovering(false)
                 val paths = (event.dragData() as? DragData.FilesList)?.readFiles().orEmpty().mapNotNull { uri ->
                     try { Paths.get(java.net.URI(uri)) } catch (e: Exception) { null }
-                }.filter { java.nio.file.Files.isRegularFile(it) || (!scan && !keyCheck && !choosing && java.nio.file.Files.isDirectory(it)) }
+                }.filter { java.nio.file.Files.isRegularFile(it) || (!scan && !keyCheck && !choosing && !keyOpen && !restoring && java.nio.file.Files.isDirectory(it)) }
                 if (paths.isEmpty()) return false
                 when {
                     scan -> a.scanImage(paths[0])
                     keyCheck -> a.keyImage(paths[0])
                     choosing -> a.hideInPicture(paths[0])
+                    keyOpen -> a.chooseKey(paths[0])
+                    restoring -> a.restoreChooseBackup(paths[0])
                     else -> a.filesDropped(paths)
                 }
                 return true

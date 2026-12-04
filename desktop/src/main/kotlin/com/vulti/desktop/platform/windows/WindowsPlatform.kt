@@ -139,6 +139,8 @@ class WindowsPlatform : Platform {
         get() = System.getenv("APPDATA")?.takeIf { it.isNotBlank() }?.let { Paths.get(it) }
             ?: Paths.get(System.getProperty("user.home"), "AppData", "Roaming")
 
+    override val wifi: com.vulti.desktop.platform.WifiJoin get() = WindowsWifi
+
     override fun open(target: String) {
         val refused = OpenTarget.refuse(target) { p ->
             try { Files.exists(Paths.get(p)) && Paths.get(p).isAbsolute } catch (e: Exception) { false }

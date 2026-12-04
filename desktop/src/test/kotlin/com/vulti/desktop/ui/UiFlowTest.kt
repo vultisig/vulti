@@ -209,6 +209,42 @@ class UiFlowTest {
         onNodeWithText("Create vault").performClick()
         mainClock.advanceTimeBy(300)
         assertTrue("createVault:true" in fake.calls, "${fake.calls}")
+        // 1 device: this computer with a QR code and a picture key (SPEC.md 6.27).
+        onNodeWithTag("devices-3").performClick()
+        mainClock.advanceTimeBy(300)
+        onNodeWithText(com.vulti.desktop.core.ONE_DEVICE_LINE).assertExists()
+        onNodeWithText("Create vault").performClick()
+        mainClock.advanceTimeBy(300)
+        assertTrue("createVault:one" in fake.calls, "${fake.calls}")
+    }
+
+    @Test
+    fun aOneDeviceVaultOpensWithItsKey() = uiTest(UiState(screen = Screen.KeyOpen, hasMain = true, mainOneDevice = true)) { fake ->
+        onNodeWithText("Open with your key").assertExists()
+        onNodeWithText(com.vulti.desktop.core.OPEN_WITH_KEY_LINE).assertExists()
+        onNodeWithTag("chooseKey").assertExists()
+        onNodeWithTag("useCode").performClick()
+        mainClock.advanceTimeBy(300)
+        assertTrue("startScan" in fake.calls, "${fake.calls}")
+    }
+
+    @Test
+    fun aOneDeviceVaultsKeyScreensSayCodeAndKey() = uiTest(Fixtures.unlocked(screen = Screen.KeyForm).copy(oneStep = com.vulti.desktop.core.OneStep.QR)) { _ ->
+        onNodeWithText("Your QR code").assertExists()
+        onNodeWithText(com.vulti.desktop.core.ONE_QR_LINE).assertExists()
+        // Always a QR code: no Picture / QR choice, and no "Saved on my other device".
+        onNodeWithTag("keyForm-1").assertDoesNotExist()
+        onNodeWithText("Saved on my other device").assertDoesNotExist()
+    }
+
+    @Test
+    fun aOneDeviceVaultsListAsksForABackup() = uiTest(Fixtures.unlocked().copy(oneDevice = true, openedWithKey = true, backupDue = true,
+        devices = Fixtures.unlocked().devices.take(1))) { fake ->
+        onNodeWithTag("backupDue").assertExists()
+        onNodeWithText(com.vulti.desktop.core.NO_BACKUP_YET).assertExists()
+        onNodeWithText("Not now").performClick()
+        mainClock.advanceTimeBy(300)
+        assertTrue("backupNotNow" in fake.calls, "${fake.calls}")
     }
 
     @Test

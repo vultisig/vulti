@@ -224,6 +224,16 @@ class QuickTier(
 
     val isDirty: Boolean @Synchronized get() = wanted != null
 
+    /** The last rebuild of what is [wanted] needed the key past its window: only then is the user asked. */
+    private var keyRefused = false
+
+    /**
+     * Dirty, and only an approval brings it up to date (a new site). A sync
+     * that came while a rebuild ran leaves the store dirty too, but the next
+     * rebuild needs no key: that one is no reason to ask.
+     */
+    val needsApproval: Boolean @Synchronized get() = wanted != null && keyRefused
+
     /** The user just passed biometrics / device credential. */
     @Synchronized
     fun approved() {
@@ -676,15 +686,23 @@ class QuickTier(
      * main one leaves the quick store alone.
      */
     fun noteEntries(vault: ByteArray, entries: List<Entry>, session: VaultSession? = null) {
+        // A reconcile that finished as the vault locked: the session has no Recent any more, and
+        // the store would be rebuilt without its order.
+        if (session?.isLocked == true) return
         val main = vaults.isMain(vault)
         // Each site's logins most recently used first, so a locked Get lists them that way.
-        val recent = if (main && session != null) session.recent else emptyMap()
+        // Recent only grows during an unlock; a session that is locking reads empty for a moment,
+        // so the last one seen for this session stands in.
+        val recent = (if (main && session != null) session.recent else emptyMap()).let { r ->
+            synchronized(this) { if (r.isEmpty() && session != null && session === lastSession) lastRecent else r }
+        }
         val byUse = byRecent(entries, recent)
         // This device's piece of each code, never a whole one (SPEC.md 6.23).
         val ordered = if (main && session != null) session.codePieces(byUse) else byUse
         synchronized(this) {
-            if (main) { lastEntries = entries; lastSession = session }
+            if (main) { lastEntries = entries; lastSession = session; lastRecent = recent }
             wanted = if (!main || built == signature(ordered, recent.keys)) null else ordered
+            keyRefused = false
             if (wanted != null) wantedRecent = recent.keys.toList()
             if (main && session != null && session !== memoSession) {
                 memoSession = session
@@ -773,6 +791,8 @@ class QuickTier(
     /** The main vault's entries and session as last noted while unlocked, for [takeUses]. */
     private var lastEntries: List<Entry>? = null
     private var lastSession: VaultSession? = null
+    /** [lastSession]'s Recent as [noteEntries] last saw it. */
+    private var lastRecent: Map<String, Long> = emptyMap()
 
     /**
      * A login copied from a locked Get ([site] and [username], as Get showed
@@ -839,6 +859,13 @@ class QuickTier(
      * iPhone and Mac, whose one approval lasts the unlock.
      */
     fun rebuildIfApproved(): Boolean {
+        var any = false
+        // What a sync noted while a rebuild ran is rebuilt now, not left for a prompt.
+        while (rebuildOnce()) { any = true; if (!isDirty) break }
+        return any
+    }
+
+    private fun rebuildOnce(): Boolean {
         settled()
         try { takeUses() } catch (e: Exception) {}
         var noKey = false
@@ -855,6 +882,7 @@ class QuickTier(
             // Only new sites cost a key operation: with a big vault a full rebuild is thousands.
             QuickStore.rebuildRanked(if (noKey) Limited(key, 0) else key, memo, entries, recent, decoysFor(sites).toUInt())
         } catch (e: VultiException.DeviceKey) {
+            synchronized(this) { if (wanted === entries) keyRefused = true }
             return false // window passed; stays dirty
         } finally {
             building = false
@@ -866,6 +894,8 @@ class QuickTier(
         synchronized(this) {
             built = signature(entries, recent)
             if (wanted === entries) wanted = null
+            // Noted meanwhile with the same contents (a sync that changed nothing): nothing to do.
+            else if (wanted?.let { signature(it, wantedRecent) } == built) wanted = null
             rebuilds++
         }
         return true

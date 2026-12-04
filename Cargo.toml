@@ -10,10 +10,13 @@ license = "Apache-2.0"
 [profile.release]
 lto = true
 
-# The emergency key's PBKDF2 loop (2^20 SHA-256 compressions in the core's
-# own loop) would take seconds per key in an unoptimised SHA-256; the
-# engine tests and the harness link the debug build.
-[profile.dev.package.sha2]
+# Every library the core uses, optimised in debug builds too: the engine
+# tests and the harness link the debug build, and unoptimised crypto is
+# 10x slower. The emergency key's PBKDF2 loop (2^20 SHA-256 compressions)
+# took seconds per key, and a version 3 activity box (256 hybrid P-384 and
+# ML-KEM seals) over a second, past a test's 2 s approval window. Our own
+# crates keep their debug build, except vulti-core below.
+[profile.dev.package."*"]
 opt-level = 3
 
 # The hidden picture key's hide checks the picture after eight simulated

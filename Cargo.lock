@@ -2078,6 +2078,7 @@ dependencies = [
 name = "vulti-relay"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "uds_windows",
 ]
 

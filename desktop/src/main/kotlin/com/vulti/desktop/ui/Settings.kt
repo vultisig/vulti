@@ -166,7 +166,7 @@ fun SettingsScreen(state: UiState, a: DesktopActions) {
                 }
             }
             VCard {
-                SettingRow("Add device", addDeviceLine(state.twoDevices), Modifier.clickable { a.addDevice() }, titleColor = MaterialTheme.colorScheme.primary) {
+                SettingRow("Add device", addDeviceLine(state.twoDevices, state.oneDevice), Modifier.clickable { a.addDevice() }, titleColor = MaterialTheme.colorScheme.primary) {
                     HelpButton(Help.REPLACING, a)
                 }
                 CardDivider()
@@ -177,7 +177,7 @@ fun SettingsScreen(state: UiState, a: DesktopActions) {
             Column(Modifier.fillMaxWidth().padding(top = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Button(onClick = { deleting = true }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error,
                     contentColor = MaterialTheme.colorScheme.onError)) { Text("Delete vault") }
-                Hint(deleteLine(state.twoDevices), Modifier.padding(top = 10.dp))
+                Hint(deleteLine(state.twoDevices, state.oneDevice), Modifier.padding(top = 10.dp))
             }
             AboutSection(a)
         }
@@ -186,7 +186,7 @@ fun SettingsScreen(state: UiState, a: DesktopActions) {
         Confirm("Stop sharing with ${m.name}?", removeMemberLine(m.name).removePrefix("Stop sharing with ${m.name}? "), "Remove",
             onConfirm = { removing = null; a.removeMember(m.id) }, onDismiss = { removing = null })
     }
-    if (deleting) DeleteVaultDialog(state.formError, deleteLine(state.twoDevices), onDismiss = { deleting = false }) { a.deleteVault(it) }
+    if (deleting) DeleteVaultDialog(state.formError, deleteLine(state.twoDevices, state.oneDevice), onDismiss = { deleting = false }) { a.deleteVault(it) }
 }
 
 /** Delete vault: confirmed by typing DELETE. */
@@ -202,7 +202,7 @@ private fun DeleteVaultDialog(formError: String?, line: String, onDismiss: () ->
 
 /** Rename vault: laid out like Unlock vault; the new name twice, unseen, and the warning. */
 @Composable
-fun RenameScreen(formError: String?, twoDevices: Boolean, a: DesktopActions) = CenteredPage {
+fun RenameScreen(formError: String?, twoDevices: Boolean, a: DesktopActions, oneDevice: Boolean = false) = CenteredPage {
     var name by remember { mutableStateOf("") }
     var again by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
@@ -211,7 +211,7 @@ fun RenameScreen(formError: String?, twoDevices: Boolean, a: DesktopActions) = C
     val go = { if (valid) a.renameVault(name, again) }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Badge(Icons.Edit)
-        Guide("Rename vault", renameHint(twoDevices))
+        Guide("Rename vault", renameHint(twoDevices, oneDevice))
     }
     Column(Modifier.widthIn(max = 400.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         CapsuleField(name, { name = it }, "New name", Icons.Key, secure = true, focus = focus, onSubmit = { againFocus.requestFocus() })
@@ -324,6 +324,9 @@ fun BackupScreen(state: UiState, a: DesktopActions) {
     BarPage(title = "Backup and export", leading = { BackArrow(a) }) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Gutter).padding(top = 8.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // A one-device vault: when its last backup was saved (SPEC.md 6.27, "Reminders").
+            if (state.oneDevice) Text(com.vulti.desktop.core.lastBackupLine(state.lastBackupAt), Modifier.padding(horizontal = 4.dp).testTag("lastBackup"),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             VCard {
                 if (count > 0) {
                     SwitchRow("Include files", withFiles, detail = "${if (count == 1) "1 file" else "$count files"}, ${fileSize(bytes)}",
@@ -345,9 +348,12 @@ fun BackupScreen(state: UiState, a: DesktopActions) {
             }
             val note = if (state.exportBusy) "Working…" else state.exportNote
             if (note != null) Text(note, Modifier.padding(horizontal = 4.dp).testTag("exportNote"), style = MaterialTheme.typography.bodyMedium)
-            Hint(BACKUP_FOOTER, Modifier.padding(horizontal = 4.dp), align = TextAlign.Start)
+            Hint(if (state.oneDevice) com.vulti.desktop.core.BACKUP_FOOTER_ONE else BACKUP_FOOTER, Modifier.padding(horizontal = 4.dp), align = TextAlign.Start)
             VCard(Modifier.padding(top = 16.dp)) {
-                SettingRow("Export emergency key", exportKeyLine(state.twoDevices), Modifier.clickable { a.openExportKey() }.testTag("exportKey"),
+                // A one-device vault: no QR and no other device; a new code and key, made here.
+                if (state.oneDevice) SettingRow("Make a new code and key", com.vulti.desktop.core.NEW_KEYS_LINE,
+                    Modifier.clickable { a.makeNewKeys() }.testTag("newKeys"), titleColor = MaterialTheme.colorScheme.primary)
+                else SettingRow("Export emergency key", exportKeyLine(state.twoDevices), Modifier.clickable { a.openExportKey() }.testTag("exportKey"),
                     titleColor = MaterialTheme.colorScheme.primary)
             }
         }

@@ -277,8 +277,9 @@ class FakeActions(initial: UiState) : DesktopActions {
     override fun startUnlock() = note("startUnlock")
     override fun unlock(typed: String) = note("unlock:$typed")
     override fun matchesTypedName(again: String) = again == "example"
-    override fun createVault(again: String, twoDevices: Boolean) = note("createVault:$twoDevices")
+    override fun createVault(again: String, twoDevices: Boolean, oneDevice: Boolean) = note(if (oneDevice) "createVault:one" else "createVault:$twoDevices")
     override fun startScan() = note("startScan")
+    override fun backupNotNow() = note("backupNotNow")
     override fun scanned(text: String) = note("scanned")
     override fun scanImage(file: Path) = note("scanImage")
     override fun scanClipboard() = note("scanClipboard")
@@ -373,6 +374,7 @@ class FakeActions(initial: UiState) : DesktopActions {
     override fun addDevice() = note("addDevice")
     override fun deleteVault(confirm: String) = note("deleteVault:$confirm")
     override fun copy(text: String, secret: Boolean) = note("copy:$secret")
+    override fun sendCode(code: String) = note("sendCode:$code")
     override fun showHelp(h: Help) { note("showHelp:$h"); state = state.copy(help = h) }
     override fun closeHelp() { note("closeHelp"); state = state.copy(help = null) }
     override fun dismissError() = note("dismissError")

@@ -77,6 +77,9 @@ fun EntryForm(key: Screen, old: Entry?, locked: Boolean, state: UiState, a: Desk
     var reveal by remember(key) { mutableStateOf(false) }
     var totp by remember(key) { mutableStateOf(old?.totp ?: editForm?.totp) }
     var addingCode by remember(key) { mutableStateOf(false) }
+    // "Scan QR image": a picture of the site's setup QR (a screenshot), read here; a picture without one says so.
+    var codeNote by remember(key) { mutableStateOf<String?>(null) }
+    val env = LocalEnv.current
     // Two-factor that is not a code here (SPEC.md 6.28): "" for none.
     var factorMethod by remember(key) { mutableStateOf(old?.secondFactor?.method ?: "") }
     var factorDetail by remember(key) { mutableStateOf(old?.secondFactor?.detail ?: "") }
@@ -149,7 +152,19 @@ fun EntryForm(key: Screen, old: Entry?, locked: Boolean, state: UiState, a: Desk
                     VCard { SwitchRow("Code on one device", code.alone, tag = "codeAlone") { totp = code.copy(alone = it) } }
                     Small("Remove code", { totp = null }, color = MaterialTheme.colorScheme.error)
                 } else {
-                    Small("Enter key", { addingCode = true })
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Small("Enter key", { addingCode = true })
+                        Small("Scan QR image", {
+                            codeNote = null
+                            env.openFile("Choose the QR image", picture = true)?.let { file ->
+                                val t = com.vulti.desktop.core.QrCodes.decode(file)?.trim()
+                                    ?.takeIf { it.lowercase().startsWith("otpauth://") }
+                                    ?.let { runCatching { uniffi.vulti_ffi.parseOtpauth(it) }.getOrNull() }
+                                if (t != null) totp = t else codeNote = "No one-time code QR in that picture"
+                            }
+                        }, Modifier.testTag("scanCodeImage"))
+                    }
+                    codeNote?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
                 }
                 Text("Other two-factor", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp))

@@ -24,9 +24,8 @@ Everything below is on every platform except:
 | Credential exchange import ("Export to app") | everything but iOS / macOS 26+ |
 | Passkeys | Windows, Linux; Android before 14 |
 | Share sheet | Mac, Windows, Linux |
-| Take Photo | Mac (Continuity Camera instead), Windows, Linux |
-| Agent access (an AI agent changes passwords) | everything but the Mac |
-| One-device vaults (partly built; SPEC.md 6.27) | Windows, Linux |
+| Take Photo | Mac (Continuity Camera instead) |
+| Agent access (an AI agent changes passwords) | iPhone, Android |
 
 ## States
 
@@ -108,8 +107,8 @@ SSH keys) are never shared.
   sharing is run from. Above its list:
   - the button **Show share code**: a QR with "Scan with their device" and
     the hint "A device that already shares scans it again to update". Under
-    the QR, **Copy code** and **Send code…** (the share sheet; not on Windows
-    and Linux) give the same code as text, for a device that cannot scan,
+    the QR, **Copy code** and **Send code…** (the share sheet; on Windows and
+    Linux, a new email with the code) give the same code as text, for a device that cannot scan,
     such as an AI agent on its own server (REMOTE-AGENT.md), with "Keep this
     open until they answer". The copy is cleared like a copied password. When
     a new phone scans: "Share with <name>?", **Share** / **Don't**; then
@@ -220,9 +219,8 @@ SSH keys) are never shared.
   an emergency key, if one is lost", or "Plus a QR code and a picture key.
   Use one each time you open the vault". Then **Create vault** and **Cancel**. (Before
   one-device vaults: **Two devices**, first and chosen, and **Three
-  devices**. Windows and Linux keep showing two choices, 3 devices first,
-  until they can open a vault with a key.) The same switch is on "No vault
-  on this device".
+  devices**.) The same switch is on "No vault on this device" (Windows and
+  Linux, where Unlock with a new name leads there).
 - Every screen of the flow ends with its one filled button, and Cancel or
   Not now as a smaller gold word under it.
 - Three devices: the QR with "Scan with your second device", then "Scan
@@ -265,8 +263,8 @@ SSH keys) are never shared.
   the key is exported and checked, the list's top line says "Your
   emergency key is not saved. With two devices it is the only way back if
   one is lost." with **Export emergency key**.
-- One device (SPEC.md 6.27; built on Apple and Android, except
-  as marked): no QR and no other device,
+- One device (SPEC.md 6.27; built on Apple, Android, Windows and Linux,
+  except as marked): no QR and no other device,
   and no choice of key form: always one QR code and one picture key.
   "Creating vault", then:
   1. **Your QR code** / "You'll scan it each time you open the vault":
@@ -764,6 +762,11 @@ never see it). The decoy vault shows the same on what it holds.
        asks me which logins you may change."
     2. "Keep Vulti unlocked. When Vulti asks which logins the agent may
        change, pick them, and Allow."
+- **On Windows and Linux**: under the page's cards, while the browser
+  relay is installed and something needs changing, a **Let an agent change
+  them** card with the picker **Claude Code | Codex | Other** and the same
+  prompt and **Copy prompt**, naming `<relay> mcp` (the bundled
+  `vulti-relay`) as the command.
 
     **Grok bot / remote**, a bot on its own server (REMOTE-AGENT.md), three:
     1. "Copy this to the bot (Grok bot, Muse, Dot, or any bot on its own
@@ -880,7 +883,8 @@ dropping one onto the locked app (below, "Files from other apps").
     that has it". Open and Export are then disabled. The line changes by
     itself when the blob arrives over the link.
 - **Open**: shows the file inside Vulti where the platform can (Apple:
-  Quick Look; Android: images, text and PDF). Anything else: "No preview.
+  Quick Look; Android, Windows and Linux: images, text and PDF, from
+  memory). Anything else: "No preview.
   Use Export".
 - **Export**: the system "save as" dialog, prefilled with the file's name.
   This writes a decrypted copy outside Vulti; it is the only way a file
@@ -899,12 +903,14 @@ dropping one onto the locked app (below, "Files from other apps").
 
 Photos are files (one file entry per photo) and follow everything above.
 
-- **Take Photo** (iPhone, Android): the camera. iPhone: the system camera
+- **Take Photo** (iPhone, Android, Windows, Linux): the camera. iPhone: the system camera
   sheet (`UIImagePickerController`), which saves nothing to the photo
   library. Android: a camera screen inside Vulti (CameraX, the QR
   scanner's library) titled "Take Photo", with a **Take Photo** shutter and
   Close; the camera permission is asked the first time (the app already
-  holds `CAMERA` for scanning). Refused: back to the list.
+  holds `CAMERA` for scanning). Refused: back to the list. Windows and
+  Linux: + > **Take Photo**, the scanner's camera inside Vulti, with a
+  **Take Photo** shutter and Close; no camera: "No camera found".
 - **Choose from Photos** (iPhone, Mac, Android): the system photo picker,
   images only, up to 20 at once. It runs outside Vulti and needs no
   photo-library permission; only the chosen photos reach the app.
@@ -1013,14 +1019,17 @@ only add an item, never change or delete one.
   "Shared" switch.
   - Wi-Fi: **Show QR**: the network's join code (`WIFI:T:WPA;S:...;P:...;;`)
     large, with the network name and "Scan with the camera to join".
-    **Join** (iPhone and Android; hidden while the network has no name):
-    the phone joins the network. iPhone asks "Join <name>?" and keeps it
+    **Join** (iPhone, Android, Windows and Linux; hidden while the network
+    has no name): the device joins the network. iPhone asks "Join <name>?" and keeps it
     as a known network ("Joined <name>"; declining shows nothing); Android
     11 and later shows the system's "Save this network?"
     ("Saved <name>"; Android can't add WEP networks, so a WEP network has
-    no Join). A failure shows the system's reason; Copy and Show QR still
-    work. The Mac has no Join: macOS gives apps network names only with
-    Location permission, which Vulti does not ask for.
+    no Join). Windows adds it as a Wi-Fi profile (the WLAN API) and Linux
+    as a NetworkManager connection, then connects; the line under the
+    buttons reads "Joining <name>…", then "Joined <name>". A failure shows
+    the system's reason; Copy and Show QR still work. The Mac has no
+    Join: macOS gives apps network names only with Location permission,
+    which Vulti does not ask for.
   - SSH key: **Copy** on the public key copies it as plain text; the
     private key and passphrase copy as secrets.
   - A field this version does not know (written by a newer app) is shown
@@ -1420,7 +1429,7 @@ in code in the app's gold, with the same words on every platform.
 | Unlocking | Beside the hint under Unlock. |
 | While locked | Beside Get. |
 | Filling in browsers | Settings, AutoFill. Opens by itself after the first unlock on each device. |
-| Vulti in Chrome, Brave and Firefox | Settings, AutoFill, beside the browser extension row (Mac). |
+| Vulti in Chrome, Edge, Brave, Arc and Firefox | Settings, AutoFill, beside the browser extension row (Mac). |
 | Bringing passwords in | + menu, "How to import" (where import exists: not Android). |
 | Your vault | Beside the `name` / `shared` / `decoy` pill, while the name is chosen. |
 | The decoy vault | The same (?), while `decoy` is chosen. |
@@ -1465,9 +1474,10 @@ answers "No vault".
 
 - **Fill** = the Get flow for that site: biometrics, then the login is
   returned to the browser. No login: nothing is filled, and the user sees
-  "None found". A login whose one-time code is kept on one device also
-  sends its current code (never the secret); a code that needs two devices
-  is not filled (SPEC.md 6.23). The browser extension's **Get** fills what the page
+  "None found". A login whose one-time code is kept on one device, or any
+  code while the vault is unlocked on this device, also sends its current
+  code (never the secret); locked, a code that needs two devices is not
+  filled (SPEC.md 6.23). The browser extension's **Get** fills what the page
   has (username, password, and the code in a one-time-code field) and then
   always opens the login's page in the popup (back arrow, its username as
   the title): what was filled ("Filled username and password", or "Nothing
@@ -1490,8 +1500,8 @@ answers "No vault".
   it never presses the page's button. A login got through the extension counts as used for Recent.
   Several logins: those in Recent first under "Recent", then "All", once
   the app marks them.
-  The code shows only for a login whose code is kept on one device (SPEC.md
-  6.23); shared logins never have one. A code that needs two devices shows
+  The code shows only for a login whose code is kept on one device, or
+  while the vault is unlocked on this device (SPEC.md 6.23); shared logins never have one. A code that needs two devices shows
   as "XXX XXX" with no Copy, and under it "Code ready on your other
   device": the Get sent the app's piece on, and the 2FA ask is waiting
   there. Several logins: first a page listing them ("2 logins",
@@ -1533,11 +1543,12 @@ answers "No vault".
   secret never comes back to the browser. Most sites then ask for a code
   to finish: use the one Vulti shows.
 
-## Agent access (Mac)
+## Agent access (Mac, Windows, Linux)
 
 An AI agent with a browser changes passwords for logins the user picks
-(docs/SPEC.md 6.22). The agent connects through the `vulti-mcp` helper; the
-user sees two things in the app.
+(docs/SPEC.md 6.22). The agent connects through the `vulti-mcp` helper
+(Mac) or `vulti-relay mcp` (Windows, Linux); the user sees two things in
+the app, the same on each.
 
 - **The access sheet**, when the agent asks and the vault is unlocked. Vulti
   comes to the front. Title: "Let an agent change passwords?"; the agent's

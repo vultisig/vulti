@@ -70,6 +70,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import uniffi.vulti_ffi.Credential
+import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.FoundLogin
 import uniffi.vulti_ffi.PendingSave
 import uniffi.vulti_ffi.SaveResolution
@@ -152,12 +153,15 @@ class DesktopModel(
     private var emptyFolders: Set<String> = emptySet()
     @Volatile private var held: Set<String> = emptySet()
     private var preview: FilePreview? = null
+        set(v) { val old = field; field = v; if (old !== v) (old as? FilePreview.Pdf)?.pages?.close() }
     private var help: Help? = null
     private var importSheet: ImportSheet? = null
     private var error: String? = null
     private var formError: String? = null
     private var raise = 0
     private var browsers: List<BrowserRow> = emptyList()
+    private var wifi: com.vulti.desktop.platform.WifiJoin? = null
+    private var joinLine: String? = null
     private var keyStorage: String? = null
     private var keyProblem: String? = null
     /** The reason of the user check now open (polkit cannot show it, so the window does). */
@@ -262,6 +266,41 @@ class DesktopModel(
     @Volatile private var lastActivity = 0L
 
     private var bridge: BrowserBridge? = null
+    private var agentServer: AgentServer? = null
+    private var agentRelay: String? = null
+    private var agentAsk: AgentAsk? = null
+    private var agentAnswer: CompletableFuture<AgentChoice?>? = null
+    private var agentGrant: AgentRotations.Grant? = null
+
+    /**
+     * The local agent's rotations (SPEC.md 6.22): an MCP client through
+     * `vulti-relay mcp` asks; the user answers on the access sheet; the
+     * extension fills through the browser bridge.
+     */
+    internal val agent = AgentRotations(session = { vault }, approve = ::askAgent, changed = { g -> onMain { agentGrant = g; publish() } })
+
+    /** Shows the access sheet (bringing the window forward) and waits for the answer, up to five minutes. */
+    private fun askAgent(ask: AgentAsk): AgentChoice? {
+        val f = CompletableFuture<AgentChoice?>()
+        onMain { agentAnswer?.complete(null); agentAsk = ask; agentAnswer = f; raise++; publish() }
+        return try { f.get(5, TimeUnit.MINUTES) } catch (e: Exception) { null } finally {
+            onMain { if (agentAnswer === f) { agentAsk = null; agentAnswer = null; publish() } }
+        }
+    }
+
+    override fun answerAgent(ids: Set<String>, minutes: Int) = onMain {
+        val f = agentAnswer ?: return@onMain
+        agentAsk = null; agentAnswer = null; publish()
+        f.complete(AgentChoice(ids, minutes))
+    }
+
+    override fun declineAgent() = onMain {
+        val f = agentAnswer ?: return@onMain
+        agentAsk = null; agentAnswer = null; publish()
+        f.complete(null)
+    }
+
+    override fun endAgent() { io.execute { agent.end() } }
     private var sessionLock: AutoCloseable? = null
     private var idleTimer: ScheduledFuture<*>? = null
     private var cameraThread: Thread? = null
@@ -301,6 +340,29 @@ class DesktopModel(
     /** The Add device running now uses the emergency key / adds to a two-device vault (its result line). */
     @Volatile private var addingWithKey = false
     @Volatile private var addingToTwo = false
+    @Volatile private var addingToOne = false
+
+    // ---- one-device vaults (SPEC.md 6.27; APP-UI.md "Adding a vault", One device)
+    /** Which one-device key screen is up. */
+    private var oneStep: OneStep? = null
+    /** One-device setup (or Restore on a new device): made, not saved until the code and the key are checked. SECRET, memory only. */
+    private var alone: com.vulti.engine.AloneSetup? = null
+    /** Make a new code and key: the new share and keys, in memory until both are checked. */
+    private var newKeys: com.vulti.engine.NewKeys? = null
+    /** Restore on a new device, before the vault opens: the name, the key it was typed for, the backup chosen. */
+    private class RestoreRead(val name: String, val first: uniffi.vulti_ffi.EmergencyKey, val firstPicture: Boolean) {
+        var file: Path? = null
+        var head: ByteArray? = null
+    }
+    private var restoreRead: RestoreRead? = null
+    /** Restore on a new device, until the vault opens: the backup (its files follow) and how many files it holds. */
+    private var restoreFile: Pair<Path, Int>? = null
+    /** The open vault is a one-device vault (its share says so). */
+    @Volatile private var openOne = false
+    /** Not now on the backup line: hidden until the next unlock. */
+    private var backupLater = false
+    /** Locked: the main vault's roster has one device (Unlock opens with the key). */
+    @Volatile private var mainOne = false
 
     // ------------------------------------------------------------------ start
 
@@ -335,6 +397,7 @@ class DesktopModel(
         sessionLock = platform.onSessionLock { onMain { sessionLocked() } }
         idleTimer = timers.scheduleWithFixedDelay({ onMain { checkIdle() } }, config.idleCheckMs, config.idleCheckMs, TimeUnit.MILLISECONDS)
         if (config.browserBridge) io.execute { startBrowser() }
+        checkWifi()
         // This computer's tailcat address, learned once in the background, so the first code can carry it.
         if (config.engine.tailcat) io.execute { try { vaults.tailcat()?.prewarm() } catch (e: Exception) { warn("tailcat", e) } }
         io.execute { refreshSharing() }
@@ -365,6 +428,15 @@ class DesktopModel(
         } catch (e: Exception) {
             warn("browser socket", e)
         }
+        // The agent's MCP server beside it (SPEC.md 6.22): `vulti-relay mcp` connects here.
+        val s = AgentServer(platform.browserSocket.resolveSibling("agent.sock"), PeerCheck(uid, relay), agent)
+        try {
+            s.start()
+            agentServer = s
+            if (relay != null) onMain { agentRelay = relay.toString(); publish() }
+        } catch (e: Exception) {
+            warn("agent socket", e)
+        }
     }
 
     /** Locks, stops serving the browser and every thread. */
@@ -379,6 +451,7 @@ class DesktopModel(
         autoExec.shutdown()
         try { autoExec.awaitTermination(3, TimeUnit.SECONDS) } catch (_: InterruptedException) {}
         bridge?.close()
+        agentServer?.close()
         sessionLock?.close()
         idleTimer?.cancel(false)
         stopCamera()
@@ -475,6 +548,11 @@ class DesktopModel(
             keyStorage = keyStorage,
             keyProblem = keyProblem,
             browsers = browsers,
+            canJoinWifi = wifi != null,
+            agentAsk = agentAsk,
+            agentGrant = agentGrant?.let { AgentGrantLine(it.ids.size, it.until) },
+            agentRelay = agentRelay,
+            joinLine = joinLine,
             help = help,
             importSheet = importSheet,
             error = error,
@@ -494,6 +572,14 @@ class DesktopModel(
             csvSaved = csvSaved,
             docs = docs,
             openedWithKey = v != null && emergency != null,
+            oneDevice = v != null && openOne,
+            mainOneDevice = v == null && hasMain && mainOne,
+            oneStep = oneStep,
+            backupDue = v != null && openOne && !backupLater && try {
+                com.vulti.engine.BackupMark.due(v.slot.state?.backup, entries, System.currentTimeMillis() / 1000)
+            } catch (e: Exception) { false },
+            lastBackupAt = if (v != null && openOne) try { v.slot.state?.backup?.at } catch (e: Exception) { null } else null,
+            keyPictureOffered = hiddenKey != null || pictureSetup,
         )
     }
 
@@ -552,7 +638,8 @@ class DesktopModel(
         if (s !is Screen.Preview) preview = null
         if (s !is Screen.AddFile) picked = null
         if (s !is Screen.NoVault) noVaultName = null
-        if (s !is Screen.Scan) stopCamera()
+        if (s !is Screen.Scan && s !is Screen.TakePhoto) stopCamera()
+        joinLine = null
         if (!isKeyScreen(s)) dropKey()
         if (s !is Screen.OpenKey) dropOpenKey()
         // Backup and export's line and "CSV saved" belong to its page.
@@ -587,8 +674,10 @@ class DesktopModel(
         try {
             io.execute {
                 val n = try { vaults.unsyncedCount() } catch (e: Exception) { 0 }
-                val c = if (vault != null) 0 else try { vaults.news() } catch (e: Exception) { 0 }
-                if (n != unsynced || c != news) onMain { unsynced = n; news = c; publish() }
+                val one = readMainOne()
+                // A one-device vault has no other devices to have changes from.
+                val c = if (vault != null || one) 0 else try { vaults.news() } catch (e: Exception) { 0 }
+                if (n != unsynced || c != news || one != mainOne) onMain { unsynced = n; news = c; mainOne = one; publish() }
             }
         } catch (_: java.util.concurrent.RejectedExecutionException) {}
     }
@@ -690,10 +779,18 @@ class DesktopModel(
             Screen.VaultName, Screen.NoVault, is Screen.Result -> done()
             // From the check, back to the key. A two-device vault's key screens have no
             // Not now: they stay until the key is checked (or saved on the other device).
-            is Screen.CheckKey -> (keyShown ?: madeElsewhere)?.let { if (inKeyScreens) { checkQr = null; show(it) } }
+            is Screen.CheckKey -> when (oneStep) {
+                // Restore on a new device: Cancel.
+                OneStep.RESTORE_QR, OneStep.RESTORE_PICTURE -> done()
+                // One device: back to the picture key shown.
+                OneStep.CHECK_QR, OneStep.CHECK_PICTURE -> keyShown?.let { oneStep = OneStep.PICTURE; checkQr = null; show(it) }
+                else -> (keyShown ?: madeElsewhere)?.let { if (inKeyScreens) { checkQr = null; show(it) } }
+            }
             // "Picture key made on <device>": its Done or Check key is the way on.
             is Screen.PictureMade -> if (!inKeyScreens) done()
-            Screen.KeyForm, is Screen.KeyShown -> if (!inKeyScreens) done()
+            // One device: Cancel on Your QR code leaves nothing.
+            Screen.KeyForm -> if (!inKeyScreens || oneStep == OneStep.QR) done()
+            is Screen.KeyShown -> if (!inKeyScreens) done()
             // Back to the picture shown before, or to the key form; Cancel without the check.
             is Screen.ChoosePicture -> {
                 val shown = keyShown
@@ -706,6 +803,8 @@ class DesktopModel(
             }
             // Cancel on "Emergency key": back to the locked home.
             is Screen.OpenKey -> done()
+            Screen.KeyOpen, is Screen.RestoreOffer, Screen.SecondDevice -> done()
+            Screen.KeepBackup -> backupStepDone()
             else -> {
                 val prev = stack.removeLastOrNull()
                 if (prev == null || (prev is Screen.Detail && vault?.entry(prev.id) == null)) home()
@@ -727,7 +826,28 @@ class DesktopModel(
         if (vault != null) return@onMain
         begin()
         stack.clear()
-        show(Screen.VaultName)
+        // A one-device main vault opens with its picture key; the code is the backup, read by Scan (SPEC.md 6.27).
+        mainOne = readMainOne()
+        show(if (hasMain && mainOne) Screen.KeyOpen else Screen.VaultName)
+    }
+
+    /** The main vault is on this computer alone: its roster, kept beside it, has one device. */
+    private fun readMainOne(): Boolean = try { vaults.mainRoster()?.roster?.size == 1 } catch (e: Exception) { false }
+
+    /** Choose your key on [Screen.KeyOpen]: the picture key (then its vault name), or the QR code's image (then its passphrase). */
+    override fun chooseKey(file: Path) = onMain {
+        if (vault != null || screen != Screen.KeyOpen) return@onMain
+        io.execute {
+            val read = try { EmergencyImages.read(file) } catch (e: Exception) { null }
+            onMain {
+                if (screen != Screen.KeyOpen) { (read as? KeyRead.Picture)?.key?.destroy(); return@onMain }
+                when (read) {
+                    is KeyRead.Picture -> showOpenKey(null, read.key)
+                    is KeyRead.Qr -> showOpenKey(read.text.trim(), null)
+                    null -> formError("This picture doesn't open a vault")
+                }
+            }
+        }
     }
 
     /**
@@ -763,7 +883,7 @@ class DesktopModel(
      * other devices scan: one with [twoDevices] (this computer, one other
      * device and an emergency key; then the key screens), two otherwise.
      */
-    override fun createVault(again: String, twoDevices: Boolean) = onMain {
+    override fun createVault(again: String, twoDevices: Boolean, oneDevice: Boolean) = onMain {
         val name = noVaultName ?: return@onMain
         if (!matchesTypedName(again)) { formError("Names don't match"); return@onMain }
         val id = begin()
@@ -771,6 +891,7 @@ class DesktopModel(
         approve("Add vault", id) {
             val at = vaults.locate(name)
             if (!at.isEmpty) { at.close(); show(Screen.Result(false, "Already set up"), id); return@approve }
+            if (oneDevice) { prepareAlone(id, at); return@approve }
             worker.execute {
                 if (id != flow) { at.close(); return@execute }
                 val host = newGuestHost()
@@ -817,20 +938,298 @@ class DesktopModel(
         }
     }
 
+    // --------------------------------------------- setup on one device (SPEC.md 6.27)
+
+    /**
+     * One device: this computer runs the sessions of 1, 4 and 5 itself, with
+     * no QR and no network, and makes the vault in memory; then the key
+     * screens. Nothing is saved until the code and the key are checked.
+     */
+    private fun prepareAlone(id: Int, at: Located) {
+        show(Screen.Busy("Creating vault"), id)
+        worker.execute {
+            val made = if (id != flow) null else try {
+                com.vulti.engine.OneDevice.prepare(at, uniffi.vulti_ffi.ownIdentity(platform.identityKey))
+            } catch (e: Throwable) { warn("one device", e); null }
+            if (made == null) at.close()
+            onMain {
+                if (made == null) { if (id == flow) { stack.clear(); show(Screen.Result(false, "Could not create the vault")) }; return@onMain }
+                if (id != flow) { made.discard(); return@onMain }
+                startOneKeys(alone = made)
+            }
+        }
+    }
+
+    /** The one-device key screens begin, at "Your QR code": a setup or restore's [alone], or Make a new code and key's [keys]. */
+    private fun startOneKeys(alone: com.vulti.engine.AloneSetup? = null, keys: com.vulti.engine.NewKeys? = null) {
+        dropKey()
+        this.alone = alone
+        this.newKeys = keys
+        oneStep = OneStep.QR
+        stack.clear()
+        show(Screen.KeyForm)
+    }
+
+    /** Make key on a one-device vault's "Your QR code": the QR code under [passphrase] (share 4, and share 5 sealed under the picture key). */
+    private fun makeOneQr(passphrase: String, again: String) {
+        val a = alone
+        val nk = newKeys
+        if (screen != Screen.KeyForm || (a == null && nk == null)) return
+        val name = a?.vaultName ?: nk!!.vaultName
+        val min = uniffi.vulti_ffi.minPassphraseLength().toInt()
+        when {
+            passphrase.length < min -> { formError("At least $min characters"); return }
+            passphrase != again -> { formError("Not the same passphrase"); return }
+            isVaultName(passphrase, name) -> { formError("Use something other than the vault's name"); return }
+        }
+        io.execute {
+            val qr = try { a?.qr(passphrase, name) ?: nk!!.qr(passphrase, name) } catch (e: Exception) { warn("one device qr", e); null }
+            onMain {
+                if (alone !== a || newKeys !== nk || screen != Screen.KeyForm) return@onMain
+                if (qr == null) { formError("Could not make the key"); return@onMain }
+                val shown = Screen.KeyShown(qr, null, 0)
+                keyShown = shown
+                show(shown)
+            }
+        }
+    }
+
+    /** Next: from the QR code to the picture key's picture; from the picture key to the QR code's check. */
+    override fun nextKey() = onMain {
+        val s = screen as? Screen.KeyShown ?: return@onMain
+        val picture = alone?.picture ?: newKeys?.picture ?: return@onMain
+        when (oneStep) {
+            OneStep.QR -> if (s.qr != null) {
+                oneStep = OneStep.PICTURE
+                hiddenKey = picture
+                show(Screen.ChoosePicture(check = true))
+            }
+            OneStep.PICTURE -> if (s.picture != null) {
+                oneStep = OneStep.CHECK_QR
+                checkQr = null
+                show(Screen.CheckKey(picture = false))
+            }
+            else -> {}
+        }
+    }
+
+    /**
+     * The check of a one-device setup (or restore): the key read back must be
+     * the one asked for, the QR code then the picture key. After both, the
+     * vault is saved and opens here with the QR code's share held (Add device
+     * and new keys need a key); then Back up your vault, or the restore's files.
+     */
+    private fun checkOne(a: com.vulti.engine.AloneSetup, key: uniffi.vulti_ffi.EmergencyKey) {
+        val step = oneStep
+        io.execute {
+            val id = try { a.keyId(key) } catch (e: Exception) { null } finally { key.destroy() }
+            val picture = id == com.vulti.engine.SPARE_ID
+            val line = oneCheckLine(id != null, picture, step)
+            if (line != null || !picture) {
+                onMain {
+                    if (alone !== a || screen !is Screen.CheckKey) return@onMain
+                    if (line != null) { formError(line); return@onMain }
+                    oneStep = OneStep.CHECK_PICTURE
+                    checkQr = null
+                    show(Screen.CheckKey(picture = true))
+                }
+                return@execute
+            }
+            val session = try { com.vulti.engine.OneDevice.commit(vaults, a) } catch (e: Exception) { warn("one device commit", e); null }
+            onMain {
+                if (alone !== a) { session?.lock(); a.qrKey.destroy(); return@onMain }
+                // Saved: the key screens end without discarding it; the QR code's share is the open vault's key.
+                alone = null
+                oneStep = null
+                if (session == null) { a.qrKey.destroy(); stack.clear(); show(Screen.Result(false, "Could not save the vault")); return@onMain }
+                hasMain = true
+                mainOne = true
+                enterUnlocked(session, null, flow)
+                if (vault !== session) { a.qrKey.destroy(); return@onMain }
+                emergency = a.qrKey
+                val restored = restoreFile
+                restoreFile = null
+                if (restored != null) { if (restored.second > 0) restoreFiles(session, restored.first) }
+                else show(Screen.KeepBackup)
+                publish()
+            }
+        }
+    }
+
+    /** What a one-device check says: [ok] the key is one of the keys checked; [picture] it is the picture key. Null: it passes. */
+    private fun oneCheckLine(ok: Boolean, picture: Boolean, step: OneStep?): String? = when {
+        !ok -> "That isn't this vault's key"
+        picture && step == OneStep.CHECK_QR -> "That's your picture key. Check your QR code here."
+        !picture && step == OneStep.CHECK_PICTURE -> "That's your QR code. Check your picture key here."
+        else -> null
+    }
+
+    /** Make a new code and key: the same checks; after both, the new share is saved and the old code and key stop working. */
+    private fun checkNewKeys(nk: com.vulti.engine.NewKeys, key: uniffi.vulti_ffi.EmergencyKey) {
+        val step = oneStep
+        val picture = key.isHidden()
+        io.execute {
+            val ok = try { nk.check(key); true } catch (e: Exception) { false } finally { key.destroy() }
+            val line = oneCheckLine(ok, picture, step)
+            if (line != null || !picture) {
+                onMain {
+                    if (newKeys !== nk || screen !is Screen.CheckKey) return@onMain
+                    if (line != null) { formError(line); return@onMain }
+                    oneStep = OneStep.CHECK_PICTURE
+                    checkQr = null
+                    show(Screen.CheckKey(picture = true))
+                }
+                return@execute
+            }
+            val saved = try { com.vulti.engine.OneDevice.commitNewKeys(vaults, nk); true } catch (e: Exception) { warn("new keys", e); false }
+            onMain {
+                if (newKeys !== nk) return@onMain
+                newKeys = null
+                oneStep = null
+                stack.clear()
+                show(if (saved) Screen.Result(true, "New code and key checked", "Your old code and key no longer open the vault")
+                     else Screen.Result(false, "Could not save the new keys"))
+            }
+        }
+    }
+
+    /** Not now on Back up your vault, or a backup saved there: Add a second device. */
+    override fun backupStepDone() = onMain { if (screen == Screen.KeepBackup && vault != null) show(Screen.SecondDevice) }
+
+    override fun backupNotNow() = onMain { backupLater = true; publish() }
+
+    /**
+     * Backup and export, Make a new code and key (one-device vault): this
+     * computer and the key the vault was opened with make a new code and key,
+     * here. The vault locks first (its open copy would save the old share over
+     * the new one) and is found again under its name, under the approval.
+     */
+    override fun makeNewKeys() = onMain {
+        val session = vault ?: return@onMain
+        val held = emergency ?: return@onMain
+        if (!openOne) return@onMain
+        val name = session.slot.name
+        val id = begin()
+        show(Screen.Busy())
+        approve("Make a new code and key", id) {
+            val copy = CompletableFuture<uniffi.vulti_ffi.KeyShare?>()
+            onMain {
+                // A copy: the lock destroys the share the vault was opened with.
+                val k = if (vault === session) try { uniffi.vulti_ffi.KeyShare.fromBytes(held.toBytes()) } catch (e: Exception) { null } else null
+                if (vault === session) closeVault(revoke = false)
+                publish()
+                copy.complete(k)
+            }
+            val key = copy.get() ?: run { show(Screen.Result(false, "Could not make new keys"), id); return@approve }
+            show(Screen.Busy("Making new keys"), id)
+            val at = vaults.locate(name)
+            val made = try {
+                if (!at.hasVault) null else com.vulti.engine.OneDevice.newKeys(at, key)
+            } catch (e: Throwable) { warn("new keys", e); null } finally { key.destroy() }
+            if (made == null) { at.close(); show(Screen.Result(false, "Could not make new keys"), id); return@approve }
+            onMain { if (id != flow) made.discard() else startOneKeys(keys = made) }
+        }
+    }
+
+    // ------------------------------------------------ restore on a new device (SPEC.md 6.27)
+
+    /** Opening with [key] found no vault for [name] here: the key is kept for the restore, and "No vault here". */
+    private fun offerRestore(name: String, key: uniffi.vulti_ffi.EmergencyKey) {
+        dropKey()
+        restoreRead = RestoreRead(name, key, key.isHidden())
+        stack.clear()
+        show(Screen.RestoreOffer())
+    }
+
+    /** Choose backup: its head is read and kept; then the other key, on the check screen. */
+    override fun restoreChooseBackup(file: Path) = onMain {
+        val r = restoreRead ?: return@onMain
+        if (screen !is Screen.RestoreOffer) return@onMain
+        io.execute {
+            val result: Any = try {
+                Files.newInputStream(file).buffered().use { com.vulti.engine.RestoreOnNewDevice.head(it) }
+            } catch (e: Exception) { e }
+            onMain {
+                if (restoreRead !== r || screen !is Screen.RestoreOffer) return@onMain
+                if (result !is ByteArray) { show(Screen.RestoreOffer(com.vulti.engine.RestoreOnNewDevice.describe(result as Throwable))); return@onMain }
+                r.file = file
+                r.head = result
+                oneStep = if (r.firstPicture) OneStep.RESTORE_QR else OneStep.RESTORE_PICTURE
+                checkQr = null
+                show(Screen.CheckKey(picture = !r.firstPicture))
+            }
+        }
+    }
+
+    /**
+     * The other key read: "Restore <vault>?", then the vault opens from the
+     * backup and both keys and is reshared to a new code and key, all in
+     * memory; then the one-device setup's key screens. A refusal stays on the
+     * other key, saying why.
+     */
+    private fun restoreWith(r: RestoreRead, key: uniffi.vulti_ffi.EmergencyKey) {
+        val picture = key.isHidden()
+        if (picture == r.firstPicture) {
+            key.destroy()
+            formError(if (picture) "That's the same key. Use your QR code" else "That's the same code. Use your picture key")
+            return
+        }
+        val head = r.head ?: run { key.destroy(); return }
+        val back = Screen.CheckKey(picture = !r.firstPicture)
+        approve("Restore ${r.name}?", null, onNo = { key.destroy() }) {
+            onMain { if (restoreRead === r) show(Screen.Busy("Restoring")) }
+            val at = vaults.locate(r.name)
+            val prepared = try {
+                com.vulti.engine.RestoreOnNewDevice.prepare(head, r.first, key, at, uniffi.vulti_ffi.ownIdentity(platform.identityKey))
+            } catch (e: Exception) {
+                at.close()
+                warn("restore on a new device", e)
+                val line = if (e is com.vulti.engine.ProtocolException && e.message == "already set up") "A vault with this name is already on this device"
+                    else com.vulti.engine.RestoreOnNewDevice.describe(e)
+                onMain { if (restoreRead === r) { show(back); formError = line; publish() } }
+                null
+            } finally { key.destroy() }
+            if (prepared != null) onMain {
+                if (restoreRead !== r) { prepared.setup.discard(); return@onMain }
+                val file = r.file
+                restoreRead = null
+                r.first.destroy()
+                startOneKeys(alone = prepared.setup)
+                restoreFile = file?.let { it to prepared.files }
+            }
+        }
+    }
+
+    /** Restore on a new device, once the vault is open: the backup's files, then the list. */
+    private fun restoreFiles(session: VaultSession, file: Path) {
+        exportBusy = true
+        publish()
+        io.execute {
+            val failed = try { Files.newInputStream(file).buffered().use { session.restoreBackup(it) }; null } catch (e: Exception) {
+                warn("restore files", e); com.vulti.engine.BackupText.describe(e)
+            }
+            onMain { if (vault === session) { exportBusy = false; if (failed != null) error = failed; publish() } }
+        }
+    }
+
     // ---------------------------------------- setup with two devices: the key
 
     /**
      * The key screens must end with the check: a two-device setup (the key's
      * share) or a two-device vault's export hosted here (its [keyCheck]).
      */
-    private val inKeyScreens: Boolean get() = emergencyShare != null || keyCheck != null
+    private val inKeyScreens: Boolean get() = emergencyShare != null || keyCheck != null || alone != null || newKeys != null ||
+        restoreRead?.head != null
 
     /** The key screens: leaving them for any other screen ends them ([dropKey]). */
     private fun isKeyScreen(s: Screen) = s is Screen.KeyForm || s is Screen.KeyShown || s is Screen.ChoosePicture || s is Screen.CheckKey ||
-        s is Screen.PictureMade || (s is Screen.Scan && s.forKey)
+        s is Screen.PictureMade || (s is Screen.Scan && s.forKey) ||
+        // Restore on a new device: "No vault here", and its "Restoring".
+        s is Screen.RestoreOffer || (s is Screen.Busy && restoreRead != null)
 
     /** The check reads back a picture first: the key shown is one, or the picture was made on another device. */
-    private val checkingPicture: Boolean get() = keyShown?.let { it.picture != null } ?: (madeElsewhere != null)
+    private val checkingPicture: Boolean get() = oneStep?.let { it == OneStep.CHECK_PICTURE || it == OneStep.RESTORE_PICTURE }
+        ?: keyShown?.let { it.picture != null } ?: (madeElsewhere != null)
 
     /**
      * The key screens' secrets go: the key's share, the picture key, the key
@@ -851,6 +1250,14 @@ class DesktopModel(
         madeElsewhere = null
         keyShown = null
         checkQr = null
+        // A one-device vault whose keys were not both checked was never saved: nothing is left.
+        alone?.let { a -> alone = null; try { a.discard() } catch (_: Exception) {} }
+        // Make a new code and key not finished: the old code and key still open the vault.
+        newKeys?.let { k -> newKeys = null; try { k.discard() } catch (_: Exception) {} }
+        // Restore on a new device left before its new code and key were checked: nothing was saved.
+        restoreRead?.let { r -> restoreRead = null; try { r.first.destroy() } catch (_: Exception) {} }
+        restoreFile = null
+        oneStep = null
     }
 
     /**
@@ -982,6 +1389,8 @@ class DesktopModel(
      */
     override fun makeEmergencyKey(picture: Boolean, passphrase: String, again: String) = onMain {
         if (screen == Screen.ExportKey) { exportKey(picture, passphrase, again); return@onMain }
+        // One device: share 4 is always the QR code.
+        if (alone != null || newKeys != null) { if (!picture) makeOneQr(passphrase, again); return@onMain }
         val key = emergencyShare ?: return@onMain
         if (screen !is Screen.KeyForm) return@onMain
         val name = vault?.slot?.name ?: keyCheck?.vaultName ?: return@onMain
@@ -1221,6 +1630,9 @@ class DesktopModel(
 
     /** [key] against this computer's share; a pass clears the flag and ends the key screens. */
     private fun checkKey(key: uniffi.vulti_ffi.EmergencyKey) {
+        restoreRead?.let { if (it.head != null) { restoreWith(it, key); return } }
+        alone?.let { checkOne(it, key); return }
+        newKeys?.let { checkNewKeys(it, key); return }
         val v = vault
         // The guest of a two-device setup checks with the engine's check, the host with KeyFlag.
         val c = keyCheck
@@ -1273,7 +1685,45 @@ class DesktopModel(
         show(Screen.Scan(camera))
     }
 
-    private fun startCamera(opened: CompletableFuture<Boolean>) {
+    /** Take Photo: the camera, without reading codes; the shutter takes its latest frame. */
+    override fun startPhoto() = onMain {
+        if (vault == null) return@onMain
+        stopCamera()
+        val opened = CompletableFuture<Boolean>()
+        startCamera(opened, codes = false)
+        val camera = try {
+            opened.get(CAMERA_WAIT_MS, TimeUnit.MILLISECONDS)
+        } catch (e: java.util.concurrent.TimeoutException) {
+            true
+        } catch (e: Exception) {
+            false
+        }
+        push(Screen.TakePhoto(camera))
+    }
+
+    /**
+     * The shutter: the frame becomes a JPEG with no metadata, at most 4096
+     * pixels on its longest side, quality 0.85 (APP-UI.md "Photos"), in
+     * memory only, and opens the file form as a picked file does.
+     */
+    override fun takePhoto() = onMain {
+        val v = vault ?: return@onMain
+        if (screen !is Screen.TakePhoto) return@onMain
+        val frame = _camera.value ?: return@onMain
+        stopCamera()
+        io.execute {
+            val jpeg = try { photoJpeg(frame) } catch (e: Exception) { warn("photo", e); null }
+            onMain {
+                if (vault !== v || screen !is Screen.TakePhoto) return@onMain
+                if (jpeg == null) { error = "The photo could not be taken"; publish(); return@onMain }
+                val name = com.vulti.engine.PhotoClean.name()
+                show(Screen.AddFile(name, jpeg.size.toLong(), tooLarge = jpeg.size.toLong() > maxFileSize().toLong()))
+                picked = Picked(name, com.vulti.engine.PhotoClean.MIME, jpeg)
+            }
+        }
+    }
+
+    private fun startCamera(opened: CompletableFuture<Boolean>, codes: Boolean = true) {
         val t = Thread({
             val me = Thread.currentThread()
             val cam = try { platform.openCamera() } catch (e: Exception) { warn("camera", e); null }
@@ -1286,7 +1736,7 @@ class DesktopModel(
                         val f = cam.frame() ?: continue
                         _camera.value = f
                         // Decoding every frame costs more than it finds.
-                        if (n++ % 3 == 0) QrCodes.decode(f)?.let { text -> read = true; scanned(text) }
+                        if (codes && n++ % 3 == 0) QrCodes.decode(f)?.let { text -> read = true; scanned(text) }
                         if (read) break
                     }
                 } catch (_: InterruptedException) {
@@ -1309,6 +1759,7 @@ class DesktopModel(
         cameraThread = null
         val s = screen
         if (s is Screen.Scan && s.camera) show(s.copy(camera = false))
+        if (s is Screen.TakePhoto && s.camera) show(s.copy(camera = false))
     }
 
     private fun stopCamera() {
@@ -1480,6 +1931,8 @@ class DesktopModel(
                     if (outcome is Outcome.SetupDone) { outcome.emergency?.destroy(); outcome.picture?.destroy(); outcome.check?.close(); outcome.vault?.lock(); outcome.link?.close() }
                     if (outcome is Outcome.SetupHosted) outcome.link?.close()
                     if (outcome is Outcome.EmergencyKeyMade) outcome.check?.close()
+                    if (outcome is Outcome.AddedDevice) { outcome.key?.destroy(); outcome.check?.close() }
+                    if (outcome is Outcome.AddedHere) { outcome.key?.destroy(); outcome.check?.close() }
                     if (outcome is Outcome.EmergencyPictureMade) { outcome.check?.close(); outcome.picture.destroy(); outcome.link?.close() }
                     publish()
                     return@onMain
@@ -1489,8 +1942,14 @@ class DesktopModel(
                 stack.clear()
                 val withKey = addingWithKey
                 val toTwo = addingToTwo
+                val toOne = addingToOne
                 addingWithKey = false
                 addingToTwo = false
+                addingToOne = false
+                // Added to a one-device vault (SPEC.md 6.27): a two-device vault now, with a new emergency key,
+                // shown here and on the new device, as at the end of a two-device setup.
+                val addedKey = newKeyOf(outcome)
+                if (addedKey != null) { showAddedKey(addedKey, newCheckOf(outcome)!!); return@onMain }
                 when (outcome) {
                     // The picture ends ticked, its bar full.
                     is Outcome.SharedWith -> {
@@ -1550,6 +2009,7 @@ class DesktopModel(
                     // This computer stays locked; the new name is on this screen only, until Done.
                     is Outcome.Renamed -> show(Screen.Result(true, "Renamed", "Unlock with ${outcome.newName} from now on"))
                     is Outcome.Added, is Outcome.AddedDevice -> show(Screen.Result(true, "Device added", when {
+                        withKey && toOne -> "Your vault is on two devices now, and your old code and key no longer open it"
                         // A two-device vault has its two devices again: the next export makes its key.
                         withKey && toTwo -> "Now export a new emergency key with both devices"
                         withKey -> "Add your third device the same way, then export a new emergency key"
@@ -1578,15 +2038,46 @@ class DesktopModel(
         }
     }
 
+    private fun newKeyOf(o: Outcome): uniffi.vulti_ffi.KeyShare? = when (o) {
+        is Outcome.AddedDevice -> o.key?.takeIf { o.check != null }
+        is Outcome.AddedHere -> o.key?.takeIf { o.check != null }
+        else -> null
+    }
+    private fun newCheckOf(o: Outcome): com.vulti.engine.KeyCheck? = when (o) {
+        is Outcome.AddedDevice -> o.check
+        is Outcome.AddedHere -> o.check
+        else -> null
+    }
+
+    /** Add device to a one-device vault: "Make an emergency key", a QR code only (no picture key was made), ending with the check. */
+    private fun showAddedKey(key: uniffi.vulti_ffi.KeyShare, check: com.vulti.engine.KeyCheck) {
+        dropKey()
+        emergencyShare = key
+        keyCheck = check
+        show(Screen.KeyForm)
+    }
+
     // ------------------------------------------------------------ unlocked
 
     /** The vault is open here: as the unlock host with [link], or straight after setup without one. */
+    /** Whether this computer can join Wi-Fi (NetworkManager may start later): at start and at each unlock, off the main thread. */
+    private fun checkWifi() = io.execute {
+        val w = try { platform.wifi } catch (e: Throwable) { null }
+        onMain { if (wifi !== w) { wifi = w; publish() } }
+    }
+
     private fun enterUnlocked(session: VaultSession, l: Link?, id: Int) {
         if (id != flow || closed) { l?.bye(); session.lock(); return }
+        checkWifi()
         vault = session
         link = l
         pill = Pill.ALL
         held = emptySet()
+        // A one-device vault (SPEC.md 6.27): its lines, its backup reminder, its rename and new keys.
+        openOne = try {
+            session.slot.state?.share?.let { b -> val k = uniffi.vulti_ffi.KeyShare.fromBytes(b); try { k.isOneDevice() } finally { k.destroy() } } == true
+        } catch (e: Exception) { false }
+        backupLater = false
         val owner = folder?.let { FolderOwner(it, accountName, ownKey = { platform.deviceKey.publicKey }) }
         folderOwner = owner
         // A computer has one real vault, and it is the one Get, Add and the browser use.
@@ -2171,26 +2662,31 @@ class DesktopModel(
     }
 
     /**
-     * Open: images and text inside Vulti, from memory. A PDF and anything else:
-     * "No preview. Use Export" (the Mac uses Quick Look on a temporary
-     * decrypted copy; no decrypted copy is written here).
+     * Open: images, text and PDFs inside Vulti, from memory. Anything else, or
+     * a PDF that can't be read (one with a password): "No preview. Use Export"
+     * (the Mac uses Quick Look on a temporary decrypted copy; no decrypted copy
+     * is written here).
      */
     override fun openFile(id: String) = onMain {
         val v = vault ?: return@onMain
         val e = v.entry(id) ?: return@onMain
         val f = e.file ?: return@onMain
         val kind = previewOf(f)
-        if (kind != Preview.IMAGE && kind != Preview.TEXT) { show(Screen.Detail(id, NO_PREVIEW)); return@onMain }
+        if (kind == Preview.NONE) { show(Screen.Detail(id, NO_PREVIEW)); return@onMain }
         io.execute {
             val p = try {
                 v.readFile(e)?.let { bytes ->
-                    if (kind == Preview.IMAGE) FilePreview.Image(bytes) else FilePreview.Text(String(bytes, Charsets.UTF_8))
+                    when (kind) {
+                        Preview.IMAGE -> FilePreview.Image(bytes)
+                        Preview.PDF -> FilePreview.Pdf(PdfPages.open(bytes))
+                        else -> FilePreview.Text(String(bytes, Charsets.UTF_8))
+                    }
                 }
             } catch (t: Exception) { null }
             onMain {
                 val s = screen
                 when {
-                    vault !== v || s !is Screen.Detail || s.id != id -> {} // locked or moved on meanwhile
+                    vault !== v || s !is Screen.Detail || s.id != id -> (p as? FilePreview.Pdf)?.pages?.close() // locked or moved on meanwhile
                     p == null -> show(Screen.Detail(id, NO_PREVIEW))
                     else -> { push(Screen.Preview(id)); preview = p; publish() }
                 }
@@ -2286,6 +2782,9 @@ class DesktopModel(
      * (not when the same user check still has to find the vault again).
      */
     private fun closeVault(revoke: Boolean = true) {
+        // The agent's access is bound to this unlock (SPEC.md 6.22).
+        agentAnswer?.complete(null); agentAnswer = null; agentAsk = null
+        if (agent.grant != null) io.execute { agent.end() }
         // Automatic sessions end with `bye`; hosting stops; this computer browses as a locked device.
         if (vault != null) auto { it.setUnlocked(null) }
         autoLinks.forEach { it.bye() }
@@ -2299,6 +2798,7 @@ class DesktopModel(
         health.clear()
         healthReport = null
         emergency?.let { k -> emergency = null; try { k.destroy() } catch (_: Exception) {} }
+        openOne = false
         exportBusy = false
         exportNote = null
         csvSaved = null
@@ -2745,6 +3245,8 @@ class DesktopModel(
         io.execute {
             val (note, failed) = try {
                 val made = writeStreamed(target) { v.writeBackup(it, withFiles) }
+                // Any saved backup: the reminder waits for the next change, and 7 days (SPEC.md 6.27, "Reminders").
+                try { v.slot.setBackedUp(v.contents.entries, System.currentTimeMillis() / 1000) } catch (e: Exception) { warn("backup mark", e) }
                 var line = "Backup saved as ${target.fileName}."
                 if (made.missing > 0) line += " ${if (made.missing == 1) "1 file is" else "${made.missing} files are"} not on this device yet and not in the backup."
                 line to null
@@ -2752,7 +3254,12 @@ class DesktopModel(
                 warn("backup", e)
                 null to com.vulti.engine.BackupText.describe(e)
             }
-            onMain { if (vault === v) { exportBusy = false; exportNote = note; if (failed != null) error = failed; publish() } }
+            onMain {
+                if (vault !== v) return@onMain
+                exportBusy = false; exportNote = note; if (failed != null) error = failed
+                // One-device setup's Back up your vault: saved, so on to Add a second device.
+                if (failed == null && screen == Screen.KeepBackup) show(Screen.SecondDevice) else publish()
+            }
         }
     }
 
@@ -2886,15 +3393,23 @@ class DesktopModel(
         val id = begin()
         show(Screen.Busy())
         approve("Open $name?", id, onNo = { key.destroy() }) {
+            var kept = false
             val (opened, line) = try {
                 val at = vaults.locate(name)
-                if (!at.hasVault) { at.close(); null to "No vault on this device" }
+                if (!at.hasVault) {
+                    at.close()
+                    // No vault for this name here: a one-device vault comes back from a backup and the other key.
+                    kept = true
+                    onMain { if (id == flow) offerRestore(name, key) else key.destroy() }
+                    null to null
+                }
                 else try {
                     com.vulti.engine.Emergency.recover(vaults, at, key) to null
                 } catch (e: com.vulti.engine.StaleKeyException) {
                     at.close(); null to STALE_KEY
                 } catch (e: Throwable) { at.close(); throw e }
-            } finally { key.destroy() }
+            } finally { if (!kept) key.destroy() }
+            if (kept) return@approve
             if (opened != null) io.execute { checkReminder() }
             onMain {
                 hasMain = anyVault(hasMain)
@@ -2923,6 +3438,19 @@ class DesktopModel(
         if (!same) { formError("Names don't match"); return@onMain }
         val id = begin()
         show(Screen.Busy())
+        if (openOne) {
+            // One device: no QR, no other device; the vault moves to the new name's slot here.
+            val name = session.slot.name
+            approve("Rename vault", id) {
+                val locked = CompletableFuture<Unit>()
+                onMain { if (vault === session) closeVault(revoke = false); publish(); locked.complete(Unit) }
+                locked.get()
+                val at = vaults.locate(name)
+                if (!at.hasVault) { at.close(); show(Screen.Result(false, "No vault on this device"), id); return@approve }
+                runEngine(id, at) { e -> e.renameAlone(at, newName) }
+            }
+            return@onMain
+        }
         approve("Rename vault", id) {
             val newSlot = vaults.slot(newName)
             worker.execute {
@@ -2987,6 +3515,7 @@ class DesktopModel(
         val session = vault ?: return@onMain
         val name = session.slot.name
         val two = devicesOf(session).size == 2
+        val one = openOne
         val id = begin()
         show(Screen.Busy())
         approve("Add a device", id) {
@@ -3001,6 +3530,7 @@ class DesktopModel(
             val key = done.get()
             addingWithKey = key != null
             addingToTwo = two
+            addingToOne = one
             val at = vaults.locate(name)
             if (!at.hasVault) { at.close(); key?.destroy(); show(Screen.Result(false, "No vault on this device"), id); return@approve }
             runEngine(id, at) { e -> try { if (key != null) e.addDeviceWithKey(at, key) else e.addDevice(at) } finally { key?.destroy() } }
@@ -3176,6 +3706,9 @@ class DesktopModel(
 
     /** The extension's requests, from the bridge's threads. */
     internal val browserActions = object : BrowserActions {
+        override fun agentFill(host: String): AgentFill? = agent.fill(host)
+        override fun agentFilled(rotation: String, report: AgentFillReport) = agent.filled(rotation, report)
+
         override fun used(host: String, username: String) { if (hasMain) usedLogin(host, username) }
 
         /** The forms' Generate, with their kept options. */
@@ -3278,17 +3811,19 @@ class DesktopModel(
                     else {
                         openKeyWindow()
                         if (quick.isDirty) try { quick.rebuildIfApproved() } catch (e: Exception) { warn("quick rebuild", e) }
-                        // Its piece of each code to the vault's devices that are here (SPEC.md 6.23).
-                        Result.success(quick.lookup(site).also { found ->
-                            sendCodePieces(found.map { FoundLogin(site, it.username, "", it.totp) })
-                            // A member's shared logins whose code the owner keeps: the popup may ask for it (SPEC.md 6.30).
-                            val now = System.currentTimeMillis()
-                            synchronized(askable) {
-                                askable.values.removeIf { now - it >= ASKABLE_MS }
-                                found.filter { it.totp?.let { t -> t.secret.isEmpty() && t.piece.toInt() == 0 } == true }
-                                    .forEach { askable[site to it.username] = now }
-                            }
-                        })
+                        // Unlocked here: the vault's whole code fills, as Show code would show it;
+                        // locked, its piece of each code goes to the vault's devices that are here (SPEC.md 6.23).
+                        val looked = quick.lookup(site)
+                        val found = vault?.let { wholeCodes(looked, site, it.contents.entries) } ?: looked
+                        sendCodePieces(found.map { FoundLogin(site, it.username, "", it.totp) })
+                        // A member's shared logins whose code the owner keeps: the popup may ask for it (SPEC.md 6.30).
+                        val now = System.currentTimeMillis()
+                        synchronized(askable) {
+                            askable.values.removeIf { now - it >= ASKABLE_MS }
+                            found.filter { it.totp?.let { t -> t.secret.isEmpty() && t.piece.toInt() == 0 } == true }
+                                .forEach { askable[site to it.username] = now }
+                        }
+                        Result.success(found)
                     }
                 } catch (e: GetThrottledException) {
                     Result.failure(BrowserFailure(tooManyTries(e.seconds)))
@@ -3431,6 +3966,23 @@ class DesktopModel(
         }, config.clipboardClearMs, TimeUnit.MILLISECONDS)
     }
 
+    /** Join: one at a time; the line under the buttons says how it went. */
+    override fun joinWifi(ssid: String, password: String, security: String) = onMain {
+        val w = wifi ?: return@onMain
+        if (ssid.isEmpty() || joinLine?.startsWith("Joining") == true) return@onMain
+        val at = screen
+        joinLine = "Joining $ssid…"; publish()
+        io.execute {
+            val why = try { w.join(com.vulti.desktop.platform.WifiNetwork(ssid, password, security)) } catch (e: Throwable) { e.message ?: "failed" }
+            onMain { if (screen == at) { joinLine = if (why == null) "Joined $ssid" else "Couldn't join $ssid: $why"; publish() } }
+        }
+    }
+
+    /** No share sheet on Windows and Linux: the mail app, with the code as the message. */
+    override fun sendCode(code: String) {
+        try { (config.openUrl ?: platform::open)(sendCodeMail(code)) } catch (e: Exception) { warn("send code", e) }
+    }
+
     override fun showHelp(h: Help) = onMain { help = h; publish() }
     override fun closeHelp() = onMain { help = null; publish() }
     override fun dismissError() = onMain { error = null; publish() }
@@ -3446,6 +3998,14 @@ class DesktopModel(
     private var codeAsk: CodeAskState? = null
 
     /** After a Get: this computer's piece of each code found, to the vault's devices connected by automatic sync. */
+    /** Each piece of a code swapped for the vault's whole code of the same login (site and username): this device has the vault open. */
+    internal fun wholeCodes(found: List<Credential>, site: String, entries: List<Entry>): List<Credential> = found.map { c ->
+        val t = c.totp
+        if (t == null || t.piece.toInt() == 0 || t.fixed) return@map c
+        val whole = entries.firstOrNull { !it.deleted && it.retiredAt == 0uL && it.username == c.username && it.totp != null && siteToHost(it.host) == site }?.totp
+        if (whole == null || whole.piece.toInt() != 0 || whole.secret.isEmpty()) c else c.copy(totp = whole)
+    }
+
     private fun sendCodePieces(found: List<FoundLogin>) {
         val withCodes = found.filter { !it.shared && (it.totp?.piece?.toInt() ?: 0) != 0 }.take(MAX_CODE_PIECES)
         if (withCodes.isNotEmpty()) auto { a -> withCodes.forEach { a.sendCodePiece(it.site, it.username, it.totp!!) } }

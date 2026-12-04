@@ -83,6 +83,8 @@ dependencies {
     implementation("net.java.dev.jna:jna:5.17.0")
     implementation("net.java.dev.jna:jna-platform:5.17.0")
     implementation("com.google.zxing:core:3.5.3")
+    // Open on a PDF: its pages drawn in memory (no decrypted copy on disk).
+    implementation("org.apache.pdfbox:pdfbox:3.0.8")
     implementation("org.jmdns:jmdns:3.6.5")
     // Linux: logind / screensaver signals and the Secret Service (platform/linux).
     implementation("com.github.hypfvieh:dbus-java-core:5.2.2")
@@ -191,7 +193,8 @@ for ((kind, tasksNamed) in listOf("deb" to listOf("packageDeb", "packageReleaseD
 
 // vulti-agent (docs/REMOTE-AGENT.md): the desktop's engine without its window,
 // for an AI agent's server. `./gradlew agentDist` puts it in
-// build/vulti-agent: lib/*.jar and bin/vulti-agent (needs Java 17+).
+// build/vulti-agent: lib/*.jar, bin/vulti-agent and bin/vulti-agent.cmd for
+// Windows (needs Java 17+).
 // Only what the engine needs: no window on a server, so no Compose or Skia.
 val agentRuntime by configurations.creating
 dependencies {
@@ -208,15 +211,16 @@ val agentDist by tasks.registering(Sync::class) {
         from(agentRuntime)
     }
     into("bin") {
-        from(project.file("packaging/agent/vulti-agent"))
+        from(project.file("packaging/agent/vulti-agent"), project.file("packaging/agent/vulti-agent.cmd"))
         filePermissions { unix("rwxr-xr-x") }
     }
 }
 
 // The release asset: vulti-agent-<os>-<arch>.tar.gz (one folder, vulti-agent/),
 // with the core and libtailcat for the OS it is built on. CI builds it on each
-// Linux runner (-PagentRes=linux-x64 / linux-arm64); releases attach it, and
-// the Mac's Password Health prompt downloads it from releases/latest.
+// runner (-PagentRes=linux-x64, linux-arm64, macos-arm64, macos-x64,
+// windows-x64); releases attach them, and the Mac's Password Health prompt
+// downloads the Linux ones from releases/latest.
 val agentTar by tasks.registering(Tar::class) {
     val res = (findProperty("agentRes") as String?) ?: run {
         val os = System.getProperty("os.name").lowercase()

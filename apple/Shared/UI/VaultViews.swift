@@ -1180,9 +1180,7 @@ struct EntryForm: View {
     @State private var label = ""
     @State private var addingCode = false
     @State private var codeError: String?
-    #if os(iOS)
     @State private var scanning = false
-    #endif
     /// Generate was pressed: show its options under the password.
     @State private var generated = false
     // Generator options, kept between forms (a site's rules tend to repeat).
@@ -1292,18 +1290,22 @@ struct EntryForm: View {
             TotpManualSheet(issuer: site, account: username) { setCode($0) }.vultiTheme()
         }
         #if os(iOS)
-        .fullScreenCover(isPresented: $scanning) {
-            TotpScanSheet { text in
-                scanning = false
-                if let t = TotpInput.parse(text, issuer: site, account: username) { setCode(t) }
-                else { codeError = "That QR isn't a one-time-code setup code." }
-            }
-        }
+        .fullScreenCover(isPresented: $scanning) { totpScan }
+        #else
+        .sheet(isPresented: $scanning) { totpScan.vultiTheme() }
         #endif
     }
 
+    private var totpScan: some View {
+        TotpScanSheet { text in
+            scanning = false
+            if let t = TotpInput.parse(text, issuer: site, account: username) { setCode(t) }
+            else { codeError = "That QR isn't a one-time-code setup code." }
+        }
+    }
+
     /// The "One-time code" rows: a live preview with Remove once set, or the
-    /// ways to add one (scan a QR on iPhone, or enter a setup key).
+    /// ways to add one (scan the site's QR, or enter a setup key).
     @ViewBuilder private var oneTimeCodeSection: some View {
         if let totp {
             TotpRow(totp: totp)
@@ -1312,9 +1314,7 @@ struct EntryForm: View {
             Toggle("Code on one device", isOn: Binding(get: { totp.alone }, set: { self.totp?.alone = $0 }))
             Button("Remove code", role: .destructive) { self.totp = nil }
         } else {
-            #if os(iOS)
             Button { codeError = nil; scanning = true } label: { Label("Scan QR code", systemImage: "qrcode.viewfinder") }
-            #endif
             Button { codeError = nil; addingCode = true } label: { Label("Enter setup key", systemImage: "key") }
             if let codeError {
                 Text(codeError).font(.caption).foregroundStyle(Palette.error)
@@ -1608,12 +1608,18 @@ struct TotpManualSheet: View {
     }
 }
 
-#if os(iOS)
-/// Full-screen QR scan for adding a one-time code, with a Cancel button.
+/// QR scan for adding a one-time code: full screen with a Cancel button on
+/// iPhone; on the Mac the camera in a sheet, or a picture of the site's QR
+/// (a screenshot), as on the Wi-Fi form.
 struct TotpScanSheet: View {
     let onCode: (String) -> Void
     @Environment(\.dismiss) private var dismiss
+    #if os(macOS)
+    @State private var choosing = false
+    @State private var noCode = false
+    #endif
     var body: some View {
+        #if os(iOS)
         ZStack(alignment: .topLeading) {
             QRScanner(onCode: onCode).ignoresSafeArea()
             Button("Cancel") { dismiss() }
@@ -1622,9 +1628,29 @@ struct TotpScanSheet: View {
                 .padding()
         }
         .overlay(alignment: .bottomLeading) { GalleryButton(onCode: onCode).padding(24) }
+        #else
+        VStack(spacing: 20) {
+            Text("Hold the site's QR code up to the camera").font(.headline)
+            Text("Or choose a picture of it, such as a screenshot.").foregroundStyle(.secondary)
+            QRScanner(onCode: onCode)
+                .frame(width: 420, height: 315)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+            HStack(spacing: 12) {
+                Button { choosing = true } label: { Label("Choose image", systemImage: "photo") }
+                Button("Cancel", role: .cancel) { dismiss() }.buttonStyle(SecondaryStyle())
+            }
+        }
+        .padding(32)
+        .fileImporter(isPresented: $choosing, allowedContentTypes: [.image]) { result in
+            guard case .success(let url) = result else { return }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            if let code = (try? Data(contentsOf: url)).flatMap(AppModel.qrText) { onCode(code) } else { noCode = true }
+        }
+        .alert("No code in that image", isPresented: $noCode) { Button("OK") {} }
+        #endif
     }
 }
-#endif
 
 struct SettingsView: View {
     @ObservedObject var model: AppModel
@@ -1660,7 +1686,7 @@ struct SettingsView: View {
                     if model.isMac {
                         HStack {
                             Label {
-                                SettingText(title: "Chrome, Brave and Firefox",
+                                SettingText(title: "Chrome, Edge, Brave, Arc and Firefox",
                                             detail: "Add the Vulti extension. Each fill asks for \(Bio.name).")
                             } icon: { Image(systemName: "puzzlepiece.extension") }
                             Spacer()
@@ -1909,6 +1935,10 @@ struct ExtensionBrowser: Identifiable {
     static let all = [
         ExtensionBrowser(name: "Chrome", bundleId: "com.google.Chrome", page: "chrome://extensions"),
         ExtensionBrowser(name: "Brave", bundleId: "com.brave.Browser", page: "brave://extensions"),
+        ExtensionBrowser(name: "Edge", bundleId: "com.microsoft.edgemac", page: "edge://extensions"),
+        ExtensionBrowser(name: "Arc", bundleId: "company.thebrowser.Browser", page: "arc://extensions"),
+        ExtensionBrowser(name: "Vivaldi", bundleId: "com.vivaldi.Vivaldi", page: "vivaldi://extensions"),
+        ExtensionBrowser(name: "Chromium", bundleId: "org.chromium.Chromium", page: "chrome://extensions"),
     ]
 
     static var installed: [ExtensionBrowser] {

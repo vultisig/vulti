@@ -9,8 +9,10 @@ computer (docs/APP-PROTOCOL.md, docs/SPEC.md 8.6). macOS runs it too, for
 development only.
 
 What it does not offer (docs/APP-UI.md "Where each feature exists"):
-passkeys, a share sheet, Take Photo and credential exchange import, which
-Windows and Linux have no system support for.
+passkeys, a share sheet and credential exchange import, which Windows and
+Linux have no system support for. Wi-Fi Join needs NetworkManager on
+Linux. Agent password changes (SPEC.md 6.22) come in through
+`vulti-relay mcp`.
 
 ## Layout
 
@@ -64,10 +66,11 @@ engine test.
 
 `./gradlew agentDist` builds `vulti-agent` (docs/REMOTE-AGENT.md), the
 engine without a window for an AI agent's server, in `build/vulti-agent`:
-`bin/vulti-agent` and `lib/` (Java 17+). It uses the core in `native/`, so
+`bin/vulti-agent`, `bin/vulti-agent.cmd` (Windows) and `lib/` (Java 17+). It uses the core in `native/`, so
 run `scripts/build-desktop.sh` first; `JAVA_OPTS` passes JVM options.
 `./gradlew agentTar -PagentRes=linux-x64` packs it as the release asset
-`build/dist/vulti-agent-linux-x64.tar.gz`; CI builds both Linux ones.
+`build/dist/vulti-agent-linux-x64.tar.gz`; CI builds Linux x64 and arm64,
+macOS arm64 and x64, and Windows x64.
 
 | | Windows | Linux |
 |---|---|---|

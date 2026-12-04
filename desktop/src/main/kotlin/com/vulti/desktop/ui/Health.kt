@@ -137,6 +137,9 @@ fun HealthScreen(state: UiState, a: DesktopActions) {
                     if (!state.breachCheck) Hint(HealthWords.TURN_ON, align = androidx.compose.ui.text.style.TextAlign.Start)
                 }
             }
+            state.agentRelay?.let { relay ->
+                if (r.logins.isNotEmpty()) item(key = "agent") { AgentSetupCard(relay, a) }
+            }
             for (issue in HealthIssue.entries) {
                 val logins = r.logins.filter { issue.has(it) }.mapNotNull { h -> byId[h.id]?.let { it to h } }
                 if (logins.isEmpty()) continue
@@ -205,3 +208,32 @@ fun HealthCard(e: Entry, h: LoginHealth?, a: DesktopActions) {
         }
     }
 }
+
+/**
+ * Let an agent change them (docs/APP-UI.md "Password health"): Claude Code,
+ * Codex or another MCP client; the prompt to copy names this copy's
+ * vulti-relay, started as `vulti-relay mcp`.
+ */
+@Composable
+private fun AgentSetupCard(relay: String, a: DesktopActions) {
+    var kind by remember { mutableStateOf(0) }
+    val setup = com.vulti.desktop.core.AgentMcpLocal.Setup.entries[kind]
+    val prompt = setup.prompt(relay)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionHeader("Let an agent change them")
+        VCard {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Segments(com.vulti.desktop.core.AgentMcpLocal.Setup.entries.map { it.title }, kind, { kind = it }, "agentKind")
+                Text("1. Copy this to your agent. It installs Vulti's MCP server, then changes them.", style = MaterialTheme.typography.bodyMedium)
+                androidx.compose.foundation.text.selection.SelectionContainer {
+                    Text(prompt, Modifier.testTag("agentPrompt"), style = MaterialTheme.typography.bodySmall,
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+                }
+                Secondary("Copy prompt", { a.copy(prompt, false) })
+                Text("2. Keep Vulti unlocked. When Vulti asks which logins the agent may change, pick them, and Allow.",
+                    style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}
+
