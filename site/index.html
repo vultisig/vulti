@@ -480,24 +480,24 @@ vulti-agent mcp</div>
 <section id="quantum">
   <div class="wrap">
     <h2>Post-quantum encryption</h2>
-    <p class="lede">In December 2026 the NSA urged an immediate move to post-quantum cryptography, and AI labs reported discoveries that affect some of today's cryptography. Vulti assumes the worst: that P-256, the curve most apps use, can be broken now, and that someone is recording encrypted data to open later.</p>
+    <p class="lede">Every vault is hybrid from the start: each key pairs a classical half with a post-quantum half, and an attacker has to break both. Nothing to turn on.</p>
     <div class="agents">
       <div class="card">
-        <span class="tag">How it works</span>
+        <span class="tag">What's hybrid</span>
         <h3>Two locks on everything</h3>
         <ul>
-          <li>Every key gets a classical half, P-384, and a post-quantum half, ML-KEM-768 or ML-DSA-65. An attacker has to break both.</li>
-          <li>P-256 stays only where hardware forces it, like the Secure Enclave, and never on its own.</li>
-          <li>Sync gets a hybrid handshake with no extra round trip.</li>
+          <li><b>Vault and records:</b> sealed with P-384 and ML-KEM-768 together.</li>
+          <li><b>Pairing and sync:</b> a P-384 and ML-KEM-768 handshake.</li>
+          <li><b>Device identity:</b> signed with ECDSA and ML-DSA-65. Pairing pins both.</li>
+          <li><b>Stored data:</b> ChaCha20-Poly1305 with 256-bit keys, which hold up against quantum computers.</li>
         </ul>
       </div>
       <div class="card">
-        <span class="tag">What you get</span>
-        <h3>Safe from record now, decrypt later</h3>
+        <span class="tag">The details</span>
+        <h3>Standard algorithms, public design</h3>
         <ul>
-          <li><b>Sync and every record use both locks,</b> so traffic and files copied today stay closed.</li>
-          <li>Nothing to set up. Every vault is hybrid from the start.</li>
-          <li>You won't notice the cost: opening a record takes under a millisecond.</li>
+          <li>ML-KEM and ML-DSA are the NIST standards FIPS 203 and 204, from the libcrux library.</li>
+          <li>P-256 is used only where hardware requires it, like the Secure Enclave, and always beside a post-quantum key. Passkeys use it alone because websites choose their algorithm.</li>
           <li>The design is public: <a href="https://github.com/vultisig/vulti/blob/main/docs/PQ-HYBRID.md">PQ-HYBRID.md</a>.</li>
         </ul>
       </div>
@@ -517,6 +517,7 @@ vulti-agent mcp</div>
           <tr><td>Where the vault is stored</td><td class="v">Only on your devices</td><td>Apple's servers</td><td>1Password's servers</td><td>Bitwarden's servers, or your own</td></tr>
           <tr><td>Account needed</td><td class="v">No</td><td>Yes</td><td>Yes, paid</td><td>Yes</td></tr>
           <tr><td>If you lose devices</td><td class="v">Any two remaining parts (devices or the emergency key) bring in a replacement</td><td>Apple account recovery</td><td>Emergency Kit and account password</td><td>Master password</td></tr>
+          <tr><td>Post-quantum</td><td class="v">Vault, records, pairing and sync, all hybrid</td><td>Not stated for Keychain</td><td>Web connections and ML-DSA passkeys</td><td>Not yet</td></tr>
           <tr><td>Decoy vault</td><td class="v">Yes</td><td>No</td><td>No</td><td>No</td></tr>
           <tr><td>Open source</td><td class="v">Yes</td><td>No</td><td>No</td><td>Yes</td></tr>
         </tbody>

@@ -10,6 +10,8 @@ on:
     # A v* tag also publishes a GitHub release with vulti-agent (the release
     # job, below).
     tags: ["v*"]
+    # A site-only push builds nothing here, so it can't replace a queued build.
+    paths-ignore: ["site/**"]
   pull_request:
   workflow_dispatch:
 
