@@ -24,6 +24,7 @@ fn item(id: &str, kind: &str, title: &str, fields: &[(&str, &str)], notes: &str)
         item: Some(Item {
             kind: kind.into(),
             title: title.into(),
+            folder: String::new(),
             fields,
         }),
         created_at: 10,

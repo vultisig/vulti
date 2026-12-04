@@ -181,6 +181,9 @@
   .setups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin: 0 0 40px; }
   .setups .card p { margin: 0; color: var(--muted); font-size: 16px; }
   .lede + .setups { margin-top: 28px; }
+  .setups.stack { grid-template-columns: 1fr; gap: 12px; margin-bottom: 0; }
+  .setups.stack .card { padding: 16px 20px; }
+  .setups.stack .card h3 { margin: 6px 0 4px; font-size: 18px; }
   @media (max-width: 800px) { .setups { grid-template-columns: 1fr; } }
   .term { margin-top: 16px; border-radius: 10px; background: #15120e; color: #efe6d8; font: 12.5px/1.6 var(--mono); padding: 14px 16px; overflow-x: auto; white-space: pre; }
   .term .c { color: #9c8f7c; } .term .p { color: #e3b46f; }
@@ -423,14 +426,17 @@ vulti-agent mcp</div>
 </section>
 
 <section id="twofa">
-  <div class="wrap">
+  <div class="wrap split">
+    <div>
     <h2>Two-factor authentication</h2>
     <p class="lede">Vulti keeps 2FA codes with their logins, and they stay a real second factor.</p>
-    <div class="setups">
+    <div class="setups stack">
       <div class="card"><span class="tag">Two devices</span><h3>Shown only with both</h3><p>A code shows only when two of your devices are together, so one device alone never has both factors.</p></div>
       <div class="card"><span class="tag">On request</span><h3>On your other device</h3><p>Ask for a code on one device and it shows on your other device, ready to copy.</p></div>
       <div class="card"><span class="tag">Sharing</span><h3>Members ask you</h3><p>People and agents you share a login with ask you for its code. You choose Send code or Decline.</p></div>
     </div>
+    </div>
+    <div><div class="iphone"><picture class="shot"><source srcset="img/ios-code-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-code-light.png" alt="Vulti on a locked iPhone showing the 2FA code for github.com, sent from the other device, with its countdown and Copy" width="690" height="1500" loading="lazy"></picture></div></div>
   </div>
 </section>
 
@@ -538,7 +544,7 @@ vulti-agent mcp</div>
       <li>When two devices are not on the same network and can't reach each other directly, their encrypted traffic goes through relays run by Tailscale. The relays see the devices' network addresses and how much they send, not the contents.</li>
       <li>The vault name is never stored, so it can't be recovered if you forget it. The emergency key needs it as well.</li>
       <li>Losing two parts of the key (two devices, or a device and the emergency key) loses the vault and its backups.</li>
-      <li>Post-quantum encryption covers sync and the vault's own keys. Each device's hardware key, which guards what one locked device can look up, still rests on P-256. A two-device or one-device vault made with version 0.1.10 or earlier is not post-quantum.</li>
+      <li>Post-quantum encryption covers sync and the vault's own keys. Each device's hardware key, which guards what one locked device can look up, still rests on P-256. A two-device or one-device vault made with version 0.1.9 or earlier is not post-quantum.</li>
       <li>Passkeys are not available on Windows, Linux, or Android before 14.</li>
       <li>Agent password changes need the Mac, Windows or Linux app and the Vulti extension. An agent that reads the page it is driving can read what was filled there. On Windows, and on Linux in version 0.1.10, a program on the computer can also ask Vulti's browser helper for a change's passwords while it waits to be filled; the Mac app answers only a browser. A bot on its own server sees the passwords you share with it, since it types them in.</li>
       <li>Browser fill and AutoFill fill a 2FA code only for logins that keep their code on one device.</li>

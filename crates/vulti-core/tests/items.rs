@@ -34,6 +34,7 @@ fn typed(
         item: Some(Item {
             kind: kind.into(),
             title: title.into(),
+            folder: String::new(),
             fields: fields
                 .iter()
                 .map(|(k, v)| (k.to_string(), v.to_string()))

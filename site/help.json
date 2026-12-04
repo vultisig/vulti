@@ -599,7 +599,7 @@
     "desc": "Vulti is moving every key to hybrid encryption: classical plus post-quantum, so it stays closed even if one is broken.",
     "use": [
      {
-      "p": "Nothing to do. Every new vault is created with hybrid keys, and sync uses the hybrid handshake. A two-device or one-device vault made with version 0.1.10 or earlier keeps its P-256 keys."
+      "p": "Nothing to do. Every new vault is created with hybrid keys, and sync uses the hybrid handshake. A two-device or one-device vault made with version 0.1.9 or earlier keeps its P-256 keys."
      }
     ],
     "image": null,
@@ -1066,9 +1066,8 @@
      },
      {
       "ul": [
-       "**Two-device and one-device vaults are post-quantum.** New vaults of every size use version 3, with their emergency key, code and picture key. A one-device vault restores from a backup with its code and key as before.",
        "**Activity shows more of what a locked device did:** a passkey sign-in, Show code and Show CVV.",
-       "On the Mac and on Linux, Vulti hands an agent's password change only to a browser, not to another program that asks."
+       "On Linux, as on the Mac, Vulti hands an agent's password change only to a browser, not to another program that asks."
       ]
      },
      {
@@ -1076,6 +1075,8 @@
      },
      {
       "ul": [
+       "**Two-device and one-device vaults are post-quantum.** New vaults of every size use version 3, with their emergency key, code and picture key. A one-device vault restores from a backup with its code and key as before.",
+       "**Notes, like Apple's Notes, on every app.** A secure note opens as a page of its own, with headings, lists, checklists, links, tables and pictures, saved as you type. Notes sit beside Files.",
        "**One-device vaults on Windows and Linux.** Set one up, open it with the picture key, make a new code and key, rename it, restore it on a new computer from a backup and both keys, or add a second device.",
        "Windows and Linux show a login's password history.",
        "Windows and Linux add a 2FA code from a picture of the site's QR code.",

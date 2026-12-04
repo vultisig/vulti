@@ -12,7 +12,7 @@ What Vulti tells people it does, checked against the code.
 The first review was of commit `848b35b`. Since then:
 
 - **V-01 is fixed on the Mac and open on Windows and Linux.** The Mac app now answers an agent's fill only when the helper that asks was started by a browser (Chrome, Brave or Firefox, checked by code signature). Release 0.1.10 added agent password changes to the Windows and Linux app, whose helper has no such check.
-- **V-02 is fixed.** New two-device and one-device vaults are created on the hybrid format, like three-device vaults. A two-device or one-device vault made with 0.1.10 or earlier keeps its P-256 keys; nothing converts it.
+- **V-02 is fixed.** New two-device and one-device vaults are created on the hybrid format, like three-device vaults. A two-device or one-device vault made with 0.1.9 or earlier keeps its P-256 keys; nothing converts it.
 - **V-03 is now stated on the site.** The code is unchanged: each device's hardware key rests on P-256. The landing page and docs page say so, so the claims in section D are judged against the new wording.
 - **V-28, in part.** The one-device card and the advisory sentence are corrected.
 
@@ -104,7 +104,7 @@ Verdicts: **Holds**, **Holds, with limits** (true, with a condition the public p
 
 | # | Claim | Verdict | Notes |
 |---|---|---|---|
-| D1 | Every new vault is hybrid from the start, with one, two or three devices. | Holds, with limits | True of vaults made from the next release on. A two-device or one-device vault made with 0.1.10 or earlier stays on P-256, and nothing converts it; the landing page says so under Limits. V-02. |
+| D1 | Every new vault is hybrid from the start, with one, two or three devices. | Holds, with limits | True of vaults made with 0.1.10 or later. A two-device or one-device vault made with 0.1.9 or earlier stays on P-256, and nothing converts it; the landing page says so under Limits. V-02. |
 | D2 | The vault and its records, pairing and sync, and device identity are hybrid; an attacker has to break both halves. | Holds | For the keys named. |
 | D3 | P-256 stays in each device's hardware key, whose post-quantum half is not built, and in passkeys. | Holds | The site now states the gap. What it costs is in V-03. |
 | D4 | Sync and every record use both locks. | Holds, with limits | The handshake is hybrid for all vaults. Records are hybrid in every new vault; see D1 for older ones. |
@@ -284,7 +284,7 @@ Also seen, not security: in the extension, a 2FA code sent by the owner is never
 **V-02. Two-device and one-device vaults were not post-quantum.** Was High.
 Only three-device setup asked for the hybrid format, so the smaller vaults' records, vault key, backups and emergency keys rested on P-256 alone while the site said "Every vault is hybrid from the start". Both setups now make hybrid vaults, with a hybrid emergency key, code and picture key, and a one-device vault restores from a backup with its code and key. Tested in the Rust core and bindings, the Apple harness and the Android engine.
 Where: `crates/vulti-ffi/src/lib.rs:1650-1664`, `crates/vulti-core/src/emergency.rs`.
-Left over: a two-device or one-device vault made with 0.1.10 or earlier is not converted.
+Left over: a two-device or one-device vault made with 0.1.9 or earlier is not converted.
 
 **V-07. Some locked uses left no trace in Activity.** Was Medium.
 A passkey sign-in, Show code and Show CVV on a locked device recorded nothing. They are now recorded on iPhone, Mac and Android, and in the Windows and Linux app, which shares Android's engine. Tested in the core and the Android engine; on Apple the change was compiled and the code tests run.

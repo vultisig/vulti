@@ -29,6 +29,7 @@ fn card() -> Entry {
         item: Some(Item {
             kind: CARD.into(),
             title: "Visa Gold".into(),
+            folder: String::new(),
             fields,
         }),
         created_at: 10,

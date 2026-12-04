@@ -644,7 +644,9 @@ class UiFlowTest {
     fun plusAddsItemKinds() = uiTest(Fixtures.unlocked()) { fake ->
         onNodeWithTag("add").performClick()
         mainClock.advanceTimeBy(300)
-        for (name in listOf("Card", "ID", "Wi-Fi", "Secure note", "SSH key")) onNodeWithText(name).assertExists()
+        for (name in listOf("Card", "ID", "Wi-Fi", "SSH key")) onNodeWithText(name).assertExists()
+        // Notes are added on the Files side (New Note).
+        onNodeWithText("Secure note").assertDoesNotExist()
         onNodeWithTag("add-card").performClick()
         mainClock.advanceTimeBy(300)
         assertTrue("openAddItem:card" in fake.calls, "${fake.calls}")
