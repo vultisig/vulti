@@ -9,6 +9,7 @@ import com.vulti.desktop.platform.KeyProtection
 import com.vulti.desktop.platform.SecretStore
 import uniffi.vulti_ffi.IdentityKeyProvider
 import uniffi.vulti_ffi.VultiException
+import uniffi.vulti_ffi.newPqIdentitySeed
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.file.FileSystems
@@ -58,6 +59,28 @@ object SoftKeyBlob {
 }
 
 /**
+ * The ML-DSA-65 seed of this device's identity (docs/PQ-HYBRID.md 3.2): a
+ * 32-byte software key kept in the same [SecretStore] as (or that protects)
+ * the identity's P-256 key, under its own name. Made on first use, so a
+ * device from before step 3 gets one at its next load.
+ */
+object PqSeedBlob {
+    const val SIZE = 32
+    const val NAME = "identity.pq.v1"
+
+    fun loadOrCreate(store: SecretStore, name: String = NAME): ByteArray {
+        store.get(name)?.let { blob ->
+            if (blob.size == SIZE) return blob
+            blob.wipe()
+            throw VultiException.DeviceKey("stored post-quantum identity key is damaged")
+        }
+        val seed = newPqIdentitySeed()
+        store.put(name, seed)
+        return seed
+    }
+}
+
+/**
  * A software device key gated by [window]. The private key is read from
  * [load] when a window opens and dropped when it closes, so between
  * approvals it is only in the keyring (or file), not in this process.
@@ -98,10 +121,11 @@ class SoftDeviceKey(
     }
 }
 
-class SoftIdentityKey(private val public: ByteArray, private val private: PrivateKey) : IdentityKeyProvider {
+class SoftIdentityKey(private val public: ByteArray, private val private: PrivateKey, private val seed: ByteArray) : IdentityKeyProvider {
     override fun publicKey(): ByteArray = public.copyOf()
     override fun sign(message: ByteArray): ByteArray =
         Signature.getInstance("SHA256withECDSA").run { initSign(private); update(message); sign() }
+    override fun pqSeed(): ByteArray = seed.copyOf()
 }
 
 /**

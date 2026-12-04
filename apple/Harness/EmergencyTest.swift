@@ -207,7 +207,7 @@ enum EmergencyTest {
         let id = try await addWithKey(p, survivor, n1)
         let added = try n1.load("family vault")!
         let phone = try p.load("family vault")!
-        check(try id == 1 && added.deviceId == 1 && phone.roster[1] == n1.identity.publicKey() && added.roster == phone.roster,
+        check(id == 1 && added.deviceId == 1 && phone.roster[1] == n1.pin && added.roster == phone.roster,
               "with the key, the new device took id 1 and both hold the new roster")
         check(added.share.epoch() == 3 && phone.share.epoch() == 3 && added.vaultPublicKey == phone.vaultPublicKey,
               "the new set is at the next epoch, same vault key")

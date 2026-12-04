@@ -54,7 +54,7 @@ enum ShareOps {
     static func adding(_ state: SharedState, _ m: SharedMember) -> SharedState {
         var s = state
         s.members.removeAll { old in
-            old.kind == m.kind && (m.kind == "mac" ? old.uid == m.uid : old.identity == m.identity)
+            old.kind == m.kind && (m.kind == "mac" ? old.uid == m.uid : Pin.same(old.identity, m.identity))
         }
         s.members.append(m)
         return s
@@ -164,15 +164,29 @@ extension SharedContainer {
     func membership() -> Membership? { (try? Data(contentsOf: membershipURL)).flatMap(Membership.parse) }
 
     func saveMembership(_ m: Membership) throws {
+        // An owner device's pin upgraded here (`upgradeOwnerPin`) stays when
+        // a package of the same vault still lists it by P-256 alone.
+        var m = m
+        if let old = membership(), old.mark == m.mark {
+            for (id, pin) in old.roster where Pin.upgrades(m.roster[id], to: pin) { m.roster[id] = pin }
+        }
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try m.json().write(to: membershipURL, options: [.atomic, .completeFileProtectionUnlessOpen])
+    }
+
+    /// A linked session with one of the owner's devices: a pin from before
+    /// the ML-DSA keys becomes its whole identity.
+    func upgradeOwnerPin(_ peer: Data) {
+        guard Pin.valid(peer), var m = membership(), let roster = m.roster.upgrading(peer) else { return }
+        m.roster = roster
+        do { try saveMembership(m) } catch { Log.net("share: pin: \(error)") }
     }
 
     /// An owner device's tailcat address, as it sent it to this member
     /// (automatic sync, or the share code). Only for a device in the roster.
     func rememberMemberTc(_ tc: String?, identity: Data) {
         guard let tc = Tailcat.address(tc), var m = membership(),
-              let id = m.roster.first(where: { $0.value == identity })?.key, m.tcs[id] != tc else { return }
+              let id = m.roster.id(of: identity), m.tcs[id] != tc else { return }
         m.tcs[id] = tc
         do { try saveMembership(m) } catch { Log.net("share: tcs: \(error)") }
     }
@@ -213,7 +227,7 @@ enum MemberOps {
         }
         let vault = try Vault.fromBytes(bytes: p.vault)
         // The addresses already learned stay, for owner devices whose key did not change.
-        let tcs = (current?.tcs ?? [:]).filter { current?.roster[$0.key] == p.roster[$0.key] && p.roster[$0.key] != nil }
+        let tcs = (current?.tcs ?? [:]).filter { Pin.same(current?.roster[$0.key], p.roster[$0.key]) }
         let m = Membership(member: p.member, from: p.from, seq: p.seq, key: ownKey, roster: p.roster,
                            owner: owner ?? current?.owner, mark: ShareOps.mark(p.vault), version: p.version, tcs: tcs)
         return Accepted(entries: p.logins, membership: m, vault: vault, sealed: sealed)

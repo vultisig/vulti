@@ -552,7 +552,7 @@ class QuickTier(
                 val roster = pkg.roster.mapKeys { it.key.toInt() }
                 Vault.fromBytes(pkg.vault).unlockChallenge() // parses and is usable
                 if (vaultMark(pkg.vault) == m.mark && pkg.member == m.member && m.older(pkg.version.toLong(), pkg.seq.toLong()) &&
-                    roster.keys.size >= 2 && roster.keys.all { it in 1..3 } && roster.values.all { it.size == 65 && it[0] == 4.toByte() } &&
+                    roster.keys.size >= 2 && roster.keys.all { it in 1..3 } && roster.values.all { Pins.valid(it) } &&
                     main?.contentEquals(pkg.vault) != true) {
                     out += Opened(pkg.logins, true, { vaults.acceptShare(pkg, ws, it, m.key); vaults.dropWaitingShare(ws) },
                         { vaults.dropWaitingShare(ws) })

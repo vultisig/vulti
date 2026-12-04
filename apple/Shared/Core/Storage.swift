@@ -7,6 +7,9 @@ import Security
 protocol SecretStore: Sendable {
     func get(_ account: String) -> Data?
     func set(_ account: String, _ data: Data) throws
+    /// Store `data` only if nothing is stored under `account`; throws if
+    /// something is, or if the keychain cannot be written (locked device).
+    func add(_ account: String, _ data: Data) throws
     func delete(_ account: String)
 }
 
@@ -83,6 +86,22 @@ final class KeychainStore: SecretStore, @unchecked Sendable {
         throw StorageError(message: "Keychain write failed (\(last))")
     }
 
+    func add(_ account: String, _ data: Data) throws {
+        var last: OSStatus = errSecSuccess
+        for dp in modes {
+            var q = base(account, dataProtection: dp)
+            q[kSecValueData as String] = data
+            q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+            last = SecItemAdd(q as CFDictionary, nil)
+            if last == errSecSuccess {
+                if !dp { usedLegacyKeychain = true; Log.net("keychain: using login keychain for \(account)") }
+                return
+            }
+            if last != errSecMissingEntitlement { break }
+        }
+        throw StorageError(message: "Keychain add failed (\(last))")
+    }
+
     func delete(_ account: String) {
         for dp in modes { SecItemDelete(base(account, dataProtection: dp) as CFDictionary) }
     }
@@ -93,49 +112,65 @@ final class MemorySecrets: SecretStore, @unchecked Sendable {
     private var items: [String: Data] = [:]
     func get(_ account: String) -> Data? { lock.lock(); defer { lock.unlock() }; return items[account] }
     func set(_ account: String, _ data: Data) throws { lock.lock(); items[account] = data; lock.unlock() }
+    func add(_ account: String, _ data: Data) throws {
+        lock.lock(); defer { lock.unlock() }
+        guard items[account] == nil else { throw StorageError(message: "already stored") }
+        items[account] = data
+    }
     func delete(_ account: String) { lock.lock(); items[account] = nil; lock.unlock() }
 }
 
 // MARK: - Identity key
 
 /// Secure Enclave P-256 signing key, no per-use biometric gate (approval is
-/// asked by the app before answering a session).
+/// asked by the app before answering a session), with the software ML-DSA
+/// seed kept beside it (docs/PQ-HYBRID.md 4).
 final class EnclaveIdentity: IdentityKeyProvider, @unchecked Sendable {
     let key: SecureEnclave.P256.Signing.PrivateKey
-    init(_ key: SecureEnclave.P256.Signing.PrivateKey) { self.key = key }
+    let pq: Data?
+    init(_ key: SecureEnclave.P256.Signing.PrivateKey, pq: Data?) { self.key = key; self.pq = pq }
     func publicKey() throws -> Data { key.publicKey.x963Representation }
     func sign(message: Data) throws -> Data {
         do { return try key.signature(for: message).derRepresentation } catch {
             throw VultiError.DeviceKey(reason: "\(error)")
         }
     }
+    func pqSeed() throws -> Data? { pq }
 }
 
 /// Software P-256 key. Used by the tests, and as a visible fallback when the
-/// Secure Enclave is unavailable.
+/// Secure Enclave is unavailable. A fresh one gets its own ML-DSA seed.
 final class SoftwareIdentity: IdentityKeyProvider, @unchecked Sendable {
     let key: P256.Signing.PrivateKey
-    init(_ key: P256.Signing.PrivateKey = P256.Signing.PrivateKey()) { self.key = key }
+    let pq: Data?
+    init(_ key: P256.Signing.PrivateKey = P256.Signing.PrivateKey(), pq: Data? = newPqIdentitySeed()) {
+        self.key = key
+        self.pq = pq
+    }
     func publicKey() throws -> Data { key.publicKey.x963Representation }
     func sign(message: Data) throws -> Data {
         do { return try key.signature(for: message).derRepresentation } catch {
             throw VultiError.DeviceKey(reason: "\(error)")
         }
     }
+    func pqSeed() throws -> Data? { pq }
 }
 
 enum IdentityLoader {
     static let enclaveAccount = "identity.enclave"
     static let softwareAccount = "identity.software"
+    /// The ML-DSA seed (32 bytes) of the identity, a software key under the
+    /// same keychain policy as the P-256 key (docs/PQ-HYBRID.md 4).
+    static let pqAccount = "identity.pq"
 
     static func loadOrCreate(_ secrets: SecretStore) -> (IdentityKeyProvider, KeyStorage) {
         if let blob = secrets.get(enclaveAccount),
            let key = try? SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: blob) {
-            return (EnclaveIdentity(key), .secureEnclave)
+            return (EnclaveIdentity(key, pq: pqSeed(secrets)), .secureEnclave)
         }
         if let raw = secrets.get(softwareAccount),
            let key = try? P256.Signing.PrivateKey(rawRepresentation: raw) {
-            return (SoftwareIdentity(key), .software)
+            return (SoftwareIdentity(key, pq: pqSeed(secrets)), .software)
         }
         if SecureEnclave.isAvailable {
             do {
@@ -146,9 +181,10 @@ enum IdentityLoader {
                 let key = try SecureEnclave.P256.Signing.PrivateKey(accessControl: ac)
                 // Prove it signs before relying on it.
                 _ = try key.signature(for: Data("vulti".utf8))
+                let pq = newSeed(secrets)
                 try secrets.set(enclaveAccount, key.dataRepresentation)
                 Log.net("identity: Secure Enclave key created")
-                return (EnclaveIdentity(key), .secureEnclave)
+                return (EnclaveIdentity(key, pq: pq), .secureEnclave)
             } catch {
                 Log.net("identity: Secure Enclave unavailable (\(error)); using software key")
             }
@@ -156,16 +192,95 @@ enum IdentityLoader {
             Log.net("identity: no Secure Enclave; using software key")
         }
         let key = P256.Signing.PrivateKey()
+        let pq = newSeed(secrets)
         try? secrets.set(softwareAccount, key.rawRepresentation)
-        return (SoftwareIdentity(key), .software)
+        return (SoftwareIdentity(key, pq: pq), .software)
+    }
+
+    /// The ML-DSA seed of an existing identity. One from before step 3 gets
+    /// one now, but only where none is stored: a read that fails (a locked
+    /// device) must never replace a seed peers have pinned. Nil if the
+    /// keychain cannot be read or written now; the device then makes version
+    /// 2 codes until the next launch, and peers that pinned its ML-DSA key
+    /// refuse it meanwhile.
+    static func pqSeed(_ secrets: SecretStore) -> Data? {
+        if let seed = secrets.get(pqAccount), seed.count == 32 { return seed }
+        let seed = newPqIdentitySeed()
+        do { try secrets.add(pqAccount, seed) } catch {
+            Log.net("identity: ML-DSA seed not added (\(error))")
+            return secrets.get(pqAccount).flatMap { $0.count == 32 ? $0 : nil }
+        }
+        Log.net("identity: ML-DSA seed created")
+        return seed
+    }
+
+    /// A new identity's seed: no pin can name the new key, so any seed left
+    /// behind by an earlier identity is replaced.
+    static func newSeed(_ secrets: SecretStore) -> Data? {
+        let seed = newPqIdentitySeed()
+        do { try secrets.set(pqAccount, seed) } catch {
+            Log.net("identity: ML-DSA seed not stored (\(error))")
+            return nil
+        }
+        return seed
     }
 }
 
 // MARK: - Vault state
 
+/// A device identity as it is pinned (docs/PQ-HYBRID.md 4, "As built"):
+/// the P-256 key (X9.63, 65 bytes), then the ML-DSA-65 key (1952 bytes) on a
+/// device from step 3. A 65-byte pin is from before step 3; it is upgraded
+/// to the whole identity the first time that device links.
+enum Pin {
+    /// Length of the P-256 half, which names the device.
+    static let ecLength = 65
+    /// Length of a whole identity, both halves.
+    static let fullLength = 65 + 1952
+
+    /// A stored identity this build accepts.
+    static func valid(_ identity: Data) -> Bool { identity.count == ecLength || identity.count == fullLength }
+
+    /// No two of `identities` name the same device.
+    static func distinct<S: Collection>(_ identities: S) -> Bool where S.Element == Data {
+        Set(identities.map { Data($0.prefix(ecLength)) }).count == identities.count
+    }
+
+    /// The same device: the P-256 halves match. Use this, not `==`, to
+    /// compare a pin with a peer's identity or another pin.
+    static func same(_ a: Data?, _ b: Data?) -> Bool {
+        guard let a, let b, a.count >= ecLength, b.count >= ecLength else { return false }
+        return a.prefix(ecLength) == b.prefix(ecLength)
+    }
+
+    /// `peer` (a linked session's `peerIdentity()`) is a longer identity of
+    /// the device `pinned` names: the pin to keep from now on.
+    static func upgrades(_ pinned: Data?, to peer: Data) -> Bool {
+        guard let pinned else { return false }
+        return same(pinned, peer) && peer.count > pinned.count
+    }
+}
+
 extension Dictionary where Key == UInt8, Value == Data {
     /// A roster's device id for `identity`, if it is one of the vault's devices.
-    func id(of identity: Data?) -> UInt8? { first { $0.value == identity }?.key }
+    func id(of identity: Data?) -> UInt8? { first { Pin.same($0.value, identity) }?.key }
+
+    /// Whether `identity` is one of the roster's devices.
+    func holds(_ identity: Data?) -> Bool { id(of: identity) != nil }
+
+    /// The same ids, each the same device (pins may differ in length).
+    func sameDevices(_ other: [UInt8: Data]) -> Bool {
+        Set(keys) == Set(other.keys) && allSatisfy { Pin.same($0.value, other[$0.key]) }
+    }
+
+    /// The roster with `peer` in place of a shorter pin of the same device,
+    /// or nil if nothing changes.
+    func upgrading(_ peer: Data) -> [UInt8: Data]? {
+        guard let id = first(where: { Pin.upgrades($0.value, to: peer) })?.key else { return nil }
+        var r = self
+        r[id] = peer
+        return r
+    }
 }
 
 /// Names the other devices sent (`unlock_request` / `partial`), by id.
@@ -333,6 +448,12 @@ final class VaultStore: @unchecked Sendable {
     /// One writer in `slots/` at a time: `levelLocked` reads and rewrites
     /// every file, and must not put back a slot that was saved meanwhile.
     private let io = NSLock()
+    /// Pins upgraded in this process (P-256 half to whole identity): every
+    /// save applies them, so a copy of a vault opened before the upgrade
+    /// (an open session's) never writes the shorter pin back.
+    private var upgradedPins: [Data: Data] = [:]
+    /// Guards `upgradedPins` (its own lock: `save` reads it under `io`).
+    private let pinLock = NSLock()
     /// Recent (docs/APP-UI.md "Long lists"): per slot tag, entry id to the
     /// time it was opened. Read with the slot, written with every save of
     /// it and by `saveRecent`; here so that a save from an older copy of
@@ -493,7 +614,7 @@ final class VaultStore: @unchecked Sendable {
             "share": Wire.b64(try v.share.toBytes()),
             "vault": Wire.b64(try v.vault.toBytes()),
             "log": Wire.b64(try v.log.toBytes()),
-            "roster": Wire.idMap(v.roster),
+            "roster": Wire.idMap(pins(v.roster)),
             "names": Dictionary(uniqueKeysWithValues: v.names.all.map { (String($0.key), $0.value) }),
             "addrs": v.addrs.json(),
             "tcs": v.tcs.json(),
@@ -566,7 +687,7 @@ final class VaultStore: @unchecked Sendable {
     /// devices what they lack ("Records while locked").
     func noteMain(_ v: StoredVault) {
         guard !v.isDecoy, isMain(v.vault) else { return }
-        do { try main.saveRoster(device: v.deviceId, roster: v.roster, tcs: v.tcs.all, seen: true) } catch { Log.net("storage: roster: \(error)") }
+        do { try main.saveRoster(device: v.deviceId, roster: pins(v.roster), tcs: v.tcs.all, seen: true) } catch { Log.net("storage: roster: \(error)") }
         do { main.keepLogCopy(try v.log.toBytes()) } catch { Log.net("storage: log copy: \(error)") }
     }
 
@@ -599,8 +720,52 @@ final class VaultStore: @unchecked Sendable {
     /// (kept beside the roster) are newer than the slot's.
     func takeLockedTailcats(_ v: StoredVault) {
         guard !v.isDecoy, isMain(v.vault), let r = main.mainRoster(), r.device == v.deviceId,
-              r.roster == v.roster, !r.tcs.isEmpty else { return }
+              r.roster.sameDevices(v.roster), !r.tcs.isEmpty else { return }
         remember(tcs: r.tcs, in: v)
+    }
+
+    // MARK: pins
+
+    /// `roster` with the pins upgraded in this process.
+    private func pins(_ roster: [UInt8: Data]) -> [UInt8: Data] {
+        let up = pinLock.withLock { upgradedPins }
+        guard !up.isEmpty else { return roster }
+        return roster.mapValues { pin in
+            up[Data(pin.prefix(Pin.ecLength))].flatMap { Pin.upgrades(pin, to: $0) ? $0 : nil } ?? pin
+        }
+    }
+
+    /// A linked session's `peerIdentity()`: if `v` pins that device by a
+    /// shorter identity (from before the ML-DSA keys), the pin becomes the
+    /// whole identity, in `v`'s slot, its decoy vault's slot, and (for the
+    /// main vault) the roster kept beside it. Returns `v` as it is now.
+    @discardableResult
+    func upgradePin(_ peer: Data, in v: StoredVault) -> StoredVault {
+        guard Pin.valid(peer), let roster = v.roster.upgrading(peer) else { return v }
+        var u = v
+        u.roster = roster
+        // Already upgraded on disk (a copy from before it is open here).
+        let done: Bool = pinLock.withLock {
+            let key = Data(peer.prefix(Pin.ecLength))
+            if upgradedPins[key] == peer { return true }
+            upgradedPins[key] = peer
+            return false
+        }
+        if done { return u }
+        do { try save(u) } catch { Log.net("storage: pin: \(error)") }
+        if !v.isDecoy, let slot = v.decoySlot, let decoy = try? load(slot, name: v.name) { try? save(decoy) }
+        Log.net("storage: pin of device \(v.roster.id(of: peer).map(String.init) ?? "?") upgraded")
+        return u
+    }
+
+    /// At an unlock of the main vault: pins upgraded while locked (automatic
+    /// sync, kept beside the roster) join the slot. Returns `v` as it is now.
+    func takeLockedPins(_ v: StoredVault) -> StoredVault {
+        guard !v.isDecoy, isMain(v.vault), let r = main.mainRoster(), r.device == v.deviceId,
+              r.roster.sameDevices(v.roster) else { return v }
+        var u = v
+        for pin in r.roster.values where u.roster.upgrading(pin) != nil { u = upgradePin(pin, in: u) }
+        return u
     }
 
     private func rememberInDecoy(_ v: StoredVault) {
@@ -636,9 +801,9 @@ final class VaultStore: @unchecked Sendable {
     func reshared(_ v: StoredVault, share: KeyShare, roster: [UInt8: Data], keyUnchecked: Bool = false) throws {
         guard !v.isDecoy else { return }
         // The replaced device's name goes with its key.
-        let names = NameBook(v.names.all.filter { roster[$0.key] == v.roster[$0.key] })
-        let addrs = AddressBook(v.addrs.all.filter { roster[$0.key] == v.roster[$0.key] })
-        let tcs = TailcatBook(v.tcs.all.filter { roster[$0.key] == v.roster[$0.key] })
+        let names = NameBook(v.names.all.filter { Pin.same(roster[$0.key], v.roster[$0.key]) })
+        let addrs = AddressBook(v.addrs.all.filter { Pin.same(roster[$0.key], v.roster[$0.key]) })
+        let tcs = TailcatBook(v.tcs.all.filter { Pin.same(roster[$0.key], v.roster[$0.key]) })
         var real = v
         real.share = share
         real.roster = roster

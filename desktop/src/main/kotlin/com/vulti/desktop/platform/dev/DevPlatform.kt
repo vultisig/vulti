@@ -20,6 +20,7 @@ import com.vulti.desktop.platform.Platform
 import com.vulti.desktop.platform.SecretStore
 import com.vulti.desktop.platform.UserCheck
 import com.vulti.desktop.platform.common.Ec
+import com.vulti.desktop.platform.common.PqSeedBlob
 import com.vulti.desktop.platform.common.SoftIdentityKey
 import uniffi.vulti_ffi.IdentityKeyProvider
 import uniffi.vulti_ffi.VultiException
@@ -147,7 +148,7 @@ class DevPlatform(
     override val secrets: SecretStore = FileSecretStore(dataDir.resolve("secrets"))
 
     override val identityKey: IdentityKeyProvider by lazy {
-        loadKeyPair(secrets, "identity.key").let { (k, pub) -> SoftIdentityKey(pub, k) }
+        loadKeyPair(secrets, "identity.key").let { (k, pub) -> SoftIdentityKey(pub, k, PqSeedBlob.loadOrCreate(secrets, "identity-pq.key")) }
     }
 
     override val deviceKey: SoftwareDeviceKey by lazy {

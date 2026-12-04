@@ -100,6 +100,9 @@ class KeystoreIdentity(alias: String) : IdentityKeyProvider {
     override fun publicKey() = toX963(made.first.public as ECPublicKey)
     override fun sign(message: ByteArray): ByteArray =
         Signature.getInstance("SHA256withECDSA").run { initSign(made.first.private); update(message); sign() }
+    /** The ML-DSA half: a software seed, new per run (this test pins nothing across runs). */
+    private val seed = newPqIdentitySeed()
+    override fun pqSeed(): ByteArray = seed.copyOf()
 }
 
 class CheckFailed(what: String) : Exception(what)

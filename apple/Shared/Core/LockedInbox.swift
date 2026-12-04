@@ -686,7 +686,7 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
                 try await conn.start()
                 guard let self, !self.isStopped, !self.paused, let r = self.main.mainRoster() else { conn.close(); return }
                 let me = r.roster[r.device]
-                let peers = r.roster.sorted { $0.key < $1.key }.map(\.value).filter { $0 != me }
+                let peers = r.roster.sorted { $0.key < $1.key }.map(\.value).filter { !Pin.same($0, me) }
                     + self.main.keptMembers().map(\.identity)
                 guard let ch = try await AutoSync.handshake(conn, identity: self.identity, allowedPeers: peers) else { return }
                 await self.serve(ch, r)
@@ -701,7 +701,7 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
         do {
             let hello = try await withTimeout(15) { try await ch.next("sync_hello") }
             let peer = ch.session.peerIdentity()
-            if r.roster.id(of: peer) == nil, let member = main.keptMembers().first(where: { $0.identity == peer }) {
+            if r.roster.id(of: peer) == nil, let member = main.keptMembers().first(where: { Pin.same($0.identity, peer) }) {
                 guard let mark = main.mainMark, hello["mark"] as? String == mark, hello["member"] as? String == member.id else {
                     try? ch.send(["t": "sync_none"])
                     ch.closeSoon()
@@ -718,6 +718,9 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
                 return
             }
             main.rememberTailcat(hello["tc"] as? String, for: id)
+            // A pin from before the ML-DSA keys: the whole identity now,
+            // beside the roster; the slot takes it at the next unlock.
+            main.upgradeMainPin(peer)
             let dh = try await withTimeout(15) { try await ch.next("device_hello") }
             let session = KeptSession(channel: ch, timing: timing)
             let ok: Bool = lock.withLock {

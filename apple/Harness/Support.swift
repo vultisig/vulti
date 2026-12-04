@@ -81,6 +81,8 @@ final class Device: @unchecked Sendable {
         return v?.isDecoy == false ? v : nil
     }
     func reload() throws { stored = try load("main")! }
+    /// This device's identity as its peers pin it: P-256, then ML-DSA-65.
+    var pin: Data { try! ownIdentity(identity: identity) }
     /// Files in `slots/` (vaults and decoys alike).
     var slotFiles: [String] {
         ((try? FileManager.default.contentsOfDirectory(atPath: dir.appendingPathComponent("slots").path)) ?? []).sorted()

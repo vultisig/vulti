@@ -60,6 +60,9 @@ class SoftwareIdentity : IdentityKeyProvider {
     override fun publicKey() = toX963(pair.public as ECPublicKey)
     override fun sign(message: ByteArray): ByteArray =
         Signature.getInstance("SHA256withECDSA").run { initSign(pair.private); update(message); sign() }
+    // The ML-DSA half: a seed the app keeps wrapped beside the hardware key.
+    private val seed = newPqIdentitySeed()
+    override fun pqSeed(): ByteArray? = seed
 }
 
 fun check(ok: Boolean, what: String) {

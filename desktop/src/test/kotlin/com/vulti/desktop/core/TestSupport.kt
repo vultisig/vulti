@@ -44,7 +44,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-fun softIdentity(): SoftIdentityKey = Ec.generate().let { SoftIdentityKey(Ec.x963(it.public as ECPublicKey), it.private) }
+fun softIdentity(): SoftIdentityKey = Ec.generate().let { SoftIdentityKey(Ec.x963(it.public as ECPublicKey), it.private, uniffi.vulti_ffi.newPqIdentitySeed()) }
 
 /** A phone's files, in memory: opaque blobs by tag, as the real ones. */
 class MemoryStore : DeviceStore {

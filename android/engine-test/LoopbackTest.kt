@@ -45,6 +45,8 @@ fun main(args: Array<String>) {
         else if (args.firstOrNull() == "recent") recentSyncTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `rename`: only a rename hosted by a phone.
         else if (args.firstOrNull() == "rename") phoneRenameTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
+        // `pq`: only post-quantum device identities and the pin upgrade.
+        else if (args.firstOrNull() == "pq") pqIdentityTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `two`: only the setup checks for two and three devices.
         else if (args.firstOrNull() == "two") twoDeviceTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `emergency`: only the emergency key (export, recover, Add device with the key).
@@ -108,14 +110,14 @@ fun runAll() {
     val mainB = b.stored("main")
     check(mainA != null && mainB != null && mainA.deviceId == 2 &&
         KeyShare.fromBytes(mainA.share).vaultPublicKey().contentEquals(hub.share.vaultPublicKey()) &&
-        mainA.roster.getValue(3).contentEquals(b.identity.publicKey()) &&
+        mainA.roster.getValue(3).contentEquals(ownIdentity(b.identity)) &&
         mainB.vault.contentEquals(hub.vault.toBytes()), "setup: share, roster and vault are in the slot for the QR's name")
     check(a.store.slotCount == decoysA + 2 && b.store.slotCount == decoysB + 2, "setup: two more slots among the fillers (the vault and its decoy vault)")
     val heldA = a.decoyStored()
     val heldB = b.decoyStored()
     check(heldA != null && heldB != null && heldA.vault.contentEquals(hub.decoyVault.toBytes()) && heldB.vault.contentEquals(hub.decoyVault.toBytes()) &&
         !heldA.vault.contentEquals(hub.vault.toBytes()) && heldA.share.contentEquals(mainA!!.share) && heldA.deviceId == 2 && heldB.deviceId == 3 &&
-        heldA.roster.getValue(3).contentEquals(b.identity.publicKey()) && VaultLog.fromBytes(heldA.log).count() == 0uL,
+        heldA.roster.getValue(3).contentEquals(ownIdentity(b.identity)) && VaultLog.fromBytes(heldA.log).count() == 0uL,
         "setup: the decoy vault the Mac sent is in the decoy slot, with the same share and roster and an empty log")
     check(a.vaults.isMain(hub.vault.toBytes()) && b.vaults.isMain(hub.vault.toBytes()), "setup: the first vault on a phone becomes its main vault")
     check(a.stored("mian") == null && a.stored("main2") == null, "a wrong name has no slot of its own")
@@ -448,6 +450,7 @@ fun runAll() {
     emergencyTest(net)
     twoDeviceTest(net)
     oneDeviceTest(net)
+    pqIdentityTest(net)
     historyTest(net)
 }
 

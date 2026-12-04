@@ -1,6 +1,7 @@
 // AndroidKeyStore glue:
 // - the device identity (P-256 signing key, no user authentication: the app
-//   asks before it answers a session);
+//   asks before it answers a session), and the AES-256-GCM key that wraps the
+//   seed of its post-quantum half (ML-DSA-65, a software key; same policy);
 // - the AES key that wrapped the stored key share before vaults moved into
 //   slots (only read now, to migrate such a vault, then deleted);
 // - the quick-tier key (P-256 key agreement, requires biometrics or the device
@@ -17,6 +18,9 @@ import android.security.keystore.UserNotAuthenticatedException
 import uniffi.vulti_ffi.DeviceKeyProvider
 import uniffi.vulti_ffi.IdentityKeyProvider
 import uniffi.vulti_ffi.VultiException
+import uniffi.vulti_ffi.newPqIdentitySeed
+import android.content.Context
+import java.io.File
 import java.math.BigInteger
 import java.security.AlgorithmParameters
 import java.security.Key
@@ -38,6 +42,7 @@ import javax.crypto.spec.GCMParameterSpec
 
 private const val KEYSTORE = "AndroidKeyStore"
 private const val IDENTITY_ALIAS = "vulti-identity"
+private const val IDENTITY_PQ_ALIAS = "vulti-identity-pq"
 private const val SHARE_KEY_ALIAS = "vulti-share-key"
 private const val QUICK_ALIAS = "vulti-quick"
 private const val QUICK_TEE_ALIAS = "vulti-quick-tee"
@@ -86,20 +91,35 @@ private fun levelOf(key: Key): KeyLevel {
  * This device's long-term identity, pinned by the other two devices at setup.
  * Does NOT require user authentication: the app asks for approval before it
  * answers a session (APP-PROTOCOL.md / IdentityKeyProvider docs).
+ *
+ * Two keys: the P-256 signing key in the keystore, and the ML-DSA-65 seed
+ * (docs/PQ-HYBRID.md 3.2), a software key kept in app-private storage wrapped
+ * by a keystore AES-256-GCM key ([IDENTITY_PQ_ALIAS], StrongBox or TEE, no
+ * user authentication, like the identity key).
  */
-class KeystoreIdentity private constructor(private val private: PrivateKey, private val public: ByteArray) : IdentityKeyProvider {
+class KeystoreIdentity private constructor(
+    private val private: PrivateKey,
+    private val public: ByteArray,
+    private val seed: ByteArray,
+) : IdentityKeyProvider {
     override fun publicKey(): ByteArray = public.copyOf()
 
     override fun sign(message: ByteArray): ByteArray =
         Signature.getInstance("SHA256withECDSA").run { initSign(private); update(message); sign() } // DER
 
+    override fun pqSeed(): ByteArray = seed.copyOf()
+
     companion object {
-        /** Loads the identity, creating it on first use. */
-        fun getOrCreate(): KeystoreIdentity {
+        private const val PQ_FILE = "identity-pq.bin"
+
+        /** Loads the identity, creating it on first use; a device made before the PQ key gets one now. */
+        @Synchronized
+        fun getOrCreate(context: Context): KeystoreIdentity {
             val ks = keyStore()
+            val file = File(File(context.noBackupFilesDir, "vulti").apply { mkdirs() }, PQ_FILE)
             val existing = ks.getEntry(IDENTITY_ALIAS, null) as? KeyStore.PrivateKeyEntry
             if (existing != null) {
-                return KeystoreIdentity(existing.privateKey, toX963(existing.certificate.publicKey as ECPublicKey))
+                return KeystoreIdentity(existing.privateKey, toX963(existing.certificate.publicKey as ECPublicKey), pqSeed(ks, file, fresh = false))
             }
             val pair = strongBoxOrTee { strongBox ->
                 val spec = KeyGenParameterSpec.Builder(IDENTITY_ALIAS, KeyProperties.PURPOSE_SIGN)
@@ -111,7 +131,48 @@ class KeystoreIdentity private constructor(private val private: PrivateKey, priv
                     .apply { initialize(spec) }
                     .generateKeyPair()
             }
-            return KeystoreIdentity(pair.private, toX963(pair.public as ECPublicKey))
+            return KeystoreIdentity(pair.private, toX963(pair.public as ECPublicKey), pqSeed(ks, file, fresh = true))
+        }
+
+        /**
+         * The ML-DSA seed: 12-byte IV || ciphertext+tag in [file]. Made when
+         * missing, or with a new identity ([fresh]: a stale file is replaced).
+         * A file that is there but does not open is an error, not a new key:
+         * the peers pinned the old one.
+         */
+        private fun pqSeed(ks: KeyStore, file: File, fresh: Boolean): ByteArray {
+            if (!fresh && file.isFile) {
+                val key = ks.getKey(IDENTITY_PQ_ALIAS, null) as? SecretKey
+                    ?: throw VultiException.DeviceKey("post-quantum identity key is missing")
+                val sealed = file.readBytes()
+                return try {
+                    Cipher.getInstance("AES/GCM/NoPadding").run {
+                        init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, sealed, 0, 12))
+                        doFinal(sealed, 12, sealed.size - 12)
+                    }
+                } catch (e: Exception) {
+                    throw VultiException.DeviceKey("post-quantum identity key does not open")
+                }
+            }
+            ks.deleteEntry(IDENTITY_PQ_ALIAS)
+            val key = strongBoxOrTee { strongBox ->
+                val spec = KeyGenParameterSpec.Builder(IDENTITY_PQ_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                    .setKeySize(256)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setIsStrongBoxBacked(strongBox)
+                    .build()
+                javax.crypto.KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
+                    .apply { init(spec) }
+                    .generateKey()
+            }
+            val seed = newPqIdentitySeed()
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key) }
+            val sealed = cipher.iv + cipher.doFinal(seed)
+            val tmp = File(file.path + ".tmp")
+            tmp.writeBytes(sealed)
+            if (!tmp.renameTo(file)) { tmp.delete(); throw VultiException.DeviceKey("could not store the post-quantum identity key") }
+            return seed
         }
     }
 }
@@ -224,7 +285,7 @@ fun keyStorage(): KeyLevel = try {
     val ks = keyStore()
     QuickKey.ensure()
     SlotKey.ensure()
-    listOf(IDENTITY_ALIAS, SHARE_KEY_ALIAS, QUICK_ALIAS, QUICK_TEE_ALIAS)
+    listOf(IDENTITY_ALIAS, IDENTITY_PQ_ALIAS, SHARE_KEY_ALIAS, QUICK_ALIAS, QUICK_TEE_ALIAS)
         .mapNotNull { ks.getKey(it, null) }
         .map(::levelOf)
         .maxByOrNull { it.ordinal } ?: KeyLevel.SOFTWARE

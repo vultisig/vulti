@@ -151,6 +151,9 @@ final class SoftwareIdentityKey: IdentityKeyProvider, @unchecked Sendable {
     private let key = P256.Signing.PrivateKey()
     func publicKey() throws -> Data { key.publicKey.x963Representation }
     func sign(message: Data) throws -> Data { try key.signature(for: message).derRepresentation }
+    // The ML-DSA half: a seed the app keeps wrapped beside the hardware key.
+    private let seed = newPqIdentitySeed()
+    func pqSeed() throws -> Data? { seed }
 }
 
 let macId = SoftwareIdentityKey(), phoneId = SoftwareIdentityKey(), strangerId = SoftwareIdentityKey()
@@ -165,8 +168,9 @@ let macSide = pairDone.session
 let phoneSide = try pairResp.complete(finishMessage: pairDone.finishMessage)
 check(macSide.confirmationCode() == phoneSide.confirmationCode() && macSide.confirmationCode().count == 6,
       "both devices show the same 6-digit code")
-check(try macSide.peerIdentity() == phoneId.publicKey() && phoneSide.peerIdentity() == macId.publicKey(),
-      "each side learns the other's identity key")
+check(try macSide.peerIdentity() == ownIdentity(identity: phoneId) && phoneSide.peerIdentity() == ownIdentity(identity: macId)
+      && macSide.peerIdentity().count == 65 + 1952 && macSide.peerIdentity().prefix(65) == phoneId.publicKey(),
+      "each side learns the other's identity: P-256, then ML-DSA")
 
 // A real secret (a setup share) crosses the session.
 let secretShare = try sessions[0].shareFor(recipient: 2)

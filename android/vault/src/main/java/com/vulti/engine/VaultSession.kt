@@ -596,13 +596,21 @@ class VaultSession(
 
     /** A new phone after Share: a member with the same identity is replaced. Members of every kind stay otherwise. */
     fun addMember(m: SharedMember): Boolean = mutate {
-        saveShared { s -> s.copy(members = s.members.filter { m.identity.isEmpty() || !it.identity.contentEquals(m.identity) } + m) }
+        saveShared { s -> s.copy(members = s.members.filter { m.identity.isEmpty() || !Pins.same(it.identity, m.identity) } + m) }
         pendingActivity += activityEvent("shared", "", m.name, 0u, now())
     }
 
     /** A member's device made a new quick key (the same device identity): only its key changes. */
     fun updateMemberKey(id: String, key: ByteArray): Boolean = mutate {
         saveShared { s -> if (s.members.none { it.id == id }) null else s.copy(members = s.members.map { if (it.id == id) it.copy(key = key) else it }) }
+    }
+
+    /** A member pinned by P-256 alone showed its full identity ([Pins]): pinned with both keys from here on. */
+    fun updateMemberIdentity(id: String, identity: ByteArray): Boolean = mutate {
+        saveShared { s ->
+            if (s.members.none { it.id == id && Pins.same(it.identity, identity) && it.identity.size < identity.size }) null
+            else s.copy(members = s.members.map { if (it.id == id) it.copy(identity = identity) else it })
+        }
     }
 
     /** Remove, in Settings, Sharing: a phone or a Mac account. */

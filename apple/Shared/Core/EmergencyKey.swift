@@ -415,13 +415,17 @@ extension AddDeviceHost {
             channel = chN
             _ = try await chN.next("confirmed")
             let newKey = chN.session.peerIdentity()
-            guard newKey != (try identity.publicKey()), !stored.roster.values.contains(newKey) else {
+            let myIdentity = try ownIdentity(identity: identity)
+            guard !Pin.same(newKey, myIdentity), !stored.roster.holds(newKey) else {
                 throw AddDeviceError.notNew
             }
             try chN.send(["t": "assigned", "device_id": Int(lost)])
             working()
 
+            // This device's pin is its whole identity (upgraded here if it
+            // was from before the ML-DSA keys).
             var roster = stored.roster
+            roster[h] = myIdentity
             roster[lost] = newKey
             let oldPublic = try stored.share.publicShares()
             var rosterMsg: JSON = ["t": "roster", "devices": Wire.idMap(roster), "public_shares": Wire.b64(oldPublic),
@@ -569,7 +573,7 @@ enum RestoreOnNewDevice {
             log.add(sealed: try r.unlocked.sealEntry(vault: r.vault, entry: record))
         }
         let stored = StoredVault(name: try normalizeVaultName(name: name), slot: slot, deviceId: 1,
-                                 roster: [1: try identity.publicKey()], vault: r.vault, share: made.share, log: log,
+                                 roster: [1: try ownIdentity(identity: identity)], vault: r.vault, share: made.share, log: log,
                                  decoySlot: decoySlot)
         return Prepared(stored: stored, unlocked: r.unlocked, decoy: decoy, made: made, files: opened.blobs.count)
     }

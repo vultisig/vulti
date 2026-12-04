@@ -397,7 +397,7 @@ class Controller private constructor(context: Context) {
     }
 
     private val autoSync: AutoSync by lazy {
-        AutoSync(KeystoreIdentity.getOrCreate(), vaults, NsdSyncAdvertiser(app), NsdSyncBrowser(app), deviceName, autoListener,
+        AutoSync(KeystoreIdentity.getOrCreate(app), vaults, NsdSyncAdvertiser(app), NsdSyncBrowser(app), deviceName, autoListener,
             deviceKey = QuickKey::publicKey).also { a -> a.log = { Log.i(TAG, "auto: $it") } }
     }
 
@@ -628,7 +628,7 @@ class Controller private constructor(context: Context) {
     }
 
     private fun newEngine(l: EngineListener = listener) =
-        Engine(KeystoreIdentity.getOrCreate(), vaults, NsdHubFinder(app), NsdAdvertiser(app), deviceName, l,
+        Engine(KeystoreIdentity.getOrCreate(app), vaults, NsdHubFinder(app), NsdAdvertiser(app), deviceName, l,
             quick = quick, deviceKey = QuickKey::publicKey)
 
     /**

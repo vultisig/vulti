@@ -290,9 +290,8 @@ recorded today needs:
 - **Keys:** the session keys, the initiator's tag and the code come from
   `HKDF(salt = QR secret, x || ss || th2)`, labels `vulti/hs2/…`. A wrong
   ciphertext fails at the initiator's tag.
-- **Not yet built:** the ML-DSA signatures and `id_fp` in the offer. Both
-  wait for the device keys (step 3), so the identity is still the 33-byte
-  P-256 key, and the offer is 116 bytes, not the 115 planned above.
+- **`id_fp` was dropped** (step 3, below): the offer keeps the 33-byte
+  P-256 identity, so it is 116 bytes, not the 115 planned above.
 - **Compatibility:**
   - `Initiator::new` makes version 2 offers.
   - A responder still answers version 1 offers, until every device has
@@ -302,6 +301,38 @@ recorded today needs:
   - The FFI API and the app wire protocol are unchanged: the three
     messages are still opaque bytes, now about 2.3 KB more per handshake,
     well under the 1 MB frame limit.
+
+**As built (step 3).** The identity half. Decided 2026-12-03: the
+post-quantum private keys are software keys on every platform, kept wrapped
+by what already protects that platform's identity key (the apps support
+iOS 17, macOS 14 and Android 12, where the hardware has no ML-DSA). Hardware
+ML-DSA and ML-KEM can come later.
+- **Key:** ML-DSA-65 from `libcrux-ml-dsa` 0.0.12 (pinned), cross-checked
+  in tests against RustCrypto `ml-dsa`. The platform keeps the 32-byte seed
+  `ξ`; the key pair is regenerated from it to sign. Signatures are hedged
+  and use the FIPS 204 context `vulti/id/v3`.
+- **Version 3 handshake:** version 2 plus, in the response and the finish,
+  the sender's ML-DSA key (1952) and an ML-DSA signature (3309) over the
+  same message the ECDSA signature covers. `th1` covers the responder's
+  ML-DSA key and `th2` the initiator's, so the code binds both. The offer
+  is version 2's with version byte 3: same QR, 239 characters. About 10.5 KB
+  more per handshake than version 2.
+  - Response: identity (33) || P-384 ephemeral (49) || ML-KEM key (1184) ||
+    ML-DSA key (1952) || tag (32) || ML-DSA signature (3309) || DER.
+  - Finish: ML-KEM ciphertext (1088) || ML-DSA key (1952) || tag (32) ||
+    ML-DSA signature (3309) || DER.
+- **`id_fp` dropped:** the offer keeps the P-256 identity and the ML-DSA
+  key comes in-band. On first pairing the code covers it; on every later
+  session the pin does.
+- **Pins:** an identity is 65 bytes of X9.63 P-256, then 1952 of ML-DSA once
+  known (2017). A pin with an ML-DSA key needs both signatures, so it is
+  refused on version 1 or 2, and a broken P-256 key alone opens nothing. A
+  65-byte pin (paired before step 3) still links by ECDSA alone; the
+  session's `peer_identity` is then the 2017-byte pin to upgrade to. That
+  path is removed after the one-shot migration (section 8).
+- **The device key's ML-KEM half** is not built yet. Nothing uses it before
+  step 5 (quick tier `K_q`, sealing to a device), so it comes with step 5,
+  with the storage policy that needs.
 
 ## 7. Other places that change
 
@@ -397,10 +428,11 @@ still open.
 1. The hybrid seal, the KEM combiner and the known-answer tests in the core;
    making the group generic over the curve.
 2. The handshake (section 6), all platforms. This can ship by itself.
-3. Platform post-quantum device keys and the roster upgrade.
+3. Platform post-quantum identity keys (ML-DSA) and pins with both halves
+   (built; the ML-KEM device key moved to step 5).
 4. Vault v3: derivation, batches, the `k` shares, rekey, migration,
    re-issuing the emergency key.
-5. Quick and slot v3 derivation.
+5. The ML-KEM device key; quick and slot v3 derivation; sealing to a device.
 6. Update `docs/SPEC.md` and `docs/APP-PROTOCOL.md`, then remove this file.
 
 ## Sources

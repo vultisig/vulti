@@ -267,6 +267,22 @@ actor VaultSession {
         return out
     }
 
+    /// A phone member's device linked with its whole identity (P-256 and
+    /// ML-DSA) where the member was pinned by P-256 alone: the pin becomes
+    /// the whole identity. Returns the member as it is now.
+    @discardableResult func upgradeMemberIdentity(_ id: String, _ peer: Data) throws -> SharedMember? {
+        guard ShareOps.state(contents).members.contains(where: { $0.id == id && Pin.upgrades($0.identity, to: peer) })
+        else { return nil }
+        var out: SharedMember?
+        try changeShared { s in
+            guard let i = s.members.firstIndex(where: { $0.id == id }), Pin.upgrades(s.members[i].identity, to: peer) else { return }
+            s.members[i].identity = peer
+            out = s.members[i]
+        }
+        keepShares()
+        return out
+    }
+
     /// Remove: a Mac account's package goes and its `.removed` file says so.
     func removeMember(_ id: String) throws {
         guard let m = ShareOps.state(contents).members.first(where: { $0.id == id }) else { return }

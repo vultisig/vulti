@@ -141,7 +141,7 @@ enum ShareTest {
         let m1Member = st1.members.first!
         let m1Ship = m1.store.member.membership()
         check(try st1.members.count == 1 && m1Member.kind == "phone" && m1Member.uid == 0 && m1Member.name == "Member One"
-              && m1Member.identity == (try m1.identity.publicKey()) && m1Member.key == (try m1.key.publicKey())
+              && m1Member.identity == m1.pin && m1Member.key == (try m1.key.publicKey())
               && m1Member.id.count == 32, "the owner's state has the phone: id, name, kind, key, identity")
         check(try m1Ship?.member == m1Member.id && m1Ship?.from == "Test Mac" && m1Ship?.roster == mac.stored.roster
               && m1Ship?.mark == ShareOps.mark(try mac.stored.vault.toBytes()) && m1Ship?.owner == nil
@@ -302,7 +302,7 @@ enum ShareTest {
         _ = try await scan(owner, identity: mac.identity, rk)
         let newKey = SoftwareQuickKey()
         let rescan = try await scan(owner, identity: mac.identity, rk, quickKey: newKey)
-        let rkMember = ShareOps.state(await owner.session.contents).members.first { $0.identity == (try? rk.identity.publicKey()) }
+        let rkMember = ShareOps.state(await owner.session.contents).members.first { $0.identity == rk.pin }
         var rekeyed = false
         if case .success = rescan.host { rekeyed = true }
         let newPub = try newKey.publicKey()

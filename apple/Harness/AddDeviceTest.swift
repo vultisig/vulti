@@ -47,8 +47,8 @@ enum AddDeviceTest {
                   && added.names[1] == mac.name && added.names[2] == phone.name,
                   "the new phone's name replaces the lost one's, and it learns the others'")
         }
-        check(try mac.stored.roster == phone.stored.roster && mac.stored.roster == added.roster
-              && mac.stored.roster[3] == (try newPhone.identity.publicKey()), "all three hold the new roster")
+        check(mac.stored.roster == phone.stored.roster && mac.stored.roster == added.roster
+              && mac.stored.roster[3] == newPhone.pin, "all three hold the new roster")
         check([mac.stored, phone.stored, added].allSatisfy { $0.share.epoch() == epoch + 1 && $0.vaultPublicKey == key },
               "the key shares moved to the next epoch; the vault key is the same")
         check(try added.vault.toBytes() == mac.stored.vault.toBytes() && newPhone.store.isMain(added.vault),
@@ -79,8 +79,8 @@ enum AddDeviceTest {
         let host3 = try newPhone.load("main")!
         let got2 = try third.load("main")!
         check(id2 == 2 && got2.deviceId == 2 && host3.deviceId == 3, "the new phone took id 2 from a phone-hosted run")
-        check(try mac.stored.roster == host3.roster && got2.roster == host3.roster
-              && host3.roster[2] == (try third.identity.publicKey()) && host3.roster[1] == (try mac.identity.publicKey()),
+        check(mac.stored.roster == host3.roster && got2.roster == host3.roster
+              && host3.roster[2] == third.pin && host3.roster[1] == mac.pin,
               "the phone host, the Mac and the new phone hold the same roster")
         check([mac.stored, host3, got2].allSatisfy { $0.share.epoch() == epoch + 2 && $0.vaultPublicKey == key },
               "a phone-hosted run moves the shares on once more, same vault key")
@@ -98,7 +98,7 @@ enum AddDeviceTest {
         let p2 = try third.load("main")!
         let p3 = try newPhone.load("main")!
         check(id1 == 1 && m.deviceId == 1, "the new Mac took id 1")
-        check(try m.roster == p2.roster && m.roster == p3.roster && m.roster[1] == (try newMac.identity.publicKey()),
+        check(m.roster == p2.roster && m.roster == p3.roster && m.roster[1] == newMac.pin,
               "all three hold the roster with the new Mac")
         check([m, p2, p3].allSatisfy { $0.share.epoch() == epoch + 3 && $0.vaultPublicKey == key },
               "the Mac's replacement keeps the vault key")

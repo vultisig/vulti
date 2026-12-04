@@ -360,8 +360,9 @@ internal class TpmDeviceKey(private val keys: TpmKeys, private val child: TpmChi
     }
 }
 
-internal class TpmIdentityKey(private val keys: TpmKeys, private val child: TpmChild) : IdentityKeyProvider {
+internal class TpmIdentityKey(private val keys: TpmKeys, private val child: TpmChild, private val seed: ByteArray) : IdentityKeyProvider {
     override fun publicKey(): ByteArray = child.publicKey.copyOf()
+    override fun pqSeed(): ByteArray = seed.copyOf()
     override fun sign(message: ByteArray): ByteArray = try {
         keys.use(child) { s, h -> s.sign(h, MessageDigest.getInstance("SHA-256").digest(message)) }
     } catch (e: Exception) {

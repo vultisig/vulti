@@ -186,7 +186,7 @@ class AutoSync(
 
     /** The unlocked vault's phone members as a locked device keeps them. */
     private fun keptMembers(s: VaultSession): List<KeptMember> = try {
-        s.sharedState().members.filter { it.kind == "phone" && it.identity.size == 65 && it.key.size == 65 && isMemberId(it.id) }
+        s.sharedState().members.filter { it.kind == "phone" && Pins.valid(it.identity) && it.key.size == 65 && isMemberId(it.id) }
             .map { KeptMember(it.id, it.identity, it.key) }.take(MAX_KEPT_MEMBERS)
     } catch (_: Exception) { emptyList() }
 
@@ -280,7 +280,7 @@ class AutoSync(
         val unlocked = session?.takeIf { !it.isLocked }
         val roster = unlocked?.slot?.state?.roster ?: vaults.mainRoster()?.roster ?: return null
         val me = identity.publicKey()
-        val myId = roster.entries.firstOrNull { it.value.contentEquals(me) }?.key ?: return null
+        val myId = roster.entries.firstOrNull { Pins.same(it.value, me) }?.key ?: return null
         return roster to myId
     }
 
@@ -291,7 +291,7 @@ class AutoSync(
         val (roster, tcs) = if (unlocked != null) unlocked.slot.state?.let { it.roster to it.tcs } ?: return out
             else vaults.mainRoster()?.let { it.roster to it.tcs } ?: return out
         val me = identity.publicKey()
-        val myId = roster.entries.firstOrNull { it.value.contentEquals(me) }?.key ?: return out
+        val myId = roster.entries.firstOrNull { Pins.same(it.value, me) }?.key ?: return out
         out.putAll(tcs.filterKeys { it != myId && it in roster.keys })
         return out
     }
@@ -345,7 +345,7 @@ class AutoSync(
     private fun hostPinned(s: VaultSession): List<ByteArray> {
         val state = s.slot.state ?: return emptyList()
         val members = try { s.sharedState().members } catch (_: Exception) { emptyList() }
-        return state.others() + members.filter { it.kind == "phone" && it.identity.size == 65 }.map { it.identity }
+        return state.others() + members.filter { it.kind == "phone" && Pins.valid(it.identity) }.map { it.identity }
     }
 
     /** [session] null: a locked owner device ("Two locked devices"). */
@@ -422,6 +422,7 @@ class AutoSync(
             val peer = result.session.peerIdentity()
             val gid = state.idOf(peer)
             if (gid != null && gid != state.deviceId) {
+                vaults.upgradePins(listOf(peer, ownIdentity(identity)), session.slot, session.decoySlot)
                 // An owner device: keep its tailcat address, and send ours with the first message after its sync_hello.
                 try { session.slot.setTc(gid, Tailcat.parse(sh["tc"])) } catch (_: Exception) {}
                 tc?.address()?.let { ch.addToNext(mapOf("tc" to it)) }
@@ -489,6 +490,8 @@ class AutoSync(
         ch.startReader()
         val sh = firstInner(ch, q)
         if (sh == null || sh.type != "sync_hello" || isStopped()) { c.close(); return }
+        // Pins kept beside the main vault upgraded to what the session showed (the slot takes them at the next unlock).
+        vaults.upgradePins(listOf(result.session.peerIdentity()))
         val member = kept.memberOf(result.session.peerIdentity())
         if (kept.idOf(result.session.peerIdentity()) == null && member != null) {
             if (sh["mark"] != vaultMark(main) || sh["member"] != member.id) { lastWord(ch, q, mapOf("t" to "sync_none")); return }
@@ -1198,9 +1201,10 @@ class AutoSync(
             val key = try { h.bytes("key") } catch (_: Exception) { ByteArray(0) }
             val id = h["member"] as? String ?: ""
             val known = session.sharedState().members.firstOrNull { it.id == id && id.isNotEmpty() }
-            if (known == null || !known.identity.contentEquals(peer) || !known.key.contentEquals(key)) {
+            if (known == null || !Pins.same(known.identity, peer) || !known.key.contentEquals(key)) {
                 finish(mapOf("t" to "share_removed")); return
             }
+            if (peer.size > known.identity.size && Pins.valid(peer)) try { session.updateMemberIdentity(known.id, peer) } catch (_: Exception) {}
             member = known
             try { session.takeIn(decodeAll(h["saves"]).filter { it.size <= MAX_SHARE_SAVE }) } catch (_: Exception) {}
             sendShare(heldSeq(h))
@@ -1248,11 +1252,11 @@ class AutoSync(
             ownVault = vaults.mainVault()
         }
         val me = identity.publicKey()
-        val myId = ownRoster?.entries?.firstOrNull { it.value.contentEquals(me) }?.key
+        val myId = ownRoster?.entries?.firstOrNull { Pins.same(it.value, me) }?.key
         val owner = ownRoster != null && ownVault != null && myId != null
         val m = vaults.membership()
         val ownPeers = if (owner) ownRoster.filterKeys { it != myId }.toSortedMap().values.toList() else emptyList()
-        val pinned = ownPeers + (m?.pinned() ?: emptyList()).filter { k -> ownPeers.none { it.contentEquals(k) } }
+        val pinned = ownPeers + (m?.pinned() ?: emptyList()).filter { k -> ownPeers.none { Pins.same(it, k) } }
         if (pinned.isEmpty()) return
 
         val c = connect() ?: return
@@ -1280,8 +1284,8 @@ class AutoSync(
             val info = try { readOffer(qr) } catch (_: VultiException) { return }
             if (info.purpose != SessionPurpose.SYNC) return
             // Both sides pin: a host that is not ours is not even answered.
-            if (pinned.none { it.contentEquals(info.identity) }) return
-            hostId = if (owner) ownRoster.entries.firstOrNull { it.value.contentEquals(info.identity) }?.key ?: 0 else 0
+            if (pinned.none { Pins.same(it, info.identity) }) return
+            hostId = if (owner) ownRoster.entries.firstOrNull { Pins.same(it.value, info.identity) }?.key ?: 0 else 0
             val asOwner = hostId != 0 && hostId != myId
             if (asOwner && unlocked != null) {
                 // Two unlocked devices: the lower id connects; the higher one only if the lower one has not.
@@ -1314,7 +1318,9 @@ class AutoSync(
                 return
             }
             val secure = try { responder.complete(reply.bytes("finish")) } catch (_: VultiException) { return }
-            if (!secure.peerIdentity().contentEquals(info.identity)) return
+            if (!Pins.same(secure.peerIdentity(), info.identity)) return
+            // Pins of this host upgraded to what the session showed: the slot's while unlocked, and the copies beside.
+            vaults.upgradePins(listOf(secure.peerIdentity()), if (asOwner) unlocked?.slot else null, if (asOwner) unlocked?.decoySlot else null)
             c.setReadTimeout(0)
             val q = LinkedBlockingQueue<Any>()
             val ch = Channel(c, secure, q)
@@ -1349,7 +1355,7 @@ class AutoSync(
                 sessionClaim = t
             }
             // A member: one session per owner device too, whichever way it came (the local network, tailcat).
-            val ownerId = if (!asOwner && m != null) m.roster.entries.firstOrNull { it.value.contentEquals(info.identity) }?.key else null
+            val ownerId = if (!asOwner && m != null) m.idOf(info.identity) else null
             if (ownerId != null) {
                 val t = Any()
                 if (sessions.putIfAbsent(memberKey(ownerId), t) != null) return

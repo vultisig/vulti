@@ -43,7 +43,7 @@ enum AddDeviceHost {
         var relays: [Task<Void, Never>] = []
         let abort = Abort(server: server)
         do {
-            let myIdentity = try identity.publicKey()
+            let myIdentity = try ownIdentity(identity: identity)
             let h = stored.deviceId
             var join = JoinProgress().with(h, name)
             progress(join)
@@ -80,15 +80,19 @@ enum AddDeviceHost {
             abort.add(chN)
             let confirmed = try await chN.next("confirmed")
             let newKey = chN.session.peerIdentity()
-            guard newKey != myIdentity, newKey != stored.roster[s] else { throw AddDeviceError.notNew }
+            guard !Pin.same(newKey, myIdentity), !Pin.same(newKey, stored.roster[s]) else { throw AddDeviceError.notNew }
             try chN.send(["t": "assigned", "device_id": Int(lost)])
             working("Adding the new device")
             join = join.with(lost, confirmed["name"] as? String)
             let newTC = Tailcat.address(confirmed["tc"])
             progress(join)
 
-            // 3. The new roster, and the key shares as they are now.
+            // 3. The new roster, and the key shares as they are now. The
+            // host's and the other device's pins are their whole identities
+            // (a pin from before the ML-DSA keys is upgraded here).
             var roster = stored.roster
+            roster[h] = myIdentity
+            roster[s] = chS.session.peerIdentity()
             roster[lost] = newKey
             let oldPublic = try stored.share.publicShares()
             var rosterMsg: JSON = ["t": "roster", "devices": Wire.idMap(roster), "public_shares": Wire.b64(oldPublic),
@@ -205,8 +209,8 @@ enum AddDeviceGuest {
         var tcs = Tailcat.addresses(rosterMsg["tcs"])
         if let tc = Tailcat.address(request["tc"]) { tcs[h] = tc }
         guard Set(roster.keys) == [1, 2, 3], Set(stored.roster.keys).isSubset(of: [1, 2, 3]),
-              roster[h] == stored.roster[h], roster[me] == stored.roster[me],
-              Set(roster.values).count == 3 else { throw ProtocolError.mismatch("roster") }
+              Pin.same(roster[h], stored.roster[h]), Pin.same(roster[me], stored.roster[me]),
+              roster.values.allSatisfy(Pin.valid), Pin.distinct(roster.values) else { throw ProtocolError.mismatch("roster") }
         join = join.with(lost, JoinProgress.parse(rosterMsg["names"])[lost])
         s.progress(join)
 
@@ -277,8 +281,8 @@ enum AddDeviceGuest {
                                                  response: responder.response(),
                                                  complete: { try responder.complete(finishMessage: $0) })
         do {
-            let myIdentity = try identity.publicKey()
-            guard ch.session.peerIdentity() == info.identity else { throw ProtocolError.mismatch("host identity") }
+            let myIdentity = try ownIdentity(identity: identity)
+            guard Pin.same(ch.session.peerIdentity(), info.identity) else { throw ProtocolError.mismatch("host identity") }
             var confirmed: JSON = ["t": "confirmed"]
             if let n = DeviceNames.clean(deviceName) { confirmed["name"] = n }
             if let tc = locator.tailcat?.node.address { confirmed["tc"] = tc }
@@ -296,8 +300,8 @@ enum AddDeviceGuest {
             // two-device vault opened with the key has two ids in it.
             let rosterMsg = try await ch.next("roster")
             let roster = try Wire.parseIdMap(rosterMsg["devices"], field: "devices")
-            guard Set(roster.keys).isSubset(of: [1, 2, 3]), roster.count >= 2, roster[me] == myIdentity,
-                  Set(roster.values).count == roster.count,
+            guard Set(roster.keys).isSubset(of: [1, 2, 3]), roster.count >= 2, Pin.same(roster[me], myIdentity),
+                  roster.values.allSatisfy(Pin.valid), Pin.distinct(roster.values),
                   let h = roster.id(of: ch.session.peerIdentity()), h != me
             else { throw ProtocolError.mismatch("roster") }
             let oldPublic = try rosterMsg.bytes("public_shares")

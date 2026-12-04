@@ -119,7 +119,7 @@ enum UnlockGuest {
                                                  response: responder.response(),
                                                  complete: { try responder.complete(finishMessage: $0) })
         do {
-            guard ch.session.peerIdentity() == info.identity else { throw ProtocolError.mismatch("host identity") }
+            guard Pin.same(ch.session.peerIdentity(), info.identity) else { throw ProtocolError.mismatch("host identity") }
             let request = try await ch.next {
                 ["unlock_request", "rename_request", "add_request", "emergency_request"].contains($0.t)
             }
@@ -238,7 +238,7 @@ enum RenameHost {
                         return try await g.next()!
                     }
                 } catch { server.withdraw(offer); throw error }
-                guard !channels.contains(where: { $0.session.peerIdentity() == ch.session.peerIdentity() }) else {
+                guard !channels.contains(where: { Pin.same($0.session.peerIdentity(), ch.session.peerIdentity()) }) else {
                     ch.fail("scan with your other device")
                     throw ProtocolError.mismatch("same phone twice")
                 }

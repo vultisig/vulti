@@ -36,6 +36,7 @@ import com.vulti.desktop.platform.Platform
 import com.vulti.desktop.platform.SecretStore
 import com.vulti.desktop.platform.UserCheck
 import com.vulti.desktop.platform.common.Ec
+import com.vulti.desktop.platform.common.PqSeedBlob
 import com.vulti.desktop.platform.common.GatedUserCheck
 import com.vulti.desktop.platform.common.KeyWindow
 import com.vulti.desktop.platform.common.LazyDeviceKey
@@ -135,7 +136,8 @@ class LinuxPlatform : Platform {
             try {
                 val (tpm, children) = TpmKeys.open(secrets)
                 record(TPM)
-                return TpmDeviceKey(tpm, children.first, window) to TpmIdentityKey(tpm, children.second)
+                // The ML-DSA seed is a software key in the same store as the TPM blobs (keyring or 0600 file), not sealed by the TPM.
+                return TpmDeviceKey(tpm, children.first, window) to TpmIdentityKey(tpm, children.second, PqSeedBlob.loadOrCreate(secrets))
             } catch (e: Exception) {
                 if (kind == TPM) throw VultiException.DeviceKey("the TPM is not usable now (${e.message})")
             }
@@ -163,7 +165,7 @@ class LinuxPlatform : Platform {
         // fail, not be replaced by one that no longer matches dPub.
         val device = SoftDeviceKey(dPub, protection, window) { SoftKeyBlob.loadScalar(store, SOFT_DEVICE) }
         val (iScalar, iPub) = SoftKeyBlob.loadOrCreate(store, SOFT_IDENTITY)
-        val identity = try { SoftIdentityKey(iPub, Ec.privateKey(iScalar)) } finally { iScalar.wipe() }
+        val identity = try { SoftIdentityKey(iPub, Ec.privateKey(iScalar), PqSeedBlob.loadOrCreate(store)) } finally { iScalar.wipe() }
         return device to identity
     }
 

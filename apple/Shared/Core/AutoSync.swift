@@ -99,10 +99,13 @@ extension SharedContainer {
     /// from another device are done with. Otherwise those stay as they were.
     func saveRoster(device: UInt8, roster: [UInt8: Data], tcs: [UInt8: String] = [:], seen: Bool = false) throws {
         // Addresses learned while locked (`rememberTailcat`) that the vault
-        // has not heard of stay, while the device keeps its key.
+        // has not heard of stay, while the device keeps its key. So do pins
+        // upgraded while locked (`upgradeMainPin`): never the shorter pin back.
+        var roster = roster
         var kept: [UInt8: String] = [:]
         if let old = mainRoster(), old.device == device {
-            kept = old.tcs.filter { old.roster[$0.key] == roster[$0.key] }
+            for (id, pin) in old.roster where Pin.upgrades(roster[id], to: pin) { roster[id] = pin }
+            kept = old.tcs.filter { Pin.same(old.roster[$0.key], roster[$0.key]) }
         }
         let all = kept.merging(tcs.filter { $0.key != device && roster[$0.key] != nil }) { _, new in new }
         var j: JSON = ["v": 1, "device": Int(device), "roster": Wire.idMap(roster)]
@@ -186,6 +189,14 @@ extension SharedContainer {
         var all = r.tcs
         all[id] = tc
         do { try saveRoster(device: r.device, roster: r.roster, tcs: all) } catch { Log.net("auto: tcs: \(error)") }
+    }
+
+    /// A locked device linked device `peer` (automatic sync): a pin from
+    /// before the ML-DSA keys becomes its whole identity, beside the roster;
+    /// the slot takes it at the next unlock (`VaultStore.takeLockedPins`).
+    func upgradeMainPin(_ peer: Data) {
+        guard Pin.valid(peer), let r = mainRoster(), let roster = r.roster.upgrading(peer) else { return }
+        do { try saveRoster(device: r.device, roster: roster, tcs: r.tcs) } catch { Log.net("auto: pin: \(error)") }
     }
 
     /// The main vault's mark, or nil without a main vault.
@@ -580,7 +591,7 @@ struct KeptMember: Equatable, Sendable {
 
     static func parse(_ any: Any?) -> KeptMember? {
         guard let o = any as? [String: Any], let id = o["id"] as? String, isMemberId(id),
-              let identity = (o["identity"] as? String).flatMap({ Data(base64Encoded: $0) }), identity.count == 65,
+              let identity = (o["identity"] as? String).flatMap({ Data(base64Encoded: $0) }), Pin.valid(identity),
               let key = (o["key"] as? String).flatMap({ Data(base64Encoded: $0) }), key.count == 65 else { return nil }
         return KeptMember(id: id, identity: identity, key: key)
     }
@@ -588,7 +599,7 @@ struct KeptMember: Equatable, Sendable {
     /// The unlocked vault's phone members as a locked device keeps them.
     static func of(_ contents: VaultContents) -> [KeptMember] {
         Array(ShareOps.state(contents).members
-            .filter { $0.kind == "phone" && $0.identity.count == 65 && $0.key.count == 65 && isMemberId($0.id) }
+            .filter { $0.kind == "phone" && Pin.valid($0.identity) && $0.key.count == 65 && isMemberId($0.id) }
             .map { KeptMember(id: $0.id, identity: $0.identity, key: $0.key) }
             .prefix(SharedContainer.maxKeptMembers))
     }
@@ -1094,6 +1105,8 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
             let peer = ch.session.peerIdentity()
             if let id = stored.roster.id(of: peer), id != stored.deviceId {
                 guard (try? hello.int("device")) == Int(id) else { ch.close(); return }
+                // A pin from before the ML-DSA keys: the whole identity now.
+                await device.upgradePin(peer)
                 // Its tailcat address; ours goes in the first message we send after.
                 device.rememberTailcat(hello["tc"] as? String, for: id)
                 var mine: JSON = [:]
@@ -1105,7 +1118,8 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
                 } else {
                     try await serveDevice(ch, id, first: mine)
                 }
-            } else if ShareOps.state(device.state.contents).members.contains(where: { $0.kind == "phone" && $0.identity == peer }) {
+            } else if ShareOps.state(device.state.contents).members.contains(where: { $0.kind == "phone" && Pin.same($0.identity, peer) }) {
+                await device.upgradePin(peer)
                 // A member keeps our tailcat address too, to reach this device from any network.
                 try await serveMember(ch, peer, tc: tailcat?.address)
             } else {
@@ -1333,7 +1347,7 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         let state = ShareOps.state(device.state.contents)
         // No question here: anything but a current member gets share_removed.
         guard !memberId.isEmpty, let member = state.members.first(where: { $0.id == memberId }),
-              member.identity == peer, member.key == key else {
+              Pin.same(member.identity, peer), member.key == key else {
             try? ch.send(["t": "share_removed"])
             ch.closeSoon()
             return
@@ -1361,7 +1375,7 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
             guard session.isOpen else { return }
             let contents = device.state.contents
             guard let m = ShareOps.state(contents).members.first(where: { $0.id == memberId }),
-                  m.identity == peer, m.key == key else {
+                  Pin.same(m.identity, peer), m.key == key else {
                 // Removed while connected.
                 send(["t": "share_removed"])
                 session.close()
@@ -1489,7 +1503,7 @@ final class AutoSyncGuest: @unchecked Sendable {
 
     /// A session with the host whose identity key is `identity` is open.
     func isConnected(to identity: Data) -> Bool {
-        lock.withLock { hostOf.contains { $0.value == identity && sessions[$0.key]?.isOpen == true } }
+        lock.withLock { hostOf.contains { Pin.same($0.value, identity) && sessions[$0.key]?.isOpen == true } }
     }
 
     /// Seconds before a guest tries a host again (see `connect`).
@@ -1537,11 +1551,11 @@ final class AutoSyncGuest: @unchecked Sendable {
             let me = try ctx.identity.publicKey()
             let own = ctx.main.mainRoster()
             let membership = ctx.main.member.membership()
-            let ownPeers = own.map { $0.roster.sorted { $0.key < $1.key }.map(\.value).filter { $0 != me } } ?? []
-            let memberPeers = membership.map { $0.roster.sorted { $0.key < $1.key }.map(\.value) } ?? []
+            let ownPeers: [Data] = own.map { $0.roster.sorted { $0.key < $1.key }.map(\.value).filter { !Pin.same($0, me) } } ?? []
+            let memberPeers: [Data] = membership.map { $0.roster.sorted { $0.key < $1.key }.map(\.value) } ?? []
             // Always pinned: the main vault's other devices, the owner's devices.
-            let pinned = ownPeers + memberPeers.filter { !ownPeers.contains($0) }
-            guard !pinned.isEmpty, pinned.contains(info.identity) else {
+            let pinned: [Data] = ownPeers + memberPeers.filter { p in !ownPeers.contains(where: { Pin.same($0, p) }) }
+            guard !pinned.isEmpty, pinned.contains(where: { Pin.same($0, info.identity) }) else {
                 Log.net("auto: not one of this device's hosts")
                 conn.close()
                 return nil
@@ -1559,9 +1573,14 @@ final class AutoSyncGuest: @unchecked Sendable {
             let host = ch.session.peerIdentity()
             // Already in a session with that device by the other way: one per pair.
             if isConnected(to: host) { ch.close(); return nil }
-            if let own, ownPeers.contains(host), let hostId = own.roster.id(of: host) {
+            if let own, let hostId = own.roster.id(of: host), hostId != own.device {
+                // A pin from before the ML-DSA keys: the whole identity now,
+                // beside the roster (and in the slot, if unlocked).
+                ctx.main.upgradeMainPin(host)
+                await ctx.unlocked?.upgradePin(host)
                 try await asOwner(ch, ctx, device: own.device, host: hostId)
-            } else if let membership, memberPeers.contains(host) {
+            } else if let membership, memberPeers.contains(where: { Pin.same($0, host) }) {
+                ctx.main.member.upgradeOwnerPin(host)
                 try await asMember(ch, ctx, membership)
             } else {
                 ch.close()
@@ -1577,7 +1596,7 @@ final class AutoSyncGuest: @unchecked Sendable {
     private func keep(_ s: KeptSession, host: Data) -> UUID? {
         let id = UUID()
         return lock.withLock {
-            if hostOf.contains(where: { $0.value == host && sessions[$0.key]?.isOpen == true }) { return nil }
+            if hostOf.contains(where: { Pin.same($0.value, host) && sessions[$0.key]?.isOpen == true }) { return nil }
             sessions[id] = s
             hostOf[id] = host
             return id

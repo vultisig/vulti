@@ -9,11 +9,46 @@ import uniffi.vulti_ffi.*
 import java.security.MessageDigest
 import java.security.SecureRandom
 
+/**
+ * Pinned device identities (docs/PQ-HYBRID.md step 3): the P-256 key (X9.63,
+ * 65 bytes), then the ML-DSA-65 key (1952 bytes) of a device that has one,
+ * 2017 in all. A 65-byte pin is from before: it names the same device as the
+ * 2017-byte identity that starts with it, and is replaced by it ([upgrade])
+ * once a session showed that identity.
+ */
+object Pins {
+    const val EC_LEN = 65
+    const val FULL_LEN = 65 + 1952
+
+    /** An identity as pins carry it: 65 or 2017 bytes, an uncompressed P-256 point first. */
+    fun valid(k: ByteArray): Boolean = (k.size == EC_LEN || k.size == FULL_LEN) && k[0] == 4.toByte()
+
+    /** The same device: the same P-256 key (the first 65 bytes), whatever else either carries. */
+    fun same(a: ByteArray, b: ByteArray): Boolean {
+        if (a.size < EC_LEN || b.size < EC_LEN) return false
+        for (i in 0 until EC_LEN) if (a[i] != b[i]) return false
+        return true
+    }
+
+    /** A key for "distinct devices" checks: hex of the P-256 key. */
+    fun deviceOf(k: ByteArray): String = hex(k.copyOf(minOf(k.size, EC_LEN)))
+
+    /** [pin] replaced by the longer identity of the same device in [seen], or null: nothing to upgrade. */
+    fun upgraded(pin: ByteArray, seen: Collection<ByteArray>): ByteArray? =
+        seen.firstOrNull { it.size > pin.size && valid(it) && same(pin, it) }?.copyOf()
+
+    /** [roster] with each pin [upgraded]; the same instance when none was. */
+    fun <K> upgrade(roster: Map<K, ByteArray>, seen: Collection<ByteArray>): Map<K, ByteArray> {
+        if (seen.isEmpty() || roster.values.none { upgraded(it, seen) != null }) return roster
+        return roster.mapValues { (_, k) -> upgraded(k, seen) ?: k }
+    }
+}
+
 /** One vault's whole state on this device: the contents of its slot blob. */
 class VaultState(
     /** SECRET: `KeyShare.toBytes()`. It lives in the blob and nowhere else. */
     val share: ByteArray,
-    /** Identity keys (X9.63) by device id 1, 2, 3. */
+    /** Identity keys by device id 1, 2, 3: 65 or 2017 bytes each ([Pins]). */
     val roster: Map<Int, ByteArray>,
     /** `Vault.toBytes()`. */
     val vault: ByteArray,
@@ -63,7 +98,10 @@ class VaultState(
     fun others(): List<ByteArray> = roster.filterKeys { it != deviceId }.toSortedMap().values.toList()
 
     /** Device id whose identity key is [key], or null. */
-    fun idOf(key: ByteArray): Int? = roster.entries.firstOrNull { it.value.contentEquals(key) }?.key
+    fun idOf(key: ByteArray): Int? = roster.entries.firstOrNull { Pins.same(it.value, key) }?.key
+
+    /** The same state with [roster] (a pin upgrade). */
+    fun withRoster(roster: Map<Int, ByteArray>) = VaultState(share, roster, vault, log, names, deviceId, addrs, keyUnchecked, recent, tcs, backup)
 
     fun with(log: ByteArray = this.log, names: Map<Int, String> = this.names, addrs: Map<Int, List<String>> = this.addrs,
              keyUnchecked: UInt? = this.keyUnchecked, tcs: Map<Int, String> = this.tcs, backup: BackupMark? = this.backup) =
@@ -77,9 +115,15 @@ class VaultState(
      * its first unlock.
      */
     fun reshared(share: ByteArray, roster: Map<Int, ByteArray>, keyUnchecked: UInt? = null) =
-        VaultState(share, roster, vault, log, names.filterKeys { id -> this.roster[id]?.contentEquals(roster[id]) == true }, deviceId,
-            addrs.filterKeys { id -> this.roster[id]?.contentEquals(roster[id]) == true }, keyUnchecked, recent,
-            tcs.filterKeys { id -> this.roster[id]?.contentEquals(roster[id]) == true }, backup)
+        VaultState(share, roster, vault, log, names.filterKeys { id -> sameAt(id, roster) }, deviceId,
+            addrs.filterKeys { id -> sameAt(id, roster) }, keyUnchecked, recent,
+            tcs.filterKeys { id -> sameAt(id, roster) }, backup)
+
+    private fun sameAt(id: Int, other: Map<Int, ByteArray>): Boolean {
+        val a = roster[id] ?: return false
+        val b = other[id] ?: return false
+        return Pins.same(a, b)
+    }
 
     fun toBlob(): ByteArray = Json.write(mapOf(
         "v" to 1,
@@ -173,7 +217,7 @@ class Membership(
     val seq: Long,
     /** This device's own public key (X9.63), the one the packages are sealed to. */
     val key: ByteArray,
-    /** The owner's three identity keys, by device id: pinned for later `share` sessions. */
+    /** The owner's identity keys ([Pins]), by device id: pinned for later `share` sessions. */
     val roster: Map<Int, ByteArray>,
     /** [vaultMark] of the published vault. */
     val mark: String,
@@ -189,6 +233,12 @@ class Membership(
 
     /** The identity keys a later `share` session may reach, sorted by id. */
     fun pinned(): List<ByteArray> = roster.toSortedMap().values.toList()
+
+    /** The owner device whose identity is [identity], or null. */
+    fun idOf(identity: ByteArray): Int? = roster.entries.firstOrNull { Pins.same(it.value, identity) }?.key
+
+    /** The same membership with [roster] (a pin upgrade). */
+    fun withRoster(roster: Map<Int, ByteArray>) = Membership(member, from, seq, key, roster, mark, owner, version, tcs)
 
     fun toBytes(): ByteArray = Json.write(LinkedHashMap<String, Any?>().apply {
         put("v", 1)
@@ -254,10 +304,10 @@ data class MainRoster(
         (if (news >= 0) mapOf("news" to news) else emptyMap())).toByteArray(Charsets.UTF_8)
 
     /** This device's id in the roster, or null. */
-    fun idOf(key: ByteArray): Int? = roster.entries.firstOrNull { it.value.contentEquals(key) }?.key
+    fun idOf(key: ByteArray): Int? = roster.entries.firstOrNull { Pins.same(it.value, key) }?.key
 
     /** The kept member whose identity key is [identity], or null. */
-    fun memberOf(identity: ByteArray): KeptMember? = members.firstOrNull { it.identity.contentEquals(identity) }
+    fun memberOf(identity: ByteArray): KeptMember? = members.firstOrNull { Pins.same(it.identity, identity) }
 
     companion object {
         fun fromBytes(bytes: ByteArray): MainRoster? = try {
@@ -276,11 +326,14 @@ data class MainRoster(
             synchronized(files) {
                 if (files.loadMain()?.contentEquals(vault) != true) return
                 val old = files.loadMainRoster()?.let { fromBytes(it) }
+                fun same(id: Int): Boolean { val a = old?.roster?.get(id) ?: return false; val b = roster[id] ?: return false; return Pins.same(a, b) }
                 // Addresses learned while locked stay, for devices whose key did not change; the slot's are newer.
-                val merged = old?.tcs.orEmpty().filterKeys { id -> old!!.roster[id]?.contentEquals(roster[id]) == true } + tcs
+                val merged = old?.tcs.orEmpty().filterKeys { id -> same(id) } + tcs
+                // A pin upgraded here while locked stays upgraded; the slot takes it at the next unlock.
+                val pins = Pins.upgrade(roster, old?.roster?.values.orEmpty())
                 // The main vault was saved: this device has seen it all now (SPEC.md 6.26), so the
                 // time moves on and its own saves and the count from another device are done with.
-                files.saveMainRoster(MainRoster(roster, old?.seq ?: 0, merged, old?.members.orEmpty(), seen = nowSeconds()).toBytes())
+                files.saveMainRoster(MainRoster(pins, old?.seq ?: 0, merged, old?.members.orEmpty(), seen = nowSeconds()).toBytes())
             }
         }
     }
@@ -305,7 +358,7 @@ class KeptMember(val id: String, val identity: ByteArray, val key: ByteArray) {
             val id = (o["id"] as String).takeIf { it.length in 1..128 }
             val identity = B64.decode(o["identity"] as String)
             val key = B64.decode(o["key"] as String)
-            if (id == null || identity.size != 65 || key.size != 65) null else KeptMember(id, identity, key)
+            if (id == null || !Pins.valid(identity) || key.size != 65) null else KeptMember(id, identity, key)
         } catch (_: Exception) { null }
     }
 }
@@ -607,6 +660,15 @@ class Slot internal constructor(
         if (s.names[deviceId] != n || a != s.addrs || t != s.tcs) save(s.with(names = s.names + (deviceId to n), addrs = a, tcs = t))
     }
 
+    /** Pins of the same devices as [seen] that are shorter are replaced ([Pins.upgrade]). */
+    @Synchronized
+    fun upgradePins(seen: Collection<ByteArray>) {
+        val s = state ?: return
+        if (closed) return
+        val r = Pins.upgrade(s.roster, seen)
+        if (r !== s.roster) save(s.withRoster(r))
+    }
+
     /** A peer's tailcat address, learned in any session; none (null) keeps the known one. */
     @Synchronized
     fun setTc(deviceId: Int, tc: String?) = setTcs(if (tc == null) emptyMap() else mapOf(deviceId to tc))
@@ -855,6 +917,33 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         at.slot.save(real.reshared(share, roster, keyUnchecked))
         at.decoy?.let { d -> d.state?.let { d.save(it.reshared(share, roster)) } }
         if (isMain(real.vault)) recordActivity("device_added")
+    }
+
+    /**
+     * Pin upgrade (docs/PQ-HYBRID.md 8, point 2): identities [seen] in an
+     * authenticated session (a peer's `peerIdentity()`, this device's
+     * `ownIdentity`) replace the shorter pins of the same devices in
+     * [slots], in the roster and kept members beside the main vault, and in
+     * a membership's roster. Never fails the session that calls it.
+     */
+    fun upgradePins(seen: Collection<ByteArray>, vararg slots: Slot?) {
+        val full = seen.filter { it.size > Pins.EC_LEN && Pins.valid(it) }
+        if (full.isEmpty()) return
+        for (s in slots) try { s?.upgradePins(full) } catch (_: Exception) {}
+        try {
+            synchronized(files) {
+                files.loadMainRoster()?.let { MainRoster.fromBytes(it) }?.let { r ->
+                    val next = r.copy(roster = Pins.upgrade(r.roster, full),
+                        members = r.members.map { k -> Pins.upgraded(k.identity, full)?.let { KeptMember(k.id, it, k.key) } ?: k })
+                    val bytes = next.toBytes()
+                    if (!bytes.contentEquals(r.toBytes())) files.saveMainRoster(bytes)
+                }
+                membership()?.let { m ->
+                    val r = Pins.upgrade(m.roster, full)
+                    if (r !== m.roster) files.saveMembership(m.withRoster(r).toBytes())
+                }
+            }
+        } catch (_: Exception) {}
     }
 
     // ------------------------------------------------------------ main vault
@@ -1216,7 +1305,9 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
     fun keepMembers(vault: ByteArray, members: List<KeptMember>) = synchronized(files) {
         if (!isMain(vault)) return@synchronized
         val r = files.loadMainRoster()?.let { MainRoster.fromBytes(it) } ?: return@synchronized
-        val next = r.copy(members = members.take(MAX_KEPT_MEMBERS))
+        // A member's pin already upgraded here stays upgraded.
+        val olds = r.members.map { it.identity }
+        val next = r.copy(members = members.take(MAX_KEPT_MEMBERS).map { k -> Pins.upgraded(k.identity, olds)?.let { KeptMember(k.id, it, k.key) } ?: k })
         if (!next.toBytes().contentEquals(r.toBytes())) files.saveMainRoster(next.toBytes())
     }
 
@@ -1495,15 +1586,17 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         files.savePackage(sealed)
         files.saveMembership(Membership(pkg.member, pkg.from, pkg.seq.toLong(), ownKey,
             // [owner]: a desktop account's owner, pinned at Use and kept from then on.
-            pkg.roster.mapKeys { it.key.toInt() }, vaultMark(pkg.vault), owner ?: membership()?.owner, pkg.version.toLong(),
+            // A pin already upgraded here stays upgraded (an owner may still send a shorter one).
+            Pins.upgrade(pkg.roster.mapKeys { it.key.toInt() }, membership()?.roster?.values.orEmpty()),
+            vaultMark(pkg.vault), owner ?: membership()?.owner, pkg.version.toLong(),
             // The addresses already learned stay, for owner devices whose key did not change.
-            membership()?.let { old -> old.tcs.filterKeys { id -> old.roster[id]?.contentEquals(pkg.roster[id.toUByte()]) == true } }.orEmpty()).toBytes())
+            membership()?.let { old -> old.tcs.filterKeys { id -> old.roster[id]?.let { a -> pkg.roster[id.toUByte()]?.let { Pins.same(a, it) } } == true } }.orEmpty()).toBytes())
     }
 
     /** An owner device's tailcat address, as it sent it to this member (automatic sync, or the share code). */
     fun rememberMemberTc(identity: ByteArray, tc: String) = synchronized(files) {
         val m = membership() ?: return@synchronized
-        val id = m.roster.entries.firstOrNull { it.value.contentEquals(identity) }?.key ?: return@synchronized
+        val id = m.idOf(identity) ?: return@synchronized
         if (m.tcs[id] == tc) return@synchronized
         files.saveMembership(Membership(m.member, m.from, m.seq, m.key, m.roster, m.mark, m.owner, m.version, m.tcs + (id to tc)).toBytes())
     }

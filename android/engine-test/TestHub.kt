@@ -109,7 +109,7 @@ class TestHub(val name: String) {
 
     fun runSetup(a: HubPeer, b: HubPeer, setupId: ByteArray) {
         val peers = mapOf(a.id to a, b.id to b)
-        roster = mapOf(1 to identity.publicKey(), 2 to peers[2]!!.session.peerIdentity(), 3 to peers[3]!!.session.peerIdentity())
+        roster = mapOf(1 to ownIdentity(identity), 2 to peers[2]!!.session.peerIdentity(), 3 to peers[3]!!.session.peerIdentity())
         val rosterJson = roster.mapKeys { it.key.toString() }.mapValues { B64.encode(it.value) }
         peers.values.forEach { it.send(mapOf("t" to "roster", "devices" to rosterJson)) }
 

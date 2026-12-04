@@ -1692,6 +1692,10 @@ public func FfiConverterTypeHiddenPicture_lift(_ handle: UInt64) throws -> Hidde
  * `P256.Signing`, or an Android Keystore EC key). Unlike the quick-tier key
  * it should NOT require biometrics per use: approval is asked by the app
  * before it answers a session, not by the key.
+ *
+ * The post-quantum half (ML-DSA-65, docs/PQ-HYBRID.md 4) is a software key:
+ * the app keeps its 32-byte seed (`new_pq_identity_seed`) wrapped beside
+ * the hardware key, with the same access policy, and hands it over here.
  */
 public protocol IdentityKeyProvider: AnyObject, Sendable {
     
@@ -1705,12 +1709,23 @@ public protocol IdentityKeyProvider: AnyObject, Sendable {
      */
     func sign(message: Data) throws  -> Data
     
+    /**
+     * The ML-DSA seed, 32 bytes. `None` only on a device that has none
+     * yet; it then makes version 2 codes, and devices that pinned its
+     * ML-DSA key refuse it.
+     */
+    func pqSeed() throws  -> Data?
+    
 }
 /**
  * Implemented by the app on top of a hardware signing key (Secure Enclave
  * `P256.Signing`, or an Android Keystore EC key). Unlike the quick-tier key
  * it should NOT require biometrics per use: approval is asked by the app
  * before it answers a session, not by the key.
+ *
+ * The post-quantum half (ML-DSA-65, docs/PQ-HYBRID.md 4) is a software key:
+ * the app keeps its 32-byte seed (`new_pq_identity_seed`) wrapped beside
+ * the hardware key, with the same access policy, and hands it over here.
  */
 open class IdentityKeyProviderImpl: IdentityKeyProvider, @unchecked Sendable {
     fileprivate let handle: UInt64
@@ -1790,6 +1805,20 @@ open func sign(message: Data)throws  -> Data  {
 })
 }
     
+    /**
+     * The ML-DSA seed, 32 bytes. `None` only on a device that has none
+     * yet; it then makes version 2 codes, and devices that pinned its
+     * ML-DSA key refuse it.
+     */
+open func pqSeed()throws  -> Data?  {
+    return try  FfiConverterOptionData.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_identitykeyprovider_pq_seed(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
 
     
 }
@@ -1862,6 +1891,30 @@ fileprivate struct UniffiCallbackInterfaceIdentityKeyProvider {
 
             
             let writeReturn = { uniffiOutReturn.pointee = FfiConverterData.lower($0) }
+            uniffiTraitInterfaceCallWithError(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn,
+                lowerError: FfiConverterTypeVultiError_lower
+            )
+        },
+        pqSeed: { (
+            uniffiHandle: UInt64,
+            uniffiOutReturn: UnsafeMutablePointer<RustBuffer>,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+
+            let makeCall: @Sendable () throws -> Data? = {
+                () throws -> Data? in
+                guard let uniffiObj = try? FfiConverterTypeIdentityKeyProvider.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return try uniffiObj.pqSeed(
+                )
+            }
+
+            
+            let writeReturn = { uniffiOutReturn.pointee = FfiConverterOptionData.lower($0) }
             uniffiTraitInterfaceCallWithError(
                 callStatus: uniffiCallStatus,
                 makeCall: makeCall,
@@ -3031,7 +3084,10 @@ public protocol SecureSessionProtocol: AnyObject, Sendable {
     func `open`(ciphertext: Data) throws  -> Data
     
     /**
-     * The other device's identity key (X9.63). Pin it after first pairing.
+     * The other device's identity (65 bytes of P-256, then its 1952-byte
+     * ML-DSA key from a device on step 3). Pin it after first pairing. For a
+     * peer pinned by P-256 alone, a longer answer here is the pin to
+     * upgrade to: its first 65 bytes are the pinned key.
      */
     func peerIdentity()  -> Data
     
@@ -3121,7 +3177,10 @@ open func `open`(ciphertext: Data)throws  -> Data  {
 }
     
     /**
-     * The other device's identity key (X9.63). Pin it after first pairing.
+     * The other device's identity (65 bytes of P-256, then its 1952-byte
+     * ML-DSA key from a device on step 3). Pin it after first pairing. For a
+     * peer pinned by P-256 alone, a longer answer here is the pin to
+     * upgrade to: its first 65 bytes are the pinned key.
      */
 open func peerIdentity() -> Data  {
     return try!  FfiConverterData.lift(try! rustCall() {
@@ -7131,7 +7190,9 @@ public func FfiConverterTypeNewVault_lift(_ buf: RustBuffer) throws -> NewVault 
 public struct OfferInfo: Equatable, Hashable {
     public var purpose: SessionPurpose
     /**
-     * Identity key (X9.63) of the device showing the QR.
+     * P-256 identity key (X9.63, 65 bytes) of the device showing the QR.
+     * Its ML-DSA key comes in the handshake: pin `peer_identity()`, not
+     * this.
      */
     public var identity: Data
     public var sessionId: Data
@@ -7140,7 +7201,9 @@ public struct OfferInfo: Equatable, Hashable {
     // declare one manually.
     public init(purpose: SessionPurpose, 
         /**
-         * Identity key (X9.63) of the device showing the QR.
+         * P-256 identity key (X9.63, 65 bytes) of the device showing the QR.
+         * Its ML-DSA key comes in the handshake: pin `peer_identity()`, not
+         * this.
          */identity: Data, sessionId: Data) {
         self.purpose = purpose
         self.identity = identity
@@ -11295,6 +11358,17 @@ public func newKeysFinalize(deviceId: UInt8, oldPublicShares: Data, participants
 })
 }
 /**
+ * A fresh ML-DSA seed for this device's identity, made once and kept
+ * wrapped by the app (`IdentityKeyProvider::pq_seed`).
+ */
+public func newPqIdentitySeed() -> Data  {
+    return try!  FfiConverterData.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_new_pq_identity_seed(uniffiCallStatus
+    )
+})
+}
+/**
  * The string that is hashed for a quick-tier lookup: lowercase registrable
  * domain. Use it wherever hosts are compared so every platform agrees.
  */
@@ -11400,6 +11474,17 @@ public func openUnsyncedNote(key: DeviceKeyProvider, ownKey: Data, sealed: Data)
         FfiConverterTypeDeviceKeyProvider_lower(key),
         FfiConverterData.lower(ownKey),
         FfiConverterData.lower(sealed),uniffiCallStatus
+    )
+})
+}
+/**
+ * This device's own identity as its peers pin it (see `identity_bytes`).
+ */
+public func ownIdentity(identity: IdentityKeyProvider)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_own_identity(
+        FfiConverterTypeIdentityKeyProvider_lower(identity),uniffiCallStatus
     )
 })
 }
@@ -12156,6 +12241,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_new_keys_finalize() != 22758) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_func_new_pq_identity_seed() != 41942) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_func_normalize_host() != 3685) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -12178,6 +12266,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_open_unsynced_note() != 53140) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_own_identity() != 65303) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_parse_otpauth() != 25113) {
@@ -12360,6 +12451,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_method_identitykeyprovider_sign() != 23417) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_method_identitykeyprovider_pq_seed() != 63396) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_method_keyshare_device_id() != 15319) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -12444,7 +12538,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_method_securesession_open() != 36543) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_method_securesession_peer_identity() != 5223) {
+    if (uniffi_vulti_ffi_checksum_method_securesession_peer_identity() != 55763) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_securesession_purpose() != 46840) {

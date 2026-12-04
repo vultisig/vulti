@@ -450,11 +450,11 @@ class Engine(
      * Add vault with 1 device (SPEC.md 6.27): made here, with no network;
      * nothing is saved until [commitAlone]. [at] as for [hostSetup].
      */
-    fun prepareAlone(at: Located): AloneSetup = OneDevice.prepare(at, identity.publicKey())
+    fun prepareAlone(at: Located): AloneSetup = OneDevice.prepare(at, ownIdentity(identity))
 
     /** Restore on a new device ([RestoreOnNewDevice.prepare]), as this device (id 1). Nothing is saved. */
     fun prepareRestore(head: ByteArray, a: EmergencyKey, b: EmergencyKey, at: Located): RestoreOnNewDevice.Prepared =
-        RestoreOnNewDevice.prepare(head, a, b, at, identity.publicKey())
+        RestoreOnNewDevice.prepare(head, a, b, at, ownIdentity(identity))
 
     /**
      * Share host ("Phones: the `share` session"): [session] is the unlocked
@@ -832,9 +832,9 @@ class Engine(
             join = join.merging(s.rosterNames).with(me, myName)
             if (!two) join = join.with(peerId, null)
             listener.onJoin(join)
-            if (!roster.getValue(me).contentEquals(identity.publicKey())) throw ProtocolException("roster has the wrong key for this device")
-            if (!roster.getValue(1).contentEquals(hubSession.peerIdentity())) throw ProtocolException("roster has the wrong hub key")
-            if (roster.values.map { hex(it) }.toSet().size != roster.size) throw ProtocolException("roster keys are not distinct")
+            if (!Pins.same(roster.getValue(me), identity.publicKey())) throw ProtocolException("roster has the wrong key for this device")
+            if (!Pins.same(roster.getValue(1), hubSession.peerIdentity())) throw ProtocolException("roster has the wrong hub key")
+            if (roster.values.map { Pins.deviceOf(it) }.toSet().size != roster.size) throw ProtocolException("roster keys are not distinct")
 
             // Peer link 2 <-> 3, relayed by the host (steps 5-7); none with two devices.
             val peer = if (two) null else peerLink(s, roster)
@@ -865,6 +865,8 @@ class Engine(
             val keyShare = dkg.finalize(s.setupIds().sorted().map { dealings.getValue(it) }, shares)
             if (keyShare.deviceId().toInt() != me) throw ProtocolException("key share has the wrong id")
             sendVaultKey(keyShare)
+            // Kept with the identities the sessions showed (an older host's roster has 65-byte keys).
+            val pins = Pins.upgrade(roster, listOfNotNull(ownIdentity(identity), hubSession.peerIdentity(), peer?.peerIdentity()))
 
             // Vault (steps 11-12).
             pump(s) { s.vault != null }
@@ -893,14 +895,14 @@ class Engine(
             } catch (e: Throwable) { emergency?.destroy(); throw ProtocolException("malformed done") }
             try {
                 // With the key, the "key not checked" flag at this share's epoch, as on the host.
-                slot.save(VaultState(kept.toBytes(), roster, vaultBytes, VaultLog().toBytes(), join.heard(me),
+                slot.save(VaultState(kept.toBytes(), pins, vaultBytes, VaultLog().toBytes(), join.heard(me),
                     keyUnchecked = if (emergency != null) keyShare.epoch() else null, tcs = s.heardTcs(me)))
             } catch (e: Throwable) { emergency?.destroy(); throw e }
             listener.onJoin(join.completed())
             // The decoy vault the Mac made: the same share and roster, its own empty log. A Mac
             // that sends none leaves it to the vault's first unlock (VaultSession).
-            if (decoyBytes != null) decoySlot.save(VaultState(kept.toBytes(), roster, decoyBytes, VaultLog().toBytes()))
-            vaults.setMainIfNone(vaultBytes, roster)
+            if (decoyBytes != null) decoySlot.save(VaultState(kept.toBytes(), pins, decoyBytes, VaultLog().toBytes()))
+            vaults.setMainIfNone(vaultBytes, pins)
             conn?.close()
             if (emergency == null) {
                 // Three devices: the host's partial and this device's open the vault here, with no
@@ -951,14 +953,14 @@ class Engine(
             } else {
                 val peerQr = takePeer(s, "peer_offer").str("qr")
                 val info = readOffer(peerQr)
-                if (info.purpose != SessionPurpose.PAIR || !info.identity.contentEquals(roster.getValue(peerId))) {
+                if (info.purpose != SessionPurpose.PAIR || !Pins.same(info.identity, roster.getValue(peerId))) {
                     throw ProtocolException("peer offer is not from device $peerId")
                 }
                 val responder = SessionResponder(peerQr, identity, listOf(roster.getValue(peerId)))
                 relay(peerId, mapOf("t" to "peer_response", "response" to B64.encode(responder.response())))
                 peer = responder.complete(takePeer(s, "peer_finish").bytes("finish"))
             }
-            if (!peer.peerIdentity().contentEquals(roster.getValue(peerId))) throw ProtocolException("peer identity mismatch")
+            if (!Pins.same(peer.peerIdentity(), roster.getValue(peerId))) throw ProtocolException("peer identity mismatch")
             s.peer = peer
             s.peerInbox.toList().also { s.peerInbox.clear() }.forEach { s.handlePeer(it) }
             return peer
@@ -1085,7 +1087,7 @@ class Engine(
                             Role.SETUP -> idMap(devicesJson, if (devices == 2) setOf(1, 2) else setOf(1, 2, 3))
                             else -> rosterMap(devicesJson)
                         }.onEach { (_, k) ->
-                            if (k.size != 65 || k[0] != 4.toByte()) throw ProtocolException("bad identity key")
+                            if (!Pins.valid(k)) throw ProtocolException("bad identity key")
                         }
                         if (role == Role.SETUP && devices == 2) {
                             val members = (m["members"] as? List<*>)?.map { (it as? Number)?.toInt() }
@@ -1099,7 +1101,7 @@ class Engine(
                             if (keyId != EMERGENCY_ID && keyId != SPARE_ID) throw ProtocolException("bad key id")
                             oneDevice = m["one_device"] == true
                             val key = hostKey!!
-                            hostId = roster!!.entries.firstOrNull { it.value.contentEquals(key) }?.key
+                            hostId = roster!!.entries.firstOrNull { Pins.same(it.value, key) }?.key
                                 ?: throw ProtocolException("roster has the wrong hub key")
                             if (hostId == myId) throw ProtocolException("roster has the wrong hub key")
                         }
@@ -1220,7 +1222,8 @@ class Engine(
             val ch = open(qr, SessionPurpose.UNLOCK, state.others(), Tailnet.hubs(state.addrs[peerId].orEmpty(), peerLabel),
                 // The address in the code is the host's current one; the kept one is for a code without.
                 tailcat = tailcat.ifEmpty { null } ?: state.tcs[peerId], label = peerLabel)
-            if (!ch.session.peerIdentity().contentEquals(offer.identity)) throw ProtocolException("unknown device")
+            if (!Pins.same(ch.session.peerIdentity(), offer.identity)) throw ProtocolException("unknown device")
+            vaults.upgradePins(listOf(ch.session.peerIdentity(), ownIdentity(identity)), at.slot, at.decoy)
 
             // The first message says what the Mac's code was for: an unlock, Rename vault or Add device.
             var request: JsonObject
@@ -1318,6 +1321,7 @@ class Engine(
                     if (id == null || id == h) throw ProtocolException("unknown device")
                     if (guests.any { it.id == id }) throw ProtocolException("Scan with your third device")
                     g.id = id
+                    vaults.upgradePins(listOf(g.session.peerIdentity(), ownIdentity(identity)), slot, at.decoy)
                     g.send(mapOf("t" to "rename_request", "challenge" to B64.encode(challenge), "name" to newName, "host" to myName))
                     expect(g, "rename_ready")
                     guests += g
@@ -1382,8 +1386,8 @@ class Engine(
             val roster = s.roster!!
             // In a two-device vault the new device's id (3) was not in the roster before.
             if (roster.keys != state.roster.keys + lost ||
-                !roster.getValue(h).contentEquals(state.roster.getValue(h)) || !roster.getValue(me).contentEquals(state.roster.getValue(me)) ||
-                roster.values.map { hex(it) }.toSet().size != 3) throw ProtocolException("roster mismatch")
+                !Pins.same(roster.getValue(h), state.roster.getValue(h)) || !Pins.same(roster.getValue(me), state.roster.getValue(me)) ||
+                roster.values.map { Pins.deviceOf(it) }.toSet().size != 3) throw ProtocolException("roster mismatch")
             join = join.with(lost, s.rosterNames[lost])
             listener.onJoin(join)
 
@@ -1416,7 +1420,9 @@ class Engine(
             // 9. Save when the host has. Never in the decoy vault (the host fails the run before this anyway).
             pump(s) { s.commit }
             if (!at.isDecoy) {
-                vaults.reshared(at, share.toBytes(), roster)
+                // Never a shorter pin than this device had, nor than the sessions showed.
+                val pins = Pins.upgrade(Pins.upgrade(roster, state.roster.values), listOf(ownIdentity(identity), peer.peerIdentity()))
+                vaults.reshared(at, share.toBytes(), pins)
                 join.heard(me)[lost]?.let { at.slot.setName(lost, it) }
                 at.slot.setTcs(s.rosterTcs)
             }
@@ -1441,7 +1447,7 @@ class Engine(
             val offer = offerOf(qr)
             val hub = open(qr, SessionPurpose.RESHARE, null, tailcat = tailcat)
             val hubSession = hub.session
-            if (!hubSession.peerIdentity().contentEquals(offer.identity)) throw ProtocolException("unknown device")
+            if (!Pins.same(hubSession.peerIdentity(), offer.identity)) throw ProtocolException("unknown device")
             send(confirmed())
 
             // 2. The lost device's id.
@@ -1456,9 +1462,9 @@ class Engine(
             val roster = s.roster!!
             val h = s.hostId
             val other = s.otherDealer
-            if (!roster.getValue(me).contentEquals(identity.publicKey())) throw ProtocolException("roster has the wrong key for this device")
+            if (!Pins.same(roster.getValue(me), identity.publicKey())) throw ProtocolException("roster has the wrong key for this device")
             // Two keys after a recovery in a two-device vault (the third id has no device).
-            if (roster.values.map { hex(it) }.toSet().size != roster.size) throw ProtocolException("roster keys are not distinct")
+            if (roster.values.map { Pins.deviceOf(it) }.toSet().size != roster.size) throw ProtocolException("roster keys are not distinct")
             val oldPublic = s.publicShares!!
             join = join.merging(s.rosterNames - me).with(h, null).with(other, null)
             listener.onJoin(join)
@@ -1673,6 +1679,7 @@ class Engine(
             val s = state.idOf(gS.session.peerIdentity())
             if (s == null || s == h) throw ProtocolException("unknown device")
             gS.id = s
+            vaults.upgradePins(listOf(gS.session.peerIdentity(), ownIdentity(identity)), at.slot, at.decoy)
             val lost = 6 - h - s
             join = join.with(s, state.names[s]).copy(newcomer = lost)
             listener.onJoin(join)
@@ -1686,7 +1693,7 @@ class Engine(
             stopHosting()
             val confirmed = expect(gN, "confirmed")
             val newKey = gN.session.peerIdentity()
-            if (newKey.contentEquals(identity.publicKey()) || newKey.contentEquals(state.roster.getValue(s))) {
+            if (Pins.same(newKey, identity.publicKey()) || Pins.same(newKey, state.roster.getValue(s))) {
                 throw ProtocolException("Scan with the new device")
             }
             gN.id = lost
@@ -1698,7 +1705,8 @@ class Engine(
 
             // 3. The new roster and the key shares as they are now. From here
             // the guests' relayed messages go straight to each other (step 4).
-            val roster = state.roster + (lost to newKey)
+            // With this device's and the other device's identities as the sessions show them (upgraded pins).
+            val roster = Pins.upgrade(state.roster, listOf(ownIdentity(identity), gS.session.peerIdentity())) + (lost to newKey)
             val current = KeyShare.fromBytes(state.share)
             val oldPublic = current.publicShares()
             gS.relayTo = gN
@@ -1775,14 +1783,14 @@ class Engine(
             stopHosting()
             val newTc = Tailcat.parse(expect(gN, "confirmed")["tc"])
             val newKey = gN.session.peerIdentity()
-            if (newKey.contentEquals(identity.publicKey()) || state.roster.values.any { it.contentEquals(newKey) }) {
+            if (Pins.same(newKey, identity.publicKey()) || state.roster.values.any { Pins.same(it, newKey) }) {
                 throw ProtocolException("Scan with the new device")
             }
             gN.id = lost
             gN.send(mapOf("t" to "assigned", "device_id" to lost))
             listener.onAddWorking()
 
-            val roster = state.roster + (lost to newKey)
+            val roster = Pins.upgrade(state.roster, listOf(ownIdentity(identity))) + (lost to newKey)
             val current = KeyShare.fromBytes(state.share)
             val oldPublic = current.publicShares()
             // A one-device vault: the new set is a two-device vault's, 1, 2 and a new key 4 (SPEC.md 6.27).
@@ -1862,6 +1870,7 @@ class Engine(
                 if (id == null || id == h || id !in participants) throw ProtocolException("unknown device")
                 if (id in byId) throw ProtocolException("Scan with your third device")
                 g.id = id
+                vaults.upgradePins(listOf(g.session.peerIdentity(), ownIdentity(identity)), at.slot, at.decoy)
                 g.send(mapOf("t" to "emergency_request", "challenge" to B64.encode(challenge), "host" to myName))
                 expect(g, "emergency_ready")
                 byId[id] = g
@@ -2010,7 +2019,8 @@ class Engine(
             val me = if (two) SetupSession.twoDevices(1u, setupId) else SetupSession(1u, setupId)
             // Two devices: the emergency key's session (id 4), in memory only.
             val key = if (two) SetupSession.twoDevices(EMERGENCY_ID.toUByte(), setupId) else null
-            val myKey = identity.publicKey()
+            // This device's identity as the others pin it (P-256 and ML-DSA).
+            val myKey = ownIdentity(identity)
             var join = JoinProgress(devices = if (two) 2 else 3).with(1, myName)
             listener.onJoin(join)
             listenForGuests()
@@ -2023,7 +2033,7 @@ class Engine(
                 val g = acceptGuest()
                 val confirmed = expect(g, "confirmed")
                 val peer = g.session.peerIdentity()
-                if (peer.contentEquals(myKey) || joined.any { it.session.peerIdentity().contentEquals(peer) }) {
+                if (Pins.same(peer, myKey) || joined.any { Pins.same(it.session.peerIdentity(), peer) }) {
                     throw ProtocolException("device already paired")
                 }
                 g.id = id
@@ -2189,6 +2199,7 @@ class Engine(
             vault.unlock(share.publicShares(), listOf(mine, answer.bytes("partial")))
             send(mapOf("t" to "partial", "partial" to B64.encode(mine)))
             slot.remember(peerId, peerName, Tailnet.parse(answer["addrs"]), Tailcat.parse(answer["tc"]))
+            vaults.upgradePins(listOf(ch.session.peerIdentity(), ownIdentity(identity)), slot, session.decoySlot)
             session.note("unlock", peerName)
             return Outcome.Linked(Link(ch, events, peerName, session, config.pingMs, config.deadMs, { stopHosting() }, peerId = peerId))
         }
@@ -2264,7 +2275,7 @@ class Engine(
             // One of this vault's own devices that still holds it (`holds`, its
             // main vault's mark; missing from a version before this). One that
             // deleted the vault is asked about like a new phone.
-            if (session.slot.state?.roster?.values?.any { it.contentEquals(peer) } == true &&
+            if (session.slot.state?.roster?.values?.any { Pins.same(it, peer) } == true &&
                 (hello["holds"] as? String)?.let { it == vaultMark(session.vaultBytes) } != false) {
                 send(mapOf("t" to "share_denied"))
                 conn?.close()
@@ -2294,7 +2305,9 @@ class Engine(
                     // Any saves are ignored: they were made for no one's vault.
                     SharedMember(newEntryId(), name, "phone", key, peer, 0u, nowSeconds().toULong()).also { session.addMember(it) }
                 }
-                known != null && known.identity.contentEquals(peer) -> {
+                known != null && Pins.same(known.identity, peer) -> {
+                    // A member pinned by P-256 alone that now shows its ML-DSA key: pinned with both from here on.
+                    if (peer.size > known.identity.size && Pins.valid(peer)) session.updateMemberIdentity(known.id, peer)
                     session.takeIn(savesOf(hello), from = known.name)
                     // The same device with a new quick key (moved out of StrongBox): sealed to the new one.
                     if (known.key.contentEquals(key)) known else known.copy(key = key).also { session.updateMemberKey(known.id, key) }
@@ -2503,8 +2516,8 @@ class Engine(
             }
             val roster = pkg.roster.mapKeys { it.key.toInt() }
             // Two or three devices: a two-device vault's roster has two (SPEC.md 6.21).
-            if (roster.keys.size < 2 || !roster.keys.all { it in 1..3 } || roster.values.any { it.size != 65 || it[0] != 4.toByte() } ||
-                roster.values.none { it.contentEquals(ch.session.peerIdentity()) }) throw ProtocolException("bad package")
+            if (roster.keys.size < 2 || !roster.keys.all { it in 1..3 } || roster.values.any { !Pins.valid(it) } ||
+                roster.values.none { Pins.same(it, ch.session.peerIdentity()) }) throw ProtocolException("bad package")
             Vault.fromBytes(pkg.vault).unlockChallenge() // parses and is usable
             // This device's own vault is not shared with it.
             if (vaults.mainVault()?.contentEquals(pkg.vault) == true) {
@@ -2527,6 +2540,8 @@ class Engine(
             }
             // The share code's tailcat address: automatic sync dials it from any network (vulti-agent on a server).
             Tailcat.parse(tailcat)?.let { try { vaults.rememberMemberTc(ch.session.peerIdentity(), it) } catch (_: Exception) {} }
+            // The owner device's identity as the session showed it.
+            vaults.upgradePins(listOf(ch.session.peerIdentity()))
             // The host may have given up waiting: what was accepted stays.
             try { send(mapOf("t" to "share_done")) } catch (_: Exception) {}
             conn?.close()
@@ -2539,6 +2554,10 @@ class Engine(
         ): Outcome {
             val slot = at.slot
             slot.remember(peerId, peerName, peerAddrs, peerTc)
+            // Pins upgraded: the peer's and this device's identities as the session shows them, and
+            // those a locked automatic sync of the main vault upgraded beside it meanwhile.
+            val kept = if (!at.isDecoy && vaults.isMain(vault.toBytes())) vaults.mainRoster()?.roster?.values.orEmpty() else emptyList()
+            vaults.upgradePins(listOf(ch.session.peerIdentity(), ownIdentity(identity)) + kept, slot, at.decoy)
             val log = VaultLog.fromBytes(slot.state!!.log)
             // Locked saves join the log before the first reconcile, which waits for the peer's delta.
             // They belong to the main vault, which the decoy vault never is.

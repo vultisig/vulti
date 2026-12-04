@@ -46,7 +46,7 @@ enum ShareHost {
             // One of this vault's own devices that still holds it (`holds`,
             // its main vault's mark; missing from a version before this). One
             // that deleted the vault is asked about like a new phone.
-            if device.session.stored.roster.values.contains(peer),
+            if device.session.stored.roster.holds(peer),
                (hello["holds"] as? String).map({ $0 == ShareOps.mark((try? device.session.stored.vault.toBytes()) ?? Data()) }) ?? true {
                 try? ch.send(["t": "share_denied"])
                 ch.closeSoon()
@@ -80,7 +80,9 @@ enum ShareHost {
                                                                        identity: peer, uid: 0))
                 joined = true
             } else if let m = state.members.first(where: { $0.id == memberId }), !m.identity.isEmpty,
-                      m.identity == peer, m.key == key || ShareOps.isDeviceKey(key) {
+                      Pin.same(m.identity, peer), m.key == key || ShareOps.isDeviceKey(key) {
+                // Pinned by P-256 alone (from before the ML-DSA keys): the whole identity now.
+                await device.upgradePin(peer)
                 let saves = ((hello["saves"] as? [Any]) ?? []).prefix(ShareOps.maxSaves)
                     .compactMap { ($0 as? String).flatMap { Data(base64Encoded: $0) } }
                 try await device.takeIn(saves, from: m.name)
@@ -148,13 +150,13 @@ enum ShareGuest {
         let membership = member.membership()
         // A member reaches only its own owner's devices.
         let pinned = membership.map { m in m.roster.sorted { $0.key < $1.key }.map(\.value) }
-        if let pinned, !pinned.contains(info.identity) { throw VultiError.UnknownDevice }
+        if let pinned, !pinned.contains(where: { Pin.same($0, info.identity) }) { throw VultiError.UnknownDevice }
         let responder = try SessionResponder(qr: qr, identity: identity, allowedPeers: pinned)
         let ch = try await HostConnector.connect(locator: locator, sid: info.sessionId,
                                                  response: responder.response(),
                                                  complete: { try responder.complete(finishMessage: $0) })
         do {
-            guard ch.session.peerIdentity() == info.identity else { throw ProtocolError.mismatch("host identity") }
+            guard Pin.same(ch.session.peerIdentity(), info.identity) else { throw ProtocolError.mismatch("host identity") }
             let queued = membership == nil ? [] : member.queuedSaves()
             try ch.send(["t": "share_hello", "name": name, "key": Wire.b64(ownKey),
                          "member": membership?.member ?? "", "mark": membership?.mark ?? "",
@@ -210,6 +212,8 @@ enum ShareGuest {
             if !moving { member.removeItems(queued.map(\.url)) }
             // The share code's tailcat address: automatic sync dials it from any network.
             member.rememberMemberTc(locator.tailcat?.address, identity: info.identity)
+            // The owner's device, pinned by P-256 alone: its whole identity now.
+            member.upgradeOwnerPin(ch.session.peerIdentity())
             try ch.send(["t": "share_done"])
             ch.closeSoon()
             return membership == nil || moving ? .shared(from: package.from) : .updated(from: package.from)

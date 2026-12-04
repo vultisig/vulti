@@ -12,6 +12,7 @@ package com.vulti.desktop.core
 
 import com.vulti.engine.B64
 import com.vulti.engine.JoinProgress
+import com.vulti.engine.Pins
 import com.vulti.engine.Located
 import com.vulti.engine.ProtocolException
 import com.vulti.engine.Tailcat
@@ -31,6 +32,7 @@ import uniffi.vulti_ffi.SetupSession
 import uniffi.vulti_ffi.VaultLog
 import uniffi.vulti_ffi.createVaultUnlocked
 import uniffi.vulti_ffi.decoyEntry
+import uniffi.vulti_ffi.ownIdentity
 import java.security.SecureRandom
 
 interface SetupListener {
@@ -74,7 +76,8 @@ class SetupHost(
             val me = if (twoDevices) SetupSession.twoDevices(1u, setupId) else SetupSession(1u, setupId)
             // Two devices: the emergency key's own session, here, in memory.
             val key = if (twoDevices) SetupSession.twoDevices(EMERGENCY.toUByte(), setupId) else null
-            val myKey = identity.publicKey()
+            // This computer's identity as the phones pin it (P-256 and ML-DSA).
+            val myKey = ownIdentity(identity)
             var join = JoinProgress().with(1, myName)
             host.listen()
 
@@ -88,7 +91,7 @@ class SetupHost(
                 val g = host.accept()
                 val confirmed = host.expect(g, "confirmed")
                 val peer = g.peerIdentity
-                if (peer.contentEquals(myKey) || phones.any { it.peerIdentity.contentEquals(peer) }) {
+                if (Pins.same(peer, myKey) || phones.any { Pins.same(it.peerIdentity, peer) }) {
                     throw ProtocolException("device already paired")
                 }
                 g.id = id

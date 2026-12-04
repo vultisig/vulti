@@ -12,6 +12,7 @@ import com.vulti.desktop.core.JmdnsAdvertiser
 import com.vulti.desktop.core.JmdnsHubFinder
 import com.vulti.desktop.core.JmdnsSyncAdvertiser
 import com.vulti.desktop.core.JmdnsSyncBrowser
+import com.vulti.desktop.platform.common.PqSeedBlob
 import com.vulti.desktop.platform.common.SoftIdentityKey
 import com.vulti.desktop.platform.dev.FileSecretStore
 import com.vulti.desktop.platform.dev.SoftwareDeviceKey
@@ -57,7 +58,7 @@ class RemoteAgent(
     init { Fs.ensureDir(dir) }
 
     private val secrets = FileSecretStore(dir.resolve("secrets"))
-    private val identity = loadKeyPair(secrets, "identity.key").let { (k, pub) -> SoftIdentityKey(pub, k) }
+    private val identity = loadKeyPair(secrets, "identity.key").let { (k, pub) -> SoftIdentityKey(pub, k, PqSeedBlob.loadOrCreate(secrets, "identity-pq.key")) }
     /** No hardware and no user on a server: a software key, opened for each call. */
     private val key = loadKeyPair(secrets, "device.key").let { (k, pub) -> SoftwareDeviceKey(k, pub) }
     val store = DesktopStore(dir.resolve("store"))

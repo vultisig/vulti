@@ -1015,9 +1015,14 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func enterUnlocked(_ stored: StoredVault, _ unlocked: UnlockedVault, outcome: UnlockOutcome?,
+    func enterUnlocked(_ opened: StoredVault, _ unlocked: UnlockedVault, outcome: UnlockOutcome?,
                                grant: AuthGrant?, _ id: Int) async throws {
         let store = self.store
+        // This device's own pin, if from before the ML-DSA keys: its whole
+        // identity, as its peers pin it now.
+        var upgraded = opened
+        if let identity, let own = try? ownIdentity(identity: identity) { upgraded = store.upgradePin(own, in: opened) }
+        let stored = upgraded
         // Only the main vault feeds the quick store, and takes the saves
         // made while locked.
         // A device has one real vault, and it is the one Get and Add use.
@@ -1059,7 +1064,8 @@ final class AppModel: ObservableObject {
         if outcome == nil { server?.stop() }
         server = nil
         device = d
-        self.stored = stored
+        // As the session opened it: with any pin upgraded at the start.
+        self.stored = d.session.stored
         recentUsed = mergedRecent(store.recent(stored))
         deviceId = stored.deviceId
         vaultName = stored.name
@@ -1076,7 +1082,7 @@ final class AppModel: ObservableObject {
         if let t = pendingCode { pendingCode = nil; codeDraft = CodeDraft(totp: t) }
         if !pendingFiles.isEmpty { let f = pendingFiles; pendingFiles = []; Task { await offerFiles(f) } }
         refreshShareAccounts()
-        unlockedForAutoSync(d, stored)
+        unlockedForAutoSync(d, d.session.stored)
     }
 
     private func refresh() {
@@ -1234,6 +1240,7 @@ final class AppModel: ObservableObject {
                     outcome.channel.close()
                     return
                 }
+                await device.upgradePin(outcome.channel.session.peerIdentity())
                 device.attachLink(channel: outcome.channel, peerId: outcome.peerId, peerName: outcome.peerName)
                 // The listener lives as long as the link.
                 self.moreLinkServers.append(server)

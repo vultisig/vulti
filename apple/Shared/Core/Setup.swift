@@ -84,7 +84,7 @@ enum SetupHost {
         let now = VaultOps.now()
         let record = try decoyEntry(state: DecoyState(vault: try decoy.toBytes(), ids: [], createdAt: now, updatedAt: now))
         log.add(sealed: try created.unlocked.sealEntry(vault: vault, entry: record))
-        let stored = StoredVault(name: name, slot: slot, deviceId: 1, roster: [1: try identity.publicKey()], vault: vault,
+        let stored = StoredVault(name: name, slot: slot, deviceId: 1, roster: [1: try ownIdentity(identity: identity)], vault: vault,
                                  share: share, log: log, decoySlot: decoySlot)
         return Alone(result: Result(stored: stored, unlocked: created.unlocked, emergency: key, spare: spare,
                                     picture: picture, sealedSpare: sealedSpare), decoy: decoy)
@@ -114,7 +114,7 @@ enum SetupHost {
             // Two devices: the emergency key's session, run here.
             let keySession = two ? try SetupSession.twoDevices(deviceId: emergencyDeviceId(), context: setupId) : nil
             let k = emergencyDeviceId()
-            let myIdentity = try identity.publicKey()
+            let myIdentity = try ownIdentity(identity: identity)
             let guestIds: [UInt8] = two ? [2] : [2, 3]
 
             // Steps 1-3: pair the guests in turn.
@@ -137,8 +137,8 @@ enum SetupHost {
                 abort.add(ch)
                 let confirmed = try await ch.next("confirmed")
                 let peer = ch.session.peerIdentity()
-                guard peer != myIdentity, !channels.filter({ $0.key != slot }).values
-                    .contains(where: { $0.session.peerIdentity() == peer }) else {
+                guard !Pin.same(peer, myIdentity), !channels.filter({ $0.key != slot }).values
+                    .contains(where: { Pin.same($0.session.peerIdentity(), peer) }) else {
                     throw ProtocolError.mismatch("device already paired")
                 }
                 join = join.with(slot, confirmed["name"] as? String)
@@ -355,8 +355,8 @@ enum SetupGuest {
                                                  response: responder.response(),
                                                  complete: { try responder.complete(finishMessage: $0) })
         do {
-            let myIdentity = try identity.publicKey()
-            guard ch.session.peerIdentity() == info.identity else { throw ProtocolError.mismatch("host identity") }
+            let myIdentity = try ownIdentity(identity: identity)
+            guard Pin.same(ch.session.peerIdentity(), info.identity) else { throw ProtocolError.mismatch("host identity") }
 
             // Step 1: nothing to confirm; this device's name for the picture.
             var confirmed: JSON = ["t": "confirmed"]
@@ -396,7 +396,9 @@ enum SetupGuest {
             }
             guard roster[1] == ch.session.peerIdentity() else { throw ProtocolError.mismatch("roster host key") }
             guard roster[me] == myIdentity else { throw ProtocolError.mismatch("roster own key") }
-            guard Set(roster.values).count == devices.count else { throw ProtocolError.mismatch("duplicate keys in roster") }
+            guard roster.values.allSatisfy(Pin.valid), Pin.distinct(roster.values) else {
+                throw ProtocolError.mismatch("duplicate keys in roster")
+            }
             join = join.merging(JoinProgress.parse(rosterMsg["names"]))
             tcs.merge(Tailcat.addresses(rosterMsg["tcs"])) { _, new in new }
             if !two { join = join.with(other, nil) }

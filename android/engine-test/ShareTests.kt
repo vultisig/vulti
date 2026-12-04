@@ -68,14 +68,14 @@ fun shareTest(net: LocalNet) {
     val ms = m.vaults.membership()
     check(ms != null && m.vaults.isMember() && m.vaults.sharedVault()!!.contentEquals(hub.vault.toBytes()) && !m.vaults.hasMain() && ms.key.contentEquals(m.key.publicKey) &&
         ms.mark == vaultMark(hub.vault.toBytes()) && ms.from == "Owner A" && ms.roster.keys == setOf(1, 2, 3) &&
-        ms.roster.getValue(2).contentEquals(a.identity.publicKey()) && ms.roster.getValue(1).contentEquals(hub.identity.publicKey()) &&
+        ms.roster.getValue(2).contentEquals(ownIdentity(a.identity)) && ms.roster.getValue(1).contentEquals(ownIdentity(hub.identity)) &&
         m.store.slotCount == slotsM, "share: the membership is stored beside the main vault's files (published vault, roster, mark), never in a slot")
     val mj = Json.parseObject(String(m.store.membership!!))
     check(mj.keys == setOf("v", "member", "from", "seq", "key", "roster", "mark", "version") && mj["v"] == 1L && (mj["mark"] as String).length == 16 &&
         (mj["version"] as Long) > 0,
         "share: the membership file has the document's fields (no owner on a phone; the package's version)")
     val phoneMember = a.vault!!.sharedState().members.firstOrNull { it.kind == "phone" }
-    check(phoneMember != null && phoneMember.name == "Pixel M" && phoneMember.identity.contentEquals(m.identity.publicKey()) &&
+    check(phoneMember != null && phoneMember.name == "Pixel M" && phoneMember.identity.contentEquals(ownIdentity(m.identity)) &&
         phoneMember.key.contentEquals(m.key.publicKey) && phoneMember.uid == 0u && phoneMember.id == ms!!.member && phoneMember.id.length == 32 &&
         a.vault!!.sharedState().members.any { it.id == macMember.id }, "share: the new member is in the state: name, phone, its device key and identity; the Mac account stays")
     check(eventually { b.vault!!.sharedState().members.size == 2 }, "share: and on the other phone")
@@ -441,8 +441,8 @@ fun autoSyncTest(net: LocalNet) {
     check(setUp && hH == Outcome.AddedDevice(1) && hS == Outcome.Added && hN == Outcome.AddedHere(1),
         "auto: a vault on three phones, C as device 1 ($hH / $hS / $hN)")
     val rosters = listOf(a, b, c).map { it.vaults.mainRoster() }
-    check(rosters.all { r -> r != null && r.roster.keys == setOf(1, 2, 3) && r.roster.getValue(1).contentEquals(c.identity.publicKey()) &&
-        r.roster.getValue(2).contentEquals(a.identity.publicKey()) && r.roster.getValue(3).contentEquals(b.identity.publicKey()) } &&
+    check(rosters.all { r -> r != null && r.roster.keys == setOf(1, 2, 3) && r.roster.getValue(1).contentEquals(ownIdentity(c.identity)) &&
+        r.roster.getValue(2).contentEquals(ownIdentity(a.identity)) && r.roster.getValue(3).contentEquals(ownIdentity(b.identity)) } &&
         Json.parseObject(String(a.store.mainRoster!!)).keys == setOf("v", "roster", "seq", "seen"),
         "auto: each phone keeps its main vault's roster (public keys) beside the main vault, written when the vault is saved, with when")
 
@@ -656,7 +656,7 @@ fun autoSyncTest(net: LocalNet) {
     // ---- a stranger (unpinned) is refused ----
     val s = Device("Stranger", net)
     s.store.main = c.store.main
-    s.store.mainRoster = MainRoster(mapOf(1 to SoftwareIdentity().publicKey(), 2 to a.identity.publicKey(), 3 to s.identity.publicKey())).toBytes()
+    s.store.mainRoster = MainRoster(mapOf(1 to ownIdentity(SoftwareIdentity()), 2 to ownIdentity(a.identity), 3 to ownIdentity(s.identity))).toBytes()
     val devicesBefore = a.vault!!.contents.devices.size
     s.auto.start()
     Thread.sleep(1_000)

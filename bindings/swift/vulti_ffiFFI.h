@@ -264,6 +264,13 @@ typedef void (*UniffiCallbackInterfaceIdentityKeyProviderMethod1)(uint64_t, Rust
     );
 
 #endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_IDENTITY_KEY_PROVIDER_METHOD2
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_IDENTITY_KEY_PROVIDER_METHOD2
+typedef void (*UniffiCallbackInterfaceIdentityKeyProviderMethod2)(uint64_t, RustBuffer* _Nonnull, 
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
 #ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_DEVICE_KEY_PROVIDER
 #define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_DEVICE_KEY_PROVIDER
 typedef struct UniffiVTableCallbackInterfaceDeviceKeyProvider {
@@ -280,6 +287,7 @@ typedef struct UniffiVTableCallbackInterfaceIdentityKeyProvider {
     UniffiCallbackInterfaceClone _Nonnull uniffiClone;
     UniffiCallbackInterfaceIdentityKeyProviderMethod0 _Nonnull publicKey;
     UniffiCallbackInterfaceIdentityKeyProviderMethod1 _Nonnull sign;
+    UniffiCallbackInterfaceIdentityKeyProviderMethod2 _Nonnull pqSeed;
 } UniffiVTableCallbackInterfaceIdentityKeyProvider;
 
 #endif
@@ -474,6 +482,11 @@ RustBuffer uniffi_vulti_ffi_fn_method_identitykeyprovider_public_key(uint64_t pt
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_IDENTITYKEYPROVIDER_SIGN
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_IDENTITYKEYPROVIDER_SIGN
 RustBuffer uniffi_vulti_ffi_fn_method_identitykeyprovider_sign(uint64_t ptr, RustBuffer message, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_IDENTITYKEYPROVIDER_PQ_SEED
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_IDENTITYKEYPROVIDER_PQ_SEED
+RustBuffer uniffi_vulti_ffi_fn_method_identitykeyprovider_pq_seed(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_KEYSHARE
@@ -1258,6 +1271,12 @@ uint32_t uniffi_vulti_ffi_fn_func_min_passphrase_length(RustCallStatus *_Nonnull
 uint64_t uniffi_vulti_ffi_fn_func_new_keys_finalize(uint8_t device_id, RustBuffer old_public_shares, RustBuffer participants, RustBuffer dealings, RustBuffer shares_for_me, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_NEW_PQ_IDENTITY_SEED
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_NEW_PQ_IDENTITY_SEED
+RustBuffer uniffi_vulti_ffi_fn_func_new_pq_identity_seed(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_NORMALIZE_HOST
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_NORMALIZE_HOST
 RustBuffer uniffi_vulti_ffi_fn_func_normalize_host(RustBuffer host, RustCallStatus *_Nonnull out_status
@@ -1296,6 +1315,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_open_site_url(RustBuffer host, RustBuffer lo
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_OPEN_UNSYNCED_NOTE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_OPEN_UNSYNCED_NOTE
 RustBuffer uniffi_vulti_ffi_fn_func_open_unsynced_note(uint64_t key, RustBuffer own_key, RustBuffer sealed, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_OWN_IDENTITY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_OWN_IDENTITY
+RustBuffer uniffi_vulti_ffi_fn_func_own_identity(uint64_t identity, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PARSE_OTPAUTH
@@ -2032,6 +2056,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_new_keys_finalize(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_NEW_PQ_IDENTITY_SEED
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_NEW_PQ_IDENTITY_SEED
+uint16_t uniffi_vulti_ffi_checksum_func_new_pq_identity_seed(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_NORMALIZE_HOST
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_NORMALIZE_HOST
 uint16_t uniffi_vulti_ffi_checksum_func_normalize_host(void
@@ -2077,6 +2107,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_open_site_url(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_OPEN_UNSYNCED_NOTE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_OPEN_UNSYNCED_NOTE
 uint16_t uniffi_vulti_ffi_checksum_func_open_unsynced_note(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_OWN_IDENTITY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_OWN_IDENTITY
+uint16_t uniffi_vulti_ffi_checksum_func_own_identity(void
     
 );
 #endif
@@ -2437,6 +2473,12 @@ uint16_t uniffi_vulti_ffi_checksum_method_identitykeyprovider_public_key(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_IDENTITYKEYPROVIDER_SIGN
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_IDENTITYKEYPROVIDER_SIGN
 uint16_t uniffi_vulti_ffi_checksum_method_identitykeyprovider_sign(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_IDENTITYKEYPROVIDER_PQ_SEED
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_IDENTITYKEYPROVIDER_PQ_SEED
+uint16_t uniffi_vulti_ffi_checksum_method_identitykeyprovider_pq_seed(void
     
 );
 #endif

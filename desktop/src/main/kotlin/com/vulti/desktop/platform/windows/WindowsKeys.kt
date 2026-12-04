@@ -56,6 +56,7 @@ import com.vulti.desktop.platform.DeviceKey
 import com.vulti.desktop.platform.KeyProtection
 import com.vulti.desktop.platform.SecretStore
 import com.vulti.desktop.platform.common.Ec
+import com.vulti.desktop.platform.common.PqSeedBlob
 import com.vulti.desktop.platform.common.KeyWindow
 import com.vulti.desktop.platform.common.wipe
 import uniffi.vulti_ffi.IdentityKeyProvider
@@ -210,7 +211,8 @@ internal object WindowsKeys {
 
     fun identity(secrets: SecretStore): WindowsIdentityKey {
         val (k, _) = load(secrets, "identitykey.provider", NCrypt.ECDSA_P256, IDENTITY_KEY_NAME) { selfTestSign(it) }
-        return WindowsIdentityKey(k)
+        // The ML-DSA seed: a software key, its own DPAPI-sealed secret beside the CNG key's record.
+        return WindowsIdentityKey(k, PqSeedBlob.loadOrCreate(secrets))
     }
 
     /** One agreement with a throwaway software peer, compared with the peer's side of it. */
@@ -260,9 +262,10 @@ internal class WindowsDeviceKey(private val k: CngKey, private val order: RawOrd
     }
 }
 
-internal class WindowsIdentityKey(private val k: CngKey) : IdentityKeyProvider {
+internal class WindowsIdentityKey(private val k: CngKey, private val seed: ByteArray) : IdentityKeyProvider {
     val protection: KeyProtection get() = k.protection
     override fun publicKey(): ByteArray = k.publicKey.copyOf()
+    override fun pqSeed(): ByteArray = seed.copyOf()
 
     @Synchronized override fun sign(message: ByteArray): ByteArray = try {
         signWith(k, message)

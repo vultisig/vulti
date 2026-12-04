@@ -169,7 +169,7 @@ fun hubAddDevice(hub: TestHub, survivor: Device, newPhone: Device, qrName: Strin
     val pN = hub.opened.next()
     hub.expect(pN, "confirmed")
     val newKey = pN.session.peerIdentity()
-    if (newKey.contentEquals(hub.identity.publicKey()) || newKey.contentEquals(hub.roster.getValue(s))) error("not a new phone")
+    if (newKey.contentEquals(ownIdentity(hub.identity)) || newKey.contentEquals(hub.roster.getValue(s))) error("not a new phone")
     pN.id = lost
     pN.send(mapOf("t" to "assigned", "device_id" to lost))
 
@@ -285,7 +285,7 @@ fun addDeviceTest(net: LocalNet) {
     val added = newPhone.stored("main")!!
     val kept2 = a.stored("main")!!
     check(added.deviceId == 3 && kept2.deviceId == 2, "add device: the new phone took the lost phone's id")
-    check(sameRoster(hub.roster, kept2.roster) && sameRoster(hub.roster, added.roster) && hub.roster.getValue(3).contentEquals(newPhone.identity.publicKey()) &&
+    check(sameRoster(hub.roster, kept2.roster) && sameRoster(hub.roster, added.roster) && hub.roster.getValue(3).contentEquals(ownIdentity(newPhone.identity)) &&
         hub.roster.getValue(1).contentEquals(oldRoster.getValue(1)) && hub.roster.getValue(2).contentEquals(oldRoster.getValue(2)),
         "add device: all three hold the new roster, with only the lost phone's key changed")
     val shares = listOf(hub.share, KeyShare.fromBytes(kept2.share), KeyShare.fromBytes(added.share))
@@ -367,8 +367,8 @@ fun addDeviceTest(net: LocalNet) {
     val m = standIn.stored("main")!!
     val p2 = a.stored("main")!!
     val p3 = newPhone.stored("main")!!
-    check(sameRoster(m.roster, p2.roster) && sameRoster(m.roster, p3.roster) && m.roster.getValue(1).contentEquals(standIn.identity.publicKey()) &&
-        m.roster.getValue(2).contentEquals(a.identity.publicKey()) && m.roster.getValue(3).contentEquals(newPhone.identity.publicKey()),
+    check(sameRoster(m.roster, p2.roster) && sameRoster(m.roster, p3.roster) && m.roster.getValue(1).contentEquals(ownIdentity(standIn.identity)) &&
+        m.roster.getValue(2).contentEquals(ownIdentity(a.identity)) && m.roster.getValue(3).contentEquals(ownIdentity(newPhone.identity)),
         "add device hosted by a phone: all three hold the roster with the replacement as device 1")
     val shares2 = listOf(m, p2, p3).map { KeyShare.fromBytes(it.share) }
     check(shares2.all { it.epoch() == epoch + 2u && it.vaultPublicKey().contentEquals(key) } && shares2.map { it.deviceId().toInt() } == listOf(1, 2, 3),
@@ -707,7 +707,7 @@ fun emergencyTest(net: LocalNet) {
         "add device with the key: no first code, the new device takes the lower free id ($step / $aH / $aN)")
     val sN = n.stored("main")!!
     val sB2 = b.stored("main")!!
-    check(sameRoster(sN.roster, sB2.roster) && sN.roster.getValue(1).contentEquals(n.identity.publicKey()) &&
+    check(sameRoster(sN.roster, sB2.roster) && sN.roster.getValue(1).contentEquals(ownIdentity(n.identity)) &&
         listOf(sN, sB2).map { KeyShare.fromBytes(it.share) }.all { it.epoch() == epoch0 + 4u && it.vaultPublicKey().contentEquals(key) },
         "add device with the key: both hold the new roster and shares of the same vault key")
     check(unlockBoth(n, b) && eventually { n.entry(kept.id)?.password == "s3cret" },
@@ -1132,7 +1132,7 @@ fun oneDeviceTest(net: LocalNet) {
     check(SPARE_ID == spareKeyId().toInt(), "one device: the picture key is id 5")
     val m = Device("Pixel Solo", net)
     m.biometrics()
-    val a = OneDevice.prepare(m.vaults.locate(vault), m.identity.publicKey())
+    val a = OneDevice.prepare(m.vaults.locate(vault), ownIdentity(m.identity))
     check(m.stored(vault) == null, "one device: prepared but not saved, so leaving now leaves nothing behind")
     check(membersOf(VaultState(a.share.toBytes(), a.roster, a.vault.toBytes(), a.log.toBytes())) == listOf(1, EMERGENCY_ID, SPARE_ID) &&
         a.share.isOneDevice() && a.roster.keys == setOf(1),
@@ -1152,7 +1152,7 @@ fun oneDeviceTest(net: LocalNet) {
     // Another one-device vault's key fails the check and opens nothing here.
     val o = Device("Pixel Solo Other", net)
     o.biometrics()
-    val other = OneDevice.prepare(o.vaults.locate("other solo"), o.identity.publicKey())
+    val other = OneDevice.prepare(o.vaults.locate("other solo"), ownIdentity(o.identity))
     val otherQr = other.qr(pass, other.vaultName)
     check(throws<NotThisVaultKeyException> { a.keyId(Emergency.open(otherQr, pass)) }, "one device: another vault's key fails the check")
     val otherPng = hiddenPng(other.picture)
@@ -1262,11 +1262,11 @@ fun oneDeviceTest(net: LocalNet) {
     fun refused(h: ByteArray, x: EmergencyKey, y: EmergencyKey): String? {
         fresh.biometrics()
         val at = fresh.vaults.locate(vault)
-        return try { RestoreOnNewDevice.prepare(h, x, y, at, fresh.identity.publicKey()).setup.discard(); null }
+        return try { RestoreOnNewDevice.prepare(h, x, y, at, ownIdentity(fresh.identity)).setup.discard(); null }
         catch (e: Exception) { at.close(); RestoreOnNewDevice.describe(e) }
     }
     fresh.biometrics()
-    RestoreOnNewDevice.prepare(head, kQr, kPic, fresh.vaults.locate(vault), fresh.identity.publicKey()).let { p ->
+    RestoreOnNewDevice.prepare(head, kQr, kPic, fresh.vaults.locate(vault), ownIdentity(fresh.identity)).let { p ->
         check(p.setup.share.vaultPublicKey().contentEquals(KeyShare.fromBytes(renewed.share).vaultPublicKey()),
             "restore: the keys QR first open it too")
         p.setup.discard()
@@ -1278,7 +1278,7 @@ fun oneDeviceTest(net: LocalNet) {
     check(refused(("Title,URL,Username,Password\r\n" + "x".repeat(80)).toByteArray(), kQr, kPic) == "This file is not a Vulti backup",
         "restore: a CSV: \"This file is not a Vulti backup\"")
     fresh.biometrics()
-    val p = RestoreOnNewDevice.prepare(head, kPic, kQr, fresh.vaults.locate(vault), fresh.identity.publicKey())
+    val p = RestoreOnNewDevice.prepare(head, kPic, kQr, fresh.vaults.locate(vault), ownIdentity(fresh.identity))
     val ra = p.setup
     val hosts = ra.unlocked.reconcile(ra.vault, ra.log, nowSeconds().toULong()).entries.map { it.host }
     check(hosts.toSet() == setOf("solo.example", "later.example") && ra.share.isOneDevice() && ra.share.deviceId().toInt() == 1 && ra.roster.keys == setOf(1) &&

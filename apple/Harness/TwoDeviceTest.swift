@@ -115,7 +115,7 @@ enum TwoDeviceTest {
         let n1 = Device("Two New Mac")
         let id1 = try await EmergencyTest.addWithKey(p, survivor, n1)
         let after = try p.load(vault)!
-        check(try id1 == 1 && after.roster[1] == n1.identity.publicKey() && Set(after.roster.keys) == [1, 2]
+        check(try id1 == 1 && after.roster[1] == n1.pin && Set(after.roster.keys) == [1, 2]
               && n1.load(vault)!.roster == after.roster, "recovery: the new device took id 1; the roster still has two")
         check(after.isTwoDevice && [UInt8](after.share.members()) == [1, 2, 3], "the vault has two devices and no key")
         check(EmergencyTest.replaced { try EmergencyTest.recover(p, key1, typed: vault, passphrase: pass) }, "the key is used up")
@@ -194,5 +194,57 @@ enum TwoDeviceTest {
         let u3 = try await unlock(host: g1, guest: g2, vault: "phones three")
         check(await settled(u3), "its two guests unlock together")
         u3.lock()
+
+        try await pqPins()
+    }
+
+    /// Identities with both halves (docs/PQ-HYBRID.md 4): what a fresh
+    /// device pins, and a pin from before step 3 (P-256 alone) upgraded at
+    /// the next unlock.
+    static func pqPins() async throws {
+        print("-- post-quantum identities: whole pins, and a P-256 pin upgraded")
+        let qm = Device("PQ Mac"), qp = Device("PQ Phone")
+        let qmPin = qm.pin, qpPin = qp.pin
+        check(try qmPin.count == Pin.fullLength && qmPin.prefix(Pin.ecLength) == qm.identity.publicKey()
+              && qm.identity.pqSeed()?.count == 32,
+              "a fresh device's own identity is 2017 bytes: its P-256 key, then its ML-DSA-65 key")
+        let typed = "pq vault"
+        let q = try await setUp(typed, host: qm, guests: [qp], devices: 2)
+        func pins(_ d: Device) throws -> [UInt8: Data] { try d.load(typed)!.roster }
+        check(try q.host.stored.roster == [1: qmPin, 2: qpPin] && pins(qm) == [1: qmPin, 2: qpPin] && pins(qp) == [1: qmPin, 2: qpPin]
+              && qm.store.main.mainRoster()?.roster == [1: qmPin, 2: qpPin] && qp.store.main.mainRoster()?.roster == [1: qmPin, 2: qpPin],
+              "two devices paired fresh pin each other's whole identity (2017 bytes), in the slot and beside it")
+
+        // Each holds the other's P-256 key alone, as a device paired before step 3.
+        for (d, other) in [(qm, UInt8(2)), (qp, UInt8(1))] {
+            var v = try d.load(typed)!
+            v.roster[other] = Data(v.roster[other]!.prefix(Pin.ecLength))
+            try? FileManager.default.removeItem(at: d.store.main.rosterURL)
+            try d.store.save(v)
+            if let slot = v.decoySlot, var decoy = try d.store.load(slot, name: v.name) {
+                decoy.roster = v.roster
+                try d.store.save(decoy)
+            }
+        }
+        check(try pins(qm)[2]?.count == 65 && pins(qp)[1]?.count == 65 && qm.store.main.mainRoster()?.roster[2]?.count == 65
+              && qm.find("not the name").vault?.roster[2]?.count == 65,
+              "set up: each pins the other by its P-256 key alone")
+        let u = try await unlock(host: qm, guest: qp, vault: typed)
+        check(await settled(u), "a P-256 pin still links: the two unlock together")
+        check(try pins(qm) == [1: qmPin, 2: qpPin] && pins(qp) == [1: qmPin, 2: qpPin],
+              "and each upgraded its pin of the other to the whole identity (2017 bytes)")
+        let decoyPins = (try qm.find("not the name").vault?.roster[2], try qp.find("not the name").vault?.roster[1])
+        check(qm.store.main.mainRoster()?.roster == [1: qmPin, 2: qpPin] && qp.store.main.mainRoster()?.roster == [1: qmPin, 2: qpPin]
+              && decoyPins.0 == qpPin && decoyPins.1 == qmPin,
+              "beside the main vault and in the decoy vault too")
+        // A save from the session opened with the old pin keeps the new one.
+        try await u.host.save(EntryList.new(site: "pq.example", username: "ann", password: "pw-pq", notes: ""))
+        let synced = await eventually { await u.guest.session.contents.entries.count == 1 }
+        check(try synced && pins(qm)[2] == qpPin,
+              "a later save of the open vault keeps the upgraded pin")
+        u.lock()
+        let again = try await unlock(host: qp, guest: qm, vault: typed)
+        check(await settled(again), "the upgraded pins link: they unlock together again, by both signatures")
+        again.lock()
     }
 }

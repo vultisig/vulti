@@ -717,6 +717,9 @@ internal interface UniffiCallbackInterfaceIdentityKeyProviderMethod0 : com.sun.j
 internal interface UniffiCallbackInterfaceIdentityKeyProviderMethod1 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`message`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
 }
+internal interface UniffiCallbackInterfaceIdentityKeyProviderMethod2 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
+}
 @Structure.FieldOrder("uniffiFree", "uniffiClone", "ecdh")
 internal open class UniffiVTableCallbackInterfaceDeviceKeyProvider(
     @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
@@ -736,25 +739,28 @@ internal open class UniffiVTableCallbackInterfaceDeviceKeyProvider(
     }
 
 }
-@Structure.FieldOrder("uniffiFree", "uniffiClone", "publicKey", "sign")
+@Structure.FieldOrder("uniffiFree", "uniffiClone", "publicKey", "sign", "pqSeed")
 internal open class UniffiVTableCallbackInterfaceIdentityKeyProvider(
     @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
     @JvmField internal var `uniffiClone`: UniffiCallbackInterfaceClone? = null,
     @JvmField internal var `publicKey`: UniffiCallbackInterfaceIdentityKeyProviderMethod0? = null,
     @JvmField internal var `sign`: UniffiCallbackInterfaceIdentityKeyProviderMethod1? = null,
+    @JvmField internal var `pqSeed`: UniffiCallbackInterfaceIdentityKeyProviderMethod2? = null,
 ) : Structure() {
     class UniffiByValue(
         `uniffiFree`: UniffiCallbackInterfaceFree? = null,
         `uniffiClone`: UniffiCallbackInterfaceClone? = null,
         `publicKey`: UniffiCallbackInterfaceIdentityKeyProviderMethod0? = null,
         `sign`: UniffiCallbackInterfaceIdentityKeyProviderMethod1? = null,
-    ): UniffiVTableCallbackInterfaceIdentityKeyProvider(`uniffiFree`,`uniffiClone`,`publicKey`,`sign`,), Structure.ByValue
+        `pqSeed`: UniffiCallbackInterfaceIdentityKeyProviderMethod2? = null,
+    ): UniffiVTableCallbackInterfaceIdentityKeyProvider(`uniffiFree`,`uniffiClone`,`publicKey`,`sign`,`pqSeed`,), Structure.ByValue
 
    internal fun uniffiSetValue(other: UniffiVTableCallbackInterfaceIdentityKeyProvider) {
         `uniffiFree` = other.`uniffiFree`
         `uniffiClone` = other.`uniffiClone`
         `publicKey` = other.`publicKey`
         `sign` = other.`sign`
+        `pqSeed` = other.`pqSeed`
     }
 
 }
@@ -863,6 +869,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_new_keys_finalize(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_new_pq_identity_seed(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_normalize_host(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_normalize_login_url(
@@ -878,6 +886,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_vulti_ffi_checksum_func_open_site_url(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_open_unsynced_note(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_own_identity(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_parse_otpauth(
     ): Int
@@ -998,6 +1008,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_vulti_ffi_checksum_method_identitykeyprovider_public_key(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_identitykeyprovider_sign(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_identitykeyprovider_pq_seed(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_keyshare_device_id(
     ): Int
@@ -1295,6 +1307,8 @@ internal object UniffiLib {
     external fun uniffi_vulti_ffi_fn_method_identitykeyprovider_public_key(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_method_identitykeyprovider_sign(`ptr`: Long,`message`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_method_identitykeyprovider_pq_seed(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_clone_keyshare(`handle`: Long,uniffi_out_err: Pointer, 
     ): Long
@@ -1602,6 +1616,8 @@ internal object UniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_fn_func_new_keys_finalize(`deviceId`: Byte,`oldPublicShares`: RustBuffer.ByValue,`participants`: RustBuffer.ByValue,`dealings`: RustBuffer.ByValue,`sharesForMe`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Long
+    external fun uniffi_vulti_ffi_fn_func_new_pq_identity_seed(uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_normalize_host(`host`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_normalize_login_url(`address`: RustBuffer.ByValue,`site`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1617,6 +1633,8 @@ internal object UniffiLib {
     external fun uniffi_vulti_ffi_fn_func_open_site_url(`host`: RustBuffer.ByValue,`loginUrl`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_open_unsynced_note(`key`: Long,`ownKey`: RustBuffer.ByValue,`sealed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_own_identity(`identity`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_parse_otpauth(`uri`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1949,6 +1967,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_new_keys_finalize() and 0xFFFF) != 22758) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_func_new_pq_identity_seed() and 0xFFFF) != 41942) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_func_normalize_host() and 0xFFFF) != 3685) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1971,6 +1992,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_open_unsynced_note() and 0xFFFF) != 53140) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_own_identity() and 0xFFFF) != 65303) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_parse_otpauth() and 0xFFFF) != 25113) {
@@ -2153,6 +2177,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_method_identitykeyprovider_sign() and 0xFFFF) != 23417) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_method_identitykeyprovider_pq_seed() and 0xFFFF) != 63396) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_method_keyshare_device_id() and 0xFFFF) != 15319) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2237,7 +2264,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_method_securesession_open() and 0xFFFF) != 36543) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_method_securesession_peer_identity() and 0xFFFF) != 5223) {
+    if ((lib.uniffi_vulti_ffi_checksum_method_securesession_peer_identity() and 0xFFFF) != 55763) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_securesession_purpose() and 0xFFFF) != 46840) {
@@ -4716,6 +4743,10 @@ public object FfiConverterTypeHiddenPicture: FfiConverter<HiddenPicture, Long> {
  * `P256.Signing`, or an Android Keystore EC key). Unlike the quick-tier key
  * it should NOT require biometrics per use: approval is asked by the app
  * before it answers a session, not by the key.
+ *
+ * The post-quantum half (ML-DSA-65, docs/PQ-HYBRID.md 4) is a software key:
+ * the app keeps its 32-byte seed (`new_pq_identity_seed`) wrapped beside
+ * the hardware key, with the same access policy, and hands it over here.
  */
 public interface IdentityKeyProvider {
     
@@ -4729,6 +4760,13 @@ public interface IdentityKeyProvider {
      */
     fun `sign`(`message`: kotlin.ByteArray): kotlin.ByteArray
     
+    /**
+     * The ML-DSA seed, 32 bytes. `None` only on a device that has none
+     * yet; it then makes version 2 codes, and devices that pinned its
+     * ML-DSA key refuse it.
+     */
+    fun `pqSeed`(): kotlin.ByteArray?
+    
     companion object
 }
 
@@ -4737,6 +4775,10 @@ public interface IdentityKeyProvider {
  * `P256.Signing`, or an Android Keystore EC key). Unlike the quick-tier key
  * it should NOT require biometrics per use: approval is asked by the app
  * before it answers a session, not by the key.
+ *
+ * The post-quantum half (ML-DSA-65, docs/PQ-HYBRID.md 4) is a software key:
+ * the app keeps its 32-byte seed (`new_pq_identity_seed`) wrapped beside
+ * the hardware key, with the same access policy, and hands it over here.
  */
 open class IdentityKeyProviderImpl: Disposable, AutoCloseable, IdentityKeyProvider
 {
@@ -4880,6 +4922,25 @@ open class IdentityKeyProviderImpl: Disposable, AutoCloseable, IdentityKeyProvid
     
 
     
+    /**
+     * The ML-DSA seed, 32 bytes. `None` only on a device that has none
+     * yet; it then makes version 2 codes, and devices that pinned its
+     * ML-DSA key refuse it.
+     */
+    @Throws(VultiException::class)override fun `pqSeed`(): kotlin.ByteArray? {
+            return FfiConverterOptionalByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_identitykeyprovider_pq_seed(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
 
     
 
@@ -4930,6 +4991,22 @@ internal object uniffiCallbackInterfaceIdentityKeyProvider {
             )
         }
     }
+    internal object `pqSeed`: UniffiCallbackInterfaceIdentityKeyProviderMethod2 {
+        override fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeIdentityKeyProvider.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`pqSeed`(
+                )
+            }
+            val writeReturn = { value: kotlin.ByteArray? -> uniffiOutReturn.setValue(FfiConverterOptionalByteArray.lower(value)) }
+            uniffiTraitInterfaceCallWithError(
+                uniffiCallStatus,
+                makeCall,
+                writeReturn,
+                { e: VultiException -> FfiConverterTypeVultiError.lower(e) }
+            )
+        }
+    }
 
     internal object uniffiFree: UniffiCallbackInterfaceFree {
         override fun callback(handle: Long) {
@@ -4948,6 +5025,7 @@ internal object uniffiCallbackInterfaceIdentityKeyProvider {
         uniffiClone,
         `publicKey`,
         `sign`,
+        `pqSeed`,
     )
 
     // Registers the foreign callback with the Rust side.
@@ -6864,7 +6942,10 @@ public interface SecureSessionInterface {
     fun `open`(`ciphertext`: kotlin.ByteArray): kotlin.ByteArray
     
     /**
-     * The other device's identity key (X9.63). Pin it after first pairing.
+     * The other device's identity (65 bytes of P-256, then its 1952-byte
+     * ML-DSA key from a device on step 3). Pin it after first pairing. For a
+     * peer pinned by P-256 alone, a longer answer here is the pin to
+     * upgrade to: its first 65 bytes are the pinned key.
      */
     fun `peerIdentity`(): kotlin.ByteArray
     
@@ -7019,7 +7100,10 @@ open class SecureSession: Disposable, AutoCloseable, SecureSessionInterface
 
     
     /**
-     * The other device's identity key (X9.63). Pin it after first pairing.
+     * The other device's identity (65 bytes of P-256, then its 1952-byte
+     * ML-DSA key from a device on step 3). Pin it after first pairing. For a
+     * peer pinned by P-256 alone, a longer answer here is the pin to
+     * upgrade to: its first 65 bytes are the pinned key.
      */override fun `peerIdentity`(): kotlin.ByteArray {
             return FfiConverterByteArray.lift(
     callWithHandle {
@@ -11637,7 +11721,9 @@ data class OfferInfo (
     var `purpose`: SessionPurpose
     , 
     /**
-     * Identity key (X9.63) of the device showing the QR.
+     * P-256 identity key (X9.63, 65 bytes) of the device showing the QR.
+     * Its ML-DSA key comes in the handshake: pin `peer_identity()`, not
+     * this.
      */
     var `identity`: kotlin.ByteArray
     , 
@@ -15546,6 +15632,20 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
+         * A fresh ML-DSA seed for this device's identity, made once and kept
+         * wrapped by the app (`IdentityKeyProvider::pq_seed`).
+         */ fun `newPqIdentitySeed`(): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_new_pq_identity_seed(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
          * The string that is hashed for a quick-tier lookup: lowercase registrable
          * domain. Use it wherever hosts are compared so every platform agrees.
          */
@@ -15679,6 +15779,21 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         FfiConverterTypeDeviceKeyProvider.lower(`key`),
         FfiConverterByteArray.lower(`ownKey`),
         FfiConverterByteArray.lower(`sealed`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * This device's own identity as its peers pin it (see `identity_bytes`).
+         */
+    @Throws(VultiException::class) fun `ownIdentity`(`identity`: IdentityKeyProvider): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_own_identity(
+    
+        
+        FfiConverterTypeIdentityKeyProvider.lower(`identity`),_status)
 }
     )
     }
