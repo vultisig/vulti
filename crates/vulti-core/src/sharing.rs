@@ -97,11 +97,27 @@ pub struct KeyShare<C: VaultCurve = NistP256> {
     /// longer opens anything.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sealed_key: Option<Vec<u8>>,
+    /// A version 3 vault: this member's share `k_j` of the Shamir key `k`
+    /// (docs/PQ-HYBRID.md 5.3, [`crate::pq_share`]). Goes wherever the
+    /// share goes; never published. None in a version 1 vault.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pq: Option<p256::Scalar>,
 }
 
 impl<C: VaultCurve> Drop for KeyShare<C> {
     fn drop(&mut self) {
         self.secret.zeroize();
+        if let Some(k) = self.pq.as_mut() {
+            k.zeroize();
+        }
+    }
+}
+
+impl<C: VaultCurve> KeyShare<C> {
+    /// This share with `k_j` beside it (a version 3 vault).
+    pub fn with_pq(mut self, k: p256::Scalar) -> Self {
+        self.pq = Some(k);
+        self
     }
 }
 
@@ -157,6 +173,46 @@ pub fn dkg_deal(
     rng: &mut impl CryptoRngCore,
 ) -> Result<(DealerSecret, Dealing)> {
     dkg_deal_on::<NistP256>(dealer, threshold, context, rng)
+}
+
+/// A trusted dealer (docs/PQ-HYBRID.md 5.4): an unlocked device, which
+/// already holds the vault secret, picks a new threshold key and deals every
+/// member its share at epoch `epoch`. Used by the one-shot migration of a
+/// version 1 vault to version 3. Shares in `members` order.
+pub fn deal_trusted<C: VaultCurve>(
+    members: &[DeviceId],
+    threshold: u8,
+    epoch: u32,
+    rng: &mut impl CryptoRngCore,
+) -> Result<Vec<KeyShare<C>>> {
+    check_ids(members)?;
+    if threshold < 2 || threshold as usize > members.len() {
+        return Err(Error::BadThreshold);
+    }
+    let dealer = members[0];
+    let (secret, commitments) = deal::<C>(dealer, C::Scalar::random(&mut *rng), threshold, rng)?;
+    let verification_shares = members
+        .iter()
+        .map(|&m| Ok((m, C::public(eval_commitments::<C>(&commitments, m)?)?)))
+        .collect::<Result<BTreeMap<_, _>>>()?;
+    let public = PublicShares {
+        epoch,
+        threshold,
+        group_public: commitments[0],
+        verification_shares,
+    };
+    members
+        .iter()
+        .map(|&m| {
+            Ok(KeyShare {
+                id: m,
+                secret: secret.share_for(m)?,
+                public: public.clone(),
+                sealed_key: None,
+                pq: None,
+            })
+        })
+        .collect()
 }
 
 /// [`dkg_deal`] on a chosen curve.
@@ -261,6 +317,7 @@ pub fn dkg_finalize<C: VaultCurve>(
         id: me,
         secret: got.secret,
         sealed_key: None,
+        pq: None,
         public: PublicShares {
             epoch: 0,
             threshold,
@@ -347,6 +404,7 @@ pub fn reshare_finalize<C: VaultCurve>(
         id: me,
         secret: got.secret,
         sealed_key: None,
+        pq: None,
         public: PublicShares {
             epoch: old_public.epoch + 1,
             threshold: new_threshold,

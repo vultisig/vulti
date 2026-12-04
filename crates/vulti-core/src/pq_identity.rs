@@ -63,12 +63,23 @@ impl PqIdentity {
     /// A hedged signature: fresh randomness, so a fault or a repeated
     /// message gives nothing away.
     pub fn sign(&self, message: &[u8], rng: &mut impl CryptoRngCore) -> Result<[u8; SIG_LEN]> {
+        self.sign_in(CONTEXT, message, rng)
+    }
+
+    /// [`Self::sign`] under another FIPS 204 context (a vault's retire key,
+    /// `vulti/retire/v3`), so the signature is valid nowhere else.
+    pub fn sign_in(
+        &self,
+        context: &[u8],
+        message: &[u8],
+        rng: &mut impl CryptoRngCore,
+    ) -> Result<[u8; SIG_LEN]> {
         // libcrux does not wipe the expanded signing key on drop; the seed
         // in `self` is wiped.
         let pair = ml_dsa_65::generate_key_pair(self.seed);
         let mut r = [0u8; 32];
         rng.fill_bytes(&mut r);
-        let sig = ml_dsa_65::sign(&pair.signing_key, message, CONTEXT, r)
+        let sig = ml_dsa_65::sign(&pair.signing_key, message, context, r)
             .map_err(|_| Error::DeviceKey("ML-DSA signing failed".into()));
         r.zeroize();
         Ok(*sig?.as_ref())
@@ -91,13 +102,20 @@ impl PqPublic {
     }
 
     pub fn verify(&self, message: &[u8], signature: &[u8]) -> Result<()> {
-        let sig: [u8; SIG_LEN] = signature.try_into().map_err(|_| Error::HandshakeFailed)?;
+        self.verify_in(CONTEXT, message, signature)
+            .map_err(|_| Error::HandshakeFailed)
+    }
+
+    /// [`Self::verify`] under another context; [`Error::BadRetirement`]
+    /// when it fails.
+    pub fn verify_in(&self, context: &[u8], message: &[u8], signature: &[u8]) -> Result<()> {
+        let sig: [u8; SIG_LEN] = signature.try_into().map_err(|_| Error::BadRetirement)?;
         ml_dsa_65::verify(
             &MLDSA65VerificationKey::new(self.0),
             message,
-            CONTEXT,
+            context,
             &MLDSA65Signature::new(sig),
         )
-        .map_err(|_| Error::HandshakeFailed)
+        .map_err(|_| Error::BadRetirement)
     }
 }

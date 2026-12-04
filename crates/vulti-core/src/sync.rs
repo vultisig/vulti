@@ -31,8 +31,8 @@
 
 use crate::error::{Error, Result};
 use crate::quick::normalize_host;
-use crate::vault::{Entry, UnlockedVault, VaultPublic};
-use p256::ecdsa::signature::{Signer, Verifier};
+use crate::vault::{Entry, RetireSig, UnlockedVault, VaultPublic};
+use p256::ecdsa::signature::Verifier;
 use p256::ecdsa::{Signature, VerifyingKey};
 use rand_core::CryptoRngCore;
 use serde::{Deserialize, Serialize};
@@ -49,6 +49,55 @@ fn retire_message(id: &str) -> Vec<u8> {
     [RETIRE_DST, id.as_bytes()].concat()
 }
 
+const BATCH_DST: &[u8] = b"vulti/retire-batch/v3";
+/// A version 3 retirement's value: this prefix and its batch's id.
+const IN_BATCH: &str = "b:";
+
+/// Version 3 retirements (docs/PQ-HYBRID.md 5.2): an ML-DSA-65 signature
+/// is 3.3 KB, so a reconcile signs one batch of record ids with both
+/// halves of the retire key instead of one signature per record. A record
+/// is retired when a valid batch lists it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Batch {
+    /// The record ids, sorted.
+    pub ids: Vec<String>,
+    /// ECDSA P-384 (DER, hex).
+    pub ec: String,
+    /// ML-DSA-65 (hex).
+    pub pq: String,
+}
+
+impl Batch {
+    fn message(ids: &[String]) -> Vec<u8> {
+        let mut m = BATCH_DST.to_vec();
+        m.extend_from_slice(&(ids.len() as u32).to_be_bytes());
+        for id in ids {
+            m.extend_from_slice(&(id.len() as u32).to_be_bytes());
+            m.extend_from_slice(id.as_bytes());
+        }
+        m
+    }
+
+    /// Its id: the hash of what it signs.
+    fn id(&self) -> String {
+        hex::encode(Sha256::digest(Self::message(&self.ids)))
+    }
+
+    fn verify(&self, vault: &VaultPublic) -> Result<()> {
+        use p384::ecdsa::signature::Verifier as _;
+        let v = vault.v3().map_err(|_| Error::BadRetirement)?;
+        let message = Self::message(&self.ids);
+        let ec = hex::decode(&self.ec).map_err(|_| Error::Malformed)?;
+        let ec = p384::ecdsa::Signature::from_der(&ec).map_err(|_| Error::Malformed)?;
+        p384::ecdsa::VerifyingKey::from(&v.retire_ec)
+            .verify(&message, &ec)
+            .map_err(|_| Error::BadRetirement)?;
+        let pq = hex::decode(&self.pq).map_err(|_| Error::Malformed)?;
+        v.retire_pq()?
+            .verify_in(crate::vault3::RETIRE_CONTEXT, &message, &pq)
+    }
+}
+
 /// One device's copy of the vault. Contains only ciphertext, hashes and
 /// signatures, so it is safe to store unencrypted and to send to any paired
 /// device. Serialises to JSON.
@@ -56,8 +105,12 @@ fn retire_message(id: &str) -> Vec<u8> {
 pub struct VaultLog {
     /// record id (hex SHA-256 of the ciphertext) → ciphertext (hex).
     records: BTreeMap<String, String>,
-    /// record id → retirement signature (hex).
+    /// record id → retirement signature (hex; version 1), or `b:` and the
+    /// id of the batch that retired it (version 3).
     retired: BTreeMap<String, String>,
+    /// Version 3: batch id → batch.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    batches: BTreeMap<String, Batch>,
 }
 
 /// What a device has, without the contents.
@@ -72,6 +125,9 @@ pub struct Summary {
 pub struct Delta {
     pub records: Vec<String>,
     pub retired: BTreeMap<String, String>,
+    /// The batches the version 3 retirements name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub batches: BTreeMap<String, Batch>,
 }
 
 impl Delta {
@@ -92,8 +148,21 @@ impl Delta {
             }
             *size += n;
         };
+        let batches = self.batches;
         for (id, sig) in self.retired {
             room(&mut parts, &mut size, id.len() + sig.len() + 6);
+            // Each part carries the batches its retirements name.
+            let batch = sig
+                .strip_prefix(IN_BATCH)
+                .and_then(|b| batches.get_key_value(b))
+                .filter(|(b, _)| !parts.last().expect("never empty").batches.contains_key(*b));
+            if let Some((b, batch)) = batch {
+                let n = serde_json::to_string(batch).map_or(0, |j| j.len()) + b.len() + 6;
+                room(&mut parts, &mut size, n);
+                let part = parts.last_mut().expect("never empty");
+                // A new part was started: the batch goes with the retirement.
+                part.batches.insert(b.clone(), batch.clone());
+            }
             parts
                 .last_mut()
                 .expect("never empty")
@@ -199,6 +268,14 @@ impl VaultLog {
         true
     }
 
+    /// Every live record, sealed (the one-shot migration reads them all).
+    pub(crate) fn record_bytes(&self) -> Vec<Vec<u8>> {
+        self.records
+            .values()
+            .filter_map(|r| hex::decode(r).ok())
+            .collect()
+    }
+
     pub fn summary(&self) -> Summary {
         Summary {
             records: self.records.keys().cloned().collect(),
@@ -221,6 +298,14 @@ impl VaultLog {
                 .filter(|(id, _)| !theirs.retired.contains(*id))
                 .map(|(id, sig)| (id.clone(), sig.clone()))
                 .collect(),
+            batches: self
+                .retired
+                .iter()
+                .filter(|(id, _)| !theirs.retired.contains(*id))
+                .filter_map(|(_, sig)| sig.strip_prefix(IN_BATCH))
+                .filter_map(|b| self.batches.get_key_value(b))
+                .map(|(b, batch)| (b.clone(), batch.clone()))
+                .collect(),
         }
     }
 
@@ -228,13 +313,48 @@ impl VaultLog {
     /// carry a valid signature from an unlocked session of this vault; one
     /// bad signature rejects the whole delta and changes nothing.
     pub fn apply(&mut self, vault: &VaultPublic, delta: &Delta) -> Result<Applied> {
-        let verifier = VerifyingKey::from(&vault.retire_public);
-        for (id, sig) in &delta.retired {
-            let sig = hex::decode(sig).map_err(|_| Error::Malformed)?;
-            let sig = Signature::from_slice(&sig).map_err(|_| Error::Malformed)?;
-            verifier
-                .verify(&retire_message(id), &sig)
-                .map_err(|_| Error::BadRetirement)?;
+        match vault {
+            VaultPublic::V1(v) => {
+                let verifier = VerifyingKey::from(&v.retire_public);
+                for (id, sig) in &delta.retired {
+                    let sig = hex::decode(sig).map_err(|_| Error::Malformed)?;
+                    let sig = Signature::from_slice(&sig).map_err(|_| Error::Malformed)?;
+                    verifier
+                        .verify(&retire_message(id), &sig)
+                        .map_err(|_| Error::BadRetirement)?;
+                }
+            }
+            VaultPublic::V3(_) => {
+                let mut checked = BTreeSet::new();
+                for (b, batch) in &delta.batches {
+                    if *b != batch.id() {
+                        return Err(Error::BadRetirement);
+                    }
+                    if !self.batches.contains_key(b) {
+                        batch.verify(vault)?;
+                    }
+                    checked.insert(b.clone());
+                }
+                for (id, value) in &delta.retired {
+                    let b = value.strip_prefix(IN_BATCH).ok_or(Error::BadRetirement)?;
+                    let batch = delta
+                        .batches
+                        .get(b)
+                        .or_else(|| self.batches.get(b))
+                        .ok_or(Error::BadRetirement)?;
+                    if !checked.contains(b) && !self.batches.contains_key(b) {
+                        return Err(Error::BadRetirement);
+                    }
+                    if batch.ids.binary_search(id).is_err() {
+                        return Err(Error::BadRetirement);
+                    }
+                }
+                for (b, batch) in &delta.batches {
+                    self.batches
+                        .entry(b.clone())
+                        .or_insert_with(|| batch.clone());
+                }
+            }
         }
         let blobs = delta
             .records
@@ -265,11 +385,47 @@ impl VaultLog {
         self.apply(vault, &other.delta_for(&self.summary()))
     }
 
-    fn retire(&mut self, unlocked: &UnlockedVault, id: &str) {
-        let sig: Signature = unlocked.retire.sign(&retire_message(id));
-        self.records.remove(id);
-        self.retired
-            .insert(id.to_owned(), hex::encode(sig.to_bytes()));
+    /// Retire `ids` with the retire key of `unlocked`: one signature each
+    /// (version 1), or one batch for them all (version 3).
+    fn retire_all(
+        &mut self,
+        unlocked: &UnlockedVault,
+        ids: &[String],
+        rng: &mut impl CryptoRngCore,
+    ) -> Result<()> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        if unlocked.is_v3() {
+            let mut sorted: Vec<String> = ids.to_vec();
+            sorted.sort();
+            sorted.dedup();
+            let RetireSig::V3(ec, pq) = unlocked.sign_retirement(&Batch::message(&sorted), rng)?
+            else {
+                return Err(Error::Malformed);
+            };
+            let batch = Batch {
+                ids: sorted,
+                ec: hex::encode(ec.to_der().as_bytes()),
+                pq: hex::encode(pq.as_slice()),
+            };
+            let b = batch.id();
+            for id in &batch.ids {
+                self.records.remove(id);
+                self.retired.insert(id.clone(), format!("{IN_BATCH}{b}"));
+            }
+            self.batches.insert(b, batch);
+            return Ok(());
+        }
+        for id in ids {
+            let RetireSig::V1(sig) = unlocked.sign_retirement(&retire_message(id), rng)? else {
+                return Err(Error::Malformed);
+            };
+            self.records.remove(id);
+            self.retired
+                .insert(id.to_owned(), hex::encode(sig.to_bytes()));
+        }
+        Ok(())
     }
 }
 
@@ -619,9 +775,8 @@ impl UnlockedVault {
             }
         }
 
-        for id in drop {
-            log.retire(self, &id);
-        }
+        let drop: Vec<String> = drop.into_iter().collect();
+        log.retire_all(self, &drop, rng)?;
         live.sort_by(|a, b| (&a.host, &a.username, &a.id).cmp(&(&b.host, &b.username, &b.id)));
         out.pending.sort_by(|a, b| {
             (&a.host, &a.username, a.saved_at, &a.record).cmp(&(
@@ -727,7 +882,7 @@ impl UnlockedVault {
                 self.write(vault, log, &entry, rng)?;
             }
         }
-        log.retire(self, record);
+        log.retire_all(self, &[record.to_owned()], rng)?;
         Ok(())
     }
 }

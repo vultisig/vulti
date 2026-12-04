@@ -813,7 +813,10 @@ fn the_decoy_vault_opens_for_two_devices_and_for_its_real_vault_only() {
     let group = &s[0].public.group_public;
     let (real, real_unlocked) = VaultPublic::create_unlocked(group, &mut OsRng).unwrap();
     let decoy = real_unlocked.create_decoy(group, &mut OsRng).unwrap();
-    assert_ne!(decoy.entry_public, real.entry_public);
+    assert_ne!(
+        decoy.v1().unwrap().entry_public,
+        real.v1().unwrap().entry_public
+    );
     assert_ne!(
         decoy.unlock_challenge().unwrap(),
         real.unlock_challenge().unwrap()
@@ -864,7 +867,10 @@ fn the_decoy_vault_opens_for_two_devices_and_for_its_real_vault_only() {
     assert_eq!(real_unlocked.open_decoy(&real).err(), Some(Error::Decrypt));
     // Created twice, it is the same key under a different wrapping.
     let again = real_unlocked.create_decoy(group, &mut OsRng).unwrap();
-    assert_eq!(again.entry_public, decoy.entry_public);
+    assert_eq!(
+        again.v1().unwrap().entry_public,
+        decoy.v1().unwrap().entry_public
+    );
     assert!(real_unlocked.open_decoy(&again).is_ok());
 }
 

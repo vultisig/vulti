@@ -350,6 +350,7 @@ impl OpenedKey {
             secret: self.secret,
             public: own.public.clone(),
             sealed_key: None,
+            pq: None,
         })
     }
 }
@@ -396,6 +397,7 @@ pub fn restore_pair(
             secret,
             public: public.clone(),
             sealed_key: None,
+            pq: None,
         };
         let (ka, kb) = (share(ia, a.secret), share(ib, b.secret));
         return Ok(if ia == EMERGENCY_ID {

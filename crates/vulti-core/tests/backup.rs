@@ -1,5 +1,6 @@
 //! Encrypted backups (`vulti_core::backup`).
 
+use vulti_core::vault::GroupPublic;
 mod common;
 
 use common::{login, reshare, save, shares, unlock};
@@ -48,7 +49,7 @@ fn file(
     let mut out = u
         .backup_header(
             vault,
-            &ANY_P.with(|p| *p),
+            &GroupPublic::V1(ANY_P.with(|p| *p)),
             log,
             &list,
             true,
@@ -223,8 +224,16 @@ fn a_backup_reveals_nothing_and_opens_only_in_its_own_vault() {
         .is_err());
     // Writing one needs this vault's own session.
     assert_eq!(
-        ou.backup_header(&vault, &ANY_P.with(|p| *p), &log, &[], true, 1, &mut OsRng)
-            .unwrap_err(),
+        ou.backup_header(
+            &vault,
+            &GroupPublic::V1(ANY_P.with(|p| *p)),
+            &log,
+            &[],
+            true,
+            1,
+            &mut OsRng
+        )
+        .unwrap_err(),
         Error::OtherVault
     );
 
@@ -297,7 +306,7 @@ fn damaged_or_foreign_files_are_refused() {
         assert!(u
             .backup_header(
                 &vault,
-                &ANY_P.with(|p| *p),
+                &GroupPublic::V1(ANY_P.with(|p| *p)),
                 &log,
                 &[bad],
                 true,
@@ -313,7 +322,7 @@ fn damaged_or_foreign_files_are_refused() {
     assert!(u
         .backup_header(
             &vault,
-            &ANY_P.with(|p| *p),
+            &GroupPublic::V1(ANY_P.with(|p| *p)),
             &log,
             &[twice.clone(), twice],
             true,
@@ -329,7 +338,15 @@ fn files_can_be_left_out() {
     let (vault, u) = VaultPublic::create_unlocked(&s[0].public.group_public, &mut OsRng).unwrap();
     let log = VaultLog::default();
     let head = u
-        .backup_header(&vault, &ANY_P.with(|p| *p), &log, &[], false, 5, &mut OsRng)
+        .backup_header(
+            &vault,
+            &GroupPublic::V1(ANY_P.with(|p| *p)),
+            &log,
+            &[],
+            false,
+            5,
+            &mut OsRng,
+        )
         .unwrap();
     let opened = u.open_backup(&vault, &head).unwrap();
     assert!(!opened.with_files);

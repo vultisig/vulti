@@ -1,6 +1,7 @@
 //! The emergency key (docs/SPEC.md 6.18): a fourth share made by a reshare
 //! of all three devices, kept offline under a passphrase.
 
+use vulti_core::vault::GroupPublic;
 mod common;
 
 use common::{dkg, login, reshare, shares, MEMBERS};
@@ -503,17 +504,17 @@ fn a_one_device_vault_restores_on_a_new_device_from_a_backup_and_both_keys() {
     common::save(&vault, &u, &mut log, &entry());
     u.reconcile(&vault, &mut log, 11, &mut OsRng).unwrap();
     let file = u
-        .backup_header(&vault, &p, &log, &[], true, 12, &mut OsRng)
+        .backup_header(&vault, &GroupPublic::V1(p), &log, &[], true, 12, &mut OsRng)
         .unwrap();
     let (head, _) = backup::split(&file).unwrap();
     // The vault opens as usual from its own backup.
     assert!(u.open_backup(&vault, head).is_ok());
 
     // The device is lost: the file and the code and the key are all there is.
-    let public = backup_public(head).unwrap();
+    let public = v1_public(backup_public(head).unwrap());
     assert_eq!(
         (public.p, &public.sealed_e),
-        (p, &vault.wrapped_entry_secret)
+        (p, &vault.v1().unwrap().wrapped_entry_secret)
     );
     let qr = seal_emergency_key(&key, PASS, &mut OsRng).unwrap();
     let px = PictureKey::from_share(&spare)
@@ -534,8 +535,14 @@ fn a_one_device_vault_restores_on_a_new_device_from_a_backup_and_both_keys() {
         );
         let (v2, u2) = VaultPublic::restore(&k4, &k5, &public.sealed_e, &mut OsRng).unwrap();
         assert_eq!(
-            (v2.entry_public, v2.retire_public),
-            (vault.entry_public, vault.retire_public)
+            (
+                v2.v1().unwrap().entry_public,
+                v2.v1().unwrap().retire_public
+            ),
+            (
+                vault.v1().unwrap().entry_public,
+                vault.v1().unwrap().retire_public
+            )
         );
         let opened = u2.open_backup(&v2, head).unwrap();
         let mut fresh = VaultLog::default();
@@ -584,7 +591,7 @@ fn a_one_device_vault_restores_on_a_new_device_from_a_backup_and_both_keys() {
     // Pairs of this vault's keys open only this vault's entry key.
     let (ov, _) = VaultPublic::create_unlocked(&other[0].public.group_public, &mut OsRng).unwrap();
     assert_eq!(
-        VaultPublic::restore(&k4, &k5, &ov.wrapped_entry_secret, &mut OsRng).err(),
+        VaultPublic::restore(&k4, &k5, &ov.v1().unwrap().wrapped_entry_secret, &mut OsRng).err(),
         Some(Error::OtherVault)
     );
 
@@ -593,25 +600,36 @@ fn a_one_device_vault_restores_on_a_new_device_from_a_backup_and_both_keys() {
     let decoy = u.create_decoy(&p, &mut OsRng).unwrap();
     let du = u.open_decoy(&decoy).unwrap();
     let dfile = du
-        .backup_header(&decoy, &p, &VaultLog::default(), &[], true, 12, &mut OsRng)
+        .backup_header(
+            &decoy,
+            &GroupPublic::V1(p),
+            &VaultLog::default(),
+            &[],
+            true,
+            12,
+            &mut OsRng,
+        )
         .unwrap();
     let dhead = backup::split(&dfile).unwrap().0;
-    assert_eq!(backup_public(dhead).unwrap().p, p);
+    assert_eq!(v1_public(backup_public(dhead).unwrap()).p, p);
     assert_eq!(dhead.len(), head.len() - (file.len() - dfile.len()));
     let (dv, _) = VaultPublic::restore(
         &k4,
         &k5,
-        &backup_public(dhead).unwrap().sealed_e,
+        &v1_public(backup_public(dhead).unwrap()).sealed_e,
         &mut OsRng,
     )
     .unwrap();
-    assert_eq!(dv.entry_public, decoy.entry_public);
+    assert_eq!(
+        dv.v1().unwrap().entry_public,
+        decoy.v1().unwrap().entry_public
+    );
 
     // The public part is bound to the header: swapping in the decoy's
     // entry key makes the header refuse.
     let (h, d) = (
-        hex::encode(&vault.wrapped_entry_secret),
-        hex::encode(&decoy.wrapped_entry_secret),
+        hex::encode(&vault.v1().unwrap().wrapped_entry_secret),
+        hex::encode(&decoy.v1().unwrap().wrapped_entry_secret),
     );
     let mut tampered = head.to_vec();
     let at = head
@@ -734,4 +752,11 @@ fn a_one_device_code_and_its_picture_restore_with_no_device() {
     // Only share 4 goes in a code, with a well-formed sealed share.
     assert!(seal_emergency_code(&spare, &locked, PASS, &mut OsRng).is_err());
     assert!(seal_emergency_code(&key, &locked[..10], PASS, &mut OsRng).is_err());
+}
+
+fn v1_public(p: vulti_core::backup::BackupPublic) -> vulti_core::backup::BackupPublicV1 {
+    match p {
+        vulti_core::backup::BackupPublic::V1(p) => p,
+        _ => panic!("a version 1 backup"),
+    }
 }

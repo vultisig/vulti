@@ -55,7 +55,7 @@
 use crate::blob::{is_blob_id, MAX_BLOB};
 use crate::error::{Error, Result};
 use crate::sync::{Applied, VaultLog};
-use crate::vault::{UnlockedVault, VaultPublic};
+use crate::vault::{GroupPublic, UnlockedVault, VaultPublic};
 use p256::PublicKey;
 use rand_core::CryptoRngCore;
 use serde::{Deserialize, Serialize};
@@ -75,10 +75,46 @@ const AAD: &[u8] = b"vulti/backup/v1";
 /// threshold key and its entry key sealed to it, as in the vault blob.
 /// Public material: it opens nothing alone.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BackupPublic {
+pub struct BackupPublicV1 {
     pub p: PublicKey,
     #[serde(with = "hex_bytes")]
     pub sealed_e: Vec<u8>,
+}
+
+/// A version 3 vault's public part: its P-384 threshold key and the
+/// wrapped vault secret `m` (docs/PQ-HYBRID.md 5.3). Opening `m` takes two
+/// shares of the threshold key, each with its `k_j`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BackupPublicV3 {
+    pub p3: p384::PublicKey,
+    #[serde(with = "hex_bytes")]
+    pub wrapped_m: Vec<u8>,
+}
+
+/// A backup's public part, of either vault version. Untagged, so a
+/// version 1 vault's is written and read exactly as before.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum BackupPublic {
+    V3(BackupPublicV3),
+    V1(BackupPublicV1),
+}
+
+impl BackupPublic {
+    /// The public part of `vault` under the threshold key `group`.
+    pub fn of(vault: &VaultPublic, group: &GroupPublic) -> Result<Self> {
+        Ok(match (vault, group) {
+            (VaultPublic::V1(v), GroupPublic::V1(p)) => Self::V1(BackupPublicV1 {
+                p: *p,
+                sealed_e: v.wrapped_entry_secret.clone(),
+            }),
+            (VaultPublic::V3(v), GroupPublic::V3(p)) => Self::V3(BackupPublicV3 {
+                p3: *p,
+                wrapped_m: v.wrapped()?,
+            }),
+            _ => return Err(Error::OtherVault),
+        })
+    }
 }
 
 mod hex_bytes {
@@ -217,7 +253,7 @@ impl UnlockedVault {
     pub fn backup_header(
         &self,
         vault: &VaultPublic,
-        group_public: &PublicKey,
+        group_public: &GroupPublic,
         log: &VaultLog,
         blobs: &[BackupBlob],
         with_files: bool,
@@ -236,11 +272,8 @@ impl UnlockedVault {
             blobs: blobs.to_vec(),
         };
         let body = serde_json::to_string(&header).map_err(|_| Error::Malformed)?;
-        let public = serde_json::to_vec(&BackupPublic {
-            p: *group_public,
-            sealed_e: vault.wrapped_entry_secret.clone(),
-        })
-        .map_err(|_| Error::Malformed)?;
+        let public = serde_json::to_vec(&BackupPublic::of(vault, group_public)?)
+            .map_err(|_| Error::Malformed)?;
         let sealed = self.seal_authored(vault, body, &aad(VERSION, &public), rng)?;
         let public_len = u32::try_from(public.len()).map_err(|_| Error::Malformed)?;
         let head_len =
@@ -270,9 +303,7 @@ impl UnlockedVault {
         let header: Header = serde_json::from_str(&body).map_err(|_| Error::Malformed)?;
         // Sealed to this vault's entry key and tagged by its author key, so
         // it is this vault's; the material inside must say so too.
-        if header.vault.entry_public != vault.entry_public
-            || header.vault.retire_public != vault.retire_public
-        {
+        if !header.vault.same_keys(vault) {
             return Err(Error::OtherVault);
         }
         check_blobs(&header.blobs)?;
@@ -362,15 +393,15 @@ mod tests {
         assert_eq!(backup_public(&head).unwrap_err(), Error::OldBackup);
         // Version 2 of the same vault opens too, and carries its public part.
         let v2 = u
-            .backup_header(&vault, &p, &log, &[], true, 8, &mut OsRng)
+            .backup_header(&vault, &GroupPublic::V1(p), &log, &[], true, 8, &mut OsRng)
             .unwrap();
         assert_eq!(u.open_backup(&vault, &v2).unwrap().created_at, 8);
         assert_eq!(
             backup_public(&v2).unwrap(),
-            BackupPublic {
+            BackupPublic::V1(BackupPublicV1 {
                 p,
-                sealed_e: vault.wrapped_entry_secret.clone()
-            }
+                sealed_e: vault.v1().unwrap().wrapped_entry_secret.clone()
+            })
         );
     }
 }
