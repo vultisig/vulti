@@ -60,6 +60,28 @@ class VaultFeaturesTest : LoopbackHarness() {
         lockBoth(d, a)
     }
 
+    /** Join on a Wi-Fi item: the network as stored goes to the system; the line says how it went. */
+    @Test fun wifiJoin() {
+        val (d, a, _) = newVault()
+        val joined = java.util.concurrent.LinkedBlockingQueue<com.vulti.desktop.platform.WifiNetwork>()
+        var why: String? = null
+        d.platform.wifiJoin = com.vulti.desktop.platform.WifiJoin { n -> joined.put(n); why }
+        d.lock(); unlockHosted(d, a)
+        d.await("Join offered") { it.canJoinWifi }
+        d.model.saveItem(null, "wifi", "Home", mapOf("ssid" to "Example-Home", "password" to "fake-wifi", "security" to "WPA"), "")
+        d.screen<Screen.Detail>("detail")
+        d.model.joinWifi("Example-Home", "fake-wifi", "WPA")
+        val n = joined.poll(5, java.util.concurrent.TimeUnit.SECONDS)!!
+        assertEquals(Triple("Example-Home", "fake-wifi", "WPA"), Triple(n.ssid, n.password, n.security))
+        d.await("joined") { it.joinLine == "Joined Example-Home" }
+        why = "Insufficient privileges"
+        d.model.joinWifi("Example-Home", "fake-wifi", "WPA")
+        d.await("refused") { it.joinLine == "Couldn't join Example-Home: Insufficient privileges" }
+        d.model.back()
+        d.await("the line goes with the screen") { it.screen == Screen.VaultList && it.joinLine == null }
+        lockBoth(d, a)
+    }
+
     @Test fun loginPageIsKeptAndOpened() {
         val (d, _, _) = newVault()
         d.model.saveEntry(null, "example.com", "alex", "fake-password", "", true, null, "accounts.example.com/signin")

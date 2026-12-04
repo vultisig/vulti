@@ -159,6 +159,8 @@ class DesktopModel(
     private var formError: String? = null
     private var raise = 0
     private var browsers: List<BrowserRow> = emptyList()
+    private var wifi: com.vulti.desktop.platform.WifiJoin? = null
+    private var joinLine: String? = null
     private var keyStorage: String? = null
     private var keyProblem: String? = null
     /** The reason of the user check now open (polkit cannot show it, so the window does). */
@@ -359,6 +361,7 @@ class DesktopModel(
         sessionLock = platform.onSessionLock { onMain { sessionLocked() } }
         idleTimer = timers.scheduleWithFixedDelay({ onMain { checkIdle() } }, config.idleCheckMs, config.idleCheckMs, TimeUnit.MILLISECONDS)
         if (config.browserBridge) io.execute { startBrowser() }
+        checkWifi()
         // This computer's tailcat address, learned once in the background, so the first code can carry it.
         if (config.engine.tailcat) io.execute { try { vaults.tailcat()?.prewarm() } catch (e: Exception) { warn("tailcat", e) } }
         io.execute { refreshSharing() }
@@ -498,6 +501,8 @@ class DesktopModel(
             keyStorage = keyStorage,
             keyProblem = keyProblem,
             browsers = browsers,
+            canJoinWifi = wifi != null,
+            joinLine = joinLine,
             help = help,
             importSheet = importSheet,
             error = error,
@@ -584,6 +589,7 @@ class DesktopModel(
         if (s !is Screen.AddFile) picked = null
         if (s !is Screen.NoVault) noVaultName = null
         if (s !is Screen.Scan && s !is Screen.TakePhoto) stopCamera()
+        joinLine = null
         if (!isKeyScreen(s)) dropKey()
         if (s !is Screen.OpenKey) dropOpenKey()
         // Backup and export's line and "CSV saved" belong to its page.
@@ -2004,8 +2010,15 @@ class DesktopModel(
     // ------------------------------------------------------------ unlocked
 
     /** The vault is open here: as the unlock host with [link], or straight after setup without one. */
+    /** Whether this computer can join Wi-Fi (NetworkManager may start later): at start and at each unlock, off the main thread. */
+    private fun checkWifi() = io.execute {
+        val w = try { platform.wifi } catch (e: Throwable) { null }
+        onMain { if (wifi !== w) { wifi = w; publish() } }
+    }
+
     private fun enterUnlocked(session: VaultSession, l: Link?, id: Int) {
         if (id != flow || closed) { l?.bye(); session.lock(); return }
+        checkWifi()
         vault = session
         link = l
         pill = Pill.ALL
@@ -3820,6 +3833,18 @@ class DesktopModel(
             // Only what Vulti put there: something copied since stays.
             try { if (platform.clipboardText() == text) platform.clearClipboard() } catch (e: Exception) { warn("clipboard", e) }
         }, config.clipboardClearMs, TimeUnit.MILLISECONDS)
+    }
+
+    /** Join: one at a time; the line under the buttons says how it went. */
+    override fun joinWifi(ssid: String, password: String, security: String) = onMain {
+        val w = wifi ?: return@onMain
+        if (ssid.isEmpty() || joinLine?.startsWith("Joining") == true) return@onMain
+        val at = screen
+        joinLine = "Joining $ssid…"; publish()
+        io.execute {
+            val why = try { w.join(com.vulti.desktop.platform.WifiNetwork(ssid, password, security)) } catch (e: Throwable) { e.message ?: "failed" }
+            onMain { if (screen == at) { joinLine = if (why == null) "Joined $ssid" else "Couldn't join $ssid: $why"; publish() } }
+        }
     }
 
     /** No share sheet on Windows and Linux: the mail app, with the code as the message. */

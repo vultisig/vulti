@@ -101,4 +101,24 @@ class WindowsPureTest {
         assertFalse(WinLockEvents.shouldLock(WinLockEvents.WM_ENDSESSION, 0))
         assertFalse(WinLockEvents.shouldLock(0x0001, 0))
     }
+
+    /** Join's profile: WPA as WPA2-Personal, the name and key escaped, the SSID's bytes in hex; an open one has no key. */
+    @Test fun wifiProfile() {
+        val xml = WlanProfile.xml(com.vulti.desktop.platform.WifiNetwork("Café & <Home>", "p\"w'<>&", "WPA"))
+        val doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(xml.byteInputStream())
+        fun text(tag: String) = doc.getElementsByTagName(tag).item(0)?.textContent
+        kotlin.test.assertEquals("Café & <Home>", text("name"))
+        kotlin.test.assertEquals(WlanProfile.hex("Café & <Home>"), text("hex"))
+        kotlin.test.assertEquals("436166C3A92026203C486F6D653E", WlanProfile.hex("Café & <Home>"))
+        kotlin.test.assertEquals("WPA2PSK", text("authentication"))
+        kotlin.test.assertEquals("AES", text("encryption"))
+        kotlin.test.assertEquals("passPhrase", text("keyType"))
+        kotlin.test.assertEquals("p\"w'<>&", text("keyMaterial"))
+        val open = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            .parse(WlanProfile.xml(com.vulti.desktop.platform.WifiNetwork("Cafe", "", "None")).byteInputStream())
+        kotlin.test.assertEquals("open", open.getElementsByTagName("authentication").item(0).textContent)
+        kotlin.test.assertEquals(0, open.getElementsByTagName("sharedKey").length)
+        kotlin.test.assertTrue("<encryption>WEP</encryption>" in WlanProfile.xml(com.vulti.desktop.platform.WifiNetwork("Old", "12345", "WEP")))
+    }
 }
+

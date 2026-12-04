@@ -173,6 +173,9 @@ class DevPlatform(
 
     /** Development: VULTI_DEV_CAMERA=<picture> gives a camera showing that picture; unset, none. Tests set their own. */
     @Volatile var camera: () -> com.vulti.desktop.platform.Camera? = { DevCamera.fromEnv() }
+    /** Wi-Fi Join for tests (null: none, as on the Mac). */
+    @Volatile var wifiJoin: com.vulti.desktop.platform.WifiJoin? = null
+    override val wifi: com.vulti.desktop.platform.WifiJoin? get() = wifiJoin
 
     override fun openCamera(): com.vulti.desktop.platform.Camera? = camera()
 

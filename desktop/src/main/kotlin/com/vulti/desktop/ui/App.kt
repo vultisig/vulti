@@ -92,6 +92,9 @@ val LocalEnv = staticCompositionLocalOf<UiEnv> { UiEnv.None }
 /** Locked, the main vault is a one-device vault (SPEC.md 6.27): a Get's codes say "Open the vault with your key to see it". */
 val LocalMainOneDevice = staticCompositionLocalOf { false }
 val LocalBus = staticCompositionLocalOf { UiBus() }
+/** Wi-Fi Join: whether this computer can (null: it can't), and the line saying how the last Join went. */
+val LocalWifiJoin = androidx.compose.runtime.compositionLocalOf<WifiJoinUi?> { null }
+class WifiJoinUi(val line: String?)
 
 /** "+", File: the picker, then the Add form (or Too large). */
 fun pickFileToAdd(env: UiEnv, a: DesktopActions) { env.openFile("Add file")?.let(a::filePicked) }
@@ -107,7 +110,8 @@ fun pickPasswordsToImport(env: UiEnv, a: DesktopActions) { env.openFile("Import 
 fun VultiApp(state: UiState, a: DesktopActions, env: UiEnv = UiEnv.None, bus: UiBus = remember { UiBus() }, dark: Boolean = false) {
     VultiTheme(dark) {
         androidx.compose.runtime.CompositionLocalProvider(LocalEnv provides env, LocalBus provides bus,
-            LocalMainOneDevice provides state.mainOneDevice) {
+            LocalMainOneDevice provides state.mainOneDevice,
+            LocalWifiJoin provides (if (state.canJoinWifi) WifiJoinUi(state.joinLine) else null)) {
             // Files hovering over the window.
             var dropping by remember { androidx.compose.runtime.mutableStateOf(false) }
             Surface(Modifier.fillMaxSize().touches(a).fileDrops(state, a) { dropping = it }, color = MaterialTheme.colorScheme.surface) {

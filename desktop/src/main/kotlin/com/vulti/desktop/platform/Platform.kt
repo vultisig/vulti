@@ -102,6 +102,14 @@ interface Accounts {
 }
 
 /** A camera opened for Scan. Frames are decoded by the core (`QrCodes.decode`). */
+/** A Wi-Fi item's network, as Join gives it to the system. [security]: "WPA", "WEP" or "None", as stored. */
+class WifiNetwork(val ssid: String, val password: String, val security: String)
+
+fun interface WifiJoin {
+    /** Blocks until connected (null) or failed (the reason, for "Couldn't join <name>: <reason>"). */
+    fun join(n: WifiNetwork): String?
+}
+
 interface Camera : AutoCloseable {
     /** The next frame, blocking up to about a frame time; null when none came. */
     fun frame(): java.awt.image.BufferedImage?
@@ -203,6 +211,15 @@ interface Platform {
      * image file or the clipboard instead. Default: null.
      */
     fun openCamera(): Camera? = null
+
+    /**
+     * Join on a Wi-Fi item (docs/APP-UI.md "Cards, IDs, Wi-Fi, notes and SSH
+     * keys"): adds the network to the system's known networks and connects
+     * to it, waiting until it is connected or failed. Null when this
+     * platform cannot (no Join shown). Windows: the WLAN API; Linux:
+     * NetworkManager.
+     */
+    val wifi: WifiJoin? get() = null
 
     /**
      * The daily reminder (docs/APP-PROTOCOL.md "Daily reminder: saves not

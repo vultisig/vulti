@@ -942,9 +942,7 @@ fun ItemDetail(e: Entry, state: UiState, a: DesktopActions) {
                     ValueRow(k, v, secret = true, a)
                 }
             }
-            if (item.kind == "wifi" && wifiQr(item) != null) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Secondary("Show QR", { qr = true }, icon = Icons.QrScan)
-            }
+            if (item.kind == "wifi" && wifiQr(item) != null) WifiButtons(item.fields, a) { qr = true }
             if (e.notes.isNotEmpty()) VCard {
                 Column(Modifier.padding(horizontal = Gutter, vertical = 12.dp)) {
                     Text(if (item.kind == "note") "Text" else "Notes", style = MaterialTheme.typography.labelMedium,

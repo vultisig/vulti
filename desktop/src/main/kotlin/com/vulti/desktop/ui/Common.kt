@@ -513,3 +513,25 @@ fun Confirm(title: String, text: String? = null, confirm: String, onConfirm: () 
             Small(confirm, onConfirm, enabled = confirmEnabled, color = if (destructive) MaterialTheme.colorScheme.error else null)
         }
     }
+
+/**
+ * A Wi-Fi network's Show QR and, where this computer can, Join (APP-UI.md
+ * "Cards, IDs, Wi-Fi, notes and SSH keys"), with the line saying how Join
+ * went. The same on an item's detail and a locked Get.
+ */
+@Composable
+fun WifiButtons(fields: Map<String, String>, a: DesktopActions, showQr: () -> Unit) {
+    val join = LocalWifiJoin.current
+    val ssid = fields["ssid"].orEmpty()
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Secondary("Show QR", showQr, icon = Icons.QrScan)
+            if (join != null && ssid.isNotEmpty()) {
+                Secondary("Join", { a.joinWifi(ssid, fields["password"].orEmpty(), fields["security"] ?: "WPA") }, Modifier.testTag("joinWifi"),
+                    enabled = join.line?.startsWith("Joining") != true, icon = Icons.Wifi)
+            }
+        }
+        join?.line?.let { Hint(it, Modifier.testTag("joinLine")) }
+    }
+}
+

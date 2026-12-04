@@ -614,6 +614,10 @@ data class UiState(
     val keyProblem: String? = null,
     /** Browsers the extension host was registered with. */
     val browsers: List<BrowserRow> = emptyList(),
+    /** This computer can join a Wi-Fi item's network (Join beside Show QR). */
+    val canJoinWifi: Boolean = false,
+    /** Join's progress: "Joining <name>…", "Joined <name>", "Couldn't join <name>: <reason>"; cleared on every screen change. */
+    val joinLine: String? = null,
     /** A help sheet to show, or null. */
     val help: Help? = null,
     /** The import sheet, or null. */
@@ -930,6 +934,8 @@ interface DesktopActions {
 
     /** Copy; [secret] (a password, a code) is cleared from the clipboard after 60 s. */
     fun copy(text: String, secret: Boolean)
+    /** Join on a Wi-Fi item: adds the network to this computer and connects. */
+    fun joinWifi(ssid: String, password: String, security: String) {}
     /** Take Photo from the + menu: the camera screen. */
     fun startPhoto() {}
     /** The shutter: the camera's current frame, as a photo, to the file form. */

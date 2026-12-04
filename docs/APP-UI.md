@@ -1006,14 +1006,17 @@ only add an item, never change or delete one.
   "Shared" switch.
   - Wi-Fi: **Show QR**: the network's join code (`WIFI:T:WPA;S:...;P:...;;`)
     large, with the network name and "Scan with the camera to join".
-    **Join** (iPhone and Android; hidden while the network has no name):
-    the phone joins the network. iPhone asks "Join <name>?" and keeps it
+    **Join** (iPhone, Android, Windows and Linux; hidden while the network
+    has no name): the device joins the network. iPhone asks "Join <name>?" and keeps it
     as a known network ("Joined <name>"; declining shows nothing); Android
     11 and later shows the system's "Save this network?"
     ("Saved <name>"; Android can't add WEP networks, so a WEP network has
-    no Join). A failure shows the system's reason; Copy and Show QR still
-    work. The Mac has no Join: macOS gives apps network names only with
-    Location permission, which Vulti does not ask for.
+    no Join). Windows adds it as a Wi-Fi profile (the WLAN API) and Linux
+    as a NetworkManager connection, then connects; the line under the
+    buttons reads "Joining <name>…", then "Joined <name>". A failure shows
+    the system's reason; Copy and Show QR still work. The Mac has no
+    Join: macOS gives apps network names only with Location permission,
+    which Vulti does not ask for.
   - SSH key: **Copy** on the public key copies it as plain text; the
     private key and passphrase copy as secrets.
   - A field this version does not know (written by a newer app) is shown

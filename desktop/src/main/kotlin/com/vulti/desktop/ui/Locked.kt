@@ -455,7 +455,7 @@ private fun FoundItemCard(c: FoundLogin, item: uniffi.vulti_ffi.FoundItem, a: De
         if (qrText != null) {
             if (rows.isNotEmpty()) CardDivider()
             Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
-                Secondary("Show QR", { qr = true }, icon = Icons.QrScan)
+                WifiButtons(item.fields, a) { qr = true }
             }
         }
     }

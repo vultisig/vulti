@@ -429,7 +429,7 @@
        "Secret fields stay hidden until you tap the eye. Every field has Copy.",
        "**Scan card** fills in the holder, number and expiry from the front of the card, read on the device. Add the CVV yourself.",
        "On the Wi-Fi form, **Scan** reads a join code from a router sticker or another phone's Share Wi-Fi. On Android, **Use current network** fills in the network you're on.",
-       "A Wi-Fi network has **Show QR**, so another phone can join, and **Join** on iPhone and Android.",
+       "A Wi-Fi network has **Show QR**, so another phone can join, and **Join** on iPhone, Android, Windows and Linux.",
        "[Get](#get) finds items while locked. They can go in the decoy, but can't be shared.",
        "In a browser on a computer, **Fill card** in the Vulti extension fills a card into a checkout page while the vault is unlocked."
       ]
@@ -955,7 +955,7 @@
          "No",
          "Yes",
          "Yes",
-         "No"
+         "Yes"
         ],
         [
          "Share sheet",
@@ -1071,6 +1071,7 @@
        "On the Mac, a login's Edit form scans the site's 2FA QR code with the camera, or reads it from a picture.",
        "Windows and Linux open PDFs inside Vulti, and take photos with the computer's camera.",
        "On Windows and Linux, **Send code…** puts the share code in a new email.",
+       "Windows and Linux join a saved Wi-Fi network with **Join**.",
        "**One-device vaults open with the picture key.** Unlock asks for the key, and the QR code is the backup, behind **Lost your key? Use your code**. Adding a second device makes a new emergency key, saved and checked on both devices as at a two-device setup.",
        "**Ask the owner for a 2FA code.** A person or agent you share a login with chooses **Ask for code**, in the app, the browser extension or `vulti-agent`. Your devices show **Send code** and **Decline**, and a locked device needs your other device to approve too."
       ]
