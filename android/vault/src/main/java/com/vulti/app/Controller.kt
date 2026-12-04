@@ -96,6 +96,8 @@ sealed class Screen {
     object Scan : Screen()
     /** Unlock, as host: which vault? The typed name lives in the field only. */
     object VaultName : Screen()
+    /** Unlock, one-device main vault (SPEC.md 6.27): choose the picture key; the code is the backup. */
+    object KeyOpen : Screen()
     /**
      * This phone has neither a vault nor a decoy vault: "No vault on this device".
      * [name]: the name Unlock was given, to create a vault with (APP-UI.md); null: none was typed, Scan only.
@@ -588,7 +590,7 @@ class Controller private constructor(context: Context) {
             Screen.SaveKey, is Screen.EmergencyKeyCode, is Screen.KeyPicture, is Screen.PictureMadeOn -> if (keyCheck == null) home()
             is Screen.NoPictureHere -> home()
             Screen.VaultName, is Screen.NoVault, is Screen.Result, is Screen.OpenKey,
-            is Screen.OpenPicture, Screen.AddVault -> home()
+            is Screen.OpenPicture, Screen.AddVault, Screen.KeyOpen -> home()
             is Screen.CheckKey -> keyScreen?.let { show(it) } ?: home()
             is Screen.CheckPassphrase -> show(Screen.CheckKey())
             else -> {
@@ -718,8 +720,9 @@ class Controller private constructor(context: Context) {
 
     /** Unlock (host): first the vault's name, on its own screen. */
     fun startUnlock() {
-        // A one-device main vault opens with its code or its key: Scan reads it (SPEC.md 6.27).
-        if (mainOneDevice) { startScan(); return }
+        // A one-device main vault opens with its picture key, chosen on Open with your key;
+        // the code is the backup, read by Scan from there (SPEC.md 6.27).
+        if (mainOneDevice) { stack.clear(); show(Screen.KeyOpen); return }
         stack.clear(); show(Screen.VaultName)
     }
 
@@ -3254,7 +3257,7 @@ class Controller private constructor(context: Context) {
     fun onBackground() {
         if (vault != null) { if (!inSystemDialog) lock(wait = false); return }
         when (screen) {
-            Screen.Scan, is Screen.ShowCode, is Screen.ShareCode, is Screen.ShareAsk -> cancel()
+            Screen.Scan, Screen.KeyOpen, is Screen.ShowCode, is Screen.ShareCode, is Screen.ShareAsk -> cancel()
             is Screen.Busy -> if (!runningSetup) cancel() // setup keeps running: the Mac waits for the other phone
             Screen.VaultName, is Screen.NoVault, is Screen.Result, is Screen.OpenKey, is Screen.OpenPicture -> home() // nothing with a vault name or a key stays up
             // The key goes with the screen, except while Save image's share sheet is in front.

@@ -161,6 +161,7 @@ fun VultiApp(
             when (s) {
                 Screen.Scan -> ScanScreen(camera, a)
                 Screen.VaultName -> VaultNameScreen(a)
+                Screen.KeyOpen -> KeyOpenScreen(a)
                 is Screen.NoVault -> NoVaultScreen(s.name, a)
                 is Screen.Busy -> BusyScreen(s, a, state.join)
                 is Screen.ShowCode -> ShowCodeScreen(s.qr, s.title, a, state.join)
@@ -1236,16 +1237,19 @@ private fun UnlockButtons(note: String?, a: Actions, addVault: Boolean = false, 
         val primary = addVault && !unlock && !getAbove
         // Get above is the lead; unlocking is the way to the full list.
         // Plain gold words, no outline: they sit quietly under the search field.
-        Word("Scan", { a.startScan() }, icon = Icons.QrScan)
+        // A one-device main vault: Unlock (with the picture key) leads; Scan is for the code, the backup.
+        val keyFirst = unlock && LocalMainOneDevice.current
+        if (keyFirst) Word("Unlock", { a.startUnlock() }, icon = Icons.Lock)
+        Word("Scan", { a.startScan() }, if (keyFirst) Modifier.padding(top = 4.dp) else Modifier, icon = Icons.QrScan)
         if (primary) Box(Modifier.padding(top = 8.dp)) { Primary("Add vault", { a.openAddVault() }, Icons.Add) }
         // No vault here (unlock false): nothing to unlock.
-        if (unlock) Word("Unlock", { a.startUnlock() }, Modifier.padding(top = 4.dp), icon = Icons.Lock)
+        if (unlock && !keyFirst) Word("Unlock", { a.startUnlock() }, Modifier.padding(top = 4.dp), icon = Icons.Lock)
         // A device with no vault can host a new one (any device can host setup).
         if (addVault && !primary) Word("Add vault", { a.openAddVault() }, Modifier.padding(top = 4.dp), icon = Icons.Add)
         Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             // No vault: the buttons say it all.
             // The explainer goes with the (?): once its Got it is pressed, both are gone for good.
-            if (unlock && !HelpDone.isDone(androidx.compose.ui.platform.LocalContext.current, HelpTopic.Unlocking)) Hint(if (LocalMainOneDevice.current) "Scan your key to open the vault" else "Scan a Vulti code, or Unlock to show one")
+            if (unlock && !HelpDone.isDone(androidx.compose.ui.platform.LocalContext.current, HelpTopic.Unlocking)) Hint(if (LocalMainOneDevice.current) "Unlock with your key" else "Scan a Vulti code, or Unlock to show one")
             HelpButton(HelpTopic.Unlocking)
         }
     }
@@ -1743,6 +1747,25 @@ internal fun KeyNotSavedLine(a: Actions) {
             }
             TextButton(onClick = { a.openExportKey() }, modifier = Modifier.align(Alignment.End)) { Text("Export emergency key") }
         }
+    }
+}
+
+/**
+ * Unlock, one-device main vault (SPEC.md 6.27): the picture key is chosen
+ * with the system photo picker and read as Scan's Choose image reads it (an
+ * image holding a Vulti QR goes on as a scanned code). The code is the
+ * backup: "Lost your key? Use your code" opens Scan.
+ */
+@Composable
+private fun KeyOpenScreen(a: Actions) = CenteredPage {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Badge(Icons.Key)
+        Guide("Open with your key", "Choose the picture key you saved")
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Primary("Choose your key", { a.choosePicture() })
+        CancelButton { a.back() }
+        Quiet("Lost your key? Use your code", { a.startScan() })
     }
 }
 

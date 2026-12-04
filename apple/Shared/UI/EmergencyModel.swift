@@ -264,7 +264,7 @@ extension AppModel {
     /// check of a two-device key, it is the key read back.
     func scanImage(_ data: Data) {
         if checkingKey { checkImage(data); return }
-        guard device == nil || screen == .scanning else { return }
+        guard device == nil || screen == .scanning || screen == .keyOpen else { return }
         if let text = Self.qrText(in: data) {
             screen = .scanning
             scanned(text)

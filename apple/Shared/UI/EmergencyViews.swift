@@ -387,6 +387,8 @@ struct ScanPictureHint: View {
 struct ChoosePictureButton: View {
     @ObservedObject var model: AppModel
     var icon = false
+    /// The button's words, when not the icon.
+    var label = "Choose image"
     @State private var photos = false
     @State private var files = false
     @State private var item: PhotosPickerItem?
@@ -404,7 +406,7 @@ struct ChoosePictureButton: View {
                     .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
                     .accessibilityLabel("Choose image")
             } else {
-                Label("Choose image", systemImage: "photo")
+                Label(label, systemImage: "photo")
             }
         }
         .menuStyle(.borderlessButton)

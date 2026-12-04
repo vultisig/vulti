@@ -83,6 +83,9 @@ final class AppModel: ObservableObject {
         case working(title: String, hint: String?, done: Bool)
         /// The camera.
         case scanning
+        /// A one-device vault's unlock: choose the picture key (SPEC.md
+        /// 6.27). Its code is the backup, behind "Lost your key?".
+        case keyOpen
         /// This device shows the unlock QR.
         case hosting(qr: String)
         /// Guest: "Unlock with <name>?" while biometrics run.
@@ -760,8 +763,9 @@ final class AppModel: ObservableObject {
     /// Unlock (Mac and phone): asks which vault. Never prefilled.
     func askUnlock() {
         guard device == nil else { return }
-        // A one-device vault opens with its code or its key: Scan reads it.
-        if mainOneDevice { scan(); return }
+        // A one-device vault opens with its key, the picture; its code is
+        // the backup, from that screen.
+        if mainOneDevice { _ = begin(); notice = nil; screen = .keyOpen; return }
         _ = begin()
         notice = nil
         screen = .vaultName(create: false)
@@ -1428,7 +1432,7 @@ final class AppModel: ObservableObject {
         if device != nil { lock() }
         stopAutoSync()
         switch screen {
-        case .scanning, .hosting, .approve, .working, .setupQR, .showQR, .failed, .finished, .vaultName, .noSuchVault,
+        case .scanning, .keyOpen, .hosting, .approve, .working, .setupQR, .showQR, .failed, .finished, .vaultName, .noSuchVault,
              .sharing, .shareAsk, .emergencyOpen, .emergencyForm, .checkKey, .checkScan: done()
         default: break
         }

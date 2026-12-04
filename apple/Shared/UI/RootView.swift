@@ -70,7 +70,7 @@ struct RootView: View {
         // image: a code or an emergency key picture to read.
         .animation(.smooth(duration: 0.15), value: dropping)
         .onDrop(of: [.fileURL], isTargeted: $dropping) { providers in
-            let scanning = model.screen == .scanning || model.checkingKey
+            let scanning = model.screen == .scanning || model.screen == .keyOpen || model.checkingKey
             Task {
                 var urls: [URL] = []
                 for p in providers {
@@ -182,6 +182,21 @@ struct RootView: View {
             }
             .padding(32)
             #endif
+        case .keyOpen:
+            // A one-device vault: the picture key opens it. The code is the
+            // backup, for a lost key.
+            VStack(spacing: 24) {
+                Image(systemName: "key.fill").font(.system(size: 48)).foregroundStyle(Palette.primary)
+                #if os(iOS)
+                Guide(title: "Open with your key", hint: "Choose the picture key you saved")
+                #else
+                Guide(title: "Open with your key", hint: "Choose the picture key you saved, or drop it here")
+                #endif
+                ChoosePictureButton(model: model, label: "Choose your key")
+                Button("Cancel", role: .cancel) { model.done() }.buttonStyle(SecondaryStyle())
+                Quiet("Lost your key? Use your code") { model.scan() }
+            }
+            .padding(32)
         case .hosting(let qr):
             VStack(spacing: 24) {
                 Guide(title: "Scan with your other device")
@@ -385,6 +400,7 @@ extension AppModel.Screen {
         case .showQR: "showqr"
         case .working: "working"
         case .scanning: "scanning"
+        case .keyOpen: "keyopen"
         case .hosting: "hosting"
         case .approve: "approve"
         case .failed: "failed"
@@ -698,9 +714,14 @@ struct LockedHome: View {
                         HelpButton(topic: .unlocking)
                     }
                 } else {
+                    // A one-device vault opens with its key: Unlock leads.
+                    if showUnlock && model.mainOneDevice {
+                        Button { model.askUnlock() } label: { Label("Unlock", systemImage: "lock.fill") }
+                            .buttonStyle(WordStyle())
+                    }
                     Button { model.scan() } label: { Label("Scan", systemImage: "qrcode.viewfinder") }
                         .buttonStyle(WordStyle())
-                    if showUnlock {
+                    if showUnlock && !model.mainOneDevice {
                         Button { model.askUnlock() } label: { Label("Unlock", systemImage: "lock.fill") }
                             .buttonStyle(WordStyle())
                     }
@@ -708,7 +729,7 @@ struct LockedHome: View {
                     if model.noVault && !model.canGet { addVaultPrimary }
                     HStack(spacing: 4) {
                         if showUnlock && !unlockHelpDone {
-                            Hint(model.mainOneDevice ? "Scan your key to open the vault" : "Scan a Vulti code, or Unlock to show one")
+                            Hint(model.mainOneDevice ? "Unlock with your key" : "Scan a Vulti code, or Unlock to show one")
                         }
                         HelpButton(topic: .unlocking)
                     }

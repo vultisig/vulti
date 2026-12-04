@@ -2391,13 +2391,14 @@ and **1 device**. Three becomes the default; two was before (6.21).
   vault, which holds `e` (4.2), so it adds nothing. **[inferred]**
 - **One QR code, one picture key.** There is no choice of form. Share 4 is
   made into the QR code, under a passphrase (6.18: at least 8 characters,
-  typed twice, not the vault's name); share 5 into the picture key. The QR
-  is the everyday key: it is printed or kept on another screen and scanned
-  with the camera, and its passphrase means the paper alone, found next to
-  the device, is not enough. The picture is the spare: it is scanned with
-  the camera too (a print, or another screen; below), or chosen as an
-  image, and it must be kept off the device (a picture on the device makes
-  the device alone the vault).
+  typed twice, not the vault's name); share 5 into the picture key. The
+  picture key is what the user opens the vault with, every day: chosen as
+  an image (or scanned with the camera, a print or another screen; below),
+  and it must be kept off the device (a picture on the device makes the
+  device alone the vault). The QR code is the backup, for a lost key: it is
+  printed or kept elsewhere and scanned with the camera, and its passphrase
+  means the paper alone, found next to the device, is not enough. Unlock
+  asks for the key; the code is behind "Lost your key? Use your code".
 - **The camera reads the picture.** Needed for this, and not built yet:
   today the reader wants an upright, unrotated square (6.18, "What breaks
   it") and Scan says a picture can't be scanned. The camera reader finds
@@ -2428,7 +2429,7 @@ and **1 device**. Three becomes the default; two was before (6.21).
   `EpochMismatch` as before. No format changes, and keys made before this
   read the same way. In a one-device vault the form tells the id too (QR
   4, picture 5); the check is still by `scalar · G`.
-- **What opens it.** The device and the code or the key: a full unlock on the
+- **What opens it.** The device and the key (or, if it is lost, the code): a full unlock on the
   device alone, as in the recovery of 6.18, but it is the normal unlock
   here, not a recovery. The key's share stays in memory until the vault
   locks (it is needed for Add device and for making new keys); it is never

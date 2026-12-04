@@ -471,11 +471,16 @@ Unlock: Add vault takes its place (Apple devices and Android).
   with "Needs one of your other devices". Phones: Scan as the primary,
   Unlock as the secondary, with "Scan a Vulti code, or Unlock to show one".
   When the main vault is a one-device vault (SPEC.md 6.27; the device
-  knows from the main vault's roster, one device): Unlock goes straight to
-  Scan, which reads the key as in "Opening with the emergency key" (the
-  passphrase and the vault name after a QR, the name after a picture);
-  that is this vault's normal unlock. The hint lines say "Needs
-  your key" (Mac) and "Scan your key to open the vault" (phones). A one-device vault's Get says
+  knows from the main vault's roster, one device): the user opens it with
+  the key (the picture), not the code. Unlock (first on phones) goes to
+  **Open with your key** / "Choose the picture key you saved" (Mac: "…, or
+  drop it here"): **Choose your key** (Photos or Files; Android: the
+  system photo picker), Cancel, and the quiet **Lost your key? Use your
+  code**, which goes to Scan for the QR code. Either is then read as in
+  "Opening with the emergency key" (the name after the picture; the
+  passphrase and the name after the code); that is this vault's normal
+  unlock. The hint lines say "Needs your key" (Mac) and "Unlock with your
+  key" (phones). A one-device vault's Get says
   "Open the vault with your key to see it" wherever another vault's says
   "On your other device: open Vulti there" (a one-time code, a CVV), and
   shows no "changes from your other devices".
