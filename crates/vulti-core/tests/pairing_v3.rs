@@ -202,7 +202,12 @@ fn a_version_3_offer_cannot_be_downgraded_in_transit() {
 fn tampering_with_the_ml_dsa_parts_fails() {
     let (mac, phone) = (id(), id());
     let base = 33 + 49 + EK;
-    for i in [base, base + PUBLIC_LEN - 1, base + PUBLIC_LEN + 40, base + PUBLIC_LEN + 32 + 9] {
+    for i in [
+        base,
+        base + PUBLIC_LEN - 1,
+        base + PUBLIC_LEN + 40,
+        base + PUBLIC_LEN + 32 + 9,
+    ] {
         let init = Initiator::new(Purpose::Pair, &mac, &mut OsRng).unwrap();
         let (mut response, _) = Responder::respond(init.offer(), &phone, None, &mut OsRng).unwrap();
         response[i] ^= 1;
@@ -211,9 +216,15 @@ fn tampering_with_the_ml_dsa_parts_fails() {
             "response byte {i}"
         );
     }
-    for i in [CT, CT + PUBLIC_LEN - 1, CT + PUBLIC_LEN + 3, CT + PUBLIC_LEN + 32 + 9] {
+    for i in [
+        CT,
+        CT + PUBLIC_LEN - 1,
+        CT + PUBLIC_LEN + 3,
+        CT + PUBLIC_LEN + 32 + 9,
+    ] {
         let init = Initiator::new(Purpose::Pair, &mac, &mut OsRng).unwrap();
-        let (response, pending) = Responder::respond(init.offer(), &phone, None, &mut OsRng).unwrap();
+        let (response, pending) =
+            Responder::respond(init.offer(), &phone, None, &mut OsRng).unwrap();
         let (mut finish, _) = init.finish(&mac, &response, None, &mut OsRng).unwrap();
         finish[i] ^= 1;
         assert!(pending.complete(&finish).is_err(), "finish byte {i}");
@@ -255,15 +266,22 @@ fn libcrux_ml_dsa_agrees_with_an_independent_implementation() {
         let theirs = SigningKey::<MlDsa65>::from_seed(&seed.into());
         let vk = theirs.verifying_key();
         assert_eq!(ours.verification_key.as_slice(), vk.encode().as_slice());
-        assert_eq!(PqIdentity::from_seed(seed).public().0.as_slice(), vk.encode().as_slice());
+        assert_eq!(
+            PqIdentity::from_seed(seed).public().0.as_slice(),
+            vk.encode().as_slice()
+        );
 
         let det = ml_dsa_65::sign(&ours.signing_key, &msg, CONTEXT, [0u8; 32]).unwrap();
-        let det2 = theirs.expanded_key().sign_deterministic(&msg, CONTEXT).unwrap();
+        let det2 = theirs
+            .expanded_key()
+            .sign_deterministic(&msg, CONTEXT)
+            .unwrap();
         assert_eq!(det.as_slice(), det2.encode().as_slice());
 
         // A hedged signature from the app's code, checked by RustCrypto.
         let hedged = PqIdentity::from_seed(seed).sign(&msg, &mut OsRng).unwrap();
-        let sig = ml_dsa::Signature::<MlDsa65>::decode(hedged.as_slice().try_into().unwrap()).unwrap();
+        let sig =
+            ml_dsa::Signature::<MlDsa65>::decode(hedged.as_slice().try_into().unwrap()).unwrap();
         assert!(vk.verify_with_context(&msg, CONTEXT, &sig));
         assert!(!vk.verify_with_context(&msg, b"another context", &sig));
     }

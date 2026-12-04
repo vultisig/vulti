@@ -478,9 +478,13 @@ fn check_pq(pin: Option<&Pin>, shown: Option<&PqPublic>) -> Result<()> {
     }
 }
 
+/// The signed end of a message: the ML-DSA key (version 3), the tag, the
+/// ML-DSA signature (empty in version 2) and the ECDSA signature (DER).
+type Signed<'a> = (Option<PqPublic>, &'a [u8], &'a [u8], &'a [u8]);
+
 /// Splits `ML-DSA key || tag || ML-DSA signature || DER` (version 3) or
 /// `tag || DER` (version 2) off the end of a message.
-fn split_signed(rest: &[u8], v3: bool) -> Result<(Option<PqPublic>, &[u8], &[u8], &[u8])> {
+fn split_signed(rest: &[u8], v3: bool) -> Result<Signed<'_>> {
     if v3 {
         let fixed = pq_identity::PUBLIC_LEN + TAG_LEN + pq_identity::SIG_LEN;
         if rest.len() <= fixed {

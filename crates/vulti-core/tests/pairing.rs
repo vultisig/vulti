@@ -217,7 +217,9 @@ fn roster_fingerprint_detects_a_swapped_device_or_vault_key() {
 
     // An ML-DSA key joins the digits; P-256 pins alone keep theirs.
     let mut upgraded = roster.clone();
-    upgraded.devices.insert(1, Pin::from_identity(&id()).unwrap());
+    upgraded
+        .devices
+        .insert(1, Pin::from_identity(&id()).unwrap());
     upgraded.devices.get_mut(&1).unwrap().ec = keys[0];
     assert_ne!(fp, upgraded.fingerprint(&vault));
 }
@@ -229,7 +231,11 @@ fn vault_setup_over_paired_sessions() {
     let ids = [id(), id(), id()];
     let pks: Vec<Pin> = ids.iter().map(|i| Pin::from_identity(i).unwrap()).collect();
     let roster = Roster {
-        devices: BTreeMap::from([(1, pks[0].clone()), (2, pks[1].clone()), (3, pks[2].clone())]),
+        devices: BTreeMap::from([
+            (1, pks[0].clone()),
+            (2, pks[1].clone()),
+            (3, pks[2].clone()),
+        ]),
     };
 
     // Mac pairs with phone and backup by QR; phone and backup then connect

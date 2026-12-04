@@ -45,7 +45,9 @@ impl PqIdentity {
     }
 
     pub fn from_slice(seed: &[u8]) -> Result<Self> {
-        Ok(Self::from_seed(seed.try_into().map_err(|_| Error::Malformed)?))
+        Ok(Self::from_seed(
+            seed.try_into().map_err(|_| Error::Malformed)?,
+        ))
     }
 
     /// The seed, for the platform to keep wrapped.

@@ -269,10 +269,20 @@ fn a_sync_session_keeps_its_purpose_and_both_sides_pin() {
     let offer = Offer::from_qr(&init.offer().to_qr()).unwrap();
     assert_eq!(offer.purpose, Purpose::Sync);
     assert_eq!(offer.to_bytes()[1], 5, "sync is purpose byte 5");
-    let (response, pending) =
-        Responder::respond(&offer, &guest, Some(&[host_pk.clone()]), &mut OsRng).unwrap();
+    let (response, pending) = Responder::respond(
+        &offer,
+        &guest,
+        Some(std::slice::from_ref(&host_pk)),
+        &mut OsRng,
+    )
+    .unwrap();
     let (finish, mut h) = init
-        .finish(&host, &response, Some(&[guest_pk.clone()]), &mut OsRng)
+        .finish(
+            &host,
+            &response,
+            Some(std::slice::from_ref(&guest_pk)),
+            &mut OsRng,
+        )
         .unwrap();
     let mut g = pending.complete(&finish).unwrap();
     assert_eq!((h.purpose, g.purpose), (Purpose::Sync, Purpose::Sync));
@@ -283,14 +293,29 @@ fn a_sync_session_keeps_its_purpose_and_both_sides_pin() {
     // host refuses a guest that is not in its list.
     let other = Initiator::new(Purpose::Sync, &stranger, &mut OsRng).unwrap();
     assert!(matches!(
-        Responder::respond(other.offer(), &guest, Some(&[host_pk.clone()]), &mut OsRng),
+        Responder::respond(
+            other.offer(),
+            &guest,
+            Some(std::slice::from_ref(&host_pk)),
+            &mut OsRng
+        ),
         Err(Error::UnknownDevice)
     ));
     let init = Initiator::new(Purpose::Sync, &host, &mut OsRng).unwrap();
-    let (response, _) =
-        Responder::respond(init.offer(), &stranger, Some(&[host_pk.clone()]), &mut OsRng).unwrap();
+    let (response, _) = Responder::respond(
+        init.offer(),
+        &stranger,
+        Some(std::slice::from_ref(&host_pk)),
+        &mut OsRng,
+    )
+    .unwrap();
     assert!(matches!(
-        init.finish(&host, &response, Some(&[guest_pk.clone()]), &mut OsRng),
+        init.finish(
+            &host,
+            &response,
+            Some(std::slice::from_ref(&guest_pk)),
+            &mut OsRng
+        ),
         Err(Error::UnknownDevice)
     ));
 }

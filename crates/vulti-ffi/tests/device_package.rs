@@ -427,7 +427,10 @@ fn a_p256_pin_links_and_peer_identity_is_the_upgrade() {
         .unwrap();
     let g = responder.complete(done.finish_message).unwrap();
     assert_eq!(g.peer_identity(), own_identity(host.clone()).unwrap());
-    assert_eq!(done.session.peer_identity(), own_identity(guest.clone()).unwrap());
+    assert_eq!(
+        done.session.peer_identity(),
+        own_identity(guest.clone()).unwrap()
+    );
     assert_eq!(g.peer_identity()[..65], host_ec[..]);
 
     // Once upgraded, someone with the host's P-256 key but another ML-DSA
