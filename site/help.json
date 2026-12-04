@@ -1059,7 +1059,7 @@
       "p": "Downloads and every commit are on [GitHub releases](https://github.com/vultisig/vulti/releases)."
      },
      {
-      "h": "Next release"
+      "h": "0.1.10 · 4 December 2026"
      },
      {
       "ul": [
@@ -1076,7 +1076,9 @@
        "**Agents change passwords on Windows and Linux,** as on the Mac: copy the prompt from Password health, pick the logins, and the extension fills them.",
        "**2FA codes fill while Vulti is unlocked.** Locked, a code still needs your other device.",
        "**One-device vaults open with the picture key.** Unlock asks for the key, and the QR code is the backup, behind **Lost your key? Use your code**. Adding a second device makes a new emergency key, saved and checked on both devices as at a two-device setup.",
-       "**Ask the owner for a 2FA code.** A person or agent you share a login with chooses **Ask for code**, in the app, the browser extension or `vulti-agent`. Your devices show **Send code** and **Decline**, and a locked device needs your other device to approve too."
+       "**Ask the owner for a 2FA code.** A person or agent you share a login with chooses **Ask for code**, in the app, the browser extension or `vulti-agent`. Your devices show **Send code** and **Decline**, and a locked device needs your other device to approve too.",
+       "On Android and Windows and Linux, a locked Get lists a site's logins most recently used first again.",
+       "Windows installers, Linux packages and vulti-agent for every platform come with this release; 0.1.9 had only the Linux agent."
       ]
      },
      {
