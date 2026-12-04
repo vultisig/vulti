@@ -372,8 +372,13 @@ vulti-agent mcp</div>
 
 <section id="local">
   <div class="wrap">
-    <h2>How devices sync</h2>
-    <p class="muted">Most password managers keep a copy of your vault on their servers. Vulti's devices sync directly: over your own network, or through tailcat, an encrypted link from Tailscale with no account, when they're apart.</p>
+    <h2>Syncs on any network, automatically</h2>
+    <p class="lede">Most password managers keep a copy of your vault on their servers. Vulti's devices sync directly with each other, wherever they are.</p>
+    <div class="setups">
+      <div class="card"><span class="tag">Nearby</span><h3>Same network</h3><p>At home or at work, your devices find each other and sync over the local network.</p></div>
+      <div class="card"><span class="tag">Apart</span><h3>Any network</h3><p>On mobile data, hotel Wi-Fi or another country, they connect through tailcat, an encrypted link from Tailscale. No account to make.</p></div>
+      <div class="card"><span class="tag">Automatic</span><h3>Nothing to set up</h3><p>Devices linked at setup send each change as it happens, locked or not. The app shows how they're connected and when they last synced.</p></div>
+    </div>
     <figure class="diagram">
       <svg viewBox="0 0 900 270" role="img" aria-label="Other managers sync every device through a company server. Vulti devices sync directly with each other over the local network or tailcat.">
         <text class="d-s" x="20" y="24">OTHER PASSWORD MANAGERS</text>
