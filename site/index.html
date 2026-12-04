@@ -29,10 +29,11 @@
     --bg: #fcfaf6; --panel: #ffffff; --line: #e7dfd2; --text: #231c13; --muted: #6b5f50;
     --gold: #94681f; --gold-bg: #f6ead6; --good: #2f7a45; --bad: #b3472f;
     --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --lattice: rgba(148, 104, 31, .10);
   }
   @media (prefers-color-scheme: dark) {
     :root { --bg: #12100d; --panel: #1a1712; --line: #2e281f; --text: #f1eadf; --muted: #a79a88;
-      --gold: #e3b46f; --gold-bg: #2a2115; --good: #7fcf95; --bad: #e2705a; }
+      --gold: #e3b46f; --gold-bg: #2a2115; --good: #7fcf95; --bad: #e2705a; --lattice: rgba(227, 180, 111, .06); }
   }
   * { box-sizing: border-box; }
   html { scroll-behavior: smooth; scroll-padding-top: 20px; }
@@ -187,6 +188,18 @@
   .ex li { border-left: 2px solid var(--gold); padding: 2px 0 2px 12px; font-size: 15px; color: var(--muted); }
   .ex q { display: block; color: var(--text); font-size: 16px; }
   .ex .k { font: 11.5px/1 var(--mono); color: var(--gold); text-transform: uppercase; letter-spacing: .04em; margin-right: 6px; }
+  /* The lattice: the apps' locked home grid (Common.swift Lattice): gold
+     lines every 40px, centred, faint. Behind the hero, and behind Download. */
+  body { position: relative; }
+  body > header, body > main, body > footer { position: relative; z-index: 1; }
+  body::before, #get::before { content: ""; position: absolute; pointer-events: none;
+    background-image: linear-gradient(to right, var(--lattice) 1px, transparent 1px), linear-gradient(to bottom, var(--lattice) 1px, transparent 1px);
+    background-size: 40px 40px; background-position: center top; }
+  body::before { inset: 0 0 auto 0; height: min(100vh, 900px); z-index: 0;
+    -webkit-mask-image: linear-gradient(to bottom, #000 60%, transparent); mask-image: linear-gradient(to bottom, #000 60%, transparent); }
+  #get { position: relative; isolation: isolate; }
+  #get::before { inset: 0; z-index: -1; background-position: center center;
+    -webkit-mask-image: radial-gradient(ellipse at center, #000 30%, transparent 75%); mask-image: radial-gradient(ellipse at center, #000 30%, transparent 75%); }
   :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
   @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .dev, .vault { transition: none; } }
   @media (max-width: 860px) { .agents, .ex { grid-template-columns: 1fr; } .intro, .split, .how { grid-template-columns: 1fr; gap: 32px; } .gallery { grid-template-columns: 1fr 1fr; gap: 36px 16px; } .how .mac { max-width: 380px; margin: 0 auto; } .duo { max-width: 460px; margin: 0 auto; } }
