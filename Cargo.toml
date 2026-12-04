@@ -15,3 +15,10 @@ lto = true
 # engine tests and the harness link the debug build.
 [profile.dev.package.sha2]
 opt-level = 3
+
+# The hidden picture key's hide checks the picture after eight simulated
+# damages (prints, screenshots, JPEG) at each strength: minutes unoptimised,
+# seconds optimised. The desktop and engine tests link the debug build;
+# debug assertions and overflow checks stay on.
+[profile.dev.package.vulti-core]
+opt-level = 3
