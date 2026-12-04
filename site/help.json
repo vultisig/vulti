@@ -724,8 +724,8 @@
       "ul": [
        "“Change my weak and reused passwords.” (Mac) Claude Code works through the logins you ticked while you do something else.",
        "“My Dropbox password was in a breach. Change it.” (Mac) Codex changes that one login and nothing else.",
-       "“Use 32 random characters for my bank and email.” (Mac) For sites that limit length or symbols.",
-       "“Reorder last week's groceries.” (Server) Grok bot gets the grocery login from Vulti and signs in.",
+       "“Retire old logins I don't use.” (Mac) Claude Code retires the unused logins you allowed. They stay under Retired if you need one back.",
+       "“Move all my password backup emails to my new email.” (Server) Grok bot signs in to each site you shared with it, using its login from Vulti, and changes the email there.",
        "“Sign me up for the gym's booking site.” (Server) Your agent on a VPS creates the account and saves the login to your vault.",
        "“Download this month's electricity bill.” (Server) When the site asks for a 2FA code, the bot asks you in its chat."
       ]
