@@ -234,8 +234,13 @@ SSH keys) are never shared.
   the same screens at the same time, so the key can be saved on either
   device or both; both devices hold the same picture key (the host hands
   it over with share 4) and keep share 4 sealed under it, so a picture
-  chosen on either device opens the vault with either. A picture is first
-  chosen (the picture screen of "Export emergency key"). Then **Your
+  chosen on either device opens the vault with either. Once a picture is
+  made on one device, the other, if it has made none, shows "Picture key
+  made on <device>" with **Check key** (its check reads the saved picture
+  back), and a check passed on either device shows the tick on both
+  ("Checked on <device>"), while both are still on these screens. A
+  picture is first chosen (the picture screen of "Export emergency
+  key"). Then **Your
   emergency key**: the key, its warning
   (a QR: "With its passphrase and one of your devices, this opens the
   vault. Keep it off your devices."), **Save image** and **Save to Files**
@@ -1141,9 +1146,17 @@ only add an item, never change or delete one.
     biometrics, Android right after them). Each other device, after its
     scan and approval: "Making an emergency key" with a spinner, then the
     same key on the same screen as the host's (below), with **Done**: every
-    device that took part shows the key. A host from before this does not
-    hand it over: then a tick "Emergency key made". Cancelling before the
-    commit changes nothing anywhere.
+    device that took part shows the key; for a picture, every device shows
+    the picture choice, so the user can pick the picture on any of them
+    (start on the Mac, choose from the phone's photos). The first device to
+    make a picture tells the others, which show "Picture key made on
+    <device>" with **Done** (**Check key** where the run ends with the
+    check). The picture key lives only while the devices are connected: a
+    device whose connection to the host closes before any picture was made
+    shows "No picture was made here" / "Make it on <host>, or export the
+    emergency key again". A host from before this does not hand it over:
+    then a tick "Emergency key made". Cancelling before the commit changes
+    nothing anywhere.
   - **The emergency key screen** (QR): "Your emergency key", the key's QR,
     its warning (as in "Adding a vault"), **Save image** (the share sheet; Apple's has Save Image and
     Print), **Save to Files** (the system "save as" dialog with a PNG,
@@ -1152,7 +1165,8 @@ only add an item, never change or delete one.
   - On Mac and iPad the key's QR or picture can also be **dragged** out of
     the app (to the desktop, a folder or another app): it drops as the same
     PNG Save to Files writes, with the same name.
-  - **The emergency key picture screen** (Picture), on the host only:
+  - **The emergency key picture screen** (Picture), on every device that
+    took part:
     "Your emergency key", "Choose a picture to hide it in", then
     **Upload a picture** (Photos or Files; a drop on the Mac) and, under
     "Or pick one", a grid of the gallery's pictures. A choice shows "Hiding
@@ -1166,8 +1180,11 @@ only add an item, never change or delete one.
     same PNG) and **Done**. The same screen serves setup's picture key and
     a one-device vault's picture key.
   - Done returns to the locked home. In a two-device vault Done is
-    **Check key** instead on the host, and the host's run ends with the
-    check of "Adding a vault"; the other device keeps Done. On Windows and
+    **Check key** instead on the host, and on the other device if the
+    picture was made there; those runs end with the check of "Adding a
+    vault", and a check passed on one device clears the host's "not saved"
+    line too (the tick "Checked on <device>" on the host, if still on these
+    screens). On Windows and
     Linux the key screen has **Save to Files**, **Choose another picture** for a picture,
     and Done (Check key on a two-device vault's host): there is no share
     sheet or printing there.
