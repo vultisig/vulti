@@ -1460,19 +1460,25 @@ struct PendingList: View {
                         ForEach(changes(p), id: \.self) { line in
                             Text(line).foregroundStyle(.secondary).lineLimit(3)
                         }
+                        // Colour by meaning: the one filled button applies it (gold Update, amber
+                        // Retire), Keep both is neutral, Discard red, Keep it green.
                         HStack(spacing: 8) {
                             if let match = p.matches.first {
                                 // A member agent's Retire: retired as the user's Retire does (SPEC.md 6.28).
                                 Button(p.retire ? "Retire" : "Update") { model.resolve(p, .update(entryId: match)) }
                                     .buttonStyle(.borderedProminent)
+                                    .tint(p.retire ? Palette.review : Palette.primary)
                             }
                             if !p.retire {
                                 Button("Keep both") { model.resolve(p, .addAsNew) }
                                     .buttonStyle(.bordered)
+                                    .tint(Palette.onSurfaceVariant)
                             }
                             Button(p.retire ? "Keep it" : "Discard", role: p.retire ? nil : .destructive) { model.resolve(p, .reject) }
                                 .buttonStyle(.bordered)
+                                .tint(p.retire ? Palette.shared : Palette.error)
                         }
+                        .buttonBorderShape(.capsule)
                         .padding(.top, 6)
                     }
                     .padding(.vertical, 6)

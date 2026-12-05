@@ -824,15 +824,18 @@ internal fun PendingList(pending: List<PendingSave>, entries: List<Entry>, a: Ac
                         Spacer(Modifier.height(12.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             // A member agent's Retire: retired as the user's Retire does (SPEC.md 6.28).
+                            // Colour by meaning: the one filled button applies it (gold Update, amber
+                            // Retire), Keep both is neutral, Discard red, Keep it green.
                             updateTarget(p.matches)?.let { target ->
-                                FilledTonalButton(onClick = { a.resolve(p, SaveResolution.Update(target)) }) { Text(if (p.retire) "Retire" else "Update") }
+                                ReviewFilled(if (p.retire) "Retire" else "Update", if (p.retire) reviewAmber else MaterialTheme.colorScheme.primary) {
+                                    a.resolve(p, SaveResolution.Update(target))
+                                }
                             }
                             if (p.retire) {
-                                TextButton(onClick = { a.resolve(p, SaveResolution.Reject) }) { Text("Keep it") }
+                                ReviewTinted("Keep it", linkedGreen) { a.resolve(p, SaveResolution.Reject) }
                             } else {
                                 OutlinedButton(onClick = { a.resolve(p, SaveResolution.AddAsNew) }) { Text("Keep both") }
-                                TextButton(onClick = { a.resolve(p, SaveResolution.Reject) },
-                                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Discard") }
+                                ReviewTinted("Discard", MaterialTheme.colorScheme.error) { a.resolve(p, SaveResolution.Reject) }
                             }
                         }
                     }
@@ -841,6 +844,18 @@ internal fun PendingList(pending: List<PendingSave>, entries: List<Entry>, a: Ac
         }
     }
 }
+
+/** A review's main action, filled in [color]: Update (gold) or Retire (amber). */
+@Composable
+private fun ReviewFilled(text: String, color: Color, onClick: () -> Unit) =
+    androidx.compose.material3.Button(onClick = onClick,
+        colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = MaterialTheme.colorScheme.surface)) { Text(text) }
+
+/** A review's other answer, tinted in [color]: Discard (red) or Keep it (green). */
+@Composable
+private fun ReviewTinted(text: String, color: Color, onClick: () -> Unit) =
+    FilledTonalButton(onClick = onClick,
+        colors = ButtonDefaults.filledTonalButtonColors(containerColor = color.copy(alpha = 0.16f), contentColor = color)) { Text(text) }
 
 /** What a held save shows: for a locked Edit, what it changes in the login it matches. */
 private fun pendingChanges(p: PendingSave, current: Entry?): List<String> {

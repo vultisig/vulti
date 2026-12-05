@@ -1146,14 +1146,19 @@ fun PendingList(state: UiState, a: DesktopActions) {
                         @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             // A member agent's Retire: retired as the user's Retire does (SPEC.md 6.28).
+                            // Colour by meaning: the one filled button applies it (gold Update, amber
+                            // Retire), Keep both is neutral, Discard red, Keep it green.
                             updateTarget(p.matches)?.let { target ->
-                                FilledTonalButton(onClick = { a.resolve(p, SaveResolution.Update(target)) }) { Text(if (p.retire) "Retire" else "Update") }
+                                androidx.compose.material3.Button(onClick = { a.resolve(p, SaveResolution.Update(target)) },
+                                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                        containerColor = if (p.retire) reviewAmber else MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.surface)) { Text(if (p.retire) "Retire" else "Update") }
                             }
                             if (p.retire) {
-                                TextButton(onClick = { a.resolve(p, SaveResolution.Reject) }) { Text("Keep it") }
+                                ReviewTinted("Keep it", linkedGreen) { a.resolve(p, SaveResolution.Reject) }
                             } else {
-                                TextButton(onClick = { a.resolve(p, SaveResolution.AddAsNew) }) { Text("Keep both") }
-                                Small("Discard", { a.resolve(p, SaveResolution.Reject) }, color = MaterialTheme.colorScheme.error)
+                                androidx.compose.material3.OutlinedButton(onClick = { a.resolve(p, SaveResolution.AddAsNew) }) { Text("Keep both") }
+                                ReviewTinted("Discard", MaterialTheme.colorScheme.error) { a.resolve(p, SaveResolution.Reject) }
                             }
                         }
                     }
@@ -1231,3 +1236,9 @@ private fun codeLooksLike(e: Entry, t: Totp): Boolean {
     if (issuer.isNotEmpty() && name.isNotEmpty() && (name in issuer || issuer in name)) return true
     return issuer.isEmpty() && t.account.isNotEmpty() && e.username.equals(t.account, ignoreCase = true)
 }
+
+/** A review's other answer, tinted in [color]: Discard (red) or Keep it (green). */
+@Composable
+private fun ReviewTinted(text: String, color: Color, onClick: () -> Unit) =
+    FilledTonalButton(onClick = onClick,
+        colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(containerColor = color.copy(alpha = 0.16f), contentColor = color)) { Text(text) }
