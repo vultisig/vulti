@@ -100,3 +100,19 @@ dependencies {
     // JVM unit tests of pure code (src/test).
     testImplementation("junit:junit:4.13.2")
 }
+
+// The native libraries come from outside the build (bindings/android/jniLibs, which git
+// ignores), so a checkout without them would make an app that quietly lacks a transport:
+// without libtailcat it can only reach other devices on the same local network, and a
+// phone on cellular data, or on Wi-Fi that keeps devices apart (a plane's, a hotel's),
+// can never connect. Refuse to build it instead.
+val checkNativeLibs by tasks.registering {
+    val dir = rootProject.file("../bindings/android/jniLibs/arm64-v8a")
+    doLast {
+        val missing = listOf("libvulti_ffi.so", "libtailcat.so").filter { !File(dir, it).isFile }
+        if (missing.isNotEmpty()) throw GradleException(
+            "Missing ${missing.joinToString()} in $dir: run scripts/build-android.sh" +
+                (if ("libtailcat.so" in missing) " and scripts/build-tailcat.sh android" else "") + " first.")
+    }
+}
+tasks.named("preBuild") { dependsOn(checkNativeLibs) }
