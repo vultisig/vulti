@@ -111,6 +111,8 @@ data class UiState(
     val csvSaved: Boolean = false,
     /** "+", Import Passwords: the import page's contents; null when it is not open. */
     val importSheet: ImportView? = null,
+    /** "+", Import Codes: the code-import page's contents; null when it is not open. */
+    val codeImport: CodeImportView? = null,
     /** Opened with the emergency key: the status bar's line "Opened with your key" with Add device, in place of "Not linked". No link. */
     val openedWithKey: Boolean = false,
     /** Export emergency key: Export is enabled from this many characters. */
@@ -295,6 +297,14 @@ interface Actions {
     fun confirmImport() {}
     /** After an import: Delete CSV. */
     fun discardImportFile() {}
+    /** "+", Import Codes: the code-import page. */
+    fun beginCodeImport() {}
+    /** A scanned QR (Google transfer code or otpauth:// link), or one read from a picture, on the code-import page. */
+    fun scanCode(text: String) {}
+    /** Import Codes: the system picker for an Aegis / 2FAS / otpauth export, then the code-import page. */
+    fun pickCodeExport() {}
+    /** The code-import page's Import: each code onto its login or a new one; [choice] holds the picks for codes that needed one. */
+    fun confirmCodeImport(choice: Map<Int, String>) {}
     /** Settings, the vault's name, Edit: the Rename vault form. */
     fun openRenameVault() {}
     /** The form's Rename: biometrics, then every other device of the vault scans in turn. */
@@ -442,4 +452,21 @@ class ImportView(
     fun copy(imported: Int? = this.imported, discarded: Boolean = this.discarded, error: String? = this.error, busy: Boolean = false) =
         ImportView(source, new, duplicates, repeated, unusable, rows, imported, discarded, error, busy)
     override fun toString() = "ImportView"
+}
+
+/**
+ * The code-import page (APP-UI.md "Importing one-time codes"): the codes
+ * gathered so far (scanned Google transfer codes one after another, a single
+ * otpauth:// link, or an Aegis / 2FAS / otpauth export file) with the ones
+ * skipped and why; [imported] is how many were saved once Import is tapped;
+ * [error] the last scan or file that could not be read. Not a data class: the
+ * codes are secrets and must never be logged.
+ */
+class CodeImportView(
+    val gathered: com.vulti.engine.CodeImport.Gathered = com.vulti.engine.CodeImport.Gathered(),
+    val imported: Int? = null,
+    val error: String? = null,
+    val busy: Boolean = false,
+) {
+    override fun toString() = "CodeImportView"
 }

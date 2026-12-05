@@ -156,6 +156,7 @@ class DesktopModel(
         set(v) { val old = field; field = v; if (old !== v) (old as? FilePreview.Pdf)?.pages?.close() }
     private var help: Help? = null
     private var importSheet: ImportSheet? = null
+    private var codeImportSheet: CodeImportSheet? = null
     private var error: String? = null
     private var formError: String? = null
     private var raise = 0
@@ -555,6 +556,7 @@ class DesktopModel(
             joinLine = joinLine,
             help = help,
             importSheet = importSheet,
+            codeImportSheet = codeImportSheet,
             error = error,
             codeAsk = codeAsk,
             memberAsk = memberAsk,
@@ -2833,6 +2835,7 @@ class DesktopModel(
         preview = null
         picked = null
         importSheet = null
+        codeImportSheet = null
         query = ""
         answerBrowser(false)
     }
@@ -3244,6 +3247,65 @@ class DesktopModel(
     }
 
     override fun closeImport() = onMain { importSheet = null; publish() }
+
+    // --------------------------------------------- importing one-time codes
+
+    override fun beginCodeImport() = onMain {
+        if (vault == null) return@onMain
+        codeImportSheet = CodeImportSheet(); publish()
+    }
+
+    override fun pickCodeExport(file: Path) {
+        val v = vault ?: return
+        io.execute {
+            val sheet = try {
+                if (Files.size(file) > PasswordImport.MAX_BYTES) throw ImportException.tooLarge
+                CodeImportSheet(com.vulti.engine.CodeImport.fromFile(Files.readAllBytes(file)))
+            } catch (e: Exception) {
+                warn("code import", e)
+                CodeImportSheet(error = e.message ?: "That file could not be read.")
+            }
+            onMain { if (vault === v) { codeImportSheet = sheet; publish() } }
+        }
+    }
+
+    override fun addCodePicture(file: Path) {
+        io.execute {
+            val text = QrCodes.decode(file)
+            onMain {
+                val prev = codeImportSheet ?: CodeImportSheet()
+                codeImportSheet = when {
+                    text == null -> CodeImportSheet(prev.gathered, error = "No code in that picture.")
+                    else -> com.vulti.engine.CodeImport.scan(prev.gathered, text)
+                        ?.let { CodeImportSheet(it) }
+                        ?: CodeImportSheet(prev.gathered, error = "That picture isn't a one-time code.")
+                }
+                publish()
+            }
+        }
+    }
+
+    override fun confirmCodeImport(choice: Map<Int, String>) = onMain {
+        val v = vault ?: return@onMain
+        val sheet = codeImportSheet ?: return@onMain
+        if (sheet.imported != null) return@onMain
+        io.execute {
+            try {
+                val actions = com.vulti.engine.CodeImport.resolve(v.contents.entries, sheet.gathered.codes, choice)
+                if (actions.newLogins.isNotEmpty()) v.addAll(actions.newLogins)
+                for ((old, code) in actions.attach) {
+                    v.edit(old, old.host, old.username, old.password, old.notes, old.quick, code, old.loginUrl)
+                }
+                val n = actions.newLogins.size + actions.attach.size
+                onMain { if (codeImportSheet === sheet) { codeImportSheet = CodeImportSheet(sheet.gathered, imported = n); publish() } }
+            } catch (e: Exception) {
+                warn("code import", e)
+                onMain { error = "Not imported"; publish() }
+            }
+        }
+    }
+
+    override fun closeCodeImport() = onMain { codeImportSheet = null; publish() }
 
     // ------------------------------------------------------- backup and export
     // APP-UI.md "Settings", Backup and export; SPEC.md 6.17. On the vault that

@@ -21,6 +21,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -31,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,6 +49,7 @@ import com.vulti.desktop.core.renameHint
 import com.vulti.desktop.core.DesktopActions
 import com.vulti.desktop.core.Help
 import com.vulti.desktop.core.ImportSheet
+import com.vulti.desktop.core.CodeImportSheet
 import com.vulti.desktop.core.NAME_WARNING
 import com.vulti.desktop.core.NO_ACCOUNTS
 import com.vulti.desktop.core.SHARING_LINE
@@ -66,6 +70,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.platform.testTag
 import uniffi.vulti_ffi.activityMaxShown
+import uniffi.vulti_ffi.CodePlacement
+import uniffi.vulti_ffi.CodeSkipReason
+import uniffi.vulti_ffi.Entry
+import uniffi.vulti_ffi.Totp
+import com.vulti.engine.CodeImport
+import com.vulti.engine.CodeSite
 import java.text.DateFormat
 import java.util.Date
 
@@ -283,6 +293,116 @@ fun ImportSheetView(sheet: ImportSheet, a: DesktopActions) = Overlay({ a.closeIm
         } else {
             Small("Cancel", { a.closeImport() })
             Small("Import", { a.confirmImport() }, enabled = plan.entries.isNotEmpty())
+        }
+    }
+}
+
+private fun codesWord(n: Int) = if (n == 1) "1 code" else "$n codes"
+
+/** How one gathered login reads in the sheet: its site, then its account if it has one. */
+private fun loginName(entries: List<Entry>, id: String): String {
+    val e = entries.firstOrNull { it.id == id } ?: return ""
+    val host = e.host.ifEmpty { "—" }
+    return if (e.username.isEmpty()) host else "$host · ${e.username}"
+}
+
+private fun skipReason(r: CodeSkipReason) = when (r) {
+    CodeSkipReason.COUNTER -> "A counter-based (HOTP) code — set it up by hand."
+    CodeSkipReason.OTHER_KIND -> "Steam or another kind Vulti can't make codes for."
+    CodeSkipReason.UNREADABLE -> "Its secret or settings couldn't be read."
+}
+
+/**
+ * Import codes (docs/APP-UI.md "Importing one-time codes"): scan Google
+ * Authenticator transfer codes one after another, or choose an Aegis / 2FAS /
+ * otpauth text export, then place each code onto a login or a new one.
+ */
+@Composable
+fun CodeImportSheetView(sheet: CodeImportSheet, entries: List<Entry>, a: DesktopActions) = Overlay({ a.closeCodeImport() }, width = 480.dp) {
+    val env = LocalEnv.current
+    val choice = remember { mutableStateMapOf<Int, String>() }
+    val gathered = sheet.gathered
+    val reviewing = gathered.codes.isNotEmpty() || gathered.skipped.isNotEmpty()
+    Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Import codes", style = MaterialTheme.typography.titleLarge)
+        val imported = sheet.imported
+        when {
+            imported != null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.CheckCircle, contentDescription = null, tint = linkedGreen)
+                Spacer(Modifier.width(10.dp))
+                Text("Imported ${codesWord(imported)}", style = MaterialTheme.typography.titleMedium)
+            }
+            reviewing -> {
+                if (gathered.codes.isEmpty()) Hint("No time-based codes were found.", align = TextAlign.Start)
+                if (gathered.batchIncomplete) Hint("Keep scanning — some of Google's export codes are still missing.", align = TextAlign.Start)
+                val plan = remember(gathered.codes, entries) { CodeImport.placements(entries, gathered.codes) }
+                if (gathered.codes.isNotEmpty()) {
+                    SectionHeader("To import")
+                    VCard {
+                        gathered.codes.forEachIndexed { i, code ->
+                            if (i > 0) CardDivider()
+                            SettingRow(code.issuer.ifEmpty { "Code" }, code.account.ifEmpty { null })
+                            CodeDestination(i, code, plan.getOrElse(i) { CodePlacement.NewLogin("") }, entries, choice)
+                        }
+                    }
+                }
+                if (gathered.skipped.isNotEmpty()) {
+                    SectionHeader("Not imported")
+                    VCard {
+                        gathered.skipped.forEachIndexed { i, s ->
+                            if (i > 0) CardDivider()
+                            SettingRow(listOf(s.issuer, s.account).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { "Code" }, skipReason(s.reason))
+                        }
+                    }
+                }
+            }
+            else -> {
+                sheet.error?.let { Hint(it, align = TextAlign.Start) }
+                Secondary("Scan a code picture", { env.openFile("Scan a code picture", picture = true)?.let(a::addCodePicture) }, icon = Icons.Image)
+                Secondary("Choose an export file", { env.openFile("Import codes")?.let(a::pickCodeExport) }, icon = Icons.File)
+                Hint("Scan Google Authenticator's export codes (its Transfer accounts screen), one picture after another. "
+                    + "Or choose an Aegis or 2FAS export, or a text file of otpauth:// links. "
+                    + "An encrypted backup can't be read — export again without a password.", align = TextAlign.Start)
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.End) {
+        if (sheet.imported != null) {
+            Small("Done", { a.closeCodeImport() })
+        } else if (reviewing) {
+            Small("Cancel", { a.closeCodeImport() })
+            Small("Import", { a.confirmCodeImport(choice.toMap()) }, enabled = gathered.codes.isNotEmpty())
+        } else {
+            Small("Cancel", { a.closeCodeImport() })
+        }
+    }
+}
+
+/**
+ * Where one code goes: fixed text for a match or a new login, a menu when
+ * several logins fit or the matching one already has a code.
+ */
+@Composable
+private fun CodeDestination(i: Int, code: Totp, place: CodePlacement, entries: List<Entry>, choice: MutableMap<Int, String>) {
+    when (place) {
+        is CodePlacement.AlreadyThere -> SettingRow("Already in Vulti") {}
+        is CodePlacement.Attach -> SettingRow("Add to", loginName(entries, place.entryId)) {}
+        is CodePlacement.NewLogin -> SettingRow("New login", CodeSite.of(code.issuer)) {}
+        is CodePlacement.Place -> {
+            val options = place.candidates + ""
+            val picked = choice[i] ?: place.candidates.firstOrNull() ?: ""
+            fun label(id: String) = if (id.isEmpty()) "New login" else loginName(entries, id)
+            var open by remember { mutableStateOf(false) }
+            Box {
+                SettingRow("Add to", label(picked), modifier = Modifier.clickable { open = true })
+                DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                    options.forEach { id ->
+                        DropdownMenuItem(text = { Text(label(id)) }, onClick = { choice[i] = id; open = false },
+                            trailingIcon = { if (id == picked) Icon(Icons.Check, contentDescription = "Selected") })
+                    }
+                }
+            }
         }
     }
 }

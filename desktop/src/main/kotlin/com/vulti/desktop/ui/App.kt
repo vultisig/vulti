@@ -121,6 +121,7 @@ fun VultiApp(state: UiState, a: DesktopActions, env: UiEnv = UiEnv.None, bus: Ui
                     if (dropping && !state.unlocked && state.screen is Screen.Home && state.hasMain) LockedDropTarget()
                     state.help?.let { HelpSheet(it) { a.closeHelp() } }
                     state.importSheet?.let { ImportSheetView(it, a) }
+                    state.codeImportSheet?.let { CodeImportSheetView(it, state.entries, a) }
                     state.codeAsk?.let { CodeAskOverlay(it, a) }
                     state.agentAsk?.let { AgentAccessSheet(it, a) }
                     state.memberAsk?.let { MemberAskOverlay(it, a) }

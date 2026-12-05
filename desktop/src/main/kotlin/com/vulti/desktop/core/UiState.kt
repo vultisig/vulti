@@ -442,6 +442,19 @@ data class ImportSheet(
     val file: Path? = null,
 )
 
+/**
+ * Importing one-time codes (+ , Import Codes…): the codes gathered from
+ * scanned Google transfer pictures or an export file, and once saved, how
+ * many were added. Not a data class: the codes hold secrets.
+ */
+class CodeImportSheet(
+    val gathered: com.vulti.engine.CodeImport.Gathered = com.vulti.engine.CodeImport.Gathered(),
+    val imported: Int? = null,
+    val error: String? = null,
+) {
+    override fun toString() = "CodeImportSheet"
+}
+
 /** A file opened inside Vulti, in memory only; dropped when its screen goes and at lock. */
 sealed class FilePreview {
     /** PNG, JPEG, GIF, BMP, WebP bytes, for the UI to decode. */
@@ -633,6 +646,8 @@ data class UiState(
     val help: Help? = null,
     /** The import sheet, or null. */
     val importSheet: ImportSheet? = null,
+    /** The one-time-code importer (+ , Import Codes…); null when it is not open. */
+    val codeImportSheet: CodeImportSheet? = null,
     /** An alert with one line and OK ([DesktopActions.dismissError]). */
     val error: String? = null,
     /** One line under the current form's fields ("Not a site", "Not a vault name"); cleared on every screen change. */
@@ -898,6 +913,16 @@ interface DesktopActions {
     /** Move CSV to Trash on the sheet (deleted where there is no trash). */
     fun discardImportFile()
     fun closeImport()
+
+    /** "+", Import Codes…: open the code importer (empty). */
+    fun beginCodeImport() {}
+    /** An authenticator app's export file the picker chose (Aegis, 2FAS, otpauth list). */
+    fun pickCodeExport(file: Path) {}
+    /** A picture of a Google Authenticator transfer code; add it to the ones gathered. */
+    fun addCodePicture(file: Path) {}
+    /** Import the gathered codes; [choice] places a code the user picked by hand (index -> a login id, or "" for a new login). */
+    fun confirmCodeImport(choice: Map<Int, String>) {}
+    fun closeCodeImport() {}
 
     // ---- setup with two devices: the emergency key
 

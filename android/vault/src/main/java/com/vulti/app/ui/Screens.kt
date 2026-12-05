@@ -227,6 +227,7 @@ fun VultiApp(
                 Screen.BackupPage -> BackupScreen(state, a)
                 is Screen.HelpPage -> HelpScreen(s.kind, s.topic, a)
                 Screen.ImportPage -> ImportScreen(state.importSheet, a)
+                Screen.CodeImportPage -> CodeImportScreen(state.codeImport, state.entries, a)
                 is Screen.KeyPicture -> KeyPictureScreen(s, state.checkingKey, a, state.oneStep)
                 is Screen.PictureMadeOn -> PictureMadeOnScreen(s.by, s.receiving, state.checkingKey, a)
                 is Screen.NoPictureHere -> NoPictureHereScreen(s.hint, a)

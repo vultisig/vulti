@@ -63,6 +63,8 @@ fun main(args: Array<String>) {
         else if (args.firstOrNull() == "backup") backupTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `link`: only showing the unlock code again from an open vault.
         else if (args.firstOrNull() == "link") linkAgainTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
+        // `codes`: only importing one-time codes (Google transfer, Aegis / 2FAS / otpauth exports, gather and resolve).
+        else if (args.firstOrNull() == "codes") codeImportTest()
         // `tailcat`: only the tailcat checks (needs libtailcat and the internet; not in the full run).
         else if (args.firstOrNull() == "tailcat") tailcatTest()
         // `bench [n]`: how long an unlock of n logins takes.
@@ -70,6 +72,7 @@ fun main(args: Array<String>) {
         else {
             healthTest()
             photoTests()
+            codeImportTest()
             for (r in 1..rounds) {
                 println("---- round $r of $rounds")
                 runAll()

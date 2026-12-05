@@ -352,6 +352,7 @@ private fun AddMenu(a: DesktopActions, env: UiEnv, newFolder: (() -> Unit)?, but
                 onClick = { open = false; a.startPhoto() }, modifier = Modifier.testTag("takePhoto"))
             HorizontalDivider()
             DropdownMenuItem(text = { Text("Import Passwords…") }, onClick = { open = false; pickPasswordsToImport(env, a) })
+            DropdownMenuItem(text = { Text("Import Codes…") }, onClick = { open = false; a.beginCodeImport() })
             DropdownMenuItem(text = { Text("How to import") }, leadingIcon = { Icon(Icons.Help, contentDescription = null) },
                 onClick = { open = false; a.showHelp(Help.IMPORT) })
         }

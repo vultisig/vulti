@@ -199,6 +199,8 @@ sealed class Screen {
     data class HelpPage(val kind: com.vulti.engine.HelpPages.Kind, val topic: String? = null) : Screen()
     /** "+", Import Passwords, after the picker: what the CSV holds, then Import (Controller.importSheet). */
     object ImportPage : Screen()
+    /** "+", Import Codes: scan Google transfer codes or choose an export, then place each (Controller.codeImport). */
+    object CodeImportPage : Screen()
     /**
      * The picture key (SPEC.md 6.18, "The hidden picture key"): first the
      * picture it goes in (Upload a picture, or one from the gallery), then
@@ -513,6 +515,7 @@ class Controller private constructor(context: Context) {
         if (s !is Screen.Preview) dropPreview()
         if (s !is Screen.AddFile) picked = null
         if (s != Screen.ImportPage) planned = null
+        if (s != Screen.CodeImportPage) codeImport = null
         if (s !is Screen.Edit) saveToMain = false
         if ((screen is Screen.EmergencyKeyCode || screen is Screen.KeyPicture) && s !is Screen.EmergencyKeyCode && s !is Screen.KeyPicture) {
             dropKeyImage(); inSystemDialog = false
@@ -2728,6 +2731,7 @@ class Controller private constructor(context: Context) {
         if (restoreChoosing) { restoreChoosing = false; if (uri != null) restoreBackupChosen(uri); return }
         if (restoring) { restoring = false; if (uri != null) restoreFrom(uri); return }
         if (importing) { importing = false; if (uri != null) importFrom(uri); return }
+        if (importingCodes) { importingCodes = false; if (uri != null) importCodesFrom(uri); return }
         val locked = pickingLocked
         pickingLocked = false
         if (locked) { if (uri != null && vault == null) lockedFilePicked(uri); return }
@@ -3174,6 +3178,85 @@ class Controller private constructor(context: Context) {
                     error = if (gone) null else "Could not delete the CSV. Delete it in Files."))
                 data()
             }
+        }
+    }
+
+    // ------------------------------------------- import codes (APP-UI.md "Importing one-time codes")
+
+    /** The picker is up for Import Codes. */
+    private var importingCodes = false
+    /** What the code-import page shows; null when it is not open. On the main thread. */
+    @Volatile private var codeImport: com.vulti.app.ui.CodeImportView? = null
+
+    fun codeImportView(): com.vulti.app.ui.CodeImportView? = codeImport
+
+    /** "+", Import Codes: the code-import page, ready to scan or choose a file. */
+    fun beginCodeImport() {
+        if (vault == null) return
+        codeImport = com.vulti.app.ui.CodeImportView()
+        push(Screen.CodeImportPage)
+    }
+
+    /** A scanned QR or a code read from a picture: gather it (Google transfer codes build up across several). */
+    fun scanCode(text: String) {
+        if (vault == null) return
+        val prev = codeImport ?: com.vulti.app.ui.CodeImportView()
+        if (prev.imported != null) return
+        val next = com.vulti.engine.CodeImport.scan(prev.gathered, text)
+        codeImport = if (next != null) com.vulti.app.ui.CodeImportView(next)
+            else com.vulti.app.ui.CodeImportView(prev.gathered, error = "That picture isn't a one-time code.")
+        data()
+    }
+
+    /** Import Codes: the system picker for an Aegis / 2FAS / otpauth export. */
+    fun pickCodeExport() {
+        val u = ui ?: return
+        if (vault == null) return
+        importingCodes = true
+        inSystemDialog = true
+        if (!u.pickFile()) { inSystemDialog = false; importingCodes = false }
+    }
+
+    private fun importCodesFrom(uri: Uri) {
+        val v = vault ?: return
+        io.execute {
+            val view = try {
+                val max = com.vulti.engine.PasswordImport.MAX_BYTES
+                val bytes = app.contentResolver.openInputStream(uri)?.use { input ->
+                    val out = java.io.ByteArrayOutputStream(64 * 1024)
+                    val buf = ByteArray(64 * 1024)
+                    while (out.size() <= max) { val n = input.read(buf); if (n < 0) break; out.write(buf, 0, n) }
+                    out.toByteArray()
+                } ?: throw IllegalStateException("no stream")
+                com.vulti.app.ui.CodeImportView(com.vulti.engine.CodeImport.fromFile(bytes))
+            } catch (e: Exception) {
+                Log.w(TAG, "code import: ${e::class.java.simpleName}")
+                com.vulti.app.ui.CodeImportView(error = e.message ?: "That file could not be read.")
+            }
+            onMain { if (vault === v) { codeImport = view; if (screen == Screen.CodeImportPage) data() else push(Screen.CodeImportPage) } }
+        }
+    }
+
+    /** Import: each code onto its login or a new one, in one save. */
+    fun confirmCodeImport(choice: Map<Int, String>) {
+        val v = vault ?: return
+        val cur = codeImport ?: return
+        if (cur.imported != null || cur.busy || cur.gathered.codes.isEmpty()) return
+        codeImport = com.vulti.app.ui.CodeImportView(cur.gathered, busy = true)
+        data()
+        io.execute {
+            val view = try {
+                val actions = com.vulti.engine.CodeImport.resolve(v.contents.entries, cur.gathered.codes, choice)
+                if (actions.newLogins.isNotEmpty()) v.addAll(actions.newLogins)
+                for ((old, code) in actions.attach) {
+                    v.edit(old, old.host, old.username, old.password, old.notes, old.quick, code, old.loginUrl, old.secondFactor)
+                }
+                com.vulti.app.ui.CodeImportView(cur.gathered, imported = actions.newLogins.size + actions.attach.size)
+            } catch (e: Exception) {
+                Log.w(TAG, "code import: ${e::class.java.simpleName}")
+                com.vulti.app.ui.CodeImportView(cur.gathered, error = "Not imported.")
+            }
+            onMain { if (vault === v && screen == Screen.CodeImportPage) { codeImport = view; data() } }
         }
     }
 

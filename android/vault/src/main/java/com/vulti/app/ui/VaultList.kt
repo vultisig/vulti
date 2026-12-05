@@ -525,6 +525,8 @@ private fun AddMenu(openAtStart: Boolean, files: Boolean, newFolder: () -> Unit,
             HorizontalDivider()
             DropdownMenuItem(text = { Text("Import Passwords…") }, leadingIcon = { Icon(Icons.Download, contentDescription = null) },
                 onClick = { open = false; a.pickPasswords() })
+            DropdownMenuItem(text = { Text("Import Codes…") }, leadingIcon = { Icon(Icons.QrScan, contentDescription = null) },
+                onClick = { open = false; a.beginCodeImport() })
         }
     }
 }
