@@ -11646,8 +11646,8 @@ public func emergencyGalleryPicture(index: UInt32, width: UInt32, height: UInt32
 })
 }
 /**
- * The style of gallery picture `index`, for its label ("Watercolour",
- * "Landscape", ...).
+ * Gallery picture `index`'s name, for its label ("Mountain lake",
+ * "Tulips", ...).
  */
 public func emergencyGalleryStyle(index: UInt32) -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
@@ -12796,7 +12796,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_emergency_gallery_picture() != 40033) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_func_emergency_gallery_style() != 53515) {
+    if (uniffi_vulti_ffi_checksum_func_emergency_gallery_style() != 26780) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_emergency_members() != 38934) {

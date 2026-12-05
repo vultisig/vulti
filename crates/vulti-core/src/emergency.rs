@@ -508,7 +508,7 @@ pub fn gallery_picture(index: usize, w: usize, h: usize) -> Vec<u8> {
 
 /// The style of gallery picture `index`, for its label.
 pub fn gallery_style(index: usize) -> &'static str {
-    crate::picture::hidden::gallery::style_of(index % GALLERY).name()
+    crate::picture::hidden::gallery::name_of(index % GALLERY)
 }
 
 /// In constant time.

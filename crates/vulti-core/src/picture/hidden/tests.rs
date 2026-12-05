@@ -453,24 +453,20 @@ fn every_scramble_reads_back() {
     }
 }
 
-/// The pairs of gallery picture and key that [`gallery_refusals`] found
-/// refused before scrambles: each is held now. `cargo test --release -p
-/// vulti-core --lib refused_pairs_are_held -- --ignored`.
+/// Every gallery picture holds a key: the app offers the gallery when a
+/// picture can't. Slow without optimisation.
 #[test]
-#[ignore]
-fn refused_pairs_are_held() {
-    let (w, h) = (2048, 1536);
-    let pairs: [(usize, &[u64]); 3] = [(6, &[0, 2]), (26, &[0]), (30, &[5, 7, 9, 10])];
-    for (i, keys) in pairs {
-        let pic = gallery::gallery(i, w, h);
-        for &s in keys {
-            let k = key(1000 + s);
-            let m = hide(&pic, w, h, &k).unwrap_or_else(|| panic!("gallery {i}, key {s} refused"));
-            assert_eq!(
-                find(&m.rgba, m.width, m.height),
-                Some(k),
-                "gallery {i}, key {s}"
-            );
-        }
+#[cfg_attr(debug_assertions, ignore)]
+fn every_gallery_picture_holds_a_key() {
+    let (w, h) = (1024, 768);
+    for i in 0..gallery::GALLERY {
+        let k = key(7000 + i as u64);
+        let out =
+            hide(&gallery::gallery(i, w, h), w, h, &k).unwrap_or_else(|| panic!("picture {i}"));
+        assert_eq!(
+            find(&out.rgba, out.width, out.height),
+            Some(k),
+            "picture {i}"
+        );
     }
 }

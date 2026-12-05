@@ -118,7 +118,7 @@ Verdicts: **Holds**, **Holds, with limits** (true, with a condition the public p
 |---|---|---|---|
 | E1 | The QR code is protected by a passphrase. | Holds, with limits | PBKDF2-SHA256, about a million rounds, 8 characters minimum, no strength check. Someone with the code can guess passphrases offline; success gives one part of the key, not the vault. |
 | E2 | The picture key on its own opens nothing. | Holds | It hides a random secret; the key part it unlocks stays on the devices. Picture plus one device opens the vault, as stated. |
-| E3 | Nothing in the picture says Vulti. | Holds, with limits | No text or metadata. But the reader needs no secret, so anyone with Vulti's open-source reader can tell a picture is a key, and the gallery's 36 pictures are the same for everyone. The docs page says the first; the landing page does not. V-29. |
+| E3 | Nothing in the picture says Vulti. | Holds, with limits | No text or metadata. But the reader needs no secret, so anyone with Vulti's open-source reader can tell a picture is a key, and the gallery's 48 pictures are the same for everyone. The docs page says the first; the landing page does not. V-29. |
 | E4 | The picture key still works after a screenshot, a crop, JPEG, or a photo of a print. | Holds, with limits | Tested against simulations of these, not a real printer or camera, and the one end-to-end test does not run in CI. V-12. |
 | E5 | A two-device vault says its key is not saved until Vulti has checked it, or you say it is saved on your other device. | Holds | The check can be skipped, and the docs page now says so. |
 | E6 | A one-device vault is saved only once both the code and the key are checked. | Holds | On iPhone and Mac. Android was not read. |

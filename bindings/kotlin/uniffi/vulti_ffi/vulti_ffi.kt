@@ -1945,7 +1945,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_emergency_gallery_picture() and 0xFFFF) != 40033) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_func_emergency_gallery_style() and 0xFFFF) != 53515) {
+    if ((lib.uniffi_vulti_ffi_checksum_func_emergency_gallery_style() and 0xFFFF) != 26780) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_emergency_members() and 0xFFFF) != 38934) {
@@ -15722,8 +15722,8 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
-         * The style of gallery picture `index`, for its label ("Watercolour",
-         * "Landscape", ...).
+         * Gallery picture `index`'s name, for its label ("Mountain lake",
+         * "Tulips", ...).
          */ fun `emergencyGalleryStyle`(`index`: kotlin.UInt): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCall() { _status ->

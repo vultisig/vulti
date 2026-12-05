@@ -234,6 +234,27 @@ fn find_lattice(g: &Gray, n: usize) -> Vec<Lattice> {
     // the period along it), so also try each strong peak with its square
     // partner: the tile is square, and the patch-by-patch growth in
     // `grow` takes up the perspective.
+    // Keystone spreads that peak into a run of peaks along one direction
+    // (156 to 188 px, say, for a 172 px tile), and the strongest is often
+    // not the true period: their weighted centre is, near enough.
+    if let Some(&(v0, p0)) = peaks.first() {
+        let (mut sw, mut sx, mut sy) = (0.0, 0.0, 0.0);
+        for &(v, p) in &peaks {
+            let r = len(p) / len(p0);
+            let along = (p[0] * p0[1] - p[1] * p0[0]).abs() < 0.1 * len(p) * len(p0);
+            if along && (0.8..=1.25).contains(&r) && v > tau {
+                let wt = v - tau;
+                (sw, sx, sy) = (sw + wt, sx + wt * p[0], sy + wt * p[1]);
+            }
+        }
+        if sw > 0.0 && v0 > tau {
+            let c = [sx / sw, sy / sw];
+            out.push(Lattice {
+                a: c,
+                b: [-c[1], c[0]],
+            });
+        }
+    }
     for &(_, p) in peaks.iter().take(2) {
         out.push(Lattice {
             a: p,

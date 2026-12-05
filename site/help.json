@@ -1089,7 +1089,9 @@
        "**Search in the extension:** a field above Get and Add finds any site's logins to copy (Mac, Windows and Linux).",
        "Activity shows more of what a locked device did: a passkey sign-in, Show code and Show CVV.",
        "On Linux, as on the Mac, Vulti hands an agent's password change only to a browser.",
-       "Every gallery picture now holds the picture key. Some Mosaic and Watercolour pictures refused about 1 key in 25.",
+       "**A new gallery for the picture key:** 48 natural scenes, from mountain lakes, coasts and dunes to tulip fields, canyons and forests. Every one holds the picture key.",
+       "A picture that clashes with a key gets the key drawn another way, so it no longer refuses it.",
+       "The picture key reads from a tilted photo of a print taken from further away.",
        "Sync is steadier: a dropped connection comes back within a minute by itself, every waiting save gets through, and a save the other device fails to take in stays on this one.",
        "tailcat connections on slow networks, like a plane's Wi-Fi, try again instead of failing.",
        "The extension's fields are cleaner."

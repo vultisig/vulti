@@ -1725,11 +1725,15 @@ stays with whatever the key is used with: a device, or the code.
   code holds keys, not contents. The decoy code is the same length.
 - **Choosing the picture** (a step of the export, before the key is made).
   Two choices on one screen: **Upload a picture** (from Photos or Files),
-  or **pick one** from the gallery: 36 generated pictures, six each of
-  Watercolour, Landscape, Mosaic, Cubist, Pointillist and Marble
-  (`gallery::gallery(i, w, h)`, fixed: picture `i` is always the same).
-  The gallery pictures have detail everywhere and mid tones, so they take
-  the mark at a low step. The chosen picture is the **seed**: its content
+  or **pick one** from the gallery: 48 generated natural scenes, twelve
+  scenes in four variants each (Mountain lake, Coast, Dunes, Meadow,
+  Autumn leaves, Pebbles, Lagoon, Blossom, Farmland, Canyon, rows of
+  Lavender, Tulips, Vineyard or Tea, Forest; `gallery::gallery(i, w, h)`,
+  fixed: picture `i` is always the same, labelled by `gallery::name_of`).
+  The gallery pictures have detail everywhere (no flat sky or water), mid
+  tones, and no strong contrast at the mark's own scale, which would drown
+  it. Every one holds a key: 12 random keys in each, all 576 hidden
+  (release, Mac). The chosen picture is the **seed**: its content
   is kept; only what the mark needs is added (below). The gallery is a
   fallback too: when a photo cannot carry the mark even at the strongest
   step (below), the screen says so and offers the gallery.
@@ -1761,7 +1765,7 @@ stays with whatever the key is used with: a device, or the code.
   of them and shows that picture. If none does, it tries steps 5 to 7
   again with scrambles 1, 2 and 3: a key's tile can clash with a
   picture's own structure in a photo of a print taken from far away
-  (about 1 key in 25 for some Mosaic and Watercolour gallery pictures),
+  (about 1 key in 25 for some busy pictures),
   where another tile does not. If still none does, the picture is refused
   (the gallery is offered). Seconds on a Mac; run off the main thread.
 - **Reading (upload, not scan).** There is no camera reader for the key.
@@ -1769,7 +1773,9 @@ stays with whatever the key is used with: a device, or the code.
   photo of a print. With time to spend on one image the reader whitens it
   (removes the picture, keeps the fine texture), finds the tile's
   repetition in the image's autocorrelation (its size, rotation and
-  stretch), finds the pilot's offset and the orientation (any of the 8
+  stretch; in a tilted photo that repetition spreads into a run of peaks
+  along one direction, and the reader also tries their weighted centre as
+  a square tile, which is nearer the true size than the strongest), finds the pilot's offset and the orientation (any of the 8
   quarter turns and mirrors) at the centre of the image, then grows a
   perspective map outward patch by patch (each patch searched near its
   nearest found neighbour's offset, so a lean or a curl is followed; with
@@ -1807,15 +1813,11 @@ stays with whatever the key is used with: a device, or the code.
   | Wallpapers (4) | print fails | 1.2-2.5 | 2.8-3.8 | 2.7-3.2 |
   | Flat sky | print fails | 2.4 | 3.4 | 3.1 |
   | Dark radial lines | print fails | print fails | print fails | print fails |
-  | Gallery: landscape, cubist, marble | 0-2.4 | 2.5-3.0 | 2.9-3.7 | |
-  | Gallery: watercolour, mosaic, pointillist | print fails | print fails | far print fails | 2.6-2.9 |
 
   Digital damage alone reads at step 0 everywhere (worst 0.9-4.4; the
   dark radial picture at step 2). Every picture except the dark radial
   one reads after all damage by step 4, most at a margin near 3 (~700
-  bits, four times the payload). The busy gallery styles carry their own
-  texture against the mark and read at the first textured step;
-  `embed_checked` climbs to it. The dark radial picture is refused and the gallery
+  bits, four times the payload). The dark radial picture is refused and the gallery
   offered. Timing: 7-25 s for a check of all eight damages on a Mac
   (release), about 1 s per read; phones not measured. Real printers and
   cameras not tested; all damage is simulated.

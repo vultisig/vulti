@@ -2059,8 +2059,8 @@ pub fn emergency_gallery_picture(index: u32, width: u32, height: u32) -> Vec<u8>
     )
 }
 
-/// The style of gallery picture `index`, for its label ("Watercolour",
-/// "Landscape", ...).
+/// Gallery picture `index`'s name, for its label ("Mountain lake",
+/// "Tulips", ...).
 #[uniffi::export]
 pub fn emergency_gallery_style(index: u32) -> String {
     vulti_core::emergency::gallery_style(index as usize).to_string()
