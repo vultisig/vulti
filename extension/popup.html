@@ -51,7 +51,7 @@
       .pill .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .pill { padding: 0 16px; }
       .pill:not(:disabled):hover { filter: brightness(1.06); }
-      .pill:focus-visible, .row:focus-visible, .word:focus-visible, input:focus-visible {
+      .pill:focus-visible, .row:focus-visible, .word:focus-visible {
         outline: 2px solid var(--gold); outline-offset: 2px; }
       .pair { display: flex; gap: 8px; }
       .pair .pill { height: 36px; font-size: 14px; }
@@ -108,19 +108,33 @@
       .bar-end { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; }
       .bar-end .word { white-space: nowrap; }
       label { display: block; font-size: 12px; color: var(--muted); margin: 0 0 4px 4px; }
-      .field { display: flex; align-items: center; background: var(--field); border: 1px solid var(--line);
-               border-radius: 12px; padding: 0 4px 0 12px; }
-      .field:focus-within { border-color: var(--gold); }
-      input { font: inherit; flex: 1; min-width: 0; height: 38px; border: 0; background: none; color: var(--fg); outline: none; }
+      /* A field: one box whose border and soft ring show focus (no second outline inside it). */
+      .field { display: flex; align-items: center; gap: 4px; height: 42px; background: var(--field);
+               border: 1px solid var(--line); border-radius: 12px; padding: 0 5px 0 12px;
+               transition: border-color 0.15s, box-shadow 0.15s; }
+      .field:focus-within { border-color: var(--gold); box-shadow: 0 0 0 3px color-mix(in srgb, var(--gold) 18%, transparent); }
+      input { font: inherit; font-size: 14px; flex: 1; min-width: 0; height: 100%; border: 0; padding: 0;
+              background: none; color: var(--fg); outline: none; }
+      input::placeholder { color: var(--muted); opacity: 0.8; }
+      /* The site a form is for: shown, not typed. */
+      .field:has(input[readonly]) { background: var(--card); border-color: transparent; box-shadow: none; }
       input[readonly] { color: var(--muted); }
-      .field .word { font-size: 12px; }
+      /* Generate, Show, Get inside a field: small tonal chips, the same height, centred. */
+      .field .word { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+                     height: 30px; padding: 0 10px; border-radius: 8px; font-size: 12px; font-weight: 600;
+                     background: var(--card); color: var(--gold); }
+      .field .word:not(:disabled):hover { background: var(--tonal); color: var(--on-tonal); }
+      .field .word .spin { width: 13px; height: 13px; border-width: 2px; }
       form { display: flex; flex-direction: column; gap: 10px; }
       [hidden] { display: none !important; }
       /* The search field above Get and Add: anything, not only this page's site. */
-      #search-box { gap: 6px; }
+      /* A search bar, as tall and round as the buttons under it; Get is a small gold pill inside. */
+      #search-box { height: 44px; border-radius: 22px; padding: 0 6px 0 14px; gap: 8px; background: var(--card); border-color: transparent; }
+      #search-box:focus-within { background: var(--field); }
       #search-box > svg { color: var(--muted); width: 16px; height: 16px; }
-      #search { height: 40px; }
       #search::-webkit-search-cancel-button { display: none; }
+      #search-box .word { height: 32px; padding: 0 14px; border-radius: 16px; background: var(--gold); color: var(--on-gold); font-size: 13px; }
+      #search-box .word:not(:disabled):hover { background: var(--gold); color: var(--on-gold); filter: brightness(1.08); }
       .row small { display: block; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .row .two { flex: 1; min-width: 0; }
       /* Every button answers the click: it sinks a little and darkens while held. */
