@@ -1248,6 +1248,9 @@ fun recentSyncTest(net: LocalNet) {
     val y = a.vault!!.add("y.example", "y", "y-pass", "")
     check(eventually { b.entry(x.id) != null && b.entry(y.id) != null }, "recent: two logins on both")
     check(a.entries().none { it.id.startsWith("vulti-recent-") }, "recent: no record shows as an entry")
+    // An added entry counts as a use (APP-UI.md "Recent"): open x in a later second than
+    // their adding, so x is clearly on top and B's open of y below is not "the top one again".
+    Thread.sleep(1100)
 
     a.vault!!.noteUsed(x.id)
     check(a.vault!!.shareRecent(), "recent: an open on A writes A's record")
