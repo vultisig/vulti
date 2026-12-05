@@ -1397,10 +1397,13 @@ private fun NewsScreen(list: com.vulti.engine.NewsList, a: Actions) {
                 UnsyncedGroup(list.changes, emptyList(), quiet = true)
                 if (list.more > 0) Hint("and ${list.more} more")
             } else if (list.more > 0) Hint(newsLabel(list.more))
+            else if (list.used.isEmpty()) Hint(com.vulti.engine.UPDATES_LABEL)
             if (list.used.isNotEmpty()) {
                 Hint("Used")
                 UnsyncedGroup(list.used, emptyList(), quiet = true)
             }
+            // Nothing to list yet: an unlocked device has to say what they are.
+            if (list.changes.isEmpty() && list.used.isEmpty()) Hint(com.vulti.engine.NEWS_LIST_LATER)
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Hint("These are in your vault on the other devices.")
                 Hint("Unlock to have them here.")

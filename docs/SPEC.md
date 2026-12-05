@@ -2343,8 +2343,10 @@ notes there are, nothing in them. A list is taken only for the `seen` it
 was made for, and one that was carried only when it is newer (by the
 clock of the unlocked device that made it) than the one kept. While the
 inbox log holds records and no count or note has come either way, the
-locked home says only "Updates from your other devices", and a tap asks
-for the unlock.
+locked home says only "Updates from your other devices". A tap on the
+line with no note to open (this, or a count an earlier version told)
+needs no user check and reads nothing: it says the list comes when an
+unlocked device is in reach, and offers the unlock (APP-UI.md).
 
 ### 6.27 One-device vaults
 

@@ -201,6 +201,10 @@ extension SharedContainer {
     /// can read or count them, but the line still says something waits.
     static let updatesLabel = "Updates from your other devices"
 
+    /// Under the line when a tap finds no list to open: an earlier version
+    /// told the count, or records came with no count at all.
+    static let newsListLater = "The list comes when one of your unlocked devices is in reach."
+
     /// Records of the main vault wait in the inbox log for the next unlock.
     var hasInboxLog: Bool { inboxLogCount > 0 }
 

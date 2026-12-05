@@ -1487,10 +1487,15 @@ final class AppModel: ObservableObject {
     }
 
     /// A tap on "changes from your other devices": one user check, then
-    /// the list. With no list here (an earlier version told the count), the unlock.
+    /// the list. With no list here (an earlier version told the count, or
+    /// records came with no count), the same sheet with no check: it says
+    /// the list comes later and offers the unlock, never forces it.
     func showNews() {
-        guard let quick, newsNotes > 0 else { askUnlock(); return }
         guard newsList == nil else { return }
+        guard let quick, newsNotes > 0 else {
+            newsList = NewsList(changes: [], used: [], more: newsCount)
+            return
+        }
         let main = store.main
         Task {
             do {

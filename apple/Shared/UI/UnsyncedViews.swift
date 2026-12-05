@@ -163,8 +163,12 @@ struct NewsSheet: View {
                         if list.more > 0 { Hint("and \(list.more) more") }
                     } else if list.more > 0 {
                         Hint(SharedContainer.newsLabel(list.more))
+                    } else if list.used.isEmpty {
+                        Hint(SharedContainer.updatesLabel)
                     }
                     if !list.used.isEmpty { group("Used", list.used) }
+                    // Nothing to list yet: an unlocked device has to say what they are.
+                    if list.changes.isEmpty, list.used.isEmpty { Hint(SharedContainer.newsListLater) }
                     VStack(spacing: 2) {
                         Hint("These are in your vault on the other devices.")
                         Hint("Unlock to have them here.")

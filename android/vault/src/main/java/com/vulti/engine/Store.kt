@@ -2185,6 +2185,9 @@ const val USED_LABEL = "Used on your other devices"
 /** Records came while locked and no unlocked device has said what they are: the line still says something waits. */
 const val UPDATES_LABEL = "Updates from your other devices"
 
+/** Under the line when a tap finds no list to open: an earlier version told the count, or records came with no count at all. */
+const val NEWS_LIST_LATER = "The list comes when one of your unlocked devices is in reach."
+
 /** The most changes, and the most uses, an unlocked device lists for a locked one. */
 const val MAX_NEWS_CHANGES = 30
 const val MAX_NEWS_USED = 20
