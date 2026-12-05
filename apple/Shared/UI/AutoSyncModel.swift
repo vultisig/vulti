@@ -40,6 +40,22 @@ final class AutoSyncState: @unchecked Sendable {
         }
     }
 
+    /// Restarts in a row after a listener or the browser failed, with no
+    /// sync between: the first few come quickly, later ones once a minute.
+    var restarts: Int {
+        get { lock.withLock { _restarts } }
+        set { lock.withLock { _restarts = newValue } }
+    }
+    private var _restarts = 0
+
+    /// The wait before the next restart, counting it.
+    func restartWait() -> UInt64 {
+        lock.withLock {
+            _restarts += 1
+            return _restarts <= 3 ? 5 : 60
+        }
+    }
+
     /// The main vault, unlocked here (not the decoy): automatic links.
     var unlocked: UnlockedDevice? {
         get { lock.withLock { _unlocked } }
@@ -74,6 +90,14 @@ extension AppModel {
                 let lh = try LockedSyncHost(identity: identity, main: main, blobs: blobs, noteKey: ownKey, name: name,
                                             changed: { [weak self] in Task { @MainActor in self?.refreshUnsynced() } })
                 lh.paused = state.qrShowing
+                // Its listener failed: hosting and browsing start again.
+                lh.onFailed = { [weak self, weak lh] in
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: state.restartWait() * 1_000_000_000)
+                        guard let self, let lh, state.lockedHost === lh else { return }
+                        self.startAutoSync()
+                    }
+                }
                 state.lockedHost = lh
                 Task {
                     do { _ = try await lh.start() } catch { Log.net("auto: locked host: \(error)") }
@@ -114,6 +138,14 @@ extension AppModel {
             }
         }
         browserRef = browser
+        // Browsing failed: it starts again (a failed browser finds nothing more).
+        browser.onFailed = { [weak self, weak browser] in
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: state.restartWait() * 1_000_000_000)
+                guard let self, let browser, state.browser === browser else { return }
+                self.startAutoSync()
+            }
+        }
         state.guest = guest
         state.browser = browser
         // The local network first: a tailcat dial to each kept address 3 s later, then every 60 s.
@@ -157,17 +189,32 @@ extension AppModel {
         stopLockedHost()
         guard let identity else { return }
         autoSync.unlocked = !stored.isDecoy && store.isMain(stored.vault) ? d : nil
+        hostUnlocked(d, identity)
+        if autoSync.browser != nil || isMac { startAutoSync() }
+    }
+
+    /// Hosts for the unlocked vault; when its listener fails, another takes its place.
+    private func hostUnlocked(_ d: UnlockedDevice, _ identity: IdentityKeyProvider) {
+        let state = autoSync
         do {
             let host = try AutoSyncHost(device: d, identity: identity, from: platform.deviceName)
-            host.paused = autoSync.qrShowing
-            autoSync.host = host
+            host.paused = state.qrShowing
+            host.onFailed = { [weak self, weak host] in
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: state.restartWait() * 1_000_000_000)
+                    guard let self, let host, state.host === host else { return }
+                    host.stop()
+                    state.host = nil
+                    self.hostUnlocked(d, identity)
+                }
+            }
+            state.host = host
             Task {
                 do { _ = try await host.start() } catch { Log.net("auto: host: \(error)") }
             }
         } catch {
             Log.net("auto: host: \(error)")
         }
-        if autoSync.browser != nil || isMac { startAutoSync() }
     }
 
     /// Locking: stop advertising (`bye` on every session), and connect again
@@ -191,6 +238,7 @@ extension AppModel {
     private func autoSynced(_ e: AutoSyncGuest.Event) {
         switch e {
         case .synced:
+            autoSync.restarts = 0
             lockedSync = Date()
             remindAboutInbox() // the host took the inbox
             refreshUnsynced()  // and the notes went with it: the label follows

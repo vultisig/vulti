@@ -1154,13 +1154,18 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         listener = try AutoSync.listener(advertise: advertise, loopbackOnly: loopbackOnly)
     }
 
+    /// The listener failed (the network changed under it, the system's
+    /// discovery restarted): it will not come back by itself, so whoever
+    /// started this host starts another. Set before `start`.
+    var onFailed: (@Sendable () -> Void)?
+
     /// Starts listening; returns the port.
     func start() async throws -> UInt16 {
         let ready = OneShot<UInt16>()
-        listener.stateUpdateHandler = { [listener] state in
+        listener.stateUpdateHandler = { [listener, weak self] state in
             switch state {
             case .ready: ready.resolve(listener.port?.rawValue ?? 0)
-            case .failed(let e): Log.net("auto: listener failed: \(e)"); ready.fail(e)
+            case .failed(let e): Log.net("auto: listener failed: \(e)"); ready.fail(e); self?.onFailed?()
             default: break
             }
         }
@@ -1275,6 +1280,19 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         }
     }
 
+    /// Saves are taken in only after the vault's first reconcile: with a
+    /// link that is after the peer's first delta, and a save judged
+    /// before it would join as a new entry where it changes a login that
+    /// has not arrived yet. Waits for it; throws when it does not come
+    /// (the session ends unanswered and the guest keeps its saves).
+    private func whenReconciled() async throws {
+        for _ in 0..<100 {
+            if await device.session.reconciled { return }
+            try await Task.sleep(nanoseconds: 200_000_000)
+        }
+        throw ProtocolError.timeout
+    }
+
     // MARK: a locked device of the vault
 
     private func serveDevice(_ ch: SecureChannel, _ id: UInt8, first extra: JSON = [:]) async throws {
@@ -1288,6 +1306,10 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         let mine = Array(((dh["mine"] as? [Any]) ?? []).compactMap { $0 as? String }.prefix(SharedContainer.mineKept))
         // 2. Its locked saves join the log, as at an unlock.
         try await takeSaves(dh)
+        /// The guest's batch last taken in (`batch` of its hello or `device_more`), said back as
+        /// `took` with every answer: it lets go of a batch only once an answer names it.
+        let took = Box<Int>()
+        took.value = (dh["batch"] as? NSNumber)?.intValue ?? 0
         let session = KeptSession(channel: ch, timing: timing)
         // Then the blobs the reconcile left missing, from the guest's blob
         // store, as on a link.
@@ -1334,6 +1356,7 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
             // sealed to its key as each message goes (a seal is never the
             // same twice, so what is compared is the list itself).
             var listed: [UnsyncedNote] = []
+            if let t = took.value, t > 0 { news["took"] = t }
             if let seenAt {
                 news["news"] = newsFor(contents, seen: seenAt, mine: mine)
                 listed = NewsNotes.of(contents, seen: seenAt, mine: mine)
@@ -1431,6 +1454,7 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
                     session.close()
                     return false
                 }
+                took.value = (m["batch"] as? NSNumber)?.intValue ?? 0
                 let named = Set(((m["blobs"] as? [Any]) ?? []).compactMap { $0 as? String })
                 pieces.want(Array(await vault.missing).filter { named.contains($0) })
                 push(false, true)
@@ -1462,6 +1486,7 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
     /// (`members` beside `saves`) join through the member checks, as the
     /// member's own would ("A member, while locked").
     private func takeSaves(_ m: JSON) async throws {
+        try await whenReconciled()
         let raw = Array(((m["saves"] as? [Any]) ?? []).prefix(ShareOps.maxSaves))
         let members = (m["members"] as? [Any]) ?? []
         let mark = SharedContainer.inboxMark(try device.session.stored.vault.toBytes())
@@ -1501,6 +1526,7 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         }
         let saves = ((sh["saves"] as? [Any]) ?? []).prefix(ShareOps.maxSaves)
             .compactMap { ($0 as? String).flatMap { Data(base64Encoded: $0) } }
+        try await whenReconciled()
         try await device.takeIn(saves)
         let held = min((sh["seq"] as? NSNumber)?.uint64Value ?? 0, VaultOps.now() + 3600)
         let session = KeptSession(channel: ch, timing: timing)
@@ -1816,6 +1842,8 @@ final class AutoSyncGuest: @unchecked Sendable {
         dh["key"] = Wire.b64(ctx.ownKey)
         dh["seq"] = main.usedDeviceSeq
         dh["name"] = ctx.name
+        // Each batch of saves has a number; the host's answer names the last one it took.
+        dh["batch"] = 1
         let seenNow = main.seenAndMine()
         if let s = seenNow { dh["seen"] = Int(s.seen); dh["mine"] = s.mine }
         /// The `seen` this hello said: the host's list of changes is for it.
@@ -1833,6 +1861,9 @@ final class AutoSyncGuest: @unchecked Sendable {
         /// `device_more`'s. Nil: none wait. Set and sent, or settled, under `moreLock`.
         let waiting = Box<[InboxEntry]>()
         waiting.value = items
+        /// The number of the batch waiting (the hello's is 1).
+        let waitingN = Box<Int>()
+        waitingN.value = 1
         let moreLock = NSLock()
         let polling = Box<Bool>()
         let poll = ctx.pollInterval
@@ -1870,6 +1901,10 @@ final class AutoSyncGuest: @unchecked Sendable {
                 // H took the saves before it answered (its own and the
                 // copies carried here): they are in the vault now.
                 let batch: [InboxEntry]? = moreLock.withLock {
+                    // An answer that names an earlier batch was on its way before this one
+                    // reached the host (it sends a package at every change): this batch waits
+                    // for its own. A host from before names none, and is taken at its word.
+                    if let took = (m["took"] as? NSNumber)?.intValue, took < (waitingN.value ?? 1) { return nil }
                     defer { waiting.value = nil }
                     return waiting.value
                 }
@@ -1920,8 +1955,12 @@ final class AutoSyncGuest: @unchecked Sendable {
                 try? await Task.sleep(nanoseconds: UInt64(poll * 1_000_000_000))
                 guard session.isOpen, polling.value != true, delivered.value == true else { continue }
                 moreLock.withLock {
-                    guard waiting.value == nil, let (batch, m) = sync.more() else { return }
+                    guard waiting.value == nil, let (batch, more) = sync.more() else { return }
                     waiting.value = batch
+                    let n = (waitingN.value ?? 1) + 1
+                    waitingN.value = n
+                    var m = more
+                    m["batch"] = n
                     session.send(m)
                 }
             }
@@ -2016,6 +2055,10 @@ final class AutoSyncBrowser: @unchecked Sendable {
 
     init(found: @escaping @Sendable (NWEndpoint) -> Void) { self.found = found }
 
+    /// Browsing failed: a failed browser finds nothing more, so whoever
+    /// started it starts another. Set before `start`.
+    var onFailed: (@Sendable () -> Void)?
+
     func start() {
         browser.browseResultsChangedHandler = { [weak self] results, _ in
             guard let self else { return }
@@ -2034,7 +2077,10 @@ final class AutoSyncBrowser: @unchecked Sendable {
             }
             new.forEach(self.found)
         }
-        browser.stateUpdateHandler = { s in Log.net("auto browser \(s)") }
+        browser.stateUpdateHandler = { [weak self] s in
+            Log.net("auto browser \(s)")
+            if case .failed = s { self?.onFailed?() }
+        }
         browser.start(queue: DispatchQueue(label: "vulti.autobrowse"))
     }
 

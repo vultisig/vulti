@@ -1845,7 +1845,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
      * whole inbox item, its vault mark included) for the main vault, at most
      * [MAX_SHARE_SAVES], fitting one frame with room to spare.
      */
-    fun mainSaves(maxEncoded: Int = MAX_FRAME / 2): List<OutSave> = synchronized(files) {
+    fun mainSaves(maxEncoded: Int = MAX_FRAME / 2, skip: Set<String> = emptySet()): List<OutSave> = synchronized(files) {
         val main = files.loadMain() ?: return@synchronized emptyList()
         val mark = inboxMark(main)
         val meta = files.inboxMeta()
@@ -1855,6 +1855,8 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         for ((id, item) in files.inbox().entries.sortedWith(compareBy({ files.inboxTime(it.key) }, { it.key }))) {
             if (!item.startsWith(mark) || item.size <= mark.size) continue
             if (item.size > MAX_SHARE_SAVE + mark.size) continue
+            // Already with the other side ([skip], item hashes): left out before the limits, so the ones after them get their turn.
+            if (skip.isNotEmpty() && itemHash(item) in skip) continue
             val notes = peerNotes[id]?.let(::parseNotes).orEmpty()
             val encoded = (item.size + 2) / 3 * 4 + 3 + 70 + notes.entries.sumOf { it.key.length + it.value.length + 6 }
             if (out.size >= MAX_SHARE_SAVES || size + encoded > maxEncoded) continue

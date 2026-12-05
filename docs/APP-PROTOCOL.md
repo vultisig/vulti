@@ -1486,6 +1486,16 @@ host that is not one of the device's own is not tried again. So a session
 dropped by a network change, a sleep or an error is back within a minute,
 with no lock, unlock or restart.
 
+The listening and the browsing come back too. Apple: a listener or
+browser that fails is replaced (after 5 s, the first three times, then
+60 s; the count starts over at a sync). Android, Windows and Linux: a
+host or a browse that could not start is tried again while it is wanted.
+Windows and Linux: the mDNS responder is bound to one address, so the
+app looks at the computer's address every 10 s and, when it changed
+(another network, Wi-Fi up after the app started, a wake), makes a new
+responder, registers what it advertised again and browses again, each
+instance seen before reported gone first.
+
 ### Opening an automatic session
 
 1. G connects. H→G plain `{"t":"offer","qr":"<SessionInitiator(.sync).qr()>"}`,
@@ -1548,7 +1558,17 @@ device's next unlock.
    take-in itself fails (the vault locked meanwhile, or its save failed),
    H closes the session without answering, here and after a
    `device_more`, and for a member's `share_hello` sends no package: the
-   guest keeps its saves for the next session. A save
+   guest keeps its saves for the next session. H takes saves in only
+   after its vault's first reconcile (with a link, after the peer's first
+   delta), waiting for it, so a change to a login is never judged before
+   that login has arrived.
+   **Which batch an answer is for.** The hello carries `"batch":1` and
+   each `device_more` the next number. Every `device_package` and
+   `device_same` carries `"took":<the batch H last took in>`. The guest
+   lets a batch go only on an answer whose `took` is its number or more:
+   H sends a package at every change, and one already on its way must not
+   pass for the answer to a batch H has not seen. A host from before this
+   sends no `took`, and its answer is taken as before. A save
    already in the vault, or already retired there, is skipped without
    failing the others. The guest adds the hash of each save it deleted
    this way to its `done` list.
@@ -1682,7 +1702,9 @@ nothing is lost if either goes away.
 5. While both stay open, either side sends a new `inbox` (only what is
    new since its last one: saves the other did not get yet, and new done
    hashes) when its inbox or done list changes, checked at most every few
-   seconds. Pings and `bye` as for a locked device of the vault. Neither
+   seconds. An inbox bigger than one message (256 saves, or a third of a
+   frame) goes a message at a time: what the other side has is left out
+   before the limits, so every save gets its turn. Pings and `bye` as for a locked device of the vault. Neither
    side's own saves are deleted by this session: only an unlock or an
    unlocked host takes them in.
 

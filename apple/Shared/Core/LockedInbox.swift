@@ -503,13 +503,30 @@ final class LockedInboxSync: @unchecked Sendable {
         }
     }
 
-    /// The whole inbox message (everything not known to the other side yet).
+    /// One message's worth of `entries`, oldest first: at most
+    /// `ShareOps.maxSaves`, and no more than fit a third of a frame with
+    /// their notes (as `inboxItems`). What the other side has is left out
+    /// before this, so the ones after them get their turn at the next message.
+    static func oneMessage(_ entries: [InboxEntry]) -> [InboxEntry] {
+        var room = Wire.maxFrame / 3
+        var out: [InboxEntry] = []
+        for e in entries.prefix(ShareOps.maxSaves) {
+            let cost = e.item.count + 2048
+            if cost > room, !out.isEmpty { break }
+            room -= min(room, cost)
+            out.append(e)
+        }
+        return out
+    }
+
+    /// The inbox message: what is not known to the other side yet, one
+    /// message's worth (the rest at the next one).
     /// Nil when there is nothing new and `always` is false.
     func next(always: Bool = false) -> JSON? {
-        let entries = main.inboxEntries()
+        let entries = main.inboxEntries(limit: Int.max)
         let done = main.doneList()
         return lock.withLock {
-            let new = entries.filter { !known.contains($0.hash) }
+            let new = Self.oneMessage(entries.filter { !known.contains($0.hash) })
             let newDone = done.filter { !knownDone.contains($0) }
             guard always || !new.isEmpty || !newDone.isEmpty else { return nil }
             known.formUnion(new.map(\.hash))
@@ -525,9 +542,9 @@ final class LockedInboxSync: @unchecked Sendable {
     /// unlocked host (`device_more`, the inbox fields with no done list),
     /// with the entries sent; nil when none are new.
     func more() -> (entries: [InboxEntry], message: JSON)? {
-        let entries = main.inboxEntries()
+        let entries = main.inboxEntries(limit: Int.max)
         return lock.withLock {
-            let new = entries.filter { !known.contains($0.hash) }
+            let new = Self.oneMessage(entries.filter { !known.contains($0.hash) })
             guard !new.isEmpty else { return nil }
             known.formUnion(new.map(\.hash))
             var m = main.inboxFields(new, done: [], ownKey: noteKey)
@@ -664,12 +681,16 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
     /// This device can host while locked: a main vault and its kept roster.
     static func canHost(_ main: SharedContainer) -> Bool { main.vault() != nil && main.mainRoster() != nil }
 
+    /// The listener failed: it will not come back by itself, so whoever
+    /// started this host starts another. Set before `start`.
+    var onFailed: (@Sendable () -> Void)?
+
     func start() async throws -> UInt16 {
         let ready = OneShot<UInt16>()
-        listener.stateUpdateHandler = { [listener] state in
+        listener.stateUpdateHandler = { [listener, weak self] state in
             switch state {
             case .ready: ready.resolve(listener.port?.rawValue ?? 0)
-            case .failed(let e): Log.net("auto: locked listener failed: \(e)"); ready.fail(e)
+            case .failed(let e): Log.net("auto: locked listener failed: \(e)"); ready.fail(e); self?.onFailed?()
             default: break
             }
         }

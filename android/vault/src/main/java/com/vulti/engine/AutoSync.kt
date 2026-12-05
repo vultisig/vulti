@@ -303,10 +303,21 @@ class AutoSync(
                 startDialing()
                 try { browser.start(::found, ::lost) } catch (_: Exception) { browsing = false }
             }
+            // Hosting or browsing did not start (the network was not there yet): again shortly, while wanted.
+            if ((wantHost && hosting == null) || (wantBrowse && !browsing)) {
+                if (startAgain.compareAndSet(false, true)) thread(name = "vulti-auto-start", isDaemon = true) {
+                    try { Thread.sleep(maxOf(config.autoRetryMs, 1_000) * 2) } catch (_: InterruptedException) {}
+                    startAgain.set(false)
+                    if (running) refresh(restart = false)
+                }
+            }
             if (!wantBrowse) dialRound++
             if (!running) { links.forEach { it.bye() }; links.clear() }
         }
     }
+
+    /** A retry of a start that failed is under way. */
+    private val startAgain = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private fun hasOwnOrMembership(): Boolean = try { vaults.hasMain() || vaults.isMember() } catch (_: Exception) { false }
 
@@ -809,14 +820,14 @@ class AutoSync(
 
         /** Saves made since the first message, for an unlocked host (`device_more`), with their ids; null when none are new. */
         fun more(): Pair<List<String>, JsonObject>? {
-            val saves = vaults.mainSaves().filter { it.hash !in known }
+            val saves = vaults.mainSaves(skip = known)
             if (saves.isEmpty()) return null
             return saves.map { it.id } to fields(saves, emptyList())
         }
 
         /** This side's `inbox`: everything new to the other side, or null when nothing is ([always]: send anyway). */
         fun next(always: Boolean): JsonObject? {
-            val saves = vaults.mainSaves().filter { it.hash !in known }
+            val saves = vaults.mainSaves(skip = known)
             val done = vaults.inboxDone().filter { it !in doneSent }
             if (!always && saves.isEmpty() && done.isEmpty()) return null
             return fields(saves, done)
@@ -1478,6 +1489,11 @@ class AutoSync(
         /** The guest's `seen` and `mine` (SPEC.md 6.26); null: it sent none (a device from before this). */
         private var seen: Pair<Long, Set<String>>? = null
         private var lastNews: Map<String, Any?>? = null
+        /**
+         * The guest's batch last taken in (`batch` of its hello or `device_more`), said back as
+         * `took` with every answer: it lets go of a batch only once an answer names it. 0: it numbers none.
+         */
+        private var tookBatch = 0
         /** Records the guest sent before the vault had its first contents: applied once it has. */
         private val early = ArrayList<ByteArray>()
         private val records = Records(::send, { if (session.isLocked) null else session.summary() }, { session.deltaPartsFor(it) }) { delta ->
@@ -1522,6 +1538,7 @@ class AutoSync(
                     if (!answered || session.isLocked) return
                     // Not taken in (the vault locked, or its save failed): no answer, so the guest keeps them.
                     if (!takeSaves(m)) { finish(); return }
+                    tookBatch = (m["batch"] as? Number)?.toInt() ?: 0
                     sendPackage(k, sent[hex(k)]?.first ?: 0, onlyIfChanged = false)
                 }
                 "device_done" -> {
@@ -1545,6 +1562,7 @@ class AutoSync(
             flushEarly()
             // Not taken in (the vault locked, or its save failed): no answer, so the guest keeps them.
             if (!takeSaves(h)) { finish(); return }
+            tookBatch = (h["batch"] as? Number)?.toInt() ?: 0
             sendPackage(k, heldSeq(h), onlyIfChanged = false)
             answered = true
         }
@@ -1612,6 +1630,7 @@ class AutoSync(
             // message goes (a seal is never the same twice, so what is compared is the list itself).
             val notes = seen?.let { (at, mine) -> try { newsNotesFor(session.contents, at, mine) } catch (_: Exception) { null } }
             val news = (seen?.let { (at, mine) -> try { mapOf("news" to newsFor(session.contents, at, mine)) } catch (_: Exception) { null } } ?: emptyMap()) +
+                (if (tookBatch > 0) mapOf("took" to tookBatch) else emptyMap()) +
                 (if (notes == null) emptyMap() else mapOf("changesSig" to notes.joinToString("\u0001") { "${it.kind}\u0000${it.site}\u0000${it.username}\u0000${it.at}" })) +
                 mapOf("members" to keptMembers(session).map { it.toJson() }) +
                 // And which shared logins have a code (hashes only), for a member's ask while locked (SPEC.md 6.30).
@@ -1894,7 +1913,8 @@ class AutoSync(
             val seenNow = vaults.seenAndMine()
             helloSeen = seenNow?.first
             val seen = seenNow?.let { (at, mine) -> mapOf("seen" to at, "mine" to mine) } ?: emptyMap()
-            send(mapOf("t" to "device_hello", "key" to B64.encode(deviceKey!!()), "seq" to vaults.deviceSeq()) + (first - "t") + seen)
+            // Each batch of saves has a number; the host's answer names the last one it took.
+            send(mapOf("t" to "device_hello", "key" to B64.encode(deviceKey!!()), "seq" to vaults.deviceSeq(), "batch" to batch) + (first - "t") + seen)
             // What this device holds of the log: the host sends what it lacks, into the inbox log.
             records.announce()
             boxes.announce()
@@ -1921,8 +1941,24 @@ class AutoSync(
         /** The host answered (a package or `device_same`) at least once. */
         private var answeredOnce = false
 
-        /** The host took them in before it answered: on the done list, out of the inbox. */
-        private fun took() { sentIds?.let { vaults.settleInbox(it) }; sentIds = null; answeredOnce = true }
+        /** The number of the batch last sent (the hello's is 1). */
+        private var batch = 1
+
+        /**
+         * The host took them in before it answered: on the done list, out of the inbox. An answer
+         * that names an earlier batch was on its way before this one reached the host (it sends a
+         * package at every change): this batch waits for its own. A host from before names none,
+         * and is taken at its word. True: a batch was let go.
+         */
+        private fun took(m: JsonObject): Boolean {
+            answeredOnce = true
+            val named = (m["took"] as? Number)?.toInt()
+            if (named != null && named < batch) return false
+            val ids = sentIds ?: return false
+            vaults.settleInbox(ids)
+            sentIds = null
+            return true
+        }
 
         override fun onTick() {
             if (++ticks % INBOX_CHECK_TICKS != 0) return
@@ -1930,7 +1966,7 @@ class AutoSync(
             boxes.announce()
             if (peerLocked) carrier.next(always = false)?.let { send(it) }
             // An unlocked host: saves made since the hello go now, once it answered the last ones.
-            else if (sentIds == null && answeredOnce) carrier.more()?.let { (ids, m) -> sentIds = ids; send(mapOf("t" to "device_more") + (m - "t")) }
+            else if (sentIds == null && answeredOnce) carrier.more()?.let { (ids, m) -> sentIds = ids; batch++; send(mapOf("t" to "device_more", "batch" to batch) + (m - "t")) }
         }
 
         override fun handle(m: JsonObject) {
@@ -1946,14 +1982,13 @@ class AutoSync(
                 "device_package" -> {
                     vaults.storeDevicePackage(m.bytes("package"))
                     takeNews(m)
-                    took()
+                    took(m)
                     send(mapOf("t" to "device_done"))
                     listener.onDeviceSynced(System.currentTimeMillis())
                 }
                 "device_same" -> {
-                    val first = sentIds != null
                     takeNews(m)
-                    took()
+                    val first = took(m)
                     // A new count alone (a pending save came) is not answered again.
                     if (!first && m["news"] != null) { listener.onDeviceSynced(System.currentTimeMillis()); return }
                     send(mapOf("t" to "device_done"))
