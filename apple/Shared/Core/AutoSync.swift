@@ -181,6 +181,14 @@ extension SharedContainer {
     /// With nothing changed, only logins used there: the same line, for the same list.
     static let usedLabel = "Used on your other devices"
 
+    /// Records came while locked (the inbox log, through another locked
+    /// device) and no unlocked device has said what they are: nothing here
+    /// can read or count them, but the line still says something waits.
+    static let updatesLabel = "Updates from your other devices"
+
+    /// Records of the main vault wait in the inbox log for the next unlock.
+    var hasInboxLog: Bool { inboxLogCount > 0 }
+
     /// What those changes are, and what was used on the other devices
     /// (SPEC.md 6.26): the notes an unlocked device sealed to this one's
     /// key with its count, changes first, each part newest first. Beside

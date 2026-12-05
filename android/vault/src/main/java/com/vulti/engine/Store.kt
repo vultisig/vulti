@@ -1290,11 +1290,19 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
 
     /**
      * The locked home's line: how many changes the other devices made; -1
-     * when none but there are notes (logins used there); 0: no line.
+     * when none but there are notes (logins used there); -2 when no
+     * unlocked device has said either, but records came while locked (its
+     * inbox log, through another locked device: nothing here can read or
+     * count them); 0: no line.
      */
     fun newsShown(): Int {
         val r = mainRoster() ?: return 0
-        return if (r.news > 0) r.news else if (r.seen > 0 && r.newsNotes.isNotEmpty()) -1 else 0
+        return when {
+            r.news > 0 -> r.news
+            r.seen > 0 && r.newsNotes.isNotEmpty() -> -1
+            (try { synchronized(files) { files.loadInboxLog() } } catch (_: Exception) { null })?.isNotEmpty() == true -> -2
+            else -> 0
+        }
     }
 
     /** The notes kept about the other devices' changes, sealed to this device's quick key; needs no key to count. */
@@ -2054,6 +2062,9 @@ data class NewsList(val changes: List<UnsyncedChange>, val used: List<UnsyncedCh
 /** With nothing changed, only logins used there: the same line, for the same list. */
 const val USED_LABEL = "Used on your other devices"
 
+/** Records came while locked and no unlocked device has said what they are: the line still says something waits. */
+const val UPDATES_LABEL = "Updates from your other devices"
+
 /** The most changes, and the most uses, an unlocked device lists for a locked one. */
 const val MAX_NEWS_CHANGES = 30
 const val MAX_NEWS_USED = 20
@@ -2094,10 +2105,11 @@ fun newsNotesFor(c: VaultContents, seen: Long, mine: Set<String>): List<Unsynced
 
 /**
  * "1 change from your other devices", "2 changes from your other devices"
- * (SPEC.md 6.26); below 0 ([Vaults.newsShown]): nothing changed there, only
- * logins used.
+ * (SPEC.md 6.26); below 0 ([Vaults.newsShown]): -1, nothing changed there,
+ * only logins used; -2, records came while locked that only an unlock reads.
  */
 fun newsLabel(count: Int): String = when {
+    count == -2 -> UPDATES_LABEL
     count < 0 -> USED_LABEL
     count == 1 -> "1 change from your other devices"
     else -> "$count changes from your other devices"

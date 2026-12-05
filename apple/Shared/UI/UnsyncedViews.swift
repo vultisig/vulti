@@ -12,9 +12,10 @@ struct UnsyncedLabel: View {
         VStack(spacing: 2) {
             label
             // What the other devices changed since this one last had the vault, or used (SPEC.md 6.26); a tap lists it.
-            if model.hasMain, model.newsCount > 0 || model.newsNotes > 0 {
+            if model.hasMain, model.newsCount > 0 || model.newsNotes > 0 || model.newsWaiting {
                 Button { model.showNews() } label: {
-                    Text(model.newsCount > 0 ? SharedContainer.newsLabel(model.newsCount) : SharedContainer.usedLabel)
+                    Text(model.newsCount > 0 ? SharedContainer.newsLabel(model.newsCount)
+                         : model.newsNotes > 0 ? SharedContainer.usedLabel : SharedContainer.updatesLabel)
                         .font(.callout)
                         .foregroundStyle(Palette.onSurfaceVariant)
                         .frame(minHeight: 28)

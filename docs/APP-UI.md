@@ -457,7 +457,9 @@ Unlock: Add vault takes its place (Apple devices and Android).
   devices". Its own locked saves are not counted. The changes themselves
   are already on this device (its inbox log), so the unlock needs no other
   device to have them. With nothing changed and logins used there, the
-  line reads "Used on your other devices". Hidden while
+  line reads "Used on your other devices". When records came through
+  another locked device and no unlocked one has counted them, it reads
+  "Updates from your other devices" and a tap asks for the unlock. Hidden while
   Get lists results. A tap asks for one user check ("Show changes from
   your other devices") and lists them, titled "From your other devices":
   under "Changed", each change newest first as a row of the unsynced list

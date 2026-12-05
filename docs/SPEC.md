@@ -2320,7 +2320,9 @@ the logins this device used itself while locked (their notes are in its
 own uses, opened under the same check). What a copy of the storage shows:
 how many such notes there are, which the count already said. A change that
 reached the device only through another locked device has no note until
-an unlocked one tells it: the inbox log is ciphertext.
+an unlocked one tells it: the inbox log is ciphertext. While the inbox log
+holds records and there is no count or note, the locked home says only
+"Updates from your other devices", and a tap asks for the unlock.
 
 ### 6.27 One-device vaults
 
