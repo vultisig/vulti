@@ -3405,7 +3405,8 @@ class Controller private constructor(context: Context) {
         }
     }
 
-    fun get(site: String) {
+    /** [decoy]: Get held, searching what the decoy vault shows ([QuickTier.findDecoy]). */
+    fun get(site: String, decoy: Boolean = false) {
         val host = getQuery(site)
         if (host == null) { show(Screen.Home(notFound = site.trim())); return }
         // Refused before the user check: too many lookups lately.
@@ -3419,7 +3420,7 @@ class Controller private constructor(context: Context) {
             data()
             io.execute {
                 val result = try {
-                    quick.find(host)
+                    if (decoy) quick.findDecoy(host) else quick.find(host)
                 } catch (e: NotApprovedException) {
                     null
                 } catch (e: Exception) {

@@ -109,6 +109,7 @@ enum class HelpTopic(val title: String) {
             Decoy -> listOf(
                 HelpPanel("Choose what the decoy shows with Add to decoy.", Sketch::decoyRows),
                 HelpPanel("Any other vault name opens the decoy. It looks like a real vault.", Sketch::decoyOpens),
+                HelpPanel(DECOY_GET_LINE, Sketch::decoyGet),
             )
             Sharing -> listOf(
                 HelpPanel("Choose what to share with Share, or Share all in Settings.", Sketch::sharedRows),
@@ -554,6 +555,17 @@ class Sketch(val d: DrawScope, private val measurer: TextMeasurer, val c: Ink, p
         val p = phone(176f, 20f, 56f)
         rows(Rect(p.left + 1, p.top + 4, p.right - 1, p.bottom - 4), 3)
         text("looks real", 272f, 71f, size = 10.5f)
+    }
+
+    fun decoyGet() {
+        val button = Rect(24f, 52f, 96f, 90f)
+        rect(button, 19f, fill = c.gold)
+        text("Get", button.center.x, button.center.y, size = 13f, color = c.paper, bold = true)
+        text("hold", 116f, 71f, size = 11f, color = c.gold, bold = true)
+        step(134f, 71f, 158f, 71f)
+        val card = Rect(168f, 28f, 304f, 114f)
+        rect(card, 12f, fill = c.paper)
+        rows(Rect(card.left + 12, card.top + 10, card.right - 12, card.bottom - 10), 2, setOf(0, 1))
     }
 
     // 8. Sharing

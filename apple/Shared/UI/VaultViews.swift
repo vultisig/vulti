@@ -256,6 +256,12 @@ struct VaultList: View {
         }
         .listRowSeparator(.hidden)
         if pill == .withMe { sharedWithMe }
+        // How what is listed here is got while locked: holding Get.
+        if pill == .decoy {
+            Text(Draw.decoyGetLine)
+                .font(.footnote).foregroundStyle(.secondary)
+                .listRowSeparator(.hidden)
+        }
         if pill == .shared {
             // Where sharing is run from: the share code, and who gets it.
             Section {

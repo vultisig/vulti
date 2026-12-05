@@ -90,6 +90,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -650,7 +651,10 @@ private fun LockedHome(s: Screen.Home, hasMain: Boolean, a: Actions,
     }
 }
 
-/** The top of the home screen: the logo, the name and what Vulti is for, with How Vulti works beside it. */
+/**
+ * The top of the home screen: the logo, the name and what Vulti is for, with How Vulti works beside it.
+ * Got it on that help: its (?) is gone, and so is the line beside it.
+ */
 @Composable
 private fun Brand(modifier: Modifier = Modifier) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -658,7 +662,7 @@ private fun Brand(modifier: Modifier = Modifier) {
         VultiMark(Modifier.size(64.dp))
         Text("VULTI", style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = 4.sp),
             color = MaterialTheme.colorScheme.onSurface)
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        if (!HelpDone.isDone(androidx.compose.ui.platform.LocalContext.current, HelpTopic.HowItWorks)) Row(verticalAlignment = Alignment.CenterVertically) {
             Text("A private vault for passwords, files and 2FA codes", style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
                 modifier = Modifier.weight(1f, fill = false))
@@ -719,6 +723,31 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, a: Actions,
     val get = {
         if (site.isNotBlank() && !getting) { focus.clearFocus(); a.get(site) }
     }
+    // Get held searches what the decoy vault shows (docs/APP-UI.md "Locked home"), so a Get
+    // someone watches answers as the decoy will. The tap its release makes is not a Get too.
+    val getPress = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val holdMs = androidx.compose.ui.platform.LocalViewConfiguration.current.longPressTimeoutMillis
+    val haptic = LocalHapticFeedback.current
+    var held by remember { mutableStateOf(false) }
+    val getHeld by androidx.compose.runtime.rememberUpdatedState {
+        if (site.isNotBlank() && !getting) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            focus.clearFocus(); a.get(site, decoy = true)
+        }
+    }
+    LaunchedEffect(getPress) {
+        var hold: kotlinx.coroutines.Job? = null
+        getPress.interactions.collect { i ->
+            when (i) {
+                is androidx.compose.foundation.interaction.PressInteraction.Press -> {
+                    held = false
+                    hold = launch { kotlinx.coroutines.delay(holdMs); held = true; getHeld() }
+                }
+                else -> hold?.cancel()
+            }
+        }
+    }
+    val getTapped = { if (held) held = false else get() }
     // A result belongs to the site it was asked for.
     val current = site.trim().equals(asked, ignoreCase = true)
     // While searching or showing a result the unlock buttons step aside; a
@@ -794,7 +823,8 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, a: Actions,
                     Column(Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Max),
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         // Greyed while this site's result is showing: it has already been got.
-                        Button(onClick = get, enabled = site.isNotBlank() && !showingResult && !getting,
+                        Button(onClick = getTapped, enabled = site.isNotBlank() && !showingResult && !getting,
+                            interactionSource = getPress,
                             modifier = Modifier.height(64.dp).widthIn(min = 96.dp).fillMaxWidth(),
                             contentPadding = PaddingValues(horizontal = 26.dp)) {
                             // A spinner in place of the word while the Get runs.

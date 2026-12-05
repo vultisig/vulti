@@ -42,6 +42,7 @@ class FileStore(context: Context) : DeviceStore {
     private val mainFile = File(dir, "main.vault")
     private val quickFile = File(dir, "quick.bin")
     private val quickMemoFile = File(dir, "quick-memo.bin")
+    private val decoyQuickFile = File(dir, "quick-decoy.bin")
     private val passkeysFile = File(dir, "passkeys.json")
     private val inboxDir = File(dir, "inbox")
     private val memberFile = File(dir, "member.json")
@@ -106,7 +107,8 @@ class FileStore(context: Context) : DeviceStore {
         // A real unlock may write the box (the decoy's key and logins), a decoy unlock never: so it is levelled too.
         // A real unlock empties the uses (logins copied while locked), a decoy unlock never: levelled too.
         // A real unlock writes the log copy and empties the inbox log, a decoy unlock never: levelled too.
-        for (f in listOf(activityFile, usesFile, lockedRecentFile, mainLogFile, inboxLogFile, peerActivityFile)) if (f.isFile) {
+        // Only a real unlock writes the decoy's quick store: levelled too.
+        for (f in listOf(decoyQuickFile, activityFile, usesFile, lockedRecentFile, mainLogFile, inboxLogFile, peerActivityFile)) if (f.isFile) {
             try { write(f, f.readBytes()) } catch (e: IOException) {}
             f.setLastModified(now)
         }
@@ -176,6 +178,12 @@ class FileStore(context: Context) : DeviceStore {
 
     @Synchronized
     override fun saveQuickMemo(bytes: ByteArray?) = put(quickMemoFile, bytes)
+
+    @Synchronized
+    override fun loadDecoyQuick(): ByteArray? = decoyQuickFile.takeIf { it.isFile }?.readBytes()
+
+    @Synchronized
+    override fun saveDecoyQuick(bytes: ByteArray?) = put(decoyQuickFile, bytes)
 
     // Passkeys the system lists: in the clear by design (the user sees them
     // in the browser's sign-in sheet), so not levelled with the slots.

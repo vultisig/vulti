@@ -283,7 +283,7 @@ class FakeActions(initial: UiState) : DesktopActions {
     override fun scanned(text: String) = note("scanned")
     override fun scanImage(file: Path) = note("scanImage")
     override fun scanClipboard() = note("scanClipboard")
-    override fun get(site: String) = note("get:$site")
+    override fun get(site: String, decoy: Boolean) = note(if (decoy) "get-decoy:$site" else "get:$site")
     override fun openAddLocked(site: String) = note("openAddLocked:$site")
     override fun editLocked(login: FoundLogin) = note("editLocked")
     override fun saveLocked(site: String, username: String, password: String, notes: String, toShared: Boolean?, loginPage: String) =

@@ -400,7 +400,7 @@ class MainActivity : FragmentActivity(), Ui {
         override fun startScan() = c.startScan()
         override fun startUnlock() = c.startUnlock()
         override fun unlock(name: String, error: (String) -> Unit) = c.unlock(name, error)
-        override fun get(site: String) = c.get(site)
+        override fun get(site: String, decoy: Boolean) = c.get(site, decoy)
         override fun showCode(host: String, username: String) = c.showCode(host, username)
         override fun sendAskCode(id: String) = c.sendAskCode(id)
         override fun declineAsk(id: String) = c.declineAsk(id)

@@ -173,6 +173,25 @@ enum ListTest {
             let found = try await tier.find(site: "bank") ?? []
             check(found.first?.username == "cy" && found.first?.recent == true, "a typed Get lists Recent first too")
         }
+        // Get held: only what the decoy vault shows, from its own store.
+        do {
+            let auth = CountingAuth()
+            let dir = tmp.appendingPathComponent("decoy-get", isDirectory: true)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let tier = QuickTier(url: dir.appendingPathComponent("quick.bin"), key: SoftwareQuickKey(), auth: auth)
+            let shown = EntryList.new(site: "shown.com", username: "jo", password: "s")
+            let hidden = EntryList.new(site: "hidden.com", username: "jo", password: "h")
+            try await tier.rebuild(entries: [shown, hidden], session: SessionGrant(AuthGrant(context: nil)), memo: QuickKeyMemo(),
+                                   decoyIds: [shown.id])
+            let inDecoy = try await tier.findDecoy(site: "shown.com")?.map(\.site)
+            let notInDecoy = try await tier.findDecoy(site: "hidden.com")
+            let everything = try await tier.findWithFiles(site: "hidden.com")?.map(\.site)
+            check(inDecoy == ["shown.com"] && notInDecoy?.isEmpty == true && everything == ["hidden.com"],
+                  "a decoy Get finds only what the decoy shows; Get finds everything")
+            await tier.erase()
+            check(!FileManager.default.fileExists(atPath: dir.appendingPathComponent("quick-decoy.bin").path),
+                  "the decoy's store goes with the quick store")
+        }
 
         let dir = tmp.appendingPathComponent("uses")
         let main = SharedContainer(dir: dir)

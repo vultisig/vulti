@@ -491,7 +491,7 @@ final class VaultStore: @unchecked Sendable {
         // decoy unlock never: their times follow too. The same for the copy
         // of the main vault's log (written) and its inbox log (deleted), and
         // the other devices' activity boxes kept beside them.
-        for u in [main.quickURL, main.activityURL, main.usesURL, main.mainLogURL, main.inboxLogURL, main.peerActivityURL, main.newsNotesURL]
+        for u in [main.quickURL, main.decoyQuickURL, main.activityURL, main.usesURL, main.mainLogURL, main.inboxLogURL, main.peerActivityURL, main.newsNotesURL]
         where fm.fileExists(atPath: u.path) {
             try? fm.setAttributes(same, ofItemAtPath: u.path)
         }
@@ -924,6 +924,7 @@ final class VaultStore: @unchecked Sendable {
     func setMain(_ vault: Vault) throws {
         guard !isMain(vault) else { return }
         try? FileManager.default.removeItem(at: main.quickURL)
+        try? FileManager.default.removeItem(at: main.decoyQuickURL)
         main.removeNotes()
         // The roster and packages were the previous main vault's.
         main.clearSyncFiles()
@@ -940,6 +941,7 @@ final class VaultStore: @unchecked Sendable {
 
     func clearMain() {
         try? FileManager.default.removeItem(at: main.quickURL)
+        try? FileManager.default.removeItem(at: main.decoyQuickURL)
         try? FileManager.default.removeItem(at: main.vaultURL)
         main.clearSyncFiles()
         try? FileManager.default.removeItem(at: main.activityURL)

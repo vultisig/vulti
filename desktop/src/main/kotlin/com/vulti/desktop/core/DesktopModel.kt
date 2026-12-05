@@ -3584,7 +3584,7 @@ class DesktopModel(
     // ------------------------------------------------------------ locked home
 
     /** Get: refused before the user check when too many lately; then one lookup. */
-    override fun get(site: String) = onMain {
+    override fun get(site: String, decoy: Boolean) = onMain {
         val host = getQuery(site) ?: run { show(Screen.Home(notFound = site.trim())); return@onMain }
         val wait = quick.waitSeconds()
         if (wait > 0) { show(Screen.Home(note = tooManyTries(wait))); return@onMain }
@@ -3600,7 +3600,7 @@ class DesktopModel(
                     warn("share refresh", e)
                     quick.approved()
                 }
-                quick.find(host)
+                if (decoy) quick.findDecoy(host) else quick.find(host)
             } catch (e: GetThrottledException) {
                 onMain { getting = false }
                 show(Screen.Home(note = tooManyTries(e.seconds)), id); return@approve

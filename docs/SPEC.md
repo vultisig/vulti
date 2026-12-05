@@ -1175,7 +1175,9 @@ What this changes for someone holding a device and able to pass its
 approval: they can always open a vault (the decoy) with a second device, and
 cannot tell from the screens whether a name was right. They can tell that the
 app has a decoy feature, and issue 32 lists what still differs between the
-two. The key
+two. Holding Get searches only what the decoy shows (its own quick
+store, `docs/APP-PROTOCOL.md` "The decoy vault"), so a Get someone watches
+need not disagree with the decoy they then see unlocked. The key
 share is also readable from the decoy slot without the name; one share
 alone still unlocks nothing.
 
@@ -3374,7 +3376,9 @@ the author's judgement. Numbers are referred to elsewhere as "issue N".
 - **32. What still tells the decoy from the real vault.** (Section 6.12.) The
     screens are the same in both. What differs: a login saved in the decoy,
     or marked there, is gone or reset after the next real unlock; Get and Add
-    on the locked home answer from the real vault whatever name was typed;
+    on the locked home answer from the real vault whatever name was typed
+    (unless Get is held, which answers from what the decoy shows,
+    as of the last real unlock);
     the quick-store prompts only ever follow a real unlock; and a device's
     slot directory holds two slots that change. The decoy hides which name is
     right and what the real vault holds, not that a real vault exists.
