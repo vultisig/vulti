@@ -68,6 +68,8 @@ object Tailcat {
     const val SYNC_PORT = 47824
     /** A dial is given up after this long. */
     const val DIAL_TIMEOUT_MS = 10_000L
+    /** A dial's next try (after tailcat's own 10 s wait for an answer) only with at least this much of its time left. */
+    const val DIAL_RETRY_LEFT_MS = 2_000L
     /**
      * The relay map: empty is tailcat's default (the relays it runs, `tailcat.dev/derpmap.json`).
      * One constant, so a relay of our own can replace it.
@@ -541,7 +543,19 @@ class TailcatNode private constructor(private val files: DeviceStore, private va
                 Tailcat.check("client") { Tailcat.lib.tc_client_new(Json.write(config), out, it) }
                 client = out.value
                 val conn = LongByReference()
-                Tailcat.check("dial") { Tailcat.lib.tc_client_dial(client, t, port.toShort(), Tailcat.TCP, conn, it) }
+                // tailcat waits 10 s for the host's answer whatever the time given. The relay
+                // connection that a first try opened stays up in this client, so on a slow network
+                // (a plane's: a second or more a round trip) the next try on it can get through.
+                val end = System.currentTimeMillis() + timeoutMs
+                while (true) {
+                    try {
+                        Tailcat.check("dial") { Tailcat.lib.tc_client_dial(client, t, port.toShort(), Tailcat.TCP, conn, it) }
+                        break
+                    } catch (e: TailcatException) {
+                        if (e.status != Tailcat.TIMEOUT || cancelled || System.currentTimeMillis() > end - Tailcat.DIAL_RETRY_LEFT_MS) throw e
+                        System.err.println("[vulti] tailcat: no answer yet; trying again")
+                    }
+                }
                 return FrameConnection(TailcatConnection(conn.value, owner = client)).also { client = 0L }
             } catch (e: Throwable) {
                 // The reason, never the address.

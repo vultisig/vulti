@@ -31,6 +31,8 @@ enum Tailcat {
     /// it, and on a slow network (a round trip of a second to the relay)
     /// a dial takes 5 to 10 seconds.
     static let qrDialTimeout: Double = 25
+    /// A dial's next try (after tailcat's own 10 s wait for an answer) only with at least this much of its time left.
+    static let retryLeft: Double = 2
     /// The local network goes first in automatic sync: a tailcat address is
     /// dialed this long after it starts browsing.
     static let headStart: Double = 3
@@ -424,13 +426,25 @@ final class TailcatNode: @unchecked Sendable {
         let json = String(decoding: try Wire.json(config), as: UTF8.self)
         let token = try TC.Token(seconds: timeout)
         defer { token.close() }
+        let end = Date().addingTimeInterval(timeout)
         let result: Result<(UInt64, UInt64), Error> = await withTaskCancellationHandler {
             await TC.blocking { () -> Result<(UInt64, UInt64), Error> in
                 var client: UInt64 = 0
                 do {
                     try json.withCString { c in try TC.check { tc_client_new(UnsafeMutablePointer(mutating: c), &client, $0) } }
                     var conn: UInt64 = 0
-                    try TC.check { tc_client_dial(client, token.handle, port, Int32(TC_TCP), &conn, $0) }
+                    // tailcat waits 10 s for the host's answer whatever the time given. The relay
+                    // connection that a first try opened stays up in this client, so on a slow
+                    // network (a plane's: a second or more a round trip) the next try can get through.
+                    while true {
+                        do {
+                            try TC.check { tc_client_dial(client, token.handle, port, Int32(TC_TCP), &conn, $0) }
+                            break
+                        } catch let f as TC.Failure where f.status == Int32(TC_TIMEOUT)
+                                    && end.timeIntervalSinceNow > Tailcat.retryLeft && !token.isCancelled {
+                            Log.net("tailcat: no answer yet; trying again")
+                        }
+                    }
                     return .success((client, conn))
                 } catch {
                     if client != 0 { TC.closeLater(client) }
@@ -551,7 +565,13 @@ enum TC {
             try TC.check { tc_token_new(Int64(seconds * 1_000_000_000), &h, $0) }
             handle = h
         }
-        func cancel() { _ = tc_token_cancel(handle, nil) }
+        private let flag = NSLock()
+        private var cancelledNow = false
+        var isCancelled: Bool { flag.lock(); defer { flag.unlock() }; return cancelledNow }
+        func cancel() {
+            flag.lock(); cancelledNow = true; flag.unlock()
+            _ = tc_token_cancel(handle, nil)
+        }
         func close() { _ = tc_close(handle, nil) }
     }
 }
