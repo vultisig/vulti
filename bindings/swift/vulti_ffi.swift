@@ -6377,6 +6377,92 @@ public func FfiConverterTypeFoundLogin_lift(_ buf: RustBuffer) throws -> FoundLo
 
 
 /**
+ * One-time codes read from an authenticator app (`parse_code_transfer`,
+ * `parse_code_export`).
+ */
+public struct ImportedCodes: Equatable, Hashable {
+    public var codes: [Totp]
+    public var skipped: [SkippedCode]
+    /**
+     * Google Authenticator: this transfer code's place among the export's
+     * codes (0-based) and how many it showed. 0 and 1 for anything else.
+     */
+    public var batchIndex: UInt32
+    public var batchSize: UInt32
+    /**
+     * Google Authenticator: the same on every code of one export. 0 for
+     * anything else.
+     */
+    public var batchId: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(codes: [Totp], skipped: [SkippedCode], 
+        /**
+         * Google Authenticator: this transfer code's place among the export's
+         * codes (0-based) and how many it showed. 0 and 1 for anything else.
+         */batchIndex: UInt32, batchSize: UInt32, 
+        /**
+         * Google Authenticator: the same on every code of one export. 0 for
+         * anything else.
+         */batchId: UInt32) {
+        self.codes = codes
+        self.skipped = skipped
+        self.batchIndex = batchIndex
+        self.batchSize = batchSize
+        self.batchId = batchId
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ImportedCodes: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeImportedCodes: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ImportedCodes {
+        return
+            try ImportedCodes(
+                codes: FfiConverterSequenceTypeTotp.read(from: &buf), 
+                skipped: FfiConverterSequenceTypeSkippedCode.read(from: &buf), 
+                batchIndex: FfiConverterUInt32.read(from: &buf), 
+                batchSize: FfiConverterUInt32.read(from: &buf), 
+                batchId: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ImportedCodes, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypeTotp.write(value.codes, into: &buf)
+        FfiConverterSequenceTypeSkippedCode.write(value.skipped, into: &buf)
+        FfiConverterUInt32.write(value.batchIndex, into: &buf)
+        FfiConverterUInt32.write(value.batchSize, into: &buf)
+        FfiConverterUInt32.write(value.batchId, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeImportedCodes_lift(_ buf: RustBuffer) throws -> ImportedCodes {
+    return try FfiConverterTypeImportedCodes.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeImportedCodes_lower(_ value: ImportedCodes) -> RustBuffer {
+    return FfiConverterTypeImportedCodes.lower(value)
+}
+
+
+/**
  * Result of [`SessionInitiator::finish`].
  */
 public struct InitiatorResult {
@@ -8816,6 +8902,68 @@ public func FfiConverterTypeSharedState_lift(_ buf: RustBuffer) throws -> Shared
 
 
 /**
+ * A code an import leaves out: show it by name so the user can set it up
+ * by hand.
+ */
+public struct SkippedCode: Equatable, Hashable {
+    public var issuer: String
+    public var account: String
+    public var reason: CodeSkipReason
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(issuer: String, account: String, reason: CodeSkipReason) {
+        self.issuer = issuer
+        self.account = account
+        self.reason = reason
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SkippedCode: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSkippedCode: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SkippedCode {
+        return
+            try SkippedCode(
+                issuer: FfiConverterString.read(from: &buf), 
+                account: FfiConverterString.read(from: &buf), 
+                reason: FfiConverterTypeCodeSkipReason.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SkippedCode, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.issuer, into: &buf)
+        FfiConverterString.write(value.account, into: &buf)
+        FfiConverterTypeCodeSkipReason.write(value.reason, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSkippedCode_lift(_ buf: RustBuffer) throws -> SkippedCode {
+    return try FfiConverterTypeSkippedCode.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSkippedCode_lower(_ value: SkippedCode) -> RustBuffer {
+    return FfiConverterTypeSkippedCode.lower(value)
+}
+
+
+/**
  * Result of `VaultLog.apply`.
  */
 public struct SyncResult: Equatable, Hashable {
@@ -9444,6 +9592,199 @@ public func FfiConverterTypeVaultContents_lift(_ buf: RustBuffer) throws -> Vaul
 @Sendable public func FfiConverterTypeVaultContents_lower(_ value: VaultContents) -> RustBuffer {
     return FfiConverterTypeVaultContents.lower(value)
 }
+
+
+/**
+ * Where `plan_code_import` puts one code.
+ */
+
+public enum CodePlacement: Equatable, Hashable {
+    
+    /**
+     * Onto this login (it has no code yet).
+     */
+    case attach(entryId: String
+    )
+    /**
+     * This entry has this very code already: nothing to do.
+     */
+    case alreadyThere(entryId: String
+    )
+    /**
+     * Onto a new login for `site` (empty when the code names no site).
+     */
+    case newLogin(site: String
+    )
+    /**
+     * The user picks: several logins fit, or the one that fits has another
+     * code. `candidates` are the logins that fit, best first.
+     */
+    case place(candidates: [String]
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension CodePlacement: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCodePlacement: FfiConverterRustBuffer {
+    typealias SwiftType = CodePlacement
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CodePlacement {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .attach(entryId: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 2: return .alreadyThere(entryId: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 3: return .newLogin(site: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 4: return .place(candidates: try FfiConverterSequenceString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: CodePlacement, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .attach(entryId):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(entryId, into: &buf)
+            
+        
+        case let .alreadyThere(entryId):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(entryId, into: &buf)
+            
+        
+        case let .newLogin(site):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(site, into: &buf)
+            
+        
+        case let .place(candidates):
+            writeInt(&buf, Int32(4))
+            FfiConverterSequenceString.write(candidates, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCodePlacement_lift(_ buf: RustBuffer) throws -> CodePlacement {
+    return try FfiConverterTypeCodePlacement.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeCodePlacement_lower(_ value: CodePlacement) -> RustBuffer {
+    return FfiConverterTypeCodePlacement.lower(value)
+}
+
+
+
+/**
+ * Why an authenticator export's code is not imported.
+ */
+
+public enum CodeSkipReason: Equatable, Hashable {
+    
+    /**
+     * A counter-based (HOTP) code: Vulti keeps time-based codes only.
+     */
+    case counter
+    /**
+     * Steam, mOTP, Yandex or another kind Vulti cannot make codes for.
+     */
+    case otherKind
+    /**
+     * Its secret or settings do not read (an MD5 code, an empty secret).
+     */
+    case unreadable
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension CodeSkipReason: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCodeSkipReason: FfiConverterRustBuffer {
+    typealias SwiftType = CodeSkipReason
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CodeSkipReason {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .counter
+        
+        case 2: return .otherKind
+        
+        case 3: return .unreadable
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: CodeSkipReason, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .counter:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .otherKind:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .unreadable:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCodeSkipReason_lift(_ buf: RustBuffer) throws -> CodeSkipReason {
+    return try FfiConverterTypeCodeSkipReason.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeCodeSkipReason_lower(_ value: CodeSkipReason) -> RustBuffer {
+    return FfiConverterTypeCodeSkipReason.lower(value)
+}
+
 
 
 /**
@@ -10825,6 +11166,56 @@ fileprivate struct FfiConverterSequenceTypeSharedMember: FfiConverterRustBuffer 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeSkippedCode: FfiConverterRustBuffer {
+    typealias SwiftType = [SkippedCode]
+
+    public static func write(_ value: [SkippedCode], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSkippedCode.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SkippedCode] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SkippedCode]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSkippedCode.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeTotp: FfiConverterRustBuffer {
+    typealias SwiftType = [Totp]
+
+    public static func write(_ value: [Totp], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeTotp.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [Totp] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [Totp]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeTotp.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeUsageRecord: FfiConverterRustBuffer {
     typealias SwiftType = [UsageRecord]
 
@@ -10842,6 +11233,31 @@ fileprivate struct FfiConverterSequenceTypeUsageRecord: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeUsageRecord.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeCodePlacement: FfiConverterRustBuffer {
+    typealias SwiftType = [CodePlacement]
+
+    public static func write(_ value: [CodePlacement], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeCodePlacement.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [CodePlacement] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [CodePlacement]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeCodePlacement.read(from: &buf))
         }
         return seq
     }
@@ -11303,6 +11719,18 @@ public func generatePassword(style: PasswordStyle)throws  -> String  {
 })
 }
 /**
+ * Whether scanned text is a Google Authenticator transfer code
+ * (`otpauth-migration://`), to hand to `parse_code_transfer`.
+ */
+public func isCodeTransfer(text: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_is_code_transfer(
+        FfiConverterString.lower(text),uniffiCallStatus
+    )
+})
+}
+/**
  * Whether scanned text is an emergency key.
  */
 public func isEmergencyKey(text: String) -> Bool  {
@@ -11591,6 +12019,33 @@ public func ownIdentity(identity: IdentityKeyProvider)throws  -> Data  {
 })
 }
 /**
+ * An authenticator app's export file: Aegis plain JSON, a 2FAS `.2fas`
+ * backup, or text with one `otpauth://` link per line. An encrypted export
+ * fails with a reason that says to export without a password; anything
+ * else with one naming the formats Vulti reads.
+ */
+public func parseCodeExport(data: Data)throws  -> ImportedCodes  {
+    return try  FfiConverterTypeImportedCodes_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_parse_code_export(
+        FfiConverterData.lower(data),uniffiCallStatus
+    )
+})
+}
+/**
+ * One scanned Google Authenticator transfer code. An export may show
+ * several: scan each, and keep those with the same `batch_id` until
+ * `batch_size` distinct `batch_index`es are in.
+ */
+public func parseCodeTransfer(uri: String)throws  -> ImportedCodes  {
+    return try  FfiConverterTypeImportedCodes_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_parse_code_transfer(
+        FfiConverterString.lower(uri),uniffiCallStatus
+    )
+})
+}
+/**
  * Parse a scanned `otpauth://totp/...` QR into a code generator. Rejects
  * HOTP URIs and anything without a valid base32 secret.
  */
@@ -11714,6 +12169,21 @@ public func pendingPassword(save: PendingSave, current: Entry) -> PendingPasswor
     uniffi_vulti_ffi_fn_func_pending_password(
         FfiConverterTypePendingSave_lower(save),
         FfiConverterTypeEntry_lower(current),uniffiCallStatus
+    )
+})
+}
+/**
+ * Where each of `codes` goes among the vault's `entries`, in order: onto
+ * the login it belongs to (site from the issuer, username from the
+ * account), onto a new login, or to the user to place. Never two codes on
+ * one login, never over a login's own code.
+ */
+public func planCodeImport(entries: [Entry], codes: [Totp]) -> [CodePlacement]  {
+    return try!  FfiConverterSequenceTypeCodePlacement.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_plan_code_import(
+        FfiConverterSequenceTypeEntry.lower(entries),
+        FfiConverterSequenceTypeTotp.lower(codes),uniffiCallStatus
     )
 })
 }
@@ -12344,6 +12814,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_generate_password() != 1495) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_func_is_code_transfer() != 2629) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_func_is_emergency_key() != 21946) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -12413,6 +12886,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_own_identity() != 65303) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_func_parse_code_export() != 16908) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_parse_code_transfer() != 7633) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_func_parse_otpauth() != 25113) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -12441,6 +12920,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_pending_password() != 48135) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_plan_code_import() != 27147) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_qr_with_tailcat() != 41508) {

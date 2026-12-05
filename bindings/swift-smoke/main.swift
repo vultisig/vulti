@@ -370,4 +370,23 @@ check(usable == [pk] && signed.userHandle == Data("u1".utf8) && signed.authentic
 check(try pkStore.passkeys(key: pkKey, rpId: "example.com", allow: []).isEmpty, "never for another rpId")
 check(passkeyIdentities(entries: [pkEntry]).map(\.rpId) == ["login.example.com"], "the passkey is listed with the system")
 check(base64url(data: Data("foo".utf8)) == "Zm9v", "base64url")
+
+// Importing one-time codes from authenticator apps.
+let gaURI = "otpauth-migration://offline?data=CjUKCkhlbGxvId6tvu8SF0dpdEh1YjpvY3RvQGV4YW1wbGUuY29tGgZHaXRIdWIgASgBMAI4AAopChQxMjM0NTY3ODkwMTIzNDU2Nzg5MBIHQmFuazpqbxoAIAIoAjACOAAKLQoOY291bnRlci1zZWNyZXQSCk9sZCBWUE46bWUaB09sZCBWUE4gASgBMAE4BxABGAIgACiSIQ%3D%3D"
+check(isCodeTransfer(text: gaURI) && !isCodeTransfer(text: "otpauth://totp/x"), "a transfer code is recognised")
+let ga = try parseCodeTransfer(uri: gaURI)
+check(ga.codes.count == 2 && ga.batchSize == 2 && ga.batchIndex == 0 && ga.batchId == 4242
+      && ga.codes[0].issuer == "GitHub" && ga.codes[0].secret == "JBSWY3DPEHPK3PXP"
+      && ga.skipped.count == 1 && ga.skipped[0].reason == .counter, "a Google transfer code decodes, HOTP skipped")
+let aegis = Data("""
+{"version":1,"header":{"slots":null,"params":null},"db":{"version":3,"entries":[
+ {"type":"totp","name":"octo@example.com","issuer":"GitHub","info":{"secret":"JBSWY3DPEHPK3PXP","algo":"SHA1","digits":6,"period":30}}]}}
+""".utf8)
+check(try parseCodeExport(data: aegis).codes.first?.issuer == "GitHub", "an Aegis export reads")
+do { _ = try parseCodeExport(data: Data(#"{"services":[],"reference":"x"}"#.utf8)); check(false, "encrypted export should throw") }
+catch { check(true, "an encrypted export is refused") }
+let placements = planCodeImport(
+    entries: [Entry(id: "gh", host: "github.com", username: "octo@example.com", password: "p", notes: "", quick: true, createdAt: now, updatedAt: now, deleted: false)],
+    codes: ga.codes)
+check(placements.first == .attach(entryId: "gh"), "a code attaches to its login")
 print("all checks passed")

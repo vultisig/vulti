@@ -237,5 +237,19 @@ fun main() {
     check(unlocked.reconcile(vault, macLog, now).entries.any { it.id == willBe && it.host == "new.example" },
         "a member's save becomes an entry with the id known in advance")
     check(readOffer(SessionInitiator(SessionPurpose.SHARE, SoftwareIdentity()).qr()).purpose == SessionPurpose.SHARE, "a share QR says share")
+        // Importing one-time codes from authenticator apps.
+    val gaURI = "otpauth-migration://offline?data=CjUKCkhlbGxvId6tvu8SF0dpdEh1YjpvY3RvQGV4YW1wbGUuY29tGgZHaXRIdWIgASgBMAI4AAopChQxMjM0NTY3ODkwMTIzNDU2Nzg5MBIHQmFuazpqbxoAIAIoAjACOAAKLQoOY291bnRlci1zZWNyZXQSCk9sZCBWUE46bWUaB09sZCBWUE4gASgBMAE4BxABGAIgACiSIQ%3D%3D"
+    check(isCodeTransfer(gaURI) && !isCodeTransfer("otpauth://totp/x"), "a transfer code is recognised")
+    val ga = parseCodeTransfer(gaURI)
+    check(ga.codes.size == 2 && ga.batchSize == 2u && ga.batchIndex == 0u && ga.batchId == 4242u &&
+          ga.codes[0].issuer == "GitHub" && ga.codes[0].secret == "JBSWY3DPEHPK3PXP" &&
+          ga.skipped.size == 1 && ga.skipped[0].reason == CodeSkipReason.COUNTER, "a Google transfer code decodes, HOTP skipped")
+    val aegis = ("{\"version\":1,\"header\":{\"slots\":null,\"params\":null},\"db\":{\"version\":3,\"entries\":[" +
+        "{\"type\":\"totp\",\"name\":\"octo@example.com\",\"issuer\":\"GitHub\",\"info\":{\"secret\":\"JBSWY3DPEHPK3PXP\",\"algo\":\"SHA1\",\"digits\":6,\"period\":30}}]}}").toByteArray()
+    check(parseCodeExport(aegis).codes.first().issuer == "GitHub", "an Aegis export reads")
+    check(throws<VultiException> { parseCodeExport("{\"services\":[],\"reference\":\"x\"}".toByteArray()) }, "an encrypted export is refused")
+    val placements = planCodeImport(
+        listOf(Entry("gh", "github.com", "octo@example.com", "p", "", true, now, now, false)), ga.codes)
+    check(placements.first() == CodePlacement.Attach("gh"), "a code attaches to its login")
     println("all checks passed")
 }

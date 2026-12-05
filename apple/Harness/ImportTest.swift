@@ -38,6 +38,51 @@ enum ImportTest {
               "import: a row's URL with a page is the login page; the site alone is not (\(plan.entries.map(\.loginUrl)))")
         check((try? PasswordImport.plan(Data("a,b\n1,2\n".utf8), existing: [])) == nil, "a CSV without login columns is refused")
 
+        // Dashlane: otpSecret/otpUrl is the code; username2/username3 fold into the notes.
+        let dash = try PasswordImport.plan(Data((
+            "username,username2,username3,title,password,note,url,category,otpUrl\r\n"
+            + "alice,alice@alt.example,07000,Bank,pw,my note,https://bank.example,Finance,otpauth://totp/Bank:alice?secret=GEZDGNBVGY3TQOJQ\r\n").utf8), existing: [])
+        check(dash.entries.map(\.host) == ["bank.example"] && dash.entries[0].username == "alice"
+              && dash.entries[0].notes == "my note\nalice@alt.example\n07000"
+              && dash.entries[0].totp?.secret == "GEZDGNBVGY3TQOJQ" && dash.entries[0].totp?.account == "alice",
+              "Dashlane: code from otpUrl, secondary logins kept in notes (\(dash.entries.first?.notes ?? "-"))")
+        let dashSecret = try PasswordImport.plan(Data("username,title,password,url,otpSecret\nbob,Mail,pw,https://mail.example,GEZDGNBVGY3TQOJQ\n".utf8), existing: [])
+        check(dashSecret.entries.first?.totp?.secret == "GEZDGNBVGY3TQOJQ", "Dashlane: the older otpSecret column (a bare secret) also becomes the code")
+
+        // RoboForm: Name/Url/Login/Pwd/Note.
+        let robo = try PasswordImport.plan(Data("Name,Url,MatchUrl,Login,Pwd,Note,Folder\r\nGitHub,https://github.com,,octo,s3cret,a note,/Work\r\n".utf8), existing: [])
+        check(robo.entries.map(\.host) == ["github.com"] && robo.entries[0].username == "octo"
+              && robo.entries[0].password == "s3cret" && robo.entries[0].notes == "a note",
+              "RoboForm: Name, Url, Login, Pwd and Note are read")
+
+        // Keeper: no header row; fixed columns then custom name/value pairs, the code in TFC:Keeper.
+        let keeper = try PasswordImport.plan(Data((
+            "Personal,Bank,alice,s3cret,https://bank.example,my note,,TFC:Keeper,otpauth://totp/Bank:alice?secret=GEZDGNBVGY3TQOJQ,Account Number,12345\r\n"
+            + "Social,Example,bob,pw,https://example.com,,\r\n").utf8), existing: [])
+        check(keeper.entries.map(\.host) == ["bank.example", "example.com"]
+              && keeper.entries[0].username == "alice" && keeper.entries[0].password == "s3cret"
+              && keeper.entries[0].totp?.secret == "GEZDGNBVGY3TQOJQ" && keeper.entries[0].notes == "my note\nAccount Number: 12345",
+              "Keeper: headerless columns, the code from TFC:Keeper, a custom field kept in notes (\(keeper.entries.first?.notes ?? "-"))")
+        check(PasswordImport.keeperShaped(PasswordImport.parseCSV("a,b,c\n1,2,3\n")) == false,
+              "a short headerless CSV is not taken for Keeper")
+
+        // One-time codes from authenticator apps (decoding is shared Rust core).
+        let ga = "otpauth-migration://offline?data=CjUKCkhlbGxvId6tvu8SF0dpdEh1YjpvY3RvQGV4YW1wbGUuY29tGgZHaXRIdWIgASgBMAI4AAopChQxMjM0NTY3ODkwMTIzNDU2Nzg5MBIHQmFuazpqbxoAIAIoAjACOAAKLQoOY291bnRlci1zZWNyZXQSCk9sZCBWUE46bWUaB09sZCBWUE4gASgBMAE4BxABGAIgACiSIQ%3D%3D"
+        check(isCodeTransfer(text: ga) && !isCodeTransfer(text: "otpauth://totp/x"), "a Google transfer code is recognised")
+        let codes = try parseCodeTransfer(uri: ga)
+        check(codes.codes.count == 2 && codes.batchSize == 2 && codes.batchIndex == 0 && codes.batchId == 4242
+              && codes.codes[0].issuer == "GitHub" && codes.codes[0].secret == "JBSWY3DPEHPK3PXP"
+              && codes.skipped.count == 1 && codes.skipped[0].reason == .counter,
+              "a transfer code decodes to its TOTP codes, HOTP skipped")
+        let aegis = try parseCodeExport(data: Data(
+            #"{"version":1,"header":{"slots":null,"params":null},"db":{"version":3,"entries":[{"type":"totp","name":"octo@example.com","issuer":"GitHub","info":{"secret":"JBSWY3DPEHPK3PXP","algo":"SHA1","digits":6,"period":30}}]}}"#.utf8))
+        check(aegis.codes.first?.issuer == "GitHub", "an Aegis plain export reads")
+        check((try? parseCodeExport(data: Data(#"{"services":[],"reference":"x"}"#.utf8))) == nil, "an encrypted 2FAS export is refused")
+        let gh = EntryList.new(site: "github.com", username: "octo@example.com", password: "p")
+        let placed = planCodeImport(entries: [gh], codes: codes.codes)
+        check(placed.count == 2 && placed[0] == .attach(entryId: gh.id) && placed[1] == .newLogin(site: ""),
+              "the GitHub code attaches to its login; the Bank code, with no login, makes a new one")
+
         let s = try VaultSession.open(stored: second.stored, unlocked: second.unlocked, store: nil)
         let before = await s.contents.entries.count
         let summary = try await s.summary()

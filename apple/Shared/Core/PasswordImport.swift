@@ -87,9 +87,14 @@ enum PasswordImport {
         return rows
     }
 
-    /// Column positions found in the header row.
+    /// Column positions found in the header row. Covers Apple Passwords,
+    /// Chrome, Firefox, Bitwarden, 1Password, Dashlane (otpSecret/otpUrl for
+    /// the code, username2/username3 as extra identifiers) and RoboForm
+    /// (Name/Url/Login/Pwd/Note).
     struct Columns {
         var title, url, username, password, notes, otp: Int?
+        /// Dashlane's secondary logins: kept in the notes so nothing is lost.
+        var extras: [Int] = []
 
         init(_ header: [String]) {
             let clean = header.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
@@ -100,9 +105,10 @@ enum PasswordImport {
             title = find(["title", "name"])
             url = find(["url", "website", "login_uri", "web site", "login url"])
             username = find(["username", "user name", "login", "login_username", "email"])
-            password = find(["password", "login_password"])
+            password = find(["password", "login_password", "pwd"])
             notes = find(["notes", "note", "comments", "extra"])
-            otp = find(["otpauth", "otp", "totp", "login_totp"])
+            otp = find(["otpauth", "otp", "totp", "login_totp", "otpsecret", "otpurl"])
+            extras = clean.enumerated().filter { ["username2", "username3"].contains($0.element) }.map(\.offset)
         }
 
         var usable: Bool { url != nil || username != nil || password != nil }
@@ -115,21 +121,74 @@ enum PasswordImport {
         let rows = parseCSV(text)
         guard let header = rows.first else { throw ImportError.empty }
         let cols = Columns(header)
-        guard cols.usable else { throw ImportError.noColumns }
-        let imports = rows.dropFirst().map { row -> ImportRow in
-            func cell(_ i: Int?) -> String {
-                guard let i, i < row.count else { return "" }
-                return row[i].trimmingCharacters(in: .whitespacesAndNewlines)
+        let imports: [ImportRow]
+        if cols.usable {
+            imports = rows.dropFirst().map { row -> ImportRow in
+                func cell(_ i: Int?) -> String {
+                    guard let i, i < row.count else { return "" }
+                    return row[i].trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+                // Passwords keep their spaces; only line ends from the export go.
+                let password = cols.password.flatMap { $0 < row.count ? row[$0] : nil }?
+                    .trimmingCharacters(in: .newlines) ?? ""
+                var notes = cell(cols.notes)
+                for i in cols.extras where !cell(i).isEmpty {
+                    notes = notes.isEmpty ? cell(i) : "\(notes)\n\(cell(i))"
+                }
+                return ImportRow(title: cell(cols.title), url: cell(cols.url), username: cell(cols.username),
+                                 password: password, notes: notes, otp: cell(cols.otp))
             }
-            // Passwords keep their spaces; only line ends from the export go.
-            let password = cols.password.flatMap { $0 < row.count ? row[$0] : nil }?
-                .trimmingCharacters(in: .newlines) ?? ""
-            return ImportRow(title: cell(cols.title), url: cell(cols.url), username: cell(cols.username),
-                             password: password, notes: cell(cols.notes), otp: cell(cols.otp))
+        } else if Self.keeperShaped(rows) {
+            // Keeper exports have no header row: fixed columns, then custom name/value pairs.
+            imports = rows.map(keeperRow)
+        } else {
+            throw ImportError.noColumns
         }
         let plan = plan(imports, existing: existing, now: now)
         guard !plan.entries.isEmpty || plan.duplicates + plan.repeated > 0 else { throw ImportError.empty }
         return plan
+    }
+
+    /// Keeper's headerless CSV: folder, title, login, password, url, notes,
+    /// then pairs of custom field name and value. The code is the custom
+    /// field named `TFC:Keeper` or `$oneTimeCode`, holding an otpauth URI.
+    static func keeperRow(_ row: [String]) -> ImportRow {
+        func cell(_ i: Int) -> String {
+            i < row.count ? row[i].trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        }
+        var notes = cell(5)
+        var otp = ""
+        // 0 folder, 1 title, 2 login, 3 password, 4 url, 5 notes, 6 shared
+        // folder, then pairs of custom field name and value.
+        var i = 7
+        while i + 1 < row.count {
+            let name = cell(i)
+            let value = cell(i + 1)
+            if name.lowercased() == "tfc:keeper" || name.lowercased() == "$onetimecode" {
+                if otp.isEmpty { otp = value }
+            } else if !name.isEmpty, !value.isEmpty {
+                notes = notes.isEmpty ? "\(name): \(value)" : "\(notes)\n\(name): \(value)"
+            }
+            i += 2
+        }
+        // Title is Keeper's own label, url is the site; plan() folds a label
+        // with no site into the notes, as it does for every other export.
+        let password = cols6(row, 3).trimmingCharacters(in: .newlines)
+        return ImportRow(title: cell(1), url: cell(4), username: cell(2), password: password, notes: notes, otp: otp)
+    }
+
+    private static func cols6(_ row: [String], _ i: Int) -> String { i < row.count ? row[i] : "" }
+
+    /// Whether rows with no recognised header look like a Keeper export:
+    /// every row has at least the six fixed columns, and some row carries a
+    /// title with a password or a site. Keeps a truly unknown CSV from being
+    /// misread.
+    static func keeperShaped(_ rows: [[String]]) -> Bool {
+        !rows.isEmpty && rows.allSatisfy { $0.count >= 6 } && rows.contains { row in
+            let title = row[1].trimmingCharacters(in: .whitespaces)
+            let password = row[3].trimmingCharacters(in: .whitespaces)
+            return !title.isEmpty && (!password.isEmpty || row[4].contains("."))
+        }
     }
 
     /// What makes two logins the same for an import: root domain (what the

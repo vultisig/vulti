@@ -382,17 +382,19 @@
 <section class="feature" id="import">
   <p class="group">Sharing, moving and devices</p>
   <h2>Importing passwords</h2>
-  <p class="desc">Imports logins from a CSV exported by Apple Passwords, Chrome or another password manager.</p>
+  <p class="desc">Imports logins from a CSV exported by Apple Passwords, Chrome, Dashlane, RoboForm, Keeper or another password manager, and one-time codes from Google Authenticator, Aegis and 2FAS.</p>
   <div class="body noimg">
     <div>
       <h3>How to use</h3>
       <ol><li>Export a CSV from the other app.</li><li>In Vulti, choose <b>+</b>, then <b>Import Passwords…</b>, and pick the file.</li><li>Review the summary. Nothing is saved until you choose <b>Import</b>.</li><li>Choose <b>Move CSV to Trash</b>: the file holds every password in plain text.</li></ol><p>On iOS and macOS 26, Apple Passwords can send logins directly: choose <b>Export to app</b>, then Vulti.</p>
+      <h3>One-time codes</h3>
+      <ol><li>Choose <b>+</b>, then <b>Import Codes…</b>.</li><li><b>Scan codes</b> reads Google Authenticator's transfer codes (its Transfer accounts screen), one after another; on desktop, choose a picture of a code instead.</li><li>Or <b>Choose an export file</b>: an Aegis or 2FAS export (saved without a password), or a text file of <code>otpauth://</code> links.</li><li>Each code goes on its matching login, or a new one; place any that don't match, then <b>Import</b>.</li></ol>
     </div>
-    
+
   </div>
   <div class="tech">
     <h3>How it works</h3>
-    <p>Columns are matched by name (URL, Username, Password, and optionally Title, Notes, OTPAuth). The site is the URL without "www."; the full URL becomes the login page. Rows matching an existing login's root domain, username and password are skipped.</p><p>Export to app uses Apple's credential exchange. If the vault is locked, only a one-time token is kept until unlock. No file is written.</p>
+    <p>Columns are matched by name (URL, Username, Password, and optionally Title, Notes, OTPAuth). Dashlane's <code>otpSecret</code> / <code>otpUrl</code> and <code>username2</code> / <code>username3</code>, RoboForm's <code>Pwd</code> / <code>Login</code> / <code>Note</code>, and Keeper's headerless CSV (with the code in its <code>TFC:Keeper</code> field) are read too. The site is the URL without "www."; the full URL becomes the login page. Rows matching an existing login's root domain, username and password are skipped.</p><p>One-time codes are decoded in the Rust core: Google Authenticator's <code>otpauth-migration://</code> protobuf, Aegis and 2FAS plain JSON, and <code>otpauth://</code> link lists. Each code is matched to a login by issuer and account. Only time-based (TOTP) codes import; counter-based (HOTP), Steam and encrypted backups are left out. Export to app uses Apple's credential exchange. If the vault is locked, only a one-time token is kept until unlock. No file is written.</p>
   </div>
 </section>
 <section class="feature" id="backup">

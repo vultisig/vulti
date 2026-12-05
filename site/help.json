@@ -773,7 +773,7 @@
     "id": "import",
     "group": "Sharing, moving and devices",
     "title": "Importing passwords",
-    "desc": "Imports logins from a CSV exported by Apple Passwords, Chrome or another password manager.",
+    "desc": "Imports logins from a CSV exported by Apple Passwords, Chrome, Dashlane, RoboForm, Keeper or another password manager, and one-time codes from Google Authenticator, Aegis and 2FAS.",
     "use": [
      {
       "ol": [
@@ -785,15 +785,26 @@
      },
      {
       "p": "On iOS and macOS 26, Apple Passwords can send logins directly: choose **Export to app**, then Vulti."
+     },
+     {
+      "h": "One-time codes"
+     },
+     {
+      "ol": [
+       "Choose **+**, then **Import Codes…**.",
+       "**Scan codes** reads Google Authenticator's transfer codes (its Transfer accounts screen), one after another; on desktop, choose a picture of a code instead.",
+       "Or **Choose an export file**: an Aegis or 2FAS export (saved without a password), or a text file of `otpauth://` links.",
+       "Each code goes on its matching login, or a new one; place any that don't match, then **Import**."
+      ]
      }
     ],
     "image": null,
     "tech": [
      {
-      "p": "Columns are matched by name (URL, Username, Password, and optionally Title, Notes, OTPAuth). The site is the URL without \"www.\"; the full URL becomes the login page. Rows matching an existing login's root domain, username and password are skipped."
+      "p": "Columns are matched by name (URL, Username, Password, and optionally Title, Notes, OTPAuth). Dashlane's `otpSecret` / `otpUrl` and `username2` / `username3`, RoboForm's `Pwd` / `Login` / `Note`, and Keeper's headerless CSV (with the code in its `TFC:Keeper` field) are read too. The site is the URL without \"www.\"; the full URL becomes the login page. Rows matching an existing login's root domain, username and password are skipped."
      },
      {
-      "p": "Export to app uses Apple's credential exchange. If the vault is locked, only a one-time token is kept until unlock. No file is written."
+      "p": "One-time codes are decoded in the Rust core: Google Authenticator's `otpauth-migration://` protobuf, Aegis and 2FAS plain JSON, and `otpauth://` link lists. Each code is matched to a login by issuer and account. Only time-based (TOTP) codes import; counter-based (HOTP), Steam and encrypted backups are left out. Export to app uses Apple's credential exchange. If the vault is locked, only a one-time token is kept until unlock. No file is written."
      }
     ]
    },

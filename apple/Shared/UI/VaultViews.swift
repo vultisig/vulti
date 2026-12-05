@@ -53,6 +53,8 @@ struct VaultList: View {
     /// `fileImporter` per view tree, so File and Import share it.
     @State private var pickTarget: PickTarget = .file
     @State private var picking = false
+    /// The one-time-code importer (scan Google codes, or choose an export).
+    @State private var importingCodes = false
     @State private var choosingPhotos = false
     @State private var takingPhoto = false
     @State private var settings = false
@@ -173,6 +175,7 @@ struct VaultList: View {
             }
             Divider()
             Button("Import Passwords…") { pickTarget = .passwords; picking = true }
+            Button("Import Codes…") { model.codeImport = nil; importingCodes = true }
             Button("How to import", systemImage: "questionmark.circle") { help = .importing }
         } label: { label() }
         .accessibilityLabel("Add")
@@ -646,6 +649,7 @@ struct VaultList: View {
         // Filling in browsers: once, after the first unlock on this device.
         .helpOnce(.autofill)
         .sheet(item: $model.importDraft) { d in ImportSheet(model: model, draft: d).vultiTheme() }
+        .sheet(isPresented: $importingCodes) { CodeImportSheet(model: model).vultiTheme() }
         .fileImporter(isPresented: $picking, allowedContentTypes: pickTarget.types) { result in
             switch pickTarget {
             case .passwords: model.pickedImport(result)

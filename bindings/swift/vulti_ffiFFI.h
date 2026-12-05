@@ -1193,6 +1193,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_folder_path(RustBuffer folder, RustCallStatu
 RustBuffer uniffi_vulti_ffi_fn_func_generate_password(RustBuffer style, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_IS_CODE_TRANSFER
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_IS_CODE_TRANSFER
+int8_t uniffi_vulti_ffi_fn_func_is_code_transfer(RustBuffer text, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_IS_EMERGENCY_KEY
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_IS_EMERGENCY_KEY
 int8_t uniffi_vulti_ffi_fn_func_is_emergency_key(RustBuffer text, RustCallStatus *_Nonnull out_status
@@ -1314,6 +1319,16 @@ RustBuffer uniffi_vulti_ffi_fn_func_open_unsynced_note(uint64_t key, RustBuffer 
 RustBuffer uniffi_vulti_ffi_fn_func_own_identity(uint64_t identity, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PARSE_CODE_EXPORT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PARSE_CODE_EXPORT
+RustBuffer uniffi_vulti_ffi_fn_func_parse_code_export(RustBuffer data, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PARSE_CODE_TRANSFER
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PARSE_CODE_TRANSFER
+RustBuffer uniffi_vulti_ffi_fn_func_parse_code_transfer(RustBuffer uri, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PARSE_OTPAUTH
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PARSE_OTPAUTH
 RustBuffer uniffi_vulti_ffi_fn_func_parse_otpauth(RustBuffer uri, RustCallStatus *_Nonnull out_status
@@ -1363,6 +1378,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_password_strength(RustBuffer style, RustCall
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PENDING_PASSWORD
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PENDING_PASSWORD
 RustBuffer uniffi_vulti_ffi_fn_func_pending_password(RustBuffer save, RustBuffer current, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PLAN_CODE_IMPORT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PLAN_CODE_IMPORT
+RustBuffer uniffi_vulti_ffi_fn_func_plan_code_import(RustBuffer entries, RustBuffer codes, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_QR_WITH_TAILCAT
@@ -2010,6 +2030,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_generate_password(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_IS_CODE_TRANSFER
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_IS_CODE_TRANSFER
+uint16_t uniffi_vulti_ffi_checksum_func_is_code_transfer(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_IS_EMERGENCY_KEY
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_IS_EMERGENCY_KEY
 uint16_t uniffi_vulti_ffi_checksum_func_is_emergency_key(void
@@ -2148,6 +2174,18 @@ uint16_t uniffi_vulti_ffi_checksum_func_own_identity(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PARSE_CODE_EXPORT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PARSE_CODE_EXPORT
+uint16_t uniffi_vulti_ffi_checksum_func_parse_code_export(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PARSE_CODE_TRANSFER
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PARSE_CODE_TRANSFER
+uint16_t uniffi_vulti_ffi_checksum_func_parse_code_transfer(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PARSE_OTPAUTH
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PARSE_OTPAUTH
 uint16_t uniffi_vulti_ffi_checksum_func_parse_otpauth(void
@@ -2205,6 +2243,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_password_strength(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PENDING_PASSWORD
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PENDING_PASSWORD
 uint16_t uniffi_vulti_ffi_checksum_func_pending_password(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PLAN_CODE_IMPORT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PLAN_CODE_IMPORT
+uint16_t uniffi_vulti_ffi_checksum_func_plan_code_import(void
     
 );
 #endif

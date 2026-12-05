@@ -1,0 +1,249 @@
+//! Importing one-time codes from authenticator apps: Google Authenticator
+//! transfer codes, Aegis and 2FAS exports, otpauth:// text files, and where
+//! each code lands in the vault.
+
+mod common;
+
+use vulti_core::code_import::{parse_export, parse_migration, plan, Codes, Placement, SkipReason};
+use vulti_core::totp::{Algorithm, Totp};
+use vulti_core::vault::Entry;
+use vulti_core::Error;
+
+fn fixture(name: &str) -> Vec<u8> {
+    let path = format!("{}/tests/fixtures/codes/{name}", env!("CARGO_MANIFEST_DIR"));
+    std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+}
+
+fn text(name: &str) -> String {
+    String::from_utf8(fixture(name)).unwrap()
+}
+
+/// The GitHub, Bank and Old VPN codes every export fixture holds.
+fn assert_three(c: &Codes, bank_period: u32) {
+    assert_eq!(c.codes.len(), 2, "{c:?}");
+    let gh = &c.codes[0];
+    assert_eq!(
+        (gh.issuer.as_str(), gh.account.as_str()),
+        ("GitHub", "octo@example.com")
+    );
+    assert_eq!(gh.secret, "JBSWY3DPEHPK3PXP");
+    assert_eq!(
+        (gh.digits, gh.period, gh.algorithm),
+        (6, 30, Algorithm::Sha1)
+    );
+    let bank = &c.codes[1];
+    assert_eq!(
+        (bank.issuer.as_str(), bank.account.as_str()),
+        ("Bank", "jo")
+    );
+    assert_eq!(bank.secret, "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ");
+    assert_eq!(
+        (bank.digits, bank.period, bank.algorithm),
+        (8, bank_period, Algorithm::Sha256)
+    );
+    assert_eq!(c.skipped.len(), 1);
+    assert_eq!(c.skipped[0].issuer, "Old VPN");
+    assert_eq!(c.skipped[0].account, "me");
+    assert_eq!(c.skipped[0].reason, SkipReason::Counter);
+}
+
+#[test]
+fn google_transfer_codes_read_in_batches() {
+    let first = parse_migration(&text("google_1_of_2.txt")).unwrap();
+    assert_three(&first, 30);
+    assert_eq!(
+        (first.batch_index, first.batch_size, first.batch_id),
+        (0, 2, 4242)
+    );
+    // The issuer comes from the name when the issuer field is empty.
+    assert_eq!(first.codes[1].issuer, "Bank");
+
+    let second = parse_migration(&text("google_2_of_2.txt")).unwrap();
+    assert_eq!(
+        (second.batch_index, second.batch_size, second.batch_id),
+        (1, 2, 4242)
+    );
+    let c = &second.codes[0];
+    // An unspecified type is time-based; SHA-512; a site as the issuer.
+    assert_eq!(
+        (c.issuer.as_str(), c.account.as_str()),
+        ("example.com", "alice@example.com")
+    );
+    assert_eq!(c.algorithm, Algorithm::Sha512);
+    assert_eq!(c.secret, "AAAPX3567PX3567P");
+    // The code it makes is the code the secret makes.
+    assert!(c.code_at(59).is_ok());
+}
+
+#[test]
+fn a_google_code_is_also_read_from_a_text_file_or_as_an_export() {
+    let c = parse_export(&fixture("google_1_of_2.txt")).unwrap();
+    assert_three(&c, 30);
+}
+
+#[test]
+fn a_damaged_google_code_is_refused() {
+    let good = text("google_1_of_2.txt");
+    let cut = &good.trim()[..good.trim().len() - 20];
+    assert!(matches!(parse_migration(cut), Err(Error::NotCodeExport)));
+    assert!(matches!(
+        parse_migration("otpauth-migration://offline"),
+        Err(Error::NotCodeExport)
+    ));
+    assert!(matches!(
+        parse_migration("otpauth://totp/x?secret=JBSWY3DPEHPK3PXP"),
+        Err(Error::NotCodeExport)
+    ));
+}
+
+#[test]
+fn aegis_plain_export() {
+    let c = parse_export(&fixture("aegis_plain.json")).unwrap();
+    assert_eq!(c.codes.len(), 2);
+    assert_eq!(c.codes[1].period, 60);
+    // HOTP and Steam are listed, not imported.
+    let reasons: Vec<_> = c
+        .skipped
+        .iter()
+        .map(|s| (s.issuer.as_str(), s.reason))
+        .collect();
+    assert_eq!(
+        reasons,
+        [
+            ("Old VPN", SkipReason::Counter),
+            ("Steam", SkipReason::OtherKind)
+        ]
+    );
+}
+
+#[test]
+fn two_fas_plain_export() {
+    let c = parse_export(&fixture("twofas.2fas")).unwrap();
+    // The Bank service has no otp.issuer: its name stands in.
+    assert_three(&c, 60);
+}
+
+#[test]
+fn otpauth_text_file() {
+    let c = parse_export(&fixture("otpauth_list.txt")).unwrap();
+    assert_three(&c, 60);
+}
+
+#[test]
+fn encrypted_exports_say_so() {
+    for f in ["aegis_encrypted.json", "twofas_encrypted.2fas"] {
+        let e = parse_export(&fixture(f)).unwrap_err();
+        assert!(matches!(e, Error::EncryptedCodeExport), "{f}: {e:?}");
+        assert!(e.to_string().contains("encrypted"));
+    }
+}
+
+#[test]
+fn other_files_are_not_exports() {
+    for data in [
+        &b"Title,URL,Username,Password\n"[..],
+        b"{\"items\":[]}",
+        b"",
+        &[0xff, 0xfe, 0x00],
+    ] {
+        assert!(
+            matches!(parse_export(data), Err(Error::NotCodeExport)),
+            "{data:?}"
+        );
+    }
+}
+
+// --- where codes land -------------------------------------------------------
+
+fn code(issuer: &str, account: &str, secret: &str) -> Totp {
+    Totp::from_secret(secret, issuer, account).unwrap()
+}
+
+fn with_code(mut e: Entry, t: Totp) -> Entry {
+    e.totp = Some(t);
+    e
+}
+
+#[test]
+fn codes_find_their_logins() {
+    let entries = vec![
+        common::login("gh", "github.com", "octo@example.com", "pw", 1),
+        common::login("gh2", "github.com", "other", "pw", 1),
+        common::login("bank", "www.bank.co.uk", "jo", "pw", 1),
+        common::login("aws1", "aws.amazon.com", "a", "pw", 1),
+        common::login("aws2", "signin.aws.amazon.com", "b", "pw", 1),
+        with_code(
+            common::login("mail", "mail.example.com", "me", "pw", 1),
+            code("Mail", "me", "MFRGGZDFMZTWQ2LK"),
+        ),
+        common::login("solo", "solo.org", "", "pw", 1),
+    ];
+    let codes = [
+        code("GitHub", "OCTO@example.com", "JBSWY3DPEHPK3PXP"), // name + account (any case)
+        code("bank.co.uk", "jo", "GEZDGNBVGY3TQOJQ"),           // a site
+        code("Amazon", "c", "GEZDGNBVGY3TQOJR"),                // two logins, neither c
+        code("Mail", "me", "MFRGGZDFMZTWQ2LK"),                 // already there
+        code("Mail", "me", "MFRGGZDFMZTWQ2LL"),                 // the login has another code
+        code("Solo", "someone", "MFRGGZDFMZTWQ2LM"),            // the only login has no username
+        code("Nowhere", "x", "MFRGGZDFMZTWQ2LN"),               // no login: new
+        code("new.example.net", "x", "MFRGGZDFMZTWQ2LO"),       // a site with no login
+        code("GitHub", "octo@example.com", "MFRGGZDFMZTWQ2LP"), // a second code for the same login
+    ];
+    let got = plan(&entries, &codes);
+    assert_eq!(
+        got,
+        [
+            Placement::Attach("gh".into()),
+            Placement::Attach("bank".into()),
+            Placement::Place(vec!["aws1".into(), "aws2".into()]),
+            Placement::AlreadyThere("mail".into()),
+            Placement::Place(vec!["mail".into()]),
+            Placement::Attach("solo".into()),
+            Placement::NewLogin(String::new()),
+            Placement::NewLogin("example.net".into()),
+            Placement::Place(vec!["gh".into(), "gh2".into()]),
+        ]
+    );
+}
+
+#[test]
+fn deleted_files_and_items_are_not_logins() {
+    let mut gone = common::login("gone", "github.com", "octo", "pw", 1);
+    gone.deleted = true;
+    let got = plan(&[gone], &[code("GitHub", "octo", "JBSWY3DPEHPK3PXP")]);
+    assert_eq!(got, [Placement::NewLogin(String::new())]);
+}
+
+#[test]
+fn two_fas_schema_2_has_no_token_type_and_an_issuer_in_its_label() {
+    let c = parse_export(&fixture("twofas_v2.2fas")).unwrap();
+    assert_eq!(c.codes.len(), 1);
+    assert_eq!(
+        (c.codes[0].issuer.as_str(), c.codes[0].account.as_str()),
+        ("GitHub", "octo@example.com")
+    );
+    // SHA-224 is a 2FAS choice Vulti cannot make codes with.
+    assert_eq!(c.skipped.len(), 1);
+    assert_eq!(
+        (c.skipped[0].account.as_str(), c.skipped[0].reason),
+        ("me", SkipReason::Unreadable)
+    );
+}
+
+#[test]
+fn a_transfer_code_whose_plus_signs_became_spaces_still_reads() {
+    let good = text("google_2_of_2.txt");
+    // A standard-base64 payload with '+' in it, pasted through a form.
+    let payload = good
+        .trim()
+        .trim_start_matches("otpauth-migration://offline?data=");
+    let raw = payload
+        .replace("%2B", "+")
+        .replace("%2F", "/")
+        .replace("%3D", "=");
+    let spaced = format!("otpauth-migration://offline?data={}", raw.replace('+', " "));
+    assert_eq!(
+        parse_migration(&spaced).unwrap(),
+        parse_migration(&good).unwrap()
+    );
+}

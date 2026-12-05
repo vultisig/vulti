@@ -456,6 +456,126 @@ pub fn totp_join(mine: Totp, theirs: Totp) -> Result<Totp> {
     Ok(vulti_core::totp::Totp::join(&mine.into(), &theirs.into())?.into())
 }
 
+/// Why an authenticator export's code is not imported.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum CodeSkipReason {
+    /// A counter-based (HOTP) code: Vulti keeps time-based codes only.
+    Counter,
+    /// Steam, mOTP, Yandex or another kind Vulti cannot make codes for.
+    OtherKind,
+    /// Its secret or settings do not read (an MD5 code, an empty secret).
+    Unreadable,
+}
+
+/// A code an import leaves out: show it by name so the user can set it up
+/// by hand.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SkippedCode {
+    pub issuer: String,
+    pub account: String,
+    pub reason: CodeSkipReason,
+}
+
+/// One-time codes read from an authenticator app (`parse_code_transfer`,
+/// `parse_code_export`).
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ImportedCodes {
+    pub codes: Vec<Totp>,
+    pub skipped: Vec<SkippedCode>,
+    /// Google Authenticator: this transfer code's place among the export's
+    /// codes (0-based) and how many it showed. 0 and 1 for anything else.
+    pub batch_index: u32,
+    pub batch_size: u32,
+    /// Google Authenticator: the same on every code of one export. 0 for
+    /// anything else.
+    pub batch_id: u32,
+}
+
+impl From<vulti_core::code_import::Codes> for ImportedCodes {
+    fn from(c: vulti_core::code_import::Codes) -> Self {
+        use vulti_core::code_import::SkipReason as R;
+        Self {
+            codes: c.codes.into_iter().map(Into::into).collect(),
+            skipped: c
+                .skipped
+                .into_iter()
+                .map(|s| SkippedCode {
+                    issuer: s.issuer,
+                    account: s.account,
+                    reason: match s.reason {
+                        R::Counter => CodeSkipReason::Counter,
+                        R::OtherKind => CodeSkipReason::OtherKind,
+                        R::Unreadable => CodeSkipReason::Unreadable,
+                    },
+                })
+                .collect(),
+            batch_index: c.batch_index,
+            batch_size: c.batch_size,
+            batch_id: c.batch_id,
+        }
+    }
+}
+
+/// Whether scanned text is a Google Authenticator transfer code
+/// (`otpauth-migration://`), to hand to `parse_code_transfer`.
+#[uniffi::export]
+pub fn is_code_transfer(text: String) -> bool {
+    text.trim()
+        .to_ascii_lowercase()
+        .starts_with("otpauth-migration://")
+}
+
+/// One scanned Google Authenticator transfer code. An export may show
+/// several: scan each, and keep those with the same `batch_id` until
+/// `batch_size` distinct `batch_index`es are in.
+#[uniffi::export]
+pub fn parse_code_transfer(uri: String) -> Result<ImportedCodes> {
+    Ok(vulti_core::code_import::parse_migration(&uri)?.into())
+}
+
+/// An authenticator app's export file: Aegis plain JSON, a 2FAS `.2fas`
+/// backup, or text with one `otpauth://` link per line. An encrypted export
+/// fails with a reason that says to export without a password; anything
+/// else with one naming the formats Vulti reads.
+#[uniffi::export]
+pub fn parse_code_export(data: Vec<u8>) -> Result<ImportedCodes> {
+    Ok(vulti_core::code_import::parse_export(&data)?.into())
+}
+
+/// Where `plan_code_import` puts one code.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum CodePlacement {
+    /// Onto this login (it has no code yet).
+    Attach { entry_id: String },
+    /// This entry has this very code already: nothing to do.
+    AlreadyThere { entry_id: String },
+    /// Onto a new login for `site` (empty when the code names no site).
+    NewLogin { site: String },
+    /// The user picks: several logins fit, or the one that fits has another
+    /// code. `candidates` are the logins that fit, best first.
+    Place { candidates: Vec<String> },
+}
+
+/// Where each of `codes` goes among the vault's `entries`, in order: onto
+/// the login it belongs to (site from the issuer, username from the
+/// account), onto a new login, or to the user to place. Never two codes on
+/// one login, never over a login's own code.
+#[uniffi::export]
+pub fn plan_code_import(entries: Vec<Entry>, codes: Vec<Totp>) -> Vec<CodePlacement> {
+    use vulti_core::code_import::Placement as P;
+    let entries: Vec<vault::Entry> = entries.into_iter().map(Into::into).collect();
+    let codes: Vec<vulti_core::totp::Totp> = codes.into_iter().map(Into::into).collect();
+    vulti_core::code_import::plan(&entries, &codes)
+        .into_iter()
+        .map(|p| match p {
+            P::Attach(entry_id) => CodePlacement::Attach { entry_id },
+            P::AlreadyThere(entry_id) => CodePlacement::AlreadyThere { entry_id },
+            P::NewLogin(site) => CodePlacement::NewLogin { site },
+            P::Place(candidates) => CodePlacement::Place { candidates },
+        })
+        .collect()
+}
+
 /// The code for `totp` at `unix_seconds`. Call it each second to drive a live
 /// display with a countdown. A piece fails with `NeedsSecondDevice`.
 #[uniffi::export]

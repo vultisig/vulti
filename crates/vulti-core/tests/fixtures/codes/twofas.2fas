@@ -1,0 +1,19 @@
+{
+  "services": [
+    { "name": "GitHub", "secret": "JBSWY3DPEHPK3PXP", "updatedAt": 1700000000000,
+      "otp": { "label": "GitHub:octo@example.com", "account": "octo@example.com", "issuer": "GitHub", "digits": 6, "period": 30, "algorithm": "SHA1", "tokenType": "TOTP", "source": "Link" },
+      "order": { "position": 0 }, "icon": { "selected": "Label", "label": { "text": "GI", "backgroundColor": "Default" } } },
+    { "name": "Bank", "secret": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", "updatedAt": 1700000000000,
+      "otp": { "account": "jo", "digits": 8, "period": 60, "algorithm": "SHA256", "tokenType": "TOTP", "source": "Manual" },
+      "order": { "position": 1 } },
+    { "name": "Old VPN", "secret": "MFRGGZDFMZTWQ2LK", "updatedAt": 1700000000000,
+      "otp": { "account": "me", "issuer": "Old VPN", "digits": 6, "counter": 7, "algorithm": "SHA1", "tokenType": "HOTP", "source": "Manual" },
+      "order": { "position": 2 } }
+  ],
+  "groups": [],
+  "updatedAt": 1700000000000,
+  "schemaVersion": 4,
+  "appVersionCode": 5000012,
+  "appVersionName": "5.3.1",
+  "appOrigin": "android"
+}

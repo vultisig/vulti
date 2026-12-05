@@ -56,6 +56,10 @@ pub enum Error {
     NotAPair,
     #[error("the passphrase is too short")]
     BadPassphrase,
+    #[error("That file is not an authenticator export: Vulti reads Aegis and 2FAS exports, Google Authenticator transfer codes, and text files of otpauth:// links.")]
+    NotCodeExport,
+    #[error("That export is encrypted. Export again without a password (Aegis: unencrypted; 2FAS: without a password), import it, then delete the file.")]
+    EncryptedCodeExport,
     #[error("device key operation failed: {0}")]
     DeviceKey(String),
 }

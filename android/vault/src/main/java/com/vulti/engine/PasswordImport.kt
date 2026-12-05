@@ -98,16 +98,24 @@ object PasswordImport {
         return rows
     }
 
-    /** Column positions found in the header row (names in priority order, case-insensitive). */
+    /**
+     * Column positions found in the header row (names in priority order, case-insensitive).
+     * Covers Apple Passwords, Chrome, Firefox, Bitwarden, 1Password, Dashlane
+     * (otpSecret/otpUrl for the code, username2/username3 as extra identifiers)
+     * and RoboForm (Name/Url/Login/Pwd/Note).
+     */
     class Columns(header: List<String>) {
         private val clean = header.map { it.trim().lowercase() }
         private fun find(vararg names: String): Int? = names.firstNotNullOfOrNull { n -> clean.indexOf(n).takeIf { it >= 0 } }
+        private fun all(vararg names: String): List<Int> = clean.withIndex().filter { it.value in names }.map { it.index }
         val title = find("title", "name")
         val url = find("url", "website", "login_uri", "web site", "login url")
         val username = find("username", "user name", "login", "login_username", "email")
-        val password = find("password", "login_password")
+        val password = find("password", "login_password", "pwd")
         val notes = find("notes", "note", "comments", "extra")
-        val otp = find("otpauth", "otp", "totp", "login_totp")
+        val otp = find("otpauth", "otp", "totp", "login_totp", "otpsecret", "otpurl")
+        /** Dashlane's secondary logins: kept in the notes so nothing is lost. */
+        val extras = all("username2", "username3")
         val usable: Boolean get() = url != null || username != null || password != null
     }
 
@@ -122,17 +130,63 @@ object PasswordImport {
         val rows = parseCsv(text)
         val header = rows.firstOrNull() ?: throw ImportException.empty
         val cols = Columns(header)
-        if (!cols.usable) throw ImportException.noColumns
-        val imports = rows.drop(1).map { row ->
-            fun cell(i: Int?) = if (i != null && i < row.size) row[i].trim() else ""
-            // Passwords keep their spaces; only line ends from the export go.
-            val password = cols.password?.let { if (it < row.size) row[it].trim('\r', '\n') else null } ?: ""
-            ImportRow(cell(cols.title), cell(cols.url), cell(cols.username), password, cell(cols.notes), cell(cols.otp))
+        val imports = when {
+            cols.usable -> rows.drop(1).map { row ->
+                fun cell(i: Int?) = if (i != null && i < row.size) row[i].trim() else ""
+                // Passwords keep their spaces; only line ends from the export go.
+                val password = cols.password?.let { if (it < row.size) row[it].trim('\r', '\n') else null } ?: ""
+                var notes = cell(cols.notes)
+                for (i in cols.extras) {
+                    val extra = cell(i)
+                    if (extra.isNotEmpty()) notes = if (notes.isEmpty()) extra else "$notes\n$extra"
+                }
+                ImportRow(cell(cols.title), cell(cols.url), cell(cols.username), password, notes, cell(cols.otp))
+            }
+            // Keeper exports have no header row: fixed columns, then custom name/value pairs.
+            keeperShaped(rows) -> rows.map(::keeperRow)
+            else -> throw ImportException.noColumns
         }
         val plan = plan(imports, existing, now)
         if (plan.entries.isEmpty() && plan.duplicates + plan.repeated == 0) throw ImportException.empty
         return plan
     }
+
+    /**
+     * Keeper's headerless CSV: folder, title, login, password, url, notes,
+     * then pairs of custom field name and value. The code is the custom
+     * field named `TFC:Keeper` or `$oneTimeCode`, holding an otpauth URI.
+     */
+    private fun keeperRow(row: List<String>): ImportRow {
+        fun cell(i: Int) = row.getOrNull(i)?.trim().orEmpty()
+        var notes = cell(5)
+        var otp = ""
+        // 0 folder, 1 title, 2 login, 3 password, 4 url, 5 notes, 6 shared
+        // folder, then pairs of custom field name and value.
+        var i = 7
+        while (i + 1 < row.size) {
+            val name = cell(i)
+            val value = row.getOrNull(i + 1)?.trim().orEmpty()
+            when {
+                name.equals("TFC:Keeper", true) || name.equals("\$oneTimeCode", true) -> if (otp.isEmpty()) otp = value
+                name.isNotEmpty() && value.isNotEmpty() -> notes = if (notes.isEmpty()) "$name: $value" else "$notes\n$name: $value"
+            }
+            i += 2
+        }
+        // Title is Keeper's own label, url is the site; plan() folds a label
+        // with no site into the notes, as it does for every other export.
+        return ImportRow(cell(1), cell(4), cell(2), cell(3).trim('\r', '\n'), notes, otp)
+    }
+
+    /**
+     * Whether rows with no recognised header look like a Keeper export: every
+     * row has at least the six fixed columns, and some row carries a title
+     * with a password or a site. Keeps a truly unknown CSV from being misread.
+     */
+    private fun keeperShaped(rows: List<List<String>>): Boolean =
+        rows.isNotEmpty() && rows.all { it.size >= 6 } && rows.any { row ->
+            fun cell(i: Int) = row[i].trim()
+            cell(1).isNotEmpty() && (cell(3).isNotEmpty() || cell(4).contains('.'))
+        }
 
     /**
      * What makes two logins the same for an import: root domain (what the list groups by and Get

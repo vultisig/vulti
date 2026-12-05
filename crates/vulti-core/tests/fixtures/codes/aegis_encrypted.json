@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "header": {
+    "slots": [ { "type": 1, "uuid": "a8325752-c1be-458a-9b3e-5e0a8154d9ec", "key": "491d44550430ad39", "key_params": { "nonce": "e9705513ba4951fa7a0608d2", "tag": "931237af257b83c693ddb8f9a7eddaf0" }, "n": 32768, "r": 8, "p": 1, "salt": "27ea9ae53fa2f08a8dcd201615a8229422647b3058f9f36b08f9457e62888be1", "repaired": true } ],
+    "params": { "nonce": "095fd13dee336fc56b52e6e5", "tag": "1a89f4ecd8a11b0e2b8a6b6b9e9c4ad1" }
+  },
+  "db": "c2VhbGVkIHZhdWx0IGJ5dGVz"
+}

@@ -1123,6 +1123,13 @@ title is its first line with words, without the marks. A note from before
   export: Apple Passwords (**File → Export All Passwords to File…**),
   Safari, Chrome, or any CSV with URL / Username / Password columns
   (matched by name, case-insensitive; also Title, Notes, OTPAuth).
+- Column names from other managers are matched too: Dashlane's
+  `otpSecret` or `otpUrl` becomes the login's code and its `username2` /
+  `username3` go to the notes; RoboForm's `Name` / `Url` / `Login` /
+  `Pwd` / `Note`; and Keeper's export, which has **no header row**
+  (Folder, Title, Login, Password, URL, Notes, Shared Folder, then custom
+  field name/value pairs — the code is the field named `TFC:Keeper` or
+  `$oneTimeCode`, other fields go to the notes).
 - A sheet (Android: a page, **Import passwords**) shows how many logins are **New**, **Already in Vulti** (same
   root domain, username and password as a login in the vault, so
   `login.example.com` matches `example.com`), **Repeated in the
@@ -1151,6 +1158,31 @@ title is its first line with words, without the marks. A note from before
   and note go to Notes; a note alone becomes a note; items with only
   passkeys, cards, IDs and the like are counted as skipped. No file is
   written, so there is no Trash step.
+
+## Importing one-time codes (unlocked only)
+
+- **+**, **Import Codes…** gathers one-time (TOTP) codes from another
+  authenticator and places each on a login.
+- **Scan codes**: the camera reads **Google Authenticator** transfer
+  codes (its **Transfer accounts → Export** screen shows one or more QR
+  **codes**; scan them one after another). A running count shows how many
+  are in, and that it is still waiting when an export spans several codes.
+  On the Mac and desktop, choose a **picture** of a code instead (a
+  screenshot); a picture is a "key", a QR is a "code".
+- **Choose an export file**: **Aegis** (its plain JSON **Export**),
+  **2FAS** (a `.2fas` backup saved without a password), or a plain-text
+  file of `otpauth://` links, one per line (Ente Auth and others). An
+  **encrypted** backup cannot be read — the error says to export again
+  without a password.
+- Each code is matched to a login by its issuer (as a site or a site
+  name) and account: a matching login with no code yet gets it; a code
+  with no login makes a **new login** (with the code, no password); when
+  more than one login fits, or the one that fits already has a code, the
+  code is listed for you to place (pick a login, or a new one). Codes are
+  saved in one batch and sync like any other edit.
+- **Not imported** lists codes Vulti keeps out: counter-based (**HOTP**)
+  codes, Steam and other kinds, and any whose secret could not be read.
+  Only time-based codes import.
 
 ## Settings (from the list; a gear)
 

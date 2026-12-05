@@ -10,6 +10,13 @@ import com.vulti.engine.PasswordImport
 import com.vulti.engine.Sites
 import com.vulti.engine.Vaults
 import uniffi.vulti_ffi.Entry
+import uniffi.vulti_ffi.isCodeTransfer
+import uniffi.vulti_ffi.parseCodeTransfer
+import uniffi.vulti_ffi.parseCodeExport
+import uniffi.vulti_ffi.planCodeImport
+import uniffi.vulti_ffi.CodePlacement
+import uniffi.vulti_ffi.CodeSkipReason
+import uniffi.vulti_ffi.VultiException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.FileTime
@@ -200,6 +207,84 @@ class PasswordImportTest {
         val already: List<Entry> = listOf(two.entries[0])
         assertEquals(listOf("b.com"), PasswordImport.notIn(already, two.entries).map { it.host })
         assertEquals("bank.com", Sites.clean("HTTPS://user@Bank.com:8443/x?y#z"))
+    }
+
+    @Test fun dashlane() {
+        val csv = "username,username2,username3,title,password,note,url,category,otpUrl\n" +
+            "alice,alice@alt.example,07000,Bank,pw,my note,https://bank.example,Finance,otpauth://totp/Bank:alice?secret=GEZDGNBVGY3TQOJQ\n"
+        val p = PasswordImport.plan(csv.toByteArray(), emptyList())
+        assertEquals(listOf("bank.example"), p.entries.map { it.host })
+        assertEquals("alice", p.entries[0].username)
+        assertEquals("my note\nalice@alt.example\n07000", p.entries[0].notes, "secondary logins fold into notes")
+        assertEquals("GEZDGNBVGY3TQOJQ", p.entries[0].totp?.secret)
+        // The older otpSecret column holds a bare secret.
+        val secret = PasswordImport.plan("username,title,password,url,otpSecret\nbob,Mail,pw,https://mail.example,GEZDGNBVGY3TQOJQ\n".toByteArray(), emptyList())
+        assertEquals("GEZDGNBVGY3TQOJQ", secret.entries[0].totp?.secret)
+    }
+
+    @Test fun roboform() {
+        val csv = "Name,Url,MatchUrl,Login,Pwd,Note,Folder\nGitHub,https://github.com,,octo,s3cret,a note,/Work\n"
+        val p = PasswordImport.plan(csv.toByteArray(), emptyList())
+        assertEquals(listOf("github.com"), p.entries.map { it.host })
+        assertEquals("octo", p.entries[0].username)
+        assertEquals("s3cret", p.entries[0].password)
+        assertEquals("a note", p.entries[0].notes)
+    }
+
+    @Test fun keeperHasNoHeader() {
+        val csv = "Personal,Bank,alice,s3cret,https://bank.example,my note,,TFC:Keeper,otpauth://totp/Bank:alice?secret=GEZDGNBVGY3TQOJQ,Account Number,12345\n" +
+            "Social,Example,bob,pw,https://example.com,,\n"
+        val p = PasswordImport.plan(csv.toByteArray(), emptyList())
+        assertEquals(listOf("bank.example", "example.com"), p.entries.map { it.host })
+        assertEquals("alice", p.entries[0].username)
+        assertEquals("s3cret", p.entries[0].password)
+        assertEquals("GEZDGNBVGY3TQOJQ", p.entries[0].totp?.secret, "the code comes from TFC:Keeper")
+        assertEquals("my note\nAccount Number: 12345", p.entries[0].notes, "a custom field is kept in notes")
+        // A short headerless CSV is not mistaken for Keeper.
+        assertFailsWith<ImportException> { PasswordImport.plan("a,b,c\n1,2,3\n".toByteArray(), emptyList()) }
+    }
+}
+
+/** Codes from authenticator apps (decoding is shared Rust core, reached through the FFI). */
+class CodeImportTest {
+    @Test fun googleTransferCodes() {
+        val uri = "otpauth-migration://offline?data=CjUKCkhlbGxvId6tvu8SF0dpdEh1YjpvY3RvQGV4YW1wbGUuY29tGgZHaXRIdWIgASgBMAI4AAopChQxMjM0NTY3ODkwMTIzNDU2Nzg5MBIHQmFuazpqbxoAIAIoAjACOAAKLQoOY291bnRlci1zZWNyZXQSCk9sZCBWUE46bWUaB09sZCBWUE4gASgBMAE4BxABGAIgACiSIQ%3D%3D"
+        assertTrue(isCodeTransfer(uri) && !isCodeTransfer("otpauth://totp/x"))
+        val c = parseCodeTransfer(uri)
+        assertEquals(2, c.codes.size)
+        assertEquals(2u, c.batchSize)
+        assertEquals(4242u, c.batchId)
+        assertEquals("GitHub", c.codes[0].issuer)
+        assertEquals("JBSWY3DPEHPK3PXP", c.codes[0].secret)
+        assertEquals(1, c.skipped.size)
+        assertEquals(CodeSkipReason.COUNTER, c.skipped[0].reason)
+    }
+
+    @Test fun exportsAndPlacement() {
+        val aegis = ("{\"version\":1,\"header\":{\"slots\":null,\"params\":null},\"db\":{\"version\":3,\"entries\":[" +
+            "{\"type\":\"totp\",\"name\":\"octo@example.com\",\"issuer\":\"GitHub\",\"info\":{\"secret\":\"JBSWY3DPEHPK3PXP\",\"algo\":\"SHA1\",\"digits\":6,\"period\":30}}]}}").toByteArray()
+        val codes = parseCodeExport(aegis).codes
+        assertEquals("GitHub", codes.first().issuer)
+        assertFailsWith<VultiException> { parseCodeExport("{\"services\":[],\"reference\":\"x\"}".toByteArray()) }
+        val gh = PasswordImport.newEntry("github.com", "octo@example.com", "p")
+        assertEquals(CodePlacement.Attach(gh.id), planCodeImport(listOf(gh), codes).first())
+    }
+
+    @Test fun gatherAndResolve() {
+        val uri = "otpauth-migration://offline?data=CjUKCkhlbGxvId6tvu8SF0dpdEh1YjpvY3RvQGV4YW1wbGUuY29tGgZHaXRIdWIgASgBMAI4AAopChQxMjM0NTY3ODkwMTIzNDU2Nzg5MBIHQmFuazpqbxoAIAIoAjACOAAKLQoOY291bnRlci1zZWNyZXQSCk9sZCBWUE46bWUaB09sZCBWUE4gASgBMAE4BxABGAIgACiSIQ%3D%3D"
+        var g = com.vulti.engine.CodeImport.scan(com.vulti.engine.CodeImport.Gathered(), uri)!!
+        assertEquals(2, g.codes.size)
+        // Scanning the same QR again adds nothing.
+        g = com.vulti.engine.CodeImport.scan(g, uri)!!
+        assertEquals(2, g.codes.size)
+        assertTrue(g.batchIncomplete, "batch 1 of 2 is still waiting for the other QR")
+        assertNull(com.vulti.engine.CodeImport.scan(g, "not a code"))
+
+        val gh = PasswordImport.newEntry("github.com", "octo@example.com", "p")
+        val actions = com.vulti.engine.CodeImport.resolve(listOf(gh), g.codes)
+        assertEquals(listOf(gh.id), actions.attach.map { it.first.id }, "the GitHub code attaches to its login")
+        assertEquals(1, actions.newLogins.size, "the Bank code becomes a new login")
+        assertEquals("JBSWY3DPEHPK3PXP", actions.attach[0].second.secret)
     }
 }
 

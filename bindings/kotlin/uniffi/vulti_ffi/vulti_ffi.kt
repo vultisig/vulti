@@ -853,6 +853,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_generate_password(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_is_code_transfer(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_is_emergency_key(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_is_file_blob_id(
@@ -899,6 +901,10 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_own_identity(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_parse_code_export(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_parse_code_transfer(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_parse_otpauth(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_passkey_aaguid(
@@ -918,6 +924,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_vulti_ffi_checksum_func_password_strength(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_pending_password(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_plan_code_import(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_qr_with_tailcat(
     ): Int
@@ -1590,6 +1598,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_generate_password(`style`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_is_code_transfer(`text`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Byte
     external fun uniffi_vulti_ffi_fn_func_is_emergency_key(`text`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Byte
     external fun uniffi_vulti_ffi_fn_func_is_file_blob_id(`id`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1636,6 +1646,10 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_own_identity(`identity`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_parse_code_export(`data`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_parse_code_transfer(`uri`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_parse_otpauth(`uri`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_passkey_aaguid(uniffi_out_err: Pointer, 
@@ -1655,6 +1669,8 @@ internal object UniffiLib {
     external fun uniffi_vulti_ffi_fn_func_password_strength(`style`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_pending_password(`save`: RustBuffer.ByValue,`current`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_plan_code_import(`entries`: RustBuffer.ByValue,`codes`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_qr_with_tailcat(`qr`: RustBuffer.ByValue,`vaultName`: RustBuffer.ByValue,`tailcat`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1947,6 +1963,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_generate_password() and 0xFFFF) != 1495) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_func_is_code_transfer() and 0xFFFF) != 2629) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_func_is_emergency_key() and 0xFFFF) != 21946) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2016,6 +2035,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_own_identity() and 0xFFFF) != 65303) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_func_parse_code_export() and 0xFFFF) != 16908) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_parse_code_transfer() and 0xFFFF) != 7633) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_func_parse_otpauth() and 0xFFFF) != 25113) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2044,6 +2069,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_pending_password() and 0xFFFF) != 48135) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_plan_code_import() and 0xFFFF) != 27147) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_qr_with_tailcat() and 0xFFFF) != 41508) {
@@ -10906,6 +10934,71 @@ public object FfiConverterTypeFoundLogin: FfiConverterRustBuffer<FoundLogin> {
 
 
 /**
+ * One-time codes read from an authenticator app (`parse_code_transfer`,
+ * `parse_code_export`).
+ */
+data class ImportedCodes (
+    var `codes`: List<Totp>
+    , 
+    var `skipped`: List<SkippedCode>
+    , 
+    /**
+     * Google Authenticator: this transfer code's place among the export's
+     * codes (0-based) and how many it showed. 0 and 1 for anything else.
+     */
+    var `batchIndex`: kotlin.UInt
+    , 
+    var `batchSize`: kotlin.UInt
+    , 
+    /**
+     * Google Authenticator: the same on every code of one export. 0 for
+     * anything else.
+     */
+    var `batchId`: kotlin.UInt
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeImportedCodes: FfiConverterRustBuffer<ImportedCodes> {
+    override fun read(buf: ByteBuffer): ImportedCodes {
+        return ImportedCodes(
+            FfiConverterSequenceTypeTotp.read(buf),
+            FfiConverterSequenceTypeSkippedCode.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ImportedCodes) = (
+            FfiConverterSequenceTypeTotp.allocationSize(value.`codes`) +
+            FfiConverterSequenceTypeSkippedCode.allocationSize(value.`skipped`) +
+            FfiConverterUInt.allocationSize(value.`batchIndex`) +
+            FfiConverterUInt.allocationSize(value.`batchSize`) +
+            FfiConverterUInt.allocationSize(value.`batchId`)
+    )
+
+    override fun write(value: ImportedCodes, buf: ByteBuffer) {
+            FfiConverterSequenceTypeTotp.write(value.`codes`, buf)
+            FfiConverterSequenceTypeSkippedCode.write(value.`skipped`, buf)
+            FfiConverterUInt.write(value.`batchIndex`, buf)
+            FfiConverterUInt.write(value.`batchSize`, buf)
+            FfiConverterUInt.write(value.`batchId`, buf)
+    }
+}
+
+
+
+/**
  * Result of [`SessionInitiator::finish`].
  */
 data class InitiatorResult (
@@ -12757,6 +12850,53 @@ public object FfiConverterTypeSharedState: FfiConverterRustBuffer<SharedState> {
 
 
 /**
+ * A code an import leaves out: show it by name so the user can set it up
+ * by hand.
+ */
+data class SkippedCode (
+    var `issuer`: kotlin.String
+    , 
+    var `account`: kotlin.String
+    , 
+    var `reason`: CodeSkipReason
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSkippedCode: FfiConverterRustBuffer<SkippedCode> {
+    override fun read(buf: ByteBuffer): SkippedCode {
+        return SkippedCode(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterTypeCodeSkipReason.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SkippedCode) = (
+            FfiConverterString.allocationSize(value.`issuer`) +
+            FfiConverterString.allocationSize(value.`account`) +
+            FfiConverterTypeCodeSkipReason.allocationSize(value.`reason`)
+    )
+
+    override fun write(value: SkippedCode, buf: ByteBuffer) {
+            FfiConverterString.write(value.`issuer`, buf)
+            FfiConverterString.write(value.`account`, buf)
+            FfiConverterTypeCodeSkipReason.write(value.`reason`, buf)
+    }
+}
+
+
+
+/**
  * Result of `VaultLog.apply`.
  */
 data class SyncResult (
@@ -13212,6 +13352,200 @@ public object FfiConverterTypeVaultContents: FfiConverterRustBuffer<VaultContent
             FfiConverterSequenceString.write(value.`goneBlobs`, buf)
     }
 }
+
+
+
+/**
+ * Where `plan_code_import` puts one code.
+ */
+sealed class CodePlacement {
+    
+    /**
+     * Onto this login (it has no code yet).
+     */
+    data class Attach(
+        val `entryId`: kotlin.String) : CodePlacement()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * This entry has this very code already: nothing to do.
+     */
+    data class AlreadyThere(
+        val `entryId`: kotlin.String) : CodePlacement()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Onto a new login for `site` (empty when the code names no site).
+     */
+    data class NewLogin(
+        val `site`: kotlin.String) : CodePlacement()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * The user picks: several logins fit, or the one that fits has another
+     * code. `candidates` are the logins that fit, best first.
+     */
+    data class Place(
+        val `candidates`: List<kotlin.String>) : CodePlacement()
+        
+    {
+        
+
+        companion object
+    }
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCodePlacement : FfiConverterRustBuffer<CodePlacement>{
+    override fun read(buf: ByteBuffer): CodePlacement {
+        return when(buf.getInt()) {
+            1 -> CodePlacement.Attach(
+                FfiConverterString.read(buf),
+                )
+            2 -> CodePlacement.AlreadyThere(
+                FfiConverterString.read(buf),
+                )
+            3 -> CodePlacement.NewLogin(
+                FfiConverterString.read(buf),
+                )
+            4 -> CodePlacement.Place(
+                FfiConverterSequenceString.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: CodePlacement): ULong = when(value) {
+        is CodePlacement.Attach -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`entryId`)
+            )
+        }
+        is CodePlacement.AlreadyThere -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`entryId`)
+            )
+        }
+        is CodePlacement.NewLogin -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`site`)
+            )
+        }
+        is CodePlacement.Place -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterSequenceString.allocationSize(value.`candidates`)
+            )
+        }
+    }
+
+    override fun write(value: CodePlacement, buf: ByteBuffer) {
+        when(value) {
+            is CodePlacement.Attach -> {
+                buf.putInt(1)
+                FfiConverterString.write(value.`entryId`, buf)
+                Unit
+            }
+            is CodePlacement.AlreadyThere -> {
+                buf.putInt(2)
+                FfiConverterString.write(value.`entryId`, buf)
+                Unit
+            }
+            is CodePlacement.NewLogin -> {
+                buf.putInt(3)
+                FfiConverterString.write(value.`site`, buf)
+                Unit
+            }
+            is CodePlacement.Place -> {
+                buf.putInt(4)
+                FfiConverterSequenceString.write(value.`candidates`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+/**
+ * Why an authenticator export's code is not imported.
+ */
+
+enum class CodeSkipReason {
+    
+    /**
+     * A counter-based (HOTP) code: Vulti keeps time-based codes only.
+     */
+    COUNTER,
+    /**
+     * Steam, mOTP, Yandex or another kind Vulti cannot make codes for.
+     */
+    OTHER_KIND,
+    /**
+     * Its secret or settings do not read (an MD5 code, an empty secret).
+     */
+    UNREADABLE;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCodeSkipReason: FfiConverterRustBuffer<CodeSkipReason> {
+    override fun read(buf: ByteBuffer) = try {
+        CodeSkipReason.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: CodeSkipReason) = 4UL
+
+    override fun write(value: CodeSkipReason, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
 
 
 
@@ -14788,6 +15122,62 @@ public object FfiConverterSequenceTypeSharedMember: FfiConverterRustBuffer<List<
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeSkippedCode: FfiConverterRustBuffer<List<SkippedCode>> {
+    override fun read(buf: ByteBuffer): List<SkippedCode> {
+        val len = buf.getInt()
+        return List<SkippedCode>(len) {
+            FfiConverterTypeSkippedCode.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<SkippedCode>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeSkippedCode.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<SkippedCode>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeSkippedCode.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeTotp: FfiConverterRustBuffer<List<Totp>> {
+    override fun read(buf: ByteBuffer): List<Totp> {
+        val len = buf.getInt()
+        return List<Totp>(len) {
+            FfiConverterTypeTotp.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<Totp>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeTotp.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<Totp>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeTotp.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeUsageRecord: FfiConverterRustBuffer<List<UsageRecord>> {
     override fun read(buf: ByteBuffer): List<UsageRecord> {
         val len = buf.getInt()
@@ -14806,6 +15196,34 @@ public object FfiConverterSequenceTypeUsageRecord: FfiConverterRustBuffer<List<U
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeUsageRecord.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeCodePlacement: FfiConverterRustBuffer<List<CodePlacement>> {
+    override fun read(buf: ByteBuffer): List<CodePlacement> {
+        val len = buf.getInt()
+        return List<CodePlacement>(len) {
+            FfiConverterTypeCodePlacement.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<CodePlacement>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeCodePlacement.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<CodePlacement>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeCodePlacement.write(it, buf)
         }
     }
 }
@@ -15396,6 +15814,21 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
+         * Whether scanned text is a Google Authenticator transfer code
+         * (`otpauth-migration://`), to hand to `parse_code_transfer`.
+         */ fun `isCodeTransfer`(`text`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_is_code_transfer(
+    
+        
+        FfiConverterString.lower(`text`),_status)
+}
+    )
+    }
+    
+
+        /**
          * Whether scanned text is an emergency key.
          */ fun `isEmergencyKey`(`text`: kotlin.String): kotlin.Boolean {
             return FfiConverterBoolean.lift(
@@ -15761,6 +16194,41 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
+         * An authenticator app's export file: Aegis plain JSON, a 2FAS `.2fas`
+         * backup, or text with one `otpauth://` link per line. An encrypted export
+         * fails with a reason that says to export without a password; anything
+         * else with one naming the formats Vulti reads.
+         */
+    @Throws(VultiException::class) fun `parseCodeExport`(`data`: kotlin.ByteArray): ImportedCodes {
+            return FfiConverterTypeImportedCodes.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_parse_code_export(
+    
+        
+        FfiConverterByteArray.lower(`data`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * One scanned Google Authenticator transfer code. An export may show
+         * several: scan each, and keep those with the same `batch_id` until
+         * `batch_size` distinct `batch_index`es are in.
+         */
+    @Throws(VultiException::class) fun `parseCodeTransfer`(`uri`: kotlin.String): ImportedCodes {
+            return FfiConverterTypeImportedCodes.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_parse_code_transfer(
+    
+        
+        FfiConverterString.lower(`uri`),_status)
+}
+    )
+    }
+    
+
+        /**
          * Parse a scanned `otpauth://totp/...` QR into a code generator. Rejects
          * HOTP URIs and anything without a valid base32 secret.
          */
@@ -15916,6 +16384,24 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         
         FfiConverterTypePendingSave.lower(`save`),
         FfiConverterTypeEntry.lower(`current`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Where each of `codes` goes among the vault's `entries`, in order: onto
+         * the login it belongs to (site from the issuer, username from the
+         * account), onto a new login, or to the user to place. Never two codes on
+         * one login, never over a login's own code.
+         */ fun `planCodeImport`(`entries`: List<Entry>, `codes`: List<Totp>): List<CodePlacement> {
+            return FfiConverterSequenceTypeCodePlacement.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_plan_code_import(
+    
+        
+        FfiConverterSequenceTypeEntry.lower(`entries`),
+        FfiConverterSequenceTypeTotp.lower(`codes`),_status)
 }
     )
     }
