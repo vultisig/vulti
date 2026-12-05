@@ -48,15 +48,15 @@ fun p256Pair(): KeyPair = KeyPairGenerator.getInstance("EC").apply { initialize(
 
 fun toX963(key: java.security.PublicKey): ByteArray = (key as ECPublicKey).let { byteArrayOf(4) + fixed32(it.w.affineX) + fixed32(it.w.affineY) }
 
-/** [pq] false: a device from before step 3, with no ML-DSA key until [seed] is set. */
-class SoftwareIdentity(pq: Boolean = true) : IdentityKeyProvider {
+/** A device identity in software. [seed] null: the ML-DSA key is missing, and every handshake fails. */
+class SoftwareIdentity : IdentityKeyProvider {
     private val pair = p256Pair()
     private val pub = toX963(pair.public)
-    @Volatile var seed: ByteArray? = if (pq) newPqIdentitySeed() else null
+    @Volatile var seed: ByteArray? = newPqIdentitySeed()
     override fun publicKey() = pub.copyOf()
     override fun sign(message: ByteArray): ByteArray =
         Signature.getInstance("SHA256withECDSA").run { initSign(pair.private); update(message); sign() }
-    override fun pqSeed(): ByteArray? = seed?.copyOf()
+    override fun pqSeed(): ByteArray = seed?.copyOf() ?: throw VultiException.DeviceKey("no ML-DSA key")
 }
 
 /** Software stand-in for the keystore quick key: usable only until [authorizedUntil] (ms). */
@@ -289,9 +289,8 @@ val fast = EngineConfig(helloTimeoutMs = 5_000, pingMs = 300, deadMs = 5_000, bi
     tailcat = false)
 
 /** One phone: identity, store, engine, a scripted user, quick tier. */
-class Device(val name: String, net: LocalNet, windowMs: Long = 2_000, val config: EngineConfig = fast, pq: Boolean = true) {
-    /** [pq] false: a device from before step 3 (no ML-DSA key until `identity.seed` is set). */
-    val identity = SoftwareIdentity(pq)
+class Device(val name: String, net: LocalNet, windowMs: Long = 2_000, val config: EngineConfig = fast) {
+    val identity = SoftwareIdentity()
     val store = MemoryStore()
     /** The host's name from "Unlocking with <name>". */
     @Volatile var unlockingWith: String? = null

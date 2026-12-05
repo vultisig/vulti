@@ -28,15 +28,11 @@
 //! Nothing here records which name was typed, or whether it was right.
 
 use crate::error::{Error, Result};
-use crate::group::{dec, enc, pk};
 use crate::quick::{normalize_host, site_name};
-use crate::seal;
 use crate::seal3::{self, HybridPublic, HybridSecret};
 use crate::sync::VaultLog;
 use crate::vault::{Entry, UnlockedVault, VaultPublic};
 use hmac::{Hmac, Mac};
-use p256::elliptic_curve::Field;
-use p256::{ProjectivePoint, PublicKey, Scalar};
 use rand_core::CryptoRng;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -88,20 +84,15 @@ pub mod kind {
 /// unlocks have read them; older ones are pushed out.
 pub const BOX_CELLS: usize = 128;
 const PLAIN: usize = 256;
-/// A half cell of a version 1 box: ECIES over P-256.
-const HALF1: usize = 33 + PLAIN + 16;
-/// A half cell of a version 3 box: the hybrid seal (docs/PQ-HYBRID.md 5.1).
-const HALF3: usize = seal3::OVERHEAD + PLAIN;
+/// A half cell: the hybrid seal (docs/PQ-HYBRID.md 5.1).
+const HALF: usize = seal3::OVERHEAD + PLAIN;
 const MARKS: usize = 64;
 const SALT: usize = 16;
-const MAGIC1: &[u8; 4] = b"VAB1";
-const MAGIC3: &[u8; 4] = b"VAB3";
-/// A version 3 decoy key: P-384 and ML-KEM-768.
-const KEY3: usize = seal3::EC_LEN + seal3::EK_LEN;
-/// The size of every box, whatever it holds and whichever version: a
-/// version 1 box (`VAB1`, kept until the owner's vault is migrated) is
-/// padded with zeros to the size of a version 3 one.
-pub const BOX_SIZE: usize = 4 + KEY3 + SALT + MARKS * 32 + BOX_CELLS * 2 * HALF3;
+const MAGIC: &[u8; 4] = b"VAB3";
+/// The decoy vault's entry key: P-384 and ML-KEM-768.
+const KEY: usize = seal3::EC_LEN + seal3::EK_LEN;
+/// The size of every box, whatever it holds.
+pub const BOX_SIZE: usize = 4 + KEY + SALT + MARKS * 32 + BOX_CELLS * 2 * HALF;
 const AAD: &[u8] = b"vulti/activity/v1";
 /// Entry ids of activity records: this prefix and the device id.
 pub const RECORD_PREFIX: &str = "vulti-activity-";
@@ -279,14 +270,6 @@ pub fn newest(events: impl IntoIterator<Item = Event>) -> Vec<Event> {
 
 // ------------------------------------------------------------------ the box
 
-fn random_point(rng: &mut impl CryptoRng) -> PublicKey {
-    loop {
-        if let Ok(p) = pk(ProjectivePoint::GENERATOR * Scalar::random(&mut *rng)) {
-            return p;
-        }
-    }
-}
-
 fn pad(plain: &[u8]) -> [u8; PLAIN] {
     let mut out = [0u8; PLAIN];
     out[..4].copy_from_slice(&(plain.len() as u32).to_be_bytes());
@@ -299,60 +282,15 @@ fn unpad(p: &[u8]) -> Option<&[u8]> {
     p.get(4..4usize.checked_add(len)?)
 }
 
-/// The key a box seals a half cell to.
-#[derive(Clone)]
-enum Key {
-    V1(PublicKey),
-    V3(Box<HybridPublic>),
+/// A key nobody holds, for filler.
+fn random_key(rng: &mut impl CryptoRng) -> HybridPublic {
+    HybridSecret::random(rng).public()
 }
 
-impl Key {
-    fn random(v3: bool, rng: &mut impl CryptoRng) -> Self {
-        if v3 {
-            Self::V3(Box::new(HybridSecret::random(rng).public()))
-        } else {
-            Self::V1(random_point(rng))
-        }
-    }
-
-    fn of(vault: &VaultPublic) -> Result<Self> {
-        Ok(match vault {
-            VaultPublic::V1(v) => Self::V1(v.entry_public),
-            VaultPublic::V3(v) => Self::V3(Box::new(v.entry()?)),
-        })
-    }
-
-    fn bytes(&self) -> Vec<u8> {
-        match self {
-            Self::V1(p) => enc(p).to_vec(),
-            Self::V3(h) => h.to_bytes(),
-        }
-    }
-
-    fn parse(v3: bool, b: &[u8]) -> Option<Self> {
-        if v3 {
-            HybridPublic::from_bytes(b)
-                .ok()
-                .map(|h| Self::V3(Box::new(h)))
-        } else {
-            dec(b).ok().map(Self::V1)
-        }
-    }
-}
-
-fn half(to: &Key, plain: &[u8], rng: &mut impl CryptoRng) -> Result<Vec<u8>> {
-    match to {
-        Key::V1(p) => {
-            let out = seal::seal(p, &pad(plain), AAD, rng)?;
-            debug_assert_eq!(out.len(), HALF1);
-            Ok(out)
-        }
-        Key::V3(h) => {
-            let out = seal3::seal(h, &pad(plain), AAD, rng)?;
-            debug_assert_eq!(out.len(), HALF3);
-            Ok(out)
-        }
-    }
+fn half(to: &HybridPublic, plain: &[u8], rng: &mut impl CryptoRng) -> Result<Vec<u8>> {
+    let out = seal3::seal(to, &pad(plain), AAD, rng)?;
+    debug_assert_eq!(out.len(), HALF);
+    Ok(out)
 }
 
 /// The event as a box stores it: its row, with site and name shortened
@@ -393,8 +331,6 @@ pub type Login = (String, String, String);
 
 /// The locked events of one device (see the module comment).
 pub struct ActivityBox {
-    /// Version 3: cells sealed with the hybrid seal, for a version 3 vault.
-    v3: bool,
     /// The decoy vault's entry key, or a random key until one is known.
     decoy: Vec<u8>,
     salt: [u8; SALT],
@@ -405,13 +341,8 @@ pub struct ActivityBox {
 }
 
 impl ActivityBox {
-    /// A box of filler only, for a version 3 vault.
+    /// A box of filler only.
     pub fn new(rng: &mut impl CryptoRng) -> Self {
-        Self::of_version(true, rng)
-    }
-
-    /// A box of filler only, of version 3 or 1.
-    fn of_version(v3: bool, rng: &mut impl CryptoRng) -> Self {
         let mut salt = [0u8; SALT];
         rng.fill_bytes(&mut salt);
         let marks = (0..MARKS)
@@ -423,7 +354,7 @@ impl ActivityBox {
             .collect();
         // Filler is sealed to a key nobody holds; one such key serves every
         // cell (a seal does not show which key it was made for).
-        let filler = Key::random(v3, rng);
+        let filler = random_key(rng);
         let cells = (0..BOX_CELLS)
             .map(|_| {
                 let mut c = half(&filler, b"", rng).expect("sealing filler cannot fail");
@@ -432,8 +363,7 @@ impl ActivityBox {
             })
             .collect();
         Self {
-            v3,
-            decoy: Key::random(v3, rng).bytes(),
+            decoy: random_key(rng).to_bytes(),
             salt,
             marks,
             cells,
@@ -444,26 +374,22 @@ impl ActivityBox {
         if b.len() != BOX_SIZE {
             return Err(Error::Malformed);
         }
-        let v3 = match &b[..4] {
-            m if m == MAGIC3 => true,
-            m if m == MAGIC1 => false,
-            _ => return Err(Error::Malformed),
-        };
-        let (key, half) = if v3 { (KEY3, HALF3) } else { (33, HALF1) };
+        if &b[..4] != MAGIC {
+            return Err(Error::Malformed);
+        }
         let mut at = 4;
         let mut take = |n: usize| {
             let s = &b[at..at + n];
             at += n;
             s
         };
-        let decoy = take(key).to_vec();
+        let decoy = take(KEY).to_vec();
         let salt = take(SALT).try_into().expect("16 bytes");
         let marks = (0..MARKS)
             .map(|_| take(32).try_into().expect("32 bytes"))
             .collect();
-        let cells = (0..BOX_CELLS).map(|_| take(2 * half).to_vec()).collect();
+        let cells = (0..BOX_CELLS).map(|_| take(2 * HALF).to_vec()).collect();
         Ok(Self {
-            v3,
             decoy,
             salt,
             marks,
@@ -473,12 +399,12 @@ impl ActivityBox {
 
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(BOX_SIZE);
-        out.extend_from_slice(if self.v3 { MAGIC3 } else { MAGIC1 });
+        out.extend_from_slice(MAGIC);
         out.extend_from_slice(&self.decoy);
         out.extend_from_slice(&self.salt);
         self.marks.iter().for_each(|m| out.extend_from_slice(m));
         self.cells.iter().for_each(|c| out.extend_from_slice(c));
-        out.resize(BOX_SIZE, 0);
+        debug_assert_eq!(out.len(), BOX_SIZE);
         out
     }
 
@@ -492,11 +418,6 @@ impl ActivityBox {
         logins: &[Login],
         rng: &mut impl CryptoRng,
     ) -> Result<()> {
-        // A box of the other version (a new box before the owner's vault
-        // is migrated, or an old one after) starts again as this vault's.
-        if self.v3 != vault.is_v3() {
-            *self = Self::of_version(vault.is_v3(), rng);
-        }
         let plain = box_plain(event);
         let to_decoy = match event.kind.as_str() {
             kind::GET_NONE | kind::GET_REFUSED => true,
@@ -505,8 +426,8 @@ impl ActivityBox {
                 .any(|(s, u, p)| self.marks.contains(&mark(&self.salt, s, u, p))),
             _ => false,
         };
-        let decoy = Key::parse(self.v3, &self.decoy).unwrap_or_else(|| Key::random(self.v3, rng));
-        let mut cell = half(&Key::of(vault)?, &plain, rng)?;
+        let decoy = HybridPublic::from_bytes(&self.decoy).unwrap_or_else(|_| random_key(rng));
+        let mut cell = half(&vault.entry()?, &plain, rng)?;
         cell.extend(half(&decoy, if to_decoy { &plain } else { b"" }, rng)?);
         self.cells.push_back(cell);
         while self.cells.len() > BOX_CELLS {
@@ -526,10 +447,6 @@ impl ActivityBox {
         logins: &[Login],
     ) -> Result<bool> {
         drop(real.open_decoy(decoy)?);
-        // A box of the other version starts again, as in `record`.
-        if self.v3 != decoy.is_v3() {
-            *self = Self::of_version(decoy.is_v3(), &mut crate::rng::OsRng);
-        }
         let mut marks: BTreeSet<[u8; 32]> = logins
             .iter()
             .filter(|(_, _, p)| !p.is_empty())
@@ -548,7 +465,7 @@ impl ActivityBox {
             i += 1;
         }
         let marks: Vec<[u8; 32]> = marks.into_iter().collect();
-        let key = Key::of(decoy)?.bytes();
+        let key = decoy.entry()?.to_bytes();
         if key == self.decoy && marks == self.marks {
             return Ok(false);
         }
@@ -562,9 +479,8 @@ impl ActivityBox {
     /// this device's id, which the box itself does not store.
     pub fn open(&self, unlocked: &UnlockedVault, device: u8) -> Vec<Event> {
         let mut out = Vec::new();
-        let half = if self.v3 { HALF3 } else { HALF1 };
         for cell in &self.cells {
-            for h in [&cell[..half], &cell[half..]] {
+            for h in [&cell[..HALF], &cell[HALF..]] {
                 let Ok(p) = unlocked.open_sealed(h, AAD) else {
                     continue;
                 };

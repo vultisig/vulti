@@ -1,4 +1,4 @@
-//! The Shamir key `k` of a version 3 vault (docs/PQ-HYBRID.md 5.3).
+//! The vault's Shamir key `k` (docs/PQ-HYBRID.md 5.3).
 //!
 //! No practical threshold ML-KEM exists, but Shamir sharing holds against
 //! any attacker, quantum or not. So beside its share of the threshold key

@@ -1,33 +1,29 @@
 //! Full tier: the vault key hierarchy and entry sealing.
 //!
 //! ```text
-//! threshold key P (2-of-3, never assembled)
-//!   └─ wraps → vault entry key e   (one threshold unlock per session)
-//!                └─ opens → every entry, each sealed to E = e·G
+//! threshold key x (P-384, 2-of-3, never assembled) and Shamir key k
+//!   └─ wrap → vault secret m   (one threshold unlock per session)
+//!               └─ entry key (P-384 + ML-KEM-768) → opens every entry
 //! ```
 //!
+//! The keys under `m` are in [`crate::vault3`] (docs/PQ-HYBRID.md 5).
 //! Because entries are sealed to a *public* key, any single locked device can
-//! add an entry. Reading entries requires `e`, which requires two devices.
+//! add an entry. Reading entries requires `m`, which requires two devices.
 
 use crate::blob::FileRef;
 use crate::error::{Error, Result};
-use crate::group::{hash_to_scalar, pk, DeviceId};
+use crate::group::DeviceId;
 use crate::pq_identity::PqPublic;
 use crate::seal3::HybridPublic;
 use crate::sharing::PublicShares;
 use crate::unlock::{combine, PartialUnlock};
-use crate::{pq_share, seal, seal3, vault3};
+use crate::{pq_share, seal3, vault3};
 use hmac::{Hmac, Mac};
-use p256::ecdsa::SigningKey;
-use p256::elliptic_curve::{Field, PrimeField};
-use p256::{ProjectivePoint, PublicKey, Scalar};
-use p384::NistP384;
 use rand_core::CryptoRng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroize;
 
-const WRAP_AAD: &[u8] = b"vulti/vault-key/v1";
 const ENTRY_AAD: &[u8] = b"vulti/entry/v1";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -347,28 +343,6 @@ struct Record {
     auth: Option<String>,
 }
 
-fn author_key(entry_secret: &Scalar) -> [u8; 32] {
-    let mut bytes = entry_secret.to_repr();
-    let key = Sha256::new()
-        .chain_update(b"vulti/author-key/v1")
-        .chain_update(bytes)
-        .finalize();
-    bytes.zeroize();
-    key.into()
-}
-
-/// The key the code pieces' coefficients come from (SPEC.md 6.23): known to
-/// every unlocked device of the vault, so all make the same pieces.
-fn code_piece_key(entry_secret: &Scalar) -> [u8; 32] {
-    let mut bytes = entry_secret.to_repr();
-    let key = Sha256::new()
-        .chain_update(b"vulti/code-piece-key/v1")
-        .chain_update(bytes)
-        .finalize();
-    bytes.zeroize();
-    key.into()
-}
-
 fn tag(author: &[u8; 32], body: &str) -> String {
     let mut mac = Hmac::<Sha256>::new_from_slice(author).expect("any key length is valid");
     mac.update(body.as_bytes());
@@ -401,33 +375,11 @@ fn seal_record(
     seal_body(vault, body, author, ENTRY_AAD, rng)
 }
 
-/// The key that authorises removing records from a version 1 vault log. It
-/// is derived from the entry secret, so only an unlocked (two-device)
-/// session has it: a single device can add records but never remove or
-/// replace them.
-fn retire_key(entry_secret: &Scalar) -> Result<SigningKey> {
-    let mut bytes = entry_secret.to_repr();
-    let s = hash_to_scalar(b"vulti/retire-key/v1", &[&bytes]);
-    bytes.zeroize();
-    SigningKey::from_bytes(&s.to_repr()).map_err(|_| Error::Malformed)
-}
-
-/// Public material of a version 1 vault (P-256).
+/// Public vault material (docs/PQ-HYBRID.md 5.2): the hybrid entry key,
+/// the wrapped vault secret and both retire keys, all derived from `m`.
+/// Safe to store unencrypted and sync between devices. Byte fields are hex.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct VaultV1 {
-    /// Entries are sealed to this key.
-    pub entry_public: PublicKey,
-    /// The matching private key, sealed to the threshold key.
-    pub wrapped_entry_secret: Vec<u8>,
-    /// Verifies that a record was retired by an unlocked session.
-    pub retire_public: PublicKey,
-}
-
-/// Public material of a version 3 vault (docs/PQ-HYBRID.md 5.2): the
-/// hybrid entry key, the wrapped vault secret and both retire keys, all
-/// derived from `m`. Byte fields are hex.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct VaultV3 {
+pub struct VaultPublic {
     /// The entry key: P-384 (49) || ML-KEM-768 (1184).
     pub entry3: String,
     /// `m` wrapped under the threshold key and the Shamir key `k`.
@@ -438,7 +390,7 @@ pub struct VaultV3 {
     pub retire_pq: String,
 }
 
-impl VaultV3 {
+impl VaultPublic {
     fn new(parts: &vault3::PublicParts, wrapped_m: &[u8]) -> Self {
         Self {
             entry3: hex::encode(parts.entry.to_bytes()),
@@ -465,166 +417,49 @@ impl VaultV3 {
             && self.retire_ec == parts.retire_ec
             && self.retire_pq().is_ok_and(|p| p == parts.retire_pq)
     }
-}
 
-/// Public vault material. Safe to store unencrypted and sync between
-/// devices. A version 3 vault (post-quantum) or a version 1 vault (P-256,
-/// kept only until the owner's vault is migrated: docs/PQ-HYBRID.md 8).
-/// Serialised untagged, so a version 1 vault reads and writes exactly as
-/// before.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum VaultPublic {
-    V3(VaultV3),
-    V1(VaultV1),
-}
-
-/// A vault's threshold key: P-256 (version 1) or P-384 (version 3).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GroupPublic {
-    V1(PublicKey),
-    V3(p384::PublicKey),
-}
-
-/// The unlock challenge: the point each device multiplies by its share.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Challenge {
-    V1(PublicKey),
-    V3(p384::PublicKey),
-}
-
-impl Challenge {
-    /// X9.63 uncompressed: 65 bytes (P-256) or 97 (P-384).
-    pub fn to_bytes(&self) -> Vec<u8> {
-        use p256::elliptic_curve::sec1::ToSec1Point;
-        match self {
-            Self::V1(p) => p.to_sec1_point(false).as_bytes().to_vec(),
-            Self::V3(p) => p.to_sec1_point(false).as_bytes().to_vec(),
-        }
-    }
-}
-
-impl VaultPublic {
-    /// Create the entry key and wrap it to the threshold key. Run once at
-    /// vault setup; the creating device forgets the secret when this returns.
-    pub fn create(group_public: &PublicKey, rng: &mut impl CryptoRng) -> Result<Self> {
-        Ok(Self::create_unlocked(group_public, rng)?.0)
-    }
-
-    /// Like [`Self::create`], but also returns an unlocked session, so the
-    /// device that creates the vault can open it straight after setup
-    /// without a second device. This grants nothing new: the creating device
-    /// necessarily holds the entry secret at the moment it generates it. It
-    /// is gone again as soon as the returned session is dropped.
-    pub fn create_unlocked(
-        group_public: &PublicKey,
-        rng: &mut impl CryptoRng,
-    ) -> Result<(Self, UnlockedVault)> {
-        Self::create_with(Scalar::random(&mut *rng), group_public, rng)
-    }
-
-    fn create_with(
-        secret: Scalar,
-        group_public: &PublicKey,
-        rng: &mut impl CryptoRng,
-    ) -> Result<(Self, UnlockedVault)> {
-        let unlocked = UnlockedVault::new(secret)?;
-        let mut bytes = secret.to_repr();
-        let wrapped = seal::seal(group_public, &bytes, WRAP_AAD, rng);
-        bytes.zeroize();
-        let retire_public = match &unlocked.keys {
-            Keys::V1 { retire, .. } => PublicKey::from(retire.verifying_key()),
-            Keys::V3(_) => unreachable!("made as version 1 above"),
-        };
-        let vault = Self::V1(VaultV1 {
-            entry_public: pk(ProjectivePoint::GENERATOR * secret)?,
-            wrapped_entry_secret: wrapped?,
-            retire_public,
-        });
-        Ok((vault, unlocked))
-    }
-
-    /// A version 3 vault (docs/PQ-HYBRID.md 5.2) under the P-384 threshold
-    /// key `group_public` and the Shamir key `k`, with an unlocked session:
-    /// the dealer holds `m` at this moment anyway.
-    pub fn create_v3(
+    /// A new vault under the P-384 threshold key `group_public` and the
+    /// Shamir key `k`, with an unlocked session: the dealer holds `m` at
+    /// this moment anyway, and forgets it when the session is dropped.
+    pub fn create(
         group_public: &p384::PublicKey,
         k: &p256::Scalar,
         rng: &mut impl CryptoRng,
     ) -> Result<(Self, UnlockedVault)> {
-        Self::create_v3_with(vault3::Keys::random(rng)?.with_k(k), group_public, k, rng)
+        Self::create_with(vault3::Keys::random(rng)?.with_k(k), group_public, k, rng)
     }
 
-    fn create_v3_with(
+    fn create_with(
         keys: vault3::Keys,
         group_public: &p384::PublicKey,
         k: &p256::Scalar,
         rng: &mut impl CryptoRng,
     ) -> Result<(Self, UnlockedVault)> {
         let wrapped = vault3::wrap(&keys.m, group_public, k, rng)?;
-        let vault = Self::V3(VaultV3::new(&keys.public(), &wrapped));
-        Ok((vault, UnlockedVault::from_keys(Keys::V3(Box::new(keys)))))
+        let vault = Self::new(&keys.public(), &wrapped);
+        Ok((vault, UnlockedVault::from_keys(keys)))
     }
 
-    /// Whether this is a version 3 vault.
-    pub fn is_v3(&self) -> bool {
-        matches!(self, Self::V3(_))
+    /// The point each device multiplies by its share to unlock.
+    pub fn challenge(&self) -> Result<p384::PublicKey> {
+        vault3::challenge(&self.wrapped()?)
     }
 
-    /// The version 1 material; [`Error::Malformed`] for a version 3 vault.
-    pub fn v1(&self) -> Result<&VaultV1> {
-        match self {
-            Self::V1(v) => Ok(v),
-            Self::V3(_) => Err(Error::Malformed),
-        }
-    }
-
-    /// The version 3 material; [`Error::Malformed`] for a version 1 vault.
-    pub fn v3(&self) -> Result<&VaultV3> {
-        match self {
-            Self::V3(v) => Ok(v),
-            Self::V1(_) => Err(Error::Malformed),
-        }
-    }
-
-    /// The point each device must multiply by its share to unlock.
-    pub fn challenge(&self) -> Result<Challenge> {
-        match self {
-            Self::V1(v) => Ok(Challenge::V1(seal::ephemeral_of(&v.wrapped_entry_secret)?)),
-            Self::V3(v) => Ok(Challenge::V3(vault3::challenge(&v.wrapped()?)?)),
-        }
-    }
-
-    /// The version 1 challenge.
-    pub fn unlock_challenge(&self) -> Result<PublicKey> {
-        seal::ephemeral_of(&self.v1()?.wrapped_entry_secret)
-    }
-
-    /// Seal `plaintext` to the entry key under `aad`: ECIES (version 1) or
-    /// the hybrid seal (version 3).
+    /// Seal `plaintext` to the entry key under `aad` with the hybrid seal.
     pub(crate) fn seal_to(
         &self,
         plaintext: &[u8],
         aad: &[u8],
         rng: &mut impl CryptoRng,
     ) -> Result<Vec<u8>> {
-        match self {
-            Self::V1(v) => seal::seal(&v.entry_public, plaintext, aad, rng),
-            Self::V3(v) => seal3::seal(&v.entry()?, plaintext, aad, rng),
-        }
+        seal3::seal(&self.entry()?, plaintext, aad, rng)
     }
 
     /// The same entry and retire keys.
     pub(crate) fn same_keys(&self, other: &VaultPublic) -> bool {
-        match (self, other) {
-            (Self::V1(a), Self::V1(b)) => {
-                a.entry_public == b.entry_public && a.retire_public == b.retire_public
-            }
-            (Self::V3(a), Self::V3(b)) => {
-                a.entry3 == b.entry3 && a.retire_ec == b.retire_ec && a.retire_pq == b.retire_pq
-            }
-            _ => false,
-        }
+        self.entry3 == other.entry3
+            && self.retire_ec == other.retire_ec
+            && self.retire_pq == other.retire_pq
     }
 
     /// Seal an entry WITHOUT unlocking, as a single locked device does when
@@ -635,97 +470,31 @@ impl VaultPublic {
         seal_record(self, entry, None, rng)
     }
 
-    /// Complete a full unlock of a version 1 vault from `threshold`
-    /// verified partials.
+    /// Complete a full unlock: `threshold` verified partials give `x·R`,
+    /// the members' `k_j` give `k`, and both open `m`.
     pub fn unlock(
         &self,
         shares: &PublicShares,
         partials: &[PartialUnlock],
-    ) -> Result<UnlockedVault> {
-        let v = self.v1()?;
-        let shared = combine(shares, &self.unlock_challenge()?, partials)?;
-        let mut bytes = seal::open_with_shared(
-            &shared,
-            &shares.group_public,
-            &v.wrapped_entry_secret,
-            WRAP_AAD,
-        )?;
-        let repr: [u8; 32] = bytes.as_slice().try_into().map_err(|_| Error::Malformed)?;
-        bytes.zeroize();
-        let secret =
-            Option::<Scalar>::from(Scalar::from_repr(repr.into())).ok_or(Error::Malformed)?;
-        UnlockedVault::checked(secret, self)
-    }
-
-    /// Complete a full unlock of a version 3 vault: `threshold` verified
-    /// partials give `x·R`, the members' `k_j` give `k`, and both open `m`.
-    pub fn unlock_v3(
-        &self,
-        shares: &PublicShares<NistP384>,
-        partials: &[PartialUnlock<NistP384>],
         ks: &[(DeviceId, p256::Scalar)],
     ) -> Result<UnlockedVault> {
-        let v = self.v3()?;
-        let wrapped = v.wrapped()?;
+        let wrapped = self.wrapped()?;
         let x_r = combine(shares, &vault3::challenge(&wrapped)?, partials)?;
         let mut k = pq_share::interpolate(ks)?;
         let m = vault3::unwrap(&wrapped, &x_r, &k, &shares.group_public);
         let keys = m.and_then(vault3::Keys::from_m).map(|keys| keys.with_k(&k));
         k.zeroize();
-        UnlockedVault::checked_v3(keys?, self)
+        UnlockedVault::checked(keys?, self)
     }
-}
 
-impl VaultPublic {
-    /// Restore on a new device (docs/SPEC.md 6.27): open the entry key
-    /// `wrapped_entry_secret` (from a backup's public part) with two shares
-    /// of the vault held here (its two keys, `emergency::restore_pair`),
-    /// and rebuild the vault's public material from it (the entry and
-    /// retire keys follow from the secret). The AEAD on the wrapped key is
+    /// Restore on a new device (docs/SPEC.md 6.27): open the wrapped `m` of
+    /// a backup's public part with two shares of the vault held here (its
+    /// two keys, `emergency::restore_pair`), each with its `k_j`, and
+    /// rebuild the vault's public material from it. The AEAD on the wrap is
     /// the check: [`Error::OtherVault`] if it does not open.
     pub fn restore(
         a: &crate::sharing::KeyShare,
         b: &crate::sharing::KeyShare,
-        wrapped_entry_secret: &[u8],
-        rng: &mut impl CryptoRng,
-    ) -> Result<(Self, UnlockedVault)> {
-        let shares: &PublicShares = &a.public;
-        let ephemeral = seal::ephemeral_of(wrapped_entry_secret).map_err(|_| Error::OtherVault)?;
-        let partials = [
-            crate::unlock::partial_unlock(a, &ephemeral, rng)?,
-            crate::unlock::partial_unlock(b, &ephemeral, rng)?,
-        ];
-        let shared = combine(shares, &ephemeral, &partials)?;
-        let mut bytes = seal::open_with_shared(
-            &shared,
-            &shares.group_public,
-            wrapped_entry_secret,
-            WRAP_AAD,
-        )
-        .map_err(|_| Error::OtherVault)?;
-        let repr: [u8; 32] = bytes.as_slice().try_into().map_err(|_| Error::Malformed)?;
-        bytes.zeroize();
-        let secret =
-            Option::<Scalar>::from(Scalar::from_repr(repr.into())).ok_or(Error::Malformed)?;
-        let unlocked = UnlockedVault::new(secret)?;
-        let retire_public = match &unlocked.keys {
-            Keys::V1 { retire, .. } => PublicKey::from(retire.verifying_key()),
-            Keys::V3(_) => unreachable!("made as version 1 above"),
-        };
-        let vault = Self::V1(VaultV1 {
-            entry_public: pk(ProjectivePoint::GENERATOR * secret)?,
-            wrapped_entry_secret: wrapped_entry_secret.to_vec(),
-            retire_public,
-        });
-        Ok((vault, unlocked))
-    }
-
-    /// Restore a version 3 vault on a new device: as [`Self::restore`],
-    /// from two shares of the P-384 key, each with its `k_j`, and the
-    /// wrapped `m` of a backup.
-    pub fn restore_v3(
-        a: &crate::sharing::KeyShare<NistP384>,
-        b: &crate::sharing::KeyShare<NistP384>,
         wrapped_m: &[u8],
         rng: &mut impl CryptoRng,
     ) -> Result<(Self, UnlockedVault)> {
@@ -745,69 +514,35 @@ impl VaultPublic {
         let keys = m.and_then(vault3::Keys::from_m).map(|keys| keys.with_k(&k));
         k.zeroize();
         let keys = keys?;
-        let vault = Self::V3(VaultV3::new(&keys.public(), wrapped_m));
-        Ok((vault, UnlockedVault::from_keys(Keys::V3(Box::new(keys)))))
+        let vault = Self::new(&keys.public(), wrapped_m);
+        Ok((vault, UnlockedVault::from_keys(keys)))
     }
-}
-
-/// The secret keys of an unlocked session.
-enum Keys {
-    V1 { secret: Scalar, retire: SigningKey },
-    V3(Box<vault3::Keys>),
 }
 
 /// An unlocked session. Holds the vault's keys in memory; drop it to lock.
 pub struct UnlockedVault {
-    keys: Keys,
-    author: [u8; 32],
-    codes: [u8; 32],
+    keys: Box<vault3::Keys>,
     /// Records already opened, by the SHA-256 of their sealed bytes (their
     /// record id), with whether they were authenticated. A record never
     /// changes, so reading the vault again opens only the new ones: each
-    /// open costs a scalar multiplication, which with a big vault made
-    /// every save slow.
+    /// open costs a hybrid open, which with a big vault made every save
+    /// slow.
     opened: std::sync::Mutex<std::collections::HashMap<[u8; 32], (Entry, bool)>>,
 }
 
-/// A retirement's signature: ECDSA P-256 (version 1), or ECDSA P-384 and
-/// ML-DSA-65 over the same message (version 3).
-pub(crate) enum RetireSig {
-    V1(p256::ecdsa::Signature),
-    V3(
-        p384::ecdsa::Signature,
-        Box<[u8; crate::pq_identity::SIG_LEN]>,
-    ),
-}
+/// A retirement's signature: ECDSA P-384 and ML-DSA-65 over the same
+/// message.
+pub(crate) struct RetireSig(
+    pub p384::ecdsa::Signature,
+    pub Box<[u8; crate::pq_identity::SIG_LEN]>,
+);
 
 impl UnlockedVault {
-    fn new(secret: Scalar) -> Result<Self> {
-        Ok(Self {
-            author: author_key(&secret),
-            codes: code_piece_key(&secret),
-            keys: Keys::V1 {
-                retire: retire_key(&secret)?,
-                secret,
-            },
-            opened: Default::default(),
-        })
-    }
-
-    fn from_keys(keys: Keys) -> Self {
-        let (author, codes) = match &keys {
-            Keys::V1 { secret, .. } => (author_key(secret), code_piece_key(secret)),
-            Keys::V3(k) => (k.author, k.codes),
-        };
+    fn from_keys(keys: vault3::Keys) -> Self {
         Self {
-            keys,
-            author,
-            codes,
+            keys: Box::new(keys),
             opened: Default::default(),
         }
-    }
-
-    /// Whether this session is of a version 3 vault.
-    pub fn is_v3(&self) -> bool {
-        matches!(self.keys, Keys::V3(_))
     }
 
     /// Sign `message` with the retire key.
@@ -816,14 +551,15 @@ impl UnlockedVault {
         message: &[u8],
         rng: &mut impl CryptoRng,
     ) -> Result<RetireSig> {
-        use p256::ecdsa::signature::Signer;
-        match &self.keys {
-            Keys::V1 { retire, .. } => Ok(RetireSig::V1(retire.sign(message))),
-            Keys::V3(k) => Ok(RetireSig::V3(
-                k.retire_ec.sign(message),
-                Box::new(k.retire_pq.sign_in(vault3::RETIRE_CONTEXT, message, rng)?),
-            )),
-        }
+        use p384::ecdsa::signature::Signer;
+        Ok(RetireSig(
+            self.keys.retire_ec.sign(message),
+            Box::new(
+                self.keys
+                    .retire_pq
+                    .sign_in(vault3::RETIRE_CONTEXT, message, rng)?,
+            ),
+        ))
     }
 
     /// What device [me] (its roster id) puts in its quick store: [entries]
@@ -841,7 +577,7 @@ impl UnlockedVault {
                 let mut e = e.clone();
                 if let Some(t) = &e.totp {
                     if !t.alone {
-                        e.totp = t.piece_for(me, &self.codes).ok();
+                        e.totp = t.piece_for(me, &self.keys.codes).ok();
                     }
                 }
                 // A card: its CVV goes in as this device's piece, like a
@@ -850,87 +586,41 @@ impl UnlockedVault {
                     let cvv = item.fields.remove("cvv").unwrap_or_default();
                     item.fields.remove("pin");
                     e.totp = crate::totp::Totp::fixed_value(&cvv)
-                        .and_then(|t| t.piece_for(me, &self.codes).ok());
+                        .and_then(|t| t.piece_for(me, &self.keys.codes).ok());
                 }
                 e
             })
             .collect())
     }
 
-    /// A session of `vault` from `secret`, if that is its entry key.
-    fn checked(secret: Scalar, vault: &VaultPublic) -> Result<Self> {
-        let unlocked = Self::new(secret)?;
-        let v = vault.v1().map_err(|_| Error::Decrypt)?;
-        let Keys::V1 { retire, .. } = &unlocked.keys else {
-            unreachable!("made as version 1 above")
-        };
-        if pk(ProjectivePoint::GENERATOR * secret)? != v.entry_public
-            || PublicKey::from(retire.verifying_key()) != v.retire_public
-        {
+    /// A session of `vault` from `keys`, if they are its keys.
+    fn checked(keys: vault3::Keys, vault: &VaultPublic) -> Result<Self> {
+        if !vault.matches(&keys.public()) {
             return Err(Error::Decrypt);
         }
-        Ok(unlocked)
+        Ok(Self::from_keys(keys))
     }
 
-    /// A session of the version 3 `vault` from `keys`, if they are its keys.
-    fn checked_v3(keys: vault3::Keys, vault: &VaultPublic) -> Result<Self> {
-        if !vault.v3().is_ok_and(|v| v.matches(&keys.public())) {
-            return Err(Error::Decrypt);
-        }
-        Ok(Self::from_keys(Keys::V3(Box::new(keys))))
-    }
-
-    /// The entry key of this version 1 vault's decoy vault. One-way: the
-    /// decoy's key says nothing about this vault's.
-    fn decoy_secret(secret: &Scalar) -> Scalar {
-        let mut bytes = secret.to_repr();
-        let s = hash_to_scalar(b"vulti/decoy-key/v1", &[&bytes]);
-        bytes.zeroize();
-        s
-    }
-
-    /// Create this version 1 vault's decoy vault: an ordinary vault under
-    /// the same threshold key, which any two of the devices can unlock like
-    /// this one, and which this vault's unlocked session can also open on
-    /// its own ([`Self::open_decoy`]) to decide what the decoy holds. Create
-    /// it once and give every device the same result.
+    /// Create this vault's decoy vault: an ordinary vault under the same
+    /// threshold key, which any two of the devices can unlock like this
+    /// one, and which this vault's unlocked session can also open on its
+    /// own ([`Self::open_decoy`]) to decide what the decoy holds. The
+    /// decoy's `m` comes from this one's, wrapped under the same `x` and
+    /// the `k` this session learned when it was made or unlocked. Create it
+    /// once and give every device the same result.
     pub fn create_decoy(
-        &self,
-        group_public: &PublicKey,
-        rng: &mut impl CryptoRng,
-    ) -> Result<VaultPublic> {
-        match &self.keys {
-            Keys::V1 { secret, .. } => {
-                Ok(VaultPublic::create_with(Self::decoy_secret(secret), group_public, rng)?.0)
-            }
-            Keys::V3(_) => Err(Error::Malformed),
-        }
-    }
-
-    /// [`Self::create_decoy`] for a version 3 vault: the decoy's `m` comes
-    /// from this one's, wrapped under the same `x` and the `k` this
-    /// session learned when it was made or unlocked.
-    pub fn create_decoy_v3(
         &self,
         group_public: &p384::PublicKey,
         rng: &mut impl CryptoRng,
     ) -> Result<VaultPublic> {
-        match &self.keys {
-            Keys::V3(keys) => {
-                let k = keys.k.ok_or(Error::Malformed)?;
-                Ok(VaultPublic::create_v3_with(keys.decoy()?, group_public, &k, rng)?.0)
-            }
-            Keys::V1 { .. } => Err(Error::Malformed),
-        }
+        let k = self.keys.k.ok_or(Error::Malformed)?;
+        Ok(VaultPublic::create_with(self.keys.decoy()?, group_public, &k, rng)?.0)
     }
 
     /// An unlocked session of this vault's decoy vault, without a second
     /// device. Fails if `decoy` is not this vault's decoy.
     pub fn open_decoy(&self, decoy: &VaultPublic) -> Result<UnlockedVault> {
-        match &self.keys {
-            Keys::V1 { secret, .. } => Self::checked(Self::decoy_secret(secret), decoy),
-            Keys::V3(keys) => Self::checked_v3(keys.decoy()?, decoy),
-        }
+        Self::checked(self.keys.decoy()?, decoy)
     }
 
     /// Seal an authenticated version of an entry. Use this for every save,
@@ -954,9 +644,9 @@ impl UnlockedVault {
                 login_url: None,
                 ..entry.clone()
             };
-            return seal_record(vault, &marker, Some(&self.author), rng);
+            return seal_record(vault, &marker, Some(&self.keys.author), rng);
         }
-        seal_record(vault, entry, Some(&self.author), rng)
+        seal_record(vault, entry, Some(&self.keys.author), rng)
     }
 
     fn open_body(&self, sealed: &[u8], aad: &[u8]) -> Result<Record> {
@@ -969,7 +659,7 @@ impl UnlockedVault {
     fn verify(&self, body: &str, tag: &str) -> Result<()> {
         let tag = hex::decode(tag).map_err(|_| Error::Malformed)?;
         let mut mac =
-            Hmac::<Sha256>::new_from_slice(&self.author).expect("any key length is valid");
+            Hmac::<Sha256>::new_from_slice(&self.keys.author).expect("any key length is valid");
         mac.update(body.as_bytes());
         mac.verify_slice(&tag).map_err(|_| Error::Decrypt)
     }
@@ -992,10 +682,7 @@ impl UnlockedVault {
     /// Open something sealed to this vault's entry key under `aad` (the
     /// activity box, `crate::activity`).
     pub(crate) fn open_sealed(&self, sealed: &[u8], aad: &[u8]) -> Result<Vec<u8>> {
-        match &self.keys {
-            Keys::V1 { secret, .. } => seal::open_with_secret(secret, sealed, aad),
-            Keys::V3(k) => seal3::open(&k.entry, sealed, aad),
-        }
+        seal3::open(&self.keys.entry, sealed, aad)
     }
 
     /// Seal `plaintext` for this device's own disk under `label`: only an
@@ -1047,7 +734,7 @@ impl UnlockedVault {
     pub(crate) fn derived_key(&self, label: &[u8]) -> [u8; 32] {
         Sha256::new()
             .chain_update(label)
-            .chain_update(self.author)
+            .chain_update(self.keys.author)
             .finalize()
             .into()
     }
@@ -1082,13 +769,7 @@ impl UnlockedVault {
 
     /// True if `vault` is the vault this session unlocked.
     pub(crate) fn owns(&self, vault: &VaultPublic) -> bool {
-        match (&self.keys, vault) {
-            (Keys::V1 { secret, .. }, VaultPublic::V1(v)) => {
-                pk(ProjectivePoint::GENERATOR * secret).is_ok_and(|e| e == v.entry_public)
-            }
-            (Keys::V3(k), VaultPublic::V3(v)) => v.entry().is_ok_and(|e| e == k.entry.public()),
-            _ => false,
-        }
+        vault.entry().is_ok_and(|e| e == self.keys.entry.public())
     }
 
     /// Seal `body` like an authenticated record (sealed to the entry key,
@@ -1102,7 +783,7 @@ impl UnlockedVault {
         aad: &[u8],
         rng: &mut impl CryptoRng,
     ) -> Result<Vec<u8>> {
-        seal_body(vault, body, Some(&self.author), aad, rng)
+        seal_body(vault, body, Some(&self.keys.author), aad, rng)
     }
 
     /// Open what [`Self::seal_authored`] wrote. Fails unless it was sealed
@@ -1116,11 +797,7 @@ impl UnlockedVault {
 
 impl Drop for UnlockedVault {
     fn drop(&mut self) {
-        if let Keys::V1 { secret, .. } = &mut self.keys {
-            secret.zeroize();
-        }
-        self.author.zeroize();
-        self.codes.zeroize();
+        // The keys wipe themselves (`vault3::Keys`).
         self.cache().clear();
     }
 }

@@ -845,8 +845,6 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_emergency_members(
     ): Int
-    external fun uniffi_vulti_ffi_checksum_func_emergency_picture_size(
-    ): Int
     external fun uniffi_vulti_ffi_checksum_func_entry_usage(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_file_blob_id(
@@ -1011,10 +1009,6 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_emergencykey_share_for(
     ): Int
-    external fun uniffi_vulti_ffi_checksum_method_emergencypicture_bytes(
-    ): Int
-    external fun uniffi_vulti_ffi_checksum_method_emergencypicture_render(
-    ): Int
     external fun uniffi_vulti_ffi_checksum_method_hiddenpicture_bytes(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_hiddenpicture_hide(
@@ -1034,8 +1028,6 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_vulti_ffi_checksum_method_keyshare_has_emergency_key(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_keyshare_is_one_device(
-    ): Int
-    external fun uniffi_vulti_ffi_checksum_method_keyshare_is_v3(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_keyshare_members(
     ): Int
@@ -1137,8 +1129,6 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_unlockedvault_set_activity_decoy(
     ): Int
-    external fun uniffi_vulti_ffi_checksum_method_vault_is_v3(
-    ): Int
     external fun uniffi_vulti_ffi_checksum_method_vault_seal_entry(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_vault_to_bytes(
@@ -1176,12 +1166,6 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_vulti_ffi_checksum_constructor_emergencykey_from_picture(
     ): Int
     external fun uniffi_vulti_ffi_checksum_constructor_emergencykey_open(
-    ): Int
-    external fun uniffi_vulti_ffi_checksum_constructor_emergencypicture_decoy(
-    ): Int
-    external fun uniffi_vulti_ffi_checksum_constructor_emergencypicture_from_bytes(
-    ): Int
-    external fun uniffi_vulti_ffi_checksum_constructor_emergencypicture_from_share(
     ): Int
     external fun uniffi_vulti_ffi_checksum_constructor_hiddenpicture_decoy(
     ): Int
@@ -1288,20 +1272,6 @@ internal object UniffiLib {
     ): Byte
     external fun uniffi_vulti_ffi_fn_method_emergencykey_share_for(`ptr`: Long,`own`: Long,uniffi_out_err: Pointer, 
     ): Long
-    external fun uniffi_vulti_ffi_fn_clone_emergencypicture(`handle`: Long,uniffi_out_err: Pointer, 
-    ): Long
-    external fun uniffi_vulti_ffi_fn_free_emergencypicture(`handle`: Long,uniffi_out_err: Pointer, 
-    ): Unit
-    external fun uniffi_vulti_ffi_fn_constructor_emergencypicture_decoy(`epoch`: Int,uniffi_out_err: Pointer, 
-    ): Long
-    external fun uniffi_vulti_ffi_fn_constructor_emergencypicture_from_bytes(`bytes`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
-    ): Long
-    external fun uniffi_vulti_ffi_fn_constructor_emergencypicture_from_share(`share`: Long,uniffi_out_err: Pointer, 
-    ): Long
-    external fun uniffi_vulti_ffi_fn_method_emergencypicture_bytes(`ptr`: Long,uniffi_out_err: Pointer, 
-    ): RustBuffer.ByValue
-    external fun uniffi_vulti_ffi_fn_method_emergencypicture_render(`ptr`: Long,`size`: Int,uniffi_out_err: Pointer, 
-    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_clone_hiddenpicture(`handle`: Long,uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_vulti_ffi_fn_free_hiddenpicture(`handle`: Long,uniffi_out_err: Pointer, 
@@ -1343,8 +1313,6 @@ internal object UniffiLib {
     external fun uniffi_vulti_ffi_fn_method_keyshare_has_emergency_key(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Byte
     external fun uniffi_vulti_ffi_fn_method_keyshare_is_one_device(`ptr`: Long,uniffi_out_err: Pointer, 
-    ): Byte
-    external fun uniffi_vulti_ffi_fn_method_keyshare_is_v3(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Byte
     external fun uniffi_vulti_ffi_fn_method_keyshare_members(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1512,8 +1480,6 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_vulti_ffi_fn_constructor_vault_from_bytes(`bytes`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Long
-    external fun uniffi_vulti_ffi_fn_method_vault_is_v3(`ptr`: Long,uniffi_out_err: Pointer, 
-    ): Byte
     external fun uniffi_vulti_ffi_fn_method_vault_seal_entry(`ptr`: Long,`entry`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_method_vault_to_bytes(`ptr`: Long,uniffi_out_err: Pointer, 
@@ -1586,9 +1552,9 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_create_vault_unlocked(`share`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
-    external fun uniffi_vulti_ffi_fn_func_decoy_emergency_code(`epoch`: Int,`passphrase`: RustBuffer.ByValue,`vaultName`: RustBuffer.ByValue,`v3`: Byte,uniffi_out_err: Pointer, 
+    external fun uniffi_vulti_ffi_fn_func_decoy_emergency_code(`epoch`: Int,`passphrase`: RustBuffer.ByValue,`vaultName`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
-    external fun uniffi_vulti_ffi_fn_func_decoy_emergency_key(`epoch`: Int,`passphrase`: RustBuffer.ByValue,`vaultName`: RustBuffer.ByValue,`v3`: Byte,uniffi_out_err: Pointer, 
+    external fun uniffi_vulti_ffi_fn_func_decoy_emergency_key(`epoch`: Int,`passphrase`: RustBuffer.ByValue,`vaultName`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_decoy_entry(`state`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1602,7 +1568,7 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_edit_fields(uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
-    external fun uniffi_vulti_ffi_fn_func_emergency_decoy_sealed(`v3`: Byte,uniffi_out_err: Pointer, 
+    external fun uniffi_vulti_ffi_fn_func_emergency_decoy_sealed(uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_emergency_device_id(uniffi_out_err: Pointer, 
     ): Int
@@ -1616,8 +1582,6 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_emergency_members(`participants`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
-    external fun uniffi_vulti_ffi_fn_func_emergency_picture_size(uniffi_out_err: Pointer, 
-    ): Int
     external fun uniffi_vulti_ffi_fn_func_entry_usage(`usage`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_file_blob_id(`blob`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1926,10 +1890,10 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_create_vault_unlocked() and 0xFFFF) != 35366) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_func_decoy_emergency_code() and 0xFFFF) != 65223) {
+    if ((lib.uniffi_vulti_ffi_checksum_func_decoy_emergency_code() and 0xFFFF) != 36258) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_func_decoy_emergency_key() and 0xFFFF) != 37412) {
+    if ((lib.uniffi_vulti_ffi_checksum_func_decoy_emergency_key() and 0xFFFF) != 44028) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_decoy_entry() and 0xFFFF) != 36061) {
@@ -1950,7 +1914,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_edit_fields() and 0xFFFF) != 45320) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_func_emergency_decoy_sealed() and 0xFFFF) != 38849) {
+    if ((lib.uniffi_vulti_ffi_checksum_func_emergency_decoy_sealed() and 0xFFFF) != 16985) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_emergency_device_id() and 0xFFFF) != 34178) {
@@ -1969,9 +1933,6 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_emergency_members() and 0xFFFF) != 38934) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_vulti_ffi_checksum_func_emergency_picture_size() and 0xFFFF) != 63974) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_entry_usage() and 0xFFFF) != 10042) {
@@ -2211,19 +2172,13 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_method_emergencykey_epoch() and 0xFFFF) != 25009) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_method_emergencykey_is_hidden() and 0xFFFF) != 25108) {
+    if ((lib.uniffi_vulti_ffi_checksum_method_emergencykey_is_hidden() and 0xFFFF) != 37697) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_emergencykey_is_key_of() and 0xFFFF) != 42961) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_emergencykey_share_for() and 0xFFFF) != 38780) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_vulti_ffi_checksum_method_emergencypicture_bytes() and 0xFFFF) != 46085) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_vulti_ffi_checksum_method_emergencypicture_render() and 0xFFFF) != 21145) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_hiddenpicture_bytes() and 0xFFFF) != 35575) {
@@ -2241,7 +2196,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_method_identitykeyprovider_sign() and 0xFFFF) != 23417) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_method_identitykeyprovider_pq_seed() and 0xFFFF) != 63396) {
+    if ((lib.uniffi_vulti_ffi_checksum_method_identitykeyprovider_pq_seed() and 0xFFFF) != 58778) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_keyshare_device_id() and 0xFFFF) != 15319) {
@@ -2256,9 +2211,6 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_method_keyshare_is_one_device() and 0xFFFF) != 8524) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_method_keyshare_is_v3() and 0xFFFF) != 63914) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
     if ((lib.uniffi_vulti_ffi_checksum_method_keyshare_members() and 0xFFFF) != 28969) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2268,13 +2220,13 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_method_keyshare_public_shares() and 0xFFFF) != 7068) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_method_keyshare_sealed_key() and 0xFFFF) != 43614) {
+    if ((lib.uniffi_vulti_ffi_checksum_method_keyshare_sealed_key() and 0xFFFF) != 50331) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_keyshare_to_bytes() and 0xFFFF) != 4951) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_method_keyshare_vault_public_key() and 0xFFFF) != 57842) {
+    if ((lib.uniffi_vulti_ffi_checksum_method_keyshare_vault_public_key() and 0xFFFF) != 35745) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_keyshare_with_sealed_key() and 0xFFFF) != 33042) {
@@ -2331,7 +2283,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_method_securesession_open() and 0xFFFF) != 36543) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_method_securesession_peer_identity() and 0xFFFF) != 55763) {
+    if ((lib.uniffi_vulti_ffi_checksum_method_securesession_peer_identity() and 0xFFFF) != 31331) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_securesession_purpose() and 0xFFFF) != 46840) {
@@ -2367,7 +2319,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_add_activity() and 0xFFFF) != 18377) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_backup_header() and 0xFFFF) != 6030) {
+    if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_backup_header() and 0xFFFF) != 25742) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_code_pieces() and 0xFFFF) != 64919) {
@@ -2407,9 +2359,6 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_set_activity_decoy() and 0xFFFF) != 62863) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_vulti_ffi_checksum_method_vault_is_v3() and 0xFFFF) != 32119) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_vault_seal_entry() and 0xFFFF) != 55521) {
@@ -2463,19 +2412,10 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_constructor_activitybox_new() and 0xFFFF) != 28486) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_constructor_emergencykey_from_picture() and 0xFFFF) != 5498) {
+    if ((lib.uniffi_vulti_ffi_checksum_constructor_emergencykey_from_picture() and 0xFFFF) != 2369) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_constructor_emergencykey_open() and 0xFFFF) != 39675) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_vulti_ffi_checksum_constructor_emergencypicture_decoy() and 0xFFFF) != 32825) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_vulti_ffi_checksum_constructor_emergencypicture_from_bytes() and 0xFFFF) != 51221) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_vulti_ffi_checksum_constructor_emergencypicture_from_share() and 0xFFFF) != 7789) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_constructor_hiddenpicture_decoy() and 0xFFFF) != 19616) {
@@ -2520,7 +2460,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_constructor_sessionresponder_new() and 0xFFFF) != 264) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_constructor_setupsession_new() and 0xFFFF) != 6797) {
+    if ((lib.uniffi_vulti_ffi_checksum_constructor_setupsession_new() and 0xFFFF) != 40307) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_constructor_setupsession_one_device() and 0xFFFF) != 27172) {
@@ -3692,8 +3632,8 @@ public object FfiConverterTypeDeviceKeyProvider: FfiConverter<DeviceKeyProvider,
 
 
 /**
- * An emergency key: a code opened with its passphrase, an older drawn
- * picture, or a hidden picture key.
+ * An emergency key: a code opened with its passphrase, or a hidden
+ * picture key.
  */
 public interface EmergencyKeyInterface {
     
@@ -3703,7 +3643,7 @@ public interface EmergencyKeyInterface {
     fun `epoch`(): kotlin.UInt
     
     /**
-     * A hidden picture key (as opposed to a code or a drawn picture).
+     * A hidden picture key (as opposed to a code).
      */
     fun `isHidden`(): kotlin.Boolean
     
@@ -3724,8 +3664,8 @@ public interface EmergencyKeyInterface {
 }
 
 /**
- * An emergency key: a code opened with its passphrase, an older drawn
- * picture, or a hidden picture key.
+ * An emergency key: a code opened with its passphrase, or a hidden
+ * picture key.
  */
 open class EmergencyKey: Disposable, AutoCloseable, EmergencyKeyInterface
 {
@@ -3851,7 +3791,7 @@ open class EmergencyKey: Disposable, AutoCloseable, EmergencyKeyInterface
 
     
     /**
-     * A hidden picture key (as opposed to a code or a drawn picture).
+     * A hidden picture key (as opposed to a code).
      */override fun `isHidden`(): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     callWithHandle {
@@ -3912,8 +3852,8 @@ open class EmergencyKey: Disposable, AutoCloseable, EmergencyKeyInterface
     companion object {
         
     /**
-     * The key in a picture (RGBA, `width` x `height`), with no
-     * passphrase: a hidden key, or an older drawn one. Slow (about a
+     * The hidden key in a picture (RGBA, `width` x `height`), with no
+     * passphrase. Slow (about a
      * second): call it off the main thread. `Other` ("no key in this
      * picture") when none is found; the message is the same for any image
      * that holds no key.
@@ -3975,354 +3915,6 @@ public object FfiConverterTypeEmergencyKey: FfiConverter<EmergencyKey, Long> {
     override fun allocationSize(value: EmergencyKey) = 8UL
 
     override fun write(value: EmergencyKey, buf: ByteBuffer) {
-        buf.putLong(lower(value))
-    }
-}
-
-
-// This template implements a class for working with a Rust struct via a handle
-// to the live Rust struct on the other side of the FFI.
-//
-// There's some subtlety here, because we have to be careful not to operate on a Rust
-// struct after it has been dropped, and because we must expose a public API for freeing
-// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
-//
-//   * Each instance holds an opaque handle to the underlying Rust struct.
-//     Method calls need to read this handle from the object's state and pass it in to
-//     the Rust FFI.
-//
-//   * When an instance is no longer needed, its handle should be passed to a
-//     special destructor function provided by the Rust FFI, which will drop the
-//     underlying Rust struct.
-//
-//   * Given an instance, calling code is expected to call the special
-//     `destroy` method in order to free it after use, either by calling it explicitly
-//     or by using a higher-level helper like the `use` method. Failing to do so risks
-//     leaking the underlying Rust struct.
-//
-//   * We can't assume that calling code will do the right thing, and must be prepared
-//     to handle Kotlin method calls executing concurrently with or even after a call to
-//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
-//
-//   * We must never allow Rust code to operate on the underlying Rust struct after
-//     the destructor has been called, and must never call the destructor more than once.
-//     Doing so may trigger memory unsafety.
-//
-//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
-//     is implemented to call the destructor when the Kotlin object becomes unreachable.
-//     This is done in a background thread. This is not a panacea, and client code should be aware that
-//      1. the thread may starve if some there are objects that have poorly performing
-//     `drop` methods or do significant work in their `drop` methods.
-//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
-//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
-//
-// If we try to implement this with mutual exclusion on access to the handle, there is the
-// possibility of a race between a method call and a concurrent call to `destroy`:
-//
-//    * Thread A starts a method call, reads the value of the handle, but is interrupted
-//      before it can pass the handle over the FFI to Rust.
-//    * Thread B calls `destroy` and frees the underlying Rust struct.
-//    * Thread A resumes, passing the already-read handle value to Rust and triggering
-//      a use-after-free.
-//
-// One possible solution would be to use a `ReadWriteLock`, with each method call taking
-// a read lock (and thus allowed to run concurrently) and the special `destroy` method
-// taking a write lock (and thus blocking on live method calls). However, we aim not to
-// generate methods with any hidden blocking semantics, and a `destroy` method that might
-// block if called incorrectly seems to meet that bar.
-//
-// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
-// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
-// has been called. These are updated according to the following rules:
-//
-//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
-//      The initial value for the flag is false.
-//
-//    * At the start of each method call, we atomically check the counter.
-//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
-//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
-//
-//    * At the end of each method call, we atomically decrement and check the counter.
-//      If it has reached zero then we destroy the underlying Rust struct.
-//
-//    * When `destroy` is called, we atomically flip the flag from false to true.
-//      If the flag was already true we silently fail.
-//      Otherwise we atomically decrement and check the counter.
-//      If it has reached zero then we destroy the underlying Rust struct.
-//
-// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
-// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
-//
-// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
-// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
-// of the underlying Rust code.
-//
-// This makes a cleaner a better alternative to _not_ calling `destroy()` as
-// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
-// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
-// thread may be starved, and the app will leak memory.
-//
-// In this case, `destroy`ing manually may be a better solution.
-//
-// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
-// with Rust peers are reclaimed:
-//
-// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
-// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
-// 3. The memory is reclaimed when the process terminates.
-//
-// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
-//
-
-
-/**
- * The emergency key as a picture: no passphrase; the picture and any one
- * device open the vault. Each `render` draws a new picture (style,
- * palette, decoration) of the same key.
- */
-public interface EmergencyPictureInterface {
-    
-    /**
-     * The key as `bytes`, which the host of an export sends to the
-     * devices that took part so they show it too (docs/APP-PROTOCOL.md
-     * "Exporting"). Secret: never stored.
-     */
-    fun `bytes`(): kotlin.ByteArray
-    
-    /**
-     * A new `size` x `size` RGBA picture (256 to 4096), opaque.
-     */
-    fun `render`(`size`: kotlin.UInt): kotlin.ByteArray
-    
-    companion object
-}
-
-/**
- * The emergency key as a picture: no passphrase; the picture and any one
- * device open the vault. Each `render` draws a new picture (style,
- * palette, decoration) of the same key.
- */
-open class EmergencyPicture: Disposable, AutoCloseable, EmergencyPictureInterface
-{
-
-    @Suppress("UNUSED_PARAMETER")
-    /**
-     * @suppress
-     */
-    constructor(withHandle: UniffiWithHandle, handle: Long) {
-        this.handle = handle
-        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
-    }
-
-    /**
-     * @suppress
-     *
-     * This constructor can be used to instantiate a fake object. Only used for tests. Any
-     * attempt to actually use an object constructed this way will fail as there is no
-     * connected Rust object.
-     */
-    @Suppress("UNUSED_PARAMETER")
-    constructor(noHandle: NoHandle) {
-        this.handle = 0
-        this.cleanable = null
-    }
-
-    protected val handle: Long
-    protected val cleanable: UniffiCleaner.Cleanable?
-
-    private val wasDestroyed = AtomicBoolean(false)
-    private val callCounter = AtomicLong(1)
-
-    /**
-     * Whether the current object has been destroyed and its reference is gone in the Rust side.
-     */
-    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
-
-    override fun destroy() {
-        // Only allow a single call to this method.
-        // TODO: maybe we should log a warning if called more than once?
-        if (this.wasDestroyed.compareAndSet(false, true)) {
-            // This decrement always matches the initial count of 1 given at creation time.
-            if (this.callCounter.decrementAndGet() == 0L) {
-                cleanable?.clean()
-            }
-        }
-    }
-
-    @Synchronized
-    override fun close() {
-        this.destroy()
-    }
-
-    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
-        // Check and increment the call counter, to keep the object alive.
-        // This needs a compare-and-set retry loop in case of concurrent updates.
-        do {
-            val c = this.callCounter.get()
-            if (c == 0L) {
-                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
-            }
-            if (c == Long.MAX_VALUE) {
-                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
-            }
-        } while (! this.callCounter.compareAndSet(c, c + 1L))
-        // Now we can safely do the method call without the handle being freed concurrently.
-        try {
-            return block(this.uniffiCloneHandle())
-        } finally {
-            // This decrement always matches the increment we performed above.
-            if (this.callCounter.decrementAndGet() == 0L) {
-                cleanable?.clean()
-            }
-        }
-    }
-
-    // Use a static inner class instead of a closure so as not to accidentally
-    // capture `this` as part of the cleanable's action.
-    private class UniffiCleanAction(private val handle: Long) : Runnable {
-        override fun run() {
-            if (handle == 0.toLong()) {
-                // Fake object created with `NoHandle`, don't try to free.
-                return;
-            }
-            uniffiRustCall { status ->
-                UniffiLib.uniffi_vulti_ffi_fn_free_emergencypicture(handle, status)
-            }
-        }
-    }
-
-    /**
-     * @suppress
-     */
-    fun uniffiCloneHandle(): Long {
-        if (handle == 0.toLong()) {
-            throw InternalException("uniffiCloneHandle() called on NoHandle object");
-        }
-        return uniffiRustCall() { status ->
-            UniffiLib.uniffi_vulti_ffi_fn_clone_emergencypicture(handle, status).also {
-                // Use a reachability fence to ensure this object isn't finalized while `handle` is
-                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
-                // finalize this object and free the handle before Rust can clone it.
-                java.lang.ref.Reference.reachabilityFence(this)
-            }
-        }
-    }
-
-    
-    /**
-     * The key as `bytes`, which the host of an export sends to the
-     * devices that took part so they show it too (docs/APP-PROTOCOL.md
-     * "Exporting"). Secret: never stored.
-     */override fun `bytes`(): kotlin.ByteArray {
-            return FfiConverterByteArray.lift(
-    callWithHandle {
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_vulti_ffi_fn_method_emergencypicture_bytes(
-        it,
-        _status)
-}
-    }
-    )
-    }
-    
-
-    
-    /**
-     * A new `size` x `size` RGBA picture (256 to 4096), opaque.
-     */override fun `render`(`size`: kotlin.UInt): kotlin.ByteArray {
-            return FfiConverterByteArray.lift(
-    callWithHandle {
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_vulti_ffi_fn_method_emergencypicture_render(
-        it,
-        
-        FfiConverterUInt.lower(`size`),_status)
-}
-    }
-    )
-    }
-    
-
-    
-
-    
-
-
-    
-    companion object {
-        
-    /**
-     * What Export emergency key draws in the decoy vault: a share of
-     * nothing of the same size. `epoch` as for `decoy_emergency_key`.
-     */ fun `decoy`(`epoch`: kotlin.UInt): EmergencyPicture {
-            return FfiConverterTypeEmergencyPicture.lift(
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_vulti_ffi_fn_constructor_emergencypicture_decoy(
-    
-        
-        FfiConverterUInt.lower(`epoch`),_status)
-}
-    )
-    }
-    
-
-        
-    /**
-     * The key from `bytes`. `Malformed` if they are not one.
-     */
-    @Throws(VultiException::class) fun `fromBytes`(`bytes`: kotlin.ByteArray): EmergencyPicture {
-            return FfiConverterTypeEmergencyPicture.lift(
-    uniffiRustCallWithError(VultiException) { _status ->
-    UniffiLib.uniffi_vulti_ffi_fn_constructor_emergencypicture_from_bytes(
-    
-        
-        FfiConverterByteArray.lower(`bytes`),_status)
-}
-    )
-    }
-    
-
-        
-    /**
-     * The picture form of an emergency share (id 4 or 5).
-     */
-    @Throws(VultiException::class) fun `fromShare`(`share`: KeyShare): EmergencyPicture {
-            return FfiConverterTypeEmergencyPicture.lift(
-    uniffiRustCallWithError(VultiException) { _status ->
-    UniffiLib.uniffi_vulti_ffi_fn_constructor_emergencypicture_from_share(
-    
-        
-        FfiConverterTypeKeyShare.lower(`share`),_status)
-}
-    )
-    }
-    
-
-        
-    }
-    
-}
-
-
-/**
- * @suppress
- */
-public object FfiConverterTypeEmergencyPicture: FfiConverter<EmergencyPicture, Long> {
-    override fun lower(value: EmergencyPicture): Long {
-        return value.uniffiCloneHandle()
-    }
-
-    override fun lift(value: Long): EmergencyPicture {
-        return EmergencyPicture(UniffiWithHandle, value)
-    }
-
-    override fun read(buf: ByteBuffer): EmergencyPicture {
-        return lift(buf.getLong())
-    }
-
-    override fun allocationSize(value: EmergencyPicture) = 8UL
-
-    override fun write(value: EmergencyPicture, buf: ByteBuffer) {
         buf.putLong(lower(value))
     }
 }
@@ -4831,11 +4423,10 @@ public interface IdentityKeyProvider {
     fun `sign`(`message`: kotlin.ByteArray): kotlin.ByteArray
     
     /**
-     * The ML-DSA seed, 32 bytes. `None` only on a device that has none
-     * yet; it then makes version 2 codes, and devices that pinned its
-     * ML-DSA key refuse it.
+     * The ML-DSA seed, 32 bytes. An error when the device has none: it
+     * cannot pair or link without it.
      */
-    fun `pqSeed`(): kotlin.ByteArray?
+    fun `pqSeed`(): kotlin.ByteArray
     
     companion object
 }
@@ -4993,12 +4584,11 @@ open class IdentityKeyProviderImpl: Disposable, AutoCloseable, IdentityKeyProvid
 
     
     /**
-     * The ML-DSA seed, 32 bytes. `None` only on a device that has none
-     * yet; it then makes version 2 codes, and devices that pinned its
-     * ML-DSA key refuse it.
+     * The ML-DSA seed, 32 bytes. An error when the device has none: it
+     * cannot pair or link without it.
      */
-    @Throws(VultiException::class)override fun `pqSeed`(): kotlin.ByteArray? {
-            return FfiConverterOptionalByteArray.lift(
+    @Throws(VultiException::class)override fun `pqSeed`(): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
     callWithHandle {
     uniffiRustCallWithError(VultiException) { _status ->
     UniffiLib.uniffi_vulti_ffi_fn_method_identitykeyprovider_pq_seed(
@@ -5068,7 +4658,7 @@ internal object uniffiCallbackInterfaceIdentityKeyProvider {
                 uniffiObj.`pqSeed`(
                 )
             }
-            val writeReturn = { value: kotlin.ByteArray? -> uniffiOutReturn.setValue(FfiConverterOptionalByteArray.lower(value)) }
+            val writeReturn = { value: kotlin.ByteArray -> uniffiOutReturn.setValue(FfiConverterByteArray.lower(value)) }
             uniffiTraitInterfaceCallWithError(
                 uniffiCallStatus,
                 makeCall,
@@ -5264,11 +4854,6 @@ public interface KeyShareInterface {
     fun `isOneDevice`(): kotlin.Boolean
     
     /**
-     * Whether this is a share of a version 3 (post-quantum) vault.
-     */
-    fun `isV3`(): kotlin.Boolean
-    
-    /**
      * The ids that hold a share, devices and the emergency key alike:
      * [1, 2, 3], [1, 2, 3, 4] (three devices and a key), [1, 2, 4] (two
      * devices and their key) or [1, 4, 5] (one device, a code and a key). An id may be in it with no device yet (after
@@ -5291,16 +4876,16 @@ public interface KeyShareInterface {
     /**
      * The emergency key's share sealed under a hidden picture key
      * (`HiddenPicture.seal`), kept with this share; nil when the key is a
-     * code or an older drawn picture, or there is none.
+     * code, or there is none.
      */
     fun `sealedKey`(): kotlin.ByteArray?
     
     fun `toBytes`(): kotlin.ByteArray
     
     /**
-     * The vault's public key, X9.63: 65 bytes (P-256), or 97 in a version
-     * 3 vault (P-384). A new device must compare this with the value in
-     * the pairing QR before accepting a reshare.
+     * The vault's public key, X9.63: 97 bytes (P-384). A new device must
+     * compare this with the value in the pairing QR before accepting a
+     * reshare.
      */
     fun `vaultPublicKey`(): kotlin.ByteArray
     
@@ -5487,22 +5072,6 @@ open class KeyShare: Disposable, AutoCloseable, KeyShareInterface
 
     
     /**
-     * Whether this is a share of a version 3 (post-quantum) vault.
-     */override fun `isV3`(): kotlin.Boolean {
-            return FfiConverterBoolean.lift(
-    callWithHandle {
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_vulti_ffi_fn_method_keyshare_is_v3(
-        it,
-        _status)
-}
-    }
-    )
-    }
-    
-
-    
-    /**
      * The ids that hold a share, devices and the emergency key alike:
      * [1, 2, 3], [1, 2, 3, 4] (three devices and a key), [1, 2, 4] (two
      * devices and their key) or [1, 4, 5] (one device, a code and a key). An id may be in it with no device yet (after
@@ -5561,7 +5130,7 @@ open class KeyShare: Disposable, AutoCloseable, KeyShareInterface
     /**
      * The emergency key's share sealed under a hidden picture key
      * (`HiddenPicture.seal`), kept with this share; nil when the key is a
-     * code or an older drawn picture, or there is none.
+     * code, or there is none.
      */override fun `sealedKey`(): kotlin.ByteArray? {
             return FfiConverterOptionalByteArray.lift(
     callWithHandle {
@@ -5591,9 +5160,9 @@ open class KeyShare: Disposable, AutoCloseable, KeyShareInterface
 
     
     /**
-     * The vault's public key, X9.63: 65 bytes (P-256), or 97 in a version
-     * 3 vault (P-384). A new device must compare this with the value in
-     * the pairing QR before accepting a reshare.
+     * The vault's public key, X9.63: 97 bytes (P-384). A new device must
+     * compare this with the value in the pairing QR before accepting a
+     * reshare.
      */override fun `vaultPublicKey`(): kotlin.ByteArray {
             return FfiConverterByteArray.lift(
     callWithHandle {
@@ -7036,9 +6605,7 @@ public interface SecureSessionInterface {
     
     /**
      * The other device's identity (65 bytes of P-256, then its 1952-byte
-     * ML-DSA key from a device on step 3). Pin it after first pairing. For a
-     * peer pinned by P-256 alone, a longer answer here is the pin to
-     * upgrade to: its first 65 bytes are the pinned key.
+     * ML-DSA key). Pin it after first pairing.
      */
     fun `peerIdentity`(): kotlin.ByteArray
     
@@ -7194,9 +6761,7 @@ open class SecureSession: Disposable, AutoCloseable, SecureSessionInterface
     
     /**
      * The other device's identity (65 bytes of P-256, then its 1952-byte
-     * ML-DSA key from a device on step 3). Pin it after first pairing. For a
-     * peer pinned by P-256 alone, a longer answer here is the pin to
-     * upgrade to: its first 65 bytes are the pinned key.
+     * ML-DSA key). Pin it after first pairing.
      */override fun `peerIdentity`(): kotlin.ByteArray {
             return FfiConverterByteArray.lift(
     callWithHandle {
@@ -8004,12 +7569,11 @@ public object FfiConverterTypeSessionResponder: FfiConverter<SessionResponder, L
  * 3. Every member calls `finalize` with all three dealings and the three
  * shares addressed to it (its own included).
  *
- * Three devices: members 1, 2 and 3 (`new`). In a version 3
- * (post-quantum) vault, device 1 also deals the Shamir key `k`, and keeps
- * it in its `KeyShare` (in memory) for `create_vault_unlocked`. Two devices: members
- * 1, 2 and the emergency key 4 (`two_devices`); the host runs the key's
- * session too, in memory, and shows its share as the emergency key
- * (docs/SPEC.md 6.21).
+ * Three devices: members 1, 2 and 3 (`new`). Device 1 also deals the
+ * Shamir key `k`, and keeps it in its `KeyShare` (in memory) for
+ * `create_vault_unlocked`. Two devices: members 1, 2 and the emergency key
+ * 4 (`two_devices`); the host runs the key's session too, in memory, and
+ * shows its share as the emergency key (docs/SPEC.md 6.21).
  */
 public interface SetupSessionInterface {
     
@@ -8041,12 +7605,11 @@ public interface SetupSessionInterface {
  * 3. Every member calls `finalize` with all three dealings and the three
  * shares addressed to it (its own included).
  *
- * Three devices: members 1, 2 and 3 (`new`). In a version 3
- * (post-quantum) vault, device 1 also deals the Shamir key `k`, and keeps
- * it in its `KeyShare` (in memory) for `create_vault_unlocked`. Two devices: members
- * 1, 2 and the emergency key 4 (`two_devices`); the host runs the key's
- * session too, in memory, and shows its share as the emergency key
- * (docs/SPEC.md 6.21).
+ * Three devices: members 1, 2 and 3 (`new`). Device 1 also deals the
+ * Shamir key `k`, and keeps it in its `KeyShare` (in memory) for
+ * `create_vault_unlocked`. Two devices: members 1, 2 and the emergency key
+ * 4 (`two_devices`); the host runs the key's session too, in memory, and
+ * shows its share as the emergency key (docs/SPEC.md 6.21).
  */
 open class SetupSession: Disposable, AutoCloseable, SetupSessionInterface
 {
@@ -8073,8 +7636,7 @@ open class SetupSession: Disposable, AutoCloseable, SetupSessionInterface
         this.cleanable = null
     }
     /**
-     * Three-device setup: members 1, 2 and 3, a version 3 (post-quantum)
-     * vault.
+     * Three-device setup: members 1, 2 and 3.
      */
     constructor(`deviceId`: kotlin.UByte, `context`: kotlin.ByteArray) :
         this(UniffiWithHandle, 
@@ -8422,7 +7984,7 @@ public interface UnlockedVaultInterface {
      * `with_files = false`. `now` is Unix seconds.
      *
      * `share` is this device's share: the file carries the vault's public
-     * part (its threshold key and sealed entry key, version 2), for a
+     * part (its threshold key and wrapped vault secret), for a
      * restore on a new device with a code and a key (`restore_unlock`).
      */
     fun `backupHeader`(`vault`: Vault, `share`: KeyShare, `log`: VaultLog, `blobs`: List<BackupBlob>, `withFiles`: kotlin.Boolean, `now`: kotlin.ULong): kotlin.ByteArray
@@ -8671,7 +8233,7 @@ open class UnlockedVault: Disposable, AutoCloseable, UnlockedVaultInterface
      * `with_files = false`. `now` is Unix seconds.
      *
      * `share` is this device's share: the file carries the vault's public
-     * part (its threshold key and sealed entry key, version 2), for a
+     * part (its threshold key and wrapped vault secret), for a
      * restore on a new device with a code and a key (`restore_unlock`).
      */
     @Throws(VultiException::class)override fun `backupHeader`(`vault`: Vault, `share`: KeyShare, `log`: VaultLog, `blobs`: List<BackupBlob>, `withFiles`: kotlin.Boolean, `now`: kotlin.ULong): kotlin.ByteArray {
@@ -9120,11 +8682,6 @@ public object FfiConverterTypeUnlockedVault: FfiConverter<UnlockedVault, Long> {
 public interface VaultInterface {
     
     /**
-     * Whether this is a version 3 (post-quantum) vault.
-     */
-    fun `isV3`(): kotlin.Boolean
-    
-    /**
      * Seal a login WITHOUT unlocking, as a single locked device does. The
      * result is a proposal: at the next full unlock it becomes a new entry
      * if the site and username are new, or a `PendingSave` the user must
@@ -9257,22 +8814,6 @@ open class Vault: Disposable, AutoCloseable, VaultInterface
             }
         }
     }
-
-    
-    /**
-     * Whether this is a version 3 (post-quantum) vault.
-     */override fun `isV3`(): kotlin.Boolean {
-            return FfiConverterBoolean.lift(
-    callWithHandle {
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_vulti_ffi_fn_method_vault_is_v3(
-        it,
-        _status)
-}
-    }
-    )
-    }
-    
 
     
     /**
@@ -12625,8 +12166,8 @@ public object FfiConverterTypeRecentUse: FfiConverterRustBuffer<RecentUse> {
  * `new_keys_finalize` for 1, 4 and 5). Errors (`Other`): "these keys
  * weren't made together" (different epochs), "this backup is from another
  * vault, or it was changed" (the keys don't open it), "this backup is from
- * an older Vulti and can't be restored on a new device" (version 1), "this
- * file is not a Vulti backup".
+ * a version of Vulti this one can't read", "this file is not a Vulti
+ * backup".
  */
 data class RestoredPair (
     /**
@@ -15556,10 +15097,9 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
 
         /**
          * `decoy_emergency_key` for a one-device vault: as long as
-         * `seal_emergency_code`'s text. `v3`: the vault is version 3
-         * (`KeyShare.is_v3`), whose code is longer.
+         * `seal_emergency_code`'s text.
          */
-    @Throws(VultiException::class) fun `decoyEmergencyCode`(`epoch`: kotlin.UInt, `passphrase`: kotlin.String, `vaultName`: kotlin.String, `v3`: kotlin.Boolean = false): kotlin.String {
+    @Throws(VultiException::class) fun `decoyEmergencyCode`(`epoch`: kotlin.UInt, `passphrase`: kotlin.String, `vaultName`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VultiException) { _status ->
     UniffiLib.uniffi_vulti_ffi_fn_func_decoy_emergency_code(
@@ -15567,8 +15107,7 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         
         FfiConverterUInt.lower(`epoch`),
         FfiConverterString.lower(`passphrase`),
-        FfiConverterString.lower(`vaultName`),
-        FfiConverterBoolean.lower(`v3`),_status)
+        FfiConverterString.lower(`vaultName`),_status)
 }
     )
     }
@@ -15577,10 +15116,9 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         /**
          * What Export emergency key shows in the decoy vault: the same kind of
          * text, under the same rules, holding a share of nothing. `epoch` is the
-         * epoch a real export would have given (the current one + 1); `v3`: the
-         * vault is version 3 (`KeyShare.is_v3`), whose key is longer.
+         * epoch a real export would have given (the current one + 1).
          */
-    @Throws(VultiException::class) fun `decoyEmergencyKey`(`epoch`: kotlin.UInt, `passphrase`: kotlin.String, `vaultName`: kotlin.String, `v3`: kotlin.Boolean = false): kotlin.String {
+    @Throws(VultiException::class) fun `decoyEmergencyKey`(`epoch`: kotlin.UInt, `passphrase`: kotlin.String, `vaultName`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(VultiException) { _status ->
     UniffiLib.uniffi_vulti_ffi_fn_func_decoy_emergency_key(
@@ -15588,8 +15126,7 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         
         FfiConverterUInt.lower(`epoch`),
         FfiConverterString.lower(`passphrase`),
-        FfiConverterString.lower(`vaultName`),
-        FfiConverterBoolean.lower(`v3`),_status)
+        FfiConverterString.lower(`vaultName`),_status)
 }
     )
     }
@@ -15687,14 +15224,13 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         /**
          * What the decoy vault sends and keeps where a real export has a share
          * sealed under the picture key (`HiddenPicture.seal`): random bytes of
-         * the same length. `v3`: the vault is version 3 (`KeyShare.is_v3`).
-         */ fun `emergencyDecoySealed`(`v3`: kotlin.Boolean = false): kotlin.ByteArray {
+         * the same length.
+         */ fun `emergencyDecoySealed`(): kotlin.ByteArray {
             return FfiConverterByteArray.lift(
     uniffiRustCall() { _status ->
     UniffiLib.uniffi_vulti_ffi_fn_func_emergency_decoy_sealed(
     
-        
-        FfiConverterBoolean.lower(`v3`),_status)
+        _status)
 }
     )
     }
@@ -15793,19 +15329,6 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
         
         FfiConverterByteArray.lower(`participants`),_status)
-}
-    )
-    }
-    
-
-        /**
-         * The side, in pixels, of the emergency key's picture as the apps save it.
-         */ fun `emergencyPictureSize`(): kotlin.UInt {
-            return FfiConverterUInt.lift(
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_vulti_ffi_fn_func_emergency_picture_size(
-    
-        _status)
 }
     )
     }

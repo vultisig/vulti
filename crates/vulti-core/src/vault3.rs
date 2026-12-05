@@ -1,4 +1,4 @@
-//! The keys of a version 3 vault (docs/PQ-HYBRID.md 5.2, 5.3).
+//! The keys of a vault (docs/PQ-HYBRID.md 5.2, 5.3).
 //!
 //! ```text
 //! m (32 random bytes), wrapped under x·R (P-384 threshold) AND k (Shamir)
@@ -62,7 +62,7 @@ pub(crate) struct Keys {
     pub codes: [u8; 32],
     /// The Shamir key `k`, when this session knows it: the dealer, or a
     /// device that unlocked (it interpolates `k` from two shares). Lets an
-    /// unlocked session make the decoy vault, as a version 1 one does.
+    /// unlocked session make the decoy vault.
     pub k: Option<p256::Scalar>,
 }
 

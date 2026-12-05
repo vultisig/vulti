@@ -10,18 +10,16 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 
 /**
- * Pinned device identities (docs/PQ-HYBRID.md step 3): the P-256 key (X9.63,
- * 65 bytes), then the ML-DSA-65 key (1952 bytes) of a device that has one,
- * 2017 in all. A 65-byte pin is from before: it names the same device as the
- * 2017-byte identity that starts with it, and is replaced by it ([upgrade])
- * once a session showed that identity.
+ * Pinned device identities (docs/PQ-HYBRID.md 4): the P-256 key (X9.63,
+ * 65 bytes), then the ML-DSA-65 key (1952 bytes), 2017 in all. The P-256
+ * half names the device.
  */
 object Pins {
     const val EC_LEN = 65
     const val FULL_LEN = 65 + 1952
 
-    /** An identity as pins carry it: 65 or 2017 bytes, an uncompressed P-256 point first. */
-    fun valid(k: ByteArray): Boolean = (k.size == EC_LEN || k.size == FULL_LEN) && k[0] == 4.toByte()
+    /** An identity as pins carry it: 2017 bytes, an uncompressed P-256 point first. */
+    fun valid(k: ByteArray): Boolean = k.size == FULL_LEN && k[0] == 4.toByte()
 
     /** The same device: the same P-256 key (the first 65 bytes), whatever else either carries. */
     fun same(a: ByteArray, b: ByteArray): Boolean {
@@ -48,7 +46,7 @@ object Pins {
 class VaultState(
     /** SECRET: `KeyShare.toBytes()`. It lives in the blob and nowhere else. */
     val share: ByteArray,
-    /** Identity keys by device id 1, 2, 3: 65 or 2017 bytes each ([Pins]). */
+    /** Identity keys by device id 1, 2, 3: 2017 bytes each ([Pins]). */
     val roster: Map<Int, ByteArray>,
     /** `Vault.toBytes()`. */
     val vault: ByteArray,
@@ -961,9 +959,9 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
     }
 
     /**
-     * Pin upgrade (docs/PQ-HYBRID.md 8, point 2): identities [seen] in an
-     * authenticated session (a peer's `peerIdentity()`, this device's
-     * `ownIdentity`) replace the shorter pins of the same devices in
+     * Pin upgrade: identities [seen] in an authenticated session (a peer's
+     * `peerIdentity()`, this device's `ownIdentity`) replace the shorter
+     * pins of the same devices in
      * [slots], in the roster and kept members beside the main vault, and in
      * a membership's roster. Never fails the session that calls it.
      */

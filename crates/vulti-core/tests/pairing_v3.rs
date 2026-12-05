@@ -1,7 +1,6 @@
-//! The handshake, version 3 (docs/PQ-HYBRID.md 4, 6): version 2 plus an
-//! ML-DSA-65 signature from each side. A pin with an ML-DSA key needs both
-//! signatures; a P-256 pin from before step 3 still links until the
-//! migration, and the session reports the key to upgrade it with.
+//! The handshake (docs/PQ-HYBRID.md 4, 6): P-384 ECDH and ML-KEM-768
+//! under the QR secret, and an ECDSA and an ML-DSA-65 signature from each
+//! side. A pin holds both keys; a peer must show and sign with both.
 
 use vulti_core::pairing::{
     IdentityKey, Initiator, Offer, Pin, Purpose, Responder, Session, SoftwareIdentity,
@@ -45,20 +44,19 @@ impl IdentityKey for Split<'_> {
     fn sign(&self, m: &[u8]) -> vulti_core::Result<Vec<u8>> {
         self.0.sign(m)
     }
-    fn pq(&self) -> vulti_core::Result<Option<PqIdentity>> {
-        Ok(Some(self.1.clone()))
+    fn pq(&self) -> vulti_core::Result<PqIdentity> {
+        Ok(self.1.clone())
     }
 }
 
 #[test]
-fn a_hybrid_device_makes_a_version_3_offer_the_size_of_version_2() {
+fn an_offer_is_version_3() {
     let init = Initiator::new(Purpose::Pair, &id(), &mut OsRng).unwrap();
-    assert_eq!(init.offer().version(), 3);
+    assert_eq!(init.offer().to_bytes()[0], 3);
     assert_eq!(init.offer().to_bytes().len(), 116);
     assert_eq!(init.offer().to_qr().len(), 7 + 232);
     let back = Offer::from_qr(&init.offer().to_qr()).unwrap();
     assert_eq!(&back, init.offer());
-    assert!(back.pq_identity);
 }
 
 #[test]
@@ -118,84 +116,69 @@ fn the_right_ml_dsa_key_without_its_signature_fails() {
     let (mut response, _) =
         Responder::respond(init.offer(), &liar, Some(&[pin(&mac)]), &mut OsRng).unwrap();
     let at = 33 + 49 + EK;
-    response[at..at + PUBLIC_LEN].copy_from_slice(&pin(&phone).pq.unwrap().0);
+    response[at..at + PUBLIC_LEN].copy_from_slice(&pin(&phone).pq.0);
     assert!(init
         .finish(&mac, &response, Some(&[pin(&phone)]), &mut OsRng)
         .is_err());
 }
 
 #[test]
-fn a_hybrid_pinned_peer_is_refused_below_version_3() {
-    let (mac, phone) = (id(), id());
-    // A version 2 offer (no ML-DSA key) claiming the Mac.
-    let mac_ec_only = Split2(&mac);
-    let init = Initiator::new(Purpose::Unlock, &mac_ec_only, &mut OsRng).unwrap();
-    assert_eq!(init.offer().version(), 2);
-    assert!(matches!(
-        Responder::respond(init.offer(), &phone, Some(&[pin(&mac)]), &mut OsRng),
-        Err(Error::UnknownDevice)
-    ));
-    // A version 1 offer likewise.
-    let init = Initiator::new_v1(Purpose::Unlock, &mac, &mut OsRng).unwrap();
-    assert!(matches!(
-        Responder::respond(init.offer(), &phone, Some(&[pin(&mac)]), &mut OsRng),
-        Err(Error::UnknownDevice)
-    ));
-    // The initiator's side: a version 2 answer from a peer pinned hybrid.
-    let init = Initiator::new(Purpose::Unlock, &mac_ec_only, &mut OsRng).unwrap();
-    let phone_ec_only = Split2(&phone);
-    let (response, _) = Responder::respond(init.offer(), &phone_ec_only, None, &mut OsRng).unwrap();
-    assert!(matches!(
-        init.finish(&mac_ec_only, &response, Some(&[pin(&phone)]), &mut OsRng),
-        Err(Error::UnknownDevice)
-    ));
-}
-
-/// A device's P-256 key alone, as a build before step 3 has it.
-struct Split2<'a>(&'a SoftwareIdentity);
-
-impl IdentityKey for Split2<'_> {
-    fn public_key(&self) -> vulti_core::Result<PublicKey> {
-        self.0.public_key()
-    }
-    fn sign(&self, m: &[u8]) -> vulti_core::Result<Vec<u8>> {
-        self.0.sign(m)
+fn an_offer_of_another_version_or_length_is_refused() {
+    let init = Initiator::new(Purpose::Pair, &id(), &mut OsRng).unwrap();
+    let bytes = init.offer().to_bytes();
+    assert_eq!(bytes.len(), 116);
+    assert_eq!(Offer::from_bytes(&bytes[..115]), Err(Error::Malformed));
+    // Versions 1 and 2 (P-256 ephemerals, or no ML-DSA keys) are not read.
+    for v in [1, 2, 4] {
+        let mut other = bytes.clone();
+        other[0] = v;
+        assert_eq!(Offer::from_bytes(&other), Err(Error::Malformed), "{v}");
     }
 }
 
 #[test]
-fn a_p256_pin_still_links_and_learns_the_ml_dsa_key() {
-    // Devices paired before step 3, now both on hybrid identities.
+fn tampering_with_any_part_of_a_response_or_finish_fails() {
     let (mac, phone) = (id(), id());
-    let legacy = |i: &SoftwareIdentity| [Pin::legacy(i.public_key().unwrap())];
-    let (m, p) = connect(&mac, &phone, Some(&legacy(&phone)), Some(&legacy(&mac))).unwrap();
-    assert_eq!(Pin::of(&m), pin(&phone), "the Mac can upgrade its pin");
-    assert_eq!(Pin::of(&p), pin(&mac), "the phone can upgrade its pin");
-
-    // A build from before step 3 (P-256 only, version 2 codes) still links
-    // with an updated device that pins it by P-256.
-    let old = Split2(&phone);
-    let (o, m) = connect(&old, &mac, Some(&legacy(&mac)), Some(&legacy(&phone))).unwrap();
-    assert_eq!((o.peer_pq.is_none(), m.peer_pq.is_none()), (true, true));
+    // identity, ephemeral, ML-KEM key (start, middle, end)
+    for i in [0, 40, 33 + 49, 33 + 49 + EK / 2, 33 + 49 + EK - 1] {
+        let init = Initiator::new(Purpose::Pair, &mac, &mut OsRng).unwrap();
+        let (mut response, _) = Responder::respond(init.offer(), &phone, None, &mut OsRng).unwrap();
+        response[i] ^= 1;
+        assert!(
+            init.finish(&mac, &response, None, &mut OsRng).is_err(),
+            "response byte {i}"
+        );
+    }
+    // the KEM ciphertext
+    for i in [0, CT / 2, CT - 1] {
+        let init = Initiator::new(Purpose::Pair, &mac, &mut OsRng).unwrap();
+        let (response, pending) =
+            Responder::respond(init.offer(), &phone, None, &mut OsRng).unwrap();
+        let (mut finish, _) = init.finish(&mac, &response, None, &mut OsRng).unwrap();
+        finish[i] ^= 1;
+        assert!(pending.complete(&finish).is_err(), "finish byte {i}");
+    }
 }
 
 #[test]
-fn a_version_3_offer_cannot_be_downgraded_in_transit() {
+fn a_kem_ciphertext_from_another_session_fails() {
+    // The session keys need the ML-KEM secret: the right tag and signatures
+    // with another session's ciphertext do not open.
     let (mac, phone) = (id(), id());
-    let init = Initiator::new(Purpose::Sync, &mac, &mut OsRng).unwrap();
-    let mut bytes = init.offer().to_bytes();
-    bytes[0] = 2;
-    let downgraded = Offer::from_bytes(&bytes).unwrap();
-    // A P-256 pin (before step 3) answers it as version 2 ...
-    let (response, _) = Responder::respond(
-        &downgraded,
-        &phone,
-        Some(&[Pin::legacy(mac.public_key().unwrap())]),
-        &mut OsRng,
-    )
-    .unwrap();
-    // ... and the Mac, which made version 3, refuses the answer.
-    assert!(init.finish(&mac, &response, None, &mut OsRng).is_err());
+    let init = Initiator::new(Purpose::Unlock, &mac, &mut OsRng).unwrap();
+    let (response, pending) = Responder::respond(init.offer(), &phone, None, &mut OsRng).unwrap();
+    let (mut finish, _) = init.finish(&mac, &response, None, &mut OsRng).unwrap();
+
+    let other = Initiator::new(Purpose::Unlock, &mac, &mut OsRng).unwrap();
+    let (other_response, _) = Responder::respond(other.offer(), &phone, None, &mut OsRng).unwrap();
+    let (other_finish, _) = other
+        .finish(&mac, &other_response, None, &mut OsRng)
+        .unwrap();
+    finish[..CT].copy_from_slice(&other_finish[..CT]);
+    assert!(matches!(
+        pending.complete(&finish),
+        Err(Error::HandshakeFailed)
+    ));
 }
 
 #[test]

@@ -5,7 +5,10 @@
 //! Layout: `0x03 || R (49, compressed P-384) || ML-KEM ciphertext (1088) ||
 //! ciphertext+tag`.
 //!
-//! Not used by any format yet; [`crate::seal`] is still the live primitive.
+//! It seals the vault's records ([`crate::vault`]), a backup's header
+//! ([`crate::backup`]) and the activity box ([`crate::activity`]).
+//! [`crate::seal`] (P-256) stays for what is sealed to a device's hardware
+//! key.
 
 use crate::error::{Error, Result};
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};

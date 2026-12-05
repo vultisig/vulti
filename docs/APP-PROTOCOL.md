@@ -384,7 +384,7 @@ decoy (a one-device vault too), in memory (`SetupHost.prepareAlone`).
 They are saved (`commit`) only once the code and the key are checked, with no flags;
 before that nothing is on disk. Share 4 is always shown
 as the QR (`sealEmergencyKey` under the passphrase), share 5 always as the
-picture (`EmergencyPicture`). Shares 4 and 5 are dropped when the vault
+picture (`HiddenPicture`). Shares 4 and 5 are dropped when the vault
 locks or the key screens end; never saved. The device keeps, with the
 vault's state, the time of the last backup saved and a "changed since
 backup" flag (set by any save of the vault that changed its log); they
@@ -993,8 +993,8 @@ in memory until lock.
 - **Restore on a new device**: a backup of version 2 and its code and key, in
   either order: `restoreUnlock(head, keyA, keyB)` returns `RestoredPair`
   (`key` 4, `spare` 5, `vault`, `unlocked`) or fails ("these keys weren't
-  made together", "another vault, or it was changed", "an older Vulti",
-  "not a Vulti backup"). Then `unlocked.openBackup(vault, head)` and its
+  made together", "another vault, or it was changed", "a version of Vulti
+  this one can't read", "not a Vulti backup"). Then `unlocked.openBackup(vault, head)` and its
   log into an empty log, as in "Backup and export"; a local reshare from
   `[4, 5]` to `[1, 4, 5]` (`ReshareSession` for each key,
   `newKeysFinalize` for 1, 4 and 5); the decoy the log names (or a new
@@ -1117,10 +1117,10 @@ files look the same as a real vault's.
 
 - **Backup file** (`.vultibackup`): `"VULTIBAK"` | version (u32 BE) |
   head length (u32 BE) | head | the blobs, one after another, in the
-  header's order. Version 1's head is the sealed header; version 2's
-  (SPEC 6.17, 6.27), which every vault writes, is a public length (u32 BE),
-  the public part `{p, sealed_e}` and the sealed header. Readers take 1 and
-  2. `backupPreambleLength()` is 16; `backupHeaderLength(preamble)` checks
+  header's order. The head of version 2 (SPEC 6.17, 6.27), which every
+  vault writes, is a public length (u32 BE), the public part `{p3,
+  wrapped_m}` and the sealed header. Readers take version 2 only; any
+  other is refused as "a version of Vulti this one can't read". `backupPreambleLength()` is 16; `backupHeaderLength(preamble)` checks
   the magic and version and returns the head length; the preamble and head
   together are what `openBackup` and `restoreUnlock` take.
 - **Writing**: `unlocked.backupHeader(vault, share, log, blobs, withFiles,

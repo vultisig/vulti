@@ -242,7 +242,7 @@ Notes on the table:
   device.
 - **A compromised device at the moment the vault is created.** The vault is
   created on one device (the setup host), which generates `e` in its memory
-  before wrapping it (`VaultPublic::create_unlocked`). The host then stays
+  before wrapping it (`VaultPublic::create`). The host then stays
   unlocked with `e` in memory until it locks. If that device is compromised then, the
   threshold never protected anything. **[inferred]**
 - **Someone on the local network during setup.** Setup shows no code or
@@ -331,7 +331,8 @@ length-prefixed JSON frames; the order of messages is in
 so devices must be on the same Wi-Fi, or reach each other over Tailscale
 (APP-PROTOCOL.md "Over Tailscale"). Serialised protocol objects cross the bindings
 as JSON blobs; curve points that the platform must handle are X9.63
-uncompressed (65 bytes) at the binding boundary (`vulti-ffi/src/lib.rs`).
+uncompressed (65 bytes for P-256, 97 for the P-384 vault key) at the
+binding boundary (`vulti-ffi/src/lib.rs`).
 Inside the core, points are SEC1 compressed (33 bytes).
 
 ### 6.1 Sealing primitives
@@ -359,7 +360,7 @@ key is one hardware operation.
 ### 6.2 Pairing handshake and session
 
 Source: `crates/vulti-core/src/pairing.rs`, `pq_identity.rs`. Tests:
-`tests/pairing.rs`, `tests/pairing_v2.rs`, `tests/pairing_v3.rs`.
+`tests/pairing.rs`, `tests/pairing_v3.rs`.
 
 Roles: the **initiator** shows a QR code; the **responder** scans it. Each
 session has a **purpose**: Pair (1), Unlock (2), Reshare (3), Share (4) or
@@ -411,9 +412,9 @@ and only then gets a session. A wrong ciphertext fails at `confirm_i`. The
 bindings make each initiator and responder single-use (`vulti-ffi`
 `consumed()`).
 
-A pinned identity is the P-256 key and the ML-DSA key (2017 bytes). A peer
-pinned with an ML-DSA key is refused on any handshake that does not carry a
-valid ML-DSA signature from it.
+A pinned identity is the P-256 key and the ML-DSA key (2017 bytes); a pin
+of any other length is refused. A peer is refused on any handshake that
+does not carry valid signatures from both.
 
 **Trust decisions** are made by the caller:
 
@@ -437,7 +438,7 @@ What is tested: two-way session, replay/reorder/reflection, QR round trip and
 garbage rejection, pinned-only refusal on both sides, impersonation without
 the private key, a responder who did not see the QR, tampering with each part
 of the response, cross-session replay of a response, and changing the purpose
-in transit (`tests/pairing.rs`, `tests/pairing_v2.rs`, `tests/pairing_v3.rs`).
+in transit (`tests/pairing.rs`, `tests/pairing_v3.rs`).
 
 The core does not check that a session's purpose matches what it is later
 used for; the app must (issue 13). Every app reads the purpose from the offer
@@ -1711,7 +1712,7 @@ stays with whatever the key is used with: a device, or the code.
   above: the encrypted body is share 4 (84 bytes, as in version 3)
   followed by the sealed share for 5 (113 bytes), 243 bytes in all and
   494 characters. With its passphrase it gives share 4; the key opens the
-  sealed share for 5; `restore_pair_v3` takes the two with the P-384
+  sealed share for 5; `restore_pair` takes the two with the P-384
   group key from the backup (6.17, 6.27), each share with its share of
   `k`, and rebuilds the verification shares. So the code, its passphrase and the key make a new device with
   no device left. The vault's contents come from that backup (6.17): the
@@ -2313,7 +2314,7 @@ Add device with the code or the key (to `[1, 2, 4]`, below), Make a new
 code and key, the backup reminder and "Last backup", the one-device
 wording of the locked home's hint and a locked Get's codes and CVVs,
 Restore on a new device, Rename. Sources: `vulti-core/src/emergency.rs`
-(`SPARE_ID`, `ONE_DEVICE_MEMBERS`, `share_for`, `restore_pair_v3`),
+(`SPARE_ID`, `ONE_DEVICE_MEMBERS`, `share_for`, `restore_pair`),
 `vault.rs` (`VaultPublic::restore`), `vulti-ffi/src/lib.rs`
 (`SetupSession.oneDevice`, `spareKeyId`, `KeyShare.isOneDevice`,
 `newKeysFinalize`, `restoreUnlock`); Apple `SetupHost.prepareAlone` and
@@ -2427,7 +2428,7 @@ and **1 device**. Three is the default.
   - **Restore on a new device.** With a backup and the code and the key, on a device
     with no slot for that name: the keys carry no id, so of the orders
     (4, 5) and (5, 4) the one whose Lagrange combination of the keys'
-    points `s·G` is `P` is right (`restore_pair_v3`); the same
+    points `s·G` is `P` is right (`restore_pair`); the same
     interpolation, as points, gives the device's verification share (1).
     `x` is never computed. The code and the key then make their partials
     for the wrapped vault secret (6.4), combine their shares of `k`, and
@@ -2675,7 +2676,7 @@ which is the authoritative list. By area:
 - **Objects**: `KeyShare`, `SetupSession` (with `twoDevices`),
   `ReshareSession`, `Vault`, `UnlockedVault`, `VaultLog`, `VaultSlot`,
   `QuickStore`, `SessionInitiator`, `SessionResponder`, `SecureSession`,
-  `EmergencyKey`, `EmergencyPicture`, `ActivityBox`.
+  `EmergencyKey`, `HiddenPicture`, `ActivityBox`.
 - **Setup, unlock, reshare, sessions**: `create_vault_unlocked`,
   `reshare_finalize`, `read_offer`, `roster_fingerprint`, `qr_with_vault`,
   `split_qr`.
@@ -2697,7 +2698,7 @@ which is the authoritative list. By area:
   `open_share_package`, `seal_device_package`, `open_device_package`.
 - **Emergency key**: `emergency_device_id`, `emergency_members`,
   `min_passphrase_length`, `emergency_finalize`, `seal_emergency_key`,
-  `decoy_emergency_key`, `is_emergency_key`, `emergency_picture_size`.
+  `decoy_emergency_key`, `emergency_decoy_sealed`, `is_emergency_key`.
 - **Activity**: `activity_event`, `activity_line`, `activity_max_shown`,
   `activity_box_size`, `activity_box_cells`.
 - **Backup and CSV**: `backup_preamble_length`, `backup_header_length`,
@@ -2923,7 +2924,7 @@ systems. `desktop/PLATFORM-TESTING.md` is the checklist for real machines.
 | A login saved while locked is a proposal. New site and username: it becomes an entry at the next unlock. Existing login: it is a pending save the user must accept. | Only records authenticated by an unlocked session can edit or delete, so one device on its own cannot change or remove what is in the vault (section 6.6). |
 | Setup shows nothing to confirm (app protocol v2). | Fewest steps; a new vault is assumed to be set up in private (`docs/APP-PROTOCOL.md`). The cost is issue 19. |
 | An unlock unlocks both devices and links them for live sync; any device can host the QR. | So both lists are the same without a separate sync step (`docs/APP-PROTOCOL.md`). |
-| The setup host opens the new vault at once, without a second device. | It holds `e` at that moment anyway (`VaultPublic::create_unlocked`). |
+| The setup host opens the new vault at once, without a second device. | It holds `e` at that moment anyway (`VaultPublic::create`). |
 | Name slots: a bare site name typed on the device finds the logins of every site with that name. Fill never uses them. | People type `github`, not `github.com`. A separate slot keeps the lookup blind and at one key operation. A web page must only ever get its own site's logins (`quick.rs` `find`). |
 
 ## 10. Limitations

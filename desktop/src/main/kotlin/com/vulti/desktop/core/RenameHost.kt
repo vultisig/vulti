@@ -69,7 +69,7 @@ class RenameHost(
                     throw ProtocolException("same phone twice")
                 }
                 g.id = id
-                // The pin upgraded to the identity this session showed (docs/PQ-HYBRID.md step 3).
+                // The pin upgraded to the identity this session showed.
                 try { slot.upgradePins(listOf(g.peerIdentity)); session.decoySlot?.upgradePins(listOf(g.peerIdentity)) } catch (_: Exception) {}
                 g.send(mapOf("t" to "rename_request", "challenge" to B64.encode(challenge), "name" to newName, "host" to myName))
                 host.expect(g, "rename_ready")

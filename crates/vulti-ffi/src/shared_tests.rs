@@ -13,9 +13,10 @@ struct Pair {
 impl Pair {
     fn new() -> Self {
         let group =
-            <p256::SecretKey as p256::elliptic_curve::Generate>::generate_from_rng(&mut OsRng)
+            <p384::SecretKey as p384::elliptic_curve::Generate>::generate_from_rng(&mut OsRng)
                 .public_key();
-        let (vault, unlocked) = vault::VaultPublic::create_unlocked(&group, &mut OsRng).unwrap();
+        let k = <p256::Scalar as p256::elliptic_curve::Field>::random(&mut OsRng);
+        let (vault, unlocked) = vault::VaultPublic::create(&group, &k, &mut OsRng).unwrap();
         Self {
             vault: Vault(vault),
             unlocked: UnlockedVault::new(unlocked),

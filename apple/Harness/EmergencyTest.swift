@@ -145,7 +145,7 @@ enum EmergencyTest {
 
         // Export: all three reshare to 1, 2, 3 and the key.
         let key1 = try await export(host: m, typed: "family vault", guests: [p, a])
-        check(isEmergencyKey(text: key1) && key1.count == 268, "the export of a version 3 vault gives a \(key1.count)-character key")
+        check(isEmergencyKey(text: key1) && key1.count == 268, "the export gives a \(key1.count)-character key")
         check(try epochs([m, p, a]) == [1, 1, 1], "all three moved to the next epoch")
         check(try Set([m, p, a].map { try $0.load("family vault")!.vaultPublicKey }).count == 1, "with the same vault key")
         check(try m.find("not the name").vault?.share.epoch() == 1 && p.find("not the name").vault?.share.epoch() == 1,

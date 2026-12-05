@@ -1,5 +1,5 @@
-//! A version 3 (post-quantum) vault through the bindings: three-device
-//! setup, unlock, a reshare and the emergency key (docs/PQ-HYBRID.md 5).
+//! The (post-quantum) vault through the bindings: three-device setup,
+//! unlock, a reshare and the emergency key (docs/PQ-HYBRID.md 5).
 
 use super::*;
 
@@ -36,7 +36,7 @@ fn setup() -> BTreeMap<u8, Arc<KeyShare>> {
     let context = b"setup".to_vec();
     let sessions: Vec<_> = MEMBERS
         .iter()
-        .map(|&id| SetupSession::make(id, context.clone(), &MEMBERS, true).unwrap())
+        .map(|&id| SetupSession::make(id, context.clone(), &MEMBERS).unwrap())
         .collect();
     let dealings: Vec<_> = sessions.iter().map(|s| s.dealing().unwrap()).collect();
     sessions
@@ -80,14 +80,12 @@ fn hosts(u: &UnlockedVault, vault: &Vault, log: &VaultLog) -> Vec<String> {
 #[test]
 fn a_new_three_device_vault_is_version_3_and_any_two_devices_open_it() {
     let shares = setup();
-    assert!(shares.values().all(|s| s.is_v3()));
     assert_eq!(shares[&1].vault_public_key().len(), 97);
     assert_eq!(shares[&2].vault_public_key(), shares[&1].vault_public_key());
     // Only the device that dealt k creates the vault, before it saves its share.
     assert!(create_vault_unlocked(&shares[&2]).is_err());
     assert!(create_vault_unlocked(&saved(&shares[&1])).is_err());
     let made = create_vault_unlocked(&shares[&1]).unwrap();
-    assert!(made.vault.is_v3());
     let log = VaultLog::new();
     log.add(made.unlocked.seal_entry(&made.vault, login(1)).unwrap());
     log.add(made.vault.seal_entry(login(2)).unwrap());
@@ -203,7 +201,7 @@ fn a_version_3_emergency_key_and_one_device_open_the_vault() {
     assert_eq!(hosts(&u, &made.vault, &log), ["site3.com"]);
 
     // The decoy vault's key looks the same.
-    let decoy = decoy_emergency_key(5, "lantern 42 river".into(), "main".into(), true).unwrap();
+    let decoy = decoy_emergency_key(5, "lantern 42 river".into(), "main".into()).unwrap();
     assert_eq!(decoy.len(), 268);
     assert!(EmergencyKey::open(decoy, "lantern 42 river".into()).is_ok());
 }
@@ -283,14 +281,12 @@ fn a_new_two_device_vault_is_version_3_and_opens_with_a_device_and_its_key() {
             .map(|&id| SetupSession::two_devices(id, context.clone()).unwrap())
             .collect(),
     );
-    assert!(shares.values().all(|s| s.is_v3()));
     assert_eq!(shares[&1].members(), [1, 2, 4]);
     assert_eq!(shares[&1].vault_public_key().len(), 97);
     // Only the host's own session (1) dealt k: it creates the vault.
     assert!(create_vault_unlocked(&shares[&2]).is_err());
     assert!(create_vault_unlocked(&shares[&4]).is_err());
     let made = create_vault_unlocked(&shares[&1]).unwrap();
-    assert!(made.vault.is_v3());
     let log = VaultLog::new();
     log.add(made.unlocked.seal_entry(&made.vault, login(1)).unwrap());
     let (one, two) = (saved(&shares[&1]), saved(&shares[&2]));
@@ -318,7 +314,6 @@ fn a_new_two_device_vault_is_version_3_and_opens_with_a_device_and_its_key() {
 
     // Add device: 1 and 2 reshare to 1, 2 and 3, which voids the key.
     let three = reshare_to(&[&one, &two], &MEMBERS, reshare_finalize);
-    assert!(three.values().all(|s| s.is_v3()));
     let u = unlock(&made.vault, &three[&2], &three[&3]).unwrap();
     assert_eq!(hosts(&u, &made.vault, &log), ["site1.com"]);
     assert!(key.share_for(&three[&1]).is_err());
@@ -338,10 +333,8 @@ fn a_new_one_device_vault_is_version_3_and_restores_from_its_code_and_key() {
             .map(|&id| SetupSession::one_device(id, context.clone()).unwrap())
             .collect(),
     );
-    assert!(shares.values().all(|s| s.is_v3()));
     assert!(shares[&1].is_one_device());
     let made = create_vault_unlocked(&shares[&1]).unwrap();
-    assert!(made.vault.is_v3());
     let log = VaultLog::new();
     log.add(made.unlocked.seal_entry(&made.vault, login(5)).unwrap());
 
@@ -352,14 +345,14 @@ fn a_new_one_device_vault_is_version_3_and_restores_from_its_code_and_key() {
     let code =
         seal_emergency_code(&shares[&4], sealed.clone(), PASS.into(), "main".into()).unwrap();
     assert!(is_emergency_key(code.clone()));
-    let decoy = decoy_emergency_code(1, PASS.into(), "main".into(), true).unwrap();
+    let decoy = decoy_emergency_code(1, PASS.into(), "main".into()).unwrap();
     assert_eq!(decoy.len(), code.len());
     assert!(EmergencyKey::open(decoy, PASS.into()).is_ok());
-    // Only share 4 goes in a code, with a version 3 sealed share.
+    // Only share 4 goes in a code, with a whole sealed share.
     assert!(seal_emergency_code(&shares[&5], sealed, PASS.into(), "main".into()).is_err());
     assert!(seal_emergency_code(
         &shares[&4],
-        emergency_decoy_sealed(false),
+        emergency_decoy_sealed()[..40].to_vec(),
         PASS.into(),
         "main".into()
     )
@@ -386,7 +379,6 @@ fn a_new_one_device_vault_is_version_3_and_restores_from_its_code_and_key() {
             panic!("the code and the key restore the backup");
         };
         assert_eq!((r.key.device_id(), r.spare.device_id()), (4, 5));
-        assert!(r.key.is_v3() && r.vault.is_v3());
         assert_eq!(r.vault.to_bytes().unwrap(), made.vault.to_bytes().unwrap());
         let backup = r.unlocked.open_backup(&r.vault, head.clone()).unwrap();
         assert_eq!(hosts(&r.unlocked, &r.vault, &backup.log), ["site5.com"]);
@@ -405,7 +397,7 @@ fn a_new_one_device_vault_is_version_3_and_restores_from_its_code_and_key() {
         &vulti_core::emergency::ONE_DEVICE_MEMBERS,
         new_keys_finalize,
     );
-    assert!(new[&1].is_one_device() && new[&1].is_v3());
+    assert!(new[&1].is_one_device());
     let u = unlock(&r.vault, &new[&1], &new[&4]).unwrap();
     assert_eq!(hosts(&u, &r.vault, &log), ["site5.com"]);
     assert!(opened.share_for(&new[&1]).is_err());
@@ -423,9 +415,9 @@ fn a_new_one_device_vault_is_version_3_and_restores_from_its_code_and_key() {
 }
 
 #[test]
-fn a_version_1_key_does_not_restore_a_version_3_backup() {
+fn another_vaults_keys_do_not_restore_a_backup() {
     let context = b"mixed".to_vec();
-    let one_device = |v3: bool| {
+    let one_device = || {
         set_up(
             vulti_core::emergency::ONE_DEVICE_MEMBERS
                 .iter()
@@ -434,14 +426,13 @@ fn a_version_1_key_does_not_restore_a_version_3_backup() {
                         id,
                         context.clone(),
                         &vulti_core::emergency::ONE_DEVICE_MEMBERS,
-                        v3,
                     )
                     .unwrap()
                 })
                 .collect(),
         )
     };
-    let (new, old) = (one_device(true), one_device(false));
+    let (new, old) = (one_device(), one_device());
     let made = create_vault_unlocked(&new[&1]).unwrap();
     let head = made
         .unlocked

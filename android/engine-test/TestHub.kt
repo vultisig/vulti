@@ -340,7 +340,7 @@ class TestHub(val name: String) {
                     try { when (m.type) {
                         "summary" -> {
                             if (awaitingSummary) { awaitingSummary = false; summaryDuringBlob = inProgress != null }
-                            // In parts that each fit a frame, as the apps send them (a version 3 vault's records are bigger).
+                            // In parts that each fit a frame, as the apps send them (a vault's records are big).
                             synchronized(logLock) { log.deltaPartsFor(m.bytes("summary"), (MAX_FRAME / 2).toULong()) }
                                 .forEach { p.send(mapOf("t" to "delta", "delta" to B64.encode(it))) }
                         }

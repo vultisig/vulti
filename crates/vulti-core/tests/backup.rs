@@ -1,9 +1,8 @@
 //! Encrypted backups (`vulti_core::backup`).
 
-use vulti_core::vault::GroupPublic;
 mod common;
 
-use common::{login, reshare, save, shares, unlock};
+use common::{create, dkg_k, login, reshare, save, shares, unlock, MEMBERS};
 use vulti_core::backup::{self, BackupBlob, PREAMBLE_LEN};
 use vulti_core::blob::{open_file, seal_file, FileRef};
 use vulti_core::rng::OsRng;
@@ -14,7 +13,7 @@ use vulti_core::Error;
 thread_local! {
     /// Any threshold key: these tests restore into a vault that is open,
     /// never on a new device, so the public part is not used.
-    static ANY_P: p256::PublicKey = shares()[0].public.group_public;
+    static ANY_P: p384::PublicKey = shares()[0].public.group_public;
 }
 
 fn entries(
@@ -49,7 +48,7 @@ fn file(
     let mut out = u
         .backup_header(
             vault,
-            &GroupPublic::V1(ANY_P.with(|p| *p)),
+            &ANY_P.with(|p| *p),
             log,
             &list,
             true,
@@ -65,8 +64,8 @@ fn file(
 
 #[test]
 fn restore_merges_without_overwriting_newer_edits() {
-    let s = shares();
-    let (vault, u) = VaultPublic::create_unlocked(&s[0].public.group_public, &mut OsRng).unwrap();
+    let (s, k) = dkg_k(&MEMBERS);
+    let (vault, u) = create(&s, &k);
     let mut log = VaultLog::default();
     save(
         &vault,
@@ -123,8 +122,8 @@ fn restore_merges_without_overwriting_newer_edits() {
 
 #[test]
 fn restore_brings_back_a_lost_log_and_its_files_after_a_reshare() {
-    let s = shares();
-    let (vault, u) = VaultPublic::create_unlocked(&s[0].public.group_public, &mut OsRng).unwrap();
+    let (s, k) = dkg_k(&MEMBERS);
+    let (vault, u) = create(&s, &k);
     let mut log = VaultLog::default();
     save(&vault, &u, &mut log, &login("a", "a.com", "me", "pw", 10));
     let data = b"the file".to_vec();
@@ -177,8 +176,8 @@ fn restore_brings_back_a_lost_log_and_its_files_after_a_reshare() {
 
 #[test]
 fn a_backup_reveals_nothing_and_opens_only_in_its_own_vault() {
-    let s = shares();
-    let (vault, u) = VaultPublic::create_unlocked(&s[0].public.group_public, &mut OsRng).unwrap();
+    let (s, k) = dkg_k(&MEMBERS);
+    let (vault, u) = create(&s, &k);
     let mut log = VaultLog::default();
     save(
         &vault,
@@ -194,8 +193,8 @@ fn a_backup_reveals_nothing_and_opens_only_in_its_own_vault() {
     assert_eq!(&backup_file[..8], b"VULTIBAK");
 
     // Another vault (its own unlocked session), or this vault's decoy, cannot open it.
-    let t = shares();
-    let (other, ou) = VaultPublic::create_unlocked(&t[0].public.group_public, &mut OsRng).unwrap();
+    let (t, k) = dkg_k(&MEMBERS);
+    let (other, ou) = create(&t, &k);
     assert_eq!(
         ou.open_backup(&other, &backup_file).unwrap_err(),
         Error::OtherVault
@@ -224,16 +223,8 @@ fn a_backup_reveals_nothing_and_opens_only_in_its_own_vault() {
         .is_err());
     // Writing one needs this vault's own session.
     assert_eq!(
-        ou.backup_header(
-            &vault,
-            &GroupPublic::V1(ANY_P.with(|p| *p)),
-            &log,
-            &[],
-            true,
-            1,
-            &mut OsRng
-        )
-        .unwrap_err(),
+        ou.backup_header(&vault, &ANY_P.with(|p| *p), &log, &[], true, 1, &mut OsRng)
+            .unwrap_err(),
         Error::OtherVault
     );
 
@@ -244,8 +235,8 @@ fn a_backup_reveals_nothing_and_opens_only_in_its_own_vault() {
 
 #[test]
 fn damaged_or_foreign_files_are_refused() {
-    let s = shares();
-    let (vault, u) = VaultPublic::create_unlocked(&s[0].public.group_public, &mut OsRng).unwrap();
+    let (s, k) = dkg_k(&MEMBERS);
+    let (vault, u) = create(&s, &k);
     let mut log = VaultLog::default();
     save(&vault, &u, &mut log, &login("a", "a.com", "me", "pw", 10));
     let good = file(&vault, &u, &log, &[], 12);
@@ -306,7 +297,7 @@ fn damaged_or_foreign_files_are_refused() {
         assert!(u
             .backup_header(
                 &vault,
-                &GroupPublic::V1(ANY_P.with(|p| *p)),
+                &ANY_P.with(|p| *p),
                 &log,
                 &[bad],
                 true,
@@ -322,7 +313,7 @@ fn damaged_or_foreign_files_are_refused() {
     assert!(u
         .backup_header(
             &vault,
-            &GroupPublic::V1(ANY_P.with(|p| *p)),
+            &ANY_P.with(|p| *p),
             &log,
             &[twice.clone(), twice],
             true,
@@ -334,19 +325,11 @@ fn damaged_or_foreign_files_are_refused() {
 
 #[test]
 fn files_can_be_left_out() {
-    let s = shares();
-    let (vault, u) = VaultPublic::create_unlocked(&s[0].public.group_public, &mut OsRng).unwrap();
+    let (s, k) = dkg_k(&MEMBERS);
+    let (vault, u) = create(&s, &k);
     let log = VaultLog::default();
     let head = u
-        .backup_header(
-            &vault,
-            &GroupPublic::V1(ANY_P.with(|p| *p)),
-            &log,
-            &[],
-            false,
-            5,
-            &mut OsRng,
-        )
+        .backup_header(&vault, &ANY_P.with(|p| *p), &log, &[], false, 5, &mut OsRng)
         .unwrap();
     let opened = u.open_backup(&vault, &head).unwrap();
     assert!(!opened.with_files);

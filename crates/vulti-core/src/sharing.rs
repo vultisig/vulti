@@ -19,7 +19,7 @@ use crate::error::{Error, Result};
 use crate::group::{check_ids, id_scalar, lagrange_at_zero, DeviceId, VaultCurve};
 use p256::elliptic_curve::group::Group;
 use p256::elliptic_curve::Field;
-use p256::NistP256;
+use p384::NistP384;
 use rand_core::CryptoRng;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -31,7 +31,7 @@ const POK_DST: &[u8] = b"vulti/dkg-pok/v1";
 /// attacks during DKG).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(bound = "")]
-pub struct SchnorrProof<C: VaultCurve = NistP256> {
+pub struct SchnorrProof<C: VaultCurve = NistP384> {
     pub r: C::Public,
     pub s: C::Scalar,
 }
@@ -39,7 +39,7 @@ pub struct SchnorrProof<C: VaultCurve = NistP256> {
 /// Public part of a dealing, broadcast to every member.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(bound = "")]
-pub struct Dealing<C: VaultCurve = NistP256> {
+pub struct Dealing<C: VaultCurve = NistP384> {
     pub dealer: DeviceId,
     /// Commitments to the polynomial coefficients, constant term first.
     pub commitments: Vec<C::Public>,
@@ -48,7 +48,7 @@ pub struct Dealing<C: VaultCurve = NistP256> {
 }
 
 /// Private part of a dealing. Kept by the dealer until shares are sent.
-pub struct DealerSecret<C: VaultCurve = NistP256> {
+pub struct DealerSecret<C: VaultCurve = NistP384> {
     coeffs: Vec<C::Scalar>,
 }
 
@@ -73,7 +73,7 @@ impl<C: VaultCurve> Drop for DealerSecret<C> {
 /// Public description of the current sharing. Safe to store and sync.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(bound = "")]
-pub struct PublicShares<C: VaultCurve = NistP256> {
+pub struct PublicShares<C: VaultCurve = NistP384> {
     /// Incremented on every reshare. Shares from different epochs don't mix.
     pub epoch: u32,
     pub threshold: u8,
@@ -86,7 +86,7 @@ pub struct PublicShares<C: VaultCurve = NistP256> {
 /// One device's share of the vault key. Store in the hardware-backed keychain.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(bound = "")]
-pub struct KeyShare<C: VaultCurve = NistP256> {
+pub struct KeyShare<C: VaultCurve = NistP384> {
     pub id: DeviceId,
     pub(crate) secret: C::Scalar,
     pub public: PublicShares<C>,
@@ -97,9 +97,9 @@ pub struct KeyShare<C: VaultCurve = NistP256> {
     /// longer opens anything.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sealed_key: Option<Vec<u8>>,
-    /// A version 3 vault: this member's share `k_j` of the Shamir key `k`
-    /// (docs/PQ-HYBRID.md 5.3, [`crate::pq_share`]). Goes wherever the
-    /// share goes; never published. None in a version 1 vault.
+    /// This member's share `k_j` of the Shamir key `k` (docs/PQ-HYBRID.md
+    /// 5.3, [`crate::pq_share`]). Goes wherever the share goes; never
+    /// published. None only between a DKG and [`KeyShare::with_pq`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pq: Option<p256::Scalar>,
 }
@@ -114,7 +114,7 @@ impl<C: VaultCurve> Drop for KeyShare<C> {
 }
 
 impl<C: VaultCurve> KeyShare<C> {
-    /// This share with `k_j` beside it (a version 3 vault).
+    /// This share with `k_j` beside it.
     pub fn with_pq(mut self, k: p256::Scalar) -> Self {
         self.pq = Some(k);
         self
@@ -172,7 +172,7 @@ pub fn dkg_deal(
     context: &[u8],
     rng: &mut impl CryptoRng,
 ) -> Result<(DealerSecret, Dealing)> {
-    dkg_deal_on::<NistP256>(dealer, threshold, context, rng)
+    dkg_deal_on::<NistP384>(dealer, threshold, context, rng)
 }
 
 /// [`dkg_deal`] on a chosen curve.

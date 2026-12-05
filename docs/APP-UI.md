@@ -1376,8 +1376,8 @@ checked, then the vault opens, the backup's files are restored, and the
 list shows (the old code and key stop working). A refusal shows on the other
 key's screen. Refused: "These keys weren't made together" (two
 keys of different epochs), "This backup isn't from this vault" (the keys
-don't open it), "This file is not a Vulti backup", "This backup is from an
-older Vulti and can't be restored on a new device" (version 1).
+don't open it), "This file is not a Vulti backup", "This backup is from a version
+of Vulti this one can't read" (any version but 2).
 
 ## One-time-code setup links (otpauth://)
 

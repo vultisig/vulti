@@ -2068,6 +2068,7 @@ name = "vulti-host"
 version = "0.1.0"
 dependencies = [
  "hex",
+ "p256",
  "rand_core 0.10.1",
  "serde",
  "serde_json",
