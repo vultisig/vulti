@@ -110,6 +110,9 @@ import uniffi.vulti_ffi.SaveResolution
 
 // ------------------------------------------------------------- vault list
 
+/** Above the decoy list, and in its help: what holding Get does. */
+internal const val DECOY_GET_LINE = "Hold Get while locked to find only what the decoy shows."
+
 @Composable
 internal fun VaultList(state: UiState, a: Actions) {
     val all = state.entries
@@ -193,6 +196,10 @@ internal fun VaultList(state: UiState, a: Actions) {
             // One top row: the pill and its (?), then "with me" and the Passwords | Files switch at the right end.
             if (state.ready) DecoyPill(state.vaultName ?: "", state.decoyOnly, state.sharedOnly,
                 if (withMe) state.withMeOnly else null, a)
+            // How what is listed here is got while locked: holding Get.
+            if (state.ready && state.decoyOnly && !(withMe && state.withMeOnly)) Text(DECOY_GET_LINE,
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             if (!empty || (withMe && state.withMeOnly)) SearchField(state.query, a)
             when {
                 // Until the first list is made; and while not ready, only if the vault shows nothing yet.

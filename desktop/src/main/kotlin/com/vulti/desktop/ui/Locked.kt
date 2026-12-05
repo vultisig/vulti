@@ -42,6 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Modifier
@@ -76,14 +77,17 @@ import uniffi.vulti_ffi.FoundLogin
 
 // ------------------------------------------------------------- locked home
 
-/** The top of the home: the logo, the name and what Vulti is for, with How Vulti works beside it. */
+/**
+ * The top of the home: the logo, the name and what Vulti is for, with How Vulti works beside it.
+ * Got it on that help: its (?) is gone, and so is the line beside it.
+ */
 @Composable
 private fun Brand(a: DesktopActions) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         VultiMark(Modifier.size(64.dp))
         Text("VULTI", style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = 4.sp),
             color = MaterialTheme.colorScheme.onSurface)
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        if (!HelpDone.isDone(Help.INTRO)) Row(verticalAlignment = Alignment.CenterVertically) {
             Hint("A private vault for passwords, files and 2FA codes", Modifier.weight(1f, fill = false))
             HelpButton(Help.INTRO, a)
         }
@@ -104,6 +108,27 @@ fun LockedHome(s: Screen.Home, state: UiState, a: DesktopActions) {
     val current = site.trim().equals(asked, ignoreCase = true)
     val showingResult = current && (s.found != null || s.notFound != null)
     val get = { if (site.isNotBlank() && !showingResult) { focus.clearFocus(); a.get(site) } }
+    // Get held searches what the decoy vault shows (docs/APP-UI.md "Locked home"), so a Get
+    // someone watches answers as the decoy will. The click its release makes is not a Get too.
+    val getPress = remember { MutableInteractionSource() }
+    val holdMs = androidx.compose.ui.platform.LocalViewConfiguration.current.longPressTimeoutMillis
+    var held by remember { mutableStateOf(false) }
+    val getHeld by androidx.compose.runtime.rememberUpdatedState {
+        if (site.isNotBlank() && !showingResult) { focus.clearFocus(); a.get(site, decoy = true) }
+    }
+    LaunchedEffect(getPress) {
+        var hold: kotlinx.coroutines.Job? = null
+        getPress.interactions.collect { i ->
+            when (i) {
+                is androidx.compose.foundation.interaction.PressInteraction.Press -> {
+                    held = false
+                    hold = launch { kotlinx.coroutines.delay(holdMs); held = true; getHeld() }
+                }
+                else -> hold?.cancel()
+            }
+        }
+    }
+    val getClicked = { if (held) held = false else get() }
     // Get in use (something typed or a result showing; not focus, which the field can hold from
     // launch): everything but the field and Get steps aside.
     val usingGet = site.isNotEmpty() || showingResult
@@ -139,7 +164,7 @@ fun LockedHome(s: Screen.Home, state: UiState, a: DesktopActions) {
                         if (state.unsynced > 0 && !usingGet) UnsyncedLabel(state.unsynced, a)
                         // What the other devices changed since this computer last had the vault; a click unlocks.
                         if (state.news > 0 && !usingGet) NewsLabel(state.news, a)
-                        GetRow(site, { site = it }, get, showingResult, usingGet, a, state.getting, state.hasOwnVault)
+                        GetRow(site, { site = it }, get, getClicked, getPress, showingResult, usingGet, a, state.getting, state.hasOwnVault)
                     }
                 }
                 if (problem == null && state.hasMain) {
@@ -289,14 +314,14 @@ private fun UnsyncedGroup(changes: List<UnsyncedChange>, lines: List<String>) {
 
 /** Get: the biggest field and the filled button, since it is what the home is for. */
 @Composable
-private fun GetRow(site: String, onSite: (String) -> Unit, get: () -> Unit, showingResult: Boolean, usingGet: Boolean, a: DesktopActions,
+private fun GetRow(site: String, onSite: (String) -> Unit, get: () -> Unit, getClicked: () -> Unit, getPress: MutableInteractionSource, showingResult: Boolean, usingGet: Boolean, a: DesktopActions,
                    getting: Boolean = false, ownVault: Boolean = true) {
     Row(Modifier.widthIn(max = 520.dp), verticalAlignment = Alignment.CenterVertically) {
         CapsuleField(site, onSite, "Site, e.g. bank", Icons.Search, Modifier.weight(1f), tag = "get", onSubmit = get,
             trailing = if (site.isEmpty()) null else ({ IconButton(onClick = { onSite("") }) { Icon(Icons.Close, contentDescription = "Clear") } }))
         Spacer(Modifier.width(8.dp))
         // Greyed while this site's result is showing: it has already been got.
-        Button(onClick = get, enabled = site.isNotBlank() && !showingResult && !getting, modifier = Modifier.height(56.dp).testTag("getButton")) {
+        Button(onClick = getClicked, enabled = site.isNotBlank() && !showingResult && !getting, interactionSource = getPress, modifier = Modifier.height(56.dp).testTag("getButton")) {
             // A spinner in place of the word while the Get runs.
             Box(contentAlignment = Alignment.Center) {
                 Text("Get", style = MaterialTheme.typography.titleMedium, modifier = Modifier.graphicsLayer { alpha = if (getting) 0f else 1f })

@@ -217,6 +217,10 @@ class QuickTier(
     private var wanted: List<Entry>? = null
     /** The entry ids in Recent for [wanted]: marked in the store, so a locked Get lists them first with the Recent icon. */
     private var wantedRecent: List<String> = emptyList()
+    /** The ids of the logins that show in the decoy vault, for [wanted]: the decoy's store holds only these. */
+    private var wantedDecoy: Set<String> = emptySet()
+    /** [wantedDecoy] as the decoy's store was last built this unlock. */
+    private var builtDecoy: Set<String>? = null
 
     /** Stats for tests: number of rebuilds done. */
     @Volatile var rebuilds = 0
@@ -330,6 +334,28 @@ class QuickTier(
         if (opened.isNotEmpty()) rebuildAfter(opened)
         // Recent first (a stable sort: each store's own order after that).
         return recentOrder(own + shared, { it.site }, { it.username }, { it.recent }, { it.copy(recent = true) }).also {
+            throttle?.record(it.isNotEmpty())
+            note("get", query, it)
+        }
+    }
+
+    /**
+     * Get held: [find], but in what the decoy vault shows (and the
+     * logins shared with this device, which show the same in either vault).
+     * So a Get someone watches answers as the decoy will once it is unlocked.
+     * No Recent marks or order from locked uses: those follow the real vault.
+     * Recorded as a Get. One approval, one key operation.
+     */
+    fun findDecoy(site: String): List<FoundLogin> {
+        val query = getQuery(site) ?: return emptyList()
+        if (!canGet()) return emptyList()
+        allowed()
+        synchronized(this) { takeApproval() }
+        settled()
+        val own = if (!vaults.hasMain()) emptyList() else
+            (vaults.loadDecoyQuick()?.let { QuickStore.fromBytes(it) } ?: QuickStore()).findWithFiles(Limited(key, 1), query)
+        val shared = loadShared()?.findWithFiles(Limited(storeKey(true), 1), query)?.map { it.copy(shared = true) }.orEmpty()
+        return (own.map { it.copy(recent = false) } + shared.map { it.copy(recent = false) }).also {
             throttle?.record(it.isNotEmpty())
             note("get", query, it)
         }
@@ -704,11 +730,13 @@ class QuickTier(
         val byUse = byRecent(entries, recent)
         // This device's piece of each code, never a whole one (SPEC.md 6.23).
         val ordered = if (main && session != null) session.codePieces(byUse) else byUse
+        // What the decoy vault shows: Get held searches only these (findDecoy).
+        val decoy = if (main && session != null) try { session.decoyIds() } catch (e: Exception) { emptySet() } else emptySet()
         synchronized(this) {
             if (main) { lastEntries = entries; lastSession = session; lastRecent = recent }
-            wanted = if (!main || built == signature(ordered, recent.keys)) null else ordered
+            wanted = if (!main || (built == signature(ordered, recent.keys) && builtDecoy == decoy)) null else ordered
             keyRefused = false
-            if (wanted != null) wantedRecent = recent.keys.toList()
+            if (wanted != null) { wantedRecent = recent.keys.toList(); wantedDecoy = decoy }
             if (main && session != null && session !== memoSession) {
                 memoSession = session
                 memo.clear()
@@ -874,11 +902,11 @@ class QuickTier(
         settled()
         try { takeUses() } catch (e: Exception) {}
         var noKey = false
-        val (entries, recent) = synchronized(this) {
+        val (entries, recent, decoyIds) = synchronized(this) {
             val w = wanted ?: return false
             // A store with nothing to seal (a new, empty vault) needs no key: it is built at any time.
             if (needsKey(w) && (approvedAt == 0L || clockMs() - approvedAt > authWindowMs)) noKey = true
-            w to wantedRecent
+            Triple(w, wantedRecent, wantedDecoy)
         }
         val sites = slotNames(entries)
         val (memo, session) = synchronized(this) { memo to memoSession }
@@ -892,12 +920,20 @@ class QuickTier(
         } finally {
             building = false
         }
+        // The decoy's store: its sites are the vault's own, so the memo answers them all
+        // (no key operation). No Recent marks: those are the real vault's.
+        val decoy = entries.filter { it.id in decoyIds }
+        val decoyStore = try {
+            QuickStore.rebuildRanked(Limited(key, 0), memo, decoy, emptyList(), decoysFor(slotNames(decoy)).toUInt())
+        } catch (e: Exception) { null }
         saveMemo(memo, session)
         vaults.saveQuick(fresh.toBytes())
+        decoyStore?.let { vaults.saveDecoyQuick(it.toBytes()) }
         markBuilt(false)
         vaults.savePasskeys(passkeyIdentities(entries))
         synchronized(this) {
             built = signature(entries, recent)
+            builtDecoy = if (decoyStore != null) decoyIds else null
             if (wanted === entries) wanted = null
             // Noted meanwhile with the same contents (a sync that changed nothing): nothing to do.
             else if (wanted?.let { signature(it, wantedRecent) } == built) wanted = null
@@ -914,6 +950,7 @@ class QuickTier(
     fun locked() {
         wanted = null
         built = null
+        builtDecoy = null
         lastEntries = null
         lastSession = null
         memo.clear()

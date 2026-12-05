@@ -34,6 +34,7 @@ import com.vulti.desktop.core.Screen
 import com.vulti.desktop.core.UiState
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class UiFlowTest {
@@ -77,6 +78,38 @@ class UiFlowTest {
         mainClock.advanceTimeBy(300)
         onNodeWithText("Get").assertIsEnabled().performClick()
         assertTrue("get:bank" in fake.calls)
+        assertFalse("get-decoy:bank" in fake.calls)
+    }
+
+    @Test
+    fun holdingGetSearchesTheDecoy() = uiTest(Fixtures.locked) { fake ->
+        onNodeWithTag("get").performTextInput("bank")
+        mainClock.advanceTimeBy(300)
+        onNodeWithTag("getButton").performTouchInput { down(center) }
+        mainClock.advanceTimeBy(1000)
+        onNodeWithTag("getButton").performTouchInput { up() }
+        mainClock.advanceTimeBy(300)
+        assertTrue("get-decoy:bank" in fake.calls, fake.calls.toString())
+        // Its release is not a Get too.
+        assertFalse("get:bank" in fake.calls, fake.calls.toString())
+    }
+
+    @Test
+    fun theDecoyPillSaysHowToGetIt() = uiTest(Fixtures.unlocked()) { fake ->
+        onNodeWithText("Hold Get while locked to find only what the decoy shows.").assertDoesNotExist()
+        onNodeWithTag("pill-DECOY").performClick()
+        mainClock.advanceTimeBy(300)
+        onNodeWithText("Hold Get while locked to find only what the decoy shows.").assertExists()
+    }
+
+    @Test
+    fun gotItOnHowVultiWorksHidesTheLineUnderTheLogo() = uiTest(Fixtures.locked) { fake ->
+        HelpDone.useMemory()
+        onNodeWithText("A private vault for passwords, files and 2FA codes").assertExists()
+        HelpDone.set(Help.INTRO)
+        mainClock.advanceTimeBy(300)
+        onNodeWithText("A private vault for passwords, files and 2FA codes").assertDoesNotExist()
+        HelpDone.useMemory()
     }
 
     @Test

@@ -65,6 +65,7 @@ enum HelpTopic: String, Identifiable {
         case .decoy: [
             HelpPanel("Choose what the decoy shows with Add to decoy.", Draw.decoyRows),
             HelpPanel("Any other vault name opens the decoy. It looks like a real vault.", Draw.decoyOpens),
+            HelpPanel(Draw.decoyGetLine, Draw.decoyGet),
         ]
         case .sharing: [
             HelpPanel("Choose what to share with Share, or Share all in Settings.", Draw.sharedRows),
@@ -708,6 +709,20 @@ enum Draw {
         s.text("looks real", CGPoint(x: 272, y: 71), size: 10.5, color: s.muted)
     }
 
+    /// Get held while locked: only what the decoy shows.
+    static let decoyGetLine = "Hold Get while locked to find only what the decoy shows."
+
+    static func decoyGet(_ s: Sketch) {
+        let button = CGRect(x: 24, y: 52, width: 72, height: 38)
+        s.rect(button, radius: 19, fill: s.gold)
+        s.text("Get", CGPoint(x: button.midX, y: button.midY), size: 13, color: s.paper, weight: .semibold)
+        s.text("hold", CGPoint(x: 116, y: 71), size: 11, color: s.gold, weight: .semibold)
+        s.step(CGPoint(x: 134, y: 71), CGPoint(x: 158, y: 71))
+        let card = CGRect(x: 168, y: 28, width: 136, height: 86)
+        s.rect(card, radius: 12, fill: s.paper)
+        s.rows(card.insetBy(dx: 12, dy: 10), count: 2, tags: [0, 1])
+    }
+
     // 8. Sharing
 
     static func sharedRows(_ s: Sketch) {
@@ -759,16 +774,21 @@ struct VultiMark: View {
 }
 
 /// The top of the home screen: the logo, the name and what Vulti is for,
-/// with How Vulti works beside it.
+/// with How Vulti works beside it. Got it on that help: its (?) is gone,
+/// and so is the line beside it.
 struct Brand: View {
+    @AppStorage(HelpDone.key(.howItWorks)) private var helpDone = false
+
     var body: some View {
         VStack(spacing: 10) {
             VultiMark().frame(width: 64, height: 64).accessibilityHidden(true)
             Text("VULTI").font(.largeTitle.weight(.bold)).tracking(4).foregroundStyle(Palette.onSurface)
+            if !helpDone {
             HStack(spacing: 2) {
                 Text("A private vault for passwords, files and 2FA codes")
                     .font(.subheadline).foregroundStyle(Palette.onSurfaceVariant).multilineTextAlignment(.center)
                 HelpButton(topic: .howItWorks)
+            }
             }
         }
     }

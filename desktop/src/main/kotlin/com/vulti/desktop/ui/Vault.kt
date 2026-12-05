@@ -159,6 +159,7 @@ fun VaultList(state: UiState, a: DesktopActions) {
                     empty -> {
                         // The top row stays: the switch to the Files side is on it.
                         FilterPill(state.vaultName ?: "", state.pill, a)
+                        DecoyGetLine(state.pill)
                         EmptyVault()
                     }
                     else -> PasswordRows(state, a)
@@ -180,10 +181,18 @@ fun VaultList(state: UiState, a: DesktopActions) {
     }
 }
 
+/** Above the decoy list: how what it lists is got while locked, holding Get. */
+@Composable
+private fun DecoyGetLine(pill: Pill) {
+    if (pill == Pill.DECOY) Hint("Hold Get while locked to find only what the decoy shows.",
+        Modifier.padding(horizontal = Gutter).padding(top = 4.dp), align = TextAlign.Start)
+}
+
 /** The Passwords side: the pill, the search, pending saves, the rows. */
 @Composable
 private fun PasswordRows(state: UiState, a: DesktopActions) {
     FilterPill(state.vaultName ?: "", state.pill, a)
+    DecoyGetLine(state.pill)
     SearchField(state.query, a)
     // Long lists (docs/APP-UI.md): Recent, letter sections or tiles, site rows; otherwise one flat list.
     val long = isLongList(state.sort, state.query, wholeVault = state.pill == Pill.ALL)

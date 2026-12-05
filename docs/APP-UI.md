@@ -77,7 +77,9 @@ screen says which of the two is open.
   (see "Sharing"); `decoy` only what is in the decoy; `with me` the sites
   shared with this device. Search and sort apply within each. The (?)
   beside it follows the pill: Your vault, Sharing (`shared`, `with me`) or
-  The decoy vault.
+  The decoy vault. With `decoy` chosen, one quiet line under the pill:
+  "Hold Get while locked to find only what the decoy shows." The decoy vault's help ends with the
+  same line.
 - **Row label**: an item that is in the decoy has a small "decoy" pill on
   its row.
 - **Add / remove**: swipe a row (Mac: right-click) for **Add to decoy** /
@@ -349,6 +351,12 @@ Unlock: Add vault takes its place (Apple devices and Android).
   spinner takes the place of the word Get until the answer shows. A bare
   name ("bank") returns every login whose site has that name (bank.com,
   bank.co.uk); a full host ("bank.com") returns that site only.
+  - **Holding Get** (half a second; a phone ticks) searches only what
+    the decoy vault shows, and the logins shared with this device, from
+    the decoy's own quick store (APP-PROTOCOL.md "The decoy vault"). It
+    looks and is recorded exactly like a Get. So someone who makes the
+    user Get a site and then unlock finds the same answer in the decoy.
+    The release of a hold is not a Get too; a tap is a Get at once.
   - Found: one login shows as its card: username and password (password
     masked, with reveal) each with a **Copy** button. Several show as a
     list of usernames only (the site under each when they differ, and
@@ -1418,7 +1426,7 @@ in code in the app's gold, with the same words on every platform.
 
 | Sheet | Where the (?) is |
 |---|---|
-| How Vulti works | Locked home, top right. Opens by itself the first time. |
+| How Vulti works | Beside the line under the logo ("A private vault for passwords, files and 2FA codes"). Opens by itself the first time. Got it hides the line too. |
 | Unlocking | Beside the hint under Unlock. |
 | While locked | Beside Get. |
 | Filling in browsers | Settings, AutoFill. Opens by itself after the first unlock on each device. |

@@ -451,6 +451,13 @@ interface DeviceStore {
     fun loadQuickMemo(): ByteArray? = null
     fun saveQuickMemo(bytes: ByteArray?) {}
     /**
+     * The decoy's quick store: built like [loadQuick] from only the logins that
+     * show in the decoy vault, at each real unlock. Get held
+     * searches it instead. Null: none yet.
+     */
+    fun loadDecoyQuick(): ByteArray? = null
+    fun saveDecoyQuick(bytes: ByteArray?) {}
+    /**
      * Logins copied from a locked Get ([Vaults.addUse]): sealed notes to the
      * quick key, read and emptied at the main vault's next unlock. Null: none.
      */
@@ -910,6 +917,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
             files.deleteAllSlots()
             files.saveMain(null)
             files.saveQuick(null)
+            files.saveDecoyQuick(null)
             files.saveMainRoster(null)
             files.saveMainLog(null)
             files.saveInboxLog(null)
@@ -1010,6 +1018,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         synchronized(files) {
             if (isMain(vault)) return
             files.saveQuick(null)
+            files.saveDecoyQuick(null)
             files.savePasskeys(null)
             files.saveMain(vault)
             files.saveMainRoster(null)
@@ -1027,6 +1036,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
     fun clearMain() = synchronized(files) {
         files.saveMain(null)
         files.saveQuick(null)
+        files.saveDecoyQuick(null)
         files.saveMainRoster(null)
         files.saveMainLog(null)
         files.saveInboxLog(null)
@@ -1054,6 +1064,8 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
     fun lockedRecent(): ByteArray? = synchronized(files) { files.loadLockedRecent() }
     fun saveLockedRecent(bytes: ByteArray?) = synchronized(files) { files.saveLockedRecent(bytes) }
     fun saveQuickMemo(bytes: ByteArray?) = files.saveQuickMemo(bytes)
+    fun loadDecoyQuick(): ByteArray? = files.loadDecoyQuick()
+    fun saveDecoyQuick(bytes: ByteArray?) = files.saveDecoyQuick(bytes)
 
     /**
      * Locked Get's uses (APP-UI.md "Locked home", Get): each a login copied
@@ -1631,6 +1643,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         files.saveShared(main)
         files.loadQuick()?.let { files.saveSharedQuick(it) }
         files.saveQuick(null)
+        files.saveDecoyQuick(null)
         files.savePasskeys(null)
         files.saveMain(null)
     }

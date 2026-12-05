@@ -12,6 +12,9 @@ struct SharedContainer: Sendable {
     let dir: URL
 
     var quickURL: URL { dir.appendingPathComponent("quick.bin") }
+    /// The decoy's quick store: only what the decoy vault shows, for a
+    /// Get held (`QuickTier.findDecoy`). Written at real unlocks.
+    var decoyQuickURL: URL { dir.appendingPathComponent("quick-decoy.bin") }
     /// `Vault.toBytes()`: public, lets the extension seal a locked save.
     var vaultURL: URL { dir.appendingPathComponent("vault.bin") }
     /// Locked saves made in the extension, waiting for the app to add them
@@ -273,7 +276,7 @@ struct SharedContainer: Sendable {
     }
 
     func wipe() {
-        for u in [quickURL, vaultURL, inboxURL, activityURL, usesURL] { try? FileManager.default.removeItem(at: u) }
+        for u in [quickURL, decoyQuickURL, vaultURL, inboxURL, activityURL, usesURL] { try? FileManager.default.removeItem(at: u) }
         clearSyncFiles()
     }
 

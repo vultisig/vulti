@@ -597,6 +597,16 @@ answer once a device has a vault.
   the new ids into the decoy vault's log); `mirror` leaves that record alone.
   None of the three steps above runs in the decoy vault. It is never the
   main vault, so Get, Add, Fill and Save and the quick store never use it.
+- **The decoy's quick store.** Beside the main vault's quick store the
+  device keeps `quick-decoy.bin`: a quick store rebuilt with it, at every
+  rebuild while the real vault is unlocked (and whenever `contents.decoy.ids`
+  changes), from only the entries whose ids are in `contents.decoy.ids`.
+  Its sites are the vault's own, so the key memo answers them: no extra
+  key operation. Holding Get searches it (with the shared logins'
+  store) instead of the main one, and records a `get` like any Get; it
+  carries no Recent marks. Locked Adds and automatic sync never change
+  it, so it follows the decoy as the last real unlock left it. Removed and
+  levelled with the main quick store.
   Other edits made in the decoy are
   allowed and are overwritten by the next real unlock.
 - **Deleting the vault** from the real vault removes the real slot and the

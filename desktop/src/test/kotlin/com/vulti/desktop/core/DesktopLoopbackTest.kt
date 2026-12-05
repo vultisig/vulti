@@ -129,6 +129,14 @@ class DesktopLoopbackTest : LoopbackHarness() {
         d.await("in decoy") { shown.id in it.decoyIds }
         lockBoth(d, a)
 
+        // Locked, holding Get finds only what the decoy shows; a click, everything.
+        d.model.get("hidden.com", decoy = true)
+        d.screen<Screen.Home>("decoy get: not in the decoy") { it.notFound == "hidden.com" }
+        d.model.get("shown.com", decoy = true)
+        assertEquals(listOf("shown.com"), d.screen<Screen.Home>("decoy get: in the decoy") { it.found?.site == "shown.com" }.found!!.logins.map { it.site })
+        d.model.get("hidden.com")
+        assertEquals(listOf("hidden.com"), d.screen<Screen.Home>("get: everything") { it.found?.site == "hidden.com" }.found!!.logins.map { it.site })
+
         // Any other name: the decoy vault, on both, looking the same.
         unlockHosted(d, a, name = "not my vault")
         val s = d.await("decoy contents") { it.ready && it.entries.isNotEmpty() }

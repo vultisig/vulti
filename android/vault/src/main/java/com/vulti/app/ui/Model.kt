@@ -154,7 +154,8 @@ interface Actions {
     /** Host: the typed vault name; then biometrics and the QR, whatever was typed. */
     fun unlock(name: String, error: (String) -> Unit)
 
-    fun get(site: String)
+    /** [decoy]: Get held, which searches what the decoy vault shows. */
+    fun get(site: String, decoy: Boolean = false)
     /** "<site> 2FA": approve, then the code from this device's piece and the other's. */
     fun showCode(host: String, username: String) {}
     /** A member's ask for a code (SPEC.md 6.30): Send code, after this device's approval. */

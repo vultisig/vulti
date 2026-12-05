@@ -168,7 +168,12 @@ actor QuickTier {
     func erase() {
         try? FileManager.default.removeItem(at: url)
         try? FileManager.default.removeItem(at: memoURL)
+        try? FileManager.default.removeItem(at: decoyURL)
     }
+
+    /// The decoy's store (`SharedContainer.decoyQuickURL`): what the decoy
+    /// vault shows, for Get held.
+    private var decoyURL: URL { url.deletingLastPathComponent().appendingPathComponent("quick-decoy.bin") }
 
     /// The key's answers of the last unlocked session, sealed to the vault
     /// (`QuickKeyMemo.seal`): a rebuild then asks the key only for new sites.
@@ -314,6 +319,29 @@ actor QuickTier {
         let r = try lookupFirst(grant, extra: extra, query: query) { try $0.findWithFiles(key: k, query: query) }
         kept = r.keptGrant
         let found = lockedFirst(Self.recentFirst(r.found, \.recent))
+        throttle?.record(found: !found.isEmpty)
+        note("get", query, found)
+        return found
+    }
+
+    /// Get held: `findWithFiles`, but in what the decoy vault
+    /// shows (and the logins shared with this device, the same in either
+    /// vault), so a Get someone watches answers as the decoy will once it
+    /// is unlocked. No Recent marks and no order from locked uses: those
+    /// follow the real vault. Recorded as a Get.
+    func findDecoy(site: String) async throws -> [FoundLogin]? {
+        let query = Sites.isBareName(site) ? Sites.clean(site) : Sites.lookupHost(site)
+        guard let query, !query.isEmpty else { return nil }
+        try allowed()
+        let grant = try await auth.authenticate(reason: "Get \(query)")
+        defer { grant.invalidate() }
+        await settled()
+        let k = key.provider(grant)
+        var stores: [(store: QuickStore, shared: Bool)] = [(load(decoyURL), false)]
+        stores += loadTagged().filter(\.shared)
+        let found = try stores.flatMap { s in
+            try s.store.findWithFiles(key: k, query: query).map { var f = $0; f.shared = s.shared; f.recent = false; return f }
+        }
         throttle?.record(found: !found.isEmpty)
         note("get", query, found)
         return found
@@ -694,8 +722,11 @@ actor QuickTier {
     /// no grant yet.
     /// `recent`: the entry ids in this device's Recent, marked in the store
     /// so a locked Get lists them first with the Recent icon.
+    /// `decoyIds`: the entries the decoy vault shows; the decoy's store
+    /// (for Get held) is written from them. Their sites are the
+    /// vault's own, so with `memo` it costs no key operation.
     func rebuild(entries: [Entry], session: SessionGrant, memo: QuickKeyMemo? = nil,
-                 unlocked: UnlockedVault? = nil, recent: [String] = []) async throws {
+                 unlocked: UnlockedVault? = nil, recent: [String] = [], decoyIds: Set<String>? = nil) async throws {
         let grant: AuthGrant
         if Self.quickSites(entries) == 0 {
             grant = AuthGrant(context: nil) // no key operation will run
@@ -704,6 +735,11 @@ actor QuickTier {
         }
         await settled()
         try rebuild(entries, grant, memo: memo, recent: recent)
+        if let decoyIds {
+            do { try Self.write(entries.filter { decoyIds.contains($0.id) }, key.provider(grant), memo: memo, to: decoyURL) } catch {
+                Log.net("decoy quick store: \(error)")
+            }
+        }
         if let memo, let unlocked { saveMemo(memo, unlocked) }
     }
 

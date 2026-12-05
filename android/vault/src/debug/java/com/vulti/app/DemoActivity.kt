@@ -125,7 +125,7 @@ class DemoActivity : ComponentActivity(), Detached {
         override fun startUnlock() = push(Screen.VaultName)
         // Whatever is typed leads to the code: the vault's name and any other name look the same.
         override fun unlock(name: String, error: (String) -> Unit) = show(Screen.ShowCode(DEMO_QR))
-        override fun get(site: String) {
+        override fun get(site: String, decoy: Boolean) {
             val q = site.trim().lowercase()
             val found = fakeEntries().filter { it.host == q || it.host.endsWith(".$q") }
             show(if (found.isEmpty()) Screen.Home(notFound = q) else Screen.Home(found = Found(q, found.map { FoundLogin(it.host, it.username, it.password) })))

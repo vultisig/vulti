@@ -267,7 +267,8 @@ final class UnlockedDevice: @unchecked Sendable {
 
     private func contentsChanged(_ c: VaultContents, _ missing: Set<String>) {
         let entriesChanged = lock.withLock { () -> Bool in
-            let changed = _state.contents.entries != c.entries || !firstContents
+            // What the decoy shows changed: its store (Get held) is rebuilt too.
+            let changed = _state.contents.entries != c.entries || _state.contents.decoy?.ids != c.decoy?.ids || !firstContents
             firstContents = true
             _state.loading = false
             _state.contents = c
@@ -544,7 +545,9 @@ final class UnlockedDevice: @unchecked Sendable {
         guard start else { return }
         Task.detached { [weak self] in
             while let self {
-                let (all, memo) = self.lock.withLock { (self._state.contents.entries, self.quickMemo) }
+                let (all, memo, decoyIds) = self.lock.withLock {
+                    (self._state.contents.entries, self.quickMemo, Set(self._state.contents.decoy?.ids ?? []))
+                }
                 self.update { $0.quickBuilding = true }
                 defer { self.update { $0.quickBuilding = false } }
                 // Logins copied from a locked Get go into Recent first, under
@@ -562,7 +565,7 @@ final class UnlockedDevice: @unchecked Sendable {
                     // code (SPEC.md 6.23); a code kept on one device stays whole.
                     let written = self.quickEntries(entries)
                     try await quick.rebuild(entries: written, session: self.grant, memo: memo,
-                                            unlocked: self.session.unlocked, recent: Array(recent.keys))
+                                            unlocked: self.session.unlocked, recent: Array(recent.keys), decoyIds: decoyIds)
                     self.lock.withLock { self.builtOrder = QuickTier.order(entries, recent: Set(recent.keys)) }
                     // No longer the main vault: what was just written goes.
                     // Otherwise the system lists this vault's passkeys.

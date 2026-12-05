@@ -42,6 +42,7 @@ class DesktopStore(val dir: Path) : DeviceStore {
     private val mainFile = dir.resolve("main.vault")
     private val quickFile = dir.resolve("quick.bin")
     private val quickMemoFile = dir.resolve("quick-memo.bin")
+    private val decoyQuickFile = dir.resolve("quick-decoy.bin")
     private val memberFile = dir.resolve("member.json")
     private val inboxDir = dir.resolve("inbox")
     private val blobsDir = dir.resolve("blobs")
@@ -96,7 +97,7 @@ class DesktopStore(val dir: Path) : DeviceStore {
         // A real unlock may write the activity box (the decoy's key and logins) and empties the uses, a decoy
         // unlock never: so they are levelled too.
         // The log copy and the inbox log too: a real unlock writes them, a decoy unlock never.
-        for (f in listOf(quickFile, activityFile, usesFile, lockedRecentFile, mainLogFile, inboxLogFile, peerActivityFile)) if (f.isRegularFile()) {
+        for (f in listOf(quickFile, decoyQuickFile, activityFile, usesFile, lockedRecentFile, mainLogFile, inboxLogFile, peerActivityFile)) if (f.isRegularFile()) {
             try { Fs.writeAtomic(f, Files.readAllBytes(f)) } catch (e: IOException) {}
             Fs.setTimes(f, now)
         }
@@ -162,6 +163,8 @@ class DesktopStore(val dir: Path) : DeviceStore {
 
     @Synchronized override fun loadQuickMemo(): ByteArray? = read(quickMemoFile)
     @Synchronized override fun saveQuickMemo(bytes: ByteArray?) = put(quickMemoFile, bytes)
+    @Synchronized override fun loadDecoyQuick(): ByteArray? = read(decoyQuickFile)
+    @Synchronized override fun saveDecoyQuick(bytes: ByteArray?) = put(decoyQuickFile, bytes)
 
     @Synchronized override fun loadMembership(): ByteArray? = read(memberFile)
     @Synchronized override fun saveMembership(bytes: ByteArray?) = put(memberFile, bytes)

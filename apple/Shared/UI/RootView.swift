@@ -583,6 +583,10 @@ struct LockedHome: View {
     @State private var addingItem: ItemKind?
     /// + File: the file picker is up; the picked file opens the locked file form.
     @State private var pickingFile = false
+    /// When Get was last held (a decoy Get): the tap its release makes is not a Get too.
+    @State private var heldAt: Date?
+    /// Counts holds of Get, for the tick under the finger.
+    @State private var holds = 0
 
     var body: some View {
         VStack(spacing: 20) {
@@ -603,9 +607,9 @@ struct LockedHome: View {
                         .keyboardType(.URL)
                         .submitLabel(.search)
                         #endif
-                        .onSubmit(get)
+                        .onSubmit { get() }
                     VStack(spacing: 10) {
-                        Button(action: get) {
+                        Button(action: getTapped) {
                             // A spinner in place of the word while the Get runs.
                             ZStack {
                                 Text("Get").opacity(busy ? 0 : 1)
@@ -618,6 +622,11 @@ struct LockedHome: View {
                             }
                         }
                             .buttonStyle(GetStyle())
+                            // Held: a Get of what the decoy vault shows (docs/APP-UI.md "Locked home").
+                            .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in getHeld() })
+                            #if os(iOS)
+                            .sensoryFeedback(.impact(weight: .medium), trigger: holds)
+                            #endif
                             .accessibilityLabel(busy ? "Getting" : "Get")
                             // Greyed while this site's result is showing: it has already been got.
                             .disabled(site.trimmingCharacters(in: .whitespaces).isEmpty || busy || result != nil)
@@ -811,13 +820,27 @@ struct LockedHome: View {
             .buttonStyle(WordStyle())
     }
 
-    private func get() {
+    /// A tap on Get: a Get, unless it is the release of a hold.
+    private func getTapped() {
+        if let h = heldAt, Date().timeIntervalSince(h) < 3 { heldAt = nil; return }
+        get()
+    }
+
+    /// Get held: a Get of what the decoy vault shows, so a Get someone
+    /// watches answers as the decoy will once unlocked.
+    private func getHeld() {
+        heldAt = Date()
+        holds += 1
+        get(decoy: true)
+    }
+
+    private func get(decoy: Bool = false) {
         let s = site.trimmingCharacters(in: .whitespaces)
         guard !s.isEmpty, !busy else { return }
         busy = true
         model.notice = nil
         Task {
-            let r = await model.get(s)
+            let r = await model.get(s, decoy: decoy)
             busy = false
             asked = s
             result = r

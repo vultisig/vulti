@@ -1440,14 +1440,16 @@ final class AppModel: ObservableObject {
 
     // MARK: quick tier (locked home)
 
-    /// Get: biometrics, then one quick-store lookup.
-    func get(_ site: String) async -> GetOutcome? {
+    /// Get: biometrics, then one quick-store lookup. `decoy`: Get held,
+    /// which searches what the decoy vault shows (`QuickTier.findDecoy`).
+    func get(_ site: String, decoy: Bool = false) async -> GetOutcome? {
         guard let quick else { return GetOutcome.none }
         // Mac member account: removed, or a changed package to open first.
         if leftIfRemoved() { return nil }
         let refresh = memberRefresh
         do {
-            guard let found = try await quick.findWithFiles(site: site, refresh: refresh), !found.isEmpty else {
+            let got = decoy ? try await quick.findDecoy(site: site) : try await quick.findWithFiles(site: site, refresh: refresh)
+            guard let found = got, !found.isEmpty else {
                 return GetOutcome.none
             }
             // Its piece of the code to the vault's devices that are here,

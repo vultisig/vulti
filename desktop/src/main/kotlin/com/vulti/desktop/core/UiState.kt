@@ -713,8 +713,11 @@ interface DesktopActions {
     /** "Paste" on the Scan screen: a code's text, or a picture, on the clipboard. */
     fun scanClipboard()
 
-    /** Get on the locked home: the user check, then one lookup. */
-    fun get(site: String)
+    /**
+     * Get on the locked home: the user check, then one lookup. [decoy]: a
+     * hold of Get, which searches what the decoy vault shows.
+     */
+    fun get(site: String, decoy: Boolean = false)
     /** The locked home's "unsynced changes" label: one user check, then the list. */
     fun openUnsynced() {}
     /** Add under "None found", prefilled with [site]. */
