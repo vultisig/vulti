@@ -4,7 +4,7 @@ What each Vulti build ships besides its own code, with exact versions, and
 what known vulnerabilities in them mean for Vulti. The site's short version
 is the "Open-source components" topic in site/docs.html.
 
-Taken on 4 December 2026 from commit `b31f963`. The Rust lists come from
+Taken on 5 December 2026 from commit `ee1767ac`. The Rust lists come from
 `Cargo.lock`, the Go list from the module list embedded in the built
 libtailcat, the Android list from the release APK, and the desktop list
 from Gradle's resolved runtime classpath. "Regenerating", at the end, has
@@ -16,7 +16,7 @@ the commands.
 |---|---|---|---|---|
 | iPhone, Mac | yes | yes | | Apple's frameworks only: no Swift packages, CocoaPods or Carthage |
 | Android | yes | yes | 80 (AndroidX, Kotlin, JNA, ZXing, ONNX Runtime) | |
-| Windows, Linux | yes | yes | 106 (Compose Desktop, JNA, jmdns, dbus-java) | `vulti-relay`, a bundled Java 17 runtime |
+| Windows, Linux | yes | yes | 110 (Compose Desktop, JNA, jmdns, dbus-java, PDFBox) | `vulti-relay`, a bundled Java 17 runtime |
 | Browser extension | | | | none: plain JavaScript |
 
 The Rust core (`vulti-ffi`, which wraps `vulti-core`) and libtailcat are the
@@ -178,8 +178,11 @@ appear only on other targets: `autocfg` 1.5.1, `bindgen` 0.73.2, `cc` 1.12.0, `c
 
 ## vulti-relay (Windows and Linux)
 
-The browser's native-messaging host has no dependencies on Linux or macOS.
-On Windows it uses `uds_windows` for Unix sockets: `bitflags` 2.13.2, `cfg-if` 1.0.5, `errno` 0.3.15, `fastrand` 2.5.0, `getrandom` 0.4.3, `libc` 0.2.191, `linux-raw-sys` 0.12.1, `memoffset` 0.9.1, `once_cell` 1.21.4, `r-efi` 6.0.0, `rustix` 1.1.6, `tempfile` 3.27.0, `uds_windows` 1.2.1, `windows-link` 0.2.1, `windows-sys` 0.61.2.
+The browser's native-messaging host (and, as `vulti-relay mcp`, the
+agents' connection to the app) uses `serde_json` on every system: `itoa`
+1.0.19, `memchr` 2.8.3, `serde_core` 1.0.229, `serde_json` 1.0.154, `zmij`
+1.0.23. On Windows it also uses `uds_windows` for Unix sockets. All of
+them: `bitflags` 2.13.2, `cfg-if` 1.0.5, `errno` 0.3.15, `fastrand` 2.5.0, `getrandom` 0.4.3, `itoa` 1.0.19, `libc` 0.2.191, `linux-raw-sys` 0.12.1, `memchr` 2.8.3, `memoffset` 0.9.1, `once_cell` 1.21.4, `proc-macro2` 1.0.107, `quote` 1.0.47, `r-efi` 6.0.0, `rustix` 1.1.6, `serde` 1.0.229, `serde_core` 1.0.229, `serde_derive` 1.0.229, `serde_json` 1.0.154, `syn` 3.0.10, `tempfile` 3.27.0, `uds_windows` 1.2.1, `unicode-ident` 1.0.27, `windows-link` 0.2.1, `windows-sys` 0.61.2, `zmij` 1.0.23.
 
 ## libtailcat (Go)
 
@@ -347,12 +350,16 @@ some of them.
 Direct dependencies (desktop/build.gradle.kts): Compose Multiplatform
 Desktop 1.12.2 with Material 3, `kotlinx-coroutines` 1.10.2 (core and
 Swing), `jna` and `jna-platform` 5.17.0, `zxing` 3.5.3, `jmdns` 3.6.5
-(local network discovery), and on Linux `dbus-java` 5.2.2 (core and
-Unix-socket transport). The installers bundle a Java 17 runtime from the
+(local network discovery), `pdfbox` 3.0.8 with `fontbox` and `pdfbox-io`
+(Apache-2.0; draws a PDF file's pages in memory, with no decrypted copy on
+disk), and on Linux `dbus-java` 5.2.2 (core and Unix-socket transport).
+PDFBox is the one parser here for a complex format that can come from
+someone else, such as a PDF in a shared vault, so keep it current. The
+installers bundle a Java 17 runtime from the
 JDK that builds them (Temurin 17 in CI).
 
 <details>
-<summary>All 106 libraries on the runtime classpath</summary>
+<summary>All 110 libraries on the runtime classpath</summary>
 
 | Library | Version |
 |---|---|
@@ -392,8 +399,12 @@ JDK that builds them (Temurin 17 in CI).
 | `com.github.hypfvieh:dbus-java-core` | 5.2.2 |
 | `com.github.hypfvieh:dbus-java-transport-native-unixsocket` | 5.2.2 |
 | `com.google.zxing:core` | 3.5.3 |
+| `commons-logging:commons-logging` | 1.4.0 |
 | `net.java.dev.jna:jna-platform` | 5.17.0 |
 | `net.java.dev.jna:jna` | 5.17.0 |
+| `org.apache.pdfbox:fontbox` | 3.0.8 |
+| `org.apache.pdfbox:pdfbox-io` | 3.0.8 |
+| `org.apache.pdfbox:pdfbox` | 3.0.8 |
 | `org.jetbrains.androidx.lifecycle:lifecycle-common` | 2.9.6 |
 | `org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose-desktop` | 2.9.6 |
 | `org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose` | 2.9.6 |
@@ -467,7 +478,7 @@ JDK that builds them (Temurin 17 in CI).
 
 ## Known vulnerabilities
 
-Checked on 4 December 2026 against [OSV](https://osv.dev), which collects
+Checked on 5 December 2026 against [OSV](https://osv.dev), which collects
 RustSec, the Go vulnerability database, GitHub advisories and Maven
 advisories. All package versions above were queried, including every
 version in `Cargo.lock` (the binding generator's crates too) and the Go
@@ -489,8 +500,9 @@ the developer's Mac to write bindings/ and is not in any app.
 
 - Native code inside the Android libraries: ONNX Runtime (in
   onnxruntime-android) and CameraX's native helpers. OSV
-  tracks the Java packages, not the C libraries they bundle. Scan card
-  reads only the camera, which limits exposure to crafted images.
+  tracks the Java packages, not the C libraries they bundle. Scan card and
+  Scan ID read the camera or a photo the user picks; Android's own decoder
+  opens the photo, and ONNX Runtime gets only its pixels.
 - Skia inside Compose Desktop (`skiko`), the same way.
 - The Java runtime bundled with the desktop installers. It is current when
   CI builds an installer; Oracle and Temurin patch it every quarter, so

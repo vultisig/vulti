@@ -487,16 +487,16 @@
 <tbody>
 <tr><td>Every app</td><td>The Rust core: RustCrypto (P-256 and P-384 0.14, SHA-2, HKDF, ChaCha20-Poly1305), libcrux (ML-KEM, ML-DSA) and UniFFI. tailcat from Tailscale, for connections across networks.</td></tr>
 <tr><td>Mac, iPhone</td><td>Nothing else; the rest is Apple's frameworks.</td></tr>
-<tr><td>Android</td><td>AndroidX and Jetpack Compose, JNA, ZXing (QR codes) and Tesseract (Scan card, on the device).</td></tr>
-<tr><td>Windows, Linux</td><td>Compose Multiplatform, JNA, ZXing, jmdns and dbus-java, with a bundled Java runtime.</td></tr>
+<tr><td>Android</td><td>AndroidX and Jetpack Compose, JNA, ZXing (QR codes), and ONNX Runtime with PaddleOCR's models (Scan card and Scan ID, on the device, with its telemetry off).</td></tr>
+<tr><td>Windows, Linux</td><td>Compose Multiplatform, JNA, ZXing, jmdns, dbus-java and PDFBox (opens PDFs in memory), with a bundled Java runtime.</td></tr>
 <tr><td>Browser extension</td><td>None.</td></tr>
-</tbody></table></div><p>Last checked 4 December 2026. No known advisory applies. The last, a low-risk timing issue, is fixed in P-256 and P-384 0.14. The full list, with versions: <a href="https://github.com/vultisig/vulti/blob/main/docs/DEPENDENCIES.md">DEPENDENCIES.md</a>.</p>
+</tbody></table></div><p>Last checked 5 December 2026. No known advisory applies. The last, a low-risk timing issue, is fixed in P-256 and P-384 0.14. The full list, with versions: <a href="https://github.com/vultisig/vulti/blob/main/docs/DEPENDENCIES.md">DEPENDENCIES.md</a>.</p>
     </div>
 
   </div>
   <div class="tech">
     <h3>How it works</h3>
-    <p>Every Rust crate, Go module and Java library in the apps, with its exact version, was checked against <a href="https://osv.dev">OSV</a> (RustSec, Go, GitHub and Maven advisories).</p><p>The last advisory, RUSTSEC-2026-0387 in <code>crypto-bigint</code> 0.5, which <code>p256</code> and <code>p384</code> 0.13 used, is fixed in 0.14: some operations meant to run in constant time could vary slightly in timing with secret values. Stored vaults, keys and passkeys are unchanged by the upgrade, which known-answer tests check byte for byte.</p><p>Not covered: C libraries bundled in Java packages (Tesseract and its image decoders on Android, Skia on Windows and Linux), the operating systems' own frameworks, and problems not yet published.</p>
+    <p>Every Rust crate, Go module and Java library in the apps, with its exact version, was checked against <a href="https://osv.dev">OSV</a> (RustSec, Go, GitHub and Maven advisories).</p><p>The last advisory, RUSTSEC-2026-0387 in <code>crypto-bigint</code> 0.5, which <code>p256</code> and <code>p384</code> 0.13 used, is fixed in 0.14: some operations meant to run in constant time could vary slightly in timing with secret values. Stored vaults, keys and passkeys are unchanged by the upgrade, which known-answer tests check byte for byte.</p><p>Not covered: C and C++ libraries bundled in Java packages (ONNX Runtime on Android, Skia on Windows and Linux), the operating systems' own frameworks, and problems not yet published.</p>
   </div>
 </section>
 <section class="feature" id="changelog">

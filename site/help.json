@@ -1042,11 +1042,11 @@
         ],
         [
          "Android",
-         "AndroidX and Jetpack Compose, JNA, ZXing (QR codes) and Tesseract (Scan card, on the device)."
+         "AndroidX and Jetpack Compose, JNA, ZXing (QR codes), and ONNX Runtime with PaddleOCR's models (Scan card and Scan ID, on the device, with its telemetry off)."
         ],
         [
          "Windows, Linux",
-         "Compose Multiplatform, JNA, ZXing, jmdns and dbus-java, with a bundled Java runtime."
+         "Compose Multiplatform, JNA, ZXing, jmdns, dbus-java and PDFBox (opens PDFs in memory), with a bundled Java runtime."
         ],
         [
          "Browser extension",
@@ -1056,7 +1056,7 @@
       }
      },
      {
-      "p": "Last checked 4 December 2026. No known advisory applies. The last, a low-risk timing issue, is fixed in P-256 and P-384 0.14. The full list, with versions: [DEPENDENCIES.md](https://github.com/vultisig/vulti/blob/main/docs/DEPENDENCIES.md)."
+      "p": "Last checked 5 December 2026. No known advisory applies. The last, a low-risk timing issue, is fixed in P-256 and P-384 0.14. The full list, with versions: [DEPENDENCIES.md](https://github.com/vultisig/vulti/blob/main/docs/DEPENDENCIES.md)."
      }
     ],
     "image": null,
@@ -1068,7 +1068,7 @@
       "p": "The last advisory, RUSTSEC-2026-0387 in `crypto-bigint` 0.5, which `p256` and `p384` 0.13 used, is fixed in 0.14: some operations meant to run in constant time could vary slightly in timing with secret values. Stored vaults, keys and passkeys are unchanged by the upgrade, which known-answer tests check byte for byte."
      },
      {
-      "p": "Not covered: C libraries bundled in Java packages (Tesseract and its image decoders on Android, Skia on Windows and Linux), the operating systems' own frameworks, and problems not yet published."
+      "p": "Not covered: C and C++ libraries bundled in Java packages (ONNX Runtime on Android, Skia on Windows and Linux), the operating systems' own frameworks, and problems not yet published."
      }
     ]
    },
