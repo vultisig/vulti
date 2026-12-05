@@ -1065,6 +1065,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_quickkeymemo_clear(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_method_quickkeymemo_copy(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_method_quickkeymemo_count(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_quickkeymemo_seal(
@@ -1358,6 +1360,8 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_vulti_ffi_fn_method_quickkeymemo_clear(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Unit
+    external fun uniffi_vulti_ffi_fn_method_quickkeymemo_copy(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Long
     external fun uniffi_vulti_ffi_fn_method_quickkeymemo_count(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_vulti_ffi_fn_method_quickkeymemo_seal(`ptr`: Long,`unlocked`: Long,`devicePublic`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -2303,6 +2307,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_quickkeymemo_clear() and 0xFFFF) != 11052) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_quickkeymemo_copy() and 0xFFFF) != 42682) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_quickkeymemo_count() and 0xFFFF) != 26250) {
@@ -5424,6 +5431,13 @@ public interface QuickKeyMemoInterface {
     fun `clear`()
     
     /**
+     * A separate memo with the same answers. A rebuild keeps only the
+     * answers it used, so a rebuild of part of the sites (the decoy's
+     * store) is given a copy, and this memo still answers every site.
+     */
+    fun `copy`(): QuickKeyMemo
+    
+    /**
      * Answers remembered (tests).
      */
     fun `count`(): kotlin.ULong
@@ -5573,6 +5587,24 @@ open class QuickKeyMemo: Disposable, AutoCloseable, QuickKeyMemoInterface
 }
     }
     
+    
+
+    
+    /**
+     * A separate memo with the same answers. A rebuild keeps only the
+     * answers it used, so a rebuild of part of the sites (the decoy's
+     * store) is given a copy, and this memo still answers every site.
+     */override fun `copy`(): QuickKeyMemo {
+            return FfiConverterTypeQuickKeyMemo.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_quickkeymemo_copy(
+        it,
+        _status)
+}
+    }
+    )
+    }
     
 
     
@@ -10150,13 +10182,28 @@ data class DecoyState (
     var `vault`: kotlin.ByteArray
     , 
     /**
-     * Ids of the live entries that also show in the decoy vault.
+     * Ids of the live entries the user chose for the decoy vault ("Show in
+     * decoy"). Change these, never `shown`, and save with `decoy_entry`.
      */
     var `ids`: List<kotlin.String>
     , 
     var `createdAt`: kotlin.ULong
     , 
     var `updatedAt`: kotlin.ULong
+    , 
+    /**
+     * Settings, "Use retired logins as decoy": the decoy vault also shows
+     * every retired login (SPEC.md 6.12), as a login in use there.
+     */
+    var `retired`: kotlin.Boolean = false 
+    , 
+    /**
+     * What the decoy vault shows: `ids`, then, with `retired`, every
+     * retired login. Read only (`reconcile` fills it; `decoy_entry`
+     * ignores it). Copy these into the decoy, its quick store and its
+     * activity marks, each with `retired_at` 0.
+     */
+    var `shown`: List<kotlin.String> = listOf() 
     
 ){
     
@@ -10177,6 +10224,8 @@ public object FfiConverterTypeDecoyState: FfiConverterRustBuffer<DecoyState> {
             FfiConverterSequenceString.read(buf),
             FfiConverterULong.read(buf),
             FfiConverterULong.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceString.read(buf),
         )
     }
 
@@ -10184,7 +10233,9 @@ public object FfiConverterTypeDecoyState: FfiConverterRustBuffer<DecoyState> {
             FfiConverterByteArray.allocationSize(value.`vault`) +
             FfiConverterSequenceString.allocationSize(value.`ids`) +
             FfiConverterULong.allocationSize(value.`createdAt`) +
-            FfiConverterULong.allocationSize(value.`updatedAt`)
+            FfiConverterULong.allocationSize(value.`updatedAt`) +
+            FfiConverterBoolean.allocationSize(value.`retired`) +
+            FfiConverterSequenceString.allocationSize(value.`shown`)
     )
 
     override fun write(value: DecoyState, buf: ByteBuffer) {
@@ -10192,6 +10243,8 @@ public object FfiConverterTypeDecoyState: FfiConverterRustBuffer<DecoyState> {
             FfiConverterSequenceString.write(value.`ids`, buf)
             FfiConverterULong.write(value.`createdAt`, buf)
             FfiConverterULong.write(value.`updatedAt`, buf)
+            FfiConverterBoolean.write(value.`retired`, buf)
+            FfiConverterSequenceString.write(value.`shown`, buf)
     }
 }
 

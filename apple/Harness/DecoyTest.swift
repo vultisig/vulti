@@ -151,4 +151,71 @@ enum DecoyTest {
                   "Delete vault in the decoy leaves no vault under any name, only new fillers")
         }
     }
+
+    /// Settings, "Use retired logins as decoy" (docs/SPEC.md 6.12): the decoy
+    /// vault, the linked device and Get held follow it. Alone: `--decoy-retired`.
+    static func retired() async throws {
+        print("-- use retired logins as decoy")
+        // What the decoy shows, and its store, without devices.
+        do {
+            let picked = EntryList.new(site: "picked.com", username: "p", password: "p1")
+            var old = EntryList.new(site: "old-shop.com", username: "o", password: "o1")
+            old.retiredAt = 100
+            let off = DecoyState(vault: Data(), ids: [picked.id], createdAt: 1, updatedAt: 1)
+            var on = off; on.retired = true
+            check(DecoyOps.shows([picked, old], off).map(\.id) == [picked.id]
+                  && DecoyOps.shows([picked, old], on).map(\.id) == [picked.id, old.id]
+                  && DecoyOps.shows([picked, old], on).allSatisfy { $0.retiredAt == 0 },
+                  "off: the chosen login; on: the retired one too, in use in the decoy")
+            let dir = tmp.appendingPathComponent("decoy-retired", isDirectory: true)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let tier = QuickTier(url: dir.appendingPathComponent("quick.bin"), key: SoftwareQuickKey(), auth: CountingAuth())
+            try await tier.rebuild(entries: [picked, old], session: SessionGrant(AuthGrant(context: nil)), memo: QuickKeyMemo(),
+                                   decoyIds: [picked.id, old.id])
+            let held = try await tier.findDecoy(site: "old-shop.com")?.map(\.password)
+            let get = try await tier.findWithFiles(site: "old-shop.com")
+            check(held == ["o1"] && get?.isEmpty == true, "Get held finds the retired login; Get does not")
+            await tier.erase()
+        }
+        // On the devices: the setting syncs and the decoy vault shows it.
+        let r1 = try await unlock(host: mac, guest: phone)
+        _ = await settled(r1)
+        let login = EntryList.new(site: "retired-shop.example", username: "r", password: "r3tired")
+        try await r1.host.save(login)
+        _ = await settled(r1)
+        var gone = await r1.host.session.contents.entries.first { $0.id == login.id }!
+        gone.retiredAt = VaultOps.now()
+        gone.updatedAt = max(VaultOps.now(), gone.updatedAt + 1)
+        try await r1.host.save(gone)
+        _ = await settled(r1)
+        let offIds = await r1.host.session.contents.decoy?.shown ?? []
+        check(!offIds.contains(login.id), "off: a retired login is not in the decoy")
+        try await r1.host.setDecoyRetired(true)
+        check(await settled(r1), "turning it on syncs")
+        let hostDecoy = await r1.host.session.contents.decoy
+        let guestDecoy = await r1.guest.session.contents.decoy
+        check(hostDecoy?.retired == true && guestDecoy?.retired == true && hostDecoy?.shown.contains(login.id) == true
+              && guestDecoy?.shown.contains(login.id) == true && hostDecoy?.ids.contains(login.id) == false,
+              "on, on both: the decoy shows the retired login; the marks stay as chosen")
+        _ = await decoyKept(r1.host); _ = await decoyKept(r1.guest)
+        r1.lock()
+        let d1 = try await unlock(host: mac, guest: phone, vault: "some other name")
+        _ = await settled(d1)
+        let inDecoy = await d1.host.session.contents.entries.first { $0.id == login.id }
+        check(inDecoy?.password == "r3tired" && inDecoy?.retiredAt == 0, "the decoy vault lists it as a login in use")
+        d1.lock()
+        let r2 = try await unlock(host: phone, guest: mac)
+        _ = await settled(r2)
+        try await r2.host.setDecoyRetired(false)
+        check(await settled(r2), "turning it off syncs")
+        _ = await decoyKept(r2.host); _ = await decoyKept(r2.guest)
+        let offAgain = await r2.guest.session.contents.decoy
+        check(offAgain?.retired == false && offAgain?.shown.contains(login.id) == false, "off again: it leaves the decoy")
+        r2.lock()
+        let d2 = try await unlock(host: mac, guest: phone, vault: "yet another")
+        _ = await settled(d2)
+        let afterOff = await d2.host.session.contents.entries.contains { $0.id == login.id }
+        check(!afterOff, "and the decoy vault no longer has it")
+        d2.lock()
+    }
 }

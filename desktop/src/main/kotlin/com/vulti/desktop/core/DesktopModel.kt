@@ -539,6 +539,7 @@ class DesktopModel(
             hasOwnVault = ownVault,
             saveToShared = saveToShared,
             decoyIds = decoyIds,
+            decoyRetired = v?.decoyRetired() == true,
             recent = v?.recent ?: emptyMap(),
             usedBefore = v?.usedBefore?.toMap() ?: emptyMap(),
             held = held,
@@ -3010,6 +3011,14 @@ class DesktopModel(
             } catch (e: Exception) {
                 warn("share", e)
             }
+            onMain { publish() }
+        }
+    }
+
+    override fun setDecoyRetired(on: Boolean) {
+        val v = vault ?: return
+        io.execute {
+            try { v.setDecoyRetired(on) } catch (e: Exception) { warn("decoy retired", e) }
             onMain { publish() }
         }
     }

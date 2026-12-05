@@ -266,6 +266,7 @@ class MainActivity : FragmentActivity(), Ui {
             getting = controller.getting,
             vaultName = controller.vaultName,
             decoyIds = controller.decoyIds(),
+            decoyRetired = controller.decoyRetired(),
             recent = controller.recentUsed(),
             usedBefore = controller.usedBefore(),
             decoyOnly = controller.decoyOnly,
@@ -480,6 +481,7 @@ class MainActivity : FragmentActivity(), Ui {
         override fun answerShare(share: Boolean) = c.answerShare(share)
         override fun leave() = c.leave()
         override fun setInDecoy(id: String, on: Boolean) = c.setInDecoy(id, on)
+        override fun setDecoyRetired(on: Boolean) = c.setDecoyRetired(on)
         override fun addCode(id: String, totp: Totp) = c.addCode(id, totp)
         override fun newLoginWithCode(totp: Totp) = c.newLoginWithCode(totp)
         override fun setAutoLock(minutes: Int) { c.autoLockMinutes = minutes; render() }

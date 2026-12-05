@@ -568,10 +568,14 @@ answer once a device has a vault.
   does the device say it has no vault. The scanning device does the same
   with the name from the QR, so a wrong name opens the decoy on both.
 - **State.** `VaultContents.decoy` of the real vault is its `DecoyState`:
-  the decoy `Vault` bytes and the ids of the entries that show in it. It is
+  the decoy `Vault` bytes, `ids` (the entries chosen for it, "Show in
+  decoy"), `retired` (Settings, "Use retired logins as decoy") and `shown`,
+  which `reconcile` fills: `ids`, then, with `retired`, every retired login
+  (SPEC.md 6.28) that is not a file. Everything the decoy is made of reads
+  `shown`; "Show in decoy" changes `ids` only. It is
   stored in the real vault's log by saving `decoyEntry(state)` like an
   edited entry (`updatedAt = max(now, old + 1)`), so it syncs with the real
-  vault. `reconcile` never returns it among `entries`.
+  vault (`shown` is not stored). `reconcile` never returns it among `entries`.
 - **Keeping the decoy up to date.** Whenever a real vault is unlocked, and
   after every change to its contents while unlocked:
   1. If `contents.decoy` is null, create the decoy
@@ -581,7 +585,8 @@ answer once a device has a vault.
      `contents.decoy.vault`, replace it: that vault, an empty log, the real
      vault's share, roster and names.
   3. `openDecoy(...).mirror(decoyVault, decoyLog, wanted, now)` with
-     `wanted` = the real entries whose ids are in `contents.decoy.ids`. If it
+     `wanted` = the real entries whose ids are in `contents.decoy.shown`, each
+     with `retiredAt` 0 (a retired login is in use in the decoy). If it
      returns true, save the decoy slot.
   4. Its activity, and the activity box's decoy key (see "Activity").
   Files are never in the decoy (`mirror` skips them); items are, like
@@ -599,10 +604,11 @@ answer once a device has a vault.
   main vault, so Get, Add, Fill and Save and the quick store never use it.
 - **The decoy's quick store.** Beside the main vault's quick store the
   device keeps `quick-decoy.bin`: a quick store rebuilt with it, at every
-  rebuild while the real vault is unlocked (and whenever `contents.decoy.ids`
-  changes), from only the entries whose ids are in `contents.decoy.ids`.
-  Its sites are the vault's own, so the key memo answers them: no extra
-  key operation. Holding Get searches it (with the shared logins'
+  rebuild while the real vault is unlocked (and whenever `contents.decoy.shown`
+  changes), from only the entries whose ids are in `contents.decoy.shown`,
+  each with `retiredAt` 0. Its sites are the vault's own, so the key memo
+  answers them: no extra key operation, except one for each retired login
+  it holds (the main store leaves those out, so the memo has none). Holding Get searches it (with the shared logins'
   store) instead of the main one, and records a `get` like any Get; it
   carries no Recent marks. Locked Adds and automatic sync never change
   it, so it follows the decoy as the last real unlock left it. Removed and

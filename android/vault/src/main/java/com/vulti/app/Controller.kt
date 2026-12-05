@@ -2388,6 +2388,17 @@ class Controller private constructor(context: Context) {
         }
     }
 
+    /** Settings, "Use retired logins as decoy". */
+    fun decoyRetired(): Boolean = vault?.decoyRetired() == true
+
+    fun setDecoyRetired(on: Boolean) {
+        val v = vault ?: return
+        io.execute {
+            try { v.setDecoyRetired(on) } catch (e: Exception) { Log.w(TAG, "decoy retired: ${e::class.java.simpleName}") }
+            data()
+        }
+    }
+
     // ----------------------------------------------------------- sharing
     // APP-UI.md "Sharing"; APP-PROTOCOL.md "Sharing". The owner's side works on
     // the unlocked vault, real or decoy, each with its own state.

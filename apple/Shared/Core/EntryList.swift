@@ -8,7 +8,16 @@ enum EntrySort: String, CaseIterable, Identifiable, Sendable {
     case changed = "Recently changed"
     /// Grouped by label (SPEC.md 6.29), in menu order, No label last.
     case label = "Label"
+    /// Retired logins (SPEC.md 6.28), newest retired first, and nothing
+    /// else: the only place they are listed. Offered while there is one.
+    case retired = "Retired"
     var id: String { rawValue }
+
+    /// The sorts the menu lists: Retired only while `entries` hold a
+    /// retired login (or it is the current choice).
+    static func shown(_ entries: [Entry], current: EntrySort) -> [EntrySort] {
+        allCases.filter { $0 != .retired || current == .retired || entries.contains { $0.retiredAt != 0 } }
+    }
 }
 
 /// Shown beside the sort menu once the vault holds a file, a code or an item.
@@ -21,8 +30,6 @@ enum EntryFilter: String, CaseIterable, Identifiable, Sendable {
     case wifi = "wifi"
     case notes = "note"
     case ssh = "ssh"
-    /// Logins put aside (SPEC.md 6.28): shown only here.
-    case retired = "Retired"
     case all = "All"
     var id: String { rawValue }
 
@@ -33,9 +40,10 @@ enum EntryFilter: String, CaseIterable, Identifiable, Sendable {
     var label: String { itemKind?.plural ?? rawValue }
 
     /// The kind of `e`: a login with a password (a code alone is 2FA only),
-    /// a file, anything with a one-time code, or an item of one kind.
+    /// a file, anything with a one-time code, or an item of one kind. A
+    /// retired login is none of them: it is listed only by sort Retired.
     func matches(_ e: Entry) -> Bool {
-        if self == .retired || e.retiredAt != 0 { return self == .retired && e.retiredAt != 0 }
+        if e.retiredAt != 0 { return false }
         return switch self {
         case .all: true
         case .passwords: e.file == nil && e.item == nil && !(e.password.isEmpty && e.username.isEmpty && e.totp != nil)
@@ -47,17 +55,25 @@ enum EntryFilter: String, CaseIterable, Identifiable, Sendable {
 
     /// The filter is offered once there is more than one kind to choose from.
     static func offered(_ entries: [Entry]) -> Bool {
-        entries.contains { $0.file != nil || $0.totp != nil || $0.item != nil || $0.retiredAt != 0 }
+        entries.contains { $0.retiredAt == 0 && ($0.file != nil || $0.totp != nil || $0.item != nil) }
     }
 
     /// The options the menu lists: the login kinds always, an item kind
     /// only while the vault holds one (or it is the current choice).
     static func shown(_ entries: [Entry], current: EntryFilter) -> [EntryFilter] {
-        allCases.filter { f in (f.itemKind == nil && f != .retired) || f == current || entries.contains(where: f.matches) }
+        allCases.filter { f in f.itemKind == nil || f == current || entries.contains(where: f.matches) }
     }
 }
 
 enum EntryList {
+    /// A retired login's tag in the list: "retired 3 Dec 2026".
+    static func retiredTag(_ at: UInt64) -> String {
+        "retired " + Date(timeIntervalSince1970: TimeInterval(at)).formatted(date: .abbreviated, time: .omitted)
+    }
+
+    /// Under sort Retired's group.
+    static let retiredNote = "Retired logins stay out of the list, Get and AutoFill. Open one to restore it."
+
     /// What a row is called: a file's label, an item's title, a login's site.
     static func title(_ e: Entry) -> String { e.file?.label ?? e.item.map(Items.title) ?? Sites.shown(e.host) }
 
@@ -86,10 +102,11 @@ enum EntryList {
     /// notes; for a file its label and file name; for an item its title,
     /// kind and fields that are not secret; case-insensitive), in `sort`
     /// order. Ties fall back to name order; a file's name is its label, an
-    /// item's its title.
+    /// item's its title. Retired logins only with sort Retired, and then
+    /// nothing else, whatever the filter.
     static func visible(_ entries: [Entry], query: String, sort: EntrySort, filter: EntryFilter = .all) -> [Entry] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        let kind = entries.filter(filter.matches)
+        let kind = sort == .retired ? entries.filter { $0.retiredAt != 0 } : entries.filter(filter.matches)
         let matching = q.isEmpty ? kind : kind.filter {
             Sites.rootName($0.host).contains(q) || (q.contains(".") && Sites.shown($0.host).lowercased().hasPrefix(q)) || $0.username.lowercased().contains(q) || $0.notes.lowercased().contains(q)
                 || ($0.file.map { $0.label.lowercased().contains(q) || $0.name.lowercased().contains(q) } ?? false)
@@ -109,6 +126,8 @@ enum EntryList {
             return keyed.sorted { $0.e.createdAt != $1.e.createdAt ? $0.e.createdAt > $1.e.createdAt : byName($0, $1) }.map(\.e)
         case .changed:
             return keyed.sorted { $0.e.updatedAt != $1.e.updatedAt ? $0.e.updatedAt > $1.e.updatedAt : byName($0, $1) }.map(\.e)
+        case .retired:
+            return keyed.sorted { $0.e.retiredAt != $1.e.retiredAt ? $0.e.retiredAt > $1.e.retiredAt : byName($0, $1) }.map(\.e)
         case .label:
             let order = labelOrder(matching)
             let rank: (Entry) -> Int = { order[labelOf($0).lowercased()] ?? order.count }
@@ -251,8 +270,9 @@ enum EntryList {
 
     /// A site page: the logins of `site` (a `rootKey`) among `entries`,
     /// those in Recent (`used`) first, newest first, then the rest by username.
+    /// A retired login is not one of them (it is under sort Retired).
     static func siteLogins(_ entries: [Entry], site: String, used: [String: UInt64] = [:]) -> [Entry] {
-        entries.filter { groupable($0) && rootKey($0.host) == site }.sorted { a, b in
+        entries.filter { groupable($0) && $0.retiredAt == 0 && rootKey($0.host) == site }.sorted { a, b in
             let x = used[a.id].map(Int64.init) ?? -1, y = used[b.id].map(Int64.init) ?? -1
             if x != y { return x > y }
             let u = a.username.lowercased(), v = b.username.lowercased()

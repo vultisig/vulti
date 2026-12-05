@@ -322,3 +322,66 @@ fun activityTest(a: Device, b: Device) {
     Thread.sleep(300)
     a.lock(); b.lock()
 }
+
+/**
+ * Settings, "Use retired logins as decoy" (SPEC.md 6.12): the decoy vault, its
+ * quick store (Get held) and the linked phone follow the setting.
+ * Run alone with android/engine-test/run.sh retireddecoy.
+ */
+fun retiredDecoyTest(net: LocalNet) {
+    val hub = net.hub("Retired Mac")
+    val a = Device("Pixel R1", net); val b = Device("Pixel R2", net)
+    check(setupVault(hub, a, b, "main") && unlockBoth(a, b), "retired decoy: two phones unlocked and linked")
+    val picked = a.vault!!.add("picked.example", "p", "p1cked", "")
+    val old = a.vault!!.add("old-shop.example", "o", "0ld-shop", "")
+    check(eventually { b.entry(picked.id) != null && b.entry(old.id) != null && a.vault!!.contents.decoy != null }, "retired decoy: two logins on both")
+    a.vault!!.setInDecoy(a.entry(picked.id)!!, true)
+    a.vault!!.setRetired(a.entry(old.id)!!, true)
+    check(!a.vault!!.decoyRetired() && eventually { decoyShows(hub, a)?.map { it.id } == listOf(picked.id) },
+        "retired decoy: off by default; a retired login is not in the decoy")
+
+    check(a.vault!!.setDecoyRetired(true) && !a.vault!!.setDecoyRetired(true) && a.vault!!.decoyRetired() &&
+        a.vault!!.decoyIds() == setOf(picked.id, old.id) && a.vault!!.contents.decoy!!.ids == listOf(picked.id),
+        "retired decoy: on, the decoy shows the chosen login and the retired one; the marks stay as chosen")
+    check(eventually { decoyShows(hub, a)?.map { it.id }?.toSet() == setOf(picked.id, old.id) } &&
+        decoyShows(hub, a)!!.all { it.retiredAt == 0uL } && decoyShows(hub, a)!!.first { it.id == old.id }.password == "0ld-shop",
+        "retired decoy: the retired login is copied into the decoy as a login in use")
+    check(eventually { b.vault!!.decoyRetired() && decoyShows(hub, b)?.map { it.id }?.toSet() == setOf(picked.id, old.id) },
+        "retired decoy: the setting syncs, and the linked phone's decoy shows the same")
+    check((a.entry(old.id)?.retiredAt ?: 0u) > 0u, "retired decoy: in the real vault it stays retired")
+
+    // Get held finds it; Get does not.
+    a.rebuildQuick()
+    a.biometrics()
+    val held = a.quick.findDecoy("old-shop.example")
+    a.biometrics()
+    val get = a.quick.find("old-shop.example")
+    check(held.singleOrNull()?.password == "0ld-shop" && get.isEmpty(),
+        "retired decoy: Get held finds the retired login, Get still does not (${held.size}, ${get.size})")
+
+    // Retiring another login while on puts it in the decoy too.
+    val later = b.vault!!.add("later.example", "l", "l4ter", "")
+    check(eventually { a.entry(later.id) != null }, "retired decoy: a third login reaches A")
+    b.vault!!.setRetired(b.entry(later.id)!!, true)
+    check(eventually { decoyShows(hub, a)?.any { it.id == later.id } == true && a.vault!!.decoyIds().contains(later.id) },
+        "retired decoy: a login retired later shows in the decoy as well")
+
+    // The decoy vault itself shows them as ordinary logins.
+    a.lock(); b.lock()
+    check(unlockBoth(a, b, "another") && a.vault!!.isDecoy &&
+        eventually { a.vault!!.ready && a.entries().map { it.id }.toSet() == setOf(picked.id, old.id, later.id) } &&
+        visibleEntries(a.entries(), "", Sort.NAME).size == 3,
+        "retired decoy: unlocked with another name, all three are in its list")
+    a.lock(); b.lock()
+
+    // Off: back to the chosen ones only, on both phones and in Get held.
+    check(unlockBoth(a, b) && eventually { a.vault!!.ready && a.vault!!.decoyRetired() } && b.vault!!.setDecoyRetired(false),
+        "retired decoy: turned off on the other phone")
+    check(eventually { !a.vault!!.decoyRetired() && a.vault!!.decoyIds() == setOf(picked.id) &&
+        decoyShows(hub, a)?.map { it.id } == listOf(picked.id) && decoyShows(hub, b)?.map { it.id } == listOf(picked.id) },
+        "retired decoy: off, the decoy shows only the chosen login again, on both")
+    a.rebuildQuick()
+    a.biometrics()
+    check(a.quick.findDecoy("old-shop.example").isEmpty(), "retired decoy: and Get held no longer finds the retired login")
+    a.lock(); b.lock()
+}

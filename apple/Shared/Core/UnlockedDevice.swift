@@ -300,7 +300,7 @@ final class UnlockedDevice: @unchecked Sendable {
     private func contentsChanged(_ c: VaultContents, _ missing: Set<String>) {
         let entriesChanged = lock.withLock { () -> Bool in
             // What the decoy shows changed: its store (Get held) is rebuilt too.
-            let changed = _state.contents.entries != c.entries || _state.contents.decoy?.ids != c.decoy?.ids || !firstContents
+            let changed = _state.contents.entries != c.entries || _state.contents.decoy?.shown != c.decoy?.shown || !firstContents
             firstContents = true
             _state.loading = false
             _state.contents = c
@@ -364,6 +364,7 @@ final class UnlockedDevice: @unchecked Sendable {
     }
 
     func setDecoy(_ id: String, _ on: Bool) async throws { try await session.setDecoy(id, on) }
+    func setDecoyRetired(_ on: Bool) async throws { try await session.setDecoyRetired(on) }
 
     /// This device's id and name, for its record of when it last synced.
     private var own: (UInt8, String)?
@@ -567,7 +568,7 @@ final class UnlockedDevice: @unchecked Sendable {
         Task.detached { [weak self] in
             while let self {
                 let (all, memo, decoyIds) = self.lock.withLock {
-                    (self._state.contents.entries, self.quickMemo, Set(self._state.contents.decoy?.ids ?? []))
+                    (self._state.contents.entries, self.quickMemo, Set(self._state.contents.decoy?.shown ?? []))
                 }
                 self.update { $0.quickBuilding = true }
                 defer { self.update { $0.quickBuilding = false } }

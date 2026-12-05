@@ -246,7 +246,7 @@
        "**Password history** keeps the last 10 passwords.",
        "Each login, item and file shows its last use, on any of your devices.",
        "A login's **Use** card shows how often you used it, mostly on which device, with a bar per month.",
-       "**Retire** puts aside a login you no longer use. It leaves the list, Get, AutoFill and health on every device, and stays under the **Retired** filter with **Restore**.",
+       "**Retire** puts aside a login you no longer use. It leaves the list, Get, AutoFill and health on every device, and stays under the **Retired** sort, tagged with the date it was retired, with **Restore**.",
        "If a site uses a text, email, app or security key instead of a code, note it under **Other two-factor**."
       ]
      }
@@ -469,6 +469,7 @@
        "The **decoy** filter shows what's in it.",
        "To open it, unlock with any other name.",
        "Everything works in the decoy; nothing shows which vault is open.",
+       "Settings, Decoy, **Use retired logins as decoy** adds every retired login to the decoy, where it looks like any other login.",
        "Files can't go in the decoy."
       ]
      }
@@ -1087,6 +1088,9 @@
       "ul": [
        "**The locked home lists what your other devices did:** each change and each login used, with its site, username and time, never a password. On every app.",
        "A locked device hears what changed even when it meets only other locked devices: they carry it from the next unlocked one.",
+       "**Retired logins as decoy:** a switch in Settings fills the decoy with your retired logins, on every device.",
+       "Retired logins are under the **Retired** sort, each with its date, and out of every other list.",
+       "Editing several logins in one unlock no longer asks to update quick access each time.",
        "The list comes even when the device that made the changes has locked since, and a tap on the line never starts an unlock: only Face ID or your fingerprint on the locked device.",
        "**Import 2FA codes:** scan Google Authenticator's transfer codes, or choose an Aegis, 2FAS or otpauth export. Each code goes onto its login, or a new one.",
        "CSV imports from Dashlane, RoboForm and Keeper bring every field, Dashlane and Keeper's 2FA codes included.",

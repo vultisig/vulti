@@ -550,6 +550,11 @@ uint64_t uniffi_vulti_ffi_fn_constructor_quickkeymemo_open(uint64_t unlocked, Ru
 void uniffi_vulti_ffi_fn_method_quickkeymemo_clear(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_QUICKKEYMEMO_COPY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_QUICKKEYMEMO_COPY
+uint64_t uniffi_vulti_ffi_fn_method_quickkeymemo_copy(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_QUICKKEYMEMO_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_QUICKKEYMEMO_COUNT
 uint64_t uniffi_vulti_ffi_fn_method_quickkeymemo_count(uint64_t ptr, RustCallStatus *_Nonnull out_status
@@ -2693,6 +2698,12 @@ uint16_t uniffi_vulti_ffi_checksum_method_keyshare_with_sealed_key(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_QUICKKEYMEMO_CLEAR
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_QUICKKEYMEMO_CLEAR
 uint16_t uniffi_vulti_ffi_checksum_method_quickkeymemo_clear(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_QUICKKEYMEMO_COPY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_QUICKKEYMEMO_COPY
+uint16_t uniffi_vulti_ffi_checksum_method_quickkeymemo_copy(void
     
 );
 #endif

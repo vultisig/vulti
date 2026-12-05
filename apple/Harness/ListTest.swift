@@ -24,6 +24,26 @@ enum ListTest {
         check(EntryList.visible([e1, e2, e3], query: "", sort: .changed).map(\.id) == ["1", "3", "2"], "sort Recently changed")
         check(EntryList.visible([e1, e2, e3], query: " GYM", sort: .name).map(\.id) == ["2"], "search matches notes, case-insensitive")
         check(EntryList.visible([e1, e2, e3], query: "bo", sort: .name).map(\.id) == ["3"], "search matches username")
+        // Retired (SPEC.md 6.28): out of every sort and filter but sort Retired, which lists only them, newest retired first.
+        var r1 = e1; r1.retiredAt = 100
+        var r3 = e3; r3.retiredAt = 200
+        let withRetired = [r1, e2, r3]
+        check(EntrySort.allCases.filter { $0 != .retired }.allSatisfy { EntryList.visible(withRetired, query: "", sort: $0).map(\.id) == ["2"] }
+              && EntryFilter.allCases.allSatisfy { EntryList.visible(withRetired, query: "", sort: .name, filter: $0).allSatisfy { $0.retiredAt == 0 } },
+              "a retired login is in no sort or filter but Retired")
+        check(EntryList.visible(withRetired, query: "", sort: .retired).map(\.id) == ["3", "1"]
+              && EntryList.visible(withRetired, query: "bo", sort: .retired, filter: .files).map(\.id) == ["3"],
+              "sort Retired: only retired logins, newest retired first, searchable, whatever the filter")
+        check(EntrySort.shown([e1, e2], current: .name) == [.name, .newest, .changed, .label]
+              && EntrySort.shown(withRetired, current: .name).last == .retired
+              && EntrySort.shown([e1], current: .retired).last == .retired,
+              "sort Retired is offered while there is a retired login")
+        var rb = Entry(id: "rb", host: "b.com", username: "old", password: "x", notes: "", quick: true, createdAt: 1, updatedAt: 1, deleted: false)
+        rb.retiredAt = 5
+        check(EntryList.siteLogins([e1, rb], site: "b.com").map(\.id) == ["1"]
+              && EntryList.sections(EntryList.visible([e1, rb], query: "", sort: .name)).flatMap(\.rows).count == 1,
+              "a site page and the letter sections leave a retired login out")
+        check(EntryList.retiredTag(0).hasPrefix("retired "), "a retired row's tag")
         // Sort Label (SPEC.md 6.29): menu order, No label last (files and items too), Name order inside.
         var lw = e1; lw.label = "work"
         var lf1 = e2; lf1.label = "finance"

@@ -963,10 +963,15 @@ class QuickTier(
             building = false
         }
         // The decoy's store: its sites are the vault's own, so the memo answers them all
-        // (no key operation). No Recent marks: those are the real vault's.
-        val decoy = entries.filter { it.id in decoyIds }
+        // (no key operation). No Recent marks: those are the real vault's. On a copy of
+        // the memo: a rebuild keeps only the answers it used, and the decoy's few would
+        // leave the next rebuild of the vault needing the key (an "Update quick access").
+        // Retired logins the decoy shows ("Use retired logins as decoy") are in use there; their
+        // sites are not in the vault's store, so each may cost one key operation.
+        val retired = entries.count { it.id in decoyIds && it.retiredAt != 0uL }
+        val decoy = entries.filter { it.id in decoyIds }.map { if (it.retiredAt == 0uL) it else it.copy(retiredAt = 0uL) }
         val decoyStore = try {
-            QuickStore.rebuildRanked(Limited(key, 0), memo, decoy, emptyList(), decoysFor(slotNames(decoy)).toUInt())
+            memo.copy().use { QuickStore.rebuildRanked(Limited(key, if (noKey) 0 else retired), it, decoy, emptyList(), decoysFor(slotNames(decoy)).toUInt()) }
         } catch (e: Exception) { null }
         saveMemo(memo, session)
         vaults.saveQuick(fresh.toBytes())

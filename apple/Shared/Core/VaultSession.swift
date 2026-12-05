@@ -126,9 +126,22 @@ actor VaultSession {
     func setDecoy(_ id: String, _ on: Bool) throws {
         if let record = try DecoyOps.toggled(contents, id: id, on: on) {
             try save(record)
-            let shown = contents.decoy?.ids.count ?? 0
-            note(activityEvent(kind: "decoy", site: "", name: "", count: UInt32(shown), at: VaultOps.now()))
+            noteDecoyShows()
         }
+    }
+
+    /// Settings, "Use retired logins as decoy".
+    func setDecoyRetired(_ on: Bool) throws {
+        if let record = try DecoyOps.retiredSet(contents, on: on) {
+            try save(record)
+            noteDecoyShows()
+        }
+    }
+
+    /// Activity: "Decoy now shows N logins".
+    private func noteDecoyShows() {
+        let shown = contents.decoy.map { DecoyOps.shows(contents.entries, $0).count } ?? 0
+        note(activityEvent(kind: "decoy", site: "", name: "", count: UInt32(shown), at: VaultOps.now()))
     }
 
     // MARK: activity (docs/SPEC.md 6.19)

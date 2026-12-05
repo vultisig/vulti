@@ -100,6 +100,9 @@ import com.vulti.engine.sections
 import com.vulti.engine.ListSection
 import com.vulti.engine.pendingTitle
 import com.vulti.engine.shownKinds
+import com.vulti.engine.shownSorts
+import com.vulti.engine.retiredTag
+import com.vulti.engine.RETIRED_NOTE
 import com.vulti.engine.updateTarget
 import com.vulti.engine.visibleEntries
 import java.text.DateFormat
@@ -161,8 +164,8 @@ internal fun VaultList(state: UiState, a: Actions) {
                 actions = {
                     // Sort and the filter are the Passwords side's; files are never in the filter.
                     if (!files) {
-                        if (withFiles) KindMenu(kind, view.kindCounts, state.openDialog == "filter", a)
-                        SortMenu(state.sort, state.openDialog == "sort", a)
+                        if (withFiles && state.sort != Sort.RETIRED) KindMenu(kind, view.kindCounts, state.openDialog == "filter", a)
+                        SortMenu(state.sort, shownSorts(state.entries, state.sort), state.openDialog == "sort", a)
                     }
                     IconButton(onClick = { a.openSettings() }) { Icon(Icons.Settings, contentDescription = "Settings") }
                 },
@@ -239,6 +242,15 @@ internal fun VaultList(state: UiState, a: Actions) {
                         }
                         if (!folded) items(g.entries, key = { it.id }) { e -> VaultRow(e, state, a, firstId = flat.firstOrNull()?.id, recent = e.id in recentIds) }
                     }
+                    else if (state.sort == Sort.RETIRED) {
+                        // Retired logins (SPEC.md 6.28): apart under their own header, each with its date.
+                        item(key = "group:retired") { GroupHeader("Retired", Modifier.padding(horizontal = 16.dp), count = flat.size) }
+                        items(flat, key = { it.id }) { e -> VaultRow(e, state, a, firstId = flat.firstOrNull()?.id) }
+                        if (flat.isNotEmpty()) item(key = "retired-note") {
+                            Text(RETIRED_NOTE, Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                     else if (recent.isEmpty() || recent.size == flat.size) items(flat, key = { it.id }) { e -> VaultRow(e, state, a, firstId = flat.firstOrNull()?.id, recent = e.id in recentIds) }
                     else {
                         // Recent as a group of its own, a space, then the rest under "All".
@@ -292,11 +304,12 @@ internal fun listView(all: List<Entry>, query: String, sort: Sort, stateKind: Ki
     val long = isLongList(sort, query, wholeVault = only == null)
     val counts = if (!withFiles) emptyMap() else shownKinds(logins, kind).filter { it != Kind.FILES && it != Kind.NOTES }
         .associateWith { k -> logins.count { k.matches(it) && (only == null || it.id in only) } }
-    val recent = recentOf(visible, used)
+    // Sort Retired has no Recent group: its rows are all under Retired.
+    val recent = if (sort == Sort.RETIRED) emptyList() else recentOf(visible, used)
     // Sort Label: the groups in their order, Recent not moved out of them (its rows keep the clock).
     val labels = if (sort == Sort.LABEL) labelGroups(visible) else null
     return ListView(logins, withFiles, kind, visible, long, if (long) sections(visible) else emptyList(), recent,
-        if (long || labels != null) visible else recentFirst(visible, recent), recent.mapTo(HashSet()) { it.id }, counts, labels)
+        if (long || labels != null || sort == Sort.RETIRED) visible else recentFirst(visible, recent), recent.mapTo(HashSet()) { it.id }, counts, labels)
 }
 
 /** One entry's row in the vault list, with its decoy and shared labels and its long-press menu. */
@@ -307,7 +320,8 @@ private fun VaultRow(e: Entry, state: UiState, a: Actions, firstId: String?, rec
     EntryRow(e, inDecoy, state.openDialog == "row" && e.id == firstId,
         onToggle = { on -> a.setInDecoy(e.id, on) },
         shared = if (e.file == null && e.item == null) e.id in state.sharedIds else null, shareAll = state.shareAll,
-        onShare = { on -> a.setShared(e.id, on) }, recent = recent) { a.openDetail(e.id) }
+        onShare = { on -> a.setShared(e.id, on) }, recent = recent,
+        decoyFixed = state.decoyRetired && e.retiredAt != 0uL) { a.openDetail(e.id) }
 }
 
 /**
@@ -486,6 +500,10 @@ internal fun WithRecent(recent: Boolean, text: @Composable () -> Unit) {
 @Composable
 internal fun DecoyLabel() = RowLabel(DECOY, decoyRed)
 
+/** A retired login's pill in sort Retired: "retired 3 Dec 2026", in the quiet text colour. */
+@Composable
+internal fun RetiredLabel(at: ULong) = RowLabel(retiredTag(at), MaterialTheme.colorScheme.onSurfaceVariant)
+
 /** A small tinted pill on a row: green "shared", red "decoy" (the same on Apple). */
 @Composable
 private fun RowLabel(text: String, color: Color) {
@@ -553,12 +571,12 @@ private fun KindMenu(kind: Kind, counts: Map<Kind, Int>, openAtStart: Boolean, a
 }
 
 @Composable
-private fun SortMenu(sort: Sort, openAtStart: Boolean, a: Actions) {
+private fun SortMenu(sort: Sort, sorts: List<Sort>, openAtStart: Boolean, a: Actions) {
     var open by remember { mutableStateOf(openAtStart) }
     Box {
         IconButton(onClick = { open = true }) { Icon(Icons.Sort, contentDescription = "Sort") }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            Sort.entries.forEach { s ->
+            sorts.forEach { s ->
                 DropdownMenuItem(
                     text = { Text(s.label) },
                     onClick = { a.setSort(s); open = false },
@@ -637,12 +655,14 @@ internal fun FileIcon() {
  * [inDecoy]: whether a login is marked "Show in decoy"; null for a file,
  * which cannot be. [shared]: whether other people get it; null for a file.
  * A long press on a login opens its quick actions: Add to decoy / Remove
- * from decoy, and Share / Stop sharing (disabled while [shareAll]).
+ * from decoy (disabled for a retired login while [decoyFixed]: "Use retired
+ * logins as decoy" puts it there), and Share / Stop sharing (disabled while [shareAll]).
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun EntryRow(e: Entry, inDecoy: Boolean?, menuOpen: Boolean, onToggle: (Boolean) -> Unit,
-                     shared: Boolean? = null, shareAll: Boolean = false, onShare: (Boolean) -> Unit = {}, recent: Boolean = false, onClick: () -> Unit) {
+                     shared: Boolean? = null, shareAll: Boolean = false, onShare: (Boolean) -> Unit = {}, recent: Boolean = false,
+                     decoyFixed: Boolean = false, onClick: () -> Unit) {
     // A passkey is never shared: it stays on this vault's devices.
     @Suppress("NAME_SHADOWING") val shared = if (e.passkey != null) null else shared
     val line = loginLine(e)
@@ -678,11 +698,13 @@ private fun EntryRow(e: Entry, inDecoy: Boolean?, menuOpen: Boolean, onToggle: (
         }
         return
     }
+    val retired = e.retiredAt > 0uL
     if (inDecoy == null) {
         ListItem(
             headlineContent = { WithRecent(recent) { Text(shownSite(e.host).ifEmpty { dash }) } },
             supportingContent = line?.let { { Text(it) } },
             leadingContent = { Monogram(e.host) },
+            trailingContent = if (retired) ({ RetiredLabel(e.retiredAt) }) else null,
             modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 4.dp),
         )
         return
@@ -694,8 +716,9 @@ private fun EntryRow(e: Entry, inDecoy: Boolean?, menuOpen: Boolean, onToggle: (
             headlineContent = { WithRecent(recent) { Text(shownSite(e.host).ifEmpty { dash }) } },
             supportingContent = line?.let { { Text(it) } },
             leadingContent = { Monogram(e.host) },
-            trailingContent = if (inDecoy || shared == true) ({
+            trailingContent = if (inDecoy || shared == true || retired) ({
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (retired) RetiredLabel(e.retiredAt)
                     if (shared == true) SharedLabel()
                     if (inDecoy) DecoyLabel()
                 }
@@ -705,7 +728,7 @@ private fun EntryRow(e: Entry, inDecoy: Boolean?, menuOpen: Boolean, onToggle: (
                 .padding(horizontal = 4.dp),
         )
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(text = { Text(action) }, onClick = { menu = false; onToggle(!inDecoy) })
+            DropdownMenuItem(text = { Text(action) }, enabled = !decoyFixed, onClick = { menu = false; onToggle(!inDecoy) })
             if (shared != null) {
                 DropdownMenuItem(text = { Text(if (shared) "Stop sharing" else "Share") }, enabled = !shareAll,
                     onClick = { menu = false; onShare(!shared) })
@@ -801,15 +824,18 @@ internal fun PendingList(pending: List<PendingSave>, entries: List<Entry>, a: Ac
                         Spacer(Modifier.height(12.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             // A member agent's Retire: retired as the user's Retire does (SPEC.md 6.28).
+                            // Colour by meaning: the one filled button applies it (gold Update, amber
+                            // Retire), Keep both is neutral, Discard red, Keep it green.
                             updateTarget(p.matches)?.let { target ->
-                                FilledTonalButton(onClick = { a.resolve(p, SaveResolution.Update(target)) }) { Text(if (p.retire) "Retire" else "Update") }
+                                ReviewFilled(if (p.retire) "Retire" else "Update", if (p.retire) reviewAmber else MaterialTheme.colorScheme.primary) {
+                                    a.resolve(p, SaveResolution.Update(target))
+                                }
                             }
                             if (p.retire) {
-                                TextButton(onClick = { a.resolve(p, SaveResolution.Reject) }) { Text("Keep it") }
+                                ReviewTinted("Keep it", linkedGreen) { a.resolve(p, SaveResolution.Reject) }
                             } else {
                                 OutlinedButton(onClick = { a.resolve(p, SaveResolution.AddAsNew) }) { Text("Keep both") }
-                                TextButton(onClick = { a.resolve(p, SaveResolution.Reject) },
-                                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Discard") }
+                                ReviewTinted("Discard", MaterialTheme.colorScheme.error) { a.resolve(p, SaveResolution.Reject) }
                             }
                         }
                     }
@@ -818,6 +844,18 @@ internal fun PendingList(pending: List<PendingSave>, entries: List<Entry>, a: Ac
         }
     }
 }
+
+/** A review's main action, filled in [color]: Update (gold) or Retire (amber). */
+@Composable
+private fun ReviewFilled(text: String, color: Color, onClick: () -> Unit) =
+    androidx.compose.material3.Button(onClick = onClick,
+        colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = MaterialTheme.colorScheme.surface)) { Text(text) }
+
+/** A review's other answer, tinted in [color]: Discard (red) or Keep it (green). */
+@Composable
+private fun ReviewTinted(text: String, color: Color, onClick: () -> Unit) =
+    FilledTonalButton(onClick = onClick,
+        colors = ButtonDefaults.filledTonalButtonColors(containerColor = color.copy(alpha = 0.16f), contentColor = color)) { Text(text) }
 
 /** What a held save shows: for a locked Edit, what it changes in the login it matches. */
 private fun pendingChanges(p: PendingSave, current: Entry?): List<String> {

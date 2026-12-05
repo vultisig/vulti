@@ -141,7 +141,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var contents = VaultContents(entries: [], pending: [], accepted: 0, dropped: 0) {
         // Once per change, not per list row: with a big vault each is a pass over every entry.
         didSet {
-            idSets = (shared: Set(ShareOps.logins(contents).map(\.id)), decoy: Set(contents.decoy?.ids ?? []))
+            idSets = (shared: Set(ShareOps.logins(contents).map(\.id)), decoy: Set(contents.decoy?.shown ?? []))
             contentsVersion &+= 1
         }
     }
@@ -2238,8 +2238,23 @@ final class AppModel: ObservableObject {
 
     // MARK: decoy
 
-    /// Ids of the entries that also show in the decoy vault.
+    /// Ids of what the decoy vault shows: the entries marked "Show in decoy"
+    /// and, with `decoyRetired`, every retired login.
     var decoyIds: Set<String> { idSets.decoy }
+
+    /// Settings, "Use retired logins as decoy" (docs/APP-UI.md "Decoy vault").
+    var decoyRetired: Bool { contents.decoy?.retired ?? false }
+
+    /// A retired login while "Use retired logins as decoy" is on: its
+    /// "Show in decoy" is on and disabled (Settings decides).
+    func decoyFixed(_ e: Entry) -> Bool { decoyRetired && e.retiredAt != 0 }
+
+    func setDecoyRetired(_ on: Bool) {
+        guard let device else { return }
+        Task {
+            do { try await device.setDecoyRetired(on) } catch { self.error = FailureText.describe(error) }
+        }
+    }
 
     /// The vault's devices for Settings: name, and when each last synced
     /// (as it recorded in the vault; nil if it never has).

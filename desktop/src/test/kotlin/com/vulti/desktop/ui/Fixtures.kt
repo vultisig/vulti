@@ -349,6 +349,7 @@ class FakeActions(initial: UiState) : DesktopActions {
     override fun moveFile(id: String, folder: String) = note("moveFile:$id:$folder")
     override fun setShared(id: String, on: Boolean) = note("setShared:$id:$on")
     override fun setShareAll(on: Boolean) = note("setShareAll:$on")
+    override fun setDecoyRetired(on: Boolean) = note("setDecoyRetired:$on")
     override fun removeMember(id: String) = note("removeMember:$id")
     override fun shareWithAccount(uid: Long) = note("shareWithAccount")
     override fun showShareCode() = note("showShareCode")

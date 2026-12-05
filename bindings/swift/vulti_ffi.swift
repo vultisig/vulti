@@ -2144,6 +2144,13 @@ public protocol QuickKeyMemoProtocol: AnyObject, Sendable {
     func clear() 
     
     /**
+     * A separate memo with the same answers. A rebuild keeps only the
+     * answers it used, so a rebuild of part of the sites (the decoy's
+     * store) is given a copy, and this memo still answers every site.
+     */
+    func copy()  -> QuickKeyMemo
+    
+    /**
      * Answers remembered (tests).
      */
     func count()  -> UInt64
@@ -2251,6 +2258,20 @@ open func clear()  {try! rustCall() {
             self.uniffiCloneHandle(),uniffiCallStatus
     )
 }
+}
+    
+    /**
+     * A separate memo with the same answers. A rebuild keeps only the
+     * answers it used, so a rebuild of part of the sites (the decoy's
+     * store) is given a copy, and this memo still answers every site.
+     */
+open func copy() -> QuickKeyMemo  {
+    return try!  FfiConverterTypeQuickKeyMemo_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_quickkeymemo_copy(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
 }
     
     /**
@@ -5229,11 +5250,24 @@ public struct DecoyState: Equatable, Hashable {
      */
     public var vault: Data
     /**
-     * Ids of the live entries that also show in the decoy vault.
+     * Ids of the live entries the user chose for the decoy vault ("Show in
+     * decoy"). Change these, never `shown`, and save with `decoy_entry`.
      */
     public var ids: [String]
     public var createdAt: UInt64
     public var updatedAt: UInt64
+    /**
+     * Settings, "Use retired logins as decoy": the decoy vault also shows
+     * every retired login (SPEC.md 6.12), as a login in use there.
+     */
+    public var retired: Bool
+    /**
+     * What the decoy vault shows: `ids`, then, with `retired`, every
+     * retired login. Read only (`reconcile` fills it; `decoy_entry`
+     * ignores it). Copy these into the decoy, its quick store and its
+     * activity marks, each with `retired_at` 0.
+     */
+    public var shown: [String]
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -5242,12 +5276,25 @@ public struct DecoyState: Equatable, Hashable {
          * `Vault.to_bytes()` of the decoy vault: the same on every device.
          */vault: Data, 
         /**
-         * Ids of the live entries that also show in the decoy vault.
-         */ids: [String], createdAt: UInt64, updatedAt: UInt64) {
+         * Ids of the live entries the user chose for the decoy vault ("Show in
+         * decoy"). Change these, never `shown`, and save with `decoy_entry`.
+         */ids: [String], createdAt: UInt64, updatedAt: UInt64, 
+        /**
+         * Settings, "Use retired logins as decoy": the decoy vault also shows
+         * every retired login (SPEC.md 6.12), as a login in use there.
+         */retired: Bool = false, 
+        /**
+         * What the decoy vault shows: `ids`, then, with `retired`, every
+         * retired login. Read only (`reconcile` fills it; `decoy_entry`
+         * ignores it). Copy these into the decoy, its quick store and its
+         * activity marks, each with `retired_at` 0.
+         */shown: [String] = []) {
         self.vault = vault
         self.ids = ids
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+        self.retired = retired
+        self.shown = shown
     }
 
     
@@ -5269,7 +5316,9 @@ public struct FfiConverterTypeDecoyState: FfiConverterRustBuffer {
                 vault: FfiConverterData.read(from: &buf), 
                 ids: FfiConverterSequenceString.read(from: &buf), 
                 createdAt: FfiConverterUInt64.read(from: &buf), 
-                updatedAt: FfiConverterUInt64.read(from: &buf)
+                updatedAt: FfiConverterUInt64.read(from: &buf), 
+                retired: FfiConverterBool.read(from: &buf), 
+                shown: FfiConverterSequenceString.read(from: &buf)
         )
     }
 
@@ -5278,6 +5327,8 @@ public struct FfiConverterTypeDecoyState: FfiConverterRustBuffer {
         FfiConverterSequenceString.write(value.ids, into: &buf)
         FfiConverterUInt64.write(value.createdAt, into: &buf)
         FfiConverterUInt64.write(value.updatedAt, into: &buf)
+        FfiConverterBool.write(value.retired, into: &buf)
+        FfiConverterSequenceString.write(value.shown, into: &buf)
     }
 }
 
@@ -13219,6 +13270,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_quickkeymemo_clear() != 11052) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_quickkeymemo_copy() != 42682) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_quickkeymemo_count() != 26250) {
