@@ -994,29 +994,6 @@ class UiFlowTest {
         }
     }
 
-    /** A count with no list (an earlier version told it): the screen says so and offers the unlock. */
-    @Test
-    fun aCountWithNoListSaysTheListComesLater() {
-        val none = com.vulti.engine.NewsList(emptyList(), emptyList(), 16)
-        uiTest(Fixtures.locked.copy(news = 16, screen = Screen.Unsynced(com.vulti.engine.UnsyncedList(emptyList(), 0), news = none))) {
-            onNodeWithText("From your other devices").assertExists()
-            onNodeWithText("16 changes from your other devices").assertExists()
-            onNodeWithText(com.vulti.engine.NEWS_LIST_LATER).assertExists()
-            onNodeWithText("Unlock").assertExists()
-        }
-    }
-
-    /** Records that came with no count at all: the same screen, with the line the home shows. */
-    @Test
-    fun updatesWithNoCountSayTheListComesLater() {
-        val none = com.vulti.engine.NewsList(emptyList(), emptyList(), 0)
-        uiTest(Fixtures.locked.copy(news = -2, screen = Screen.Unsynced(com.vulti.engine.UnsyncedList(emptyList(), 0), news = none))) {
-            onNodeWithText("Updates from your other devices").assertExists()
-            onNodeWithText(com.vulti.engine.NEWS_LIST_LATER).assertExists()
-            onNodeWithText("Unlock").assertExists()
-        }
-    }
-
     /** Get finds a card: holder, number (masked) and expiry, and its CVV on the other device, never here. */
     @Test
     fun aCardInGetShowsItsDetailsAndTheCvvIsOnTheOtherDevice() {

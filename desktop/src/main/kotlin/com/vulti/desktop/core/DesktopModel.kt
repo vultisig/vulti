@@ -686,18 +686,11 @@ class DesktopModel(
 
     /**
      * A click on "changes from your other devices": one user check, then
-     * the list. With no list here (an earlier version told the count, or
-     * records came with no count), the same screen with no check: it says
-     * the list comes later and offers the unlock, never forces it.
+     * the list. With no list here (an earlier version told the count), the unlock.
      */
     override fun openNews() = onMain {
         if (vault != null) return@onMain
-        if (try { vaults.newsNotes().isEmpty() } catch (e: Exception) { true }) {
-            val count = try { vaults.news() } catch (e: Exception) { 0 }
-            if (screen is Screen.Home)
-                push(Screen.Unsynced(com.vulti.engine.UnsyncedList(emptyList(), 0), news = com.vulti.engine.NewsList(emptyList(), emptyList(), count)))
-            return@onMain
-        }
+        if (try { vaults.newsNotes().isEmpty() } catch (e: Exception) { true }) { startUnlock(); return@onMain }
         val id = begin()
         approve("Show changes from your other devices", id) {
             val list = try { quick.news() } catch (e: Exception) { warn("news", e); null }

@@ -3455,13 +3455,7 @@ class Controller private constructor(context: Context) {
     fun openNews() {
         val u = ui ?: return
         if (vault != null) return
-        // No list here (an earlier version told the count, or records came with no count): the same
-        // screen with no check. It says the list comes later and offers the unlock, never forces it.
-        if (try { vaults.newsNotes().isEmpty() } catch (e: Exception) { true }) {
-            val count = try { vaults.news() } catch (e: Exception) { 0 }
-            if (screen is Screen.Home) push(Screen.Unsynced(UnsyncedList(emptyList(), 0), com.vulti.engine.NewsList(emptyList(), emptyList(), count)))
-            return
-        }
+        if (try { vaults.newsNotes().isEmpty() } catch (e: Exception) { true }) { startUnlock(); return }
         u.authenticate("Show changes from your other devices") { ok ->
             if (!ok) return@authenticate
             quick.approved()
