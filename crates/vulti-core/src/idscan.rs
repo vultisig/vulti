@@ -383,9 +383,8 @@ fn card_number(s: &str) -> Option<String> {
     let mut out = String::new();
     for w in s.split_whitespace() {
         let ok = w.chars().all(|c| c.is_ascii_digit())
-            || w.strip_suffix(|c: char| c.is_ascii_uppercase()).is_some_and(|d| {
-                !d.is_empty() && d.chars().all(|c| c.is_ascii_digit())
-            });
+            || w.strip_suffix(|c: char| c.is_ascii_uppercase())
+                .is_some_and(|d| !d.is_empty() && d.chars().all(|c| c.is_ascii_digit()));
         if !ok {
             break;
         }
@@ -1267,7 +1266,13 @@ mod tests {
     #[test]
     fn text_beyond_ascii_reads_without_a_crash() {
         // A passport page reads "N° du passeport": "°" is two bytes.
-        let lines = ["Passport No. / N° du passeport", "N°", "°A", "1°", "Personal No. / N° personnel"];
+        let lines = [
+            "Passport No. / N° du passeport",
+            "N°",
+            "°A",
+            "1°",
+            "Personal No. / N° personnel",
+        ];
         let _ = from_printed_text(&lines, &lines);
         let _ = from_mrz_lines(&lines);
         let _ = from_aamva("ANSI 636014\nD°AB\n°DAQ1\nDA°");
