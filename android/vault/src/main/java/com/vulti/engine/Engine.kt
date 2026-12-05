@@ -903,9 +903,6 @@ class Engine(
             val keyShare = dkg.finalize(s.setupIds().sorted().map { dealings.getValue(it) }, shares)
             if (keyShare.deviceId().toInt() != me) throw ProtocolException("key share has the wrong id")
             sendVaultKey(keyShare)
-            // Kept with the identities the sessions showed.
-            val pins = Pins.upgrade(roster, listOfNotNull(ownIdentity(identity), hubSession.peerIdentity(), peer?.peerIdentity()))
-
             // Vault (steps 11-12).
             pump(s) { s.vault != null }
             val vaultBytes = s.vault!!
@@ -933,14 +930,14 @@ class Engine(
             } catch (e: Throwable) { emergency?.destroy(); throw ProtocolException("malformed done") }
             try {
                 // With the key, the "key not checked" flag at this share's epoch, as on the host.
-                slot.save(VaultState(kept.toBytes(), pins, vaultBytes, VaultLog().toBytes(), join.heard(me),
+                slot.save(VaultState(kept.toBytes(), roster, vaultBytes, VaultLog().toBytes(), join.heard(me),
                     keyUnchecked = if (emergency != null) keyShare.epoch() else null, tcs = s.heardTcs(me)))
             } catch (e: Throwable) { emergency?.destroy(); throw e }
             listener.onJoin(join.completed())
             // The decoy vault the Mac made: the same share and roster, its own empty log. A Mac
             // that sends none leaves it to the vault's first unlock (VaultSession).
-            if (decoyBytes != null) decoySlot.save(VaultState(kept.toBytes(), pins, decoyBytes, VaultLog().toBytes()))
-            vaults.setMainIfNone(vaultBytes, pins)
+            if (decoyBytes != null) decoySlot.save(VaultState(kept.toBytes(), roster, decoyBytes, VaultLog().toBytes()))
+            vaults.setMainIfNone(vaultBytes, roster)
             // With a picture key the connection stays open through the key screens ("The picture on every device").
             if (picture == null) conn?.close()
             if (emergency == null) {
@@ -1262,7 +1259,6 @@ class Engine(
                 // The address in the code is the host's current one; the kept one is for a code without.
                 tailcat = tailcat.ifEmpty { null } ?: state.tcs[peerId], label = peerLabel)
             if (!Pins.same(ch.session.peerIdentity(), offer.identity)) throw ProtocolException("unknown device")
-            vaults.upgradePins(listOf(ch.session.peerIdentity(), ownIdentity(identity)), at.slot, at.decoy)
 
             // The first message says what the Mac's code was for: an unlock, Rename vault or Add device.
             var request: JsonObject
@@ -1360,7 +1356,6 @@ class Engine(
                     if (id == null || id == h) throw ProtocolException("unknown device")
                     if (guests.any { it.id == id }) throw ProtocolException("Scan with your third device")
                     g.id = id
-                    vaults.upgradePins(listOf(g.session.peerIdentity(), ownIdentity(identity)), slot, at.decoy)
                     g.send(mapOf("t" to "rename_request", "challenge" to B64.encode(challenge), "name" to newName, "host" to myName))
                     expect(g, "rename_ready")
                     guests += g
@@ -1459,9 +1454,7 @@ class Engine(
             // 9. Save when the host has. Never in the decoy vault (the host fails the run before this anyway).
             pump(s) { s.commit }
             if (!at.isDecoy) {
-                // Never a shorter pin than this device had, nor than the sessions showed.
-                val pins = Pins.upgrade(Pins.upgrade(roster, state.roster.values), listOf(ownIdentity(identity), peer.peerIdentity()))
-                vaults.reshared(at, share.toBytes(), pins)
+                vaults.reshared(at, share.toBytes(), roster)
                 join.heard(me)[lost]?.let { at.slot.setName(lost, it) }
                 at.slot.setTcs(s.rosterTcs)
             }
@@ -1718,7 +1711,6 @@ class Engine(
             val s = state.idOf(gS.session.peerIdentity())
             if (s == null || s == h) throw ProtocolException("unknown device")
             gS.id = s
-            vaults.upgradePins(listOf(gS.session.peerIdentity(), ownIdentity(identity)), at.slot, at.decoy)
             val lost = 6 - h - s
             join = join.with(s, state.names[s]).copy(newcomer = lost)
             listener.onJoin(join)
@@ -1744,8 +1736,7 @@ class Engine(
 
             // 3. The new roster and the key shares as they are now. From here
             // the guests' relayed messages go straight to each other (step 4).
-            // With this device's and the other device's identities as the sessions show them (upgraded pins).
-            val roster = Pins.upgrade(state.roster, listOf(ownIdentity(identity), gS.session.peerIdentity())) + (lost to newKey)
+            val roster = state.roster + (lost to newKey)
             val current = KeyShare.fromBytes(state.share)
             val oldPublic = current.publicShares()
             gS.relayTo = gN
@@ -1829,7 +1820,7 @@ class Engine(
             gN.send(mapOf("t" to "assigned", "device_id" to lost))
             listener.onAddWorking()
 
-            val roster = Pins.upgrade(state.roster, listOf(ownIdentity(identity))) + (lost to newKey)
+            val roster = state.roster + (lost to newKey)
             val current = KeyShare.fromBytes(state.share)
             val oldPublic = current.publicShares()
             // A one-device vault: the new set is a two-device vault's, 1, 2 and a new key 4 (SPEC.md 6.27).
@@ -1909,7 +1900,6 @@ class Engine(
                 if (id == null || id == h || id !in participants) throw ProtocolException("unknown device")
                 if (id in byId) throw ProtocolException("Scan with your third device")
                 g.id = id
-                vaults.upgradePins(listOf(g.session.peerIdentity(), ownIdentity(identity)), at.slot, at.decoy)
                 g.send(mapOf("t" to "emergency_request", "challenge" to B64.encode(challenge), "host" to myName))
                 expect(g, "emergency_ready")
                 byId[id] = g
@@ -2257,7 +2247,6 @@ class Engine(
             vault.unlock(share.publicShares(), listOf(mine, answer.bytes("partial")))
             send(mapOf("t" to "partial", "partial" to B64.encode(mine)))
             slot.remember(peerId, peerName, Tailnet.parse(answer["addrs"]), Tailcat.parse(answer["tc"]))
-            vaults.upgradePins(listOf(ch.session.peerIdentity(), ownIdentity(identity)), slot, session.decoySlot)
             session.note("unlock", peerName)
             return Outcome.Linked(Link(ch, events, peerName, session, config.pingMs, config.deadMs, { stopHosting() }, peerId = peerId))
         }
@@ -2364,8 +2353,6 @@ class Engine(
                     SharedMember(newEntryId(), name, "phone", key, peer, 0u, nowSeconds().toULong()).also { session.addMember(it) }
                 }
                 known != null && Pins.same(known.identity, peer) -> {
-                    // A member pinned by P-256 alone that now shows its ML-DSA key: pinned with both from here on.
-                    if (peer.size > known.identity.size && Pins.valid(peer)) session.updateMemberIdentity(known.id, peer)
                     session.takeIn(savesOf(hello), from = known.name)
                     // The same device with a new quick key (moved out of StrongBox): sealed to the new one.
                     if (known.key.contentEquals(key)) known else known.copy(key = key).also { session.updateMemberKey(known.id, key) }
@@ -2601,8 +2588,6 @@ class Engine(
             }
             // The share code's tailcat address: automatic sync dials it from any network (vulti-agent on a server).
             Tailcat.parse(tailcat)?.let { try { vaults.rememberMemberTc(ch.session.peerIdentity(), it) } catch (_: Exception) {} }
-            // The owner device's identity as the session showed it.
-            vaults.upgradePins(listOf(ch.session.peerIdentity()))
             // The host may have given up waiting: what was accepted stays.
             try { send(mapOf("t" to "share_done")) } catch (_: Exception) {}
             conn?.close()
@@ -2615,10 +2600,6 @@ class Engine(
         ): Outcome {
             val slot = at.slot
             slot.remember(peerId, peerName, peerAddrs, peerTc)
-            // Pins upgraded: the peer's and this device's identities as the session shows them, and
-            // those a locked automatic sync of the main vault upgraded beside it meanwhile.
-            val kept = if (!at.isDecoy && vaults.isMain(vault.toBytes())) vaults.mainRoster()?.roster?.values.orEmpty() else emptyList()
-            vaults.upgradePins(listOf(ch.session.peerIdentity(), ownIdentity(identity)) + kept, slot, at.decoy)
             val log = VaultLog.fromBytes(slot.state!!.log)
             // Locked saves join the log before the first reconcile, which waits for the peer's delta.
             // They belong to the main vault, which the decoy vault never is.

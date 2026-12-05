@@ -176,22 +176,8 @@ extension SharedContainer {
     func membership() -> Membership? { (try? Data(contentsOf: membershipURL)).flatMap(Membership.parse) }
 
     func saveMembership(_ m: Membership) throws {
-        // An owner device's pin upgraded here (`upgradeOwnerPin`) stays when
-        // a package of the same vault still lists it by P-256 alone.
-        var m = m
-        if let old = membership(), old.mark == m.mark {
-            for (id, pin) in old.roster where Pin.upgrades(m.roster[id], to: pin) { m.roster[id] = pin }
-        }
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try m.json().write(to: membershipURL, options: [.atomic, .completeFileProtectionUnlessOpen])
-    }
-
-    /// A linked session with one of the owner's devices: a pin from before
-    /// the ML-DSA keys becomes its whole identity.
-    func upgradeOwnerPin(_ peer: Data) {
-        guard Pin.valid(peer), var m = membership(), let roster = m.roster.upgrading(peer) else { return }
-        m.roster = roster
-        do { try saveMembership(m) } catch { Log.net("share: pin: \(error)") }
     }
 
     /// An owner device's tailcat address, as it sent it to this member

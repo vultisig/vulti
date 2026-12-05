@@ -542,7 +542,6 @@ class AutoSync(
             val peer = result.session.peerIdentity()
             val gid = state.idOf(peer)
             if (gid != null && gid != state.deviceId) {
-                vaults.upgradePins(listOf(peer, ownIdentity(identity)), session.slot, session.decoySlot)
                 // An owner device: keep its tailcat address, and send ours with the first message after its sync_hello.
                 try { session.slot.setTc(gid, Tailcat.parse(sh["tc"])) } catch (_: Exception) {}
                 tc?.address()?.let { ch.addToNext(mapOf("tc" to it)) }
@@ -611,8 +610,6 @@ class AutoSync(
         ch.startReader()
         val sh = firstInner(ch, q)
         if (sh == null || sh.type != "sync_hello" || isStopped()) { c.close(); return }
-        // Pins kept beside the main vault upgraded to what the session showed (the slot takes them at the next unlock).
-        vaults.upgradePins(listOf(result.session.peerIdentity()))
         val member = kept.memberOf(result.session.peerIdentity())
         if (kept.idOf(result.session.peerIdentity()) == null && member != null) {
             if (sh["mark"] != vaultMark(main) || sh["member"] != member.id) { lastWord(ch, q, mapOf("t" to "sync_none")); return }
@@ -1759,7 +1756,6 @@ class AutoSync(
             if (known == null || !Pins.same(known.identity, peer) || !known.key.contentEquals(key)) {
                 finish(mapOf("t" to "share_removed")); return
             }
-            if (peer.size > known.identity.size && Pins.valid(peer)) try { session.updateMemberIdentity(known.id, peer) } catch (_: Exception) {}
             member = known
             // Not taken in (the vault locked, or its save failed): no package, so the member keeps its saves.
             try { session.takeIn(decodeAll(h["saves"]).filter { it.size <= MAX_SHARE_SAVE }) } catch (_: Exception) { finish(); return }
@@ -1879,8 +1875,6 @@ class AutoSync(
             }
             val secure = try { responder.complete(reply.bytes("finish")) } catch (_: VultiException) { return }
             if (!Pins.same(secure.peerIdentity(), info.identity)) return
-            // Pins of this host upgraded to what the session showed: the slot's while unlocked, and the copies beside.
-            vaults.upgradePins(listOf(secure.peerIdentity()), if (asOwner) unlocked?.slot else null, if (asOwner) unlocked?.decoySlot else null)
             c.setReadTimeout(0)
             val q = LinkedBlockingQueue<Any>()
             val ch = Channel(c, secure, q)

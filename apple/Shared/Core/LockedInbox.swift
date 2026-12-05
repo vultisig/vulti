@@ -953,9 +953,6 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
                 return
             }
             main.rememberTailcat(hello["tc"] as? String, for: id)
-            // A pin from before the ML-DSA keys: the whole identity now,
-            // beside the roster; the slot takes it at the next unlock.
-            main.upgradeMainPin(peer)
             let dh = try await withTimeout(15) { try await ch.next("device_hello") }
             let session = KeptSession(channel: ch, timing: timing)
             let ok: Bool = lock.withLock {

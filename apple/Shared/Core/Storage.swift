@@ -256,13 +256,6 @@ enum Pin {
         guard let a, let b, a.count >= ecLength, b.count >= ecLength else { return false }
         return a.prefix(ecLength) == b.prefix(ecLength)
     }
-
-    /// `peer` (a linked session's `peerIdentity()`) is a longer identity of
-    /// the device `pinned` names: the pin to keep from now on.
-    static func upgrades(_ pinned: Data?, to peer: Data) -> Bool {
-        guard let pinned else { return false }
-        return same(pinned, peer) && peer.count > pinned.count
-    }
 }
 
 extension Dictionary where Key == UInt8, Value == Data {
@@ -272,18 +265,9 @@ extension Dictionary where Key == UInt8, Value == Data {
     /// Whether `identity` is one of the roster's devices.
     func holds(_ identity: Data?) -> Bool { id(of: identity) != nil }
 
-    /// The same ids, each the same device (pins may differ in length).
+    /// The same ids, each the same device.
     func sameDevices(_ other: [UInt8: Data]) -> Bool {
         Set(keys) == Set(other.keys) && allSatisfy { Pin.same($0.value, other[$0.key]) }
-    }
-
-    /// The roster with `peer` in place of a shorter pin of the same device,
-    /// or nil if nothing changes.
-    func upgrading(_ peer: Data) -> [UInt8: Data]? {
-        guard let id = first(where: { Pin.upgrades($0.value, to: peer) })?.key else { return nil }
-        var r = self
-        r[id] = peer
-        return r
     }
 }
 
@@ -452,12 +436,6 @@ final class VaultStore: @unchecked Sendable {
     /// One writer in `slots/` at a time: `levelLocked` reads and rewrites
     /// every file, and must not put back a slot that was saved meanwhile.
     private let io = NSLock()
-    /// Pins upgraded in this process (P-256 half to whole identity): every
-    /// save applies them, so a copy of a vault opened before the upgrade
-    /// (an open session's) never writes the shorter pin back.
-    private var upgradedPins: [Data: Data] = [:]
-    /// Guards `upgradedPins` (its own lock: `save` reads it under `io`).
-    private let pinLock = NSLock()
     /// Recent (docs/APP-UI.md "Long lists"): per slot tag, entry id to the
     /// time it was opened. Read with the slot, written with every save of
     /// it and by `saveRecent`; here so that a save from an older copy of
@@ -618,7 +596,7 @@ final class VaultStore: @unchecked Sendable {
             "share": Wire.b64(try v.share.toBytes()),
             "vault": Wire.b64(try v.vault.toBytes()),
             "log": Wire.b64(try v.log.toBytes()),
-            "roster": Wire.idMap(pins(v.roster)),
+            "roster": Wire.idMap(v.roster),
             "names": Dictionary(uniqueKeysWithValues: v.names.all.map { (String($0.key), $0.value) }),
             "addrs": v.addrs.json(),
             "tcs": v.tcs.json(),
@@ -691,7 +669,7 @@ final class VaultStore: @unchecked Sendable {
     /// devices what they lack ("Records while locked").
     func noteMain(_ v: StoredVault) {
         guard !v.isDecoy, isMain(v.vault) else { return }
-        do { try main.saveRoster(device: v.deviceId, roster: pins(v.roster), tcs: v.tcs.all, seen: true) } catch { Log.net("storage: roster: \(error)") }
+        do { try main.saveRoster(device: v.deviceId, roster: v.roster, tcs: v.tcs.all, seen: true) } catch { Log.net("storage: roster: \(error)") }
         do { main.keepLogCopy(try v.log.toBytes()) } catch { Log.net("storage: log copy: \(error)") }
     }
 
@@ -726,50 +704,6 @@ final class VaultStore: @unchecked Sendable {
         guard !v.isDecoy, isMain(v.vault), let r = main.mainRoster(), r.device == v.deviceId,
               r.roster.sameDevices(v.roster), !r.tcs.isEmpty else { return }
         remember(tcs: r.tcs, in: v)
-    }
-
-    // MARK: pins
-
-    /// `roster` with the pins upgraded in this process.
-    private func pins(_ roster: [UInt8: Data]) -> [UInt8: Data] {
-        let up = pinLock.withLock { upgradedPins }
-        guard !up.isEmpty else { return roster }
-        return roster.mapValues { pin in
-            up[Data(pin.prefix(Pin.ecLength))].flatMap { Pin.upgrades(pin, to: $0) ? $0 : nil } ?? pin
-        }
-    }
-
-    /// A linked session's `peerIdentity()`: if `v` pins that device by a
-    /// shorter identity (from before the ML-DSA keys), the pin becomes the
-    /// whole identity, in `v`'s slot, its decoy vault's slot, and (for the
-    /// main vault) the roster kept beside it. Returns `v` as it is now.
-    @discardableResult
-    func upgradePin(_ peer: Data, in v: StoredVault) -> StoredVault {
-        guard Pin.valid(peer), let roster = v.roster.upgrading(peer) else { return v }
-        var u = v
-        u.roster = roster
-        // Already upgraded on disk (a copy from before it is open here).
-        let done: Bool = pinLock.withLock {
-            let key = Data(peer.prefix(Pin.ecLength))
-            if upgradedPins[key] == peer { return true }
-            upgradedPins[key] = peer
-            return false
-        }
-        if done { return u }
-        do { try save(u) } catch { Log.net("storage: pin: \(error)") }
-        if !v.isDecoy, let slot = v.decoySlot, let decoy = try? load(slot, name: v.name) { try? save(decoy) }
-        Log.net("storage: pin of device \(v.roster.id(of: peer).map(String.init) ?? "?") upgraded")
-        return u
-    }
-
-    /// At an unlock of the main vault: pins upgraded while locked (automatic
-    /// sync, kept beside the roster) join the slot. Returns `v` as it is now.
-    func takeLockedPins(_ v: StoredVault) -> StoredVault {
-        guard !v.isDecoy, isMain(v.vault), let r = main.mainRoster(), r.device == v.deviceId,
-              r.roster.sameDevices(v.roster) else { return v }
-        var u = v
-        for pin in r.roster.values where u.roster.upgrading(pin) != nil { u = upgradePin(pin, in: u) }
-        return u
     }
 
     private func rememberInDecoy(_ v: StoredVault) {
