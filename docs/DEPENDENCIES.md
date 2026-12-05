@@ -454,53 +454,21 @@ JDK that builds them (Temurin 17 in CI).
 
 Checked on 4 December 2026 against [OSV](https://osv.dev), which collects
 RustSec, the Go vulnerability database, GitHub advisories and Maven
-advisories. All 362 package versions above were queried, including the Go
-standard library 1.27.4. Two advisories matched.
-
-Rust checked again on 4 December 2026 after the curve upgrade, against
-every version in `Cargo.lock` (221), including the binding generator's
-crates: RUSTSEC-2026-0387 no longer matches, and RUSTSEC-2026-0374
-(`basic-toml`, below) does, which the first check missed because it ran
-on the crate trees without the generator.
-
-### RUSTSEC-2026-0387: crypto-bigint timing (fixed)
-
-`crypto-bigint` 0.5.5, which `p256` and `p384` 0.13 used for scalar
-arithmetic and for reducing hashes to scalars. Some operations meant to be
-constant-time could branch on secret values, depending on the compiler and
-CPU, so their timing could leak information about the numbers involved.
-Fixed in `crypto-bigint` 0.7.6; the 0.5 line has no fix.
-
-In Vulti, secret values passed through these operations: the device and
-vault scalars (`p256::Scalar`, `p384::Scalar`), ECDSA signing, and
-`hash_to_scalar` on secret input when deriving the retire key and the decoy
-key from the entry key (crates/vulti-core/src/vault.rs). The impact was
-low: it took code already running on the user's device, timing these
-operations over many runs, and the P-384 part of a key alone opens nothing.
-
-Fixed by moving to `p256` and `p384` 0.14, with `elliptic-curve` 0.14 and
-`crypto-bigint` 0.7.11 (`cargo tree -i crypto-bigint` shows no other
-version). `rand_core` 0.10 has no `OsRng`, so the core has its own over
-`getrandom` (crates/vulti-core/src/rng.rs). `crates/vulti-core/tests/known_answers.rs`
-holds what the 0.13 build wrote: DKG dealings and proofs on both curves,
-DLEQ partials, the version 1 and hybrid seals, the retire and decoy keys,
-the quick store's hash-to-curve, passkey ECDSA signatures (RFC 6979) and
-the stored form of every key. The 0.14 build reproduces all of them byte
-for byte, so stored vaults, shares and passkeys are unchanged. The FFI types
-did not change.
+advisories. All package versions above were queried, including every
+version in `Cargo.lock` (the binding generator's crates too) and the Go
+standard library 1.27.4. Two advisories match, both for unmaintained
+crates that run only at build time.
 
 ### RUSTSEC-2026-0173: proc-macro-error2 unmaintained (no impact)
 
 A build-time macro crate that `libcrux` uses through `hax-lib-macros`. It
-runs only in the compiler and is not in any app. Nothing to do until
-libcrux replaces it.
+runs only in the compiler and is not in any app.
 
 ### RUSTSEC-2026-0374: basic-toml unmaintained (no impact)
 
 A TOML parser that uniffi's binding generator uses through `askama`, only
 with `vulti-ffi`'s `cli` feature (`scripts/build-bindings.sh`). It runs on
-the developer's Mac to write bindings/ and is not in any app. Nothing to do
-until uniffi replaces it.
+the developer's Mac to write bindings/ and is not in any app.
 
 ### Not covered by this check
 

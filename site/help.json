@@ -596,10 +596,10 @@
     "id": "quantum",
     "group": "Protection and recovery",
     "title": "Post-quantum encryption",
-    "desc": "Vulti is moving every key to hybrid encryption: classical plus post-quantum, so it stays closed even if one is broken.",
+    "desc": "Vaults and sync use hybrid encryption: classical plus post-quantum, so they stay closed even if one is broken.",
     "use": [
      {
-      "p": "Nothing to do. Every new vault is created with hybrid keys, and sync uses the hybrid handshake. A two-device or one-device vault made with version 0.1.9 or earlier keeps its P-256 keys."
+      "p": "Nothing to do. Every new vault is created with hybrid keys, and sync uses the hybrid handshake."
      }
     ],
     "image": null,
@@ -608,7 +608,7 @@
       "p": "The design assumes someone can compute discrete logs on P-256 now or soon, and may be recording data to open later, and that ML-KEM or ML-DSA could also fail. So a vault's keys, and every device's identity key, pair P-384 with ML-KEM-768 (encryption) or ML-DSA-65 (signatures), and an attacker has to break both."
      },
      {
-      "p": "P-256 stays in the hardware device key (Secure Enclave, StrongBox and TPM keys), which guards the Get table, the device's part of the vault key at rest and shared logins on their way to a member. Its post-quantum half is not built yet. P-256 also stays in passkeys, whose algorithm sites choose."
+      "p": "P-256 stays in the hardware device key (Secure Enclave, StrongBox and TPM keys), which guards the Get table, the device's part of the vault key at rest and shared logins on their way to a member. That hardware offers only P-256. P-256 also stays in passkeys, whose algorithm sites choose."
      },
      {
       "p": "The vault key is wrapped by threshold ECDH on P-384 and a Shamir-shared key, which holds against a quantum computer. The handshake adds an ML-KEM exchange within the same three messages."
@@ -986,7 +986,7 @@
       }
      },
      {
-      "p": "The Windows and Linux apps use the Mac's screens and aren't yet tested on real machines."
+      "p": "The Windows and Linux apps use the Mac's screens. They are checked in CI, not on real machines."
      }
     ],
     "image": null,
@@ -1060,15 +1060,6 @@
     "use": [
      {
       "p": "Downloads and every commit are on [GitHub releases](https://github.com/vultisig/vulti/releases)."
-     },
-     {
-      "h": "Next release"
-     },
-     {
-      "ul": [
-       "**Activity shows more of what a locked device did:** a passkey sign-in, Show code and Show CVV.",
-       "On Linux, as on the Mac, Vulti hands an agent's password change only to a browser, not to another program that asks."
-      ]
      },
      {
       "h": "0.1.10 · 4 December 2026"

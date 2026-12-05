@@ -6,11 +6,11 @@ and Linux in `desktop/`) talk to each other. The cryptography is in
 the order of messages and what each device stores, so that independently
 written apps interoperate. The screens are in docs/APP-UI.md.
 
-**Version.** The protocol is v3. Everything below is part of it. Features
-were added to v3 compatibly: a device ignores a message type (`t`) and a
-JSON field it does not know, so files (`blob_*`), sharing (purpose
-`share`), automatic sync (purpose `sync`), password history, photos and
-typed items work beside an app that predates them. Two exceptions: a device
+**Version.** The protocol is v3. Everything below is part of it. A device
+ignores a message type (`t`) and a JSON field it does not know, so files
+(`blob_*`), sharing (purpose `share`), automatic sync (purpose `sync`),
+password history, photos and typed items work beside an app without them.
+Two exceptions: a device
 that does not know the emergency-key messages cannot take part in an export,
 and a new device that does not know `"emergency"` in `roster` cannot be
 added from an emergency key; and a device that does not know two-device
@@ -44,9 +44,8 @@ that a file is trusted only by who owns it.
   answers `error` for a session id it does not own. It leaves out
   automatic-sync hosts (an instance name of 16 hex characters), which
   never own a QR's session.
-- The devices reach each other over tailcat from anywhere (below: tried
-  first), or are on the same Wi-Fi network, or reach each other over
-  Tailscale.
+- The devices are on the same Wi-Fi network, or reach each other over
+  Tailscale, or over tailcat from anywhere (below).
 - **Setup** can be hosted by any device, which becomes device id `1`. The
   guests become ids `2` and `3` in the order they scan (two-device vault:
   only `2`).
@@ -70,7 +69,7 @@ that a file is trusted only by who owns it.
 
 Bonjour does not cross a tailnet, so devices that know each other learn
 where to look instead. Nothing here is needed on one Wi-Fi, and an app
-without it works as before.
+without it still works on the local network.
 
 - **Addresses.** A device's Tailscale addresses are those on a tunnel
   interface (`utun*`, `tun*`) in 100.64.0.0/10 or fd7a:115c:a1e0::/48, at
@@ -82,7 +81,7 @@ without it works as before.
   sends none, and dropped with the device's name when Add device replaces
   it.
 - **Fixed port.** An app's host listens on TCP **47823** when it is free
-  (one host per app at a time), else on any port as before. Bonjour still
+  (one host per app at a time), else on any free port. Bonjour still
   advertises whichever it got.
 - **Guest.** After a scan, the guest knows which of the vault's devices
   showed the code (the offer's identity key). It browses Bonjour as usual;
@@ -90,8 +89,8 @@ without it works as before.
   Kotlin engine), it also tries that device's
   known addresses on port 47823, after any Bonjour hosts. The session is
   the same pinned, encrypted one either way.
-- Setup and Add device stay on the local network: a new device knows no
-  addresses yet.
+- Setup and Add device stay on the local network: a new device knows none
+  of the others' addresses.
 
 ### Over tailcat (second choice)
 
@@ -105,7 +104,8 @@ Add device (`reshare`), unlock, sharing (`share`), and automatic sync. tailcat o
 the bytes. The frames, the pinned session and everything above it are
 exactly as on a local connection, and nothing is trusted because it came
 over tailcat. An app without the library (`libtailcat` does not load)
-behaves as if no device had an address; everything works as before.
+behaves as if no device had an address; everything else works as without
+tailcat.
 
 - **Identity.** A device makes one tailcat identity (`tc_key_generate`:
   private key and pre-shared key) the first time it needs one and keeps it
@@ -367,14 +367,14 @@ above:
   check passes instead for a key that reads back with the epoch of the key
   shown, and saves nothing; the screens are the same. The decoy keeps no
   flag, so it never shows the not-saved line.
-- An older device that does not know `devices` answers as for three
+- A device that does not know `devices` answers as for three
   devices and fails at `roster`; the host shows "Update Vulti on the other device"
   (or its failure line).
 - **Rename** in a two-device vault asks for one scan, as export does.
 
 ### Setup on one device
 
-SPEC 6.27; built (Apple, Android). The user chose **1 device**. No session is
+SPEC 6.27. The user chose **1 device**. No session is
 opened and nothing is sent. The device makes `SetupSession.oneDevice(1,
 setup_id)`, `(4, setup_id)` and `(5, setup_id)` with a fresh `setup_id`,
 passes each the three dealings and the shares addressed to it, finalizes
@@ -630,7 +630,7 @@ Per guest, after the session opens:
 When every guest is ready:
 
 3. H→each `{"t":"rename_commit"}`. Each guest writes its vault into the new
-   name's slot (the old slot stays for now) and answers `{"t":"renamed"}`.
+   name's slot (keeping the old slot until step 4) and answers `{"t":"renamed"}`.
 4. The host writes its own vault into the new slot, then H→each
    `{"t":"rename_done"}`. Every device, on sending or receiving it, removes
    the old slot (no filler: the new slot took its place, so the number of
@@ -904,7 +904,7 @@ on to every other guest.
   closes; a `key_checked` that could not be sent leaves the other
   device's "not saved" line until its own check or **Saved on my other
   device**.
-- An older device never sees either message: it closes its connection after
+- A device that does not know these messages closes its connection after
   `done`, so they are not sent to it (a send that fails is ignored).
 - **In the decoy vault** the same messages run, `picture` included (a
   picture of the decoy key); the decoy picture key is
@@ -964,7 +964,7 @@ vault name on one screen, for a picture only the vault name, then:
 
 ### A one-device vault
 
-SPEC 6.27; built except where marked. Its normal unlock is the recovery above, steps 1
+SPEC 6.27. Its normal unlock is the recovery above, steps 1
 to 4, with the same footer ("Opened with your key", **Add device**) at
 every unlock: `shareFor` returns
 id 4 or 5, whichever matches. Unlock on the locked home (name first, then
@@ -1108,10 +1108,6 @@ a login, and needs no new message.
   `ids` say; the owner's apps offer no Share control for one.
 - **The decoy.** An item can be in the decoy like a login: its id goes into
   `DecoyState.ids` and `mirror` copies it, item included.
-- **Older apps** read an item entry as a login with no site, username or
-  password, and keep syncing it. An older app that edits one writes it back
-  without `item` (its fields are lost); update every device before using
-  items.
 
 ## Backup and export
 
@@ -1223,8 +1219,7 @@ later change winning. A tie goes to not shared. For this to work:
   into `contents.shared.members`: the latest `lastSeen`; `synced` from the
   highest `syncedVersion`, then the latest `lastSeen` (the member keeps the
   newest content, whoever reached it last); `sent` from the highest
-  `sentSeq`; between equal ones, the record written last. The tracking an
-  older app wrote into the sharing record counts as one more record.
+  `sentSeq`; between equal ones, the record written last.
   `contents.shareStatus` lists the records, so a device updates its own.
   Save only when one of these values really changes.
 - **The decoy vault** has all of this too, on what the decoy holds, with
@@ -1244,7 +1239,7 @@ carry the vault's devices it has met either way.
 `version` counts every record the device's log holds plus every record it
 knows was retired: it only grows, and two owner devices that hold the same
 records give the same number, so it orders content, not sending times. A
-package from an older app has `version` 0. A login's password history is never in it
+package without `version` counts as 0. A login's password history is never in it
 (`sharedLogins` clears it; the package carries the current password only).
 Only the member's device opens it:
 `openSharePackage(deviceKey, ownPublicKey, sealed)`, one device-key
@@ -1523,7 +1518,7 @@ and "Share with <name>?".
 A locked device cannot open its vault's slot (that needs the user), so it
 cannot merge records. What it can use at once is its quick store, so the
 host sends it what Get needs, and the log itself catches up at the
-device's next unlock, as before.
+device's next unlock.
 
 1. G→H `{"t":"device_hello","key":"<b64 X9.63 of its quick device key>","seq":<seq of the last device package a Get used, or 0>,"saves":["<b64 inbox item>",...],"blobs":["<blob id or empty>",...],"notes":[{"<key id>":"<b64 sealed note>",...},...],"done":["<inbox item hash>",...],"keys":["<b64 X9.63>",...],"name":"<its device name>","seen":<Unix seconds>,"mine":["<entry id>",...]}`.
    `saves` is its inbox (at most 256 items), its own saves and those
@@ -1713,9 +1708,8 @@ seconds). The other side answers with what that summary lacks:
 A locked side keeps what is new to it in its inbox log; an unlocked host
 applies it to its log (as a link's delta, waiting until its first
 reconcile when the session is not ready yet) and its links pass it on. A
-device whose log copy was never written (an install from before this)
-sends no `log_summary` until its next unlock writes one, so it is not
-sent the whole vault. An older device ignores both messages.
+device whose log copy was never written sends no `log_summary` until its
+next unlock writes one, so it is not sent the whole vault.
 
 So a change made on an unlocked device reaches a device that was away when
 any device that holds it, locked or not, next meets it; and a locked
@@ -1802,8 +1796,7 @@ every session with one of them that starts in that time (after that
 session's first message), until every one of them has acknowledged it; so
 a device that was locked or had Vulti closed gets it when Vulti opens there
 and syncs, and one device showing it does not stop it for the others. An
-acknowledgement without `device` (an older app) ends it for all, as
-before. A piece whose `id` already came shows nothing again: before it was
+acknowledgement without `device` ends it for all. A piece whose `id` already came shows nothing again: before it was
 shown it is not answered, after, it is only acknowledged again.
 
 **From an AutoFill extension** (iOS, macOS: another process, without the
@@ -1818,8 +1811,8 @@ comes to the front, within the ten minutes. Android's AutoFill runs in the
 app's process and sends at once.
 Show code takes one user check, reads its own piece for that
 login from its quick store and joins the two (`totp_join`); an unlocked
-device uses the vault's code. Unknown messages are ignored as before, so an
-older device just never shows the ask.
+device uses the vault's code. A device that does not know these messages
+ignores them and never shows the ask.
 
 ### A member asking for a code
 
@@ -1950,7 +1943,7 @@ Recent (`docs/APP-UI.md` "Long lists") lists what was opened on any device
 of the vault.
 
 - **Here at once.** An open updates this device's own list (entry id to Unix
-  seconds, at most 20) in the slot's state, as before.
+  seconds, at most 20) in the slot's state.
 - **Its record.** After an open, unlocked, the device writes
   `recentEntry(device: <its id>, uses: <its list merged with
   VaultContents.lastUsed>, at: <now, and later than its last one>)`, sealed

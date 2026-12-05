@@ -4,8 +4,9 @@
 
 Vulti is a password manager with no servers of its own and no master
 password. The vault's key is split 2-of-3 across your own devices: three
-devices, or two devices and an offline emergency key. Any two shares open
-the vault; one device alone, after biometrics or its passcode, can look up
+devices, two devices and an offline emergency key, or one device with a
+QR code (and its passphrase) and a picture key. Any two shares open the
+vault; one device alone, after biometrics or its passcode, can look up
 one site's logins per approval (a limit the app enforces) and add new
 logins. The devices sync directly with each other on the local network or
 over Tailscale; when they are apart, their encrypted traffic goes through
@@ -43,13 +44,13 @@ through generated bindings and does its own transport, storage, keys and UI.
 |---|---|---|
 | Core | `crates/vulti-core` | Threshold key (DKG, reshare, threshold ECDH unlock), sealing, the vault log and its merge, the blind quick store, vault slots, pairing handshake, sharing, emergency key (QR and picture), backup, health, passkeys. |
 | Bindings | `crates/vulti-ffi` → `bindings/` | The Swift and Kotlin API (UniFFI 0.33). The generated sources are in git; the native libraries are built by the scripts. |
-| Browser relay | `crates/vulti-relay` | The Windows and Linux app's native-messaging host for the extension. |
+| Browser relay | `crates/vulti-relay` | The Windows and Linux app's native-messaging host for the extension, and (`vulti-relay mcp`) its MCP server for AI agents. |
 | Dev host | `crates/vulti-host` | A development-only native-messaging host with software keys. Not the product. |
 | Apple apps | `apple/` | SwiftUI: the Mac app (with its native-messaging helper) and the iPhone app (AutoFill and share extensions). |
 | Android app | `android/` | Jetpack Compose app, and the plain-Kotlin protocol engine. |
 | Desktop app | `desktop/` | Windows and Linux, Compose Multiplatform; compiles the Android engine in place. |
-| Extension | `extension/` | Manifest V3 extension: fill and save one site per approval, through the local app; fills an AI agent's password changes (Mac). |
-| Agent MCP (Mac) | `apple/MCP`, `apple/Shared/Core/Agent*.swift` | `vulti-mcp`: an MCP server that lets an AI agent change the passwords of logins the user picks, without seeing them ([SPEC 6.22](docs/SPEC.md)). |
+| Extension | `extension/` | Manifest V3 extension: fill and save one site per approval, through the local app; fills an AI agent's password changes. |
+| Agent MCP | `apple/MCP`, `apple/Shared/Core/Agent*.swift`; `vulti-relay mcp` on Windows and Linux | An MCP server that lets an AI agent change the passwords of logins the user picks, without seeing them ([SPEC 6.22](docs/SPEC.md)). |
 | Landing page | `site/` | Static `index.html`. |
 | Scripts | `scripts/` | Builds of the bindings, native libraries, extension and dev host. |
 

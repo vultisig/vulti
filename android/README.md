@@ -162,7 +162,7 @@ offered and a locked Save does nothing.
 **Share sheet.** `ShareActivity` takes shared text (`ACTION_SEND`,
 `text/plain`) and uses its first https or http address: **Get** (one lookup
 for exactly that site, then Copy) or **New login** (the Add form with the
-site and the address as its login page). Not yet run on a device.
+site and the address as its login page).
 
 **Files.** A decrypted file is never written to storage: Open decodes an
 image or text from memory and gives a PDF to `PdfRenderer` through an
@@ -182,10 +182,7 @@ docs/APP-PROTOCOL.md "Vaults on a device" lays out:
 | `member.json`, `member/` | a member's membership and what it was given |
 | `blobs/<blob id>` | the encrypted files of every vault on the phone |
 
-No file, preference, log line or Intent holds a vault's name or tag. A
-vault stored by the single-vault format (`state.json`, `vault.bin`,
-`log.bin`, `share.enc`) keeps serving Get and Add, and at the first
-approved Scan or Unlock moves into the slot for the name "main".
+No file, preference, log line or Intent holds a vault's name or tag.
 
 ## Troubleshooting
 
@@ -200,6 +197,5 @@ approved Scan or Unlock moves into the slot for the name "main".
    showing its QR. On GrapheneOS also check the app's *Network* permission.
 3. **Get, Scan or Unlock always says "Not approved"**: the phone needs a
    secure lock screen and a strong (class 3) biometric or the device PIN.
-4. The app targets SDK 36. On Android 17 that keeps local-network access
-   as an implicit grant with `INTERNET`; targetSdk 37 will require
-   declaring and requesting `ACCESS_LOCAL_NETWORK`.
+4. The app targets SDK 36, so on Android 17 local-network access comes
+   with `INTERNET`; it does not declare or request `ACCESS_LOCAL_NETWORK`.

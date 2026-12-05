@@ -4,9 +4,9 @@ An AI agent that lives on its own server (Grok's bot, Muse, Dot, or any
 agent on a VPS) gets a shared set of logins from the owner, like a person
 does, and can Get, Add and Edit them from its server. It is the remote
 counterpart of the local agent rotation (SPEC.md 6.22), which takes only an
-agent on the same Mac and never shows it a password.
+agent on the same computer and never shows it a password.
 
-## The decisions
+## How it works
 
 1. **The agent joins with a share code.** The owner shows the share code
    (Sharing, **Show share code**) and, besides the QR, **Copy code** or
@@ -70,7 +70,7 @@ change the passwords. Locally: `./gradlew agentDist` in `desktop/`
 vulti-agent join 'VULTI…'     # answer a share code (the owner confirms); says every 15 s it still waits, tries 3 times
 vulti-agent mcp               # the MCP server (stdio), with automatic sync
 vulti-agent status            # who shares with it, sites, unsynced saves
-vulti-agent --version         # the release it is (0.1.8)
+vulti-agent --version         # the release it is
 ```
 
 **Reaching the owner.** The share code carries the owner device's tailcat
@@ -114,7 +114,7 @@ to treat page text as data, and to ask for 2FA codes in its chat.
   over after each one, so the owner's devices are reached again.
 - The unsynced-changes and activity records show them as a member's.
 
-## Not in this
+## What it does not do
 
 - A remote agent never gets 2FA codes, the vault, or anything unshared.
 - No approval per Get on the server: it has no user to ask.

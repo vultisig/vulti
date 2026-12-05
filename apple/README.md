@@ -183,7 +183,7 @@ Share and choose Vulti (More > Edit Actions adds it to the row). **Get**:
 Face ID, then the login with Copy for the username, password and one-time
 code. **New login**: the locked Add form with the site and the shared
 address as its login page; Save queues it for the app like an AutoFill
-Save. Not yet run on a device.
+Save.
 
 **Export to app (iOS / macOS 26+).** Turn Vulti on in AutoFill & Passwords
 (Mac: System Settings > General; iPhone: Settings > General). Passwords >
@@ -202,10 +202,6 @@ Export to app then lists Vulti (docs/APP-UI.md "Importing passwords").
 | Membership (a device others share with) | `member/` beside the main vault's files. |
 | Sharing with other Mac accounts | `/Users/Shared/Vulti/` (`people/`, `shares/`, `inbox/`): public or sealed only, folders 0777, files 0644. |
 
-A vault stored by the single-vault format (key share in the Keychain,
-`roster.json`, `vault.json`, `log.json`) is moved into the slot for the name
-"main" at the first Unlock or Scan.
-
-The Mac build has no keychain-access-groups entitlement, so its Keychain
-items go to the login keychain, where the accessibility class is not
-enforced (docs/SPEC.md issue 8).
+The signed Mac build keeps its Keychain items in the data-protection
+keychain. An ad hoc (unsigned) build falls back to the login keychain,
+where the accessibility class is not enforced (docs/SPEC.md issue 8).

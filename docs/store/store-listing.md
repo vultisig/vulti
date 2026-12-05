@@ -1,9 +1,9 @@
 # Vulti store listings (draft)
 
 Character counts were checked with a script; the limits are in brackets.
-Claims here are limited to what the code and docs/SPEC.md back. Before
-submitting, fix the BLOCKERS in the audit (privacy manifest, privacy and
-support URLs, a stale screenshot set, the extension ID).
+Claims here are limited to what the code and docs/SPEC.md back. The
+bracketed fields (URLs, legal entity, video) and the OWNER notes are
+filled in before submitting.
 
 ---
 
@@ -11,8 +11,8 @@ support URLs, a stale screenshot set, the extension ID).
 
 Mac: the Mac app has no App Sandbox entitlement (it writes browser
 native-messaging manifests and uses /Users/Shared/Vulti), so it cannot go on
-the Mac App Store as built. Ship it as a notarized Developer ID download, or
-plan sandboxing work. The text below is for the iPhone app.
+the Mac App Store as built; it ships as a notarized Developer ID download.
+The text below is for the iPhone app.
 
 **Name** [30]: `Vulti Password Vault` (20)
 Fallback if taken: `Vulti: Passwords & Passkeys` (27)
@@ -27,7 +27,7 @@ Fallback if taken: `Vulti: Passwords & Passkeys` (27)
 ```
 Vulti is a password manager with no master password, no account and no cloud copy of your vault.
 
-The key that opens your vault is split between your own devices: two devices and an emergency key, or three devices. Any two of them together open the vault. One device on its own can't.
+The key that opens your vault is split between your own devices: two devices and an emergency key, or three devices. Any two of them together open the vault. One device on its own can't. A vault can also live on one device, opened with that device and a QR code (with its passphrase) or a picture key.
 
 HOW IT WORKS
 • Create a vault on one device and scan its code with your other device. Each device makes its own part of the key.
@@ -51,7 +51,7 @@ ALSO
 • Open source (Apache 2.0). The same Rust core runs on Mac, iPhone, Android, Windows and Linux.
 
 GOOD TO KNOW
-• You need at least two devices running Vulti (iPhone, Mac, Android, Windows or Linux).
+• Vulti runs on iPhone, Mac, Android, Windows and Linux. With two or three devices, no key is needed to open the vault.
 • The vault name can't be recovered if you forget it. Losing two parts of the key (two devices, or a device and the emergency key) loses the vault and its backups.
 • If a device is lost, someone who also knows its passcode could look up its saved logins one site at a time. Change those passwords after you replace it.
 • Vulti's cryptography has not been independently audited.
@@ -81,10 +81,11 @@ for tracking. [OWNER/LEGAL: confirm this reading of Apple's "collect"
 definition for the Tailscale relays; if in doubt, declare nothing as
 collected but describe the relays in the privacy policy, as drafted.]
 
-**Export compliance**: uses standard encryption (P-256, ChaCha20-Poly1305,
-SHA-256) for the user's own data protection and authentication. Add
-`ITSAppUsesNonExemptEncryption` to Info.plist with the answer you confirm
-with counsel (most password managers qualify for the exemption).
+**Export compliance**: uses standard encryption (P-256, P-384, ML-KEM-768,
+ML-DSA-65, ChaCha20-Poly1305, SHA-256) for the user's own data protection
+and authentication. `ITSAppUsesNonExemptEncryption` is in the iPhone app's
+Info.plist (`true`); confirm the answer with counsel (most password
+managers qualify for the exemption).
 
 **Privacy policy URL**: [URL]  **Support URL**: [URL]  **Marketing URL**: [URL]
 
@@ -93,10 +94,12 @@ with counsel (most password managers qualify for the exemption).
 **App Review notes**:
 
 ```
-Vulti has no account and no server: a vault is created between two of the user's own devices, which each hold part of its key. There is no single-device or demo mode, so there is no login to give you.
+Vulti has no account and no server, so there is no login to give you. A vault is created on the user's own devices, which each hold part of its key.
+
+To test with one device: Add vault > type a name twice > 1 device > Create vault, then make the QR code (choose a passphrase) and the picture key, save both off the device (Save image), and check them. Unlock then takes the device and one of the two keys.
 
 To test with two devices (two iPhones, or an iPhone and a Mac running Vulti from [DOWNLOAD URL]):
-1. On device A: Add vault > type a name twice (e.g. "review") > Two devices > Create vault. A QR code appears.
+1. On device A: Add vault > type a name twice (e.g. "review") > 2 devices > Create vault. A QR code appears.
 2. On device B: Scan > scan the code > approve with Face ID/passcode. Both devices now show the empty, unlocked vault.
 3. Make the emergency key that setup asks for (choose Picture, Save image, then Check key, Choose image).
 4. Add a login (+). Lock. On the locked home, type the site and tap Get: Face ID, then that one login.
@@ -104,7 +107,7 @@ To test with two devices (two iPhones, or an iPhone and a Mac running Vulti from
 6. To unlock again: on one device tap Unlock, type "review", and scan the code with the other device.
 Both devices must be on the same Wi-Fi network or have internet access.
 
-With a single device you can see the locked home, the help sheets (?) and the start of setup up to the QR code. A video of the full two-device flow is here: [VIDEO URL].
+A video of the full two-device flow is here: [VIDEO URL].
 
 Network use: devices talk over the local network (Bonjour _vulti._tcp) and, when apart, through tailcat (open-source, by Tailscale) relays. No data is sent to us.
 ```
@@ -121,11 +124,11 @@ Network use: devices talk over the local network (Bonjour _vulti._tcp) and, when
 **Full description** [4000]: use the App Store description above with
 these changes: "Face ID, Touch ID or your passcode" becomes "your
 fingerprint, face or device PIN"; "AutoFill in Safari and apps" becomes
-"autofill in Chrome, Firefox, Brave and Vanadium (not in other browsers
-or apps yet) and passkeys on Android 14 or
-later"; drop "Import from Apple Passwords, Safari or Chrome" (Android has
-no CSV import); "iPhone, Mac, Android, Windows or Linux" stays. (Browser
-list from engine/AutofillPolicy.kt `browsers`; update if it grows.)
+"autofill in Chrome, Chrome Beta, Firefox, Brave and Vanadium (not in
+other browsers or apps) and passkeys on Android 14 or later"; "Import from
+Apple Passwords, Safari or Chrome" stays (Android imports their CSV
+exports); "iPhone, Mac, Android, Windows and Linux" stays. (Browser list
+from `AutofillPolicy.browsers`.)
 
 **Category**: Tools (alternative: Productivity). Tags: Password manager,
 Security.
@@ -207,8 +210,8 @@ ticking it is the safer reading.]
 **Extension ID**: the Mac and desktop apps allow only
 `cdjidhmjomifpbpcpkfaafcplpjeffge`. The store must publish under that ID
 (keep the `key`, or upload the matching private key with the first
-submission per Chrome's docs), and Edge Add-ons assigns its own ID, which the
-apps do not allow yet. [OWNER: resolve before submission.]
+submission per Chrome's docs). Edge Add-ons assigns its own ID, which the
+apps do not allow. [OWNER: resolve before submission.]
 
 ---
 

@@ -508,7 +508,7 @@ vulti-agent mcp</div>
         <h3>Standard algorithms, public design</h3>
         <ul>
           <li>ML-KEM and ML-DSA are the NIST standards FIPS 203 and 204, from the libcrux library.</li>
-          <li>P-256 stays in each device's hardware key, like the Secure Enclave's, which guards what one locked device can look up. Its post-quantum half is not built yet. Passkeys use P-256 because websites choose their algorithm.</li>
+          <li>P-256 stays in each device's hardware key, like the Secure Enclave's, which guards what one locked device can look up. That hardware offers only P-256. Passkeys use P-256 because websites choose their algorithm.</li>
           <li>The design is public: <a href="https://github.com/vultisig/vulti/blob/main/docs/PQ-HYBRID.md">PQ-HYBRID.md</a>.</li>
         </ul>
       </div>
@@ -544,13 +544,13 @@ vulti-agent mcp</div>
       <li>When two devices are not on the same network and can't reach each other directly, their encrypted traffic goes through relays run by Tailscale. The relays see the devices' network addresses and how much they send, not the contents.</li>
       <li>The vault name is never stored, so it can't be recovered if you forget it. The emergency key needs it as well.</li>
       <li>Losing two parts of the key (two devices, or a device and the emergency key) loses the vault and its backups.</li>
-      <li>Post-quantum encryption covers sync and the vault's own keys. Each device's hardware key, which guards what one locked device can look up, still rests on P-256. A two-device or one-device vault made with version 0.1.9 or earlier is not post-quantum.</li>
+      <li>Post-quantum encryption covers the vault, its records and sync. Each device's hardware key, which guards what one locked device can look up, is P-256, the only curve that hardware offers.</li>
       <li>Passkeys are not available on Windows, Linux, or Android before 14.</li>
-      <li>Agent password changes need the Mac, Windows or Linux app and the Vulti extension. An agent that reads the page it is driving can read what was filled there. On Windows, and on Linux in version 0.1.10, a program on the computer can also ask Vulti's browser helper for a change's passwords while it waits to be filled; the Mac app answers only a browser. A bot on its own server sees the passwords you share with it, since it types them in.</li>
-      <li>Browser fill and AutoFill fill a 2FA code only for logins that keep their code on one device.</li>
+      <li>Agent password changes need the Mac, Windows or Linux app and the Vulti extension. An agent that reads the page it is driving can read what was filled there. On Windows, a program on the computer can also ask Vulti's browser helper for a change's passwords while it waits to be filled; the Mac and Linux apps answer only a browser. A bot on its own server sees the passwords you share with it, since it types them in.</li>
+      <li>While the vault is locked, browser fill and AutoFill fill a 2FA code only for logins that keep their code on one device.</li>
       <li>A one-device vault needs a key each time it opens, and if that device is lost only a backup brings the passwords back.</li>
-      <li>The Windows and Linux apps have not been tested on real machines yet.</li>
-      <li>Vulti has not had an independent security audit yet. An AI review of what these pages claim, checked against the code, is public: <a href="audit.html">claims audit</a>.</li>
+      <li>The Windows and Linux apps are checked in CI, not on real machines.</li>
+      <li>Vulti has not had an independent security audit. An AI review of what these pages claim, checked against the code, is public: <a href="audit.html">claims audit</a>.</li>
     </ul>
   </div>
 </section>
@@ -561,8 +561,7 @@ vulti-agent mcp</div>
     <div>
       <h2>Download</h2>
       <ul class="plats"><li>Mac · macOS 14+</li><li>iPhone · iOS 17+</li><li>Android 12+</li><li>Windows 10 / 11</li><li>Linux · x64, arm64</li><li>Chrome, Edge, Brave</li><li>Firefox</li><li>vulti-agent · Linux, Mac, Windows, for AI agents on a server</li></ul>
-      <!-- Placeholders: no download or source URL exists yet. -->
-      <a class="btn" href="#get">Download Vulti</a>
+      <a class="btn" href="https://github.com/vultisig/vulti/releases/latest">Download Vulti</a>
       <a class="link" href="https://github.com/vultisig/vulti">Source code</a>
     </div>
   </div>

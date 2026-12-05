@@ -42,17 +42,19 @@ by the system keychain or keyring where it does not.
 
 1. **Your own devices.** Your devices talk to each other directly, over
    your local network (they announce themselves on it under a random
-   name), over your own Tailscale network if you use Tailscale, or through
+   name, or under the device's name while it shows a code for another
+   device to scan), over your own Tailscale network if you use Tailscale, or through
    tailcat (below). Everything they send each other is encrypted end to
    end between your devices.
 
 2. **Relays run by Tailscale (tailcat).** So that your devices can find
    each other from different networks, Vulti includes tailcat, open-source
-   software from Tailscale Inc. While the app is running (Mac and iPhone)
-   or connecting to another device (Android, Windows, Linux), it:
-   - downloads the list of relays from `tailcat.dev`, and
-   - keeps a connection to one Tailscale-run relay, which passes traffic
-     between your devices when they cannot connect directly.
+   software from Tailscale Inc. Whenever the app runs, it downloads the
+   list of relays from `tailcat.dev` and times a request to each relay
+   region to choose the nearest. While the app is running (Mac and iPhone)
+   or connecting to another device (Android, Windows, Linux), it keeps a
+   connection to one Tailscale-run relay, which passes traffic between
+   your devices when they cannot connect directly.
 
    Tailscale can see your devices' IP addresses, a random key that
    identifies each device to the relay, when they connect, and how much
@@ -76,7 +78,11 @@ by the system keychain or keyring where it does not.
    learn an address that lets their device reach yours through tailcat.
    They keep what they received even if you stop sharing.
 
-5. **Websites you open.** If you tap a site's address in Vulti, your
+5. **Help pages.** Docs, Privacy and Terms in the app's Settings download
+   those pages from vulti.org, the same as visiting the site. Nothing
+   about you or your vault is sent with the request.
+
+6. **Websites you open.** If you tap a site's address in Vulti, your
    browser opens it as usual.
 
 We do not sell, rent or share any data, because we do not have any.
@@ -88,8 +94,12 @@ We do not sell, rent or share any data, because we do not have any.
 | Camera | To scan the code shown by your other device, a site's one-time-code setup code, or an emergency key; on iPhone and Android also to take a photo you choose to add to the vault. Images are processed on the device. |
 | Local network | To find and talk to your other devices on the same network. |
 | Face ID / Touch ID / fingerprint / device PIN, Windows Hello, polkit | To check it is you before a login is shown or the vault is opened. The operating system does the check; Vulti never receives your biometric data. |
-| Notifications (Android, Windows, Linux) | A daily reminder when logins saved while locked have not yet reached your vault. |
-| Internet | tailcat (above) and the optional breach check. |
+| Notifications | An optional daily reminder when logins saved while locked have not reached your vault. The reminder is made on the device. |
+| Photos | The system photo picker gives Vulti only the photos you choose. A photo you take in Vulti or choose from Photos is stored without its location, time or camera details; a picture added as a file is stored as it is. On iPhone, Vulti asks to add to Photos when you save your emergency key picture there. |
+| Location (Android) | Asked for only when you tap **Use current network** for a Wi-Fi entry, because Android gives the network's name only with location access. Vulti reads the name, not where you are. |
+| Wi-Fi (iPhone) | To join a saved network when you tap **Join**. The system asks you first. |
+| Start at boot (Android) | To set the daily reminder again after the phone restarts. |
+| Internet | tailcat (above), the optional breach check and the help pages. |
 | AutoFill / autofill service / passkey provider | To fill and save logins and passkeys in browsers and apps when you choose Vulti. |
 
 ## The browser extension
@@ -107,6 +117,9 @@ us or to anyone else.
   submit a login form and reads the username and password you typed. It
   keeps them in the browser's session storage for up to 5 minutes, and
   passes them to the Vulti app only if you click Save.
+- **Agent password changes.** When a page has a password field, the
+  extension asks the Vulti app whether an AI agent's password change is
+  waiting for that site, so the app sees that site's address.
 - It does not read, collect or send your browsing history or page content.
 
 ## Children

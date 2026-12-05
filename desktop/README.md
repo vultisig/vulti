@@ -104,9 +104,12 @@ cd desktop
   first, and others) and a screenshot test that renders every screen (the
   scanner with a camera frame included) light and dark to `build/screens/`.
 
-None of the Windows or Linux native code has run on those systems yet.
-`PLATFORM-TESTING.md` is the step-by-step checklist for a real Windows
-machine and real Linux machines.
+CI runs these tests on Windows and Linux (x64, arm64) with the development
+platform; the Windows and Linux layers are only constructed there. Their
+native calls (TPM keys, Windows Hello, DPAPI, Secret Service, polkit,
+logind, the cameras) are not covered by any automated test.
+`PLATFORM-TESTING.md` is the step-by-step checklist for them on a real
+Windows machine and real Linux machines.
 
 ## Platform notes
 

@@ -61,7 +61,7 @@ This document covers what exists in the repository:
 | Build scripts | `scripts/` | Bindings, iOS xcframework, Android libraries, desktop native parts, the extension, dev host install. |
 
 The apps talk to each other over the local network only
-(`docs/APP-PROTOCOL.md`). What is still not built is listed in 10.6.
+(`docs/APP-PROTOCOL.md`). What is not built is listed in 10.6.
 
 ## 2. Terms
 
@@ -79,38 +79,44 @@ These words are used with one meaning throughout.
   devices and a key) or `[1, 4, 5]` (one device, a code and a key)
   (`crates/vulti-ffi/src/lib.rs`).
 - **Key share**: a device's Shamir share `s_i` of the threshold secret.
-- **Threshold key**: the vault's 2-of-3 public key `P = x·G`. The secret `x`
-  is never computed anywhere.
+- **Threshold key**: the vault's 2-of-3 public key `P = x·G`, on P-384. The
+  secret `x` is never computed anywhere.
+- **Shamir key**: `k`, a second secret shared 2-of-n beside `x`, with no
+  public commitment. The vault secret is wrapped under both (5).
+- **Vault secret**: `m`, 32 random bytes from which every vault key is
+  derived (5).
 - **Epoch**: a counter on the key shares, 0 after setup, +1 per reshare.
-- **Entry key**: the scalar `e` and its public key `E = e·G`. Entries are
-  sealed to `E`. `e` is wrapped (sealed) to the threshold key.
-- **Retire key**: an ECDSA key derived from `e`. It signs removals from the
-  vault log.
+- **Entry key**: the P-384 scalar `e` and an ML-KEM-768 key, both derived
+  from `m`; its public half is `(E, ek)`. Entries are sealed to it.
+- **Retire key**: an ECDSA P-384 and ML-DSA-65 key pair derived from `m`.
+  It signs removals from the vault log.
 - **Entry**: one login or note (id, host, username, password, notes, quick
   flag, `created_at`, `updated_at`, deleted flag).
 - **Record**: one sealed version of one entry, as stored in the vault log.
   Named by the SHA-256 of its ciphertext (the **record id**).
 - **Vault log**: a device's set of records plus its set of signed
   retirements. Contains only ciphertext, hashes and signatures.
-- **Retirement**: a record id signed with the retire key. Causes every device
-  to drop that record.
+- **Retirement**: a record id listed in a batch signed with the retire key.
+  Causes every device to drop that record.
 - **Reconcile**: the operation an unlocked session runs to read the whole
   vault, keep the newest authenticated version of each entry, turn locked
   saves into new entries or pending saves, and retire superseded records.
 - **Authenticated record**: a record carrying a MAC under the author key,
-  which is derived from `e`. Only an unlocked session can write one, and only
+  which is derived from `m`. Only an unlocked session can write one, and only
   authenticated records can edit or delete an entry.
 - **Proposal**: a record without that MAC, written by a single locked device.
 - **Pending save**: a proposal that would change an existing entry. It
   changes nothing until an unlocked session accepts or rejects it.
-- **Locked** / **unlocked**: a device is unlocked while it holds `e` in memory
-  after a full unlock; otherwise locked.
+- **Locked** / **unlocked**: a device is unlocked while it holds `m` (and so
+  `e`) in memory after a full unlock; otherwise locked.
 - **Full unlock**: two devices each compute a partial unlock; one of them
-  combines the partials and recovers `e`.
-- **Partial unlock**: `s_i·R` for the unlock challenge `R`, with a proof.
-- **Unlock challenge**: the ephemeral point `R` inside the wrapped entry key.
-- **Identity key**: a device's long-term ECDSA P-256 key, used to sign
-  handshakes. Meant to live in hardware.
+  combines the partials and recovers `m`.
+- **Partial unlock**: `s_i·R` for the unlock challenge `R`, with a proof,
+  sent with `k_i`.
+- **Unlock challenge**: the ephemeral point `R` inside the wrapped vault
+  secret.
+- **Identity key**: a device's long-term signing key: ECDSA P-256, meant to
+  live in hardware, and ML-DSA-65. A handshake needs both signatures.
 - **Device key**: a device's ECDH P-256 key for the quick tier. Meant to live
   in hardware and require user approval on every use.
 - **Quick store**: a device's local, blind table of quick-tier logins. Never
@@ -198,8 +204,14 @@ Notes on the table:
   host can only be tested by running the device key on it.
 - **A network attacker or relay between devices.** Every device-to-device
   message is meant to travel inside a session. Sessions are keyed by an
-  ephemeral ECDH exchange, both identity keys sign the transcript, and later
-  sessions only accept pinned identity keys (`crates/vulti-core/src/pairing.rs`).
+  ephemeral P-384 ECDH exchange and an ML-KEM-768 encapsulation, both halves
+  of both identity keys sign the transcript, and later sessions only accept
+  pinned identity keys (`crates/vulti-core/src/pairing.rs`).
+- **An attacker who can compute discrete logs on P-256, or who records
+  ciphertext now to open later.** Records, backups, the vault secret's
+  wrapping and the sessions each need a post-quantum half as well as a
+  classical one (`docs/PQ-HYBRID.md`). The device key is the exception: it
+  is P-256 only (PQ-HYBRID 4.1).
 - **One compromised or buggy locked device trying to delete records on the
   others.** Retirements must carry a signature from the retire key, which only
   an unlocked session has (`crates/vulti-core/src/sync.rs`, `VaultLog::apply`;
@@ -249,50 +261,64 @@ Notes on the table:
 
 ## 5. Keys and key hierarchy
 
+Every vault is a version 3 vault: hybrid, with a classical and a
+post-quantum half for every key that protects vault data
+(`docs/PQ-HYBRID.md`, which gives the constructions in full).
+
 ```text
-DKG among devices 1, 2, 3 (or 1, 2 and the emergency key 4)
-  └─ key shares s1, s2, s3 (2-of-3 Shamir; one per device, in its vault slot)
-       │  any two devices each send a partial s_i·R with a DLEQ proof;
-       │  the partials combine (Lagrange) into x·R. x itself is never formed.
+DKG among the members (devices 1, 2, 3; or 1, 2 and the emergency key 4;
+or 1 and the keys 4 and 5)
+  └─ key shares (s_i, k_i), one per member, in its vault slot:
+       │  s_i  2-of-n Shamir share of x (P-384, Feldman commitments)
+       │  k_i  2-of-n Shamir share of a random k (no commitments)
+       │  any two members each send a partial s_i·R with a DLEQ proof, and k_i;
+       │  the partials combine (Lagrange) into x·R and the k_i into k.
+       │  x itself is never formed.
        ▼
-threshold key P = x·G                       (stable across reshares)
-  └─ wraps → entry key e                    ECIES to P, AAD "vulti/vault-key/v1"
-              ├─ opens → every record       each sealed to E = e·G, AAD "vulti/entry/v1"
-              └─ derives → retire key       ECDSA, scalar = H("vulti/retire-key/v1", e)
-                             └─ signs → retirements of record ids
+threshold key P = x·G (P-384)               (stable across reshares)
+  └─ wraps, under x·R and k → vault secret m          "vulti/vault-key/v3"
+       └─ derives (PQ-HYBRID 5.2):
+            ├─ entry key (e, dk)  P-384 + ML-KEM-768; every record is sealed to
+            │                     (E, ek) with the hybrid seal, AAD "vulti/entry/v1"
+            ├─ retire key         ECDSA P-384 + ML-DSA-65
+            │                     └─ signs → batches of retired record ids
+            ├─ author key         HMAC on records an unlocked session writes
+            └─ decoy m            the decoy vault's keys, derived the same way
 
 Per device, independent of the vault:
-  identity key (ECDSA P-256, hardware)       signs handshake transcripts
+  identity key (ECDSA P-256, hardware, + ML-DSA-65)   signs handshake transcripts
   device key   (ECDH P-256, hardware, approval on every use)
                  └─ derives → quick-store slot tag + slot key, per registrable domain
                               and per site name
 ```
 
-`R` is the ephemeral point inside the wrapped entry key. It is fixed when the
-vault is created and never changes (`VaultPublic::unlock_challenge`).
+`R` is the ephemeral point inside the wrapped vault secret. It is fixed when
+the vault is created and never changes (`VaultPublic::unlock_challenge`).
 
-Why two levels: entries are sealed to the public key `E`, so any device,
-locked or not, can add an entry using only public material. Reading needs `e`,
-which needs a full unlock (`crates/vulti-core/src/vault.rs`).
+Why two levels: entries are sealed to the public entry key `(E, ek)`, so any
+device, locked or not, can add an entry using only public material. Reading
+needs `m`, which needs a full unlock (`crates/vulti-core/src/vault.rs`,
+`vault3.rs`).
 
 ### 5.1 Key inventory
 
 | Key | Type | Where it is held | Secret | Source |
 |---|---|---|---|---|
-| Key share `s_i` | P-256 scalar | Serialised (JSON) by `KeyShare.to_bytes()` into the vault's slot, sealed under a key derived with the device key (6.9), on every platform. Used in process memory. The emergency share (id 4) is kept offline (6.18). | Yes | `sharing.rs`, `vaults.rs`, `vulti-ffi/src/lib.rs` |
+| Key share `(s_i, k_i)` | P-384 scalar and a 32-byte scalar | Serialised (JSON) by `KeyShare.to_bytes()` into the vault's slot, sealed under a key derived with the device key (6.9), on every platform. Used in process memory. The emergency shares (ids 4 and 5) are kept offline (6.18). | Yes | `sharing.rs`, `pq_share.rs`, `vaults.rs`, `vulti-ffi/src/lib.rs` |
 | Public shares | `P`, threshold, epoch, `s_i·G` for each id | Any storage; may be synced | No | `sharing.rs` `PublicShares` |
-| Threshold secret `x` | P-256 scalar | Never computed | n/a | `sharing.rs`, `unlock.rs` |
-| Entry key `e` | P-256 scalar | Only in memory of an unlocked session, and briefly on the creating device | Yes | `vault.rs` |
-| Entry public key `E`, wrapped `e`, retire public key | Points and a sealed blob (`VaultPublic`) | Any storage; may be synced | No | `vault.rs` |
-| Retire key | ECDSA P-256, derived from `e` | Only in memory of an unlocked session | Yes | `vault.rs` `retire_key` |
-| Identity key | ECDSA P-256 | Secure Enclave (Apple), StrongBox / TEE (Android) or TPM (Windows, Linux); software fallback on Apple, Windows and Linux (8.1, 8.6) | Yes | `pairing.rs` `IdentityKey` |
+| Threshold secret `x`, Shamir key `k` | P-384 scalar; 32-byte scalar | Never stored; `k` is held in memory by the setup host and formed by an unlock | n/a | `sharing.rs`, `unlock.rs`, `pq_share.rs` |
+| Vault secret `m`, and the entry key `e`, retire key and author key derived from it | 32 bytes; P-384 + ML-KEM-768; ECDSA P-384 + ML-DSA-65; HMAC key | Only in memory of an unlocked session, and briefly on the creating device | Yes | `vault3.rs` |
+| Entry public key `(E, ek)`, wrapped `m`, retire public keys | `VaultPublic` | Any storage; may be synced | No | `vault.rs`, `vault3.rs` |
+| Identity key | ECDSA P-256, and an ML-DSA-65 seed | P-256: Secure Enclave (Apple), StrongBox / TEE (Android) or TPM (Windows, Linux); software fallback on Apple, Windows and Linux (8.1, 8.6). ML-DSA: software, in the same protected store (PQ-HYBRID 3.2) | Yes | `pairing.rs` `IdentityKey`, `pq_identity.rs` |
 | Device key | ECDH P-256 | Secure Enclave with user presence (Apple), StrongBox / TEE with a 15 s authentication window (Android), TPM with an app-kept 15 s window (Windows, Linux); software fallback on Apple, Windows and Linux (8.1, 8.6) | Yes | `quick.rs` `DeviceKey` |
 | Session keys | ChaCha20-Poly1305, one per direction | Memory, for the life of a session | Yes | `pairing.rs` |
 | Slot key | XChaCha20-Poly1305, one per (device, registrable domain) and one per (device, site name) | Derived on demand, never stored | Yes | `quick.rs` |
 
-The P-256 choice is driven by the identity and device keys, which are meant to
-be hardware keys. The key share is not a hardware key: the core multiplies by
-the share scalar in ordinary memory and serialises it as JSON. Its protection
+The identity and device keys are P-256 because that is the only curve the
+Secure Enclave, StrongBox and TPMs offer. The device key has no
+post-quantum half (PQ-HYBRID 4.1). Every key the core holds in software is
+P-384. The key share is not a hardware key: the core multiplies by the
+share scalar in ordinary memory and serialises it as JSON. Its protection
 at rest is what the platform storage in the table gives it (see issue 8).
 
 ## 6. Protocols
@@ -308,11 +334,17 @@ as JSON blobs; curve points that the platform must handle are X9.63
 uncompressed (65 bytes) at the binding boundary (`vulti-ffi/src/lib.rs`).
 Inside the core, points are SEC1 compressed (33 bytes).
 
-### 6.1 Sealing primitive (ECIES)
+### 6.1 Sealing primitives
 
-Source: `crates/vulti-core/src/seal.rs`.
+Everything sealed to the vault (records, the backup header, activity cells)
+uses the hybrid seal: P-384 ECDH and ML-KEM-768, then ChaCha20-Poly1305
+(`crates/vulti-core/src/seal3.rs`, PQ-HYBRID 5.1). Opening needs both
+halves; a full unlock opens it with the entry key derived from `m`.
 
-To seal `m` to public key `Q` with associated data `aad`:
+What is sealed to a device key (share packages, 6.11; device packages,
+6.26) uses P-256 ECIES, since the device key is a P-256 hardware key
+(`crates/vulti-core/src/seal.rs`). To seal `m` to public key `Q` with
+associated data `aad`:
 
 1. Pick a random scalar `r`. `R = r·G`, `Z = r·Q`.
 2. `k = HKDF-SHA256(salt = none, ikm = Z || R || Q, info = "vulti/seal/v1")`,
@@ -321,48 +353,67 @@ To seal `m` to public key `Q` with associated data `aad`:
    used because each key is used once (fresh `r` per seal).
 4. Output `R (33 bytes) || c`.
 
-Opening needs either the private scalar `q` (compute `Z = q·R`) or the point
-`Z` itself, which is what a full unlock produces without forming the secret.
+Opening needs the private scalar `q` (compute `Z = q·R`), which for a device
+key is one hardware operation.
 
 ### 6.2 Pairing handshake and session
 
-Source: `crates/vulti-core/src/pairing.rs`. Tests: `tests/pairing.rs`.
+Source: `crates/vulti-core/src/pairing.rs`, `pq_identity.rs`. Tests:
+`tests/pairing.rs`, `tests/pairing_v2.rs`, `tests/pairing_v3.rs`.
 
 Roles: the **initiator** shows a QR code; the **responder** scans it. Each
 session has a **purpose**: Pair (1), Unlock (2), Reshare (3), Share (4) or
 Sync (5).
 
-**Offer (QR).** Bytes: `0x01 (version) || purpose (1) || session_id (16) ||
-initiator identity key (33) || initiator ephemeral (33) || secret (16)`,
-100 bytes. QR text is `"VULTI1:"` followed by upper-case hex (207 characters,
-so the QR can use alphanumeric mode).
+The handshake is hybrid (PQ-HYBRID 6): the ephemerals are P-384, the
+response carries a one-time ML-KEM-768 key and the finish its ciphertext,
+and each side signs with both halves of its identity key (ECDSA P-256 and
+ML-DSA-65). There are still three messages.
+
+**Offer (QR).** Bytes: `0x03 (version) || purpose (1) || session_id (16) ||
+initiator identity key (33, P-256) || initiator ephemeral (49, P-384) ||
+secret (16)`, 116 bytes. QR text is `"VULTI1:"` followed by upper-case hex
+(239 characters, so the QR can use alphanumeric mode). The initiator's
+ML-DSA key is not in the offer; it comes in the finish.
 
 **Response.** The responder:
 
 1. If it has a pinned list (`allowed`), refuses an offer whose identity key is
    not in it (`UnknownDevice`).
-2. Picks an ephemeral `b`, computes the transcript hash
-   `th = SHA-256("vulti/handshake/v1" || offer bytes || responder identity ||
-   responder ephemeral)`.
-3. Derives keys: `HKDF-SHA256(salt = QR secret, ikm = x(DH(ephemerals)) || th)`,
-   expanded with labels `vulti/hs/key/i2r`, `vulti/hs/key/r2i`,
-   `vulti/hs/confirm/i`, `vulti/hs/confirm/r` (32 bytes each) and
-   `vulti/hs/code` (4 bytes → 6-digit decimal code, `u32 mod 10^6`).
-4. Sends `identity (33) || ephemeral (33) || confirm_r (32) ||
-   DER ECDSA signature over ("vulti/handshake/v1" || "/responder" || th)`.
+2. Picks a P-384 ephemeral and a one-time ML-KEM-768 key pair `(dk_r,
+   ek_r)`, and computes the transcript hash
+   `th1 = SHA-256("vulti/handshake/v3" || offer bytes || responder identity ||
+   responder ephemeral || ek_r || responder ML-DSA key)`.
+3. Derives a tag `HKDF-SHA256(salt = QR secret, ikm = x(DH(ephemerals)) ||
+   th1, "vulti/hs2/confirm/r")`, which proves it knew the QR secret.
+4. Sends `identity (33) || ephemeral (49) || ek_r (1184) || ML-DSA key
+   (1952) || tag (32) || ML-DSA signature (3309) || DER ECDSA signature`,
+   both signatures over `"vulti/handshake/v3" || "/responder" || th1`.
 
 **Finish.** The initiator:
 
 1. Refuses a responder identity not in `allowed`, if a list was given.
-2. Recomputes `th` and the keys, checks `confirm_r` in constant time (proves
-   the responder knew the QR secret), and verifies the responder's signature
-   (proves it holds the identity key it claims).
-3. Sends `confirm_i (32) || signature over ("vulti/handshake/v1" ||
-   "/initiator" || th)`.
+2. Recomputes `th1`, checks the tag in constant time, and verifies both of
+   the responder's signatures.
+3. Encapsulates to `ek_r`, giving `(ct, ss)`, and computes `th2 =
+   SHA-256("vulti/handshake/v3" || th1 || ct || initiator ML-DSA key)`.
+4. Derives the keys: `HKDF-SHA256(salt = QR secret, ikm = x(DH) || ss ||
+   th2)`, expanded with labels `vulti/hs2/key/i2r`, `vulti/hs2/key/r2i`,
+   `vulti/hs2/confirm/i` (32 bytes each) and `vulti/hs2/code` (4 bytes →
+   6-digit decimal code, `u32 mod 10^6`).
+5. Sends `ct (1088) || ML-DSA key (1952) || confirm_i (32) || ML-DSA
+   signature (3309) || DER ECDSA signature`, both over
+   `"vulti/handshake/v3" || "/initiator" || th2`.
 
-The responder checks `confirm_i` and the initiator's signature against the
-identity key from the offer, and only then gets a session. The bindings make
-each initiator and responder single-use (`vulti-ffi` `consumed()`).
+The responder decapsulates, checks `confirm_i` and both of the initiator's
+signatures against the identity in the offer (and its pin, if it has one),
+and only then gets a session. A wrong ciphertext fails at `confirm_i`. The
+bindings make each initiator and responder single-use (`vulti-ffi`
+`consumed()`).
+
+A pinned identity is the P-256 key and the ML-DSA key (2017 bytes). A peer
+pinned with an ML-DSA key is refused on any handshake that does not carry a
+valid ML-DSA signature from it.
 
 **Trust decisions** are made by the caller:
 
@@ -386,7 +437,7 @@ What is tested: two-way session, replay/reorder/reflection, QR round trip and
 garbage rejection, pinned-only refusal on both sides, impersonation without
 the private key, a responder who did not see the QR, tampering with each part
 of the response, cross-session replay of a response, and changing the purpose
-in transit (`tests/pairing.rs`).
+in transit (`tests/pairing.rs`, `tests/pairing_v2.rs`, `tests/pairing_v3.rs`).
 
 The core does not check that a session's purpose matches what it is later
 used for; the app must (issue 13). Every app reads the purpose from the offer
@@ -415,13 +466,15 @@ Flow as run by the apps (`docs/APP-PROTOCOL.md` "Setup";
 3. **DKG round 1.** Each device creates `SetupSession(device_id, context)`.
    `context` must be unique to this setup; the apps use `setup_id`, 16 random
    bytes chosen by the host. Each device picks a random degree-1
-   polynomial `f_i(z) = a_i0 + a_i1·z`, publishes the **dealing**:
+   polynomial `f_i(z) = a_i0 + a_i1·z` over P-384, publishes the **dealing**:
    commitments `C_i0 = a_i0·G`, `C_i1 = a_i1·G` and a Schnorr proof of
    knowledge of `a_i0`, with challenge
    `H("vulti/dkg-pok/v1"; context, dealer id, C_i0, R)`. Each part of the hash
    input is length-prefixed (`group.rs` `hash_to_scalar`).
 4. **DKG round 2.** Each device sends `f_i(j)` privately to device `j`, over a
-   session with `j`.
+   session with `j`. Device 1 also picks the Shamir key `k` and sends each
+   member its share `k_j` the same way, with no commitments
+   (PQ-HYBRID 5.4).
 5. **Finalize.** Each device, given all three dealings and the three shares
    addressed to it, checks:
    - every dealing's proof of knowledge, under this `context` (a dealing
@@ -435,9 +488,9 @@ Flow as run by the apps (`docs/APP-PROTOCOL.md` "Setup";
 6. **Check the vault key.** Each guest sends the host its `P`. The host
    compares both with its own and stops the setup if they differ.
 7. **Create the vault.** The host calls `create_vault_unlocked(share)`: it
-   picks `e`, computes `E` and the retire public key, seals `e` to `P`
-   (AAD `vulti/vault-key/v1`), and sends the resulting public blob to the
-   guests. Unlike `Vault.create`, it keeps `e` in an unlocked session, so the
+   picks the vault secret `m`, derives the entry key and the retire key from
+   it, wraps `m` under `x·R` and `k` (`"vulti/vault-key/v3"`, PQ-HYBRID
+   5.3), and sends the resulting public blob to the guests. Unlike `Vault.create`, it keeps `e` in an unlocked session, so the
    host goes straight to its vault list without a second device (tested in
    `the_creating_device_can_open_the_vault_straight_after_setup`). The
    guests end setup locked. Every device saves its key share, roster, vault blob and
@@ -479,7 +532,7 @@ one side.
    random `k`, `A1 = k·G`, `A2 = k·R`,
    `c = H("vulti/unlock-dleq/v1"; id, s_i·G, R, point, A1, A2)`,
    `s = k + c·s_i`. The partial carries `id`, `epoch`, `point`, `(A1, A2, s)`.
-4. The companion sends its partial inside the session.
+4. The companion sends its partial and its `k_i` inside the session.
 5. The requesting device calls `Vault.unlock(public_shares, partials)`. The
    core takes the first `threshold` partials and checks:
    - there are at least `threshold`;
@@ -487,11 +540,12 @@ one side.
    - each partial's epoch equals the public shares' epoch (`StaleShare` in the
      bindings);
    - each DLEQ proof verifies against that id's verification share.
-   It then computes `x·R = Σ λ_i · point_i` (Lagrange at zero), opens the
-   wrapped entry key with it, and checks that `e·G == E` and that the derived
-   retire key matches the stored retire public key.
-6. The result is an unlocked session holding `e` and the retire key in memory.
-   Releasing it zeroises `e` (`UnlockedVault::drop`). The app then syncs
+   It then computes `x·R = Σ λ_i · point_i` (Lagrange at zero) and `k` from
+   the two `k_i`, opens the wrapped vault secret with both, and checks that
+   the keys derived from `m` match the entry and retire public keys in the
+   vault blob. A wrong `k_i` fails here.
+6. The result is an unlocked session holding `m` and the keys derived from
+   it in memory. Releasing it zeroises them (`UnlockedVault::drop`). The app then syncs
    with the linked device (6.5), runs reconcile (6.6), persists the log, and
    rebuilds the quick store (6.7). The link stays open, and each later change
    on either device is synced and reconciled the same way, until one device
@@ -505,10 +559,11 @@ once can be reused until the next reshare (issue 3).
 
 Sources: `vault.rs` `seal_entry`, `sync.rs`. Tests: `tests/sync.rs`.
 
-**Record format.** What is sealed to `E` (AAD `vulti/entry/v1`) is a JSON
-object `{body, auth}`: `body` is the entry as a JSON string and `auth` is
-either absent or the hex HMAC-SHA-256 of `body` under the author key
-(`SHA-256("vulti/author-key/v1" || e)`, `vault.rs` `author_key`). A record
+**Record format.** What is sealed to the entry key with the hybrid seal
+(AAD `vulti/entry/v1`) is a JSON object `{body, auth}`: `body` is the entry
+as a JSON string and `auth` is either absent or the hex HMAC-SHA-256 of
+`body` under the author key (`HKDF(m, "vulti/author-key/v3")`,
+`vault3.rs`). A record
 whose `auth` is present but does not verify is rejected.
 
 **Add.** To save a login while locked, the app builds an entry with the
@@ -537,7 +592,7 @@ proposal: only an unlocked session accepts it (6.6). Copies of a save that
 already joined are recognised by the hash of the inbox item and dropped
 (a "done list" kept beside the main vault); one that slips through is a
 record whose id is already retired, which `VaultLog.add` refuses. A locked
-device now advertises automatic sync on the local network (only a random
+device advertises automatic sync on the local network (only a random
 instance name, as an unlocked one does), so its presence there is visible
 while the app is in the foreground.
 
@@ -619,8 +674,7 @@ another vault's key, a record authenticated by another vault's key, junk)
 leave the existing entry unchanged
 (`a_single_device_cannot_change_or_delete_existing_entries`).
 
-Still true after this change: a locked device can add new logins (that is
-the feature), so it can plant a login for a site the vault has no entry for.
+A locked device can add new logins (that is the feature), so it can plant a login for a site the vault has no entry for.
 A pending save is shown to the user with a password chosen by whichever
 device wrote it; the user's confirmation is the control.
 
@@ -657,10 +711,7 @@ a blind lookup cannot fuzzy-match.
    "vulti/quick/host-key/v2:" || h)`. So one answer gives the name slot and
    every host slot under it, and a rebuild needs one operation per site name.
 
-The store records this as `"v": 2`. A store without `v` (written before) keys
-each host slot from its own operation on the normalised host with the step-3
-labels; it is read and updated that way until its next rebuild, which writes
-v2. An approval for one host gives `z` for its whole site name, which the name
+The store records this as `"v": 2`. An approval for one host gives `z` for its whole site name, which the name
 slot (what Get on the home screen reads) already reveals; the apps still hand
 fill only the exact host's logins.
 
@@ -780,7 +831,9 @@ replacement device takes id 3.
 2. Each participant `p` creates `ReshareSession(current_share, [1, 2])`. It
    deals a new degree-1 polynomial whose constant term is `λ_p · s_p`, its old
    share weighted by the Lagrange coefficient over the participant set. No
-   proof of knowledge is attached.
+   proof of knowledge is attached. Beside it, it deals `λ_p · k_p` to the
+   new set the same way, with no commitments; each new `k_j` is the sum of
+   the parts it receives (PQ-HYBRID 5.4).
 3. Each participant broadcasts its dealing and sends `g_p(j)` privately to
    each of ids 1, 2, 3 (itself included).
 4. Every member of the new set calls `reshare_finalize(id, old_public_shares,
@@ -801,8 +854,8 @@ replacement device takes id 3.
 
 After the reshare:
 
-- `P`, `E`, `e`, the wrapped entry key and every record are unchanged. Nothing
-  is re-encrypted.
+- `P`, `k`, `m`, the wrapped vault secret and every record are unchanged.
+  Nothing is re-encrypted.
 - A partial from the lost device's old share fails against new shares: by
   epoch, and if it lies about its epoch, by its DLEQ proof (tested).
 - Old shares still combine with each other under the old public shares. The
@@ -897,8 +950,7 @@ user calls the file and is the only part an edit changes, with the notes.
 Host, username and password are empty and `quick` is false. The entry is
 sealed, authenticated, synced and reconciled exactly like a login, so the
 key to a file is readable only by an unlocked session. A record without the
-field reads as a login, so records written before files existed are
-unaffected.
+field reads as a login.
 
 **Opening.** `open_file(file, blob)` first checks that the blob's hash is
 the entry's blob id, then decrypts, then checks the length against
@@ -1036,15 +1088,14 @@ the owner's devices together can change what is shared or with whom.
 identity keys of the owner's devices, the owner's name, a sequence number,
 and the shared logins (site, username, password and notes; no one-time
 codes, no files). Notes give way to size: when the package would pass its
-cap (384 KiB before sealing) with them, it goes without any. A member from
-before notes ignores them. The shared digest counts a login's notes only
-when it has some, so a login without notes kept the digest it had. A login with only a code is left out: a code needs two of
+cap (384 KiB before sealing) with them, it goes without any. The shared digest counts a login's notes only
+when it has some. A login with only a code is left out: a code needs two of
 the owner's devices (6.23). A login that has a code carries only that
 fact (`owner_code`), so the member can say a code is needed; inside the
 core it rides as a marker code with no secret, which can never make a code. The member can ask the owner for the current code (6.30).
-The record's old `codes` field is kept for
-compatibility and does nothing. It is sealed to the member's device key with the same ECIES
-construction as everything else (AAD `vulti/share/v1`). A hardware
+It is sealed to the member's device key with the P-256 ECIES of 6.1 (AAD
+`vulti/share/v1`); the device key has no post-quantum half (PQ-HYBRID
+4.1). A hardware
 key-agreement key returns only the x-coordinate of the shared point, so
 opening tries both points with that x; the wrong one fails authentication.
 Opening is one device-key operation, so one approval.
@@ -1089,7 +1140,7 @@ already saw (issue 25).
 **The decoy vault** has the same controls and its own record, so the two
 still look alike.
 
-**In the apps.** See section 11 for what is built and tested.
+**In the apps.** See section 11 for what is tested.
 
 ### 6.12 The decoy vault
 
@@ -1103,10 +1154,12 @@ engine test.
 A device holds one real vault and its decoy vault. The typed name opens the
 real vault; every other name opens the decoy, through the same unlock.
 
-- **Key.** The decoy's entry key is `e' = H("vulti/decoy-key/v1", e)`,
-  wrapped to the same threshold key `P` with its own ephemeral, so it has its
-  own unlock challenge. Two devices unlock it like any vault. An unlocked
-  real vault derives `e'` directly; `e'` does not give `e`. A partial unlock
+- **Key.** The decoy's vault secret is `m' = HKDF(m, "vulti/decoy/v3")`,
+  and its keys are derived from `m'` as any vault's are (PQ-HYBRID 5.2).
+  `m'` is wrapped under the same threshold key `P` and `k` with its own
+  ephemeral, so it has its own unlock challenge. Two devices unlock it like
+  any vault. An unlocked real vault derives `m'` directly; `m'` does not
+  give `m`. A partial unlock
   for the decoy's challenge does not open the real vault.
 - **Storage.** The decoy's slot is derived from a fixed input that no vault
   name normalises to, so it needs the device key and an approval but no
@@ -1122,7 +1175,7 @@ approval: they can always open a vault (the decoy) with a second device, and
 cannot tell from the screens whether a name was right. They can tell that the
 app has a decoy feature, and issue 32 lists what still differs between the
 two. The key
-share is now also readable from the decoy slot without the name; one share
+share is also readable from the decoy slot without the name; one share
 alone still unlocks nothing.
 
 ### 6.13 Passkeys
@@ -1202,9 +1255,9 @@ one; otherwise `clientDataJSON` is built for the verified origin. The vault
 list marks a passkey's entry "Passkey"; its detail has no Edit and no
 Shared switch.
 
-Not built yet: the extension route, sharing
-passkeys (share packages leave them out), and importing passkeys from
-Credential Exchange. Not yet tried against a real site on a device.
+The browser extension does not handle passkeys, passkeys are not shared
+(share packages leave them out), and Credential Exchange import skips
+them. Not tried against a real site on a device. **[unverified]**
 
 ### 6.14 Password health and the breach check
 
@@ -1284,8 +1337,7 @@ every superseded record (6.6), and every device drops a retired record. So
 a login's earlier passwords are a field of the entry itself:
 `password_history`, newest first, at most 10, each `{password,
 replaced_at}` (Unix seconds when it stopped being the password). The field
-is left out of the JSON when empty, so older apps read newer records
-unchanged and older records open with no history.
+is left out of the JSON when empty.
 
 **Who writes it.** Only an unlocked session. Every unlocked edit goes
 through `with_password_history(previous, edited, now)`: the history of
@@ -1328,25 +1380,22 @@ Sources: `crates/vulti-core/src/item.rs`, `vault.rs` (`Entry.item`),
 Tests: `tests/items.rs`, the unit tests in `item.rs`, the items sections of
 the Apple harness and the Android engine test.
 
-**Model change (additive).** `Entry` gains one optional field, `item:
+**Model.** `Entry` has one optional field for items, `item:
 Option<Item>`, serialised only when set (`skip_serializing_if`), read as
 `None` when absent. `Item` is `{kind, title, fields}`: `kind` a string,
-`title` a string, `fields` a map from key to string. Nothing else in the
-entry, the record format, the log or the protocol changed. A login, file or
-older record serialises exactly as before.
+`title` a string, `fields` a map from key to string. Items use the same
+record format, log and protocol as logins.
 
-**A note's folder (additive).** `Item` gains `folder`, a string: the folder
-a secure note sits in on the Files side, a path of names joined by "/" like
-a file's `FileRef.folder` (cleaned the same way, `folder_path`), empty for
+**A note's folder.** `Item` has `folder`, a string: the folder a secure
+note sits in on the Files side, a path of names joined by "/" like a
+file's `FileRef.folder` (cleaned the same way, `folder_path`), empty for
 the top. It is serialised only when not empty and read as empty when
-absent, so a note at the top, and every other kind, serialises exactly as
-before; an older app ignores it and shows the note in its list. The apps
-set it only on notes.
+absent. The apps set it only on notes.
 
 **Why a string map.** A record that does not parse is retired at the next
-reconcile (6.6). A strict typed enum would make an older device's
-reconcile retire, and so delete everywhere, every item of a kind it does
-not know. With a kind string and a field map, every version parses every
+reconcile (6.6). A strict typed enum would make a device whose app does
+not know a kind retire, and so delete everywhere, every item of that
+kind. With a kind string and a field map, every version parses every
 item, and an app keeps fields it does not know when it edits. The kinds and
 their fields are defined once, in the core (`item::kinds`), and the apps
 build their screens from `item_kinds()`.
@@ -1359,12 +1408,13 @@ fields are the card number, CVV and PIN, the Wi-Fi password, the private
 key and the passphrase: masked until revealed, copied as secrets, never
 searched (`Item::search_text`).
 
-**Which tier.** Items are full tier only, like files:
+**Which tier.**
 
-- `QuickStore::rebuild` skips every entry with an item, whatever its
-  `quick` flag, host or password. Nothing of an item (not even its title,
-  unlike a file's label) is in the quick store, so a locked device and its
-  AutoFill or browser path cannot reach one.
+- Items are never in a host or name slot: browser fill and system AutoFill
+  lookups (`find`) never return one. `QuickStore::rebuild` keeps part of
+  each item for a locked Get, found by its title or its kind's word: a
+  card without its CVV whole or its PIN (6.24); an ID, Wi-Fi network, note
+  or SSH key without the private key (6.25).
 - A locked device may add a new item (the locked home's **+**): a
   proposal with the item and nothing of a login (empty host, username and
   password; no passkey, file or `edit_of`). Like a file it stands alone and
@@ -1372,8 +1422,6 @@ searched (`Item::search_text`).
   card's CVV as a field). Any other proposal carrying an item (an edit, a
   delete, one with a host or password) is dropped and retired, so a locked
   device or a member can add an item but never change or remove one.
-  Older apps drop item proposals, so a vault's devices need this version
-  before one adds an item while locked.
 - Card AutoFill is not built. The iOS 27.2 SDK's credential provider
   (`ASCredentialRequestType`) has password, passkey and one-time-code
   requests only; there is no credit-card request for third-party providers.
@@ -1383,18 +1431,12 @@ searched (`Item::search_text`).
   in an unlock, so it would need the card in the quick store. Android's
   autofill framework has card hints, but this app fills browsers only, from
   the quick store, one site per approval (8.5). Both would put card numbers
-  within reach of one device and one approval; neither was done.
+  within reach of one device and one approval.
 
 **Sharing and the decoy.** `shared_logins` never returns an item, so items
 never reach a member (members fill from a host-keyed quick store and cannot
 unlock). The Android engine also refuses to mark one shared. An item can be
 in the decoy vault like a login: `mirror` compares and copies the item.
-
-**Older app versions.** They ignore the unknown field, so they read an item
-entry as a login with no site, username or password, list it as such, and
-keep syncing its record unchanged. If one edits it, it writes it back
-without the item and the fields are lost on every device (the edit is
-newer). Update every device before using items.
 
 ### 6.17 Backup and export
 
@@ -1415,8 +1457,8 @@ of its files. It adds no cryptography; it reuses what is already sealed to
 the vault:
 
 ```text
-"VULTIBAK" (8) | version u32 BE = 1 (4) | header length u32 BE (4)
-sealed header (header length bytes)
+"VULTIBAK" (8) | version u32 BE = 2 (4) | head length u32 BE (4)
+head: public length u32 BE | public part | sealed header
 blob | blob | ...                  as the header lists them, stored bytes unchanged
 ```
 
@@ -1424,8 +1466,8 @@ The header is JSON `{created_at, vault, log, with_files, blobs: [{id,
 size}]}`: the public vault material, the vault log exactly as stored
 (sealed records and signed retirements), and the id and size of each blob
 that follows. It is sealed like an authenticated record (6.5): the JSON
-`{body, auth}` with the author-key HMAC, sealed to `E` with the ECIES of
-6.1, but under AAD `"vulti/backup/v1" || "VULTIBAK" || version`, so it can
+`{body, auth}` with the author-key HMAC, sealed to the entry key with the
+hybrid seal (6.1), but under AAD `"vulti/backup/v1" || "VULTIBAK" || version`, so it can
 never be taken for a record. Each blob is already encrypted under a key that
 only its sealed entry holds (6.10).
 
@@ -1486,23 +1528,19 @@ devices; nothing does that. If two shares are lost (two of three devices,
 or a device and the emergency key), the vault and every backup of it are
 lost with them.
 
-**Version 2: the vault's public part** (6.27). Every backup is written
-as version 2: the preamble's length is then the head's, and the head is a
-public length (u32 BE), the vault's public part in the clear, then the
-sealed header. The public part is JSON `{p, sealed_e}`: the threshold key
-and `e` sealed to it, as in the vault blob (6.3 step 7, hex). They are
-public material (5.1) and open nothing alone; with two shares of the
-vault they open `e`, and so the header, on a device that has never held
+**The vault's public part** (6.27). The head starts with the vault's
+public part in the clear, before the sealed header. The public part is
+JSON `{p3, wrapped_m}`: the P-384 threshold key and the wrapped vault
+secret, as in the vault blob (6.3 step 7, hex). They are public material
+(5.1) and open nothing alone; with two shares of the vault, each with its
+`k_i`, they open `m`, and so the header, on a device that has never held
 the vault: the restore of a one-device vault on a new device (6.27). The
 header's AAD covers the public part, so it cannot be swapped. Every vault
-writes it, the decoy too (the same `P`, its own sealed `e`), so a real
-vault's and its decoy's backups still look alike; the file now also shows
-which vault it is from to whoever has another of its backups. Readers
-accept 1 and 2; only version 2 restores on a new device ("This backup is
-from an older Vulti and can't be restored on a new device"). Sources:
+writes it, the decoy too (the same `P`, its own wrapped secret), so a real
+vault's and its decoy's backups look alike; the file also shows which
+vault it is from to whoever has another of its backups. Sources:
 `backup.rs` (`BackupPublic`, `backup_public`), `vulti-ffi`
-`restore_unlock`. Tests: `backup.rs` `a_version_1_backup_still_opens`,
-`tests/backup.rs`.
+`restore_unlock`. Tests: `tests/backup.rs`.
 
 **Plain CSV.** `logins_csv`: header `Title,URL,Username,Password,Notes,OTPAuth`
 (the layout Apple Passwords and Safari export; Chrome, Firefox, 1Password and
@@ -1531,19 +1569,19 @@ files needs that much memory; Android holds one blob at a time.
 Sources: `crates/vulti-core/src/emergency.rs`, `crates/vulti-core/src/picture/`
 (the picture form); `vulti-ffi/src/lib.rs` (`emergency_finalize`,
 `seal_emergency_key`, `decoy_emergency_key`, `EmergencyKey`,
-`EmergencyPicture`). App rules: `docs/APP-PROTOCOL.md` "The emergency key";
+`HiddenPicture`). App rules: `docs/APP-PROTOCOL.md` "The emergency key";
 screens: `docs/APP-UI.md` "Export emergency key", "Opening with the
 emergency key". Tests: `tests/emergency.rs`, the emergency sections of both
 smoke tests, `apple/Harness/EmergencyTest.swift` and `emergencyTest` in
-`android/engine-test/DeviceTests.kt`; for the picture, `picture/tests.rs`
-and `picture/rs.rs` (unit tests) as well.
+`android/engine-test/DeviceTests.kt`; for the picture,
+`picture/hidden/tests.rs` (unit tests) as well.
 
 The emergency key is for when two devices of a three-device vault are lost,
 or one of a two-device vault (decision 14, 6.21). A one-device vault has two
 and uses one at every full unlock (6.27). It is a Shamir share,
 id 4, of the same 2-of-n polynomial, kept offline as a
 QR code under a passphrase, or as a picture with no passphrase (below,
-"The picture"). The threshold stays 2: the key and any one
+"The picture key"). The threshold stays 2: the key and any one
 device open the vault; the key alone is one share and opens nothing; two
 devices open it as before.
 
@@ -1552,8 +1590,8 @@ devices open it as before.
 themselves and 4 (`export_members`), as in 6.8 with one more member. The
 epoch moves on; `P`, `E`, `e`, the roster and every record are unchanged.
 Every device must be present because any reshare changes every share: a
-device left out would hold a stale share. Other
-designs that were weighed and rejected:
+device left out would hold a stale share. Why not
+the simpler designs:
 
 - Two devices compute `f(4)` from their current shares with no reshare.
   Cheaper, but the key is then fixed by the polynomial and can never be
@@ -1575,18 +1613,12 @@ mixed into it: the QR would then be an offline test of guesses at the
 vault's name, which 6.9 and 6.12 keep secret.
 
 **Format.** `VULTIK1:` followed by upper-case hex of
-`version (1) || log2 iterations (1) || salt (16) || nonce (12) ||
-ChaCha20-Poly1305(epoch u32 BE (4) || share scalar (32)) || tag (16)`:
-82 bytes, 172 characters, a version 7 QR at level M in alphanumeric mode
-(a full `KeyShare` JSON is over three times longer). A version 3 vault's
-key (docs/PQ-HYBRID.md 5.3) is version 3: its body is the epoch, the
-P-384 scalar (48) and the share of `k` (32); 130 bytes, 268 characters. The key is
-PBKDF2-HMAC-SHA256 of the trimmed passphrase, 2^20 iterations; the AAD is
-`"vulti/emergency/v1" || version || log2 iterations`. A reader accepts 2^10
-to 2^24 iterations. A version 3 vault's key (every new vault's:
-`docs/PQ-HYBRID.md` 5.3) is version 3 of this format: the body is
-`epoch (4) || P-384 share scalar (48) || share of k (32)`, 130 bytes in
-all, 268 characters. The QR carries no vault id: `share_for` ties it to a
+`version (1) = 3 || log2 iterations (1) || salt (16) || nonce (12) ||
+ChaCha20-Poly1305(epoch u32 BE (4) || P-384 share scalar (48) || share of
+k (32)) || tag (16)`: 130 bytes, 268 characters, in QR alphanumeric mode
+(docs/PQ-HYBRID.md 5.3). The key is PBKDF2-HMAC-SHA256 of the trimmed
+passphrase, 2^20 iterations; the AAD is `"vulti/emergency/v1" || version
+|| log2 iterations`. A reader accepts 2^10 to 2^24 iterations. The QR carries no vault id: `share_for` ties it to a
 vault by checking that its epoch is the device's and that `scalar · G` is
 the device's verification share for id 4.
 
@@ -1618,109 +1650,18 @@ whether a key exists, in either vault. So someone who makes the owner open
 the decoy and export a key learns neither whether a real key exists nor
 the real one.
 
-**The picture (no passphrase).** The owner's choice, as the other form of
-the same export: Export asks Picture or QR code. The picture is the share
-itself, with no passphrase: **the picture and any one device (with its
-normal user check) open the vault.** Its only protection is that nobody
-else knows the picture is a key. So it must not be kept on any of the
-vault's devices, nor in a photo library or cloud backup they sync with: a
-device that holds the picture is the vault on its own to whoever has that
-device and its passcode, which is what 2-of-3 is there to stop. The export
-screen says so in one line ("Anyone who has this picture and one of your
-devices can open the vault. Keep it off your devices.").
+**The picture key (no passphrase).** The owner's choice, as the other form
+of the same export: Export asks Picture or QR code. The picture needs no
+passphrase: **the picture and any one device (with its normal user check)
+open the vault.** Its only protection is that nobody else knows the picture
+is a key. So it must not be kept on any of the vault's devices, nor in a
+photo library or cloud backup they sync with: a device that holds the
+picture is the vault on its own to whoever has that device and its
+passcode, which is what 2-of-3 is there to stop. The export screen says so
+in one line ("With one of your devices, this picture opens the vault. Keep
+it off your devices.").
 
-- **Payload.** `epoch u32 BE (4) || share scalar (32)`, then a 4-byte
-  check, the first bytes of SHA-256(`"vulti/emergency/picture/v1"` ||
-  those 36), then Reed-Solomon over GF(2^8) (polynomial 0x11d) with 40
-  parity bytes: an 80-byte word that corrects 20 wrong bytes, or 40 known
-  erasures, or any mix with 2·errors + erasures ≤ 40. The word is XORed
-  with a fixed public stream (SHA-256 of `"vulti/emergency/picture/whiten"`
-  and a counter) so the marks look evenly random. 640 bits; each byte is
-  8 neighbouring marks, so a damaged patch spoils few bytes. No vault id
-  or name, as for the QR.
-- **Drawing.** `PictureKey::render(seed, size)`: the seed (fresh from the
-  OS for every call) picks the style, the palette and every decoration, so
-  two exports, or two drawings of one key (**Another**), do not look
-  alike. A square of `size` pixels (the apps use 2048): a plain mat, a thin
-  frame line at 4% in from each edge (0.8% thick), and the art inside
-  9%-91%. Bits are only in the shape or position of marks, never in
-  colour. Palettes: a random hue family (analogous, complementary,
-  triadic, one hue, split), a light or dark ground, 1 to 3 mark colours,
-  every mark colour on the same side of the ground and at least 0.42 apart
-  in luminance (`MIN_CONTRAST`). Decoration that carries no data varies
-  freely: the ground's slow tilt and grain, per-mark colours, a painter's
-  scribble in the bottom margin, the sun or moon and birds over the ridges,
-  a clef, bar lines and stems, specks, chips' shapes, spine bands. No text,
-  logo or marker; nothing says Vulti.
-- **Styles** (9; each holds the 640 bits at 2048 px, the spare marks are
-  random):
-
-  | Style | Layout | Bits per mark | What carries them |
-  |---|---|---|---|
-  | Arcs (Truchet) | 26 x 26 tiles | 1 | which pair of corners the quarter arcs (or filled quarter discs) join |
-  | Maze (10 PRINT) | 26 x 26 | 1 | / or \ |
-  | Rain | 20 columns x 33, alternate columns half a row down | 1 | which way a stroke leans |
-  | Night sky | 18 x 18 cells | 2 | which quarter of its cell a star is in |
-  | Terrazzo | 18 x 18 | 2 | which quarter a chip is in |
-  | Quilt | 18 x 18 | 2 | which corner the half-square triangle fills |
-  | Sheet music | 10 staves x 32 notes | 2 | which of the four spaces the note sits in |
-  | Ridges | 12 ridgelines x 54 peaks | 1 | peak high or low |
-  | Bookshelf | 10 shelves x 64 books | 1 | book tall or short |
-
-  Dropped: the night skyline (windows lit or dark): that is brightness,
-  i.e. colour, not shape. A field of flowers (petal count) and knit
-  stitches were not tried.
-- **Reading.** `open_picture(rgba, w, h)` takes any image's pixels (the
-  apps decode PNG, JPEG, HEIC with the platform, upright, sRGB, over
-  white, at most 4096 px; the core works on luminance at most 1600 px on
-  the long side). It finds the frame: for each of the three main peaks of
-  the luminance histogram taken as the ground, the connected shapes of
-  "ink" (more than 38/255 from it) that are hollow, roughly square
-  (aspect 0.8 to 1.25), at least 64 px and touch their bounding box on all
-  four sides; the largest first. The frame's box maps the art's own
-  coordinates (x and y scaled separately, so stretched copies read). The
-  ground is taken again from the mat inside the frame and the ink scale
-  from the frame line. Then every style's reader measures, for each mark,
-  the ink where each choice would have put it; the margin between the best
-  and the next is that mark's confidence. Bytes whose confidence is far
-  below the median are tried as erasures; Reed-Solomon then the check
-  decide. The reader does not know the style; a wrong reader gives a word
-  the code does not correct. All of it in memory; nothing is kept.
-- **What it survives** (tested, every style): saving and reopening as PNG;
-  JPEG at quality 70 (and the apps' JPEG at 0.7 and at 45% size); any
-  resize down to about 340 px across the art, up-scaling, and resizes that
-  stretch one axis more than the other; a screenshot with bars and status
-  text around it, also after halving and JPEG; a 3x3 blur, also after
-  shrinking to 60%; some 20 cell-sized patches painted over (3% of the
-  marks). **What breaks it**: cropping into the frame, rotation beyond
-  about a third of a degree, perspective, so a photo of a print (not
-  supported: the reader looks for an upright square; reading through the
-  camera needs corner finding and lighting correction, specified with
-  one-device vaults in 6.27 and not built yet), recolouring that brings the marks within about 0.15 of the
-  ground, heavy blur, and drawing over many marks.
-- **A found picture.** To someone who does not know Vulti draws these, it
-  is a pleasant pattern with a signature scribble. Someone who knows Vulti
-  (the reader is open source) can run the reader on any picture: if it is
-  a key, it reads, and they then hold share 4 of some vault. That share
-  alone opens nothing; with one of the owner's devices and that device's
-  user check it opens the vault. It does not say which vault, whose, or
-  that the share is current (a revoked or decoy picture reads the same
-  way). There is no offline test of the vault name in it. Styles are few
-  and recognisable, so an adversary who knows them can guess that a
-  picture is a Vulti drawing even without reading it; varying palettes and
-  decoration make each picture unique, not unrecognisable.
-- **Decoy.** In the decoy vault the same screens draw
-  `PictureKey::decoy(epoch + 1)`: a random scalar, a random style. It
-  reads as a key and opens nothing (`EpochMismatch`, "This key no longer
-  opens the vault"), like the decoy QR.
-- **Recovery.** Choose image on the locked home. An image that holds no
-  key, or is not an image, says "This picture doesn't open a vault"; there
-  is nothing else to tell apart. Then only the vault name, the approval,
-  and the same steps as for the QR (`share_for`, unlock, Add device).
-  Revocation is unchanged: a later export of either form, or Add device,
-  replaces the share, so an old picture opens nothing.
-
-**The hidden picture key (design; replaces the drawn picture above).**
+**How the picture key works.**
 Wording: the picture is the **key**, the QR under a passphrase is the
 **code**. A key is a simple unlock: 128 bits, hidden in a picture the user
 chooses. Everything else (the share, the epoch, the vault's public data)
@@ -1739,14 +1680,12 @@ stays with whatever the key is used with: a device, or the code.
   device alone, or the code with its passphrase alone, holds one share and
   a box it cannot open.
 - **Sealing.** At export the host draws `K`, 16 bytes from the OS. The
-  key's share (`epoch u32 BE || scalar`, as before) is sealed with
+  key's share (`epoch u32 BE || P-384 scalar || share of k`) is sealed with
   ChaCha20-Poly1305 under `HKDF-SHA256(K, info = "vulti/emergency/key/v2")`
   with a fresh 12-byte nonce, AAD `"vulti/emergency/key/v2" || key id ||
   format`. The **sealed share** is `format (1) || nonce (12) ||
-  ciphertext || tag (16)`. Format 1 is today's 36-byte body: 65 bytes
-  in all. The post-quantum vault (docs/PQ-HYBRID.md) adds format 2,
-  `epoch (4) || s_4 (48, P-384) || k_4 (32)`, 84 bytes: 113 in all. A
-  reader takes the body's length from the format byte. It goes to every member device in the
+  ciphertext || tag (16)`, format 3: the body is `epoch (4) || s (48,
+  P-384) || k_s (32)`, 84 bytes, so 113 bytes in all. It goes to every member device in the
   export's last message, inside the session's encryption, and each keeps it
   with its own share (`KeyShare.sealed_key`, in the same keychain item,
   6.9). Any reshare makes shares without it. A one-device vault's device
@@ -1768,17 +1707,13 @@ stays with whatever the key is used with: a device, or the code.
   first bytes of SHA-256(`"vulti/emergency/key/check/v2"` || `K`): 160
   bits. Coded with a rate-1/3 convolutional code (constraint length 7,
   generators 133, 171, 165 octal, 6 zero tail bits): 498 coded bits.
-- **The code in a one-device vault** (6.27) is version 2 of "Format"
-  above: the encrypted body is share 4 (`epoch || scalar`) followed by the
-  sealed share for 5, 101 bytes, so 147 bytes in all and 302 characters
-  (a QR of version 10 to 12). With its passphrase it gives share 4; the key
-  opens the sealed share for 5; `restore_pair` takes the two with the group
-  key from a version 2 backup (6.27), which also rebuilds the verification
-  shares. In a version 3 vault the code is version 4: the version 3 body
-  (84 bytes) followed by the sealed share for 5 in format 3 (113 bytes),
-  243 bytes in all and 494 characters, and `restore_pair_v3` takes the two
-  with the P-384 group key from the backup, each share with its share of
-  `k`. So the code, its passphrase and the key make a new device with
+- **The code in a one-device vault** (6.27) is version 4 of "Format"
+  above: the encrypted body is share 4 (84 bytes, as in version 3)
+  followed by the sealed share for 5 (113 bytes), 243 bytes in all and
+  494 characters. With its passphrase it gives share 4; the key opens the
+  sealed share for 5; `restore_pair_v3` takes the two with the P-384
+  group key from the backup (6.17, 6.27), each share with its share of
+  `k`, and rebuilds the verification shares. So the code, its passphrase and the key make a new device with
   no device left. The vault's contents come from that backup (6.17): the
   code holds keys, not contents. The decoy code is the same length.
 - **Choosing the picture** (a step of the export, before the key is made).
@@ -1844,7 +1779,7 @@ stays with whatever the key is used with: a device, or the code.
   picture carries a mark and read `K`. `K` alone is 128 random bits that
   open nothing without a device or the code. Nothing in it names Vulti, the
   vault or the owner.
-- **Measured** (prototype in `crates/vulti-core/src/picture/hidden/`,
+- **Measured** (`crates/vulti-core/src/picture/hidden/`,
   `tests.rs` `measure`; seven 2048 px pictures: a lake photo, four smooth
   abstract wallpapers, one dark wallpaper of dense radial lines, a truly
   flat sky; and eleven gallery pictures). Damage: saved PNG, JPEG 60, a
@@ -1901,11 +1836,10 @@ Limits:
   with the same message as a revoked key (issue 32).
 - Apple and Android have each been tested against their own engines only;
   no export or recovery has run between an Apple and an Android device.
-- The Windows and Linux app (8.6) takes part in an export as one of the
-  other devices, through the Android engine, and after a two-device setup
-  it hosts it shows the key and runs the check (6.21). It does not offer
-  Export emergency key, opening with the key, or Add device with the key.
-  Not tested on those systems.
+- The Windows and Linux app (8.6) offers Export emergency key, hosts or
+  joins an export, opens a vault with the key (read from an image file),
+  and runs Add device with it, through the Android engine. Not tested on
+  those systems.
 
 ### 6.19 Activity
 
@@ -1925,21 +1859,20 @@ right.
 **Two stores, each of a fixed size.**
 
 - **The box** holds what happens while the device is locked. A locked device
-  has no vault key, so each event is sealed with ECIES (6.1, AAD
-  `vulti/activity/v1`) to the main vault's entry key `E`, as a locked save
-  is. It is one file per device beside the main vault's files, always
-  `activity_box_size()` bytes (80,181): a header and 128 cells. A new event
+  has no vault key, so each event is sealed with the hybrid seal (6.1, AAD
+  `vulti/activity/v1`) to the main vault's entry key `(E, ek)`, as a
+  locked save is. It is one file per device beside the main vault's files,
+  always `activity_box_size()` bytes (364,261): a header and 128 cells. A new event
   goes into the newest cell and pushes the oldest out. The file is there
   from the moment a device has a main vault, so its being there says nothing.
   Each cell has two halves, each a 256-byte padded plaintext sealed to a
-  key. The first half is sealed to `E`. The second is sealed to the decoy's
-  `E'` and repeats the event only when the decoy may show it; otherwise it is
+  key. The first half is sealed to the entry key. The second is sealed to
+  the decoy's entry key and repeats the event only when the decoy may show it; otherwise it is
   random filler of the same size. The decoy may show a Get that found
   nothing, a refused Get, and a Get or fill whose result matches one of the
   decoy's logins. The header holds the decoy's public key, a salt, and 64
   marks (SHA-256 of salt, site, username and password of each decoy login,
-  then fillers). Until the first real unlock after the feature arrived, the
-  decoy key in the header is a random point.
+  then fillers).
 - **Boxes travel while locked.** Because the box is sealed to `E`, any
   unlocked device of the vault can read it, not only its own. Devices pass
   their boxes on every automatic session between two of the vault's
@@ -2061,8 +1994,7 @@ saved while locked (the browser's Save 2FA code, a locked Edit's code):
 whole, as a new login's; a quick store's piece sets nothing. An Update sets only those and
 the login keeps the rest, whatever the edit carries for them; `reconcile`
 holds it only when one of them differs, and the review shows only those.
-An edit never names nothing. It still carries the whole login, for an
-owner device from before `changes`, which sets it all.
+An edit never names nothing. It still carries the whole login.
 
 `note_line` is one line added under the login's notes as they are when it
 is kept (`with_note_line`: not again when they end with it), not the
@@ -2070,12 +2002,8 @@ sender's copy of them: how an agent notes something. Agents read a
 login's notes and add a line; they replace all of the notes only with the
 notes they read (6.22, docs/REMOTE-AGENT.md).
 
-An edit from before `changes` sets the password (unless
-`keeps_password`: its password is still what the form showed), the
-username and the notes, and a second factor or label it carries. Only an
-agent's edit carries those two, and an agent's sends no notes, so such an
-edit keeps the login's notes. Keep both still makes the new login with the
-proposal's password. Neither field is ever on an accepted entry.
+Keep both makes the new login with the proposal's password. Neither
+`changes` nor `keeps_password` is ever on an accepted entry.
 
 **What it is for.** `open_site_url(host, login_url)` gives what **Open site**
 on a login's detail and **Change password on site** (6.14) open: the login
@@ -2247,7 +2175,7 @@ only for a helper whose parent process is a browser it registers with
 (signed by Google, Brave or Mozilla: `PeerCheck.startedByBrowser`), since
 any program can start the helper and that request has no user check; from
 any other helper the answer is "no fill" and the rotation stays armed.
-Not run with a real browser yet. **[unverified]** What it does not guarantee: the
+Not run with a real browser. **[unverified]** What it does not guarantee: the
 page holds the filled passwords, so an agent that can run script in the
 page or read field values can read them (the tool instructions tell it not
 to; nothing enforces that). An agent can commit a password the site did
@@ -2375,19 +2303,17 @@ not deleted whose last change is after `seen`, less those in `mine`
 device's change to an existing login) saved after `seen` whose record is
 not in `mine`. A deletion is not counted, nor a change in the same second
 as `seen`. Saving the main vault (an unlock) moves `seen` to now and
-clears `mine` and `news`. A host from before this sends no count, and
-nothing shows.
+clears `mine` and `news`.
 
 ### 6.27 One-device vaults
 
-**Partly built.** Built (core, Apple, Android, Windows and Linux): setup on one
-device, the code and the key and their checks, opening with either, Add device
-with the code or the key (as built: to `[1, 2, 3]`, below), Make a new code and key, the
-backup reminder and "Last backup", the one-device wording of the locked home's hint and a locked Get's codes and
-CVVs, backup version 2 and Restore on a new device, Rename. Not built:
-the camera reading the picture (Restore reads the picture key from its
-image). Sources: `vulti-core/src/emergency.rs`
-(`SPARE_ID`, `ONE_DEVICE_MEMBERS`, `share_for`, `restore_pair`),
+In the core and every app (Apple, Android, Windows and Linux): setup on
+one device, the code and the key and their checks, opening with either,
+Add device with the code or the key (to `[1, 2, 4]`, below), Make a new
+code and key, the backup reminder and "Last backup", the one-device
+wording of the locked home's hint and a locked Get's codes and CVVs,
+Restore on a new device, Rename. Sources: `vulti-core/src/emergency.rs`
+(`SPARE_ID`, `ONE_DEVICE_MEMBERS`, `share_for`, `restore_pair_v3`),
 `vault.rs` (`VaultPublic::restore`), `vulti-ffi/src/lib.rs`
 (`SetupSession.oneDevice`, `spareKeyId`, `KeyShare.isOneDevice`,
 `newKeysFinalize`, `restoreUnlock`); Apple `SetupHost.prepareAlone` and
@@ -2412,7 +2338,7 @@ Add device turns it into a two-device vault (6.21) at any time, and the app
 asks for it at the end of setup and again until it is done.
 
 Setup offers **3 devices** (first, chosen, "Recommended"), **2 devices**
-and **1 device**. Three becomes the default; two was before (6.21).
+and **1 device**. Three is the default.
 
 - **The sharing.** Still 2-of-3, the same polynomial and threshold, over
   members 1, 4 and 5: the device, the QR code (4) and the picture key (5,
@@ -2432,21 +2358,15 @@ and **1 device**. Three becomes the default; two was before (6.21).
   made into the QR code, under a passphrase (6.18: at least 8 characters,
   typed twice, not the vault's name); share 5 into the picture key. The
   picture key is what the user opens the vault with, every day: chosen as
-  an image (or scanned with the camera, a print or another screen; below),
-  and it must be kept off the device (a picture on the device makes the
+  an image (the saved picture, a screenshot of it or a photo of a print;
+  6.18), and it must be kept off the device (a picture on the device makes the
   device alone the vault). The QR code is the backup, for a lost key: it is
   printed or kept elsewhere and scanned with the camera, and its passphrase
   means the paper alone, found next to the device, is not enough. Unlock
   asks for the key; the code is behind "Lost your key? Use your code".
-- **The camera reads the picture.** Needed for this, and not built yet:
-  today the reader wants an upright, unrotated square (6.18, "What breaks
-  it") and Scan says a picture can't be scanned. The camera reader finds
-  the frame line's four corners in a camera frame, undoes the perspective
-  and rotation, evens out the lighting across the mat, and then reads as
-  `open_picture` does, trying frames until Reed-Solomon and the check pass
-  (a frame that fails costs nothing). Once built, Scan reads a picture key
-  in every vault, not only one-device vaults, and the "can't be scanned"
-  line goes.
+- **The camera does not read the picture key.** Scan reads QR codes only
+  and says "An emergency key picture can't be scanned. Choose the image
+  instead." The key is always read from an image (6.18, "Reading").
   Two different forms also mean the code and the key cannot be lost the same way
   (a forgotten passphrase, a deleted photo library). The code or the key opens with
   the device; the ids only fix which form each share is drawn as.
@@ -2487,7 +2407,7 @@ and **1 device**. Three becomes the default; two was before (6.21).
   same key screens and checks as at setup: a new QR code (with a passphrase,
   which may be the old one) and a new picture key. Cancelling before the
   commit changes nothing.
-- **Add device** (the way up). As built, it is Add device with the
+- **Add device** (the way up). It is Add device with the
   emergency key (6.18, APP-PROTOCOL.md "Add device with the emergency
   key"): participants the device and the key in memory (`[1, k]`, `k` 4 or
   5, sent to the new device as `key_id` when 5), and the new device takes
@@ -2502,28 +2422,28 @@ and **1 device**. Three becomes the default; two was before (6.21).
   vault, but they store nothing: without a backup (6.17) there is nothing
   for them to open, and what changed after the last backup is gone. The
   user must export backups regularly. For this:
-  - **Backups carry the vault's public part** (backup version 2, 6.17):
-    `P` and `e` sealed to `P`, in the clear, before the sealed header.
+  - **Backups carry the vault's public part** (6.17): `P` and the wrapped
+    vault secret, in the clear, before the sealed header.
   - **Restore on a new device.** With a backup and the code and the key, on a device
     with no slot for that name: the keys carry no id, so of the orders
     (4, 5) and (5, 4) the one whose Lagrange combination of the keys'
-    points `s·G` is `P` is right (`restore_pair`); the same interpolation,
-    as points, gives the device's verification share (1). `x` is never
-    computed. The code and the key then make their partials for the sealed `e`
-    (6.4) and open it; the AEAD on `e` is the last check
-    (`VaultPublic::restore`, which rebuilds the entry and retire keys from
-    `e`). Two keys of different epochs are not a pair and open nothing
+    points `s·G` is `P` is right (`restore_pair_v3`); the same
+    interpolation, as points, gives the device's verification share (1).
+    `x` is never computed. The code and the key then make their partials
+    for the wrapped vault secret (6.4), combine their shares of `k`, and
+    open it; the AEAD on `m` is the last check (`VaultPublic::restore`,
+    which rebuilds the entry and retire keys from `m`). Two keys of different epochs are not a pair and open nothing
     ("These keys weren't made together"); keys of another vault, or this
     vault's keys with another vault's backup: "This backup isn't from this
     vault". Then the
-    header opens under `e` as in any restore, and the device saves the
+    header opens under the entry key as in any restore, and the device saves the
     vault as id 1 after a local reshare from `[4, 5]` to `[1, 4, 5]`:
     a new code and key, shown and checked as at setup; **nothing is saved
     until both are checked** (until then the backup and the old code and key can
     do it again). The old code and key stop working (for this device; see issue
     7). The decoy vault starts empty (the one the backup's log names, or
     a new one). The backup's files are restored once the vault is open.
-    Any backup of the vault works with its code and key: `P` and `e`
+    Any backup of the vault works with its code and key: `P` and `m`
     never change (6.8).
   - **Backup at setup.** After the code and key are checked, setup offers the
     first backup (empty but for the vault's public part, which is what a
@@ -2560,7 +2480,7 @@ and **1 device**. Three becomes the default; two was before (6.21).
   a wrong name asks for a key as the real vault does, and any key that
   reads (any passphrase it opens under) opens the decoy, as in 6.18. Making
   new keys in the decoy shows a decoy QR (`decoy_emergency_key(epoch + 1,
-  passphrase)`) and a decoy picture (`PictureKey::decoy(epoch + 1)`), and
+  passphrase)`) and a decoy picture (`HiddenPicture.decoy()`), and
   the checks pass for keys that read back with that epoch; nothing is
   saved.
 
@@ -2646,7 +2566,7 @@ pharmacy, fitness), `shopping`, `social` (social networks, messaging,
 forums), `entertainment` (streaming, games, music), `travel` (airlines,
 hotels, transport, maps), `government` (tax office, benefits, licences),
 `education` (school, courses, learning) and `other` (looked at, fits
-none). Empty means not labelled yet. A label is not a secret and changes
+none). Empty means no label. A label is not a secret and changes
 nothing a login does.
 
 A label of the user's own is text, kept as typed once cleaned
@@ -2691,30 +2611,30 @@ All serialised objects are JSON via serde unless stated.
 
 | Object | Contents | Secret | Where it lives | May be synced |
 |---|---|---|---|---|
-| `KeyShare` | id, share scalar, public shares | Yes | Inside the vault's slot (6.9) on each device; the emergency share offline (6.18) | No |
-| Emergency key (QR) | `VULTIK1:` + hex of version, iterations, salt, nonce, sealed (epoch, share 4 scalar), tag (6.18) | Yes, under its passphrase | Offline: a printout or a picture, never on a device by design | No |
-| Emergency key (picture) | A PNG drawing whose marks carry epoch, share 4 scalar, a check and Reed-Solomon parity (6.18) | Yes, and in the clear to anyone who reads it | Offline, never on a vault device | No |
+| `KeyShare` | id, share scalar, share of `k`, public shares | Yes | Inside the vault's slot (6.9) on each device; the emergency share offline (6.18) | No |
+| Emergency key (QR) | `VULTIK1:` + hex of version, iterations, salt, nonce, sealed (epoch, share 4 scalar, share of `k`), tag (6.18) | Yes, under its passphrase | Offline: a printout or a picture, never on a device by design | No |
+| Emergency key (picture) | A picture with a 16-byte key `K` and a check hidden in its luminance; the share it opens is sealed under `K` on the devices (6.18) | Yes, and in the clear to anyone who reads it | Offline, never on a vault device | No |
 | `PublicShares` | epoch, threshold, `P`, verification shares | No | Any | Yes |
-| `Vault` (`VaultPublic`) | `E`, wrapped `e`, retire public key | No | Any; created once, copied to all devices | Yes |
-| `VaultLog` | record id → sealed record (hex); record id → retirement signature (hex, 64-byte r‖s) | No (ciphertext only) | Plain file | Yes, via summary/delta |
-| Sealed record | `R (33) || ChaCha20-Poly1305 ciphertext` of the entry JSON | No | In the vault log | Yes |
+| `Vault` (`VaultPublic`) | `(E, ek)`, wrapped `m`, retire public keys (PQ-HYBRID 5.2) | No | Any; created once, copied to all devices | Yes |
+| `VaultLog` | record id → sealed record (hex); record id → the batch that retires it; batches of record ids signed with ECDSA P-384 and ML-DSA-65 | No (ciphertext only) | Plain file | Yes, via summary/delta |
+| Sealed record | `0x03 || R (49) || ML-KEM ciphertext (1088) || ChaCha20-Poly1305 ciphertext` of the entry JSON (6.1) | No | In the vault log | Yes |
 | Entry JSON (inside a record) | id, host, username, password, notes, quick, created_at, updated_at, deleted, for a file `file` = {label, name, mime, size, blob, key}, for an item `item` = {kind, title, fields: {key: value}, a note's folder when set}, optionally `login_url` (6.20) | Yes | Only inside a sealed record, or in memory while unlocked | Only as ciphertext |
 | Blob | `nonce (24) || XChaCha20-Poly1305 ciphertext` of one file | No without its entry | One file per blob, named by blob id, in a directory shared by the device's vaults | Yes, by blob id over the link |
-| `ActivityBox` | magic `VAB1`, decoy key, salt, 64 marks, 128 cells of two ECIES halves (6.19); always 80,181 bytes | No without the vault key | Plain file beside the main vault's files (iPhone: in the App Group container) | No |
+| `ActivityBox` | magic `VAB3`, decoy entry key, salt, 64 marks, 128 cells of two hybrid-sealed halves (6.19); always 364,261 bytes | No without the vault key | Plain file beside the main vault's files (iPhone: in the App Group container) | No |
 | Activity record | an entry (id `vulti-activity-<device>`) whose notes hold the newest events, padded to one length | Yes | Inside a sealed record in the vault log | Only as ciphertext |
 | `QuickStore` | tag (hex) → nonce‖ciphertext (hex), for host slots, name slots and decoys alike | No without the device key | Plain file on one device (iPhone: in the App Group container shared with AutoFill) | No |
 | Offer / QR | see 6.2 | The QR secret is meant to be seen only by the scanning device | Screen | n/a |
 | Dealing | dealer id, commitments, optional proof | No | Transient | Broadcast |
-| Private DKG/reshare share | one scalar | Yes | Transient, inside a session | Only to its recipient |
-| Partial unlock | id, epoch, point, proof | Lets the holder of another valid partial decrypt (issue 3) | Transient, inside a session | Only to the requester |
+| Private DKG/reshare share | one scalar, and a share of `k` | Yes | Transient, inside a session | Only to its recipient |
+| Partial unlock | id, epoch, point, proof; sent with the member's share of `k` | Lets the holder of another valid partial decrypt (issue 3) | Transient, inside a session | Only to the requester |
 | Roster | id → identity key | No | Inside the vault's slot; a copy of the main vault's beside the main vault's files, for automatic sync while locked | Sent by the setup host; replaced by Add device |
-| Backup file | `VULTIBAK`, version, header length; header sealed to `E` with the author tag (public vault, log, blob list); the blobs (6.17) | No without `e` | Wherever the user saves it | n/a (restored into the same vault through the sync path) |
+| Backup file | `VULTIBAK`, version, header length; the vault's public part; header sealed to the entry key with the author tag (public vault, log, blob list); the blobs (6.17) | No without `m` | Wherever the user saves it | n/a (restored into the same vault through the sync path) |
 | CSV export | Title, URL, Username, Password, Notes, OTPAuth | **Yes, plain text** | Wherever the user saves it | n/a |
 
 Entry ids are chosen by the app; the dev host uses 16 random bytes as hex.
 `created_at` and `updated_at` are Unix seconds from the device clock.
 `created_at` is set once by the device that creates the entry and carried
-through edits; a record written before the field existed reads as 0.
+through edits; a record without it reads as 0.
 
 ## 8. Platform integration
 
@@ -2726,7 +2646,7 @@ Defined in `crates/vulti-ffi/src/lib.rs` (with core equivalents in
 | Interface | Methods | Required behaviour (from the code comments) | Intended implementation |
 |---|---|---|---|
 | `DeviceKeyProvider` | `ecdh(peer X9.63) -> 32 bytes` | P-256 key agreement key that never leaves hardware and needs biometrics or the device passcode. Returns the raw x-coordinate, no KDF. One approval covers several operations (a rebuild needs one per site name), so one site per approval is kept by the app (10.1). | Apple: `SecureEnclave.P256.KeyAgreement.PrivateKey` with `.userPresence`, used under one authenticated `LAContext` per action. Android: Keystore key usable for 15 s after an approval (StrongBox for the vault slots, the TEE for the quick store). |
-| `IdentityKeyProvider` | `public_key() -> X9.63`, `sign(message) -> DER` | ECDSA P-256 over SHA-256. Should not require biometrics per use; the app asks for approval before answering a session. | Apple: `SecureEnclave.P256.Signing.PrivateKey`. Android: Keystore EC key. |
+| `IdentityKeyProvider` | `public_key() -> X9.63`, `sign(message) -> DER`, `pq_seed() -> 32 bytes` | ECDSA P-256 over SHA-256, and the seed of the ML-DSA-65 key the core signs with beside it (PQ-HYBRID 3.2). Does not require biometrics per use; the app asks for approval before answering a session. | Apple: `SecureEnclave.P256.Signing.PrivateKey`, the seed in the keychain. Android: Keystore EC key, the seed wrapped by a Keystore AES key. |
 
 Both smoke tests implement these with software keys (CryptoKit in Swift,
 `java.security` in Kotlin) and check that the core accepts their outputs.
@@ -2888,7 +2808,8 @@ the Mac app's registration replaces it.
 
 ### 8.5 Platform reach of fill and save
 
-Written from memory, not checked. **[unverified: needs verification]**
+The "Extension possible" column is general platform knowledge, not checked
+against each browser. **[unverified]**
 
 | Browser and OS | Extension possible | Route for fill/save |
 |---|---|---|
@@ -2903,7 +2824,7 @@ Written from memory, not checked. **[unverified: needs verification]**
 
 What is built: the Chrome-on-macOS route (8.4), the Chromium-family routes on
 Windows and Linux (8.6, compiled and tested on macOS only), the Firefox route
-on all three (not yet run in a real Firefox; the browser checks the add-on
+on all three (not run in a real Firefox; the browser checks the add-on
 id, the relay ignores its arguments, as with Chrome's origin), the iOS and
 macOS AutoFill credential providers (system AutoFill, which Safari uses) and
 the Android autofill service. The Safari web extension routes in the two
@@ -2990,12 +2911,12 @@ folder's permissions protect the socket. **[unverified]** Every native call
 in the Windows and Linux layers has been compiled but not run on those
 systems. `desktop/PLATFORM-TESTING.md` is the checklist for real machines.
 
-## 9. Decisions already made
+## 9. Main design decisions
 
 | Decision | Reason |
 |---|---|
 | Threshold ECDH instead of threshold signing (DKLS, EdDSA or Schnorr as in Vultisig). | A vault needs decryption, not signatures. With threshold ECDH, two devices produce `x·R` and the secret `x` is never reconstructed (`unlock.rs`). |
-| P-256 everywhere. | It is the only curve the Apple Secure Enclave and Android hardware keystores support (`group.rs`). This matters for the identity and device keys; the key share is handled in software (section 5.1). |
+| Hybrid post-quantum keys: P-384 with ML-KEM-768 or ML-DSA-65 for everything the core holds in software; P-256 only for the hardware identity and device keys. | An attacker must break both halves. P-256 is the only curve the Secure Enclave, StrongBox and TPMs support, so the hardware keys stay on it; the identity key is paired with ML-DSA. The device key has no post-quantum half (`docs/PQ-HYBRID.md` 3.3, 4.1). |
 | Core in Rust. | One implementation serves Swift, Kotlin and the dev host. |
 | Two-level key hierarchy: threshold key wraps the entry key; entries are sealed to the entry public key. | Lets a locked device add entries with public material only; one threshold unlock per session opens everything (`vault.rs`). |
 | Removals from the vault log must be signed by the retire key, which only an unlocked session has. | So a single device can add records but cannot remove records on other devices (`sync.rs`). |
@@ -3061,8 +2982,9 @@ forever.
 
 ### 10.5 Not audited
 
-The protocol code (DKG, reshare, threshold unlock, handshake, sync) is
-original work on standard primitives (P-256, SHA-256, HKDF, ChaCha20-Poly1305,
+The protocol code (DKG, reshare, threshold unlock, handshake, sync, the
+hybrid seal) is original work on standard primitives (P-256, P-384,
+ML-KEM-768, ML-DSA-65, SHA-256, HKDF, ChaCha20-Poly1305,
 XChaCha20-Poly1305, ECDSA, RFC 9380 hash-to-curve) and has not been
 independently audited.
 
@@ -3071,21 +2993,16 @@ independently audited.
 - Any transport other than the local network and Tailscale: no relay
   server, no Bluetooth. Two devices that share neither a Wi-Fi network nor
   a tailnet cannot unlock or sync.
-- Sync between two locked devices. A locked device gets what Get needs
-  from an unlocked one automatically, but its records only at its next
-  unlock (6.5).
 - A Safari web extension, on macOS or iOS (8.5).
 - Registration of the native-messaging host for browsers other than Chrome,
   Brave, Edge, Chromium, Vivaldi, Arc and Firefox on macOS, and Chrome,
   Edge, Brave, Chromium and Firefox on Windows and Linux; Snap and Flatpak
   Firefox (8.5).
-- On Windows and Linux: a run on a real machine (8.6).
 - Fill and save for native Android apps (8.5).
 - Agent password rotation (6.22) in the Android app.
 - Showing the pairing code or the roster fingerprint (issue 19).
 - Files in the quick tier (6.10).
-- Items in the quick tier or added while locked; card AutoFill on iOS or
-  Android; sharing items (6.16). CSV and credential-exchange import skip
+- Card AutoFill on iOS or Android; sharing items (6.16). CSV and credential-exchange import skip
   cards and IDs.
 - Sharing: a member of two vaults; sharing files or notes; a member editing
   or deleting (6.11).
@@ -3097,21 +3014,23 @@ independently audited.
 - Files over 16 MiB, and replacing a stored file's contents (an edit
   changes the label and notes only).
 - Restoring a backup into a different vault (6.17).
-- One-device vaults (6.27): all of it. Then, in the Windows and Linux app,
-  opening with a key, so that it can offer one device too.
+- Reading the picture key with the camera (6.27).
+- A post-quantum half for the device key (`docs/PQ-HYBRID.md` 4.1).
 
 ## 11. Build and test status
 
 - **Rust core.** `cargo test --workspace`: integration tests in
-  `crates/vulti-core/tests/` (flow, sync, pairing, activity, emergency,
-  vaults, backup, device packages, passkeys, history, items, share; 88
-  tests), unit tests inside `crates/vulti-core/src/` (57, among them the
-  emergency picture's), and the relay's (3).
+  `crates/vulti-core/tests/` (flow, sync, pairing in all three handshake
+  versions, the hybrid seal, P-384, version 3 vaults, the FIPS 203 and 204
+  known answers, activity, emergency, vaults, backup, device packages,
+  passkeys, history, items, cards, codes, share), unit tests inside
+  `crates/vulti-core/src/` (among them the picture key's), the bindings'
+  tests in `crates/vulti-ffi`, and the relay's.
 - **Swift and Kotlin.** `scripts/build-bindings.sh` regenerates the bindings
   and runs both smoke tests on the Mac (Kotlin on the desktop JVM against the
   macOS library), using software keys. Both pass.
-- **Browser extension.** Only syntax-checked. Never loaded or run in a
-  browser.
+- **Browser extension.** No automated test loads it in a browser; the
+  repository has syntax checks only.
 - **Android device.** The test app in `android/app` runs the end-to-end
   checks on a Pixel 10a (GrapheneOS, Android 17) and passes, with the
   quick-tier key and identity key held in the StrongBox secure element. The
@@ -3148,9 +3067,11 @@ independently audited.
   core and relay cross-build for Windows x64 and Linux x64/arm64
   (`scripts/build-desktop.sh`). `.github/workflows/desktop.yml` builds and
   tests the native parts, the desktop app and the Android engine test, and
-  makes the installers, on Windows x64, Linux x64 and Linux arm64; it has
-  not run yet (the repository has no remote). No Windows or Linux native
-  code has run on those systems. **[unverified]**
+  makes the installers, on Windows x64, Linux x64 and Linux arm64 runners.
+  The native platform calls (TPM, Windows Hello, polkit, the Secret
+  Service, DPAPI, the camera) have not been run on a
+  real Windows or Linux machine; `desktop/PLATFORM-TESTING.md` is the
+  checklist for that. **[unverified]**
 - **Cross-platform.** Nothing in the repository runs an Apple device against
   an Android device. The two engines were written separately from
   `docs/APP-PROTOCOL.md`.
@@ -3161,94 +3082,67 @@ of a captured partial; quick-store behaviour across two
 snapshots; host normalisation of internationalised names; an attacker on the
 local network during setup; a name slot left stale by `put`.
 
-## 12. Decisions for the owner to confirm or change
+## 12. Other design choices
 
-1. **Resolved.** One paired device can no longer change or delete entries
-   (issue 1, fixed).
-2. **Resolved.** Entries are no longer merged automatically (issue 2, fixed).
-3. **Auto-accepting new logins.** A locked save for a site and username the
-   vault does not have becomes an entry without asking. Keep, or ask for
-   those too?
-4. **Saves default to quick-enabled.** The dev host and every app set
-   `quick = true` on new entries; the unlocked Add form has a "Quick access"
-   switch, default on. Keep?
-5. **Passcode for the quick tier.** The apps accept the device passcode as
-   well as biometrics (Apple `userPresence`, Android
-   `AUTH_DEVICE_CREDENTIAL`, Windows Hello PIN, polkit). Keep, or
-   biometrics only?
-6. **Bind partial unlocks to a session.** Should a partial be bound to a fresh
-   per-unlock challenge or the session id, so it cannot be reused (issue 3)?
-7. **Fingerprint coverage.** Should the roster fingerprint also cover the
-   vault public blob and the verification shares (issues 4, 6)?
-8. **Entry key rotation.** Should a reshare (or a separate operation) rotate
-   `e` and re-seal the vault, so a lost or once-compromised device's knowledge
-   of `e` expires (issue 7)?
-9. **Key share storage.** The share is inside the vault's slot, sealed
-   under a key that needs the device key (6.9). Open: the Mac build's
-   login keychain for the key handles (issue 8).
-10. **Quick-tier scope.** One slot per registrable domain means every
-    subdomain (and every port on `localhost`) shares credentials. Keep?
-11. **Log growth.** Accept that retirements and deletion markers are never
-    pruned, or design compaction?
-12. **Setup with nothing to confirm.** Keep, or show the roster fingerprint
-    on every screen at the end of setup (issue 19)?
-13. **Name lookup.** One approval can return several sites' logins, and the
-    result does not say which site each login is for (issue 18). Keep as is,
-    show the site, or ask the user to pick a site first?
-14. **Resolved: lost devices.** Add device replaces any one lost device,
-    the Mac included, from either device that remains (6.8). For two lost
-    devices there is now the emergency key (6.18): a fourth share kept
-    offline under a required passphrase, or as a picture with no
-    passphrase (the owner's choice: the picture and one device open the
-    vault). Open: whether 8 characters and PBKDF2 at 2^20 are enough, or a
-    stronger KDF (Argon2) and a strength check should be required.
-15. **File size limit.** 16 MiB, because a file is encrypted and held in
-    memory in one piece. Enough, or build chunked encryption for larger
-    files?
-16. **Files saved by a locked device** would be accepted as new entries
-    without asking, as logins for new sites are (decision 3). No app can do
-    it yet. Keep that rule for when one can, or make files always wait for
-    confirmation?
-17. **Files in the quick tier.** Not built. If wanted: per file, off by
-    default, found by exact label (never by type or extension, which would
-    let one approval return every file of a kind).
+Choices that shape behaviour, each with the trade-off it makes. Numbers are
+referred to elsewhere as "decision N".
 
-18. **Members add without asking.** A member's new login becomes an entry
-    and is shared at once (issue 28). Keep, or make every member save wait
-    for the owner?
-19. **Resolved: phone members update without scanning.** Automatic sync on
-    the local network delivers updates and saves (6.5, APP-PROTOCOL.md
-    "Automatic sync"); scanning again still works.
-20. **One shared vault per device.** A device can hold its own vault and be
-    a member, but a member of one vault only (10.6). Enough for now?
-21. **One-device vaults** (6.27). Decided: a code and a key, one QR code under a
-    passphrase and one picture, never a choice of form; the keys hold no
-    data, so the user exports backups regularly (asked after an unlock
-    once the vault has changed and the last backup is over 7 days old);
-    the app asks for a second device at the end of setup, and the list's
-    footer offers Add device at every unlock with a key. The picture key is
-    read by the camera as well as from an image. Open: whether backups should be made automatically to a
-    place the user picks.
+- **3. New logins are accepted without asking.** A locked save for a site
+  and username the vault does not have becomes an entry at the next unlock
+  (6.6). A change to an existing login waits for the user.
+- **4. Saves default to quick-enabled.** The dev host and every app set
+  `quick = true` on new entries; the unlocked Add form has a "Quick access"
+  switch, default on.
+- **5. The quick tier takes the device passcode as well as biometrics**
+  (Apple `userPresence`, Android `AUTH_DEVICE_CREDENTIAL`, Windows Hello
+  PIN, polkit). The cost is in 4.2.
+- **6. Partial unlocks are not bound to a session** or a fresh challenge,
+  so a captured partial can be reused (issue 3).
+- **7. The roster fingerprint covers the identity keys and `P` only**, not
+  the vault public blob or the verification shares (issues 4, 6).
+- **8. The vault secret is never rotated.** A reshare keeps `m`, so a lost
+  or once-compromised device's knowledge of it does not expire (issue 7).
+- **9. The key share is stored inside the vault's slot,** sealed under a key
+  that needs the device key (6.9), not in hardware (issue 8).
+- **10. One quick-tier slot per registrable domain.** Every subdomain (and
+  every port on `localhost`) shares credentials (issue 15).
+- **11. The log is never pruned.** Retirements and deletion markers stay
+  (10.4).
+- **12. Setup shows nothing to confirm** (issue 19).
+- **13. A name lookup returns the logins of every site with that name**
+  under one approval (issue 18).
+- **14. Lost devices.** Add device replaces any one lost device from
+  either device that remains (6.8). For two lost devices there is the
+  emergency key (6.18): a fourth share kept offline as a QR code under a
+  required passphrase, or as a picture key with no passphrase (the picture
+  and one device open the vault). The passphrase needs 8 characters and is
+  stretched with PBKDF2 at 2^20 iterations; its strength is not measured.
+- **15. Files are limited to 16 MiB**, because a file is encrypted and held
+  in memory in one piece.
+- **16. Files saved by a locked device are accepted as new entries**
+  without asking, as logins for new sites are (decision 3).
+- **17. Files are not in the quick tier.**
+- **18. Members add without asking.** A member's new login becomes an entry
+  and is shared at once (issue 28). A member's change to an existing login
+  waits for the owner.
+- **20. One shared vault per device.** A device can hold its own vault and
+  be a member, but a member of one vault only (10.6).
+- **21. One-device vaults** (6.27) have a code and a key, one QR code under
+  a passphrase and one picture key, never a choice of form. The keys hold
+  no data, so the user exports backups (asked after an unlock once the
+  vault has changed and the last backup is over 7 days old). The app asks
+  for a second device at the end of setup, and the list's footer offers
+  Add device at every unlock with a key. The picture key is read from an
+  image, not by the camera. Backups are not made automatically.
 
-## 13. Issues found while writing
+## 13. Known issues
 
-Unless marked FIXED or RESOLVED, these are open. Severity words are the
-author's judgement.
+Known weaknesses and open issues, as the code stands. Severity words are
+the author's judgement. Numbers are referred to elsewhere as "issue N".
 
-1. **FIXED. A single device could overwrite or delete entries through
-   last-writer-wins.** Reconcile used to trust any decryptable record, so a
-   locked or compromised device could replace a password by guessing the site
-   and username, or edit or delete an entry whose id it knew. Records written
-   by an unlocked session are now authenticated and locked saves are
-   proposals (section 6.6). Covered by
-   `a_single_device_cannot_change_or_delete_existing_entries`.
-2. **FIXED. The merge was broader than "saved while locked".** It joined any
-   two live entries with the same site and username, switched the quick tier
-   on, and took notes from the newest version. There is no automatic merge
-   any more; accepting a pending save changes only the password.
-3. **Partial unlocks are not bound to a session or a fresh challenge.**
+- **3. Partial unlocks are not bound to a session or a fresh challenge.**
    (`unlock.rs`, `vault.rs`.) The unlock challenge is the fixed ephemeral of
-   the wrapped entry key, and the DLEQ challenge hashes only id, verification
+   the wrapped vault secret, and the DLEQ challenge hashes only id, verification
    share, `R`, point and commitments. A partial seen once can be replayed
    until the next reshare, so a device that ever received a companion's
    partial can unlock again later without that companion. Separately,
@@ -3258,10 +3152,10 @@ author's judgement.
    (a static Diffie-Hellman oracle on the share). Nothing else is currently
    sealed to `P`, so the practical effect of the second point is limited.
    **[inferred]** Every app makes that check before answering
-   (`Unlock.swift`, `Engine.kt`). The replay in the first point is unchanged,
+   (`Unlock.swift`, `Engine.kt`). The replay in the first point remains,
    and in the app protocol both devices of every unlock receive the
    other's partial.
-4. **The roster fingerprint does not cover the vault public blob.**
+- **4. The roster fingerprint does not cover the vault public blob.**
    (`pairing.rs` `Roster::fingerprint`, `vulti-ffi` `roster_fingerprint`.) It
    covers identity keys and `P` only. `Vault.create` runs on one device and its
    output is copied to the others. A device given a substituted blob (an `E`
@@ -3269,15 +3163,15 @@ author's judgement.
    a matching retire public key) would seal its locked adds to the attacker's
    key, and its own unlocks would succeed. Detection would only come
    indirectly, when its retirements fail on other devices. Who could
-   substitute it: a relay, or the creating device (which knows `e` anyway).
+   substitute it: a relay, or the creating device (which knows `m` anyway).
    Untested. **[inferred]**
-5. **"Check the vault key against the pairing QR" is not possible.**
+- **5. "Check the vault key against the pairing QR" is not possible.**
    (`sharing.rs` `reshare_finalize` doc, `vulti-ffi` `KeyShare.vault_public_key`
    and `reshare_finalize` docs.) The offer format (`pairing.rs` `Offer`)
    carries purpose, session id, identity key, ephemeral and secret, but no
    vault key. The check that exists is the roster fingerprint after the
    reshare.
-6. **DKG dealings are unsigned and their consistency across devices is not
+- **6. DKG dealings are unsigned and their consistency across devices is not
    checked.** (`sharing.rs`.) Each device computes verification shares from
    the commitments it received. A dealer, or whoever relays dealings, can send
    different higher-order commitments to different devices while keeping the
@@ -3285,23 +3179,24 @@ author's judgement.
    verification shares would differ between devices and some unlocks would
    fail. This is a denial of service rather than a disclosure, as far as the
    author can see. Untested. **[inferred]**
-7. **A reshare does not retire old shares or rotate the entry key.**
-   (`sharing.rs`, `vault.rs`.) `P`, `e` and the wrapped `e` are unchanged, and
+- **7. A reshare does not retire old shares or rotate the entry key.**
+   (`sharing.rs`, `vault.rs`.) `P`, `k`, `m` and the wrapped `m` are unchanged, and
    old-epoch shares still combine with each other under the old public shares.
    Add device overwrites each survivor's slot with the new share. If any old share survives anywhere
    (an un-deleted keychain item, a backup, a synced keychain), it combines with
-   the lost device's share. Anyone who ever obtained `e` keeps access, and
-   there is no operation to change `e`.
-8. **The key share is a software secret.** (`sharing.rs` `KeyShare` derives
+   the lost device's share. Anyone who ever obtained `m` keeps access, and
+   there is no operation to change `m`.
+- **8. The key share is a software secret.** (`sharing.rs` `KeyShare` derives
    `Serialize` including the scalar.) The share is used in process memory
    and stored as JSON inside the vault's slot, sealed under a key derived
    with the device key (6.9), so at rest it is protected by the device key
-   and its approval, not by the hardware itself. Still open: the Mac build
-   has no keychain-access-groups entitlement, so the handles of its device
-   and identity keys (and a software fallback key) go to the login
+   and its approval, not by the hardware itself. On the Mac, the handles of
+   the device and identity keys (and a software fallback key) are in the
+   data-protection keychain; a build signed without an application
+   identifier (ad hoc) cannot use it, and its items go to the login
    keychain, where the accessibility class is not enforced
-   (`apple/README.md`). **[inferred]**
-9. **Quick-store decoys can be told apart with two snapshots.** (`quick.rs`.)
+   (`Storage.swift` `KeychainStore`). **[inferred]**
+- **9. Quick-store decoys can be told apart with two snapshots.** (`quick.rs`.)
    A real slot's tag is a deterministic function of device key and domain, so
    it is the same after every rebuild; decoy tags are fresh random values each
    rebuild. Anyone with two copies of the store file from different times
@@ -3310,39 +3205,34 @@ author's judgement.
    slot with enough logins to need two buckets stands out. Name slots make
    this more likely, because one name slot holds the logins of every site
    with that name, each with its host. **[inferred]**
-10. **Vault log records are not padded.** (`vault.rs` `seal_entry`.) The
+- **10. Vault log records are not padded.** (`vault.rs` `seal_entry`.) The
     record length reveals the length of the entry JSON (host, username,
     password, notes) to anyone who holds the log or watches sync.
-11. **Reconcile retires anything it cannot read.** (`sync.rs` step 1.) A record
+- **11. Reconcile retires anything it cannot read.** (`sync.rs` step 1.) A record
     written by a future format (for example a new AAD version) would be retired
     by an older client, and the retirement would propagate to every device with
     a valid signature.
-12. **`Session::open` increments its counter without an overflow check**,
+- **12. `Session::open` increments its counter without an overflow check**,
     while `seal` uses `checked_add` (`pairing.rs`). Not reachable in practice
     (2^64 messages); noted for consistency.
-13. **Session purpose is not enforced by the core.** (`pairing.rs`.) Purpose is
+- **13. Session purpose is not enforced by the core.** (`pairing.rs`.) Purpose is
     bound into the keys and reported to the app, but a session opened as Pair
     could be used to carry unlock messages unless the app checks `purpose()`.
     Every app checks the purpose in the offer before it answers it.
-14. **RESOLVED. Popup text was inaccurate.** (`extension/popup.js`.) It said
-    a locked save "reaches your other devices at the next full unlock" when
-    the core could sync records while locked. The text is now "Saved. Joins
-    the vault at next unlock.", and in the apps records do only move at an
-    unlock (6.5).
-15. **Fill applies a registrable domain's logins to every subdomain.**
+- **15. Fill applies a registrable domain's logins to every subdomain.**
     (`quick.rs` `normalize_host`, `extension/background.js`.) A login for
     `example.com` is offered on any `*.example.com` page, including subdomains
     that serve other parties' content when the domain is not listed in the
     Public Suffix List's private section. Ports are dropped, so all
     `localhost` ports share one slot. This is a design property to confirm
     (decision 10) more than a bug.
-16. **The background worker's in-memory hold of several logins may not
+- **16. The background worker's in-memory hold of several logins may not
     survive.** (`extension/background.js` `held`.) A Manifest V3 service
     worker can be stopped between the popup's "fill" and "fill-choice"
     messages, which would lose the held credentials and show "That took too
-    long". Minor; untested because the extension has never run.
+    long". Minor; untested.
     **[inferred]**
-17. **Name slots show in the slot count.** (`quick.rs` `rebuild`;
+- **17. Name slots show in the slot count.** (`quick.rs` `rebuild`;
     `QuickTier.swift`, `Quick.kt`.) The apps choose the number of decoys from
     the number of registrable domains, so that domains plus decoys is a
     multiple of 16. The store also holds one name slot per distinct site
@@ -3350,15 +3240,15 @@ author's judgement.
     holds the store file learns the number of distinct site names modulo 16,
     which is close to the number of quick sites. Counting name slots when
     choosing decoys would close it. A locked Add also adds up to two slots
-    with no decoy change, as it added one before. **[inferred]**
-18. **A name lookup does not say which site a login is for.**
+    with no decoy change. **[inferred]**
+- **18. A name lookup does not say which site a login is for.**
     (`quick.rs` `find`.) The name slot stores the host with each login, but
     `find` returns only username and password. A person with the same
     username on `google.com` and `google.de` sees two logins they cannot tell
     apart. Also, `put` does not update the name slot, so a caller that used
     `put` alone would leave the name slot stale; the apps only use `upsert`
     and `rebuild`.
-19. **Setup has no check against someone on the network.** (`Setup.swift`,
+- **19. Setup has no check against someone on the network.** (`Setup.swift`,
     `Engine.kt`; `docs/APP-PROTOCOL.md`.) First pairing runs with
     `allowed = None`, the guest confirms at once, and neither the 6-digit
     code nor the roster fingerprint is shown. A phone trusts the identity key
@@ -3368,14 +3258,14 @@ author's judgement.
     receive a key share. The user would notice only because one of their
     devices failed to pair.
     The stated assumption is that setup happens in private. **[inferred]**
-20. **Blind vault slots hide names and bound the count; they do not hide
+- **20. Blind vault slots hide names and bound the count; they do not hide
     activity.** (`vaults.rs`, section 6.9.) Slot sizes grow with the vault,
     decoys never change after they are written, and the main-vault marker
     shows that at least one vault exists. Anyone who can pass the device's
     biometrics or passcode can try vault names, one approval each. The QR for
     an unlock or a setup carries the vault name in the clear (hex), so a
     camera that sees the screen learns that name.
-21. **Blobs show how many files there are and how big each is.**
+- **21. Blobs show how many files there are and how big each is.**
     (`blob.rs`; `docs/APP-PROTOCOL.md` "Files".) Blobs are not padded and
     there are no decoy blobs. Whoever holds a device's storage sees the
     number of files across all its vaults and each one's exact size, and
@@ -3384,7 +3274,7 @@ author's judgement.
     It does not show which vault, the names, the types or the contents.
     Whoever watches the Wi-Fi during a link sees the size of what moves.
     **[inferred]**
-22. **Deleting a file is not erasure.** (`sync.rs`, `blob.rs`.) The
+- **22. Deleting a file is not erasure.** (`sync.rs`, `blob.rs`.) The
     deletion marker keeps the file's key so that every device can find the
     blob to drop, and the marker is never pruned. A device that was not in
     the unlock keeps the blob until its own next unlock. Anyone who has an
@@ -3392,7 +3282,7 @@ author's judgement.
     obtains `e` can still decrypt it. Copies made with Export are outside
     the vault and are not touched. A delete also removes the file from every
     device for good; there is no trash.
-23. **A file exists on one device until that device links again.**
+- **23. A file exists on one device until that device links again.**
     (`docs/APP-PROTOCOL.md` "Blobs over the link".) A file added during an
     unlock reaches the linked device at once and the third device only at
     its next unlock with a device that holds the blob. If the link drops
@@ -3401,14 +3291,14 @@ author's judgement.
     already on others. Losing that device loses the file. The list shows
     "Not on this device yet" on the devices without it; nothing warns on
     the device that has the only copy.
-24. **A linked device can make another hold data, up to a limit.**
+- **24. A linked device can make another hold data, up to a limit.**
     (`docs/APP-PROTOCOL.md`.) A device keeps only blobs it asked for and
     whose hash matches, each at most 16 MiB plus 40 bytes. But what it asks
-    for comes from the entries in the log, and an unlocked peer (or, once
-    an app allows it, a locked device through a proposal, decision 16) can
+    for comes from the entries in the log, and an unlocked peer (or a
+    locked device through a proposal, decision 16) can
     write many file entries. There is no limit on the number of files or
     on a vault's total size. **[inferred]**
-25. **Shared means given.** (Section 6.11.) A member's device receives the
+- **25. Shared means given.** (Section 6.11.) A member's device receives the
     shared logins in full to build its quick store, so the person can keep
     them whatever the app does. Removing a member stops updates and asks
     their device to drop what it holds the next time it is in contact; a
@@ -3416,13 +3306,13 @@ author's judgement.
     Passwords that were shared with someone who is removed should be
     changed. One site per approval protects a member's device if it is
     stolen; it is not a limit on the member.
-26. **A member's device key is the quick-tier key.** (`DeviceKeys.swift`,
+- **26. A member's device key is the quick-tier key.** (`DeviceKeys.swift`,
     `Keys.kt`.) It is used for key agreement both on points hashed from
     host names and on the ephemeral point of a package. The two uses are
     separated only by what is derived afterwards (different HKDF labels,
     and ECIES binds the recipient key). No attack is known to the author;
     a separate key per use would be cleaner. **[inferred]**
-27. **The shared folder on a Mac leans on file ownership.**
+- **27. The shared folder on a Mac leans on file ownership.**
     (`docs/APP-PROTOCOL.md` "Mac accounts".) Every account can write to
     `/Users/Shared/Vulti`, so the apps trust only who owns a file. Any
     account can still see who has opened Vulti (cards), that sharing is in
@@ -3430,27 +3320,24 @@ author's judgement.
     size), and can delete files there to get in the way. An administrator
     can change file ownership and so pose as any account to another. Not
     run with two real accounts. **[unverified]**
-28. **A member can plant logins.** (Sections 6.6, 6.11.) A member's save
+- **28. A member can plant logins.** (Sections 6.6, 6.11.) A member's save
     for a site and username the vault does not have becomes an entry
     without a question and is shared with every member. That is the Add the
     owner asked for, but it lets one member put a login for a site in front
     of the others. A change to an existing login still waits for the
     owner.
-29. **The decoy record is last-writer-wins.** (`decoy_entry`.) Two of
+- **29. The decoy record is last-writer-wins.** (`decoy_entry`.) Two of
     the owner's devices that change which logins show in the decoy vault
     separately before syncing leave only the later change. The sharing
-    record no longer has this property: its versions are merged part by
+    record does not have this property: its versions are merged part by
     part (`docs/APP-PROTOCOL.md` "State"), and a member's status is kept
     in each device's own record.
-30. **A share QR can be scanned by whoever sees it.** (`docs/APP-PROTOCOL.md`
+- **30. A share QR can be scanned by whoever sees it.** (`docs/APP-PROTOCOL.md`
     "Phones".) First contact is unpinned, as in setup. The control is the
     owner's answer to "Share with <name>?", and the name shown is whatever
     the scanning phone says it is.
-31. **What activity still lets someone tell the real vault from the decoy,
+- **31. What activity still lets someone tell the real vault from the decoy,
     or learn.** (Section 6.19.)
-    - Until the first real unlock after the feature arrived, the box has no
-      decoy key, so the decoy shows none of the locked events from before
-      then; the real vault does.
     - With two copies of the files from different times: the box's header
       changes at a real unlock when the decoy's logins changed, never at a
       decoy unlock. The box also changes at every locked Get, Add, fill or
@@ -3463,9 +3350,8 @@ author's judgement.
     - Someone who holds the device and can pass its approval can push older
       locked events out of the box with 128 locked Adds or Gets before the
       owner next unlocks. Refused Gets do not count toward this.
-    - Not recorded yet: a rename, and anything on the Windows and Linux
-      apps (they keep no box and write no events).
-32. **What still tells the decoy from the real vault.** (Section 6.12.) The
+    - A rename is not recorded.
+- **32. What still tells the decoy from the real vault.** (Section 6.12.) The
     screens are the same in both. What differs: a login saved in the decoy,
     or marked there, is gone or reset after the next real unlock; Get and Add
     on the locked home answer from the real vault whatever name was typed;
@@ -3477,7 +3363,7 @@ author's judgement.
     tried with one of the owner's devices; it says "This key no longer
     opens the vault", as a revoked key does. A forced export from the decoy
     leaves the real key, if any, working.
-33. **tailcat is a third party's transport and relay.** (`docs/APP-PROTOCOL.md`
+- **33. tailcat is a third party's transport and relay.** (`docs/APP-PROTOCOL.md`
     "Over tailcat".) Devices try the local network first and tailcat second. When no
     direct path exists, traffic goes through relays run by Tailscale: they
     see the two devices' tailcat keys, their network addresses and how much

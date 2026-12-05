@@ -200,8 +200,7 @@ SSH keys) are never shared.
   open. Under them "Shared by <name>" and a red **Leave** (confirm: "Remove
   the shared logins from this device?"). A device with no vault of its own
   has the same line under every Get
-  result (what was found, or "None found") on the locked home. Before the first update
-  from an earlier version: "Scan <name>'s code again to see them".
+  result (what was found, or "None found") on the locked home.
 - Removed by the owner: the line "No longer shared" once, and the device
   is back to having no vault.
 
@@ -217,9 +216,7 @@ SSH keys) are never shared.
   (first, chosen) / **2 devices** / **1 device**, with one line under it
   for the one chosen: "Recommended. Any two of them open the vault", "Plus
   an emergency key, if one is lost", or "Plus a QR code and a picture key.
-  Use one each time you open the vault". Then **Create vault** and **Cancel**. (Before
-  one-device vaults: **Two devices**, first and chosen, and **Three
-  devices**.) The same switch is on "No vault on this device" (Windows and
+  Use one each time you open the vault". Then **Create vault** and **Cancel**. The same switch is on "No vault on this device" (Windows and
   Linux, where Unlock with a new name leads there).
 - Every screen of the flow ends with its one filled button, and Cancel or
   Not now as a smaller gold word under it.
@@ -263,8 +260,7 @@ SSH keys) are never shared.
   the key is exported and checked, the list's top line says "Your
   emergency key is not saved. With two devices it is the only way back if
   one is lost." with **Export emergency key**.
-- One device (SPEC.md 6.27; built on Apple, Android, Windows and Linux,
-  except as marked): no QR and no other device,
+- One device (SPEC.md 6.27): no QR and no other device,
   and no choice of key form: always one QR code and one picture key.
   "Creating vault", then:
   1. **Your QR code** / "You'll scan it each time you open the vault":
@@ -374,8 +370,8 @@ Unlock: Add vault takes its place (Apple devices and Android).
   - A one-time code: by default this device holds only its piece of it
     (SPEC.md 6.23), and the row reads "One-time code" / "On your other
     device: open Vulti there". The Get sends that piece to the vault's
-    devices connected by automatic sync. A code kept on one device shows
-    here as before, live with its seconds left and **Copy**.
+    devices connected by automatic sync. A code kept whole on every device
+    (**Code on one device** on) shows here live, with its seconds left and **Copy**.
   - A card (SPEC.md 6.24): found by its title or "card". Its card shows
     the title, Cardholder, Number (masked, with reveal) and Expiry, each
     with **Copy**, and a CVV row that reads "On your other device: open
@@ -838,8 +834,7 @@ dropping one onto the locked app (below, "Files from other apps").
   - **Folders.** A file or note sits at the top or in a folder; folders
     hold folders. The folder is part of the entry (`FileRef.folder` for a
     file, `Item.folder` for a note: a path of names joined by "/"), so it
-    syncs; an older app shows every file at the top, and its notes in its
-    list. A folder with no file yet is only on the device that
+    syncs. A folder with no file yet is only on the device that
     made it, in memory, until a file goes in; it is gone at lock (so no
     folder name is written outside the vault or seen from the decoy).
   - **Rows**: the top row says "Files", or inside a folder "‹" (up one
@@ -1175,8 +1170,7 @@ title is its first line with words, without the marks. A note from before
   which skips "Scan with your other device", as Add device after opening
   with the emergency key: the tick says "Your vault is on two devices
   now, and your keys no longer open it. Export an emergency key with both
-  of them"; going straight on to **Make an emergency key** on both devices
-  is not built). Then
+  of them"). Then
   biometrics / device passcode, the QR with "Scan with your other device",
   then "Now scan with the new device", then "Adding the new device" and a
   tick: "Device added / Your lost device can no longer unlock the vault",
@@ -1340,11 +1334,10 @@ one that is left,
 screen), or Scan's **Choose image** (the gallery icon left of Cancel on a
 phone; a button on the Mac) for the picture (Apple: a menu, Photos or
 Files; Android: the system photo picker). A picture that holds
-no key: a cross, "This picture doesn't open a vault". A picture key cannot
-be read through the camera yet: after four seconds with no code, Scan shows
+no key: a cross, "This picture doesn't open a vault". The camera does not
+read a picture key: after four seconds with no code, Scan shows
 "An emergency key picture can't be scanned. Choose the image instead."
-(With one-device vaults the camera reads it, SPEC.md 6.27, and the line
-goes.) Then one screen,
+Then one screen,
 "Emergency key": **Passphrase** (QR only), **Vault name** (both typed like
 a vault name), the button **Open**, Cancel. Then
 biometrics / device passcode ("Open <vault>?"), then the vault list,
@@ -1373,7 +1366,7 @@ on the "Emergency key" screen, instead of "No vault on this device":
 "No vault here / Restore it from a backup and your other key" with
 **Choose backup** and Cancel. Then the file picker, then the other key:
 after the QR, **Your picture key**, "Choose its image" (Mac: "Choose or
-drop its image"; the camera does not read pictures yet); after the
+drop its image"; the camera does not read a picture key); after the
 picture, **Your QR code**, "Scan the QR you saved, or choose its image",
 then its passphrase; Cancel on each. The same kind of key again: "That's
 the same key. Use your picture key" (or QR code). Then the approval
@@ -1399,7 +1392,7 @@ code waits in memory and the home says "Unlock to finish adding the code".
 
 A login's form, once it has a code, shows the live code, a switch **Code on
 one device** (off by default: the code shows only with two devices, SPEC.md
-6.23; on: the code is whole on every device and fills, as before) and
+6.23; on: the code is whole on every device and fills) and
 **Remove code**.
 
 ## Vault name entry, and the Get limit
