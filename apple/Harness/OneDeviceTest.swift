@@ -21,8 +21,6 @@ enum OneDeviceTest {
         check([UInt8](r.stored.share.members()) == [1, emergencyDeviceId(), spareKeyId()] && r.stored.isOneDevice
               && r.stored.deviceIds == [1] && Set(r.stored.roster.keys) == [1],
               "members 1, 4 and 5; the roster is this device alone")
-        check(r.stored.share.isV3() && r.stored.vault.isV3() && r.emergency?.isV3() == true && r.spare?.isV3() == true,
-              "a version 3 (post-quantum) vault, its code and its key too")
         check(r.emergency?.deviceId() == emergencyDeviceId() && r.spare?.deviceId() == spareKeyId()
               && r.emergency?.vaultPublicKey() == r.stored.vaultPublicKey && r.spare?.vaultPublicKey() == r.stored.vaultPublicKey,
               "the QR code's share (4) and the picture key's (5), with the same vault key")

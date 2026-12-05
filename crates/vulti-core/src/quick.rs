@@ -6,8 +6,6 @@
 //! `z` it derives the name slot's lookup tag and key, and, with the host in
 //! the HKDF label, each of that name's host slots (`google.com`,
 //! `google.de`): one hardware operation per site name, not two per site.
-//! (A store from before this, `v` 0, keyed each host slot by its own
-//! operation on the host; it is read that way until its next rebuild.)
 //! Consequences:
 //!
 //! * one user approval reveals at most one site name's logins (what the
@@ -505,7 +503,7 @@ fn derive_name(device: &dyn DeviceKey, name: &str) -> Result<Slot> {
     derive_input(device, format!("name:{name}").as_bytes())
 }
 
-/// A name's key answer: its name slot and, from v2, its hosts' slots.
+/// A name's key answer: its name slot and its hosts' slots.
 fn name_z(device: &dyn DeviceKey, name: &str) -> Result<Secret> {
     blind_z(
         device,
@@ -520,7 +518,7 @@ fn name_slot(z: &Secret) -> Slot {
     Slot { tag, key }
 }
 
-/// A v2 host slot: from its name's key answer, the (normalised) host in the labels.
+/// A host slot: from its name's key answer, the (normalised) host in the labels.
 fn host_slot(z: &Secret, host: &str) -> Slot {
     let (tag, key) = expand(
         z,
@@ -530,11 +528,12 @@ fn host_slot(z: &Secret, host: &str) -> Slot {
     Slot { tag, key }
 }
 
-/// The current store layout: host slots from their name's key answer.
+/// The store layout: host slots from their name's key answer. Always
+/// written; never read (a store from before it was rebuilt long ago).
 const V2: u32 = 2;
 
-fn legacy() -> u32 {
-    0
+fn v2() -> u32 {
+    V2
 }
 
 fn derive_input(device: &dyn DeviceKey, input: &[u8]) -> Result<Slot> {
@@ -608,9 +607,8 @@ fn unpad(data: &[u8]) -> Result<&[u8]> {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct QuickStore {
     slots: BTreeMap<String, String>,
-    /// How host slots are keyed: 2, from their name's key answer; missing
-    /// (0), each from its own (a store written before v2).
-    #[serde(default = "legacy")]
+    /// How host slots are keyed: 2, from their name's key answer.
+    #[serde(default = "v2")]
     v: u32,
 }
 
@@ -624,12 +622,12 @@ impl Default for QuickStore {
 }
 
 impl QuickStore {
-    /// A host's slot as this store keys it: one key operation, on its
-    /// name (v2) or, for an IP address or an older store, on the host.
+    /// A host's slot: one key operation, on its name or, for an IP
+    /// address, on the host.
     fn slot_for(&self, device: &dyn DeviceKey, host: &str) -> Result<Slot> {
         let host = normalize_host(host)?;
         match site_name(&host) {
-            Some(name) if self.v >= V2 => Ok(host_slot(&name_z(device, &name)?, &host)),
+            Some(name) => Ok(host_slot(&name_z(device, &name)?, &host)),
             _ => derive_input(device, host.as_bytes()),
         }
     }

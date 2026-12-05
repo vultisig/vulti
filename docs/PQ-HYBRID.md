@@ -2,11 +2,11 @@
 
 This document describes how Vulti's cryptography is made post-quantum: a
 classical half and a post-quantum half for every key that protects vault
-data, so that an attacker has to break both. Every vault the apps create is
-a version 3 vault built this way. Section numbers like 6.7 refer to
+data, so that an attacker has to break both. Every vault is built this way;
+there are no earlier formats (section 8). Section numbers like 6.7 refer to
 `docs/SPEC.md`. Statements marked **[unverified]** are about platforms and
 nobody has checked them on a device. Tests: `tests/seal3.rs`,
-`tests/curve_p384.rs`, `tests/pairing_v2.rs`, `tests/pairing_v3.rs`,
+`tests/curve_p384.rs`, `tests/pairing.rs`, `tests/pairing_v3.rs`,
 `tests/vault_v3.rs` in `crates/vulti-core`, and `crates/vulti-ffi/src/v3_tests.rs`.
 
 What is not post-quantum is stated where it applies: the device key (section
@@ -117,7 +117,7 @@ alone.
 Everything else is P-384 + ML-KEM or ML-DSA: the threshold key, the DKG,
 partials and DLEQ proofs; the entry key, records, the backup header and
 activity cells; the retire key; the decoy vault's keys; the emergency
-shares and their restore (`emergency::restore_pair_v3`); the handshake
+shares and their restore (`emergency::restore_pair`); the handshake
 ephemerals.
 
 ## 4. Per-device keys
@@ -283,24 +283,23 @@ This closes rows 2, 3 and 5 of section 2.
 | Where | What |
 |---|---|
 | `seal3.rs` | Hybrid seal (5.1) |
-| `vault3.rs`, `vault.rs` | Version 3 `VaultPublic`, derivation from `m`, wrapping of `m` |
+| `vault3.rs`, `vault.rs` | `VaultPublic`, derivation from `m`, wrapping of `m` |
 | `sync.rs` | Retirement batches (5.2) |
 | `group.rs` (`VaultCurve`), `sharing.rs`, `unlock.rs` | DKG, reshare and threshold unlock, generic over the curve; P-384 for the vault |
 | `pq_share.rs` | The Shamir key `k` (5.3, 5.4) |
 | `pq_identity.rs`, `pairing.rs` | ML-DSA identity, handshake (section 6), pins with both keys |
 | `activity.rs`, `backup.rs` | Activity box `VAB3` and backup header under the hybrid seal |
-| `emergency.rs` | Emergency code version 3 (130 bytes: epoch (4) + P-384 share (48) + `k_j` (32)) and, in a one-device vault, version 4 (243 bytes, 494 characters, carrying the picture key's sealed share in format 3); `restore_pair_v3`. The picture key holds only a 16-byte key and a check (SPEC 6.18), so its size does not depend on the curve. |
+| `emergency.rs` | Emergency code version 3 (130 bytes: epoch (4) + P-384 share (48) + `k_j` (32)) and, in a one-device vault, version 4 (243 bytes, 494 characters, carrying the picture key's sealed share in format 3); `restore_pair`. The picture key holds only a 16-byte key and a check (SPEC 6.18), so its size does not depend on the curve. |
 | Apple `Storage.swift`, Android `Keys.kt`, desktop `SoftKeys.kt` | The ML-DSA seed (3.2) |
 | `quick.rs`, `vaults.rs`, `share.rs`, `device.rs` | P-256 device key only (4.1) |
 | `passkey.rs` | ES256 (3.3) |
 
-## 8. Earlier P-256 formats in the code
+## 8. (removed)
 
-The core still reads the P-256 formats that came before version 3: the
-version 1 vault and records, the version 1 and 2 handshakes on the
-responder side, pins with no ML-DSA key (which link by ECDSA alone), the
-`VAB1` activity box, and version 1 and 2 emergency codes. They exist for
-one pre-release vault. The apps never create any of them.
+There are no earlier formats. The code reads only what this document
+describes: a pin without an ML-DSA key, an offer of another version, an
+activity box other than `VAB3`, an emergency code other than version 3
+or 4 and a backup other than version 2 are refused.
 
 ## 9. Costs
 

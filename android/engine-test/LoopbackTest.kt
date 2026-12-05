@@ -47,7 +47,7 @@ fun main(args: Array<String>) {
         else if (args.firstOrNull() == "recent") recentSyncTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `rename`: only a rename hosted by a phone.
         else if (args.firstOrNull() == "rename") phoneRenameTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
-        // `pq`: only post-quantum device identities and the pin upgrade.
+        // `pq`: only post-quantum device identities.
         else if (args.firstOrNull() == "pq") pqIdentityTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `two`: only the setup checks for two and three devices.
         else if (args.firstOrNull() == "two") twoDeviceTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })

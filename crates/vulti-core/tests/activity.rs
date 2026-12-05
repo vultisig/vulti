@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{shares, unlock};
+use common::{create, dkg_k, unlock, MEMBERS};
 use vulti_core::activity::{
     self, events_of, kind, logins_of, read_record, record_entry, ActivityBox, Event, BOX_CELLS,
     BOX_SIZE, MAX_SHOWN,
@@ -21,9 +21,9 @@ struct Vaults {
 }
 
 fn vaults() -> Vaults {
-    let s = shares();
+    let (s, k) = dkg_k(&MEMBERS);
     let group = &s[0].public.group_public;
-    let (real, real_u) = VaultPublic::create_unlocked(group, &mut OsRng).unwrap();
+    let (real, real_u) = create(&s, &k);
     let decoy = real_u.create_decoy(group, &mut OsRng).unwrap();
     let decoy_u = unlock(&decoy, &s[0], &s[1]);
     Vaults {
@@ -87,7 +87,7 @@ fn locked_events_are_readable_only_by_an_unlocked_vault() {
     assert_ne!(bytes, empty);
     let text = String::from_utf8_lossy(&bytes);
     assert!(
-        !text.contains("westpac") && !text.contains("get"),
+        !text.contains("westpac") && !text.contains("get_refused"),
         "nothing readable in the file"
     );
 
@@ -123,8 +123,8 @@ fn locked_events_are_readable_only_by_an_unlocked_vault() {
     assert_eq!(b.open(&v.real_u, 2).len(), 5);
 
     // Another vault reads nothing.
-    let s = shares();
-    let (_, other) = VaultPublic::create_unlocked(&s[0].public.group_public, &mut OsRng).unwrap();
+    let (s, k) = dkg_k(&MEMBERS);
+    let (_, other) = create(&s, &k);
     assert!(b.open(&other, 2).is_empty());
 }
 
@@ -535,7 +535,10 @@ fn rows_read_as_text() {
         (kind::CODE_SHOWN, "2FA code shown for westpac.com.au"),
         (kind::CVV_SHOWN, "CVV shown for westpac.com.au"),
     ] {
-        assert_eq!(Event::new(kind, "westpac.com.au", "", 0, 1, &mut OsRng).line(), line);
+        assert_eq!(
+            Event::new(kind, "westpac.com.au", "", 0, 1, &mut OsRng).line(),
+            line
+        );
     }
     assert_eq!(
         Event::new("future_thing", "", "", 0, 1, &mut OsRng).line(),

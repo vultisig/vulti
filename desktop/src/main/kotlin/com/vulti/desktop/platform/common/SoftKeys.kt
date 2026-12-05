@@ -61,8 +61,7 @@ object SoftKeyBlob {
 /**
  * The ML-DSA-65 seed of this device's identity (docs/PQ-HYBRID.md 3.2): a
  * 32-byte software key kept in the same [SecretStore] as (or that protects)
- * the identity's P-256 key, under its own name. Made on first use, so a
- * device from before step 3 gets one at its next load.
+ * the identity's P-256 key, under its own name. Made on first use.
  */
 object PqSeedBlob {
     const val SIZE = 32

@@ -1,10 +1,11 @@
-//! Small helpers over the vault's curve.
+//! Small helpers over the curves.
 //!
-//! P-256 is the curve of every format so far, and the only one the Apple
-//! Secure Enclave and Android hardware keystores support. The threshold code
-//! (`sharing`, `unlock`) is generic over [`VaultCurve`] so that the hybrid
-//! post-quantum format (`docs/PQ-HYBRID.md`) can put software-held keys on
-//! P-384. The P-256 functions below are unchanged.
+//! The vault's threshold key is on P-384 (`docs/PQ-HYBRID.md` 5). The
+//! threshold code (`sharing`, `unlock`) is generic over [`VaultCurve`]; the
+//! P-256 implementation lends its scalar field to the Shamir key `k`
+//! ([`crate::pq_share`]). P-256 points remain the curve of the hardware
+//! keys (Apple Secure Enclave, Android Keystore): device identities, quick
+//! keys and what is sealed to them ([`crate::seal`]).
 
 use crate::error::{Error, Result};
 use p256::elliptic_curve::ff::PrimeField;
@@ -99,7 +100,8 @@ impl VaultCurve for p256::NistP256 {
         enc(p).to_vec()
     }
     fn hash_to_scalar(dst: &[u8], parts: &[&[u8]]) -> Scalar {
-        hash_to_scalar(dst, parts)
+        let h: [u8; 32] = length_prefixed::<Sha256>(dst, parts).finalize().into();
+        <Scalar as Reduce<p256::FieldBytes>>::reduce(&h.into())
     }
 }
 
@@ -138,10 +140,4 @@ pub(crate) fn enc(p: &PublicKey) -> [u8; 33] {
 
 pub(crate) fn dec(bytes: &[u8]) -> Result<PublicKey> {
     PublicKey::from_sec1_bytes(bytes).map_err(|_| Error::BadPoint)
-}
-
-/// Domain-separated hash to a P-256 scalar. Every part is length-prefixed.
-pub(crate) fn hash_to_scalar(dst: &[u8], parts: &[&[u8]]) -> Scalar {
-    let h: [u8; 32] = length_prefixed::<Sha256>(dst, parts).finalize().into();
-    <Scalar as Reduce<p256::FieldBytes>>::reduce(&h.into())
 }

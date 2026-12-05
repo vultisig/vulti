@@ -1047,8 +1047,8 @@ public func FfiConverterTypeDeviceKeyProvider_lift(_ handle: UInt64) throws -> D
 
 
 /**
- * An emergency key: a code opened with its passphrase, an older drawn
- * picture, or a hidden picture key.
+ * An emergency key: a code opened with its passphrase, or a hidden
+ * picture key.
  */
 public protocol EmergencyKeyProtocol: AnyObject, Sendable {
     
@@ -1058,7 +1058,7 @@ public protocol EmergencyKeyProtocol: AnyObject, Sendable {
     func epoch()  -> UInt32
     
     /**
-     * A hidden picture key (as opposed to a code or a drawn picture).
+     * A hidden picture key (as opposed to a code).
      */
     func isHidden()  -> Bool
     
@@ -1077,8 +1077,8 @@ public protocol EmergencyKeyProtocol: AnyObject, Sendable {
     
 }
 /**
- * An emergency key: a code opened with its passphrase, an older drawn
- * picture, or a hidden picture key.
+ * An emergency key: a code opened with its passphrase, or a hidden
+ * picture key.
  */
 open class EmergencyKey: EmergencyKeyProtocol, @unchecked Sendable {
     fileprivate let handle: UInt64
@@ -1132,8 +1132,8 @@ open class EmergencyKey: EmergencyKeyProtocol, @unchecked Sendable {
 
     
     /**
-     * The key in a picture (RGBA, `width` x `height`), with no
-     * passphrase: a hidden key, or an older drawn one. Slow (about a
+     * The hidden key in a picture (RGBA, `width` x `height`), with no
+     * passphrase. Slow (about a
      * second): call it off the main thread. `Other` ("no key in this
      * picture") when none is found; the message is the same for any image
      * that holds no key.
@@ -1178,7 +1178,7 @@ open func epoch() -> UInt32  {
 }
     
     /**
-     * A hidden picture key (as opposed to a code or a drawn picture).
+     * A hidden picture key (as opposed to a code).
      */
 open func isHidden() -> Bool  {
     return try!  FfiConverterBool.lift(try! rustCall() {
@@ -1261,198 +1261,6 @@ public func FfiConverterTypeEmergencyKey_lift(_ handle: UInt64) throws -> Emerge
 #endif
 @Sendable public func FfiConverterTypeEmergencyKey_lower(_ value: EmergencyKey) -> UInt64 {
     return FfiConverterTypeEmergencyKey.lower(value)
-}
-
-
-
-
-
-
-/**
- * The emergency key as a picture: no passphrase; the picture and any one
- * device open the vault. Each `render` draws a new picture (style,
- * palette, decoration) of the same key.
- */
-public protocol EmergencyPictureProtocol: AnyObject, Sendable {
-    
-    /**
-     * The key as `bytes`, which the host of an export sends to the
-     * devices that took part so they show it too (docs/APP-PROTOCOL.md
-     * "Exporting"). Secret: never stored.
-     */
-    func bytes()  -> Data
-    
-    /**
-     * A new `size` x `size` RGBA picture (256 to 4096), opaque.
-     */
-    func render(size: UInt32)  -> Data
-    
-}
-/**
- * The emergency key as a picture: no passphrase; the picture and any one
- * device open the vault. Each `render` draws a new picture (style,
- * palette, decoration) of the same key.
- */
-open class EmergencyPicture: EmergencyPictureProtocol, @unchecked Sendable {
-    fileprivate let handle: UInt64
-
-    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public struct NoHandle {
-        public init() {}
-    }
-
-    // TODO: We'd like this to be `private` but for Swifty reasons,
-    // we can't implement `FfiConverter` without making this `required` and we can't
-    // make it `required` without making it `public`.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    required public init(unsafeFromHandle handle: UInt64) {
-        self.handle = handle
-    }
-
-    // This constructor can be used to instantiate a fake object.
-    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
-    //
-    // - Warning:
-    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public init(noHandle: NoHandle) {
-        self.handle = 0
-    }
-
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public func uniffiCloneHandle() -> UInt64 {
-        return try! rustCall { uniffi_vulti_ffi_fn_clone_emergencypicture(self.handle, $0) }
-    }
-    // No primary constructor declared for this class.
-
-    deinit {
-        if handle == 0 {
-            // Mock objects have handle=0 don't try to free them
-            return
-        }
-
-        try! rustCall { uniffi_vulti_ffi_fn_free_emergencypicture(handle, $0) }
-    }
-
-    
-    /**
-     * What Export emergency key draws in the decoy vault: a share of
-     * nothing of the same size. `epoch` as for `decoy_emergency_key`.
-     */
-public static func decoy(epoch: UInt32) -> EmergencyPicture  {
-    return try!  FfiConverterTypeEmergencyPicture_lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_vulti_ffi_fn_constructor_emergencypicture_decoy(
-        FfiConverterUInt32.lower(epoch),uniffiCallStatus
-    )
-})
-}
-    
-    /**
-     * The key from `bytes`. `Malformed` if they are not one.
-     */
-public static func fromBytes(bytes: Data)throws  -> EmergencyPicture  {
-    return try  FfiConverterTypeEmergencyPicture_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
-        uniffiCallStatus in
-    uniffi_vulti_ffi_fn_constructor_emergencypicture_from_bytes(
-        FfiConverterData.lower(bytes),uniffiCallStatus
-    )
-})
-}
-    
-    /**
-     * The picture form of an emergency share (id 4 or 5).
-     */
-public static func fromShare(share: KeyShare)throws  -> EmergencyPicture  {
-    return try  FfiConverterTypeEmergencyPicture_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
-        uniffiCallStatus in
-    uniffi_vulti_ffi_fn_constructor_emergencypicture_from_share(
-        FfiConverterTypeKeyShare_lower(share),uniffiCallStatus
-    )
-})
-}
-    
-
-    
-    /**
-     * The key as `bytes`, which the host of an export sends to the
-     * devices that took part so they show it too (docs/APP-PROTOCOL.md
-     * "Exporting"). Secret: never stored.
-     */
-open func bytes() -> Data  {
-    return try!  FfiConverterData.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_vulti_ffi_fn_method_emergencypicture_bytes(
-            self.uniffiCloneHandle(),uniffiCallStatus
-    )
-})
-}
-    
-    /**
-     * A new `size` x `size` RGBA picture (256 to 4096), opaque.
-     */
-open func render(size: UInt32) -> Data  {
-    return try!  FfiConverterData.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_vulti_ffi_fn_method_emergencypicture_render(
-            self.uniffiCloneHandle(),
-        FfiConverterUInt32.lower(size),uniffiCallStatus
-    )
-})
-}
-    
-
-    
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeEmergencyPicture: FfiConverter {
-    typealias FfiType = UInt64
-    typealias SwiftType = EmergencyPicture
-
-    public static func lift(_ handle: UInt64) throws -> EmergencyPicture {
-        return EmergencyPicture(unsafeFromHandle: handle)
-    }
-
-    public static func lower(_ value: EmergencyPicture) -> UInt64 {
-        return value.uniffiCloneHandle()
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EmergencyPicture {
-        let handle: UInt64 = try readInt(&buf)
-        return try lift(handle)
-    }
-
-    public static func write(_ value: EmergencyPicture, into buf: inout [UInt8]) {
-        writeInt(&buf, lower(value))
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeEmergencyPicture_lift(_ handle: UInt64) throws -> EmergencyPicture {
-    return try FfiConverterTypeEmergencyPicture.lift(handle)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-@Sendable public func FfiConverterTypeEmergencyPicture_lower(_ value: EmergencyPicture) -> UInt64 {
-    return FfiConverterTypeEmergencyPicture.lower(value)
 }
 
 
@@ -1710,11 +1518,10 @@ public protocol IdentityKeyProvider: AnyObject, Sendable {
     func sign(message: Data) throws  -> Data
     
     /**
-     * The ML-DSA seed, 32 bytes. `None` only on a device that has none
-     * yet; it then makes version 2 codes, and devices that pinned its
-     * ML-DSA key refuse it.
+     * The ML-DSA seed, 32 bytes. An error when the device has none: it
+     * cannot pair or link without it.
      */
-    func pqSeed() throws  -> Data?
+    func pqSeed() throws  -> Data
     
 }
 /**
@@ -1806,12 +1613,11 @@ open func sign(message: Data)throws  -> Data  {
 }
     
     /**
-     * The ML-DSA seed, 32 bytes. `None` only on a device that has none
-     * yet; it then makes version 2 codes, and devices that pinned its
-     * ML-DSA key refuse it.
+     * The ML-DSA seed, 32 bytes. An error when the device has none: it
+     * cannot pair or link without it.
      */
-open func pqSeed()throws  -> Data?  {
-    return try  FfiConverterOptionData.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+open func pqSeed()throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
         uniffiCallStatus in
     uniffi_vulti_ffi_fn_method_identitykeyprovider_pq_seed(
             self.uniffiCloneHandle(),uniffiCallStatus
@@ -1904,8 +1710,8 @@ fileprivate struct UniffiCallbackInterfaceIdentityKeyProvider {
             uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
         ) in
 
-            let makeCall: @Sendable () throws -> Data? = {
-                () throws -> Data? in
+            let makeCall: @Sendable () throws -> Data = {
+                () throws -> Data in
                 guard let uniffiObj = try? FfiConverterTypeIdentityKeyProvider.handleMap.get(handle: uniffiHandle) else {
                     throw UniffiInternalError.unexpectedStaleHandle
                 }
@@ -1914,7 +1720,7 @@ fileprivate struct UniffiCallbackInterfaceIdentityKeyProvider {
             }
 
             
-            let writeReturn = { uniffiOutReturn.pointee = FfiConverterOptionData.lower($0) }
+            let writeReturn = { uniffiOutReturn.pointee = FfiConverterData.lower($0) }
             uniffiTraitInterfaceCallWithError(
                 callStatus: uniffiCallStatus,
                 makeCall: makeCall,
@@ -2026,11 +1832,6 @@ public protocol KeyShareProtocol: AnyObject, Sendable {
     func isOneDevice()  -> Bool
     
     /**
-     * Whether this is a share of a version 3 (post-quantum) vault.
-     */
-    func isV3()  -> Bool
-    
-    /**
      * The ids that hold a share, devices and the emergency key alike:
      * [1, 2, 3], [1, 2, 3, 4] (three devices and a key), [1, 2, 4] (two
      * devices and their key) or [1, 4, 5] (one device, a code and a key). An id may be in it with no device yet (after
@@ -2053,16 +1854,16 @@ public protocol KeyShareProtocol: AnyObject, Sendable {
     /**
      * The emergency key's share sealed under a hidden picture key
      * (`HiddenPicture.seal`), kept with this share; nil when the key is a
-     * code or an older drawn picture, or there is none.
+     * code, or there is none.
      */
     func sealedKey()  -> Data?
     
     func toBytes() throws  -> Data
     
     /**
-     * The vault's public key, X9.63: 65 bytes (P-256), or 97 in a version
-     * 3 vault (P-384). A new device must compare this with the value in
-     * the pairing QR before accepting a reshare.
+     * The vault's public key, X9.63: 97 bytes (P-384). A new device must
+     * compare this with the value in the pairing QR before accepting a
+     * reshare.
      */
     func vaultPublicKey()  -> Data
     
@@ -2186,18 +1987,6 @@ open func isOneDevice() -> Bool  {
 }
     
     /**
-     * Whether this is a share of a version 3 (post-quantum) vault.
-     */
-open func isV3() -> Bool  {
-    return try!  FfiConverterBool.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_vulti_ffi_fn_method_keyshare_is_v3(
-            self.uniffiCloneHandle(),uniffiCallStatus
-    )
-})
-}
-    
-    /**
      * The ids that hold a share, devices and the emergency key alike:
      * [1, 2, 3], [1, 2, 3, 4] (three devices and a key), [1, 2, 4] (two
      * devices and their key) or [1, 4, 5] (one device, a code and a key). An id may be in it with no device yet (after
@@ -2242,7 +2031,7 @@ open func publicShares()throws  -> Data  {
     /**
      * The emergency key's share sealed under a hidden picture key
      * (`HiddenPicture.seal`), kept with this share; nil when the key is a
-     * code or an older drawn picture, or there is none.
+     * code, or there is none.
      */
 open func sealedKey() -> Data?  {
     return try!  FfiConverterOptionData.lift(try! rustCall() {
@@ -2263,9 +2052,9 @@ open func toBytes()throws  -> Data  {
 }
     
     /**
-     * The vault's public key, X9.63: 65 bytes (P-256), or 97 in a version
-     * 3 vault (P-384). A new device must compare this with the value in
-     * the pairing QR before accepting a reshare.
+     * The vault's public key, X9.63: 97 bytes (P-384). A new device must
+     * compare this with the value in the pairing QR before accepting a
+     * reshare.
      */
 open func vaultPublicKey() -> Data  {
     return try!  FfiConverterData.lift(try! rustCall() {
@@ -3104,9 +2893,7 @@ public protocol SecureSessionProtocol: AnyObject, Sendable {
     
     /**
      * The other device's identity (65 bytes of P-256, then its 1952-byte
-     * ML-DSA key from a device on step 3). Pin it after first pairing. For a
-     * peer pinned by P-256 alone, a longer answer here is the pin to
-     * upgrade to: its first 65 bytes are the pinned key.
+     * ML-DSA key). Pin it after first pairing.
      */
     func peerIdentity()  -> Data
     
@@ -3197,9 +2984,7 @@ open func `open`(ciphertext: Data)throws  -> Data  {
     
     /**
      * The other device's identity (65 bytes of P-256, then its 1952-byte
-     * ML-DSA key from a device on step 3). Pin it after first pairing. For a
-     * peer pinned by P-256 alone, a longer answer here is the pin to
-     * upgrade to: its first 65 bytes are the pinned key.
+     * ML-DSA key). Pin it after first pairing.
      */
 open func peerIdentity() -> Data  {
     return try!  FfiConverterData.lift(try! rustCall() {
@@ -3615,12 +3400,11 @@ public func FfiConverterTypeSessionResponder_lift(_ handle: UInt64) throws -> Se
  * 3. Every member calls `finalize` with all three dealings and the three
  * shares addressed to it (its own included).
  *
- * Three devices: members 1, 2 and 3 (`new`). In a version 3
- * (post-quantum) vault, device 1 also deals the Shamir key `k`, and keeps
- * it in its `KeyShare` (in memory) for `create_vault_unlocked`. Two devices: members
- * 1, 2 and the emergency key 4 (`two_devices`); the host runs the key's
- * session too, in memory, and shows its share as the emergency key
- * (docs/SPEC.md 6.21).
+ * Three devices: members 1, 2 and 3 (`new`). Device 1 also deals the
+ * Shamir key `k`, and keeps it in its `KeyShare` (in memory) for
+ * `create_vault_unlocked`. Two devices: members 1, 2 and the emergency key
+ * 4 (`two_devices`); the host runs the key's session too, in memory, and
+ * shows its share as the emergency key (docs/SPEC.md 6.21).
  */
 public protocol SetupSessionProtocol: AnyObject, Sendable {
     
@@ -3650,12 +3434,11 @@ public protocol SetupSessionProtocol: AnyObject, Sendable {
  * 3. Every member calls `finalize` with all three dealings and the three
  * shares addressed to it (its own included).
  *
- * Three devices: members 1, 2 and 3 (`new`). In a version 3
- * (post-quantum) vault, device 1 also deals the Shamir key `k`, and keeps
- * it in its `KeyShare` (in memory) for `create_vault_unlocked`. Two devices: members
- * 1, 2 and the emergency key 4 (`two_devices`); the host runs the key's
- * session too, in memory, and shows its share as the emergency key
- * (docs/SPEC.md 6.21).
+ * Three devices: members 1, 2 and 3 (`new`). Device 1 also deals the
+ * Shamir key `k`, and keeps it in its `KeyShare` (in memory) for
+ * `create_vault_unlocked`. Two devices: members 1, 2 and the emergency key
+ * 4 (`two_devices`); the host runs the key's session too, in memory, and
+ * shows its share as the emergency key (docs/SPEC.md 6.21).
  */
 open class SetupSession: SetupSessionProtocol, @unchecked Sendable {
     fileprivate let handle: UInt64
@@ -3697,8 +3480,7 @@ open class SetupSession: SetupSessionProtocol, @unchecked Sendable {
         return try! rustCall { uniffi_vulti_ffi_fn_clone_setupsession(self.handle, $0) }
     }
     /**
-     * Three-device setup: members 1, 2 and 3, a version 3 (post-quantum)
-     * vault.
+     * Three-device setup: members 1, 2 and 3.
      */
 public convenience init(deviceId: UInt8, context: Data)throws  {
     let handle =
@@ -3869,7 +3651,7 @@ public protocol UnlockedVaultProtocol: AnyObject, Sendable {
      * `with_files = false`. `now` is Unix seconds.
      *
      * `share` is this device's share: the file carries the vault's public
-     * part (its threshold key and sealed entry key, version 2), for a
+     * part (its threshold key and wrapped vault secret), for a
      * restore on a new device with a code and a key (`restore_unlock`).
      */
     func backupHeader(vault: Vault, share: KeyShare, log: VaultLog, blobs: [BackupBlob], withFiles: Bool, now: UInt64) throws  -> Data
@@ -4057,7 +3839,7 @@ open func addActivity(vault: Vault, log: VaultLog, device: UInt8, events: [Activ
      * `with_files = false`. `now` is Unix seconds.
      *
      * `share` is this device's share: the file carries the vault's public
-     * part (its threshold key and sealed entry key, version 2), for a
+     * part (its threshold key and wrapped vault secret), for a
      * restore on a new device with a code and a key (`restore_unlock`).
      */
 open func backupHeader(vault: Vault, share: KeyShare, log: VaultLog, blobs: [BackupBlob], withFiles: Bool, now: UInt64)throws  -> Data  {
@@ -4355,11 +4137,6 @@ public func FfiConverterTypeUnlockedVault_lift(_ handle: UInt64) throws -> Unloc
 public protocol VaultProtocol: AnyObject, Sendable {
     
     /**
-     * Whether this is a version 3 (post-quantum) vault.
-     */
-    func isV3()  -> Bool
-    
-    /**
      * Seal a login WITHOUT unlocking, as a single locked device does. The
      * result is a proposal: at the next full unlock it becomes a new entry
      * if the site and username are new, or a `PendingSave` the user must
@@ -4459,18 +4236,6 @@ public static func fromBytes(bytes: Data)throws  -> Vault  {
 }
     
 
-    
-    /**
-     * Whether this is a version 3 (post-quantum) vault.
-     */
-open func isV3() -> Bool  {
-    return try!  FfiConverterBool.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_vulti_ffi_fn_method_vault_is_v3(
-            self.uniffiCloneHandle(),uniffiCallStatus
-    )
-})
-}
     
     /**
      * Seal a login WITHOUT unlocking, as a single locked device does. The
@@ -8258,8 +8023,8 @@ public func FfiConverterTypeRecentUse_lift(_ buf: RustBuffer) throws -> RecentUs
  * `new_keys_finalize` for 1, 4 and 5). Errors (`Other`): "these keys
  * weren't made together" (different epochs), "this backup is from another
  * vault, or it was changed" (the keys don't open it), "this backup is from
- * an older Vulti and can't be restored on a new device" (version 1), "this
- * file is not a Vulti backup".
+ * a version of Vulti this one can't read", "this file is not a Vulti
+ * backup".
  */
 public struct RestoredPair {
     /**
@@ -11301,34 +11066,30 @@ public func createVaultUnlocked(share: KeyShare)throws  -> NewVault  {
 }
 /**
  * `decoy_emergency_key` for a one-device vault: as long as
- * `seal_emergency_code`'s text. `v3`: the vault is version 3
- * (`KeyShare.is_v3`), whose code is longer.
+ * `seal_emergency_code`'s text.
  */
-public func decoyEmergencyCode(epoch: UInt32, passphrase: String, vaultName: String, v3: Bool = false)throws  -> String  {
+public func decoyEmergencyCode(epoch: UInt32, passphrase: String, vaultName: String)throws  -> String  {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
         uniffiCallStatus in
     uniffi_vulti_ffi_fn_func_decoy_emergency_code(
         FfiConverterUInt32.lower(epoch),
         FfiConverterString.lower(passphrase),
-        FfiConverterString.lower(vaultName),
-        FfiConverterBool.lower(v3),uniffiCallStatus
+        FfiConverterString.lower(vaultName),uniffiCallStatus
     )
 })
 }
 /**
  * What Export emergency key shows in the decoy vault: the same kind of
  * text, under the same rules, holding a share of nothing. `epoch` is the
- * epoch a real export would have given (the current one + 1); `v3`: the
- * vault is version 3 (`KeyShare.is_v3`), whose key is longer.
+ * epoch a real export would have given (the current one + 1).
  */
-public func decoyEmergencyKey(epoch: UInt32, passphrase: String, vaultName: String, v3: Bool = false)throws  -> String  {
+public func decoyEmergencyKey(epoch: UInt32, passphrase: String, vaultName: String)throws  -> String  {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
         uniffiCallStatus in
     uniffi_vulti_ffi_fn_func_decoy_emergency_key(
         FfiConverterUInt32.lower(epoch),
         FfiConverterString.lower(passphrase),
-        FfiConverterString.lower(vaultName),
-        FfiConverterBool.lower(v3),uniffiCallStatus
+        FfiConverterString.lower(vaultName),uniffiCallStatus
     )
 })
 }
@@ -11405,13 +11166,12 @@ public func editFields() -> [String]  {
 /**
  * What the decoy vault sends and keeps where a real export has a share
  * sealed under the picture key (`HiddenPicture.seal`): random bytes of
- * the same length. `v3`: the vault is version 3 (`KeyShare.is_v3`).
+ * the same length.
  */
-public func emergencyDecoySealed(v3: Bool = false) -> Data  {
+public func emergencyDecoySealed() -> Data  {
     return try!  FfiConverterData.lift(try! rustCall() {
         uniffiCallStatus in
-    uniffi_vulti_ffi_fn_func_emergency_decoy_sealed(
-        FfiConverterBool.lower(v3),uniffiCallStatus
+    uniffi_vulti_ffi_fn_func_emergency_decoy_sealed(uniffiCallStatus
     )
 })
 }
@@ -11491,16 +11251,6 @@ public func emergencyMembers(participants: Data) -> Data  {
         uniffiCallStatus in
     uniffi_vulti_ffi_fn_func_emergency_members(
         FfiConverterData.lower(participants),uniffiCallStatus
-    )
-})
-}
-/**
- * The side, in pixels, of the emergency key's picture as the apps save it.
- */
-public func emergencyPictureSize() -> UInt32  {
-    return try!  FfiConverterUInt32.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_vulti_ffi_fn_func_emergency_picture_size(uniffiCallStatus
     )
 })
 }
@@ -12537,10 +12287,10 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_create_vault_unlocked() != 35366) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_func_decoy_emergency_code() != 65223) {
+    if (uniffi_vulti_ffi_checksum_func_decoy_emergency_code() != 36258) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_func_decoy_emergency_key() != 37412) {
+    if (uniffi_vulti_ffi_checksum_func_decoy_emergency_key() != 44028) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_decoy_entry() != 36061) {
@@ -12561,7 +12311,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_edit_fields() != 45320) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_func_emergency_decoy_sealed() != 38849) {
+    if (uniffi_vulti_ffi_checksum_func_emergency_decoy_sealed() != 16985) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_emergency_device_id() != 34178) {
@@ -12580,9 +12330,6 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_emergency_members() != 38934) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vulti_ffi_checksum_func_emergency_picture_size() != 63974) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_entry_usage() != 10042) {
@@ -12822,19 +12569,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_method_emergencykey_epoch() != 25009) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_method_emergencykey_is_hidden() != 25108) {
+    if (uniffi_vulti_ffi_checksum_method_emergencykey_is_hidden() != 37697) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_emergencykey_is_key_of() != 42961) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_emergencykey_share_for() != 38780) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vulti_ffi_checksum_method_emergencypicture_bytes() != 46085) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vulti_ffi_checksum_method_emergencypicture_render() != 21145) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_hiddenpicture_bytes() != 35575) {
@@ -12852,7 +12593,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_method_identitykeyprovider_sign() != 23417) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_method_identitykeyprovider_pq_seed() != 63396) {
+    if (uniffi_vulti_ffi_checksum_method_identitykeyprovider_pq_seed() != 58778) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_keyshare_device_id() != 15319) {
@@ -12867,9 +12608,6 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_method_keyshare_is_one_device() != 8524) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_method_keyshare_is_v3() != 63914) {
-        return InitializationResult.apiChecksumMismatch
-    }
     if (uniffi_vulti_ffi_checksum_method_keyshare_members() != 28969) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -12879,13 +12617,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_method_keyshare_public_shares() != 7068) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_method_keyshare_sealed_key() != 43614) {
+    if (uniffi_vulti_ffi_checksum_method_keyshare_sealed_key() != 50331) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_keyshare_to_bytes() != 4951) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_method_keyshare_vault_public_key() != 57842) {
+    if (uniffi_vulti_ffi_checksum_method_keyshare_vault_public_key() != 35745) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_keyshare_with_sealed_key() != 33042) {
@@ -12942,7 +12680,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_method_securesession_open() != 36543) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_method_securesession_peer_identity() != 55763) {
+    if (uniffi_vulti_ffi_checksum_method_securesession_peer_identity() != 31331) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_securesession_purpose() != 46840) {
@@ -12978,7 +12716,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_method_unlockedvault_add_activity() != 18377) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_method_unlockedvault_backup_header() != 6030) {
+    if (uniffi_vulti_ffi_checksum_method_unlockedvault_backup_header() != 25742) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_unlockedvault_code_pieces() != 64919) {
@@ -13018,9 +12756,6 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_unlockedvault_set_activity_decoy() != 62863) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vulti_ffi_checksum_method_vault_is_v3() != 32119) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_vault_seal_entry() != 55521) {
@@ -13074,19 +12809,10 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_constructor_activitybox_new() != 28486) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_constructor_emergencykey_from_picture() != 5498) {
+    if (uniffi_vulti_ffi_checksum_constructor_emergencykey_from_picture() != 2369) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_constructor_emergencykey_open() != 39675) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vulti_ffi_checksum_constructor_emergencypicture_decoy() != 32825) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vulti_ffi_checksum_constructor_emergencypicture_from_bytes() != 51221) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vulti_ffi_checksum_constructor_emergencypicture_from_share() != 7789) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_constructor_hiddenpicture_decoy() != 19616) {
@@ -13131,7 +12857,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_constructor_sessionresponder_new() != 264) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_constructor_setupsession_new() != 6797) {
+    if (uniffi_vulti_ffi_checksum_constructor_setupsession_new() != 40307) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_constructor_setupsession_one_device() != 27172) {

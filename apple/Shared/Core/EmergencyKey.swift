@@ -94,31 +94,29 @@ enum EmergencyKeys {
 
     /// The QR text a real export shows, or in the decoy vault the same kind
     /// of text holding a share of nothing.
-    /// `v3`: the vault is version 3, whose key is longer (the decoy's too).
-    static func seal(_ share: KeyShare?, decoyEpoch: UInt32, v3: Bool = false, passphrase: String,
+    static func seal(_ share: KeyShare?, decoyEpoch: UInt32, passphrase: String,
                      name: String) throws -> String {
         if let why = problem(passphrase, name: name) { throw EmergencyError.passphrase(why) }
         if let share { return try sealEmergencyKey(share: share, passphrase: passphrase, vaultName: name) }
-        return try decoyEmergencyKey(epoch: decoyEpoch, passphrase: passphrase, vaultName: name, v3: v3)
+        return try decoyEmergencyKey(epoch: decoyEpoch, passphrase: passphrase, vaultName: name)
     }
 
     /// A one-device vault's code: share 4 and share 5 sealed under the
     /// picture's key (`spare`), so the code and the picture restore with no
-    /// device; in the decoy vault, a code of the same length holding nothing
-    /// (`v3`: the vault is version 3, whose code is longer).
-    static func sealCode(_ share: KeyShare?, spare: Data?, decoyEpoch: UInt32, v3: Bool = false, passphrase: String,
+    /// device; in the decoy vault, a code of the same length holding nothing.
+    static func sealCode(_ share: KeyShare?, spare: Data?, decoyEpoch: UInt32, passphrase: String,
                          name: String) throws -> String {
         if let why = problem(passphrase, name: name) { throw EmergencyError.passphrase(why) }
         if let share, let spare {
             return try sealEmergencyCode(share: share, spare: spare, passphrase: passphrase, vaultName: name)
         }
-        return try decoyEmergencyCode(epoch: decoyEpoch, passphrase: passphrase, vaultName: name, v3: v3)
+        return try decoyEmergencyCode(epoch: decoyEpoch, passphrase: passphrase, vaultName: name)
     }
 
     /// What the decoy vault sends where a real export sends a sealed share:
-    /// random bytes of the same length (format 1).
-    static func decoySealed(v3: Bool) -> Data {
-        emergencyDecoySealed(v3: v3)
+    /// random bytes of the same length.
+    static func decoySealed() -> Data {
+        emergencyDecoySealed()
     }
 
     /// The key in a picture the user chose (any image file), with no
@@ -669,12 +667,11 @@ enum EmergencyHost {
             switch form {
             case .qr(let passphrase):
                 made = .qr(try EmergencyKeys.seal(key, decoyEpoch: stored.share.epoch() + 1,
-                                                  v3: stored.share.isV3(), passphrase: passphrase,
-                                                  name: stored.name))
+                                                  passphrase: passphrase, name: stored.name))
             case .picture:
                 // The decoy vault: a picture key that seals nothing.
                 let p = key == nil ? HiddenPicture.decoy() : HiddenPicture()
-                let sealed = try key.map { try p.seal(share: $0) } ?? EmergencyKeys.decoySealed(v3: stored.share.isV3())
+                let sealed = try key.map { try p.seal(share: $0) } ?? EmergencyKeys.decoySealed()
                 commit["sealed_key"] = Wire.b64(sealed)
                 mine = mine?.withSealedKey(sealed: sealed)
                 if key == nil { decoyPicture = p }

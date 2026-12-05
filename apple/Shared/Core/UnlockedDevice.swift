@@ -87,7 +87,7 @@ final class UnlockedDevice: @unchecked Sendable {
         // Tailcat addresses learned while locked join the slot first.
         let clock = Log.Clock("unlock start")
         // Pins upgraded while locked, and the peer's of this unlock: the
-        // whole identity in place of a P-256 pin (docs/PQ-HYBRID.md 4).
+        // identity the session showed in place of a shorter pin.
         var stored = stored
         if let store {
             stored = store.takeLockedPins(stored)

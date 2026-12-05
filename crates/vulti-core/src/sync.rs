@@ -32,28 +32,20 @@
 use crate::error::{Error, Result};
 use crate::quick::normalize_host;
 use crate::vault::{Entry, RetireSig, UnlockedVault, VaultPublic};
-use p256::ecdsa::signature::Verifier;
-use p256::ecdsa::{Signature, VerifyingKey};
 use rand_core::CryptoRng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
-const RETIRE_DST: &[u8] = b"vulti/retire/v1";
-
 fn record_id(sealed: &[u8]) -> String {
     hex::encode(Sha256::digest(sealed))
 }
 
-fn retire_message(id: &str) -> Vec<u8> {
-    [RETIRE_DST, id.as_bytes()].concat()
-}
-
 const BATCH_DST: &[u8] = b"vulti/retire-batch/v3";
-/// A version 3 retirement's value: this prefix and its batch's id.
+/// A retirement's value: this prefix and its batch's id.
 const IN_BATCH: &str = "b:";
 
-/// Version 3 retirements (docs/PQ-HYBRID.md 5.2): an ML-DSA-65 signature
+/// Retirements (docs/PQ-HYBRID.md 5.2): an ML-DSA-65 signature
 /// is 3.3 KB, so a reconcile signs one batch of record ids with both
 /// halves of the retire key instead of one signature per record. A record
 /// is retired when a valid batch lists it.
@@ -85,7 +77,7 @@ impl Batch {
 
     fn verify(&self, vault: &VaultPublic) -> Result<()> {
         use p384::ecdsa::signature::Verifier as _;
-        let v = vault.v3().map_err(|_| Error::BadRetirement)?;
+        let v = vault;
         let message = Self::message(&self.ids);
         let ec = hex::decode(&self.ec).map_err(|_| Error::Malformed)?;
         let ec = p384::ecdsa::Signature::from_der(&ec).map_err(|_| Error::Malformed)?;
@@ -105,10 +97,9 @@ impl Batch {
 pub struct VaultLog {
     /// record id (hex SHA-256 of the ciphertext) → ciphertext (hex).
     records: BTreeMap<String, String>,
-    /// record id → retirement signature (hex; version 1), or `b:` and the
-    /// id of the batch that retired it (version 3).
+    /// record id → `b:` and the id of the batch that retired it.
     retired: BTreeMap<String, String>,
-    /// Version 3: batch id → batch.
+    /// batch id → batch.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     batches: BTreeMap<String, Batch>,
 }
@@ -125,7 +116,7 @@ pub struct Summary {
 pub struct Delta {
     pub records: Vec<String>,
     pub retired: BTreeMap<String, String>,
-    /// The batches the version 3 retirements name.
+    /// The batches the retirements name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub batches: BTreeMap<String, Batch>,
 }
@@ -316,48 +307,34 @@ impl VaultLog {
     /// carry a valid signature from an unlocked session of this vault; one
     /// bad signature rejects the whole delta and changes nothing.
     pub fn apply(&mut self, vault: &VaultPublic, delta: &Delta) -> Result<Applied> {
-        match vault {
-            VaultPublic::V1(v) => {
-                let verifier = VerifyingKey::from(&v.retire_public);
-                for (id, sig) in &delta.retired {
-                    let sig = hex::decode(sig).map_err(|_| Error::Malformed)?;
-                    let sig = Signature::from_slice(&sig).map_err(|_| Error::Malformed)?;
-                    verifier
-                        .verify(&retire_message(id), &sig)
-                        .map_err(|_| Error::BadRetirement)?;
-                }
+        let mut checked = BTreeSet::new();
+        for (b, batch) in &delta.batches {
+            if *b != batch.id() {
+                return Err(Error::BadRetirement);
             }
-            VaultPublic::V3(_) => {
-                let mut checked = BTreeSet::new();
-                for (b, batch) in &delta.batches {
-                    if *b != batch.id() {
-                        return Err(Error::BadRetirement);
-                    }
-                    if !self.batches.contains_key(b) {
-                        batch.verify(vault)?;
-                    }
-                    checked.insert(b.clone());
-                }
-                for (id, value) in &delta.retired {
-                    let b = value.strip_prefix(IN_BATCH).ok_or(Error::BadRetirement)?;
-                    let batch = delta
-                        .batches
-                        .get(b)
-                        .or_else(|| self.batches.get(b))
-                        .ok_or(Error::BadRetirement)?;
-                    if !checked.contains(b) && !self.batches.contains_key(b) {
-                        return Err(Error::BadRetirement);
-                    }
-                    if batch.ids.binary_search(id).is_err() {
-                        return Err(Error::BadRetirement);
-                    }
-                }
-                for (b, batch) in &delta.batches {
-                    self.batches
-                        .entry(b.clone())
-                        .or_insert_with(|| batch.clone());
-                }
+            if !self.batches.contains_key(b) {
+                batch.verify(vault)?;
             }
+            checked.insert(b.clone());
+        }
+        for (id, value) in &delta.retired {
+            let b = value.strip_prefix(IN_BATCH).ok_or(Error::BadRetirement)?;
+            let batch = delta
+                .batches
+                .get(b)
+                .or_else(|| self.batches.get(b))
+                .ok_or(Error::BadRetirement)?;
+            if !checked.contains(b) && !self.batches.contains_key(b) {
+                return Err(Error::BadRetirement);
+            }
+            if batch.ids.binary_search(id).is_err() {
+                return Err(Error::BadRetirement);
+            }
+        }
+        for (b, batch) in &delta.batches {
+            self.batches
+                .entry(b.clone())
+                .or_insert_with(|| batch.clone());
         }
         let blobs = delta
             .records
@@ -388,8 +365,8 @@ impl VaultLog {
         self.apply(vault, &other.delta_for(&self.summary()))
     }
 
-    /// Retire `ids` with the retire key of `unlocked`: one signature each
-    /// (version 1), or one batch for them all (version 3).
+    /// Retire `ids` with the retire key of `unlocked`: one batch for them
+    /// all.
     fn retire_all(
         &mut self,
         unlocked: &UnlockedVault,
@@ -399,35 +376,21 @@ impl VaultLog {
         if ids.is_empty() {
             return Ok(());
         }
-        if unlocked.is_v3() {
-            let mut sorted: Vec<String> = ids.to_vec();
-            sorted.sort();
-            sorted.dedup();
-            let RetireSig::V3(ec, pq) = unlocked.sign_retirement(&Batch::message(&sorted), rng)?
-            else {
-                return Err(Error::Malformed);
-            };
-            let batch = Batch {
-                ids: sorted,
-                ec: hex::encode(ec.to_der().as_bytes()),
-                pq: hex::encode(pq.as_slice()),
-            };
-            let b = batch.id();
-            for id in &batch.ids {
-                self.records.remove(id);
-                self.retired.insert(id.clone(), format!("{IN_BATCH}{b}"));
-            }
-            self.batches.insert(b, batch);
-            return Ok(());
-        }
-        for id in ids {
-            let RetireSig::V1(sig) = unlocked.sign_retirement(&retire_message(id), rng)? else {
-                return Err(Error::Malformed);
-            };
+        let mut sorted: Vec<String> = ids.to_vec();
+        sorted.sort();
+        sorted.dedup();
+        let RetireSig(ec, pq) = unlocked.sign_retirement(&Batch::message(&sorted), rng)?;
+        let batch = Batch {
+            ids: sorted,
+            ec: hex::encode(ec.to_der().as_bytes()),
+            pq: hex::encode(pq.as_slice()),
+        };
+        let b = batch.id();
+        for id in &batch.ids {
             self.records.remove(id);
-            self.retired
-                .insert(id.to_owned(), hex::encode(sig.to_bytes()));
+            self.retired.insert(id.clone(), format!("{IN_BATCH}{b}"));
         }
+        self.batches.insert(b, batch);
         Ok(())
     }
 }

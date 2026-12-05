@@ -62,7 +62,7 @@ class SoftwareIdentity : IdentityKeyProvider {
         Signature.getInstance("SHA256withECDSA").run { initSign(pair.private); update(message); sign() }
     // The ML-DSA half: a seed the app keeps wrapped beside the hardware key.
     private val seed = newPqIdentitySeed()
-    override fun pqSeed(): ByteArray? = seed
+    override fun pqSeed(): ByteArray = seed
 }
 
 fun check(ok: Boolean, what: String) {
@@ -126,7 +126,7 @@ fun main() {
     check(unlock(emShares[1], opened4.shareFor(emShares[1])).openEntry(sealed) == entry, "the emergency key and one device unlock")
     check(throws<VultiException.Other> { EmergencyKey.open(emQr, "lantern 42 rivers") }, "a wrong passphrase is refused")
     check(throws<VultiException.StaleShare> { opened4.shareFor(fresh[0]) }, "the key does not belong to the shares from before the export")
-    check(HiddenPicture().seal(emShares[3]).size == emergencyDecoySealed(true).size,
+    check(HiddenPicture().seal(emShares[3]).size == emergencyDecoySealed().size,
         "the picture key seals the share; the decoy's is as long")
     check(throws<VultiException.Other> { EmergencyKey.fromPicture(ByteArray(300 * 300 * 4) { 128.toByte() }, 300u, 300u) }, "an image with no key in it is refused")
 
@@ -144,15 +144,15 @@ fun main() {
     val init = SessionInitiator(SessionPurpose.UNLOCK, macId)
     val info = readOffer(init.qr())
     check(info.purpose == SessionPurpose.UNLOCK && info.identity.contentEquals(macId.publicKey()), "phone reads the QR")
-    val resp = SessionResponder(init.qr(), phoneId, listOf(macId.publicKey()))
-    val done = init.finish(resp.response(), listOf(phoneId.publicKey()))
+    val resp = SessionResponder(init.qr(), phoneId, listOf(ownIdentity(macId)))
+    val done = init.finish(resp.response(), listOf(ownIdentity(phoneId)))
     val phoneSide = resp.complete(done.finishMessage)
     check(done.session.confirmationCode() == phoneSide.confirmationCode(), "both sides derive the same code (Java ECDSA signatures verify)")
     val partial = done.session.open(phoneSide.seal(fresh[1].partialUnlock(challenge)))
     val unlocked = vault.unlock(fresh[0].publicShares(), listOf(fresh[0].partialUnlock(challenge), partial))
     check(unlocked.openEntry(sealed) == entry, "unlock using a partial sent over the session")
     check(throws<VultiException.UnknownDevice> {
-        SessionResponder(SessionInitiator(SessionPurpose.UNLOCK, stranger).qr(), phoneId, listOf(macId.publicKey()))
+        SessionResponder(SessionInitiator(SessionPurpose.UNLOCK, stranger).qr(), phoneId, listOf(ownIdentity(macId)))
     }, "QR from an unpinned device is refused")
 
     // --- sync and merge ---

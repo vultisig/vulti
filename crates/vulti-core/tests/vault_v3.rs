@@ -1,4 +1,4 @@
-//! Version 3 vaults (docs/PQ-HYBRID.md 5): a P-384 threshold key with the
+//! Vaults (docs/PQ-HYBRID.md 5): a P-384 threshold key with the
 //! Shamir key `k` beside it, the vault secret `m`, hybrid records,
 //! retirement batches, the decoy, the activity box and backups.
 
@@ -8,12 +8,12 @@ use common::{login, save};
 use p384::NistP384;
 use std::collections::BTreeMap;
 use vulti_core::activity::{ActivityBox, Event, BOX_SIZE};
-use vulti_core::backup::{self, backup_public, BackupPublic};
+use vulti_core::backup::{self, backup_public};
 use vulti_core::rng::OsRng;
 use vulti_core::sharing::{dkg_deal_on, dkg_finalize, KeyShare};
 use vulti_core::sync::VaultLog;
 use vulti_core::unlock::partial_unlock;
-use vulti_core::vault::{GroupPublic, UnlockedVault, VaultPublic};
+use vulti_core::vault::{UnlockedVault, VaultPublic};
 use vulti_core::{pq_share, Error};
 
 const CTX: &[u8] = b"v3-test";
@@ -56,15 +56,12 @@ fn unlock(
     a: &KeyShare<NistP384>,
     b: &KeyShare<NistP384>,
 ) -> vulti_core::Result<UnlockedVault> {
-    let r = match vault.challenge()? {
-        vulti_core::vault::Challenge::V3(r) => r,
-        _ => panic!("a version 3 challenge"),
-    };
+    let r = vault.challenge()?;
     let partials = [
         partial_unlock(a, &r, &mut OsRng)?,
         partial_unlock(b, &r, &mut OsRng)?,
     ];
-    vault.unlock_v3(
+    vault.unlock(
         &a.public,
         &partials,
         &[(a.id, a.pq.unwrap()), (b.id, b.pq.unwrap())],
@@ -75,8 +72,7 @@ fn unlock(
 fn any_two_devices_open_what_the_creator_sealed() {
     let (shares, k) = setup();
     let (vault, creator) =
-        VaultPublic::create_v3(&shares[0].public.group_public, &k, &mut OsRng).unwrap();
-    assert!(vault.is_v3());
+        VaultPublic::create(&shares[0].public.group_public, &k, &mut OsRng).unwrap();
     let mut log = VaultLog::default();
     save(
         &vault,
@@ -94,18 +90,16 @@ fn any_two_devices_open_what_the_creator_sealed() {
     let mut bad = shares[1].clone();
     bad.pq = Some(bad.pq.unwrap() + p256::Scalar::ONE);
     assert_eq!(unlock(&vault, &shares[0], &bad).err(), Some(Error::Decrypt));
-    // The vault survives JSON as the apps store it, and is not a version 1 one.
+    // The vault survives JSON as the apps store it.
     let json = serde_json::to_string(&vault).unwrap();
     let back: VaultPublic = serde_json::from_str(&json).unwrap();
-    assert!(back.is_v3() && back.v1().is_err());
     assert!(unlock(&back, &shares[1], &shares[2]).is_ok());
 }
 
 #[test]
 fn retirements_go_in_signed_batches_and_sync() {
     let (shares, k) = setup();
-    let (vault, u) =
-        VaultPublic::create_v3(&shares[0].public.group_public, &k, &mut OsRng).unwrap();
+    let (vault, u) = VaultPublic::create(&shares[0].public.group_public, &k, &mut OsRng).unwrap();
     let mut mine = VaultLog::default();
     let mut theirs = VaultLog::default();
     save(
@@ -173,7 +167,7 @@ fn retirements_go_in_signed_batches_and_sync() {
     );
 
     let (other, _) =
-        VaultPublic::create_v3(&setup().0[0].public.group_public, &k, &mut OsRng).unwrap();
+        VaultPublic::create(&setup().0[0].public.group_public, &k, &mut OsRng).unwrap();
     assert_eq!(
         fresh
             .clone()
@@ -187,13 +181,13 @@ fn retirements_go_in_signed_batches_and_sync() {
 fn the_decoy_is_a_vault_of_its_own_under_the_same_keys() {
     let (shares, k) = setup();
     let group = shares[0].public.group_public;
-    let (real, u) = VaultPublic::create_v3(&group, &k, &mut OsRng).unwrap();
-    let decoy = u.create_decoy_v3(&group, &mut OsRng).unwrap();
+    let (real, u) = VaultPublic::create(&group, &k, &mut OsRng).unwrap();
+    let decoy = u.create_decoy(&group, &mut OsRng).unwrap();
     assert!(u.open_decoy(&decoy).is_ok());
     // Any two devices unlock the decoy like the real vault.
     assert!(unlock(&decoy, &shares[1], &shares[2]).is_ok());
     // Another vault's decoy does not open.
-    let (_, u2) = VaultPublic::create_v3(&group, &k, &mut OsRng).unwrap();
+    let (_, u2) = VaultPublic::create(&group, &k, &mut OsRng).unwrap();
     assert!(u2.open_decoy(&decoy).is_err());
     assert!(u.open_decoy(&real).is_err());
 }
@@ -202,8 +196,8 @@ fn the_decoy_is_a_vault_of_its_own_under_the_same_keys() {
 fn the_activity_box_seals_to_the_hybrid_key() {
     let (shares, k) = setup();
     let group = shares[0].public.group_public;
-    let (real, u) = VaultPublic::create_v3(&group, &k, &mut OsRng).unwrap();
-    let decoy = u.create_decoy_v3(&group, &mut OsRng).unwrap();
+    let (real, u) = VaultPublic::create(&group, &k, &mut OsRng).unwrap();
+    let decoy = u.create_decoy(&group, &mut OsRng).unwrap();
     let mut b = ActivityBox::new(&mut OsRng);
     assert_eq!(b.to_bytes().len(), BOX_SIZE);
     b.set_decoy(&u, &decoy, &[]).unwrap();
@@ -221,7 +215,7 @@ fn the_activity_box_seals_to_the_hybrid_key() {
 fn a_backup_restores_on_a_new_device_from_two_shares() {
     let (shares, k) = setup();
     let group = shares[0].public.group_public;
-    let (vault, u) = VaultPublic::create_v3(&group, &k, &mut OsRng).unwrap();
+    let (vault, u) = VaultPublic::create(&group, &k, &mut OsRng).unwrap();
     let mut log = VaultLog::default();
     save(
         &vault,
@@ -230,46 +224,33 @@ fn a_backup_restores_on_a_new_device_from_two_shares() {
         &login("a", "bank.com", "alice", "pw1", 10),
     );
     let file = u
-        .backup_header(
-            &vault,
-            &GroupPublic::V3(group),
-            &log,
-            &[],
-            true,
-            5,
-            &mut OsRng,
-        )
+        .backup_header(&vault, &group, &log, &[], true, 5, &mut OsRng)
         .unwrap();
     let (head, _) = backup::split(&file).unwrap();
-    let BackupPublic::V3(public) = backup_public(head).unwrap() else {
-        panic!("a version 3 public part")
-    };
+    let public = backup_public(head).unwrap();
     assert_eq!(public.p3, group);
     let (v2, u2) =
-        VaultPublic::restore_v3(&shares[1], &shares[2], &public.wrapped_m, &mut OsRng).unwrap();
+        VaultPublic::restore(&shares[1], &shares[2], &public.wrapped_m, &mut OsRng).unwrap();
     let opened = u2.open_backup(&v2, head).unwrap();
     assert_eq!(opened.log, log);
 }
 
 fn wrapped(vault: &VaultPublic) -> Vec<u8> {
-    match vault {
-        VaultPublic::V3(v) => hex::decode(&v.wrapped_m).unwrap(),
-        _ => panic!("a version 3 vault"),
-    }
+    hex::decode(&vault.wrapped_m).unwrap()
 }
 
 #[test]
-fn a_one_device_code_and_its_picture_key_restore_a_version_3_vault() {
+fn a_one_device_code_and_its_picture_key_restore_the_vault() {
     use vulti_core::emergency::{
-        decoy_emergency_code_v3, is_emergency_key, open_emergency_key, restore_pair,
-        restore_pair_v3, seal_emergency_code_v3, seal_emergency_key_v3, HiddenKey, EMERGENCY_ID,
-        ONE_DEVICE_MEMBERS, SPARE_ID,
+        decoy_emergency_code, is_emergency_key, open_emergency_key, restore_pair,
+        seal_emergency_code, seal_emergency_key, HiddenKey, EMERGENCY_ID, ONE_DEVICE_MEMBERS,
+        SPARE_ID,
     };
     const PASS: &str = "lantern 42 river";
     let (shares, k) = setup_of(&ONE_DEVICE_MEMBERS);
     let (device, key, spare) = (&shares[0], &shares[1], &shares[2]);
     let group = device.public.group_public;
-    let (vault, u) = VaultPublic::create_v3(&group, &k, &mut OsRng).unwrap();
+    let (vault, u) = VaultPublic::create(&group, &k, &mut OsRng).unwrap();
     let mut log = VaultLog::default();
     save(
         &vault,
@@ -281,18 +262,18 @@ fn a_one_device_code_and_its_picture_key_restore_a_version_3_vault() {
     // The code: share 4 with its share of k, and share 5 sealed under the
     // picture's key.
     let picture = HiddenKey::random(&mut OsRng);
-    let sealed = picture.seal_v3(spare, &mut OsRng).unwrap();
-    let code = seal_emergency_code_v3(key, &sealed, PASS, &mut OsRng).unwrap();
+    let sealed = picture.seal(spare, &mut OsRng).unwrap();
+    let code = seal_emergency_code(key, &sealed, PASS, &mut OsRng).unwrap();
     // version, iterations, salt, nonce, body (84), sealed share (113), tag.
     assert_eq!(code.len(), 8 + 2 * (2 + 16 + 12 + 84 + 113 + 16));
     assert!(is_emergency_key(&code));
     assert_eq!(
-        decoy_emergency_code_v3(1, PASS, &mut OsRng).unwrap().len(),
+        decoy_emergency_code(1, PASS, &mut OsRng).unwrap().len(),
         code.len()
     );
-    // Only share 4, and only with a version 3 sealed share.
-    assert!(seal_emergency_code_v3(spare, &sealed, PASS, &mut OsRng).is_err());
-    assert!(seal_emergency_code_v3(key, &sealed[..65], PASS, &mut OsRng).is_err());
+    // Only share 4, and only with a whole sealed share.
+    assert!(seal_emergency_code(spare, &sealed, PASS, &mut OsRng).is_err());
+    assert!(seal_emergency_code(key, &sealed[..65], PASS, &mut OsRng).is_err());
 
     let opened = open_emergency_key(&code, PASS).unwrap();
     assert_eq!(opened.spare.as_deref(), Some(&sealed[..]));
@@ -303,14 +284,14 @@ fn a_one_device_code_and_its_picture_key_restore_a_version_3_vault() {
     let five = picture.spare_from(&opened).unwrap();
     // Either order gives 4 and 5, with the device's verification share.
     for (a, b) in [(&opened, &five), (&five, &opened)] {
-        let (k4, k5) = restore_pair_v3(a, b, &group).unwrap();
+        let (k4, k5) = restore_pair(a, b, &group).unwrap();
         assert_eq!((k4.id, k5.id), (EMERGENCY_ID, SPARE_ID));
         assert_eq!(
             k4.public.verification_shares,
             device.public.verification_shares
         );
         // The pair opens the vault with no device.
-        let (v2, u2) = VaultPublic::restore_v3(&k4, &k5, &wrapped(&vault), &mut OsRng).unwrap();
+        let (v2, u2) = VaultPublic::restore(&k4, &k5, &wrapped(&vault), &mut OsRng).unwrap();
         assert_eq!(wrapped(&v2), wrapped(&vault));
         let mut copy = log.clone();
         assert_eq!(
@@ -328,32 +309,21 @@ fn a_one_device_code_and_its_picture_key_restore_a_version_3_vault() {
     // Another vault's threshold key: not this pair's vault.
     let (other, _) = setup_of(&ONE_DEVICE_MEMBERS);
     assert_eq!(
-        restore_pair_v3(&opened, &five, &other[0].public.group_public).err(),
+        restore_pair(&opened, &five, &other[0].public.group_public).err(),
         Some(Error::OtherVault)
     );
     // The same key twice is no pair of this vault's.
     assert_eq!(
-        restore_pair_v3(&opened, &opened, &group).err(),
+        restore_pair(&opened, &opened, &group).err(),
         Some(Error::OtherVault)
     );
     // A code of another epoch with this key: not made together.
     let mut later = key.clone();
     later.public.epoch += 1;
-    let later = open_emergency_key(
-        &seal_emergency_key_v3(&later, PASS, &mut OsRng).unwrap(),
-        PASS,
-    )
-    .unwrap();
+    let later =
+        open_emergency_key(&seal_emergency_key(&later, PASS, &mut OsRng).unwrap(), PASS).unwrap();
     assert_eq!(
-        restore_pair_v3(&later, &five, &group).err(),
+        restore_pair(&later, &five, &group).err(),
         Some(Error::NotAPair)
     );
-    // A version 3 key is not a version 1 vault's.
-    let p256_key = *vulti_core::sharing::dkg_deal(1, 2, CTX, &mut OsRng)
-        .unwrap()
-        .1
-        .commitments
-        .first()
-        .unwrap();
-    assert!(restore_pair(&opened, &five, &p256_key).is_err());
 }

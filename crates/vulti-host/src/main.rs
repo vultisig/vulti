@@ -23,7 +23,6 @@ use vulti_core::rng::OsRng;
 use vulti_core::sharing::{dkg_deal, dkg_finalize};
 use vulti_core::sync::VaultLog;
 use vulti_core::vault::{Credential, Entry, VaultPublic};
-use vulti_core::Scalar;
 
 const MAX_MESSAGE: usize = 1 << 20;
 
@@ -74,12 +73,13 @@ fn create_dev_vault() -> AnyResult<VaultPublic> {
         .map(|&m| dkg_deal(m, 2, ctx, &mut OsRng))
         .collect::<Result<Vec<_>, _>>()?;
     let dealings: Vec<_> = dealt.iter().map(|(_, d)| d.clone()).collect();
-    let mut shares = BTreeMap::<u8, Scalar>::new();
+    let mut shares = BTreeMap::new();
     for ((secret, _), dealer) in dealt.iter().zip(members) {
         shares.insert(dealer, secret.share_for(1)?);
     }
     let share = dkg_finalize(1, 2, &members, ctx, &dealings, &shares)?;
-    Ok(VaultPublic::create(&share.public.group_public, &mut OsRng)?)
+    let k = <p256::Scalar as p256::elliptic_curve::Field>::random(&mut OsRng);
+    Ok(VaultPublic::create(&share.public.group_public, &k, &mut OsRng)?.0)
 }
 
 impl State {

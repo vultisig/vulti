@@ -217,8 +217,8 @@ enum FilesTest {
         let large = randomBytes(6_000_000)
         let largeRef = try await guest.addFile(large, name: "large.bin", mime: "", label: "Large", notes: "").file!
         let largeBlob = android.store.blobs.read(largeRef.blob)!
-        // The save's follow-up work (the vault's records, slower to seal in a
-        // version 3 vault) done first: the check is about the transfer.
+        // The save's follow-up work (the vault's records, slow to seal) done
+        // first: the check is about the transfer.
         try await Task.sleep(nanoseconds: 2_000_000_000)
         try ch.send(["t": "blob_want", "ids": [largeRef.blob]])
         try ch.send(["t": "changed"])

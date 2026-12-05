@@ -53,5 +53,5 @@ class LazyIdentityKey(private val load: () -> IdentityKeyProvider) : IdentityKey
 
     override fun publicKey(): ByteArray = get().publicKey()
     override fun sign(message: ByteArray): ByteArray = get().sign(message)
-    override fun pqSeed(): ByteArray? = get().pqSeed()
+    override fun pqSeed(): ByteArray = get().pqSeed()
 }

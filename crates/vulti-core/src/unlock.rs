@@ -15,7 +15,7 @@ use crate::group::{check_ids, lagrange_at_zero, DeviceId, VaultCurve};
 use crate::sharing::{KeyShare, PublicShares};
 use p256::elliptic_curve::group::Group;
 use p256::elliptic_curve::Field;
-use p256::NistP256;
+use p384::NistP384;
 use rand_core::CryptoRng;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroize;
@@ -25,7 +25,7 @@ const DLEQ_DST: &[u8] = b"vulti/unlock-dleq/v1";
 /// Chaum-Pedersen proof that the partial used the device's real share.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(bound = "")]
-pub struct DleqProof<C: VaultCurve = NistP256> {
+pub struct DleqProof<C: VaultCurve = NistP384> {
     pub a1: C::Public,
     pub a2: C::Public,
     pub s: C::Scalar,
@@ -33,7 +33,7 @@ pub struct DleqProof<C: VaultCurve = NistP256> {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(bound = "")]
-pub struct PartialUnlock<C: VaultCurve = NistP256> {
+pub struct PartialUnlock<C: VaultCurve = NistP384> {
     pub id: DeviceId,
     pub epoch: u32,
     pub point: C::Public,
@@ -87,8 +87,8 @@ pub fn partial_unlock<C: VaultCurve>(
     })
 }
 
-/// Verify and combine partials into the Diffie-Hellman point, ready for
-/// [`crate::seal::open_with_shared`].
+/// Verify and combine partials into the Diffie-Hellman point `x·R` that
+/// unwraps the vault secret (docs/PQ-HYBRID.md 5).
 pub fn combine<C: VaultCurve>(
     public: &PublicShares<C>,
     ephemeral: &C::Public,

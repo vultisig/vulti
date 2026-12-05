@@ -903,7 +903,7 @@ class Engine(
             val keyShare = dkg.finalize(s.setupIds().sorted().map { dealings.getValue(it) }, shares)
             if (keyShare.deviceId().toInt() != me) throw ProtocolException("key share has the wrong id")
             sendVaultKey(keyShare)
-            // Kept with the identities the sessions showed (an older host's roster has 65-byte keys).
+            // Kept with the identities the sessions showed.
             val pins = Pins.upgrade(roster, listOfNotNull(ownIdentity(identity), hubSession.peerIdentity(), peer?.peerIdentity()))
 
             // Vault (steps 11-12).
@@ -1961,11 +1961,11 @@ class Engine(
             val made: Outcome
             if (passphrase != null) {
                 made = Outcome.EmergencyKeyMade(emergency?.let { sealEmergencyKey(it, passphrase, name) }
-                    ?: decoyEmergencyKey(current.epoch() + 1u, passphrase, name, current.isV3()))
+                    ?: decoyEmergencyKey(current.epoch() + 1u, passphrase, name))
             } else {
                 // The decoy vault: a picture key of the same kind, sealing nothing.
                 val picture = if (emergency == null) HiddenPicture.decoy() else HiddenPicture()
-                val sealed = emergency?.let { picture.seal(it) } ?: Emergency.decoySealed(current.isV3())
+                val sealed = emergency?.let { picture.seal(it) } ?: Emergency.decoySealed()
                 commit["sealed_key"] = B64.encode(sealed)
                 newShare = newShare?.withSealedKey(sealed)
                 if (emergency == null) decoyPicture = picture
@@ -2057,7 +2057,7 @@ class Engine(
             when {
                 k == null -> null
                 qr != null && isEmergencyKey(qr) -> Outcome.EmergencyKeyMade(qr)
-                // An older host's drawn picture: shown on that host only.
+                // A picture key is shown on the host only.
                 else -> null
             }
         } catch (e: Exception) { null }

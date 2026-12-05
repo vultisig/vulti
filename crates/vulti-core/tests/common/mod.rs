@@ -6,36 +6,47 @@
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
+use vulti_core::pq_share;
 use vulti_core::quick::{DeviceKey, SoftwareDeviceKey};
 use vulti_core::rng::OsRng;
 use vulti_core::sharing::{dkg_deal, dkg_finalize, reshare_deal, reshare_finalize, KeyShare};
 use vulti_core::sync::VaultLog;
 use vulti_core::unlock::partial_unlock;
 use vulti_core::vault::{Credential, Entry, UnlockedVault, VaultPublic};
-use vulti_core::{PublicKey, Scalar};
+use vulti_core::PublicKey;
 
 pub const MEMBERS: [u8; 3] = [1, 2, 3];
 pub const CTX: &[u8] = b"test-session";
 
-/// A 2-of-n DKG among `members`, as their devices run it; shares in
-/// `members` order.
-pub fn dkg(members: &[u8]) -> Vec<KeyShare> {
+/// A 2-of-n DKG among `members`, as their devices run it, with `k` dealt
+/// beside it; shares in `members` order, and `k`.
+pub fn dkg_k(members: &[u8]) -> (Vec<KeyShare>, p256::Scalar) {
     let dealt: Vec<_> = members
         .iter()
         .map(|&m| dkg_deal(m, 2, CTX, &mut OsRng).unwrap())
         .collect();
     let dealings: Vec<_> = dealt.iter().map(|(_, d)| d.clone()).collect();
-    members
+    let k = <p256::Scalar as p256::elliptic_curve::Field>::random(&mut OsRng);
+    let ks = pq_share::deal(&k, 2, members, &mut OsRng).unwrap();
+    let shares = members
         .iter()
         .map(|&me| {
-            let shares: BTreeMap<u8, Scalar> = dealt
+            let shares: BTreeMap<u8, p384::Scalar> = dealt
                 .iter()
                 .zip(members)
                 .map(|((secret, _), &dealer)| (dealer, secret.share_for(me).unwrap()))
                 .collect();
-            dkg_finalize(me, 2, members, CTX, &dealings, &shares).unwrap()
+            dkg_finalize(me, 2, members, CTX, &dealings, &shares)
+                .unwrap()
+                .with_pq(ks[&me])
         })
-        .collect()
+        .collect();
+    (shares, k)
+}
+
+/// [`dkg_k`]'s shares.
+pub fn dkg(members: &[u8]) -> Vec<KeyShare> {
+    dkg_k(members).0
 }
 
 /// The three devices' shares of a new vault key.
@@ -51,10 +62,17 @@ pub fn reshare(dealers: &[&KeyShare], members: &[u8]) -> BTreeMap<u8, KeyShare> 
         .map(|s| reshare_deal(s, &participants, 2, &mut OsRng).unwrap())
         .collect();
     let dealings: Vec<_> = dealt.iter().map(|(_, d)| d.clone()).collect();
+    let k_parts: Vec<_> = dealers
+        .iter()
+        .map(|s| {
+            pq_share::reshare_part(s.id, &s.pq.unwrap(), &participants, 2, members, &mut OsRng)
+                .unwrap()
+        })
+        .collect();
     members
         .iter()
         .map(|&me| {
-            let shares: BTreeMap<u8, Scalar> = dealt
+            let shares: BTreeMap<u8, p384::Scalar> = dealt
                 .iter()
                 .zip(&participants)
                 .map(|((secret, _), &d)| (d, secret.share_for(me).unwrap()))
@@ -69,25 +87,44 @@ pub fn reshare(dealers: &[&KeyShare], members: &[u8]) -> BTreeMap<u8, KeyShare> 
                 &shares,
             )
             .unwrap();
-            (me, share)
+            let k: Vec<p256::Scalar> = k_parts.iter().map(|p| p[&me]).collect();
+            (me, share.with_pq(pq_share::sum(&k)))
         })
         .collect()
 }
 
 /// A full unlock of `vault` by the devices holding `a` and `b`.
 pub fn unlock(vault: &VaultPublic, a: &KeyShare, b: &KeyShare) -> UnlockedVault {
-    let ch = vault.unlock_challenge().unwrap();
+    try_unlock(vault, a, b).unwrap()
+}
+
+/// [`unlock`], or why it failed.
+pub fn try_unlock(
+    vault: &VaultPublic,
+    a: &KeyShare,
+    b: &KeyShare,
+) -> vulti_core::Result<UnlockedVault> {
+    let ch = vault.challenge()?;
     let partials = [
-        partial_unlock(a, &ch, &mut OsRng).unwrap(),
-        partial_unlock(b, &ch, &mut OsRng).unwrap(),
+        partial_unlock(a, &ch, &mut OsRng)?,
+        partial_unlock(b, &ch, &mut OsRng)?,
     ];
-    vault.unlock(&a.public, &partials).unwrap()
+    vault.unlock(
+        &a.public,
+        &partials,
+        &[(a.id, a.pq.unwrap()), (b.id, b.pq.unwrap())],
+    )
+}
+
+/// A new vault of `shares` (dealt with `k`), as its dealer makes it.
+pub fn create(shares: &[KeyShare], k: &p256::Scalar) -> (VaultPublic, UnlockedVault) {
+    VaultPublic::create(&shares[0].public.group_public, k, &mut OsRng).unwrap()
 }
 
 /// A new vault, unlocked by devices 1 and 2.
 pub fn setup() -> (VaultPublic, UnlockedVault) {
-    let s = shares();
-    let vault = VaultPublic::create(&s[0].public.group_public, &mut OsRng).unwrap();
+    let (s, k) = dkg_k(&MEMBERS);
+    let vault = create(&s, &k).0;
     let unlocked = unlock(&vault, &s[0], &s[1]);
     (vault, unlocked)
 }

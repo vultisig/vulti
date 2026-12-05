@@ -157,8 +157,8 @@ fn a_p384_key_share_round_trips_through_json() {
     let (ch, want) = challenge(&back.public.group_public);
     assert_eq!(open(&[&back, &shares[1]], &ch).unwrap(), want);
 
-    // A P-256 share does not load as a P-384 one.
-    let p256_share = &vulti_core::sharing::dkg_deal(1, 2, CTX, &mut OsRng)
+    // A dealing on another curve does not load as a P-384 one.
+    let p256_share = &vulti_core::sharing::dkg_deal_on::<p256::NistP256>(1, 2, CTX, &mut OsRng)
         .unwrap()
         .1;
     let p256_json = serde_json::to_string(p256_share).unwrap();

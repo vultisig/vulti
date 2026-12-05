@@ -4,7 +4,7 @@ use vulti_core::pairing::{
 };
 use vulti_core::rng::OsRng;
 use vulti_core::sharing::{dkg_deal, dkg_finalize};
-use vulti_core::{Error, PublicKey, Scalar};
+use vulti_core::{Error, PublicKey};
 
 fn id() -> SoftwareIdentity {
     SoftwareIdentity::generate(&mut OsRng)
@@ -62,7 +62,7 @@ fn replayed_reordered_and_reflected_messages_fail() {
 fn qr_round_trips_and_rejects_garbage() {
     let init = Initiator::new(Purpose::Reshare, &id(), &mut OsRng).unwrap();
     let qr = init.offer().to_qr();
-    // Version 2 (hybrid): 116 bytes as hex after the prefix.
+    // 116 bytes as hex after the prefix.
     assert!(qr.starts_with("VULTI1:") && qr.len() == 7 + 232);
     assert!(qr
         .bytes()
@@ -114,7 +114,7 @@ impl IdentityKey for Impostor {
     fn sign(&self, m: &[u8]) -> vulti_core::Result<Vec<u8>> {
         self.0.sign(m)
     }
-    fn pq(&self) -> vulti_core::Result<Option<vulti_core::pq_identity::PqIdentity>> {
+    fn pq(&self) -> vulti_core::Result<vulti_core::pq_identity::PqIdentity> {
         self.0.pq()
     }
 }
@@ -122,12 +122,18 @@ impl IdentityKey for Impostor {
 #[test]
 fn claiming_a_pinned_identity_without_its_key_fails() {
     let (mac, phone) = (id(), id());
-    // P-256 pins: the ECDSA signature alone is what fails here.
-    let mac_pk = [Pin::legacy(mac.public_key().unwrap())];
-    let phone_pk = [Pin::legacy(phone.public_key().unwrap())];
+    // Pins of the impostors' own ML-DSA keys: the ECDSA signature alone is
+    // what fails here.
+    let fake_phone = Impostor(id(), phone.public_key().unwrap());
+    let fake_mac = Impostor(id(), mac.public_key().unwrap());
+    let with_pq_of = |i: &SoftwareIdentity, other: &Impostor| Pin {
+        ec: i.public_key().unwrap(),
+        pq: other.0.pq().unwrap().public(),
+    };
+    let mac_pk = [with_pq_of(&mac, &fake_mac)];
+    let phone_pk = [with_pq_of(&phone, &fake_phone)];
 
     // Fake phone answering the Mac's QR.
-    let fake_phone = Impostor(id(), phone_pk[0].ec);
     let init = Initiator::new(Purpose::Unlock, &mac, &mut OsRng).unwrap();
     let (response, _) =
         Responder::respond(init.offer(), &fake_phone, Some(&mac_pk), &mut OsRng).unwrap();
@@ -137,12 +143,12 @@ fn claiming_a_pinned_identity_without_its_key_fails() {
     ));
 
     // Fake Mac showing a QR to the phone.
-    let fake_mac = Impostor(id(), mac_pk[0].ec);
     let init = Initiator::new(Purpose::Unlock, &fake_mac, &mut OsRng).unwrap();
     let (response, pending) =
         Responder::respond(init.offer(), &phone, Some(&mac_pk), &mut OsRng).unwrap();
+    let real_phone = [Pin::from_identity(&phone).unwrap()];
     let (finish, _) = init
-        .finish(&fake_mac, &response, Some(&phone_pk), &mut OsRng)
+        .finish(&fake_mac, &response, Some(&real_phone), &mut OsRng)
         .unwrap();
     assert!(matches!(
         pending.complete(&finish),
@@ -198,30 +204,34 @@ fn tampering_with_handshake_messages_fails() {
 
 #[test]
 fn roster_fingerprint_detects_a_swapped_device_or_vault_key() {
-    let keys: Vec<PublicKey> = (0..4).map(|_| id().public_key().unwrap()).collect();
-    let pin = |k: PublicKey| Pin::legacy(k);
+    let pins: Vec<Pin> = (0..4).map(|_| Pin::from_identity(&id()).unwrap()).collect();
     let roster = Roster {
-        devices: BTreeMap::from([(1, pin(keys[0])), (2, pin(keys[1])), (3, pin(keys[2]))]),
+        devices: BTreeMap::from([
+            (1, pins[0].clone()),
+            (2, pins[1].clone()),
+            (3, pins[2].clone()),
+        ]),
     };
-    let vault = id().public_key().unwrap();
+    let vault_key = || {
+        use p384::elliptic_curve::Generate as _;
+        p384::PublicKey::from_secret_scalar(&p384::NonZeroScalar::generate_from_rng(&mut OsRng))
+    };
+    let (vault, other_vault) = (vault_key(), vault_key());
     let fp = roster.fingerprint(&vault);
     assert_eq!(fp.len(), 9);
     assert_eq!(fp, roster.clone().fingerprint(&vault));
     let mut swapped = roster.clone();
-    swapped.devices.insert(3, pin(keys[3]));
+    swapped.devices.insert(3, pins[3].clone());
     assert_ne!(fp, swapped.fingerprint(&vault));
-    assert_ne!(fp, roster.fingerprint(&keys[3]));
-    assert_eq!(roster.id_of(&keys[1]), Some(2));
-    assert_eq!(roster.id_of(&keys[3]), None);
-    assert_eq!(roster.peers_of(1), vec![pin(keys[1]), pin(keys[2])]);
+    assert_ne!(fp, roster.fingerprint(&other_vault));
+    assert_eq!(roster.id_of(&pins[1].ec), Some(2));
+    assert_eq!(roster.id_of(&pins[3].ec), None);
+    assert_eq!(roster.peers_of(1), vec![pins[1].clone(), pins[2].clone()]);
 
-    // An ML-DSA key joins the digits; P-256 pins alone keep theirs.
-    let mut upgraded = roster.clone();
-    upgraded
-        .devices
-        .insert(1, Pin::from_identity(&id()).unwrap());
-    upgraded.devices.get_mut(&1).unwrap().ec = keys[0];
-    assert_ne!(fp, upgraded.fingerprint(&vault));
+    // The ML-DSA key is in the digits too.
+    let mut other_pq = roster.clone();
+    other_pq.devices.get_mut(&1).unwrap().pq = pins[3].pq.clone();
+    assert_ne!(fp, other_pq.fingerprint(&vault));
 }
 
 /// The whole first-run flow: pair, share the roster, run vault setup with
@@ -262,7 +272,7 @@ fn vault_setup_over_paired_sessions() {
     let dealings: Vec<_> = dealt.iter().map(|(_, d)| d.clone()).collect();
     let mut vault_keys = vec![];
     for me in 1..=3u8 {
-        let mut shares = BTreeMap::<u8, Scalar>::new();
+        let mut shares = BTreeMap::<u8, p384::Scalar>::new();
         for dealer in 1..=3u8 {
             let share = dealt[dealer as usize - 1].0.share_for(me).unwrap();
             if dealer == me {

@@ -48,14 +48,12 @@ pub enum Error {
     BadPasskey,
     #[error("this file is not a Vulti backup")]
     NotBackup,
-    #[error("this backup was made by a newer version of Vulti")]
+    #[error("this backup is from a version of Vulti this one can't read")]
     BackupVersion,
     #[error("this backup is from another vault, or it was changed")]
     OtherVault,
     #[error("these keys weren't made together")]
     NotAPair,
-    #[error("this backup is from an older Vulti and can't be restored on a new device")]
-    OldBackup,
     #[error("the passphrase is too short")]
     BadPassphrase,
     #[error("device key operation failed: {0}")]

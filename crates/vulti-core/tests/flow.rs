@@ -2,13 +2,14 @@
 
 mod common;
 
-use common::{login, reshare, shares, CTX, MEMBERS};
+use common::{create, dkg_k, login, reshare, shares, CTX, MEMBERS};
+use p384::Scalar;
 use std::collections::BTreeMap;
 use vulti_core::rng::OsRng;
 use vulti_core::sharing::{dkg_deal, dkg_finalize, reshare_deal, reshare_finalize, KeyShare};
 use vulti_core::unlock::partial_unlock;
 use vulti_core::vault::{Entry, VaultPublic};
-use vulti_core::{Error, Scalar};
+use vulti_core::Error;
 
 fn entry(host: &str) -> Entry {
     Entry {
@@ -17,14 +18,21 @@ fn entry(host: &str) -> Entry {
     }
 }
 
+/// The shares of `k` that go with `shares`' partials.
+fn ks(shares: &[&KeyShare]) -> Vec<(u8, p256::Scalar)> {
+    shares.iter().map(|s| (s.id, s.pq.unwrap())).collect()
+}
+
 fn unlock_with(vault: &VaultPublic, a: &KeyShare, b: &KeyShare) -> vulti_core::Result<Entry> {
-    let ch = vault.unlock_challenge()?;
-    let partials = [
-        partial_unlock(a, &ch, &mut OsRng)?,
-        partial_unlock(b, &ch, &mut OsRng)?,
-    ];
     let sealed = vault.seal_entry(&entry("bank.com"), &mut OsRng)?;
-    vault.unlock(&a.public, &partials)?.open_entry(&sealed)
+    common::try_unlock(vault, a, b)?.open_entry(&sealed)
+}
+
+/// Three shares and their vault.
+fn vault() -> (Vec<KeyShare>, VaultPublic) {
+    let (shares, k) = dkg_k(&MEMBERS);
+    let vault = create(&shares, &k).0;
+    (shares, vault)
 }
 
 #[test]
@@ -40,8 +48,7 @@ fn dkg_agrees_on_one_vault_key() {
 
 #[test]
 fn any_two_devices_unlock_everything() {
-    let shares = shares();
-    let vault = VaultPublic::create(&shares[0].public.group_public, &mut OsRng).unwrap();
+    let (shares, vault) = vault();
     for (a, b) in [(0, 1), (0, 2), (1, 2), (2, 0)] {
         assert_eq!(
             unlock_with(&vault, &shares[a], &shares[b]).unwrap(),
@@ -52,50 +59,55 @@ fn any_two_devices_unlock_everything() {
 
 #[test]
 fn one_device_cannot_unlock() {
-    let shares = shares();
-    let vault = VaultPublic::create(&shares[0].public.group_public, &mut OsRng).unwrap();
-    let ch = vault.unlock_challenge().unwrap();
+    let (shares, vault) = vault();
+    let ch = vault.challenge().unwrap();
     let one = partial_unlock(&shares[0], &ch, &mut OsRng).unwrap();
     assert!(matches!(
-        vault.unlock(&shares[0].public, std::slice::from_ref(&one)),
+        vault.unlock(
+            &shares[0].public,
+            std::slice::from_ref(&one),
+            &ks(&[&shares[0]])
+        ),
         Err(Error::NotEnoughDevices { need: 2, have: 1 })
     ));
     // Submitting the same device twice doesn't count as two.
     assert!(matches!(
-        vault.unlock(&shares[0].public, &[one.clone(), one]),
+        vault.unlock(
+            &shares[0].public,
+            &[one.clone(), one],
+            &ks(&[&shares[0], &shares[0]])
+        ),
         Err(Error::BadDeviceId)
     ));
 }
 
 #[test]
 fn a_locked_device_can_add_but_not_read() {
-    let shares = shares();
-    let vault = VaultPublic::create(&shares[0].public.group_public, &mut OsRng).unwrap();
+    let (shares, vault) = vault();
     // Sealing uses only public material.
     let sealed = vault
         .seal_entry(&entry("shop.example"), &mut OsRng)
         .unwrap();
     assert!(!sealed.windows(5).any(|w| w == b"alice"));
-    let ch = vault.unlock_challenge().unwrap();
-    let partials = [
-        partial_unlock(&shares[1], &ch, &mut OsRng).unwrap(),
-        partial_unlock(&shares[2], &ch, &mut OsRng).unwrap(),
-    ];
-    let open = vault.unlock(&shares[1].public, &partials).unwrap();
+    let open = common::unlock(&vault, &shares[1], &shares[2]);
     assert_eq!(open.open_entry(&sealed).unwrap().host, "shop.example");
 }
 
 #[test]
 fn forged_partial_is_rejected() {
-    let shares = shares();
-    let vault = VaultPublic::create(&shares[0].public.group_public, &mut OsRng).unwrap();
-    let ch = vault.unlock_challenge().unwrap();
+    let (shares, vault) = vault();
+    let ch = vault.challenge().unwrap();
     let good = partial_unlock(&shares[0], &ch, &mut OsRng).unwrap();
     // Device 2 answers for a different challenge (e.g. a replayed response).
-    let other = VaultPublic::create(&shares[0].public.group_public, &mut OsRng).unwrap();
-    let bad = partial_unlock(&shares[1], &other.unlock_challenge().unwrap(), &mut OsRng).unwrap();
+    let k = <p256::Scalar as p256::elliptic_curve::Field>::random(&mut OsRng);
+    let other = create(&shares, &k).0;
+    let bad = partial_unlock(&shares[1], &other.challenge().unwrap(), &mut OsRng).unwrap();
     assert!(matches!(
-        vault.unlock(&shares[0].public, &[good, bad]),
+        vault.unlock(
+            &shares[0].public,
+            &[good, bad],
+            &ks(&[&shares[0], &shares[1]])
+        ),
         Err(Error::BadPartial(2))
     ));
 }
@@ -138,8 +150,7 @@ fn reshare_after_losing_3(old: &[KeyShare]) -> Vec<KeyShare> {
 
 #[test]
 fn reshare_keeps_the_vault_and_kills_the_lost_share() {
-    let old = shares();
-    let vault = VaultPublic::create(&old[0].public.group_public, &mut OsRng).unwrap();
+    let (old, vault) = vault();
     let new = reshare_after_losing_3(&old);
 
     // Same vault key, no re-encryption, and every new pair works.
@@ -153,18 +164,19 @@ fn reshare_keeps_the_vault_and_kills_the_lost_share() {
     }
 
     // The lost device's old share cannot pair with a new share.
-    let ch = vault.unlock_challenge().unwrap();
+    let ch = vault.challenge().unwrap();
     let stale = partial_unlock(&old[2], &ch, &mut OsRng).unwrap();
     let fresh = partial_unlock(&new[0], &ch, &mut OsRng).unwrap();
+    let both = ks(&[&new[0], &old[2]]);
     assert!(matches!(
-        vault.unlock(&new[0].public, &[fresh.clone(), stale.clone()]),
+        vault.unlock(&new[0].public, &[fresh.clone(), stale.clone()], &both),
         Err(Error::EpochMismatch)
     ));
     // Even if it lies about its epoch, its proof no longer verifies.
     let mut lying = stale;
     lying.epoch = 1;
     assert!(matches!(
-        vault.unlock(&new[0].public, &[fresh, lying]),
+        vault.unlock(&new[0].public, &[fresh, lying], &both),
         Err(Error::BadPartial(3))
     ));
 }
@@ -195,8 +207,7 @@ fn reshare_rejects_a_dealer_using_the_wrong_secret() {
 
 #[test]
 fn key_share_round_trips_through_storage() {
-    let shares = shares();
-    let vault = VaultPublic::create(&shares[0].public.group_public, &mut OsRng).unwrap();
+    let (shares, vault) = vault();
     let json = serde_json::to_string(&shares[0]).unwrap();
     let restored: KeyShare = serde_json::from_str(&json).unwrap();
     let vault_json = serde_json::to_string(&vault).unwrap();

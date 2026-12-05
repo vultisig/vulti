@@ -2,9 +2,9 @@
 //! wrote (tests/known_answers.json) must still open, verify and re-encode
 //! byte for byte. Guards upgrades of the curve stack (p256 and p384 0.13 to
 //! 0.14 for RUSTSEC-2026-0387): DKG dealings and their proofs, DLEQ partials,
-//! the version 1 seal and the hybrid seal, the retire and decoy keys
-//! (hash_to_scalar), hash-to-curve of the quick store, passkey ECDSA
-//! (RFC 6979, so deterministic), and the serde form of every stored key.
+//! the P-256 seal (device packages, sharing) and the hybrid seal,
+//! hash-to-curve of the quick store, passkey ECDSA (RFC 6979, so
+//! deterministic), and the serde form of every stored key.
 //!
 //! `VULTI_KNOWN_ANSWERS_WRITE=<path>` writes a new file instead, from fresh
 //! random values: run it only on the build whose outputs are the reference.
@@ -18,7 +18,7 @@ use vulti_core::rng::OsRng;
 use vulti_core::seal3::{self, HybridSecret};
 use vulti_core::sharing::{dkg_deal_on, dkg_finalize, Dealing, KeyShare};
 use vulti_core::unlock::{combine, partial_unlock, PartialUnlock};
-use vulti_core::vault::{Credential, Entry, VaultPublic};
+use vulti_core::vault::Credential;
 use vulti_core::{seal, Scalar};
 
 const MEMBERS: [u8; 3] = [1, 2, 3];
@@ -39,17 +39,6 @@ fn s<T: serde::Serialize>(v: &T) -> String {
 
 fn de<T: serde::de::DeserializeOwned>(v: &Value) -> T {
     serde_json::from_str(v.as_str().expect("a JSON string")).unwrap()
-}
-
-fn entry() -> Entry {
-    Entry {
-        id: "known-answer-entry".into(),
-        host: "example.com".into(),
-        username: "kim".into(),
-        password: "pw-known".into(),
-        updated_at: 1_700_000_000,
-        ..Default::default()
-    }
 }
 
 fn credential() -> Credential {
@@ -112,23 +101,6 @@ macro_rules! check_dkg {
 }
 
 fn write(path: &str) {
-    // P-256 (version 1): DKG, vault, DLEQ partials, a sealed entry, the decoy.
-    let p256 = dkg!(p256::NistP256, p256::Scalar);
-    let shares: Vec<KeyShare> = MEMBERS
-        .iter()
-        .map(|m| serde_json::from_str(p256["shares"][m.to_string()].as_str().unwrap()).unwrap())
-        .collect();
-    let group = shares[0].public.group_public;
-    let vault = VaultPublic::create(&group, &mut OsRng).unwrap();
-    let ch = vault.unlock_challenge().unwrap();
-    let partials: Vec<PartialUnlock> = shares[..2]
-        .iter()
-        .map(|sh| partial_unlock(sh, &ch, &mut OsRng).unwrap())
-        .collect();
-    let unlocked = vault.unlock(&shares[0].public, &partials).unwrap();
-    let sealed_entry = unlocked.seal_entry(&vault, &entry(), &mut OsRng).unwrap();
-    let decoy = unlocked.create_decoy(&group, &mut OsRng).unwrap();
-
     // P-384: DKG and DLEQ partials, and the point they combine to.
     let p384 = dkg!(NistP384, p384::Scalar);
     let shares3: Vec<KeyShare<NistP384>> = MEMBERS
@@ -172,11 +144,6 @@ fn write(path: &str) {
         .unwrap();
 
     let out = json!({
-        "p256": p256,
-        "vault": s(&vault),
-        "partials": s(&partials),
-        "sealed_entry": hex::encode(sealed_entry),
-        "decoy": s(&decoy),
         "p384": p384,
         "partials3": s(&partials3),
         "combined3": s(&combined3),
@@ -202,42 +169,9 @@ fn known_answers() {
     let v: Value =
         serde_json::from_str(include_str!("known_answers.json")).expect("known_answers.json");
 
-    // DKG on both curves: proofs verify, the same shares come out, and the
-    // stored forms re-encode identically.
-    let shares = check_dkg!(&v["p256"], p256::NistP256, p256::Scalar);
+    // DKG: proofs verify, the same shares come out, and the stored forms
+    // re-encode identically.
     let shares3 = check_dkg!(&v["p384"], NistP384, p384::Scalar);
-
-    // Version 1 vault: the stored partials' DLEQ proofs verify and unlock
-    // it; unlocking also re-derives the retire key (hash_to_scalar).
-    let vault: VaultPublic = de(&v["vault"]);
-    assert_eq!(s(&vault), v["vault"].as_str().unwrap(), "vault re-encodes");
-    let partials: Vec<PartialUnlock> = de(&v["partials"]);
-    assert_eq!(
-        s(&partials),
-        v["partials"].as_str().unwrap(),
-        "partials re-encode"
-    );
-    let unlocked = vault
-        .unlock(&shares[0].public, &partials)
-        .expect("stored partials unlock");
-    let sealed_entry = hex::decode(v["sealed_entry"].as_str().unwrap()).unwrap();
-    let (opened, authenticated) = unlocked.open_record(&sealed_entry).unwrap();
-    assert!(authenticated);
-    assert_eq!(opened, entry(), "the stored entry opens");
-    // Fresh partials from the stored shares unlock it too.
-    let ch = vault.unlock_challenge().unwrap();
-    let fresh: Vec<PartialUnlock> = [&shares[1], &shares[2]]
-        .iter()
-        .map(|sh| partial_unlock(sh, &ch, &mut OsRng).unwrap())
-        .collect();
-    vault
-        .unlock(&shares[0].public, &fresh)
-        .expect("fresh partials unlock");
-    // The decoy key (hash_to_scalar of the entry key) is the same.
-    let decoy: VaultPublic = de(&v["decoy"]);
-    unlocked
-        .open_decoy(&decoy)
-        .expect("the decoy opens from the entry key");
 
     // P-384 partials: proofs verify and combine to the same point.
     let partials3: Vec<PartialUnlock<NistP384>> = de(&v["partials3"]);
@@ -258,7 +192,7 @@ fn known_answers() {
     assert_eq!(
         seal::open_with_secret(&secret, &sealed1, AAD).unwrap(),
         PLAIN,
-        "version 1 seal"
+        "P-256 seal"
     );
     let hybrid = HybridSecret::from_parts(HYBRID_EC, HYBRID_KEM).unwrap();
     assert_eq!(

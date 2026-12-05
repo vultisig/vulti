@@ -135,7 +135,10 @@ final class EnclaveIdentity: IdentityKeyProvider, @unchecked Sendable {
             throw VultiError.DeviceKey(reason: "\(error)")
         }
     }
-    func pqSeed() throws -> Data? { pq }
+    func pqSeed() throws -> Data {
+        guard let pq else { throw VultiError.DeviceKey(reason: "no ML-DSA key") }
+        return pq
+    }
 }
 
 /// Software P-256 key. Used by the tests, and as a visible fallback when the
@@ -153,7 +156,10 @@ final class SoftwareIdentity: IdentityKeyProvider, @unchecked Sendable {
             throw VultiError.DeviceKey(reason: "\(error)")
         }
     }
-    func pqSeed() throws -> Data? { pq }
+    func pqSeed() throws -> Data {
+        guard let pq else { throw VultiError.DeviceKey(reason: "no ML-DSA key") }
+        return pq
+    }
 }
 
 enum IdentityLoader {
@@ -197,12 +203,11 @@ enum IdentityLoader {
         return (SoftwareIdentity(key, pq: pq), .software)
     }
 
-    /// The ML-DSA seed of an existing identity. One from before step 3 gets
-    /// one now, but only where none is stored: a read that fails (a locked
-    /// device) must never replace a seed peers have pinned. Nil if the
-    /// keychain cannot be read or written now; the device then makes version
-    /// 2 codes until the next launch, and peers that pinned its ML-DSA key
-    /// refuse it meanwhile.
+    /// The ML-DSA seed of an existing identity, made now only where none is
+    /// stored: a read that fails (a locked device) must never replace a
+    /// seed peers have pinned. Nil if the keychain cannot be read or written
+    /// now; every handshake then fails (`pqSeed()` throws) until the next
+    /// launch.
     static func pqSeed(_ secrets: SecretStore) -> Data? {
         if let seed = secrets.get(pqAccount), seed.count == 32 { return seed }
         let seed = newPqIdentitySeed()
@@ -228,18 +233,17 @@ enum IdentityLoader {
 
 // MARK: - Vault state
 
-/// A device identity as it is pinned (docs/PQ-HYBRID.md 4, "As built"):
-/// the P-256 key (X9.63, 65 bytes), then the ML-DSA-65 key (1952 bytes) on a
-/// device from step 3. A 65-byte pin is from before step 3; it is upgraded
-/// to the whole identity the first time that device links.
+/// A device identity as it is pinned (docs/PQ-HYBRID.md 4): the P-256 key
+/// (X9.63, 65 bytes), then the ML-DSA-65 key (1952 bytes). The P-256 half
+/// names the device.
 enum Pin {
     /// Length of the P-256 half, which names the device.
     static let ecLength = 65
     /// Length of a whole identity, both halves.
     static let fullLength = 65 + 1952
 
-    /// A stored identity this build accepts.
-    static func valid(_ identity: Data) -> Bool { identity.count == ecLength || identity.count == fullLength }
+    /// A stored identity this build accepts: both halves.
+    static func valid(_ identity: Data) -> Bool { identity.count == fullLength }
 
     /// No two of `identities` name the same device.
     static func distinct<S: Collection>(_ identities: S) -> Bool where S.Element == Data {

@@ -2,13 +2,15 @@
 
 mod common;
 
-use common::{cred, locked_save, login as entry, save, setup, shares, sync, unlock};
+use common::{
+    create, cred, dkg_k, locked_save, login as entry, save, setup, sync, unlock, MEMBERS,
+};
 use vulti_core::blob::{blob_id, is_blob_id, open_file, seal_file, FileRef, MAX_FILE};
 use vulti_core::quick::{QuickStore, SoftwareDeviceKey};
 use vulti_core::rng::OsRng;
 use vulti_core::sync::{Resolution, VaultLog};
 use vulti_core::unlock::partial_unlock;
-use vulti_core::vault::{Entry, VaultPublic};
+use vulti_core::vault::Entry;
 use vulti_core::Error;
 
 fn gone(id: &str, at: u64) -> Entry {
@@ -606,9 +608,8 @@ fn quick_store_is_rebuilt_from_the_unlocked_vault() {
 
 #[test]
 fn the_creating_device_can_open_the_vault_straight_after_setup() {
-    let s = shares();
-    let (vault, fresh) =
-        VaultPublic::create_unlocked(&s[0].public.group_public, &mut OsRng).unwrap();
+    let (s, k) = dkg_k(&MEMBERS);
+    let (vault, fresh) = create(&s, &k);
     let mut log = VaultLog::default();
     save(
         &vault,
@@ -809,18 +810,12 @@ fn a_file_saved_while_locked_becomes_a_new_entry() {
 
 #[test]
 fn the_decoy_vault_opens_for_two_devices_and_for_its_real_vault_only() {
-    let s = shares();
+    let (s, k) = dkg_k(&MEMBERS);
     let group = &s[0].public.group_public;
-    let (real, real_unlocked) = VaultPublic::create_unlocked(group, &mut OsRng).unwrap();
+    let (real, real_unlocked) = create(&s, &k);
     let decoy = real_unlocked.create_decoy(group, &mut OsRng).unwrap();
-    assert_ne!(
-        decoy.v1().unwrap().entry_public,
-        real.v1().unwrap().entry_public
-    );
-    assert_ne!(
-        decoy.unlock_challenge().unwrap(),
-        real.unlock_challenge().unwrap()
-    );
+    assert_ne!(decoy.entry3, real.entry3);
+    assert_ne!(decoy.challenge().unwrap(), real.challenge().unwrap());
 
     // The real vault's session writes what the decoy holds.
     let managed = real_unlocked.open_decoy(&decoy).unwrap();
@@ -833,12 +828,7 @@ fn the_decoy_vault_opens_for_two_devices_and_for_its_real_vault_only() {
     );
 
     // Any two devices unlock the decoy like any vault, and read it.
-    let ch = decoy.unlock_challenge().unwrap();
-    let partials = [
-        partial_unlock(&s[1], &ch, &mut OsRng).unwrap(),
-        partial_unlock(&s[2], &ch, &mut OsRng).unwrap(),
-    ];
-    let opened = decoy.unlock(&s[1].public, &partials).unwrap();
+    let opened = unlock(&decoy, &s[1], &s[2]);
     let got = opened
         .reconcile(&decoy, &mut decoy_log, NOW, &mut OsRng)
         .unwrap();
@@ -847,7 +837,13 @@ fn the_decoy_vault_opens_for_two_devices_and_for_its_real_vault_only() {
 
     // Those partials do not open the real vault, and the decoy's session
     // cannot read a record of the real vault.
-    assert!(real.unlock(&s[1].public, &partials).is_err());
+    let ch = decoy.challenge().unwrap();
+    let partials = [
+        partial_unlock(&s[1], &ch, &mut OsRng).unwrap(),
+        partial_unlock(&s[2], &ch, &mut OsRng).unwrap(),
+    ];
+    let ks = [(2, s[1].pq.unwrap()), (3, s[2].pq.unwrap())];
+    assert!(real.unlock(&s[1].public, &partials, &ks).is_err());
     let mut real_log = VaultLog::default();
     save(
         &real,
@@ -862,15 +858,12 @@ fn the_decoy_vault_opens_for_two_devices_and_for_its_real_vault_only() {
 
     // Another vault's session cannot open this decoy; a decoy has no decoy
     // of its own that the real vault did not make.
-    let (_, other) = VaultPublic::create_unlocked(group, &mut OsRng).unwrap();
+    let (_, other) = create(&s, &k);
     assert_eq!(other.open_decoy(&decoy).err(), Some(Error::Decrypt));
     assert_eq!(real_unlocked.open_decoy(&real).err(), Some(Error::Decrypt));
     // Created twice, it is the same key under a different wrapping.
     let again = real_unlocked.create_decoy(group, &mut OsRng).unwrap();
-    assert_eq!(
-        again.v1().unwrap().entry_public,
-        decoy.v1().unwrap().entry_public
-    );
+    assert_eq!(again.entry3, decoy.entry3);
     assert!(real_unlocked.open_decoy(&again).is_ok());
 }
 

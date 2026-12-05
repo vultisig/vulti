@@ -41,7 +41,7 @@ for me in ids {
     shares.append(try sessions[Int(me) - 1].finalize(dealings: dealings, sharesForMe: mine))
 }
 check(shares[0].vaultPublicKey() == shares[2].vaultPublicKey(), "three devices agree on the vault key")
-check(shares[0].isV3() && shares[0].vaultPublicKey().count == 97, "a new vault is version 3: its key is P-384, X9.63")
+check(shares[0].vaultPublicKey().count == 97, "the vault key is P-384, X9.63")
 
 // --- add while locked, then full unlock with devices 1 + 2 ---
 let vault = try Vault.fromBytes(bytes: try Vault.create(share: shares[0]).toBytes())
@@ -112,8 +112,8 @@ do { _ = try opened4.shareFor(own: fresh[0]); check(false, "old epoch") } catch 
 do { _ = try sealEmergencyKey(share: emShares[3], passphrase: " Main  Vault one", vaultName: "main vault one"); check(false, "name") } catch {
     check(true, "the vault's name is refused as the passphrase")
 }
-// A version 3 vault's picture key seals the key's share for the devices to keep.
-check(try HiddenPicture().seal(share: emShares[3]).count == emergencyDecoySealed(v3: true).count,
+// The picture key seals the key's share for the devices to keep.
+check(try HiddenPicture().seal(share: emShares[3]).count == emergencyDecoySealed().count,
       "the picture key seals the share; the decoy's is as long")
 do { _ = try EmergencyKey.fromPicture(rgba: Data(repeating: 128, count: 300 * 300 * 4), width: 300, height: 300); check(false, "empty") } catch VultiError.Other {
     check(true, "an image with no key in it is refused")
@@ -150,7 +150,7 @@ final class SoftwareIdentityKey: IdentityKeyProvider, @unchecked Sendable {
     func sign(message: Data) throws -> Data { try key.signature(for: message).derRepresentation }
     // The ML-DSA half: a seed the app keeps wrapped beside the hardware key.
     private let seed = newPqIdentitySeed()
-    func pqSeed() throws -> Data? { seed }
+    func pqSeed() throws -> Data { seed }
 }
 
 let macId = SoftwareIdentityKey(), phoneId = SoftwareIdentityKey(), strangerId = SoftwareIdentityKey()
@@ -187,7 +187,7 @@ do {
 }
 
 // Later unlock session: both sides pin each other.
-let pinnedMac = [try macId.publicKey()], pinnedPhone = [try phoneId.publicKey()]
+let pinnedMac = [try ownIdentity(identity: macId)], pinnedPhone = [try ownIdentity(identity: phoneId)]
 let unlockInit = try SessionInitiator(purpose: .unlock, identity: macId)
 let unlockResp = try SessionResponder(qr: unlockInit.qr(), identity: phoneId, allowedPeers: pinnedMac)
 let unlockDone = try unlockInit.finish(response: unlockResp.response(), allowedPeers: pinnedPhone)
@@ -215,7 +215,7 @@ do {
     check(true, "Mac refuses an answer from an unpinned device")
 }
 
-let roster: [UInt8: Data] = [1: try macId.publicKey(), 2: try phoneId.publicKey(), 3: try strangerId.publicKey()]
+let roster: [UInt8: Data] = [1: try ownIdentity(identity: macId), 2: try ownIdentity(identity: phoneId), 3: try ownIdentity(identity: strangerId)]
 let fp = try rosterFingerprint(devices: roster, vaultPublicKey: fresh[0].vaultPublicKey())
 check(try fp == rosterFingerprint(devices: roster, vaultPublicKey: fresh[2].vaultPublicKey()) && fp.count == 9,
       "devices compute the same setup fingerprint (\(fp))")
