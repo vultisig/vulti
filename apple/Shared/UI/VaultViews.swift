@@ -112,7 +112,7 @@ struct VaultList: View {
             let recent = EntryList.recent(shown, used: model.recentUsed)
             return ListCache.Rows(visible: shown, recent: recent,
                                   // Sort Label keeps its order: Recent is not moved first, or the label groups would split.
-                                  flat: sectioned || sort == .label ? shown : EntryList.recentFirst(shown, recent),
+                                  flat: sectioned || sort == .label || sort == .retired ? shown : EntryList.recentFirst(shown, recent),
                                   recentIds: Set(recent.map(\.id)),
                                   sections: sections, letters: letters, hasFiles: hasFiles)
         }
@@ -186,6 +186,7 @@ struct VaultList: View {
         if e.file == nil {
             let on = model.decoyIds.contains(e.id)
             Button(on ? "Remove from decoy" : "Add to decoy") { model.setDecoy(e, !on) }
+                .disabled(model.decoyFixed(e))
         }
     }
 
@@ -337,7 +338,9 @@ struct VaultList: View {
             let rows = Array(all.prefix(flatShown))
             let recentRows = rows.filter { recentIds.contains($0.id) }
             // Sort Label has no Recent group: every row is under its label, No label last.
-            if !recentRows.isEmpty && sort != .label {
+            // Sort Retired neither: its rows are all under Retired.
+            let grouped = sort == .label || sort == .retired
+            if !recentRows.isEmpty && !grouped {
                 Section {
                     ForEach(recentRows, id: \.id) { e in entryRow(e, recent: true).id("recent:" + e.id) }
                 } header: { RecentMark.header }
@@ -369,9 +372,25 @@ struct VaultList: View {
                     }
                 }
             }
-            if sort != .label || all.count > flatShown {
+            if sort == .retired {
+                // Retired logins (SPEC.md 6.28), apart under their own header, each with its date.
                 Section {
-                    if sort != .label {
+                    ForEach(rows, id: \.id) { e in entryRow(e) }
+                } header: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "archivebox").font(.caption.weight(.semibold))
+                        Text("Retired")
+                        Spacer()
+                        Text("\(all.count)").foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                } footer: {
+                    Text(EntryList.retiredNote)
+                }
+            }
+            if !grouped || all.count > flatShown {
+                Section {
+                    if !grouped {
                         ForEach(rows.filter { !recentIds.contains($0.id) }, id: \.id) { e in entryRow(e) }
                     }
                     if all.count > flatShown {
@@ -385,7 +404,7 @@ struct VaultList: View {
                         #endif
                     }
                 } header: {
-                    if !recentRows.isEmpty && sort != .label { Text("All") }
+                    if !recentRows.isEmpty && !grouped { Text("All") }
                 }
             }
         }
@@ -434,6 +453,7 @@ struct VaultList: View {
                         Text(e.username).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 8)
+                    if e.retiredAt != 0 { DecoyLabel(text: EntryList.retiredTag(e.retiredAt), spoken: EntryList.retiredTag(e.retiredAt), color: Palette.onSurfaceVariant) }
                     if e.passkey != nil {
                         Image(systemName: "person.badge.key.fill").foregroundStyle(.secondary)
                             .accessibilityLabel("Passkey")
@@ -564,13 +584,13 @@ struct VaultList: View {
                     if mode == .passwords {
                     Menu {
                         Picker("Sort", selection: $sort) {
-                            ForEach(EntrySort.allCases) { Text($0.rawValue).tag($0) }
+                            ForEach(EntrySort.shown(model.contents.entries, current: sort)) { Text($0.rawValue).tag($0) }
                         }
                         .pickerStyle(.inline)
                     } label: { Image(systemName: "arrow.up.arrow.down") }
                     .vultiMenu()
                     .accessibilityLabel("Sort")
-                    if hasFiles {
+                    if hasFiles && sort != .retired {
                         Menu {
                             Picker("Show", selection: $filter) {
                                 ForEach(EntryFilter.shown(model.contents.entries, current: filter).filter { $0 != .files && $0 != .notes }) {
@@ -1006,6 +1026,8 @@ struct EntryDetail: View {
             Section {
                 Toggle("Show in decoy", isOn: Binding(get: { model.decoyIds.contains(entry.id) },
                                                       set: { model.setDecoy(entry, $0) }))
+                    // A retired login while "Use retired logins as decoy" is on.
+                    .disabled(model.decoyFixed(entry))
             } footer: {
                 Text("The decoy vault opens when any other vault name is typed.")
             }
@@ -1713,6 +1735,13 @@ struct SettingsView: View {
                     dismiss()
                     model.shareWithPhone()
                 }
+                // The same in the decoy vault, on its own record.
+                Section {
+                    Toggle(isOn: Binding(get: { model.decoyRetired }, set: { model.setDecoyRetired($0) })) {
+                        SettingText(title: "Use retired logins as decoy",
+                                    detail: "The decoy vault also shows every retired login.")
+                    }
+                } header: { Text("Decoy") }
                 Section("This vault") {
                     LabeledContent("Name") {
                         HStack(spacing: 10) {

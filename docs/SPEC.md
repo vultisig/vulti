@@ -2603,7 +2603,7 @@ a busy weak password comes before a forgotten one.
 **Retired.** `Entry.retired_at` (Unix seconds; 0 or absent: not retired)
 puts a login aside, by the user's choice, confirmed: it leaves the list,
 Get, AutoFill, the quick store, Recent and health on every device, and
-shows only under the list's **Retired** filter, where **Restore** sets it
+shows only under the list's **Retired** sort, where **Restore** sets it
 back to 0. It is an edit like any other, so it syncs and wins by
 `updated_at`. Nothing is deleted.
 

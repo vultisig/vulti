@@ -105,6 +105,9 @@ import com.vulti.engine.recentOf
 import com.vulti.engine.recentFirst
 import com.vulti.engine.sections
 import com.vulti.engine.updateTarget
+import com.vulti.engine.shownSorts
+import com.vulti.engine.retiredTag
+import com.vulti.engine.RETIRED_NOTE
 import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.SaveResolution
 import uniffi.vulti_ffi.Totp
@@ -137,8 +140,8 @@ fun VaultList(state: UiState, a: DesktopActions) {
         actions = {
             // Sort and the filter are the Passwords side's.
             if (!files) {
-                if (state.hasFiles) KindMenu(state.kind, state.kindCounts, a)
-                SortMenu(state.sort, a)
+                if (state.hasFiles && state.sort != Sort.RETIRED) KindMenu(state.kind, state.kindCounts, a)
+                SortMenu(state.sort, shownSorts(state.entries, state.sort), a)
             }
             IconButton(onClick = { a.openSettings() }) { Icon(Icons.Settings, contentDescription = "Settings") }
         },
@@ -199,7 +202,9 @@ private fun PasswordRows(state: UiState, a: DesktopActions) {
     // Long lists (docs/APP-UI.md): Recent, letter sections or tiles, site rows; otherwise one flat list.
     val long = isLongList(state.sort, state.query, wholeVault = state.pill == Pill.ALL)
     val secs = remember(state.visible, long) { if (long) sections(state.visible) else emptyList() }
-    val recent = remember(state.visible, state.recent) { recentOf(state.visible, state.recent) }
+    // Sort Retired has no Recent group: its rows are all under Retired.
+    val retiredSort = state.sort == Sort.RETIRED
+    val recent = remember(state.visible, state.recent, retiredSort) { if (retiredSort) emptyList() else recentOf(state.visible, state.recent) }
     // A flat list (a search, a short vault, a filter): its Recent first, each with the clock, then the rest.
     // Sort Label: the groups in their order, Recent not moved out of them (its rows keep the clock).
     val labels = remember(state.visible, state.sort) { if (state.sort == Sort.LABEL) labelGroups(state.visible) else null }
@@ -228,6 +233,18 @@ private fun PasswordRows(state: UiState, a: DesktopActions) {
             if (!folded) items(g.entries, key = { it.id }) { e ->
                 EntryRow(e, state, a, recent = e.id in recentIds)
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            }
+        }
+        else if (retiredSort) {
+            // Retired logins (SPEC.md 6.28): apart under their own header, each with its date.
+            item(key = "group:retired") { GroupHeader("Retired", Modifier.testTag("group-retired"), count = flat.size) }
+            items(flat, key = { it.id }) { e ->
+                EntryRow(e, state, a)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            }
+            if (flat.isNotEmpty()) item(key = "retired-note") {
+                Text(RETIRED_NOTE, Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         else if (recent.isEmpty() || recent.size == flat.size) items(flat, key = { it.id }) { e ->
@@ -386,12 +403,12 @@ private fun KindMenu(kind: Kind, counts: Map<Kind, Int>, a: DesktopActions) {
 }
 
 @Composable
-private fun SortMenu(sort: Sort, a: DesktopActions) {
+private fun SortMenu(sort: Sort, sorts: List<Sort>, a: DesktopActions) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) { Icon(Icons.Sort, contentDescription = "Sort") }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            Sort.entries.forEach { s ->
+            sorts.forEach { s ->
                 DropdownMenuItem(text = { Text(s.label) }, onClick = { a.setSort(s); open = false },
                     trailingIcon = { if (s == sort) Icon(Icons.Check, contentDescription = "Selected") })
             }
@@ -648,10 +665,10 @@ internal fun WithRecent(recent: Boolean, text: @Composable () -> Unit) {
     }
 }
 
-/** The small "shared" / "decoy" pill on a row. */
+/** The small "shared" / "decoy" / "retired …" pill on a row. */
 @Composable
-fun RowLabel(text: String) {
-    Surface(shape = CircleShape, color = reviewAmber.copy(alpha = 0.15f), contentColor = reviewAmber) {
+fun RowLabel(text: String, color: Color = reviewAmber) {
+    Surface(shape = CircleShape, color = color.copy(alpha = 0.15f), contentColor = color) {
         Text(text, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall)
     }
 }
@@ -707,6 +724,7 @@ internal fun EntryRow(e: Entry, state: UiState, a: DesktopActions, moveTargets: 
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (f == null) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (e.retiredAt != 0uL) Box(Modifier.testTag("retired-${e.id}")) { RowLabel(retiredTag(e.retiredAt), MaterialTheme.colorScheme.onSurfaceVariant) }
                 if (shared) RowLabel(SHARED)
                 if (inDecoy) RowLabel(DECOY)
             }
@@ -716,7 +734,9 @@ internal fun EntryRow(e: Entry, state: UiState, a: DesktopActions, moveTargets: 
             // Items are never shared.
             if (e.item == null) DropdownMenuItem(text = { Text(if (shared) "Stop sharing" else "Share") }, enabled = !state.shareAll,
                 onClick = { menu = false; a.setShared(e.id, !shared) })
+            // A retired login while "Use retired logins as decoy" is on: Settings decides.
             DropdownMenuItem(text = { Text(if (inDecoy) "Remove from decoy" else "Add to decoy") },
+                enabled = !(state.decoyRetired && e.retiredAt != 0uL),
                 onClick = { menu = false; a.setInDecoy(e.id, !inDecoy) })
         }
         if (movable && moveTargets != null) DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -865,7 +885,7 @@ fun EntryDetail(e: Entry?, state: UiState, a: DesktopActions) {
             VCard {
                 SwitchRow("Shared", e.id in state.sharedIds, enabled = !state.shareAll, tag = "shared") { a.setShared(e.id, it) }
                 CardDivider()
-                SwitchRow("Show in decoy", e.id in state.decoyIds, tag = "decoy") { a.setInDecoy(e.id, it) }
+                SwitchRow("Show in decoy", e.id in state.decoyIds, enabled = !(state.decoyRetired && e.retiredAt != 0uL), tag = "decoy") { a.setInDecoy(e.id, it) }
             }
             Hint("The decoy vault opens when any other vault name is typed.", Modifier.padding(horizontal = 4.dp), align = TextAlign.Start)
             addedAndUsed(e, state.usedBefore[e.id] ?: 0L)?.let { Hint(it, Modifier.padding(horizontal = 4.dp), align = TextAlign.Start) }

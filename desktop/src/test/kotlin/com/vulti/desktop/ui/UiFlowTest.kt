@@ -190,6 +190,26 @@ class UiFlowTest {
     }
 
     @Test
+    fun sortRetiredGroupsAndLabelsThem() {
+        val base = Fixtures.unlocked()
+        val entries = base.entries.map { e -> if (e.id == "a2") e.copy(retiredAt = 1_700_000_000u) else e }
+        val logins = entries.filter { it.file == null }
+        uiTest(base.copy(entries = entries, visible = com.vulti.engine.visibleEntries(logins, "", com.vulti.engine.Sort.NAME))) { _ ->
+            onNodeWithTag("row-a2").assertDoesNotExist()
+            onNodeWithTag("group-retired").assertDoesNotExist()
+        }
+        uiTest(base.copy(entries = entries, sort = com.vulti.engine.Sort.RETIRED,
+            visible = com.vulti.engine.visibleEntries(logins, "", com.vulti.engine.Sort.RETIRED))) { _ ->
+            onNodeWithTag("group-retired").assert(hasText("Retired"))
+            onNodeWithTag("row-a2").assertExists()
+            onNodeWithTag("retired-a2", useUnmergedTree = true).assertExists()
+            onNodeWithTag("row-a2").assert(hasText("retired ", substring = true))
+            onNodeWithTag("row-a1").assertDoesNotExist()
+            onNodeWithTag("group-recent").assertDoesNotExist()
+        }
+    }
+
+    @Test
     fun sharedSwitchIsOffWhileShareAll() = uiTest(Fixtures.unlocked(screen = Screen.Detail("a3")).copy(shareAll = true)) { fake ->
         onNodeWithTag("shared").performClick()
         onNodeWithTag("decoy").performClick()

@@ -609,9 +609,14 @@ Unlock: Add vault takes its place (Apple devices and Android).
   the clock, those rows, a gap (20 points), then an **All** header and
   the rest. With only Recent rows, or none, it is one list with no
   headers.
-- **Retired** (SPEC.md 6.28): the kind filter has **Retired** while the
-  vault holds a retired login. Retired logins show only there; everywhere
-  else (All, Passwords, 2FA, Get, AutoFill, health) they are gone.
+- **Retired** (SPEC.md 6.28): the sort menu has **Retired** (last) while
+  the vault holds a retired login. It lists retired logins and nothing
+  else, newest retired first, under one **Retired** header with their
+  count, no Recent group and no kind filter; search still applies. Each
+  row has a grey pill "retired <date>", and under the group: "Retired
+  logins stay out of the list, Get and AutoFill. Open one to restore it."
+  Every other sort and filter, the letter sections, site rows and site
+  pages, Get, AutoFill and health leave retired logins out.
 - Row: site, username. Tap/click: detail with username, password (masked,
   reveal), Copy buttons, notes, "Added <date> · Last used <when>", **Edit**,
   **Retire** (confirm: "Retire it if the account is gone or you no longer

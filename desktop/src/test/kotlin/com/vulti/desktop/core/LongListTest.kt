@@ -47,6 +47,23 @@ class LongListTest {
     private fun filed(id: String, label: String, folder: String) =
         file(id, label).let { it.copy(file = it.file!!.copy(folder = folder)) }
 
+    @Test fun retiredLoginsOnlyUnderSortRetired() {
+        // SPEC.md 6.28: a retired login is in no sort, filter, section or site page but sort Retired.
+        val live = login("a", "bank.com", "amy")
+        val old = login("b", "bank.com", "bob").copy(retiredAt = 100u)
+        val older = login("c", "shop.com", "cy").copy(retiredAt = 50u)
+        val all = listOf(live, old, older)
+        for (s in Sort.entries.filter { it != Sort.RETIRED }) assertEquals(listOf("a"), visibleEntries(all, "", s).map { it.id }, "sort $s")
+        for (k in com.vulti.engine.Kind.entries) assertTrue(visibleEntries(all, "", Sort.NAME, k).none { it.retiredAt > 0uL }, "kind $k")
+        assertEquals(listOf("b", "c"), visibleEntries(all, "", Sort.RETIRED).map { it.id }, "newest retired first")
+        assertEquals(listOf("c"), visibleEntries(all, "cy", Sort.RETIRED, com.vulti.engine.Kind.CARDS).map { it.id }, "searchable, whatever the kind")
+        assertEquals(listOf("a"), siteLogins(all, "bank.com").map { it.id }, "a site page leaves it out")
+        assertEquals(1, rowCount(sections(visibleEntries(all, "", Sort.NAME))), "no site row made of a retired login")
+        assertFalse(Sort.RETIRED in com.vulti.engine.shownSorts(listOf(live), Sort.NAME), "Retired not offered without one")
+        assertTrue(Sort.RETIRED in com.vulti.engine.shownSorts(all, Sort.NAME) && Sort.RETIRED in com.vulti.engine.shownSorts(listOf(live), Sort.RETIRED))
+        assertFalse(com.vulti.engine.hasFiles(listOf(live, old)), "a retired login alone brings no filter")
+    }
+
     @Test fun fileTreeFoldersMovesAndSearch() {
         val all = listOf(
             filed("t1", "Return 2025", "Taxes/2025"),

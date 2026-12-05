@@ -19,7 +19,20 @@ enum class Sort(val label: String) {
     RECENT("Recently changed"),
     /** Grouped by label ([labelGroups]), Name order in each group. */
     LABEL("Label"),
+    /** Retired logins (SPEC.md 6.28), newest retired first, and nothing else: the only place they are listed. */
+    RETIRED("Retired"),
 }
+
+/** The sorts the menu lists: Retired only while [entries] hold a retired login (or it is [current]). */
+fun shownSorts(entries: List<Entry>, current: Sort): List<Sort> =
+    Sort.entries.filter { it != Sort.RETIRED || current == Sort.RETIRED || entries.any { e -> e.retiredAt > 0uL } }
+
+/** A retired login's tag in the list: "retired 3 Dec 2026". */
+fun retiredTag(at: ULong): String =
+    "retired " + java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(at.toLong() * 1000))
+
+/** Under sort Retired's group. */
+const val RETIRED_NOTE = "Retired logins stay out of the list, Get and AutoFill. Open one to restore it."
 
 /**
  * The filter beside the sort menu, shown when the vault holds a file, a
@@ -34,12 +47,10 @@ enum class Kind(val label: String, val item: String? = null) {
     WIFI("Wi-Fi", "wifi"),
     NOTES("Notes", "note"),
     SSH("SSH keys", "ssh"),
-    ALL("All"),
-    /** Put away (SPEC.md 6.28): only here, never under the others. */
-    RETIRED("Retired");
+    ALL("All");
 
-    /** A login with a password (a code alone is 2FA only), a file, anything with a one-time code, or an item of one kind. Retired ones only under Retired. */
-    fun matches(e: Entry): Boolean = if (this == RETIRED) e.retiredAt > 0uL else e.retiredAt == 0uL && when (this) {
+    /** A login with a password (a code alone is 2FA only), a file, anything with a one-time code, or an item of one kind. A retired login is none of them: only sort Retired lists it. */
+    fun matches(e: Entry): Boolean = e.retiredAt == 0uL && when (this) {
         ALL -> true
         PASSWORDS -> e.file == null && e.item == null && !(e.password.isEmpty() && e.username.isEmpty() && e.totp != null)
         FILES -> e.file != null
@@ -48,9 +59,9 @@ enum class Kind(val label: String, val item: String? = null) {
     }
 }
 
-/** The options the filter lists: the login kinds always, an item kind or Retired only while the vault holds one (or it is chosen). */
+/** The options the filter lists: the login kinds always, an item kind only while the vault holds one (or it is chosen). */
 fun shownKinds(entries: List<Entry>, current: Kind): List<Kind> =
-    Kind.entries.filter { k -> (k.item == null && k != Kind.RETIRED) || k == current || entries.any(k::matches) }
+    Kind.entries.filter { k -> k.item == null || k == current || entries.any(k::matches) }
 
 /** What a row is called: a file's label, an item's title, a login's site. */
 fun titleOf(e: Entry): String = e.file?.label ?: e.item?.let(Items::title) ?: shownSite(e.host)
@@ -107,11 +118,12 @@ private val byName = compareBy<Entry>({ nameOf(it) }, { it.username.lowercase() 
  * kind, fields that are not secret and notes; case-insensitive.
  * [only]: the "decoy" segment of the filter pill, the ids that are in the
  * decoy; null shows everything. Search, sort and kind apply within either.
+ * Retired logins only with [Sort.RETIRED], and then nothing else, whatever [kind].
  */
 fun visibleEntries(entries: List<Entry>, query: String, sort: Sort, kind: Kind = Kind.ALL, only: Set<String>? = null): List<Entry> {
     val q = query.trim().lowercase()
     val shown = if (only == null) entries else entries.filter { it.id in only }
-    val ofKind = shown.filter(kind::matches)
+    val ofKind = if (sort == Sort.RETIRED) shown.filter { it.retiredAt > 0uL } else shown.filter(kind::matches)
     val matching = if (q.isEmpty()) ofKind else ofKind.filter { e ->
         val f = e.file
         val item = e.item
@@ -124,6 +136,7 @@ fun visibleEntries(entries: List<Entry>, query: String, sort: Sort, kind: Kind =
         Sort.NEWEST -> matching.sortedWith(compareByDescending<Entry> { it.createdAt }.then(byName))
         Sort.RECENT -> matching.sortedWith(compareByDescending<Entry> { it.updatedAt }.then(byName))
         Sort.LABEL -> labelGroups(matching).flatMap { it.entries }
+        Sort.RETIRED -> matching.sortedWith(compareByDescending<Entry> { it.retiredAt }.then(byName))
     }
 }
 
@@ -158,7 +171,7 @@ fun labelGroups(entries: List<Entry>): List<LabelGroup> {
 }
 
 /** The filter is offered only when there is more than one kind to choose from. */
-fun hasFiles(entries: List<Entry>): Boolean = entries.any { it.file != null || it.totp != null || it.item != null || it.retiredAt > 0uL }
+fun hasFiles(entries: List<Entry>): Boolean = entries.any { it.retiredAt == 0uL && (it.file != null || it.totp != null || it.item != null) }
 
 /** The pending-saves banner and page title (the same words as the iPhone). */
 fun pendingTitle(n: Int): String = if (n == 1) "1 saved login to review" else "$n saved logins to review"
@@ -243,10 +256,10 @@ fun rowCount(sections: List<ListSection>): Int = sections.sumOf { it.rows.size }
 
 /**
  * A site page: the logins of [host] among [entries], those in Recent ([used]:
- * id to when) first, newest first, then the rest by username.
+ * id to when) first, newest first, then the rest by username. A retired login is not one of them.
  */
 fun siteLogins(entries: List<Entry>, host: String, used: Map<String, Long> = emptyMap()): List<Entry> =
-    entries.filter { groupable(it) && rootSiteKey(it.host) == rootSiteKey(host) }
+    entries.filter { groupable(it) && it.retiredAt == 0uL && rootSiteKey(it.host) == rootSiteKey(host) }
         .sortedWith(compareByDescending<Entry> { used[it.id] ?: -1L }.then(byUsername))
 
 /** A site row's second line. */
