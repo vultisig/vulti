@@ -433,7 +433,9 @@
       "ul": [
        "**+**, then pick the kind.",
        "Secret fields stay hidden until you tap the eye. Every field has Copy.",
-       "**Scan card** reads the holder, number and expiry from the card's front. Add the CVV yourself.",
+       "**Scan card** reads the holder, number and expiry from a photo of the card's front. Add the CVV yourself.",
+       "**Scan ID** reads a driver's licence (front and back, or the barcode on a US or Canadian one), a passport's photo page or an ID card, and fills in its fields and name. Dates have a date picker.",
+       "The scan's photos stay with the item, in [Files](#files) under Scans. Tap one to see them all. A scan on a locked device fills the fields and keeps no photo.",
        "On the Wi-Fi form, **Scan** reads a join code from a router sticker or another phone's Share Wi-Fi. On Android, **Use current network** fills in the network you're on.",
        "A Wi-Fi network has **Show QR** for another phone to join, and **Join** on iPhone, Android, Windows and Linux.",
        "[Get](#get) finds items while locked. They can go in the decoy, but can't be shared.",
@@ -451,7 +453,7 @@
       "p": "An item is an entry with a kind, a title and a map of field names to values. Older app versions keep kinds they don't know."
      },
      {
-      "p": "An item's title words and kind are lookup keys in the quick store, which holds its fields sealed like a login's. Never there: a card's PIN, an SSH private key or passphrase. A card's CVV is split between your devices like a 2FA code. Card scanning runs on the device (Vision on Apple, Tesseract on Android) and keeps no photo."
+      "p": "An item's title words and kind are lookup keys in the quick store, which holds its fields sealed like a login's. Never there: a card's PIN, an SSH private key or passphrase. A card's CVV is split between your devices like a 2FA code. Card and ID scans are read on the device (Vision on Apple, PaddleOCR on Android, ZXing for barcodes) and nothing goes to the network. Windows and Linux read barcodes only; for a card they keep the photo and read nothing. The photos are files, sealed like any other."
      }
     ]
    },
