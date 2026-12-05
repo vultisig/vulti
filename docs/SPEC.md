@@ -1710,6 +1710,10 @@ stays with whatever the key is used with: a device, or the code.
   first bytes of SHA-256(`"vulti/emergency/key/check/v2"` || `K`): 160
   bits. Coded with a rate-1/3 convolutional code (constraint length 7,
   generators 133, 171, 165 octal, 6 zero tail bits): 498 coded bits.
+  Then one of four **scrambles**: scramble 0 flips nothing; scramble `s`
+  (1 to 3) flips the coded bits where a fixed public stream (`Rng` seeded
+  from SHA-256(`"vulti/emergency/key/scramble/v1"` || `s`)) has a 1. The
+  reader tries each in turn; the check says which one the picture uses.
 - **The code in a one-device vault** (6.27) is version 4 of "Format"
   above: the encrypted body is share 4 (84 bytes, as in version 3)
   followed by the sealed share for 5 (113 bytes), 243 bytes in all and
@@ -1754,7 +1758,11 @@ stays with whatever the key is used with: a device, or the code.
   halftone, ink spread, tilt, uneven light, blur, noise; a screenshot,
   JPEG, shrinking), the prints first so a weak step stops early. It keeps
   the first step that reads with a margin of 2 (soft-bit SNR) after all
-  of them and shows that picture. If none does, the picture is refused
+  of them and shows that picture. If none does, it tries steps 5 to 7
+  again with scrambles 1, 2 and 3: a key's tile can clash with a
+  picture's own structure in a photo of a print taken from far away
+  (about 1 key in 25 for some Mosaic and Watercolour gallery pictures),
+  where another tile does not. If still none does, the picture is refused
   (the gallery is offered). Seconds on a Mac; run off the main thread.
 - **Reading (upload, not scan).** There is no camera reader for the key.
   The user chooses an image: the saved picture, a screenshot of it, or a

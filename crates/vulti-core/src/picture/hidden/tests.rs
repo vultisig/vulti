@@ -395,3 +395,82 @@ fn blur_is_the_same_as_one_pixel_at_a_time() {
         );
     }
 }
+
+/// `cargo test --release -p vulti-core --lib gallery_refusals -- --ignored
+/// --nocapture`: how many of `VULTI_KEYS` random keys (default 12) each
+/// gallery picture refuses at the app's size, 2048 x 1536, and the damage
+/// that refused them.
+#[test]
+#[ignore]
+fn gallery_refusals() {
+    let n: u64 = std::env::var("VULTI_KEYS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(12);
+    let (w, h) = (2048, 1536);
+    for i in 0..gallery::GALLERY {
+        let pic = gallery::gallery(i, w, h);
+        let mut refused = 0;
+        let mut why = std::collections::BTreeMap::new();
+        let mut steps = vec![0; BOOST.len()];
+        for s in 0..n {
+            let k = key(1000 + s);
+            match hide(&pic, w, h, &k) {
+                Some(m) => steps[m.step] += 1,
+                None => {
+                    refused += 1;
+                    let g = Gray::from_rgba(
+                        &embed(&pic, w, h, &k, &DEFAULT, BOOST.last().unwrap()),
+                        w,
+                        h,
+                    );
+                    for (name, f) in attack::suite() {
+                        if !read_gray(&f(&g), &DEFAULT)
+                            .is_some_and(|r| r.key == k && r.snr >= MARGIN)
+                        {
+                            *why.entry(name).or_insert(0) += 1;
+                        }
+                    }
+                }
+            }
+        }
+        println!(
+            "#{i:2} {:12} refused {refused:2}/{n} steps {steps:?} {why:?}",
+            gallery::style_of(i).name()
+        );
+    }
+}
+
+#[test]
+fn every_scramble_reads_back() {
+    let (w, h) = (640, 512);
+    let pic = gallery::gallery(1, w, h);
+    for s in 0..SCRAMBLES {
+        let k = key(70 + s as u64);
+        let g = Gray::from_rgba(&embed_scrambled(&pic, w, h, &k, &SMALL, &BOOST[1], s), w, h);
+        let r = read_gray(&attack::jpeg(&g, 60), &SMALL);
+        assert_eq!(r.map(|r| r.key), Some(k), "scramble {s}");
+    }
+}
+
+/// The pairs of gallery picture and key that [`gallery_refusals`] found
+/// refused before scrambles: each is held now. `cargo test --release -p
+/// vulti-core --lib refused_pairs_are_held -- --ignored`.
+#[test]
+#[ignore]
+fn refused_pairs_are_held() {
+    let (w, h) = (2048, 1536);
+    let pairs: [(usize, &[u64]); 3] = [(6, &[0, 2]), (26, &[0]), (30, &[5, 7, 9, 10])];
+    for (i, keys) in pairs {
+        let pic = gallery::gallery(i, w, h);
+        for &s in keys {
+            let k = key(1000 + s);
+            let m = hide(&pic, w, h, &k).unwrap_or_else(|| panic!("gallery {i}, key {s} refused"));
+            assert_eq!(
+                find(&m.rgba, m.width, m.height),
+                Some(k),
+                "gallery {i}, key {s}"
+            );
+        }
+    }
+}
