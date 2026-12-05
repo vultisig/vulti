@@ -177,7 +177,7 @@ fun VultiApp(
                     state.hasOwnVault, state.sharedUpdatedMs, state.unsynced, state.noVault, state.getting, state.news)
                 is Screen.CodeAsk -> CodeAskScreen(s, a)
                 is Screen.MemberAsk -> MemberAskScreen(s, a)
-                is Screen.Unsynced -> UnsyncedScreen(s.list, state.sharedBy, a)
+                is Screen.Unsynced -> s.news?.let { NewsScreen(it, a) } ?: UnsyncedScreen(s.list, state.sharedBy, a)
                 is Screen.AddLocked -> EntryForm(s, null, locked = true, s.site, s.username, s.password, a, scanTotp,
                     // Add on a device with its own vault and shared logins: where to save it.
                     saveToChoice = if (!s.edit && state.hasOwnVault) state.sharedBy else null)
@@ -765,7 +765,7 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, a: Actions,
                 // Saves made while locked that have not joined the vault yet; a tap lists them.
                 AnimatedVisibility(unsynced > 0 && !usingGet, enter = fadeIn(tween(250)), exit = fadeOut(tween(200))) { UnsyncedLabel(unsynced, a) }
                 // What the other devices changed since this phone last had the vault; a tap unlocks to see it.
-                AnimatedVisibility(news > 0 && !usingGet, enter = fadeIn(tween(250)), exit = fadeOut(tween(200))) { NewsLabel(news, a) }
+                AnimatedVisibility(news != 0 && !usingGet, enter = fadeIn(tween(250)), exit = fadeOut(tween(200))) { NewsLabel(news, a) }
                 Row(verticalAlignment = Alignment.Top) {
                     OutlinedTextField(
                         value = site,
@@ -1288,10 +1288,10 @@ private fun UnlockButtons(note: String?, a: Actions, addVault: Boolean = false, 
 
 // -------------------------------------------------------- unsynced changes
 
-/** "2 changes from your other devices" (SPEC.md 6.26): quiet, under the unsynced label; a tap unlocks. */
+/** "2 changes from your other devices" (SPEC.md 6.26): quiet, under the unsynced label; a tap lists them. */
 @Composable
 private fun NewsLabel(count: Int, a: Actions) {
-    TextButton(onClick = { a.startUnlock() }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)) {
+    TextButton(onClick = { a.openNews() }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)) {
         Text(newsLabel(count), style = MaterialTheme.typography.bodyMedium)
     }
 }
@@ -1350,8 +1350,38 @@ private fun UnsyncedScreen(list: UnsyncedList, sharedBy: String?, a: Actions) {
     }
 }
 
+/** The list behind "changes from your other devices": what changed there, what was used there (never a password), and the unlock. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun UnsyncedGroup(changes: List<UnsyncedChange>, lines: List<String>) {
+private fun NewsScreen(list: com.vulti.engine.NewsList, a: Actions) {
+    Scaffold(topBar = { TopAppBar(title = { Text("From your other devices") }, navigationIcon = { BackArrow(a) }) }) { padding ->
+        Column(
+            Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).verticalScroll(rememberScrollState())
+                .padding(horizontal = Gutter).padding(bottom = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            if (list.changes.isNotEmpty()) {
+                Hint("Changed")
+                UnsyncedGroup(list.changes, emptyList(), quiet = true)
+                if (list.more > 0) Hint("and ${list.more} more")
+            } else if (list.more > 0) Hint(newsLabel(list.more))
+            if (list.used.isNotEmpty()) {
+                Hint("Used")
+                UnsyncedGroup(list.used, emptyList(), quiet = true)
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Hint("These are in your vault on the other devices.")
+                Hint("Unlock to have them here.")
+            }
+            Word("Unlock", { a.startUnlock() })
+        }
+    }
+}
+
+/** [quiet]: already in the vault, on another device: nothing waits, so no amber. */
+@Composable
+private fun UnsyncedGroup(changes: List<UnsyncedChange>, lines: List<String>, quiet: Boolean = false) {
     Card(Modifier.fillMaxWidth().widthIn(max = 480.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
         changes.forEachIndexed { i, c ->
@@ -1367,7 +1397,8 @@ private fun UnsyncedGroup(changes: List<UnsyncedChange>, lines: List<String>) {
                 }
                 Column(Modifier.padding(start = 12.dp), horizontalAlignment = Alignment.End) {
                     if (c.site != null) {
-                        Text(c.what, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = reviewAmber)
+                        Text(c.what, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                            color = if (quiet) MaterialTheme.colorScheme.onSurfaceVariant else reviewAmber)
                     }
                     if (c.atMs > 0) {
                         // A copy without its note: when it came here, not when it was saved.

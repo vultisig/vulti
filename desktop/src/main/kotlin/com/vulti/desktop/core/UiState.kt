@@ -30,7 +30,9 @@ sealed class Screen {
      * computer's shared folder, not a scan. Not a data class: the sites must
      * never be logged.
      */
-    class Unsynced(val list: com.vulti.engine.UnsyncedList, val folder: Boolean = false) : Screen() { override fun toString() = "Unsynced" }
+    class Unsynced(val list: com.vulti.engine.UnsyncedList, val folder: Boolean = false,
+                   /** Instead: the list behind "changes from your other devices" (what changed there, what was used there). */
+                   val news: com.vulti.engine.NewsList? = null) : Screen() { override fun toString() = "Unsynced" }
 
     /**
      * Locked home. Get (a site field, "Get") and its results only when the
@@ -717,6 +719,8 @@ interface DesktopActions {
     fun get(site: String)
     /** The locked home's "unsynced changes" label: one user check, then the list. */
     fun openUnsynced() {}
+    /** The locked home's "changes from your other devices": one user check, then the list (none here: the unlock). */
+    fun openNews() {}
     /** Add under "None found", prefilled with [site]. */
     fun openAddLocked(site: String)
     /** Edit on a Get result: a new username, password or notes for it, held for approval at the next unlock. */

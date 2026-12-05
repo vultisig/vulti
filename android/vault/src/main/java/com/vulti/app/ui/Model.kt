@@ -173,6 +173,8 @@ interface Actions {
     fun saveLockedItem(kind: String, title: String, fields: Map<String, String>, notes: String, error: (String) -> Unit) {}
     /** The locked home's "unsynced changes" label: one user check, then the list. */
     fun openUnsynced() {}
+    /** The locked home's "changes from your other devices": one user check, then the list (none here: the unlock). */
+    fun openNews() {}
     /** Locked Edit of a Get result: username, password and notes, held for approval at the next unlock. */
     fun editLocked(login: FoundLogin)
     /** [toShared]: Add's "Save to" choice; null where there is none. [loginPage]: the form's Login page field. */

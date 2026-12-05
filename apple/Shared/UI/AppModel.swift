@@ -195,6 +195,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var unsyncedCount = 0
     /// "2 changes from your other devices" on the locked home (SPEC.md 6.26): counted by an unlocked device; none while unlocked.
     @Published private(set) var newsCount = 0
+    /// What those changes are, and what was used there: how many notes this device keeps for the list (no key).
+    @Published private(set) var newsNotes = 0
+    /// The list behind "changes from your other devices", while its sheet is open. Memory only.
+    @Published var newsList: NewsList?
     /// The list behind the label, while its sheet is open. Memory only.
     @Published var unsyncedList: UnsyncedList?
     /// An Add form to show (prefilled).
@@ -1231,6 +1235,7 @@ final class AppModel: ObservableObject {
         oneDeviceVault = stored.isOneDevice
         notice = nil
         unsyncedList = nil
+        newsList = nil
         refreshUnsynced()
         lastActivity = Date()
         refresh()
@@ -1320,6 +1325,7 @@ final class AppModel: ObservableObject {
         emergencyShare = nil
         openedWithEmergency = false
         unsyncedList = nil
+        newsList = nil
         refreshUnsynced()
         keyUnsaved = false
         twoDeviceVault = false
@@ -1429,6 +1435,7 @@ final class AppModel: ObservableObject {
     /// (the network does not run in the background).
     func backgrounded() {
         unsyncedList = nil
+        newsList = nil
         if device != nil { lock() }
         stopAutoSync()
         switch screen {
@@ -1473,6 +1480,27 @@ final class AppModel: ObservableObject {
             if n != unsyncedCount { unsyncedCount = n }
             let news = device == nil ? await Task.detached { store.main.news }.value : 0
             if news != newsCount { newsCount = news }
+            let notes = device == nil ? await Task.detached { store.main.newsNotes().count }.value : 0
+            if notes != newsNotes { newsNotes = notes }
+        }
+    }
+
+    /// A tap on "changes from your other devices": one user check, then
+    /// the list. With no list here (an earlier version told the count), the unlock.
+    func showNews() {
+        guard let quick, newsNotes > 0 else { askUnlock(); return }
+        guard newsList == nil else { return }
+        let main = store.main
+        Task {
+            do {
+                let list = try await quick.news(main: main)
+                // Only on the screen it was asked from.
+                if screen == .locked { newsList = list }
+            } catch is AuthCancelled {
+            } catch {
+                self.error = FailureText.describe(error)
+            }
+            refreshUnsynced()
         }
     }
 

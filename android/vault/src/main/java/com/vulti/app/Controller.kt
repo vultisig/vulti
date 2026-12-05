@@ -148,7 +148,9 @@ sealed class Screen {
      * saved here and has not joined its vault, and how it syncs. Not a data
      * class: the sites must never be logged.
      */
-    class Unsynced(val list: UnsyncedList) : Screen() { override fun toString() = "Unsynced" }
+    class Unsynced(val list: UnsyncedList,
+                   /** Instead: the list behind "changes from your other devices" (what changed there, what was used there). */
+                   val news: com.vulti.engine.NewsList? = null) : Screen() { override fun toString() = "Unsynced" }
     // Unlocked
     object VaultList : Screen()
     /** [note]: one line under a file's buttons ("No preview. Use Export"). */
@@ -3356,12 +3358,34 @@ class Controller private constructor(context: Context) {
     fun refreshUnsynced() = io.execute {
         val n = try { vaults.unsyncedCount() } catch (e: Exception) { 0 }
         // What the other devices changed since this one last had the vault (SPEC.md 6.26); none while unlocked.
-        val news = if (vault != null) 0 else try { vaults.news() } catch (e: Exception) { 0 }
+        val news = if (vault != null) 0 else try { vaults.newsShown() } catch (e: Exception) { 0 }
         if (n != unsyncedCount || news != newsCount) { unsyncedCount = n; newsCount = news; data() }
     }
 
     /** "2 changes from your other devices" on the locked home: counted by an unlocked device of the vault. */
     @Volatile var newsCount = 0
+
+    /**
+     * A tap on "changes from your other devices": one user check, then the
+     * list. With no list here (an earlier version told the count), the unlock.
+     */
+    fun openNews() {
+        val u = ui ?: return
+        if (vault != null) return
+        if (try { vaults.newsNotes().isEmpty() } catch (e: Exception) { true }) { startUnlock(); return }
+        u.authenticate("Show changes from your other devices") { ok ->
+            if (!ok) return@authenticate
+            quick.approved()
+            io.execute {
+                try {
+                    val list = quick.news()
+                    onMain { if (screen is Screen.Home) push(Screen.Unsynced(UnsyncedList(emptyList(), 0), list)) }
+                } catch (e: Exception) {
+                    Log.w(TAG, "news: ${e::class.java.simpleName}")
+                }
+            }
+        }
+    }
 
     /** A tap on the label: one user check, then the list. */
     fun openUnsynced() {

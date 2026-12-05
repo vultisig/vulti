@@ -58,6 +58,7 @@ fun recordsTest(net: LocalNet) {
     check(c.store.inboxLog == null && c.entry(x.id) != null && c.entry(y.id) != null,
         "records: C's unlock merged its inbox log ($held records) into the vault, and it is gone")
     check(eventually { c.vaults.news() == 0 }, "records: nothing is news after the unlock")
+    check(c.vaults.newsNotes().isEmpty() && c.vaults.newsShown() == 0, "records: and the list of what changed went with the count")
 
     // ---- activity while locked: a locked Get and a use on C reach the vault before C unlocks ----
     fun gets(d: Device, site: String) = d.vault?.contents?.activity.orEmpty().count { (it.kind == "get" || it.kind == "fill") && it.site.contains(site) }

@@ -2305,6 +2305,23 @@ not in `mine`. A deletion is not counted, nor a change in the same second
 as `seen`. Saving the main vault (an unlock) moves `seen` to now and
 clears `mine` and `news`.
 
+**What the changes are.** With the count the unlocked host sends
+`changes`: one note per change it counted, and one per login used on the
+other devices since `seen` that did not change (`VaultContents.lastUsed`,
+less `mine`). A note is the unsynced note of 6.7 (`{site, username, kind,
+at}`, never a password), sealed to the locked device's quick key from its
+`device_hello`; `kind` is `add`, `edit`, `passkey`, `file`, `review` (a
+save waiting for review there) or `used`. At most 30 changes then 20 uses,
+each newest first. The locked device keeps them beside its roster, for the
+`seen` it said, replaces them with each message, and drops them with
+`news`. The locked home lists them after one user check (one key
+operation a note): what changed, then what was used there, leaving out
+the logins this device used itself while locked (their notes are in its
+own uses, opened under the same check). What a copy of the storage shows:
+how many such notes there are, which the count already said. A change that
+reached the device only through another locked device has no note until
+an unlocked one tells it: the inbox log is ciphertext.
+
 ### 6.27 One-device vaults
 
 In the core and every app (Apple, Android, Windows and Linux): setup on

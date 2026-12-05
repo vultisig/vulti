@@ -442,6 +442,9 @@ struct UnsyncedChange: Identifiable, Equatable, Sendable {
         case "passkey": "Passkey added"
         case "file": "File added"
         case "carried": "Not in the vault yet"
+        // On another device, told by an unlocked one (SPEC.md 6.26).
+        case "review": "Waiting for review"
+        case "used": "Used"
         default: "Saved change"
         }
     }

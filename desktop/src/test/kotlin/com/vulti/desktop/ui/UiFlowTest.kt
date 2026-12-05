@@ -932,6 +932,29 @@ class UiFlowTest {
         uiTest(Fixtures.locked) {
             onNodeWithTag("news").assertDoesNotExist()
         }
+        // Nothing changed there, only logins used: the same line, worded for it.
+        uiTest(Fixtures.locked.copy(news = -1)) {
+            onNodeWithText("Used on your other devices").assertExists()
+        }
+    }
+
+    /** The list behind that line: what changed on the other devices, what was used there, and the unlock. */
+    @Test
+    fun theChangesFromTheOtherDevicesAreListed() {
+        val at = System.currentTimeMillis() - 60_000
+        val news = com.vulti.engine.NewsList(
+            listOf(com.vulti.engine.UnsyncedChange("bank.example", "ann", "add", at, false),
+                com.vulti.engine.UnsyncedChange("shop.example", "ann", "edit", at, false)),
+            listOf(com.vulti.engine.UnsyncedChange("mail.example", "ann", "used", at, false)), 3)
+        uiTest(Fixtures.locked.copy(news = 5, screen = Screen.Unsynced(com.vulti.engine.UnsyncedList(emptyList(), 0), news = news))) {
+            onNodeWithText("From your other devices").assertExists()
+            onNodeWithText("bank.example").assertExists()
+            onNodeWithText("Added").assertExists()
+            onNodeWithText("Edited").assertExists()
+            onNodeWithText("mail.example").assertExists()
+            onNodeWithText("and 3 more").assertExists()
+            onNodeWithText("Unlock").assertExists()
+        }
     }
 
     /** Get finds a card: holder, number (masked) and expiry, and its CVV on the other device, never here. */

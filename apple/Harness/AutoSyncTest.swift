@@ -428,7 +428,7 @@ enum AutoSyncTest {
         try await Task.sleep(nanoseconds: 1_100_000_000) // a change in the second it last saved its vault counts as seen
         try await owner.save(EntryList.new(site: "auto-new.example", username: "nat", password: "new-pw"))
         check(try await ShareTest.found(android, "auto-new.example").isEmpty, "before it syncs, the locked device has nothing new")
-        let authBefore = android.auth.count
+        var authBefore = android.auth.count
         let (ag, ae) = guest(android)
         await ag.connect(hostAt)
         check(await eventually { ae.count(.synced) == 1 && exists(android.store.main.devicePackageURL) },
@@ -436,6 +436,14 @@ enum AutoSyncTest {
         check(android.auth.count == authBefore, "no approval during the session")
         let newsAfter = android.store.main.news
         check(newsAfter >= 1, "news: the package says how many changes the other devices made (\(newsAfter)), its own save not among them")
+        // What those changes are: notes sealed to the locked device, listed under one check.
+        let newsList = try await android.quick.news(main: android.store.main)
+        check(newsList.changes.contains { $0.site == "auto-new.example" && $0.username == "nat" && $0.kind == "add" },
+              "news: the list names the login the other device added (\(newsList.changes.map { "\($0.title) \($0.kind)" }))")
+        check(!newsList.changes.contains { $0.site == "auto-inbox.example" } && !newsList.used.contains { $0.site == "auto-inbox.example" },
+              "news: its own save is not in the list")
+        check(android.auth.count == authBefore + 1, "news: one approval for the list")
+        authBefore = android.auth.count
         check(android.store.main.inboxItems().isEmpty, "the inbox items the host took are deleted")
         check(android.store.unsyncedCount() == 0 && UnsyncedTest.files(android.store.main, "note").isEmpty
               && UnsyncedReminder.plan(android.store.main) == nil,
@@ -455,6 +463,8 @@ enum AutoSyncTest {
         try await owner.save(EntryList.new(site: "auto-live.example", username: "liv", password: "live-pw"))
         check(await eventually { exists(android.store.main.devicePackageURL) }, "a change on the host sends a new package")
         check(await eventually { android.store.main.news == newsAfter + 1 }, "news: and one more change (\(android.store.main.news))")
+        check(await eventually { android.store.main.newsNotes().count > newsList.changes.count + newsList.used.count },
+              "news: and one more note for the list")
         let livePackage = try Data(contentsOf: android.store.main.devicePackageURL)
         check(try await ShareTest.found(android, "auto-live.example").count == 1, "and the next Get finds it")
 

@@ -47,6 +47,14 @@ final class AutoSyncState: @unchecked Sendable {
     }
 }
 
+/// The endpoints a connect loop is running for: one loop each.
+final class EndpointLoops: @unchecked Sendable {
+    private let lock = NSLock()
+    private var active: Set<String> = []
+    func begin(_ key: String) -> Bool { lock.withLock { active.insert(key).inserted } }
+    func end(_ key: String) { lock.withLock { _ = active.remove(key) } }
+}
+
 extension AppModel {
     /// Browse while the app is in the foreground and there is something to
     /// sync: a main vault, or a membership. Starts again from scratch (each
@@ -84,12 +92,23 @@ extension AppModel {
             Task { @MainActor in self?.autoSynced(e) }
         })
         // A host busy with a QR session (or this device showing one) is
-        // tried again every 5 s while it stays visible.
+        // tried again every 5 s while it stays visible; one that keeps
+        // failing, less and less often, up to once a minute. One of this
+        // device's own hosts is looked at again every 30 s, so a session
+        // that dropped comes back by itself.
         var browserRef: AutoSyncBrowser?
+        let loops = EndpointLoops()
         let browser = AutoSyncBrowser { endpoint in
             Task.detached {
+                // Already looked after (the browser named it again, for a member's ask): one try now, no second loop.
+                guard loops.begin("\(endpoint)") else { _ = await guest.connect(endpoint); return }
+                defer { loops.end("\(endpoint)") }
+                var fails = 0
                 while let wait = await guest.connect(endpoint) {
-                    try? await Task.sleep(nanoseconds: wait * 1_000_000_000)
+                    let short = wait == AutoSyncGuest.retryShort
+                    let secs = short ? min(wait << UInt64(min(fails, 4)), 60) : wait
+                    fails = short ? fails + 1 : 0
+                    try? await Task.sleep(nanoseconds: secs * 1_000_000_000)
                     guard let b = browserRef, b.isVisible(endpoint), state.guest === guest else { return }
                 }
             }

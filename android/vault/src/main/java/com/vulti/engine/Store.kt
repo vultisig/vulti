@@ -315,6 +315,14 @@ data class MainRoster(
      * for a code only for one of these (SPEC.md 6.30).
      */
     val codeLogins: List<String> = emptyList(),
+    /**
+     * What those changes are, and what was used on the other devices since
+     * [seen] (SPEC.md 6.26): the notes an unlocked device sealed to this
+     * one's quick key with its count (base64), changes first, each part
+     * newest first. For this [seen] only: a save of the main vault writes
+     * the roster without them.
+     */
+    val newsNotes: List<String> = emptyList(),
 ) {
     fun toBytes(): ByteArray = Json.write(mapOf(
         "v" to 1,
@@ -325,6 +333,7 @@ data class MainRoster(
         (if (seen > 0) mapOf("seen" to seen) else emptyMap()) +
         (if (mine.isEmpty()) emptyMap() else mapOf("mine" to mine)) +
         (if (news >= 0) mapOf("news" to news) else emptyMap()) +
+        (if (newsNotes.isEmpty()) emptyMap() else mapOf("changes" to newsNotes)) +
         (if (codeLogins.isEmpty()) emptyMap() else mapOf("codeLogins" to codeLogins))).toByteArray(Charsets.UTF_8)
 
     /** This device's id in the roster, or null. */
@@ -343,7 +352,8 @@ data class MainRoster(
                 (j["seen"] as? Number)?.toLong() ?: 0L,
                 (j["mine"] as? List<*>).orEmpty().filterIsInstance<String>(),
                 (j["news"] as? Number)?.toInt() ?: -1,
-                (j["codeLogins"] as? List<*>).orEmpty().filterIsInstance<String>().filter { it.length == 64 }.take(MAX_CODE_LOGINS))
+                (j["codeLogins"] as? List<*>).orEmpty().filterIsInstance<String>().filter { it.length == 64 }.take(MAX_CODE_LOGINS),
+                (j["changes"] as? List<*>).orEmpty().filterIsInstance<String>().filter { it.length <= MAX_NEWS_NOTE }.take(NEWS_NOTES_KEPT))
         } catch (e: Exception) { null }
 
         /** Write [roster] beside the main vault if [vault] is the main vault and it changed. */
@@ -364,6 +374,12 @@ data class MainRoster(
         }
     }
 }
+
+/** The most notes about the other devices' changes one message carries and one look opens ([MainRoster.newsNotes]). */
+const val NEWS_NOTES_KEPT = 50
+
+/** The longest such note, in base64 characters. */
+const val MAX_NEWS_NOTE = 4096
 
 /** How many ids of its own locked saves a device keeps ([MainRoster.mine]): two per save. */
 const val MINE_KEPT = 512
@@ -1260,6 +1276,31 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         files.saveMainRoster(r.copy(news = count).toBytes())
     }
 
+    /**
+     * What those changes are, as the unlocked device sealed them to this
+     * one: replaces the notes kept. They are for the [seen] this device
+     * said in its hello, and kept only while that is still its `seen`.
+     */
+    fun saveNewsNotes(notes: List<String>, seen: Long) = synchronized(files) {
+        val r = files.loadMainRoster()?.let { MainRoster.fromBytes(it) } ?: return@synchronized
+        val kept = notes.filter { it.length <= MAX_NEWS_NOTE }.take(NEWS_NOTES_KEPT)
+        if (files.loadMain() == null || r.seen != seen || r.seen <= 0 || r.newsNotes == kept) return@synchronized
+        files.saveMainRoster(r.copy(newsNotes = kept).toBytes())
+    }
+
+    /**
+     * The locked home's line: how many changes the other devices made; -1
+     * when none but there are notes (logins used there); 0: no line.
+     */
+    fun newsShown(): Int {
+        val r = mainRoster() ?: return 0
+        return if (r.news > 0) r.news else if (r.seen > 0 && r.newsNotes.isNotEmpty()) -1 else 0
+    }
+
+    /** The notes kept about the other devices' changes, sealed to this device's quick key; needs no key to count. */
+    fun newsNotes(): List<ByteArray> = mainRoster()?.takeIf { it.seen > 0 }?.newsNotes.orEmpty()
+        .mapNotNull { try { B64.decode(it) } catch (_: Exception) { null } }
+
     // ------------------------------------- records while locked (APP-PROTOCOL "Records while locked")
 
     /**
@@ -1984,6 +2025,9 @@ data class UnsyncedChange(val site: String?, val username: String, val kind: Str
         "passkey" -> "Passkey added"
         "file" -> "File added"
         "carried" -> "Not in the vault yet"
+        // On another device, told by an unlocked one (SPEC.md 6.26).
+        "review" -> "Waiting for review"
+        "used" -> "Used"
         else -> "Saved change"
     }
 
@@ -1997,8 +2041,65 @@ data class UnsyncedList(val changes: List<UnsyncedChange>, val more: Int)
 /** "1 unsynced change", "3 unsynced changes". */
 fun unsyncedLabel(count: Int): String = if (count == 1) "1 unsynced change" else "$count unsynced changes"
 
-/** "1 change from your other devices", "2 changes from your other devices" (SPEC.md 6.26). */
-fun newsLabel(count: Int): String = if (count == 1) "1 change from your other devices" else "$count changes from your other devices"
+/**
+ * What the locked home's "changes from your other devices" shows (SPEC.md
+ * 6.26): what was added, edited or waits for review there, then what was
+ * used there and not changed, each newest first; [more]: further changes,
+ * counted and not listed.
+ */
+data class NewsList(val changes: List<UnsyncedChange>, val used: List<UnsyncedChange>, val more: Int)
+
+/** With nothing changed, only logins used there: the same line, for the same list. */
+const val USED_LABEL = "Used on your other devices"
+
+/** The most changes, and the most uses, an unlocked device lists for a locked one. */
+const val MAX_NEWS_CHANGES = 30
+const val MAX_NEWS_USED = 20
+
+/** What an entry's note says: a file's label and name, an item's title, else the site and username. Never a password. */
+private fun newsNote(e: Entry, kind: String, at: ULong): UnsyncedNote {
+    e.file?.let { return UnsyncedNote(it.label, it.name, kind, at) }
+    e.item?.let { return UnsyncedNote(Items.title(it), "", kind, at) }
+    val site = e.passkey?.rpId ?: e.host
+    return UnsyncedNote(siteKey(site) ?: site, e.passkey?.userName ?: e.username, kind, at)
+}
+
+/**
+ * What [changedSince] and the pending saves count, as notes for the locked
+ * device's home, and the logins used on the other devices since [seen]
+ * (SPEC.md 6.26). Changes first, each part newest first. The device's own
+ * saves ([mine]) are in neither.
+ */
+fun newsNotesFor(c: VaultContents, seen: Long, mine: Set<String>): List<UnsyncedNote> {
+    val at = seen.coerceAtLeast(0).toULong()
+    fun live(e: Entry) = !e.deleted && e.retiredAt == 0uL
+    val changed = c.entries.filter { live(it) && it.updatedAt > at && it.id !in mine }
+    val changes = (changed.map { e ->
+        // Made before `seen` and changed since: an edit, whatever it is.
+        val kind = if (e.createdAt <= at) "edit" else if (e.file != null) "file" else if (e.passkey != null) "passkey" else "add"
+        newsNote(e, kind, e.updatedAt)
+    } + c.pending.filter { it.savedAt > at && it.record !in mine }.map {
+        // A save waiting for review there: a member's edit, a locked device's change to a login.
+        UnsyncedNote(siteKey(it.host) ?: it.host, it.username, "review", it.savedAt)
+    }).sortedByDescending { it.at }
+    // Used, not changed: a change is listed once, as the change.
+    val skip = changed.map { it.id }.toSet() + mine
+    val byId = c.entries.filter { live(it) }.associateBy { it.id }
+    val used = c.lastUsed.filter { it.usedAt > at && it.id !in skip }.sortedByDescending { it.usedAt }
+        .mapNotNull { u -> byId[u.id]?.let { newsNote(it, "used", u.usedAt) } }
+    return changes.take(MAX_NEWS_CHANGES) + used.take(MAX_NEWS_USED)
+}
+
+/**
+ * "1 change from your other devices", "2 changes from your other devices"
+ * (SPEC.md 6.26); below 0 ([Vaults.newsShown]): nothing changed there, only
+ * logins used.
+ */
+fun newsLabel(count: Int): String = when {
+    count < 0 -> USED_LABEL
+    count == 1 -> "1 change from your other devices"
+    else -> "$count changes from your other devices"
+}
 
 /**
  * What is kept in the clear beside an inbox item (APP-PROTOCOL.md "Two

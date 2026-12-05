@@ -90,6 +90,8 @@ enum RecordsTest {
         let first = await has(b.guest, "records-first.example"), second = await has(b.guest, "records-second.example")
         check(first && second, "both changes are in its vault")
         check(android.store.main.news == 0, "nothing is news after the unlock")
+        check(android.store.main.newsNotes().isEmpty && !AutoSyncTest.exists(android.store.main.newsNotesURL),
+              "and the list of what changed went with the count")
         b.lock()
         try await Task.sleep(nanoseconds: 300_000_000)
         android.store.level()

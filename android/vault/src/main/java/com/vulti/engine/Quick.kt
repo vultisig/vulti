@@ -176,6 +176,29 @@ class QuickTier(
         }
     }
 
+    /**
+     * The locked home's "changes from your other devices" (SPEC.md 6.26):
+     * the notes an unlocked device sealed to this one, opened under the
+     * approval just given. What was used there leaves out the logins this
+     * device used itself while locked (its own uses reach the vault's
+     * Recent through its activity box, so they come back with the rest).
+     */
+    fun news(): NewsList {
+        synchronized(this) { takeApproval() }
+        val sealed = vaults.newsNotes()
+        val own = publicKey?.invoke() ?: return NewsList(emptyList(), emptyList(), vaults.news())
+        val mine = vaults.useNotes()
+        val k = Limited(key, sealed.size + mine.size)
+        val notes = sealed.mapNotNull { try { openUnsyncedNote(k, own, it) } catch (e: Exception) { null } }
+        fun login(site: String, username: String) = (siteKey(site) ?: site.lowercase()) + "\u0000" + username
+        val usedHere = if (notes.none { it.kind == "used" }) emptySet() else
+            mine.mapNotNull { try { openUnsyncedNote(k, own, it) } catch (e: Exception) { null } }.map { login(it.site, it.username) }.toSet()
+        val rows = notes.map { UnsyncedChange(it.site, it.username, it.kind, it.at.toLong() * 1000, false) }
+        val changes = rows.filter { it.kind != "used" }
+        return NewsList(changes, rows.filter { it.kind == "used" && login(it.site ?: "", it.username) !in usedHere },
+            (vaults.news() - changes.size).coerceAtLeast(0))
+    }
+
     /** Seconds until a lookup may run; 0 = now. Ask before the user check, so a refused Get never prompts. */
     fun waitSeconds(): Int = throttle?.waitSeconds() ?: 0
 

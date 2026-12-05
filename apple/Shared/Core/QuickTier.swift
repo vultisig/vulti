@@ -371,6 +371,34 @@ actor QuickTier {
         return UnsyncedList(changes: mine.changes + theirs.changes, more: mine.more + theirs.more)
     }
 
+    /// The locked home's "changes from your other devices" (SPEC.md 6.26):
+    /// one user check, then the notes an unlocked device sealed to this
+    /// one are opened. What was used there leaves out the logins this
+    /// device used itself while locked (its own uses reach the vault's
+    /// Recent through its activity box, so they come back with the rest).
+    func news(main: SharedContainer) async throws -> NewsList {
+        let grant = try await auth.authenticate(reason: "Show changes from your other devices")
+        defer { grant.invalidate() }
+        let k = key.provider(grant)
+        let own = try key.publicKey()
+        let notes = main.newsNotes().compactMap { try? openUnsyncedNote(key: k, ownKey: own, sealed: $0) }
+        var usedHere = Set<String>()
+        if notes.contains(where: { $0.kind == "used" }) {
+            for sealed in main.useNotes() {
+                guard let n = try? openUnsyncedNote(key: k, ownKey: own, sealed: sealed) else { continue }
+                usedHere.insert(NewsList.login(n.site, n.username))
+            }
+        }
+        let rows = notes.map {
+            UnsyncedChange(site: $0.site, username: $0.username, kind: $0.kind,
+                           at: Date(timeIntervalSince1970: TimeInterval($0.at)), shared: false)
+        }
+        let changes = rows.filter { $0.kind != "used" }
+        return NewsList(changes: changes,
+                        used: rows.filter { $0.kind == "used" && !usedHere.contains(NewsList.login($0.site ?? "", $0.username)) },
+                        more: max(0, main.news - changes.count))
+    }
+
     /// The locked Add flow: one user check, then the login goes into this
     /// device's quick store (so Get finds it here at once) and into the main
     /// vault's inbox as a proposal. The same in the app and in the AutoFill
@@ -798,6 +826,22 @@ struct UnsyncedList: Identifiable, Equatable, Sendable {
     let changes: [UnsyncedChange]
     /// Further changes, not listed.
     let more: Int
+}
+
+/// What the locked home's "changes from your other devices" shows.
+struct NewsList: Identifiable, Equatable, Sendable {
+    let id = UUID()
+    /// Added, edited or waiting for review there, newest first.
+    let changes: [UnsyncedChange]
+    /// Used there and not changed, newest first.
+    let used: [UnsyncedChange]
+    /// Further changes, counted and not listed.
+    let more: Int
+
+    /// One login, for telling this device's own uses from the others'.
+    static func login(_ site: String, _ username: String) -> String {
+        ((try? normalizeHost(host: site)) ?? site.lowercased()) + "\u{0}" + username
+    }
 }
 
 /// New contents for the quick store, found under a Get's check: written

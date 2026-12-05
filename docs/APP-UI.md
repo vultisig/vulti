@@ -456,9 +456,23 @@ Unlock: Add vault takes its place (Apple devices and Android).
   grey "1 change from your other devices" / "2 changes from your other
   devices". Its own locked saves are not counted. The changes themselves
   are already on this device (its inbox log), so the unlock needs no other
-  device to have them. Hidden while
-  Get lists results. A tap asks for the unlock; the unlock saves the vault
-  and the line goes.
+  device to have them. With nothing changed and logins used there, the
+  line reads "Used on your other devices". Hidden while
+  Get lists results. A tap asks for one user check ("Show changes from
+  your other devices") and lists them, titled "From your other devices":
+  under "Changed", each change newest first as a row of the unsynced list
+  (site, username, "Added" / "Edited" / "Passkey added" / "File added" /
+  "Waiting for review", and when; quiet grey, since nothing waits), then
+  "and N more" for those counted and not listed; under "Used", the logins
+  used on the other devices since this one last had the vault and not
+  changed (site, username, "Used", when), without the ones used here while
+  locked. Never a password. Then "These are in your vault on the other
+  devices." and "Unlock to have them here.", with Unlock. At most 30
+  changes and 20 uses. With no list on the device (the count came from an
+  earlier version) the tap asks for the unlock. Mac and iPhone: a sheet
+  with Done; Android, Windows and Linux: a screen with a back arrow. The
+  list is gone when the app goes to the background; the unlock saves the
+  vault and the line and the list go.
 - **Unlock** (host the QR for another device) and **Scan** (scan another
   device's QR, with the camera; a computer without one can take a picture
   or the clipboard). Mac, Windows and Linux: Unlock and Scan side by side,

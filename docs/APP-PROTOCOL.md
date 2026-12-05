@@ -1473,6 +1473,19 @@ and "Share with <name>?".
   host refused the handshake (an owner device that has not yet learned of
   this member, or a decoy vault's host). Nothing is shown either way.
 
+### Coming back after a session ends
+
+A host advertises under one name while it runs, so a browser reports it
+once. A guest therefore looks again by itself while the host stays
+visible: after a connection or handshake that failed, at 5 s, doubling to
+at most 60 s; and at one of its own hosts every 30 s (Apple) or, when a
+session with it ends, after 5 s if the session held for 30 s, else
+doubling to at most 60 s (Android, Windows, Linux). A connection to a host
+it already has a session or link with is closed at once (one per pair). A
+host that is not one of the device's own is not tried again. So a session
+dropped by a network change, a sleep or an error is back within a minute,
+with no lock, unlock or restart.
+
 ### Opening an automatic session
 
 1. G connects. H→G plain `{"t":"offer","qr":"<SessionInitiator(.sync).qr()>"}`,
@@ -1521,8 +1534,9 @@ host sends it what Get needs, and the log itself catches up at the
 device's next unlock.
 
 1. G→H `{"t":"device_hello","key":"<b64 X9.63 of its quick device key>","seq":<seq of the last device package a Get used, or 0>,"saves":["<b64 inbox item>",...],"blobs":["<blob id or empty>",...],"notes":[{"<key id>":"<b64 sealed note>",...},...],"done":["<inbox item hash>",...],"keys":["<b64 X9.63>",...],"name":"<its device name>","seen":<Unix seconds>,"mine":["<entry id>",...]}`.
-   `saves` is its inbox (at most 256 items), its own saves and those
-   another locked device gave it. `blobs` runs beside `saves`: for a file
+   `saves` is its inbox (at most 256 items, and no more than fit a third
+   of a frame with their notes; the rest follow in `device_more`), its
+   own saves and those another locked device gave it. `blobs` runs beside `saves`: for a file
    save, the id of its blob, else `""`. `done` is its list of saves known
    to be in the vault ("Two locked devices"); an unlocked host ignores it,
    and `name`, `notes` and `keys` too. A device from before this sends none of the three;
@@ -1530,7 +1544,11 @@ device's next unlock.
    saved its main vault, and the ids its locked saves since will have (at
    most 256); left out when not known.
 2. H takes in the saves (`VaultLog.add`, then reconcile, as when an inbox
-   is merged on unlock) and the guest deletes them once H answers. A save
+   is merged on unlock) and the guest deletes them once H answers. If the
+   take-in itself fails (the vault locked meanwhile, or its save failed),
+   H closes the session without answering, here and after a
+   `device_more`, and for a member's `share_hello` sends no package: the
+   guest keeps its saves for the next session. A save
    already in the vault, or already retired there, is skipped without
    failing the others. The guest adds the hash of each save it deleted
    this way to its `done` list.
@@ -1558,10 +1576,16 @@ device's next unlock.
    `seen`, both carry `"news":<n>`, the count of `changed_since(entries,
    seen, mine)` over the vault plus the pending saves whose `saved_at`
    is after `seen` and whose `record` is not in `mine` (SPEC.md 6.26); the
-   guest keeps it for its locked home. While connected, a host whose count
-   changes with nothing else (a pending save came) sends `device_same`
-   with the new `news`, and a guest that already answered once does not
-   answer it again. Both also carry `members`, the vault's phone members
+   guest keeps it for its locked home. With `news` both carry
+   `"changes":["<b64 sealUnsyncedNote(key, note)>",...]`: what those
+   changes are, then what was used on the other devices since `seen`
+   (SPEC.md 6.26), at most 30 and 20, each newest first, sealed to the
+   `key` of the hello. The guest keeps them beside its roster in place of
+   the ones it had (at most 50, each at most 4096 characters), for the
+   `seen` its hello said. While connected, a host whose count or list
+   changes with nothing else (a pending save came, a login was used) sends
+   `device_same` with the new `news` and `changes`, and a guest that
+   already answered once does not answer it again. Both also carry `members`, the vault's phone members
    (`{"id","identity","key"}`, public keys only, at most 64), which the
    guest keeps beside its roster ("A member, while locked").
 4. The guest stores the sealed package beside its main vault, replacing

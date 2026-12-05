@@ -114,6 +114,8 @@ extension SharedContainer {
         let old = rosterJSON()
         if seen {
             j["seen"] = Int(VaultOps.now())
+            // What the other devices changed is in the vault now: its list goes with the count.
+            try? FileManager.default.removeItem(at: newsNotesURL)
         } else if let old {
             for k in ["seen", "mine", "news"] { if let v = old[k] { j[k] = v } }
         }
@@ -174,6 +176,40 @@ extension SharedContainer {
     /// "1 change from your other devices", "2 changes from your other devices" (SPEC.md 6.26).
     static func newsLabel(_ count: Int) -> String {
         count == 1 ? "1 change from your other devices" : "\(count) changes from your other devices"
+    }
+
+    /// With nothing changed, only logins used there: the same line, for the same list.
+    static let usedLabel = "Used on your other devices"
+
+    /// What those changes are, and what was used on the other devices
+    /// (SPEC.md 6.26): the notes an unlocked device sealed to this one's
+    /// key with its count, changes first, each part newest first. Beside
+    /// the roster; gone when the main vault is saved (`saveRoster(seen:)`)
+    /// and with its other files.
+    var newsNotesURL: URL { dir.appendingPathComponent("news.json") }
+
+    /// The most notes one message carries and one look opens.
+    static let newsNotesKept = 50
+
+    /// Replaces the notes kept. They are for the `seen` this device said
+    /// in its hello: kept only while that is still its `seen`.
+    func saveNewsNotes(_ notes: [Data], seen: UInt64) {
+        guard seenAndMine()?.seen == seen else { return }
+        if notes.isEmpty { try? FileManager.default.removeItem(at: newsNotesURL); return }
+        let j: JSON = ["v": 1, "seen": Int(seen), "notes": notes.prefix(Self.newsNotesKept).map { Wire.b64($0) }]
+        guard let data = try? Wire.json(j), (try? Data(contentsOf: newsNotesURL)) != data else { return }
+        do { try data.write(to: newsNotesURL, options: [.atomic, .completeFileProtectionUnlessOpen]) } catch {
+            Log.net("auto: news notes: \(error)")
+        }
+    }
+
+    /// The notes kept, for this device's `seen` as it is now; else none.
+    func newsNotes() -> [Data] {
+        guard let d = try? Data(contentsOf: newsNotesURL), let j = try? Wire.parse(d),
+              (j["v"] as? NSNumber)?.intValue == 1,
+              let seen = (j["seen"] as? NSNumber)?.uint64Value, seenAndMine()?.seen == seen else { return [] }
+        return ((j["notes"] as? [Any]) ?? []).prefix(Self.newsNotesKept)
+            .compactMap { ($0 as? String).flatMap { Data(base64Encoded: $0) } }
     }
 
     /// The main vault's device id, roster and the other devices' tailcat
@@ -258,7 +294,7 @@ extension SharedContainer {
 
     func clearSyncFiles() {
         HeldLog.lock.withLock {
-            for u in [rosterURL, devicePackageURL, deviceSyncURL, peersURL, mainLogURL, inboxLogURL] {
+            for u in [rosterURL, devicePackageURL, deviceSyncURL, peersURL, mainLogURL, inboxLogURL, newsNotesURL] {
                 try? FileManager.default.removeItem(at: u)
             }
             HeldLog.forget(dir)
@@ -529,9 +565,17 @@ extension SharedContainer {
             .map { ($0, (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast) }
             .sorted { $0.1 < $1.1 }
         var out: [(url: URL, item: Data)] = []
+        // One message's worth (every item, when all are asked for): a frame
+        // holds `Wire.maxFrame` bytes, the items go as base64 with their
+        // notes beside them, and a hello too big to send would fail at
+        // every session. The rest follow in `device_more`.
+        var room = limit == Int.max ? Int.max : Wire.maxFrame / 3
         for (f, _) in files {
             guard out.count < limit, let d = try? Data(contentsOf: f), d.count > prefix.count,
                   d.prefix(prefix.count) == prefix, d.count - prefix.count <= ShareOps.maxSave else { continue }
+            let cost = d.count + 2048
+            if cost > room, !out.isEmpty { break }
+            room -= min(room, cost)
             out.append((f, d))
         }
         return out
@@ -1006,6 +1050,55 @@ func newsFor(_ c: VaultContents, seen: UInt64, mine: [String]) -> Int {
         + c.pending.filter { $0.savedAt > seen && !mineSet.contains($0.record) }.count
 }
 
+/// What `newsFor` counts, as notes for the locked device's home, and the
+/// logins used on the other devices since `seen` (SPEC.md 6.26): site,
+/// username, what happened and when; never a password. Changes first, each
+/// part newest first. The device's own saves (`mine`) are in neither.
+enum NewsNotes {
+    static let maxChanges = 30
+    static let maxUsed = 20
+
+    static func of(_ c: VaultContents, seen: UInt64, mine: [String]) -> [UnsyncedNote] {
+        let mineSet = Set(mine)
+        let changed = c.entries.filter { $0.isLive && $0.updatedAt > seen && !mineSet.contains($0.id) }
+        var changes = changed.map { e -> UnsyncedNote in
+            var n = SharedContainer.note(e)
+            // Made before `seen` and changed since: an edit, whatever it is.
+            if e.createdAt <= seen { n.kind = "edit" }
+            n.at = e.updatedAt
+            return n
+        }
+        // A save waiting for review there: a member's edit, a locked device's change to a login.
+        changes += c.pending.filter { $0.savedAt > seen && !mineSet.contains($0.record) }.map {
+            UnsyncedNote(site: Sites.lookupHost($0.host) ?? $0.host, username: $0.username, kind: "review", at: $0.savedAt)
+        }
+        changes.sort { $0.at > $1.at }
+        // Used, not changed: a change is listed once, as the change.
+        let skip = Set(changed.map(\.id)).union(mineSet)
+        let live = Dictionary(c.entries.filter(\.isLive).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let used = c.lastUsed.filter { $0.usedAt > seen && !skip.contains($0.id) }
+            .sorted { $0.usedAt > $1.usedAt }
+            .compactMap { u -> UnsyncedNote? in
+                guard let e = live[u.id] else { return nil }
+                var n = SharedContainer.note(e)
+                n.kind = "used"
+                n.at = u.usedAt
+                return n
+            }
+        return Array(changes.prefix(maxChanges)) + Array(used.prefix(maxUsed))
+    }
+
+    /// What tells one list from another, without sealing it.
+    static func signature(_ notes: [UnsyncedNote]) -> String {
+        notes.map { "\($0.kind)\u{0}\($0.site)\u{0}\($0.username)\u{0}\($0.at)" }.joined(separator: "\u{1}")
+    }
+
+    /// Each sealed to the locked device's quick key; one that fails is left out.
+    static func seal(_ notes: [UnsyncedNote], to key: Data) -> [String] {
+        notes.compactMap { n in (try? sealUnsyncedNote(deviceKey: key, note: n)).map { Wire.b64($0) } }
+    }
+}
+
 // MARK: - host
 
 /// The automatic-sync host of one unlocked vault (docs/APP-PROTOCOL.md
@@ -1237,12 +1330,28 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
             var news: JSON = ["members": KeptMember.of(contents).map(\.json),
                               // And the shared logins with a code, for a member's ask while locked.
                               "codeLogins": CodeAsks.codeLogins(contents).sorted()]
-            if let seenAt { news["news"] = newsFor(contents, seen: seenAt, mine: mine) }
+            // What those changes are, and what was used on the other devices:
+            // sealed to its key as each message goes (a seal is never the
+            // same twice, so what is compared is the list itself).
+            var listed: [UnsyncedNote] = []
+            if let seenAt {
+                news["news"] = newsFor(contents, seen: seenAt, mine: mine)
+                listed = NewsNotes.of(contents, seen: seenAt, mine: mine)
+                news["changesSig"] = NewsNotes.signature(listed)
+            }
+            let notes = listed
+            let compared = news
+            /// `news` as it goes on the wire.
+            let wire = { () -> JSON in
+                var w = compared
+                if w.removeValue(forKey: "changesSig") != nil { w["changes"] = NewsNotes.seal(notes, to: key) }
+                return w
+            }
             if !first, sent.value == now {
-                // Only the count changed (a pending save came), or the members: `device_same` with them.
+                // Only the count changed (a pending save came), the list, or the members: `device_same` with them.
                 if answer || lastNews.value != NSDictionary(dictionary: news) {
                     lastNews.value = NSDictionary(dictionary: news)
-                    send(["t": "device_same"].merging(news) { a, _ in a })
+                    send(["t": "device_same"].merging(wire()) { a, _ in a })
                 }
                 return
             }
@@ -1250,7 +1359,7 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
             if first, let last, last.seq == held, last.contents == now {
                 sent.value = now
                 lastNews.value = NSDictionary(dictionary: news)
-                send(["t": "device_same"].merging(news) { a, _ in a })
+                send(["t": "device_same"].merging(wire()) { a, _ in a })
                 return
             }
             do {
@@ -1262,7 +1371,7 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
                 sent.value = now
                 self.lock.withLock { self.lastSent[id] = (seq, now) }
                 lastNews.value = NSDictionary(dictionary: news)
-                send(["t": "device_package", "package": Wire.b64(sealed)].merging(news) { a, _ in a })
+                send(["t": "device_package", "package": Wire.b64(sealed)].merging(wire()) { a, _ in a })
             } catch {
                 Log.net("auto: device package: \(error)")
                 session.close()
@@ -1316,7 +1425,12 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
                 // Saves the guest made after its hello: taken in, then
                 // answered so it lets them go. Their files are asked for.
                 guard answered.value == true, !device.isLocked else { return true }
-                do { try await self?.takeSaves(m) } catch { Log.net("auto: more saves: \(error)") }
+                // Not taken in: no answer, so the guest keeps them (it deletes what an answer follows).
+                do { try await self?.takeSaves(m) } catch {
+                    Log.net("auto: more saves: \(error)")
+                    session.close()
+                    return false
+                }
                 let named = Set(((m["blobs"] as? [Any]) ?? []).compactMap { $0 as? String })
                 pieces.want(Array(await vault.missing).filter { named.contains($0) })
                 push(false, true)
@@ -1551,6 +1665,12 @@ final class AutoSyncGuest: @unchecked Sendable {
     /// Seconds before a guest tries a host again (see `connect`).
     static let retryShort: UInt64 = 5
     static let retryRefused: UInt64 = 30
+    /// One of this device's hosts: looked at again after this long while it
+    /// stays visible. A session that ended (a network blip, a sleep, an
+    /// error) leaves the host advertising under the same name, so nothing
+    /// would find it again; with a session still open the new connection
+    /// is closed at once (one per pair).
+    static let recheck: UInt64 = 30
 
     /// One host seen: connect, open the session, and keep it if it stays
     /// open. Nothing is shown for a failure. Returns the seconds to wait
@@ -1614,7 +1734,7 @@ final class AutoSyncGuest: @unchecked Sendable {
                                    peerName: "auto")
             let host = ch.session.peerIdentity()
             // Already in a session with that device by the other way: one per pair.
-            if isConnected(to: host) { ch.close(); return nil }
+            if isConnected(to: host) { ch.close(); return Self.recheck }
             if let own, let hostId = own.roster.id(of: host), hostId != own.device {
                 // A pin from before the ML-DSA keys: the whole identity now,
                 // beside the roster (and in the slot, if unlocked).
@@ -1628,10 +1748,12 @@ final class AutoSyncGuest: @unchecked Sendable {
                 ch.close()
             }
         } catch {
+            // The connection or the handshake failed: again shortly.
             Log.net("auto: \(error)")
             conn.close()
+            return Self.retryShort
         }
-        return nil
+        return Self.recheck
     }
 
     /// Nil: a session with `host` is open already (the other way got there first).
@@ -1694,7 +1816,10 @@ final class AutoSyncGuest: @unchecked Sendable {
         dh["key"] = Wire.b64(ctx.ownKey)
         dh["seq"] = main.usedDeviceSeq
         dh["name"] = ctx.name
-        if let s = main.seenAndMine() { dh["seen"] = Int(s.seen); dh["mine"] = s.mine }
+        let seenNow = main.seenAndMine()
+        if let s = seenNow { dh["seen"] = Int(s.seen); dh["mine"] = s.mine }
+        /// The `seen` this hello said: the host's list of changes is for it.
+        let helloSeen = seenNow?.seen
         do {
             try ch.send(hello)
             try ch.send(dh)
@@ -1764,6 +1889,12 @@ final class AutoSyncGuest: @unchecked Sendable {
                 main.keepCodeLogins(from: m["codeLogins"])
                 // What the other devices changed that this one has not seen (SPEC.md 6.26).
                 if let n = (m["news"] as? NSNumber)?.intValue { main.saveNews(min(max(n, 0), 1_000_000)) }
+                // And what they are, with what was used there: for the `seen` this hello said.
+                if let seen = helloSeen, let list = m["changes"] as? [Any] {
+                    main.saveNewsNotes(list.prefix(SharedContainer.newsNotesKept).compactMap {
+                        ($0 as? String).flatMap { $0.count <= 4096 ? Data(base64Encoded: $0) : nil }
+                    }, seen: seen)
+                }
                 // A new count alone (a pending save came) is not answered again.
                 if m.t == "device_same", !first, m["news"] != nil { events(.synced); return true }
                 session.send(["t": "device_done"])

@@ -138,7 +138,7 @@ fun LockedHome(s: Screen.Home, state: UiState, a: DesktopActions) {
                         // Saves made while locked that have not joined the vault yet; a click lists them.
                         if (state.unsynced > 0 && !usingGet) UnsyncedLabel(state.unsynced, a)
                         // What the other devices changed since this computer last had the vault; a click unlocks.
-                        if (state.news > 0 && !usingGet) NewsLabel(state.news, a)
+                        if (state.news != 0 && !usingGet) NewsLabel(state.news, a)
                         GetRow(site, { site = it }, get, showingResult, usingGet, a, state.getting, state.hasOwnVault)
                     }
                 }
@@ -206,10 +206,10 @@ fun LockedHome(s: Screen.Home, state: UiState, a: DesktopActions) {
 
 // -------------------------------------------------------- unsynced changes
 
-/** "2 changes from your other devices" (SPEC.md 6.26): quiet, under the unsynced label; a click unlocks. */
+/** "2 changes from your other devices" (SPEC.md 6.26): quiet, under the unsynced label; a click lists them. */
 @Composable
 private fun NewsLabel(count: Int, a: DesktopActions) {
-    Small(newsLabel(count), { a.startUnlock() }, Modifier.testTag("news"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Small(newsLabel(count), { a.openNews() }, Modifier.testTag("news"), color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** "3 unsynced changes" above the Get field, only while there are some. A click asks for the user check and opens the list. */
@@ -240,6 +240,7 @@ fun unsyncedSharedLines(from: String, folder: Boolean): List<String> =
 /** The list behind the label: what was saved (never a password), then how it syncs. */
 @Composable
 fun UnsyncedScreen(s: Screen.Unsynced, state: UiState, a: DesktopActions) {
+    s.news?.let { NewsScreen(it, a); return }
     val own = s.list.changes.filter { !it.shared }
     val shared = s.list.changes.filter { it.shared }
     BarPage(title = "Unsynced changes", leading = { BackArrow(a) }) {
@@ -261,8 +262,33 @@ fun UnsyncedScreen(s: Screen.Unsynced, state: UiState, a: DesktopActions) {
     }
 }
 
+/** The list behind "changes from your other devices": what changed there, what was used there (never a password), and the unlock. */
 @Composable
-private fun UnsyncedGroup(changes: List<UnsyncedChange>, lines: List<String>) {
+private fun NewsScreen(list: com.vulti.engine.NewsList, a: DesktopActions) {
+    BarPage(title = "From your other devices", leading = { BackArrow(a) }) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Gutter).padding(bottom = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (list.changes.isNotEmpty()) {
+                Hint("Changed")
+                UnsyncedGroup(list.changes, emptyList(), quiet = true)
+                if (list.more > 0) Hint("and ${list.more} more")
+            } else if (list.more > 0) Hint(newsLabel(list.more))
+            if (list.used.isNotEmpty()) {
+                Hint("Used")
+                UnsyncedGroup(list.used, emptyList(), quiet = true)
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Hint("These are in your vault on the other devices.")
+                Hint("Unlock to have them here.")
+            }
+            Word("Unlock", { a.startUnlock() })
+        }
+    }
+}
+
+/** [quiet]: already in the vault, on another device: nothing waits, so no amber. */
+@Composable
+private fun UnsyncedGroup(changes: List<UnsyncedChange>, lines: List<String>, quiet: Boolean = false) {
     val now = LocalEnv.current.now()
     VCard(Modifier.widthIn(max = 520.dp)) {
         changes.forEachIndexed { i, c ->
@@ -276,7 +302,8 @@ private fun UnsyncedGroup(changes: List<UnsyncedChange>, lines: List<String>) {
                 }
                 Column(Modifier.padding(start = 12.dp), horizontalAlignment = Alignment.End) {
                     if (c.site != null) {
-                        Text(c.what, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = reviewAmber)
+                        Text(c.what, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                            color = if (quiet) MaterialTheme.colorScheme.onSurfaceVariant else reviewAmber)
                     }
                     // A copy without its note: when it came here, not when it was saved.
                     if (c.atMs > 0) Text(if (c.kind == "carried") "Came ${ago(c.atMs, now)}" else ago(c.atMs, now), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

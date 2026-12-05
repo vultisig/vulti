@@ -83,6 +83,12 @@ interface AutoSyncListener {
 
 /** How long a member's ask for a code stays open (SPEC.md 6.30). */
 const val ASK_MS = 120_000L
+
+/** A session that lasted this long held: the next try after it ends comes at the shortest wait. */
+internal const val SESSION_HELD_MS = 30_000L
+
+/** The longest wait before a local host still advertising is tried again. */
+internal const val MAX_AGAIN_MS = 60_000L
 /** How many asks a member may make of one owner device in an hour; more are dropped. */
 internal const val ASKS_PER_HOUR = 10
 
@@ -318,14 +324,43 @@ class AutoSync(
             connecting.add(inst.name)
         }
         thread(name = "vulti-auto-guest", isDaemon = true) {
+            val run = GuestRun()
+            val began = System.nanoTime()
             try {
-                guest(gen, retry = { delay -> retryLater(inst, gen, delay) }) {
+                guest(gen, retry = { delay -> run.retried = true; retryLater(inst, gen, delay) }, run = run) {
                     try { FrameConnection.connect(inst.address) } catch (_: Exception) { null }
                 }
             } catch (t: Throwable) { note("guest: ${t::class.java.simpleName}") }
-            finally { connecting.remove(inst.name) }
+            finally {
+                connecting.remove(inst.name)
+                // The connection failed, or a session with one of ours ended (a network blip, a sleep, an
+                // error): the host still advertises the same name, so nothing would find it again. Try
+                // again while it is there, sooner after a session that held, never faster than the retry
+                // time and at most once a minute.
+                if (!run.retried && (run.ours || (run.tried && !run.connected))) {
+                    val held = (System.nanoTime() - began) / 1_000_000 >= SESSION_HELD_MS
+                    val n = if (held) 0 else (again[inst.name] ?: 0)
+                    again[inst.name] = (n + 1).coerceAtMost(8)
+                    retryLater(inst, gen, (config.autoRetryMs shl n.coerceAtMost(4)).coerceAtMost(maxOf(config.autoRetryMs, MAX_AGAIN_MS)))
+                }
+            }
         }
     }
+
+    /** What one guest connection came to, for [found]'s retry. */
+    private class GuestRun {
+        /** A connection was tried (this device has someone to sync with). */
+        @Volatile var tried = false
+        /** The connection opened. */
+        @Volatile var connected = false
+        /** The host is one of this device's own (pinned). */
+        @Volatile var ours = false
+        /** A retry is already set. */
+        @Volatile var retried = false
+    }
+
+    /** How many times in a row each instance was tried again without a session that held. */
+    private val again = ConcurrentHashMap<String, Int>()
 
     /** The local instances seen, by name, for [seeAgain]. */
     private val instances = ConcurrentHashMap<String, SyncInstance>()
@@ -340,7 +375,7 @@ class AutoSync(
         again.forEach { found(it) }
     }
 
-    private fun lost(name: String) { synchronized(lock) { seen.remove(name); instances.remove(name) } }
+    private fun lost(name: String) { synchronized(lock) { seen.remove(name); instances.remove(name); again.remove(name) } }
 
     /**
      * The tailcat addresses to dial, by session key: the vault's other
@@ -402,7 +437,8 @@ class AutoSync(
         thread(name = "vulti-auto-retry", isDaemon = true) {
             Thread.sleep(delayMs)
             synchronized(lock) {
-                if (!running || gen != generation || !seen.remove(inst.name)) return@thread
+                // Connected or connecting again meanwhile ([seeAgain]): that connection sets its own retry.
+                if (!running || gen != generation || inst.name in connecting || !seen.remove(inst.name)) return@thread
             }
             found(inst)
         }
@@ -1484,7 +1520,8 @@ class AutoSync(
                     // Saves the guest made after its hello: taken in, then answered so it lets them go.
                     val k = key ?: return
                     if (!answered || session.isLocked) return
-                    takeSaves(m)
+                    // Not taken in (the vault locked, or its save failed): no answer, so the guest keeps them.
+                    if (!takeSaves(m)) { finish(); return }
                     sendPackage(k, sent[hex(k)]?.first ?: 0, onlyIfChanged = false)
                 }
                 "device_done" -> {
@@ -1506,7 +1543,8 @@ class AutoSync(
                 seen = at to strings(h["mine"]).take(MINE_KEPT).toSet()
             }
             flushEarly()
-            takeSaves(h)
+            // Not taken in (the vault locked, or its save failed): no answer, so the guest keeps them.
+            if (!takeSaves(h)) { finish(); return }
             sendPackage(k, heldSeq(h), onlyIfChanged = false)
             answered = true
         }
@@ -1515,8 +1553,11 @@ class AutoSync(
          * The guest's saves, from its `device_hello` or a later `device_more`:
          * a member's, carried by the guest, join through the member checks;
          * the vault's own as at an unlock. The files among them are asked for.
+         * False: the vault did not take them (a save the log refuses is not
+         * that: it is skipped). The guest deletes what an answer follows, so
+         * none may follow.
          */
-        private fun takeSaves(h: JsonObject) {
+        private fun takeSaves(h: JsonObject): Boolean {
             val raw = (h["saves"] as? List<*>).orEmpty().take(MAX_SHARE_SAVES)
             val members = strings(h["members"])
             val mark = Vaults.inboxMark(session.vaultBytes)
@@ -1528,11 +1569,14 @@ class AutoSync(
                 if (members.getOrNull(i).isNullOrEmpty()) own += item
                 else if (item.size > mark.size && mark.indices.all { j -> item[j] == mark[j] }) forMembers += item.copyOfRange(mark.size, item.size)
             }
-            try { session.takeInInbox(own) } catch (_: Exception) {}
-            if (forMembers.isNotEmpty()) try { session.takeIn(forMembers) } catch (_: Exception) {}
+            try {
+                session.takeInInbox(own)
+                if (forMembers.isNotEmpty()) session.takeIn(forMembers)
+            } catch (_: Exception) { return false }
             // The files among them: their blobs are on the guest only.
             val named = strings(h["blobs"]).toHashSet()
             try { pipe.want(session.missingBlobs().filter { it in named }) } catch (_: Exception) {}
+            return true
         }
 
         /** The records that came before the vault was ready, once it is. */
@@ -1564,18 +1608,25 @@ class AutoSync(
             val last = sent[id]
             // How many changes the guest has not seen (SPEC.md 6.26): sent beside the package, in the session only.
             // And the vault's phone members, public keys only, so the guest lets them in while locked.
+            // What those changes are, and what was used on the other devices: sealed to its key as each
+            // message goes (a seal is never the same twice, so what is compared is the list itself).
+            val notes = seen?.let { (at, mine) -> try { newsNotesFor(session.contents, at, mine) } catch (_: Exception) { null } }
             val news = (seen?.let { (at, mine) -> try { mapOf("news" to newsFor(session.contents, at, mine)) } catch (_: Exception) { null } } ?: emptyMap()) +
+                (if (notes == null) emptyMap() else mapOf("changesSig" to notes.joinToString("\u0001") { "${it.kind}\u0000${it.site}\u0000${it.username}\u0000${it.at}" })) +
                 mapOf("members" to keptMembers(session).map { it.toJson() }) +
                 // And which shared logins have a code (hashes only), for a member's ask while locked (SPEC.md 6.30).
                 mapOf("codeLogins" to codeLoginHashes(session))
+            /** [news] as it goes on the wire. */
+            fun wire(): Map<String, Any?> = if (notes == null) news else (news - "changesSig") +
+                mapOf("changes" to notes.mapNotNull { n -> try { B64.encode(sealUnsyncedNote(k, n)) } catch (_: Exception) { null } })
             if (last != null && last.second == now) {
-                if (onlyIfChanged) { if (news.isNotEmpty() && news != lastNews) { send(mapOf("t" to "device_same") + news); lastNews = news }; return }
-                if (guestSeq == last.first) { send(mapOf("t" to "device_same") + news); lastNews = news; return }
+                if (onlyIfChanged) { if (news.isNotEmpty() && news != lastNews) { send(mapOf("t" to "device_same") + wire()); lastNews = news }; return }
+                if (guestSeq == last.first) { send(mapOf("t" to "device_same") + wire()); lastNews = news; return }
             }
             val seq = maxOf(nowSeconds(), guestSeq + 1, (last?.first ?: 0L) + 1)
             // The guest's piece of each code, never a whole one (SPEC.md 6.23).
             val sealed = sealDevicePackage(k, DevicePackage(vaultMark(session.vaultBytes), seq.toULong(), session.codePieces(entries, gid), recent))
-            send(mapOf("t" to "device_package", "package" to B64.encode(sealed)) + news)
+            send(mapOf("t" to "device_package", "package" to B64.encode(sealed)) + wire())
             lastNews = news
             sent[id] = seq to now
         }
@@ -1625,7 +1676,8 @@ class AutoSync(
             }
             if (peer.size > known.identity.size && Pins.valid(peer)) try { session.updateMemberIdentity(known.id, peer) } catch (_: Exception) {}
             member = known
-            try { session.takeIn(decodeAll(h["saves"]).filter { it.size <= MAX_SHARE_SAVE }) } catch (_: Exception) {}
+            // Not taken in (the vault locked, or its save failed): no package, so the member keeps its saves.
+            try { session.takeIn(decodeAll(h["saves"]).filter { it.size <= MAX_SHARE_SAVE }) } catch (_: Exception) { finish(); return }
             sendShare(heldSeq(h))
             (h["asks"] as? List<*>).orEmpty().take(8).forEach { takeAsk(it, known.id, known.name, this, session) }
         }
@@ -1657,7 +1709,7 @@ class AutoSync(
      * (local instances only; tailcat addresses are dialed again by
      * [startDialing]).
      */
-    private fun guest(gen: Int, retry: ((Long) -> Unit)?, connect: () -> FrameConnection?) {
+    private fun guest(gen: Int, retry: ((Long) -> Unit)?, run: GuestRun? = null, connect: () -> FrameConnection?) {
         // A QR session comes first: wait for it to end.
         while (paused && running && gen == generation) Thread.sleep(200)
         if (!running || gen != generation) return
@@ -1679,7 +1731,9 @@ class AutoSync(
         val pinned = ownPeers + (m?.pinned() ?: emptyList()).filter { k -> ownPeers.none { Pins.same(it, k) } }
         if (pinned.isEmpty()) return
 
+        run?.tried = true
         val c = connect() ?: return
+        run?.connected = true
         val closeIt: () -> Unit = { c.close() }
         guestEnds.add(closeIt)
         var token: Any? = null
@@ -1705,6 +1759,7 @@ class AutoSync(
             if (info.purpose != SessionPurpose.SYNC) return
             // Both sides pin: a host that is not ours is not even answered.
             if (pinned.none { Pins.same(it, info.identity) }) return
+            run?.ours = true
             hostId = if (owner) ownRoster.entries.firstOrNull { Pins.same(it.value, info.identity) }?.key ?: 0 else 0
             val asOwner = hostId != 0 && hostId != myId
             if (asOwner && unlocked != null) {
@@ -1836,7 +1891,9 @@ class AutoSync(
             val (ids, first) = carrier.first()
             sentIds = ids
             // When this device last saved the vault, and its own saves since: the host counts what is new to it (SPEC.md 6.26).
-            val seen = vaults.seenAndMine()?.let { (at, mine) -> mapOf("seen" to at, "mine" to mine) } ?: emptyMap()
+            val seenNow = vaults.seenAndMine()
+            helloSeen = seenNow?.first
+            val seen = seenNow?.let { (at, mine) -> mapOf("seen" to at, "mine" to mine) } ?: emptyMap()
             send(mapOf("t" to "device_hello", "key" to B64.encode(deviceKey!!()), "seq" to vaults.deviceSeq()) + (first - "t") + seen)
             // What this device holds of the log: the host sends what it lacks, into the inbox log.
             records.announce()
@@ -1849,9 +1906,17 @@ class AutoSync(
                 vaults.keepMembers(main, l.take(MAX_KEPT_MEMBERS).mapNotNull { KeptMember.from(it) },
                     (m["codeLogins"] as? List<*>)?.filterIsInstance<String>()?.filter { it.length == 64 })
             } catch (_: Exception) {} }
+            // And what they are, with what was used there: for the `seen` this hello said.
+            val at = helloSeen
+            if (at != null) (m["changes"] as? List<*>)?.let { l ->
+                try { vaults.saveNewsNotes(l.filterIsInstance<String>(), at) } catch (_: Exception) {}
+            }
             val n = (m["news"] as? Number)?.takeIf { it !is Double }?.toLong() ?: return
             try { vaults.saveNews(n.coerceIn(0, 1_000_000).toInt()) } catch (_: Exception) {}
         }
+
+        /** The `seen` this session's hello said: the host's list of changes is for it. */
+        private var helloSeen: Long? = null
 
         /** The host answered (a package or `device_same`) at least once. */
         private var answeredOnce = false

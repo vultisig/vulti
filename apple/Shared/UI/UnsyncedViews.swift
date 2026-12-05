@@ -11,10 +11,10 @@ struct UnsyncedLabel: View {
     var body: some View {
         VStack(spacing: 2) {
             label
-            // What the other devices changed since this one last had the vault (SPEC.md 6.26); a tap unlocks.
-            if model.hasMain, model.newsCount > 0 {
-                Button { model.askUnlock() } label: {
-                    Text(SharedContainer.newsLabel(model.newsCount))
+            // What the other devices changed since this one last had the vault, or used (SPEC.md 6.26); a tap lists it.
+            if model.hasMain, model.newsCount > 0 || model.newsNotes > 0 {
+                Button { model.showNews() } label: {
+                    Text(model.newsCount > 0 ? SharedContainer.newsLabel(model.newsCount) : SharedContainer.usedLabel)
                         .font(.callout)
                         .foregroundStyle(Palette.onSurfaceVariant)
                         .frame(minHeight: 28)
@@ -141,9 +141,74 @@ struct UnsyncedSheet: View {
     }
 }
 
+/// The list behind "changes from your other devices": what was added or
+/// edited there, then what was used there (never a password), and the
+/// unlock that brings it into this device's vault.
+struct NewsSheet: View {
+    @ObservedObject var model: AppModel
+    let list: NewsList
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 18) {
+                    Text("From your other devices")
+                        .font(.title2.weight(.semibold))
+                        .foregroundStyle(Palette.onSurface)
+                        .padding(.top, 8)
+                    if !list.changes.isEmpty {
+                        group("Changed", list.changes)
+                        if list.more > 0 { Hint("and \(list.more) more") }
+                    } else if list.more > 0 {
+                        Hint(SharedContainer.newsLabel(list.more))
+                    }
+                    if !list.used.isEmpty { group("Used", list.used) }
+                    VStack(spacing: 2) {
+                        Hint("These are in your vault on the other devices.")
+                        Hint("Unlock to have them here.")
+                    }
+                    Button("Unlock") {
+                        dismiss()
+                        Task { @MainActor in model.askUnlock() }
+                    }
+                    .buttonStyle(WordStyle())
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 16)
+            }
+            Primary("Done") { dismiss() }
+                .keyboardShortcut(.defaultAction)
+                .padding(.vertical, 16)
+        }
+        .background(Palette.surface)
+        #if os(macOS)
+        .frame(width: 400, height: 560)
+        #else
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+        #endif
+    }
+
+    private func group(_ title: String, _ rows: [UnsyncedChange]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Palette.onSurfaceVariant).padding(.horizontal, 6)
+            VStack(spacing: 0) {
+                ForEach(Array(rows.enumerated()), id: \.element.id) { i, c in
+                    if i > 0 { Divider().overlay(Palette.outlineVariant).padding(.horizontal, 16) }
+                    UnsyncedRow(change: c, quiet: true)
+                }
+            }
+            .background(Palette.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 16))
+        }
+    }
+}
+
 /// One change: the site and username, what it was, and when.
 struct UnsyncedRow: View {
     let change: UnsyncedChange
+    /// Already in the vault, on another device: nothing waits, so no amber.
+    var quiet = false
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -159,7 +224,8 @@ struct UnsyncedRow: View {
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 2) {
                 if change.site != nil || change.kind == "carried" {
-                    Text(change.what).font(.callout.weight(.medium)).foregroundStyle(Palette.review)
+                    Text(change.what).font(.callout.weight(.medium))
+                        .foregroundStyle(quiet ? Palette.onSurfaceVariant : Palette.review)
                 }
                 // A copy without its note: when it came here, not when it was saved.
                 Text(change.kind == "carried" ? "Came \(change.at.ago)" : change.at.ago)

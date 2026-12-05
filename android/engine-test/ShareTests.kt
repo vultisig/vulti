@@ -466,6 +466,14 @@ fun autoSyncTest(net: LocalNet) {
     check(c.vaults.unsyncedCount() == 0 && c.store.noteCount == 0, "auto: the hand-over took the notes too: nothing is unsynced")
     check(eventually { c.vaults.news() == 1 },
         "news: the package says one change from the other devices: the login added on A, not C's own save (${c.vaults.news()})")
+    // What that change is: a note sealed to C's quick key, listed under one approval.
+    check(eventually { c.vaults.newsNotes().isNotEmpty() } && c.vaults.newsShown() == 1, "news: and C keeps a note of what changed")
+    check(throws<NotApprovedException> { c.quick.news() }, "news: the list needs an approval")
+    c.biometrics()
+    val newsList = c.quick.news()
+    check(newsList.changes.size == 1 && newsList.changes[0].kind == "add" && newsList.changes[0].site != null
+        && newsList.changes.none { it.site == "locked.example" } && newsList.used.none { it.site == "locked.example" } && newsList.more == 0,
+        "news: the list names the login added on A, not C's own save (${newsList.changes.map { "${it.site} ${it.what}" }})")
     check(eventually { a.entries().any { it.host == "locked.example" && it.password == "l0cked" } && b.entries().any { it.host == "locked.example" } },
         "auto: its locked save joined the vault on both unlocked phones")
     check(a.liveAutoLinks().isEmpty() && b.liveAutoLinks().isEmpty(), "auto: the QR link between A and B stays the only link between them")
