@@ -209,6 +209,7 @@ class DemoActivity : ComponentActivity(), Detached {
         override fun setInDecoy(id: String, on: Boolean) {
             state = state.copy(decoyIds = if (on) state.decoyIds + id else state.decoyIds - id, openDialog = null)
         }
+        override fun setDecoyRetired(on: Boolean) { state = state.copy(decoyRetired = on) }
         override fun setAutoLock(minutes: Int) { state = state.copy(autoLockMinutes = minutes) }
         override fun setRemindUnsynced(on: Boolean) { state = state.copy(remindUnsynced = on) }
         override fun deleteVault() { stack.clear(); state = demoState(if (state.hasMain) "home-novault" else "home") }

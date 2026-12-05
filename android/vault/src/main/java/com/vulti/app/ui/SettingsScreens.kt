@@ -121,6 +121,7 @@ internal fun SettingsScreen(state: UiState, a: Actions) {
             AutofillRow()
             BreachCheckRow(state.breachCheck, a)
             SharingSection(state, a)
+            DecoySection(state, a)
             SectionHeader("This vault")
             ListItem(
                 headlineContent = { Text("Name") },
@@ -232,6 +233,18 @@ internal fun ActivityScreen(state: UiState, a: Actions) {
             }
         }
     }
+}
+
+/** Settings, Decoy (APP-UI.md "Decoy vault"): the same in the decoy vault, on its own record. */
+@Composable
+private fun DecoySection(state: UiState, a: Actions) {
+    SectionHeader("Decoy")
+    ListItem(
+        headlineContent = { Text("Use retired logins as decoy") },
+        supportingContent = { Text("The decoy vault also shows every retired login.") },
+        trailingContent = { Switch(checked = state.decoyRetired, onCheckedChange = null) },
+        modifier = Modifier.selectable(selected = state.decoyRetired, role = Role.Switch) { a.setDecoyRetired(!state.decoyRetired) }.padding(horizontal = 8.dp),
+    )
 }
 
 /** Settings, Sharing (APP-UI.md "Sharing"): the same in the decoy vault, on what the decoy holds. */

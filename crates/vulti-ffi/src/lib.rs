@@ -2696,13 +2696,28 @@ impl UnlockedVault {
             let note: DecoyNote = serde_json::from_str(&e.notes).ok()?;
             let live: std::collections::BTreeSet<&str> =
                 got.entries.iter().map(|e| e.id.as_str()).collect();
+            let ids: Vec<String> = note
+                .ids
+                .into_iter()
+                .filter(|id| live.contains(id.as_str()))
+                .collect();
+            // "Use retired logins as decoy": every retired login shows too.
+            let mut shown = ids.clone();
+            if note.retired {
+                let retired: Vec<String> = got
+                    .entries
+                    .iter()
+                    .filter(|r| r.retired_at != 0 && !r.deleted && r.file.is_none())
+                    .filter(|r| !ids.contains(&r.id))
+                    .map(|r| r.id.clone())
+                    .collect();
+                shown.extend(retired);
+            }
             Some(DecoyState {
                 vault: note.vault,
-                ids: note
-                    .ids
-                    .into_iter()
-                    .filter(|id| live.contains(id.as_str()))
-                    .collect(),
+                ids,
+                retired: note.retired,
+                shown,
                 created_at: e.created_at,
                 updated_at: e.updated_at,
             })
@@ -3155,6 +3170,9 @@ struct DecoyNote {
     #[serde(with = "hex_bytes")]
     vault: Vec<u8>,
     ids: Vec<String>,
+    /// "Use retired logins as decoy". Absent in records from before it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    retired: bool,
 }
 
 mod hex_bytes {
@@ -3175,10 +3193,21 @@ mod hex_bytes {
 pub struct DecoyState {
     /// `Vault.to_bytes()` of the decoy vault: the same on every device.
     pub vault: Vec<u8>,
-    /// Ids of the live entries that also show in the decoy vault.
+    /// Ids of the live entries the user chose for the decoy vault ("Show in
+    /// decoy"). Change these, never `shown`, and save with `decoy_entry`.
     pub ids: Vec<String>,
     pub created_at: u64,
     pub updated_at: u64,
+    /// Settings, "Use retired logins as decoy": the decoy vault also shows
+    /// every retired login (SPEC.md 6.12), as a login in use there.
+    #[uniffi(default = false)]
+    pub retired: bool,
+    /// What the decoy vault shows: `ids`, then, with `retired`, every
+    /// retired login. Read only (`reconcile` fills it; `decoy_entry`
+    /// ignores it). Copy these into the decoy, its quick store and its
+    /// activity marks, each with `retired_at` 0.
+    #[uniffi(default = [])]
+    pub shown: Vec<String>,
 }
 
 /// The record that stores `state` in the real vault. Save it like any
@@ -3190,6 +3219,7 @@ pub fn decoy_entry(state: DecoyState) -> Result<Entry> {
     let notes = serde_json::to_string(&DecoyNote {
         vault: state.vault,
         ids: state.ids,
+        retired: state.retired,
     })
     .map_err(|e| VultiError::Malformed {
         reason: e.to_string(),
@@ -4571,6 +4601,12 @@ impl QuickKeyMemo {
         Arc::new(Self::default())
     }
 
+    /// A separate memo with the same answers. A rebuild keeps only the
+    /// answers it used, so a rebuild of part of the sites (the decoy's
+    /// store) is given a copy, and this memo still answers every site.
+    pub fn copy(&self) -> Arc<Self> {
+        Arc::new(Self(Mutex::new(self.lock().clone())))
+    }
     /// Answers remembered (tests).
     pub fn count(&self) -> u64 {
         self.lock().len() as u64
@@ -5779,3 +5815,37 @@ mod big_vault_tests;
 mod shared_tests;
 #[cfg(test)]
 mod v3_tests;
+
+#[cfg(test)]
+mod decoy_note_tests {
+    use super::*;
+
+    fn note(e: &Entry) -> DecoyNote {
+        serde_json::from_str(&e.notes).unwrap()
+    }
+
+    fn state(retired: bool) -> DecoyState {
+        DecoyState {
+            vault: vec![1, 2],
+            ids: vec!["a".into()],
+            retired,
+            shown: vec!["a".into(), "r".into()],
+            created_at: 1,
+            updated_at: 2,
+        }
+    }
+
+    #[test]
+    fn use_retired_logins_as_decoy_is_kept_in_the_record_and_shown_is_not() {
+        let on = decoy_entry(state(true)).unwrap();
+        assert!(note(&on).retired);
+        assert_eq!(note(&on).ids, vec!["a".to_string()]);
+        assert!(!on.notes.contains("\"r\""));
+        // Off writes the record as before the setting existed.
+        let off = decoy_entry(state(false)).unwrap();
+        assert!(!off.notes.contains("retired"));
+        // A record from before the setting reads as off.
+        let old: DecoyNote = serde_json::from_str(r#"{"vault":"0102","ids":["a"]}"#).unwrap();
+        assert!(!old.retired);
+    }
+}

@@ -16,6 +16,7 @@
 //   VultiHarness --import       setup and the password-import tests only
 //   VultiHarness --locked-drop  setup and the files-dropped-while-locked tests only
 //   VultiHarness --locked-inbox setup and the two-locked-devices inbox tests only
+//   VultiHarness --decoy-retired  setup and "Use retired logins as decoy" only
 //   VultiHarness --records  setup and the records-while-locked and member-while-locked tests only
 //   VultiHarness --relay    setup and the changes a locked device hears of through another locked one
 //   VultiHarness --files        setup and the files tests only
@@ -107,11 +108,14 @@ if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.conta
     || CommandLine.arguments.contains("--records") || CommandLine.arguments.contains("--codes")
     || CommandLine.arguments.contains("--relay")
     || CommandLine.arguments.contains("--bench") || CommandLine.arguments.contains("--agent")
-    || CommandLine.arguments.contains("--relay") || CommandLine.arguments.contains("--id-scan") {
+    || CommandLine.arguments.contains("--relay") || CommandLine.arguments.contains("--id-scan")
+    || CommandLine.arguments.contains("--decoy-retired") {
     if let i = CommandLine.arguments.firstIndex(of: "--bench") {
         try await BenchTest.run(CommandLine.arguments.dropFirst(i + 1).first.flatMap { Int($0) } ?? 1500)
     }
     if CommandLine.arguments.contains("--list") { try await ListTest.run() }
+    // A vault on the three devices, then "Use retired logins as decoy".
+    if CommandLine.arguments.contains("--decoy-retired") { try await setUp(" Main "); try await DecoyTest.retired() }
     if CommandLine.arguments.contains("--import") {
         try await SetupTest.run()
         try await ImportTest.run(try await VaultsTest.second())
@@ -159,6 +163,7 @@ try await SetupTest.run()
 try await UnlockTest.run()
 try await SetupTest.failure()
 try await DecoyTest.run()
+try await DecoyTest.retired()
 try await ActivityTest.run()
 try await VaultsTest.renames()
 let second = try await VaultsTest.second()

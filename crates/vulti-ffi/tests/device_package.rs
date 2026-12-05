@@ -448,3 +448,27 @@ fn a_pin_holds_both_keys_and_a_p256_key_alone_is_refused() {
     // A malformed identity is refused.
     assert!(roster_fingerprint(HashMap::from([(1, vec![4u8; 70])]), host_ec).is_err());
 }
+
+#[test]
+fn a_rebuild_of_part_of_the_sites_on_a_copy_leaves_the_memo_whole() {
+    let key = Key::new();
+    let all = vec![
+        entry("a", "github.com", "sam", "pw1"),
+        entry("b", "example.org", "sam", "pw2"),
+    ];
+    let memo = QuickKeyMemo::new();
+    QuickStore::rebuild_ranked(key.clone(), memo.clone(), all.clone(), vec![], 0).unwrap();
+    let full = memo.count();
+    assert!(full >= 2, "{full}");
+
+    // The decoy's store, from a copy: the memo still answers every site.
+    let part = memo.copy();
+    QuickStore::rebuild_ranked(key.clone(), part.clone(), all[..1].to_vec(), vec![], 0).unwrap();
+    assert!(part.count() < full);
+    assert_eq!(memo.count(), full);
+
+    // So the next rebuild of them all needs no key operation.
+    let before = key.uses();
+    QuickStore::rebuild_ranked(key.clone(), memo.clone(), all, vec![], 0).unwrap();
+    assert_eq!(key.uses(), before);
+}

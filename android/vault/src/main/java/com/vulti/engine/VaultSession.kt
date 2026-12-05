@@ -159,14 +159,14 @@ class VaultSession(
                 d.save(held)
             }
             val dlog = decoyLog ?: VaultLog.fromBytes(held.log).also { decoyLog = it }
-            // 3. It shows exactly the entries chosen for it (logins and items). Files are never in the decoy.
-            val ids = state.ids.toSet()
+            // 3. It shows exactly the entries chosen for it (logins and items), and with "Use retired
+            //    logins as decoy" every retired login, in use there. Files are never in the decoy.
+            val shown = decoyCopies(c.entries, state)
             // The same devices and sync times as here: the decoy looks like any vault.
-            val wanted = c.entries.filter { it.id in ids && it.file == null } + c.devices.map { deviceEntry(it) }
+            val wanted = shown + c.devices.map { deviceEntry(it) }
             var decoyChanged = decoyKey!!.mirror(decoyVault!!, dlog, wanted, now())
             // 4. Its activity: as many records as here, of the same size, with what it may show;
             //    and what happened in it comes here. Only when something it is made from changed.
-            val shown = c.entries.filter { it.id in ids && it.file == null }
             val what = (listOf(hex(state.vault)) + c.activity.map { it.id } +
                 shown.map { "${it.id} ${it.host} ${it.username} ${it.password}" }).joinToString("\n")
             if (what != decoyActivityDone) {
@@ -580,8 +580,27 @@ class VaultSession(
 
     // ------------------------------------------------------------- decoy
 
-    /** Ids of the entries marked "Show in decoy". */
-    fun decoyIds(): Set<String> = contents.decoy?.ids?.toSet() ?: emptySet()
+    /**
+     * Ids of what the decoy vault shows: the entries marked "Show in decoy" and,
+     * with [decoyRetired], every retired login.
+     */
+    fun decoyIds(): Set<String> = contents.decoy?.shown?.toSet() ?: emptySet()
+
+    /** Settings, "Use retired logins as decoy" (SPEC.md 6.12). */
+    fun decoyRetired(): Boolean = contents.decoy?.retired == true
+
+    /**
+     * "Use retired logins as decoy": saved in the decoy record like the marks,
+     * so it syncs and every device's decoy shows the same. Returns true if it changed.
+     */
+    fun setDecoyRetired(on: Boolean): Boolean = mutate {
+        val old = contents.decoy ?: throw ProtocolException("not ready")
+        if (old.retired != on) {
+            val next = old.copy(retired = on, updatedAt = maxOf(now(), old.updatedAt + 1u))
+            log.add(unlocked.sealEntry(vault, decoyEntry(next)))
+            pendingActivity += activityEvent("decoy", "", "", decoyCopies(contents.entries, next).size.toUInt(), now())
+        }
+    }
 
     /**
      * "Show in decoy" / Add to decoy / Remove from decoy: the set of ids is
@@ -596,8 +615,9 @@ class VaultSession(
             val old = contents.decoy ?: throw ProtocolException("not ready")
             val ids = if (on) (old.ids + e.id).distinct() else old.ids - e.id
             if (ids != old.ids) {
-                log.add(unlocked.sealEntry(vault, decoyEntry(old.copy(ids = ids, updatedAt = maxOf(now(), old.updatedAt + 1u)))))
-                pendingActivity += activityEvent("decoy", "", "", ids.size.toUInt(), now())
+                val next = old.copy(ids = ids, updatedAt = maxOf(now(), old.updatedAt + 1u))
+                log.add(unlocked.sealEntry(vault, decoyEntry(next)))
+                pendingActivity += activityEvent("decoy", "", "", decoyCopies(contents.entries, next).size.toUInt(), now())
             }
         }
     }
@@ -1069,4 +1089,16 @@ class VaultSession(
             contents = VaultContents(emptyList(), emptyList(), 0u, 0u)
         }
     }
+}
+
+/**
+ * What the decoy vault shows (SPEC.md 6.12): the entries chosen for it and, with
+ * "Use retired logins as decoy", every retired login; never a file. Each as a copy
+ * that is not retired, since in the decoy it is a login in use. Also what the
+ * decoy's quick store holds (Quick) and its activity marks.
+ */
+internal fun decoyCopies(entries: List<Entry>, state: DecoyState): List<Entry> {
+    val ids = state.ids.toSet()
+    return entries.filter { !it.deleted && it.file == null && (it.id in ids || (state.retired && it.retiredAt != 0uL)) }
+        .map { if (it.retiredAt == 0uL) it else it.copy(retiredAt = 0uL) }
 }

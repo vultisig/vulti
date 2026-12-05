@@ -1667,8 +1667,8 @@ fun historyTest(net: LocalNet) {
     a.vault!!.setRetired(a.entry(old.id)!!, true)
     check(eventually { (b.entry(old.id)?.retiredAt ?: 0u) > 0u }, "history: Retire syncs")
     val all = b.entries()
-    check(visibleEntries(all, "", Sort.NAME).none { it.id == old.id } && visibleEntries(all, "", Sort.NAME, Kind.RETIRED).map { it.id } == listOf(old.id) &&
-        Kind.RETIRED in shownKinds(all, Kind.ALL) && visibleEntries(all, "gone", Sort.NAME, Kind.PASSWORDS).isEmpty(),
+    check(visibleEntries(all, "", Sort.NAME).none { it.id == old.id } && visibleEntries(all, "", Sort.RETIRED).map { it.id } == listOf(old.id) &&
+        Sort.RETIRED in shownSorts(all, Sort.NAME) && visibleEntries(all, "gone", Sort.NAME, Kind.PASSWORDS).isEmpty(),
         "history: a retired login shows only under Retired")
     check(passwordHealth(all, 0u, emptyMap()).logins.none { it.id == old.id }, "history: health leaves a retired login out")
     b.rebuildQuick()

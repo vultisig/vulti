@@ -538,10 +538,13 @@ private fun grouped(s: String): String =
 
 // ------------------------------------------------------------------ detail
 
-/** [inDecoy]: the "Show in decoy" switch; null only when the entry is gone. */
+/**
+ * [inDecoy]: the "Show in decoy" switch; null only when the entry is gone. [decoyFixed]: a
+ * retired login while "Use retired logins as decoy" is on (the switch is on and disabled).
+ */
 @Composable
 internal fun EntryDetail(e: Entry?, inDecoy: Boolean?, confirmOpen: Boolean, a: Actions,
-                        shared: Boolean? = null, shareAll: Boolean = false, health: LoginHealth? = null, usedBefore: Long = 0L) {
+                        shared: Boolean? = null, shareAll: Boolean = false, decoyFixed: Boolean = false, health: LoginHealth? = null, usedBefore: Long = 0L) {
     var confirm by remember { mutableStateOf(confirmOpen) }
     // A passkey is not edited (its key is the site's) and never shared.
     val passkey = e?.passkey
@@ -627,9 +630,9 @@ internal fun EntryDetail(e: Entry?, inDecoy: Boolean?, confirmOpen: Boolean, a: 
                 RowCard {
                     ListItem(
                         headlineContent = { Text("Show in decoy") },
-                        trailingContent = { Switch(checked = inDecoy, onCheckedChange = null) },
+                        trailingContent = { Switch(checked = inDecoy, onCheckedChange = null, enabled = !decoyFixed) },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        modifier = Modifier.selectable(selected = inDecoy, role = Role.Switch) { a.setInDecoy(e.id, !inDecoy) },
+                        modifier = Modifier.selectable(selected = inDecoy, enabled = !decoyFixed, role = Role.Switch) { a.setInDecoy(e.id, !inDecoy) },
                     )
                 }
             }

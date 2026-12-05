@@ -767,7 +767,9 @@ actor QuickTier {
         await settled()
         try rebuild(entries, grant, memo: memo, recent: recent)
         if let decoyIds {
-            do { try Self.write(entries.filter { decoyIds.contains($0.id) }, key.provider(grant), memo: memo, to: decoyURL) } catch {
+            // Retired logins the decoy shows ("Use retired logins as decoy") are in use there.
+            let decoy = entries.filter { decoyIds.contains($0.id) }.map { e in var c = e; c.retiredAt = 0; return c }
+            do { try Self.write(decoy, key.provider(grant), memo: memo, to: decoyURL) } catch {
                 Log.net("decoy quick store: \(error)")
             }
         }

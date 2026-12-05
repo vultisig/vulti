@@ -222,6 +222,10 @@ sealed class Screen {
      * [addDeviceLine]; Browsers (AutoFill); Sharing; Delete vault (type
      * DELETE) with [deleteLine].
      *
+     * Decoy: a switch **Use retired logins as decoy** (`decoyRetired`,
+     * [DesktopActions.setDecoyRetired]), "The decoy vault also shows every
+     * retired login."
+     *
      * Sharing: a switch **Share all logins** (`shareAll`,
      * [DesktopActions.setShareAll]); no switch for one-time codes (members
      * never get them: a code needs two of the owner's devices, SPEC.md 6.23);
@@ -611,8 +615,10 @@ data class UiState(
     val keyNotSaved: Boolean = false,
     /** Generate password's options. */
     val genStyle: GenStyle = GenStyle(),
-    /** Ids of the logins that also show in the decoy (the row's "decoy" pill, the detail's switch). */
+    /** Ids of what the decoy shows (the row's "decoy" pill, the detail's switch): the marked logins and, with [decoyRetired], the retired ones. */
     val decoyIds: Set<String> = emptySet(),
+    /** Settings, "Use retired logins as decoy": a retired login's own decoy switch and menu item are then disabled. */
+    val decoyRetired: Boolean = false,
     /** Recent (docs/APP-UI.md "Long lists"): entry id to when its detail was opened on this computer, in this vault. */
     val recent: Map<String, Long> = emptyMap(),
     /** Each opened entry's last use before this open (0: none known), for the detail's "Last used". */
@@ -885,6 +891,8 @@ interface DesktopActions {
     fun moveFile(id: String, folder: String)
     /** Add to decoy / Remove from decoy, "Show in decoy". Never for a file. */
     fun setInDecoy(id: String, on: Boolean)
+    /** Settings, Decoy: "Use retired logins as decoy". Saved in the vault, so it syncs. */
+    fun setDecoyRetired(on: Boolean)
 
     // ---- sharing, the owner (unlocked; the decoy vault has all of it, on its own state)
 

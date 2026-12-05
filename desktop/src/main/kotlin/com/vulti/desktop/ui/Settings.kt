@@ -127,6 +127,12 @@ fun SettingsScreen(state: UiState, a: DesktopActions) {
             }
             Hint(HealthWords.BREACH_FOOTER, Modifier.padding(horizontal = 4.dp), align = TextAlign.Start)
 
+            SectionHeader("Decoy")
+            VCard {
+                SwitchRow("Use retired logins as decoy", state.decoyRetired, detail = "The decoy vault also shows every retired login.",
+                    tag = "decoyRetired") { a.setDecoyRetired(it) }
+            }
+
             SectionHeader("Sharing")
             VCard {
                 SwitchRow("Share all logins", state.shareAll, tag = "shareAll") { a.setShareAll(it) }

@@ -86,6 +86,16 @@ screen says which of the two is open.
   **Remove from decoy**; the same as a switch "Show in decoy" on the item's
   detail. No confirmation. Cards, IDs, Wi-Fi, notes and SSH keys can be in
   the decoy like logins. Files cannot be in the decoy and offer neither.
+- **Use retired logins as decoy** (Settings, section **Decoy**; SPEC.md
+  6.12): a switch, off by default, with "The decoy vault also shows every
+  retired login." On, the decoy holds every retired login besides the ones
+  chosen, as ordinary logins (in its list, no retired pill; Get held finds
+  them), so the decoy fills itself as logins are retired. It is saved in
+  the vault and syncs; off takes out the retired logins that were not
+  chosen. While it is on, a retired login has the "decoy" pill, and its
+  **Show in decoy** (on) and Add / Remove from decoy are disabled, as
+  "Shared" is under "Share all logins". The decoy vault's own Settings has
+  the same switch, on its own state.
 - Inside the decoy vault all of this is present and works on what the decoy
   holds (the pill shows the name as typed). Settings are the same too;
   Delete vault there removes every vault from the device.
@@ -1254,6 +1264,7 @@ title is its first line with words, without the marks. A note from before
 
 - Auto-lock: 1 / 5 (default) / 15 minutes.
 - Password health: **Check for breached passwords** (see "Password health").
+- **Decoy**: a switch **Use retired logins as decoy** (see "Decoy vault").
 - **Reminder**: a switch **Remind me about unsynced passwords**, on by
   default, a setting of the device (APP-PROTOCOL.md "Daily reminder").
 - This vault: its name, one row per device of the vault (its name, and

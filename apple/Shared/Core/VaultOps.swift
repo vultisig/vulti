@@ -37,8 +37,8 @@ enum DecoyOps {
         let vault = try Vault.fromBytes(bytes: state.vault)
         let existing = try? store.loadDecoy(of: stored, vault: state.vault)
         guard let decoy = existing ?? store.newDecoy(of: stored, vault: vault) else { return nil }
-        let ids = Set(state.ids)
-        let shown = contents.entries.filter { ids.contains($0.id) }
+        // The chosen entries and, with "Use retired logins as decoy", every retired login.
+        let shown = shows(contents.entries, state)
         let changed = try unlocked.openDecoy(decoy: vault)
             .mirror(vault: vault, log: decoy.log,
                     // The same devices and sync times as here: the decoy looks like any vault.
@@ -72,6 +72,24 @@ enum DecoyOps {
         state.ids.removeAll { $0 == id }
         if on { state.ids.append(id) }
         return try decoyEntry(state: state)
+    }
+
+    /// Settings, "Use retired logins as decoy": the decoy record with it set,
+    /// or nil if it already is. Saved like the marks, so it syncs.
+    static func retiredSet(_ contents: VaultContents, on: Bool) throws -> Entry? {
+        guard var state = contents.decoy, state.retired != on else { return nil }
+        state.retired = on
+        state.updatedAt = max(VaultOps.now(), state.updatedAt + 1)
+        return try decoyEntry(state: state)
+    }
+
+    /// What the decoy vault shows (docs/SPEC.md 6.12): the entries chosen for
+    /// it and, with `state.retired`, every retired login; never a file. Each
+    /// as a copy that is not retired: in the decoy it is a login in use.
+    static func shows(_ entries: [Entry], _ state: DecoyState) -> [Entry] {
+        let ids = Set(state.ids)
+        return entries.filter { !$0.deleted && $0.file == nil && (ids.contains($0.id) || (state.retired && $0.retiredAt != 0)) }
+            .map { e in var c = e; c.retiredAt = 0; return c }
     }
 }
 

@@ -59,8 +59,10 @@ data class UiState(
     val noVault: Boolean = false,
     /** The unlocked vault's name (Settings). Never saved: it is gone at lock. */
     val vaultName: String? = null,
-    /** Ids of the logins marked "Show in decoy". (Nothing here says which vault is open: the screens are the same.) */
+    /** Ids of what the decoy shows: the logins marked "Show in decoy", and the retired ones with [decoyRetired]. (Nothing here says which vault is open: the screens are the same.) */
     val decoyIds: Set<String> = emptySet(),
+    /** Settings, "Use retired logins as decoy": every retired login shows in the decoy, and its own switch is disabled. */
+    val decoyRetired: Boolean = false,
     /** Recent (APP-UI.md "Long lists"): entry id to when its detail was opened on this device, in this vault. */
     val recent: Map<String, Long> = emptyMap(),
     /** Each opened entry's last use before this open (0: none known), for the detail's "Last used". */
@@ -266,6 +268,8 @@ interface Actions {
     fun setDecoyOnly(on: Boolean)
     /** "Show in decoy" on a login's detail; Add to decoy / Remove from decoy on its row. No confirmation. */
     fun setInDecoy(id: String, on: Boolean)
+    /** Settings, "Use retired logins as decoy". */
+    fun setDecoyRetired(on: Boolean) {}
     /** The filter pill's "shared" segment (true), or back to the vault (false). */
     fun setSharedOnly(on: Boolean) {}
     /** The pill's "with me" segment (true), or back to the vault (false). */

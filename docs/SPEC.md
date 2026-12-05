@@ -1170,6 +1170,15 @@ real vault; every other name opens the decoy, through the same unlock.
   returns it as `VaultContents.decoy`, never as an entry. Each device copies
   the chosen entries into its decoy vault whenever the real vault is
   unlocked there. Files are not copied; items (6.16) are.
+- **Retired logins as decoy.** The record also carries `retired`
+  (Settings, "Use retired logins as decoy"; absent means off). With it on,
+  the decoy shows every retired login (6.28) besides the chosen entries
+  (`DecoyState.shown`), each copied with `retired_at` 0, so in the decoy it
+  is a login in use: its list, Get held and its activity marks have it.
+  Turning it off takes out those that were not chosen. A login retired
+  later goes into the decoy at the next real unlock; a restored one leaves
+  it unless it was chosen. A retired login is out of use by definition, so
+  what the decoy gives away is a password the owner no longer uses.
 
 What this changes for someone holding a device and able to pass its
 approval: they can always open a vault (the decoy) with a second device, and
