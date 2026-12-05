@@ -246,8 +246,19 @@ impl Item {
     /// photos of two IDs never share a label, whatever their titles), else
     /// what the row is called; then " photo".
     pub fn photo_label(&self) -> String {
-        let id = if self.kind == IDENTITY { self.id_name() } else { String::new() };
-        format!("{} photo", if id.is_empty() { self.display_title() } else { id })
+        let id = if self.kind == IDENTITY {
+            self.id_name()
+        } else {
+            String::new()
+        };
+        format!(
+            "{} photo",
+            if id.is_empty() {
+                self.display_title()
+            } else {
+                id
+            }
+        )
     }
 
     /// What a row is called: the title; without one the first non-secret
@@ -534,15 +545,26 @@ mod tests {
 
     #[test]
     fn a_photo_label_names_the_id() {
-        let mut id = Item { kind: IDENTITY.into(), title: "Licence".into(), fields: BTreeMap::new(), ..Default::default() };
-        id.fields.insert("document".into(), "Driver's licence".into());
+        let mut id = Item {
+            kind: IDENTITY.into(),
+            title: "Licence".into(),
+            fields: BTreeMap::new(),
+            ..Default::default()
+        };
+        id.fields
+            .insert("document".into(), "Driver's licence".into());
         id.fields.insert("name".into(), "Sam Lee".into());
         id.fields.insert("issuer".into(), "NT, AUS".into());
         assert_eq!(id.id_name(), "Sam Driver's licence NT");
         assert_eq!(id.photo_label(), "Sam Driver's licence NT photo");
         id.fields.clear();
         assert_eq!(id.photo_label(), "Licence photo");
-        let card = Item { kind: CARD.into(), title: "Travel card".into(), fields: BTreeMap::new(), ..Default::default() };
+        let card = Item {
+            kind: CARD.into(),
+            title: "Travel card".into(),
+            fields: BTreeMap::new(),
+            ..Default::default()
+        };
         assert_eq!(card.photo_label(), "Travel card photo");
     }
 }
