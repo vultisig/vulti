@@ -64,8 +64,28 @@ struct RelayList: Equatable, Sendable {
     var news: Int
     /// Each `sealUnsyncedNote(its key, note)`, base64.
     var changes: [String]
+    /// When each note's change or use happened, beside `changes`, and how
+    /// many of them (the first `n`) are changes: so the device it is for
+    /// can drop, with no key, what it has seen since `seen`. Empty from a
+    /// device from before this.
+    var ats: [UInt64] = []
+    var n: Int = 0
 
-    var json: JSON { ["to": to, "seen": Int(seen), "at": Int(at), "news": news, "changes": changes] }
+    var json: JSON {
+        var j: JSON = ["to": to, "seen": Int(seen), "at": Int(at), "news": news, "changes": changes]
+        if !ats.isEmpty { j["ats"] = ats.map { Int($0) }; j["n"] = n }
+        return j
+    }
+
+    /// The count and the notes for a device whose `seen` is now `s`: as
+    /// they are when the list was made for it; with `ats`, one made for an
+    /// earlier `seen` less what that device has seen since. Nil: not usable.
+    func counted(for s: UInt64) -> (news: Int, notes: [String])? {
+        if seen == s { return (news, changes) }
+        guard seen < s, !ats.isEmpty, ats.count == changes.count else { return nil }
+        let keep = ats.indices.filter { ats[$0] > s }
+        return (keep.filter { $0 < n }.count, keep.map { changes[$0] })
+    }
 
     static func parse(_ any: Any?) -> [RelayList] {
         ((any as? [Any]) ?? []).prefix(RelayAsk.limit).compactMap { a -> RelayList? in
@@ -74,9 +94,16 @@ struct RelayList: Equatable, Sendable {
                   let seen = (j["seen"] as? NSNumber)?.uint64Value, seen > 0,
                   let at = (j["at"] as? NSNumber)?.uint64Value,
                   let news = (j["news"] as? NSNumber)?.intValue else { return nil }
-            let changes = ((j["changes"] as? [Any]) ?? []).prefix(SharedContainer.newsNotesKept)
-                .compactMap { ($0 as? String).flatMap { $0.count <= 4096 ? $0 : nil } }
-            return RelayList(to: to, seen: seen, at: at, news: min(max(news, 0), 1_000_000), changes: Array(changes))
+            let raw = ((j["changes"] as? [Any]) ?? []).prefix(SharedContainer.newsNotesKept)
+            let changes = raw.compactMap { ($0 as? String).flatMap { $0.count <= 4096 ? $0 : nil } }
+            var list = RelayList(to: to, seen: seen, at: at, news: min(max(news, 0), 1_000_000), changes: changes)
+            // `ats` runs beside `changes`: only when every note was kept.
+            let ats = ((j["ats"] as? [Any]) ?? []).compactMap { ($0 as? NSNumber)?.uint64Value }
+            if !ats.isEmpty, ats.count == raw.count, changes.count == raw.count {
+                list.ats = ats
+                list.n = min(max((j["n"] as? NSNumber)?.intValue ?? 0, 0), changes.count)
+            }
+            return list
         }
     }
 }
@@ -224,7 +251,7 @@ extension SharedContainer {
             }
             if asks.count > Self.peerLimit { asks.removeFirst(asks.count - Self.peerLimit) }
             let seen = Dictionary(asks.map { (Self.keyId($0.key), $0.seen) }, uniquingKeysWith: { _, b in b })
-            writeRelay(asks: asks, lists: relayLists(own: own).filter { seen[$0.to] == nil || seen[$0.to] == $0.seen })
+            writeRelay(asks: asks, lists: relayLists(own: own).filter { l in seen[l.to].map { l.seen <= $0 } ?? true })
         }
     }
 
@@ -243,12 +270,14 @@ extension SharedContainer {
             var lists = relayLists(own: own)
             for l in new where l.at <= limit {
                 if l.to == me {
-                    if takeNews(count: l.news, notes: l.changes.compactMap { Data(base64Encoded: $0) }, seen: l.seen, at: l.at, direct: false) { took = true }
+                    guard let s = seenAndMine()?.seen, let c = l.counted(for: s) else { continue }
+                    if takeNews(count: c.news, notes: c.notes.compactMap { Data(base64Encoded: $0) }, seen: s, at: l.at, direct: false) { took = true }
                     continue
                 }
-                if let s = seen[l.to], s != l.seen { continue }
+                // One made for a later `seen` than that device says it has: not for it.
+                if let s = seen[l.to], l.seen > s { continue }
                 if let i = lists.firstIndex(where: { $0.to == l.to }) {
-                    guard l.at > lists[i].at || l.seen > lists[i].seen else { continue }
+                    guard l.at >= lists[i].at else { continue }
                     lists.remove(at: i)
                 }
                 lists.append(l)

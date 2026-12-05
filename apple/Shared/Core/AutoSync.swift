@@ -1130,6 +1130,36 @@ enum NewsNotes {
     static func seal(_ notes: [UnsyncedNote], to key: Data) -> [String] {
         notes.compactMap { n in (try? sealUnsyncedNote(deviceKey: key, note: n)).map { Wire.b64($0) } }
     }
+
+    /// How far back a list goes for a device that never said what it last saw.
+    static let reach: UInt64 = 30 * 86_400
+
+    /// The list for the device that asked (`RelayList`): its count, its
+    /// notes sealed to its key, and when each happened, so it can leave
+    /// out what it has seen since.
+    static func list(for ask: RelayAsk, news: Int, notes: [UnsyncedNote], at: UInt64) -> RelayList {
+        let sealed = notes.compactMap { n in (try? sealUnsyncedNote(deviceKey: ask.key, note: n)).map { (Wire.b64($0), n) } }
+        return RelayList(to: SharedContainer.keyId(ask.key), seen: ask.seen, at: at, news: news, changes: sealed.map(\.0),
+                         ats: sealed.map(\.1.at), n: sealed.filter { $0.1.kind != "used" }.count)
+    }
+
+    /// The lists an unlocked device keeps for the vault's other devices
+    /// ("Lists kept for the other devices"): one for each ask held, and one
+    /// for each key known with no ask, going back `reach`. With what tells
+    /// one making from the next.
+    static func standing(_ c: VaultContents, main: SharedContainer, own: Data) -> (make: (UInt64) -> [RelayList], sig: String) {
+        let asks = main.relayAsks(own: own)
+        let now = VaultOps.now()
+        let since = max(1, (now > reach ? now - reach : 1) / 86_400 * 86_400)
+        let others = main.peerKeys().filter { k in k != own && !asks.contains { $0.key == k } }
+            .compactMap { RelayAsk(key: $0, seen: since, mine: []) }
+        let made = (asks + others).suffix(RelayAsk.limit).map { a in
+            (ask: a, news: newsFor(c, seen: a.seen, mine: a.mine), notes: of(c, seen: a.seen, mine: a.mine))
+        }
+        let sig = made.map { "\(SharedContainer.keyId($0.ask.key))\u{2}\($0.ask.seen)\u{2}\($0.news)\u{2}\(signature($0.notes))" }
+            .joined(separator: "\u{3}")
+        return ({ at in made.map { list(for: $0.ask, news: $0.news, notes: $0.notes, at: at) } }, sig)
+    }
 }
 
 // MARK: - host
@@ -1338,6 +1368,9 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         /// which the guest carries to it ("Changes by way of a locked device").
         let asks = Box<[RelayAsk]>()
         asks.value = RelayAsk.parse(dh["asks"]).filter { $0.key != key }
+        // Kept, so this device has a list ready for each of them after it locks too.
+        if let seenAt, let own = RelayAsk(key: key, seen: seenAt, mine: mine) { device.rememberAsks([own], direct: true) }
+        device.rememberAsks(asks.value ?? [], direct: false)
         // 2. Its locked saves join the log, as at an unlock.
         try await takeSaves(dh)
         /// The guest's batch last taken in (`batch` of its hello or `device_more`), said back as
@@ -1416,10 +1449,7 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
                     w["at"] = at
                 }
                 if w.removeValue(forKey: "relaySig") != nil {
-                    w["relay"] = relayed.map {
-                        RelayList(to: SharedContainer.keyId($0.ask.key), seen: $0.ask.seen, at: UInt64(at), news: $0.news,
-                                  changes: NewsNotes.seal($0.notes, to: $0.ask.key)).json
-                    }
+                    w["relay"] = relayed.map { NewsNotes.list(for: $0.ask, news: $0.news, notes: $0.notes, at: UInt64(at)).json }
                 }
                 return w
             }
@@ -1513,6 +1543,7 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
                     let new = RelayAsk.parse(m["asks"]).filter { $0.key != key }
                     let kept = (asks.value ?? []).filter { a in !new.contains { $0.key == a.key } }
                     asks.value = Array((kept + new).suffix(RelayAsk.limit))
+                    device.rememberAsks(new, direct: false)
                 }
                 let named = Set(((m["blobs"] as? [Any]) ?? []).compactMap { $0 as? String })
                 pieces.want(Array(await vault.missing).filter { named.contains($0) })

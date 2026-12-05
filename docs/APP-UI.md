@@ -472,7 +472,10 @@ Unlock: Add vault takes its place (Apple devices and Android).
   unlocked device and come back (APP-PROTOCOL "Changes by way of a locked
   device"). Until then, when records came through
   another locked device and no unlocked one has counted them, it reads
-  "Updates from your other devices" and a tap asks for the unlock. Hidden while
+  "Updates from your other devices" and a tap does nothing. A device
+  that had the vault unlocked keeps the lists for the others after it
+  locks, so the count and the list also come from a locked device
+  (APP-PROTOCOL "Lists kept for the other devices"). Hidden while
   Get lists results. A tap asks for one user check ("Show changes from
   your other devices") and lists them, titled "From your other devices":
   under "Changed", each change newest first as a row of the unsynced list
@@ -484,7 +487,8 @@ Unlock: Add vault takes its place (Apple devices and Android).
   locked. Never a password. Then "These are in your vault on the other
   devices." and "Unlock to have them here.", with Unlock. At most 30
   changes and 20 uses. With no list on the device (the count came from an
-  earlier version) the tap asks for the unlock. Mac and iPhone: a sheet
+  earlier version) the tap does nothing: it never starts the unlock and
+  shows no other screen. Mac and iPhone: a sheet
   with Done; Android, Windows and Linux: a screen with a back arrow. The
   list is gone when the app goes to the background; the unlock saves the
   vault and the line and the list go.

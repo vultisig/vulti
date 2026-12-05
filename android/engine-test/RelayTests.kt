@@ -52,8 +52,13 @@ fun relayTest(net: LocalNet) {
     val seen = c.vaults.seenAndMine()!!.first
     check(!c.vaults.takeLists(listOf(carried.copy(at = carried.at - 5, news = 7)), own) && c.vaults.news() == 1,
         "relay: an older list does not replace what C has")
-    check(!c.vaults.takeLists(listOf(carried.copy(at = carried.at + 5, seen = seen - 1, news = 7)), own) && c.vaults.news() == 1,
-        "relay: nor one made for another time C saved its vault")
+    check(!c.vaults.takeLists(listOf(carried.copy(at = carried.at + 5, seen = seen - 1, news = 7, ats = emptyList(), n = 0)), own) && c.vaults.news() == 1,
+        "relay: nor one made for another time C saved its vault that does not say when each change was")
+    check(carried.ats.size == 1 && carried.n == 1, "relay: the list says when each change was (${carried.ats.size}, ${carried.n})")
+    check(c.vaults.takeLists(listOf(carried.copy(at = carried.at + 5, seen = seen - 1, news = 7)), own) && c.vaults.news() == 1 && c.vaults.newsNotes().size == 1,
+        "relay: one made for an earlier time is counted by what C has not seen (${c.vaults.news()})")
+    check(carried.counted(carried.ats[0]) == (0 to emptyList<String>()), "relay: and what C has seen since is left out")
+    check(carried.counted(carried.seen - 1) == null, "relay: a list made for a later time than C has is not for it")
     check(!c.vaults.takeLists(listOf(carried.copy(at = nowSeconds() + 7200, news = 7)), own) && c.vaults.news() == 1,
         "relay: nor one dated hours ahead")
 
@@ -62,9 +67,20 @@ fun relayTest(net: LocalNet) {
     Thread.sleep(300)
     check(unlockBoth(a, c, "relay") && eventually { c.vault!!.ready && c.entry(z.id) != null }, "relay: C unlocks and has the login")
     check(c.vaults.news() == 0 && c.vaults.newsNotes().isEmpty(), "relay: nothing is news on C after the unlock")
-    c.lock(); a.lock()
-    b.auto.start(); c.auto.start()
-    check(eventually { b.vaults.relayLists(null).isEmpty() }, "relay: B lets the old list go when C says it has seen more")
+    // ---- every device locked: A made its list before it locked, and hands it over locked ----
+    c.lock()
+    Thread.sleep(1_100)
+    a.vault!!.add("standing.example", "s", "st4nding", "")
+    a.lock()
+    check(a.vaults.relayLists(a.key.publicKey).any { it.to == Vaults.keyId(own) },
+        "relay: A, locked, holds a list for C (${a.vaults.relayLists(a.key.publicKey).size})")
+    a.auto.start(); c.auto.start()
+    check(eventually { c.vaults.news() == 1 && c.vaults.newsNotes().size == 1 },
+        "relay: with every device locked, C has the count and the note, less what it saw at its unlock (${c.vaults.news()}, ${c.vaults.newsNotes().size})")
+    c.biometrics()
+    val all = c.quick.news()
+    check(all.changes.map { it.username } == listOf("s"), "relay: and one check on C lists it (${all.changes.map { it.username }})")
+    b.auto.start()
 
     // ---- a copy that could not be written is offered again at the next session ----
     c.store.failInbox = true

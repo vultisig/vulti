@@ -55,6 +55,7 @@ final class UnlockedDevice: @unchecked Sendable {
     /// the others, so the packages this device makes for members carry it
     /// (`SharePackage.noteKeys`) and its own locked saves are sealed to it.
     func rememberPeerKey(_ key: Data) {
+        defer { listsQueue.async { [weak self] in self?.keepLists() } }
         store?.main.rememberPeerKeys([key], own: ShareOps.ownNoteKey)
     }
 
@@ -244,6 +245,8 @@ final class UnlockedDevice: @unchecked Sendable {
 
     /// Lock: `bye` to the linked device, forget the session's user check.
     func lock(sendBye: Bool = true) {
+        // What the other devices have not seen, as it is at this moment: handed over while locked.
+        keepListsNow()
         session.closed.set()
         let all: [Link] = lock.withLock {
             locked = true
@@ -255,6 +258,42 @@ final class UnlockedDevice: @unchecked Sendable {
         grant.invalidate()
         lock.withLock { quickMemo }.clear()
     }
+
+    // MARK: lists kept for the other devices
+
+    /// This device's quick key, public half.
+    private var ownKey: Data? { quick?.ownPublicKey ?? ShareOps.ownNoteKey }
+
+    private let listsQueue = DispatchQueue(label: "vulti.lists")
+    /// What the lists last kept were made from (`NewsNotes.standing`). Only on `listsQueue`.
+    private var listsSig = ""
+
+    /// What a locked device of the vault last saw, as a session told it:
+    /// kept beside the main vault, and its list made now.
+    func rememberAsks(_ asks: [RelayAsk], direct: Bool) {
+        guard !asks.isEmpty, let store, !session.stored.isDecoy, store.isMain(session.stored.vault) else { return }
+        store.main.rememberAsks(asks, direct: direct, own: ownKey)
+        listsQueue.async { [weak self] in self?.keepLists() }
+    }
+
+    /// While the main vault is unlocked (docs/APP-PROTOCOL.md "Lists kept
+    /// for the other devices"): what each of the vault's other devices has
+    /// not seen, as a list sealed to that device, kept beside the main
+    /// vault. This device hands them over after it locks too, so a locked
+    /// device hears what changed with no device unlocked. Made again only
+    /// when one would say something else. On `listsQueue`.
+    private func keepLists() {
+        guard let store, !session.stored.isDecoy, store.isMain(session.stored.vault), let own = ownKey else { return }
+        let (c, ready): (VaultContents, Bool) = lock.withLock { (_state.contents, firstContents && !locked) }
+        guard ready else { return }
+        let standing = NewsNotes.standing(c, main: store.main, own: own)
+        guard standing.sig != listsSig else { return }
+        store.main.takeLists(standing.make(VaultOps.now()), own: own)
+        listsSig = standing.sig
+    }
+
+    /// The lists as they are now, before anything else runs (tests, and the lock).
+    func keepListsNow() { listsQueue.sync { keepLists() } }
 
     // MARK: internals
 
@@ -272,6 +311,7 @@ final class UnlockedDevice: @unchecked Sendable {
         if entriesChanged || orderStale() { scheduleRebuild() }
         keepDecoy()
         keepUp(c)
+        listsQueue.async { [weak self] in self?.keepLists() }
         lock.withLock { Array(watchers.values) }.forEach { $0(c) }
     }
 

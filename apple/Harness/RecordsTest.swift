@@ -396,19 +396,54 @@ extension RecordsTest {
         other.at += 5
         other.seen -= 1
         other.news = 7
+        other.ats = []
+        other.n = 0
         var ahead = carried
         ahead.at = VaultOps.now() + 7200
         ahead.news = 7
         let took = [older, other, ahead].map { android.store.main.takeLists([$0], own: androidKey) }
         check(took == [false, false, false] && android.store.main.news == 1,
-              "relay: an older list, one for another time it saved its vault, and one dated hours ahead are not taken (\(took))")
+              "relay: an older list, one for another time it saved its vault that does not say when each change was, and one dated hours ahead are not taken (\(took))")
 
-        // ---- the Android says it has seen more: the phone lets the old list go ----
+        // ---- a list made for an earlier time it saved its vault: taken, less what it has seen since ----
+        check(carried.ats.count == 1 && carried.n == 1, "relay: the list says when each change was (\(carried.ats.count), \(carried.n))")
+        var earlier = carried
+        earlier.at += 1
+        earlier.seen -= 1
+        earlier.news = 7
+        check(android.store.main.takeLists([earlier], own: androidKey) && android.store.main.news == 1 && android.store.main.newsNotes().count == 1,
+              "relay: one made for an earlier time is counted by what it has not seen (\(android.store.main.news))")
+        if let when = carried.ats.first {
+            let none = carried.counted(for: when)
+            check(none?.news == 0 && none?.notes.isEmpty == true, "relay: and what it has seen since is left out")
+        }
+        check(carried.counted(for: carried.seen - 1) == nil, "relay: a list made for a later time than it has is not for it")
+
+        // ---- the Android says it has seen more: the phone keeps the list, the Android leaves out what it has seen ----
         guard let ask = android.store.main.seenAndMine().flatMap({ RelayAsk(key: androidKey, seen: $0.seen + 10, mine: $0.mine) }) else { return }
         phone.store.main.rememberAsks([ask], direct: true, own: phoneKey)
-        check(phone.store.main.relayLists(own: phoneKey).isEmpty, "relay: a list for an earlier time the Android saved its vault goes")
+        check(phone.store.main.relayLists(own: phoneKey).count == 1, "relay: a list for an earlier time the Android saved its vault stays")
+        for d in [phone, android] { try? FileManager.default.removeItem(at: d.store.main.relayURL) }
+        try await Task.sleep(nanoseconds: 2_100_000_000) // the Mac's list is made after the ones above
+
+        // ---- every device locked: the Mac made its list before it locked, and hands it over locked ----
+        try await a.host.save(EntryList.new(site: "standing.example", username: "s", password: "st4nding"))
         a.host.lock()
         a.server.stop()
+        try mac.reload()
+        let macKey = try mac.key.publicKey()
+        check(mac.store.main.relayLists(own: macKey).contains { $0.to == SharedContainer.keyId(androidKey) },
+              "relay: the Mac, locked, holds a list for the Android (\(mac.store.main.relayLists(own: macKey).count))")
+        let (mh, mAt) = try await LockedInboxTest.lockedHost(mac)
+        let (ag5, _) = LockedInboxTest.lockedGuest(android)
+        await ag5.connect(mAt)
+        check(await eventually { android.store.main.news == 2 && android.store.main.newsNotes().count == 2 },
+              "relay: with every device locked, the Android has the count and the notes (\(android.store.main.news), \(android.store.main.newsNotes().count))")
+        let all = try await android.quick.news(main: android.store.main)
+        check(Set(all.changes.map(\.username)) == ["z", "s"], "relay: and one check on the Android lists both (\(all.changes.map(\.username)))")
+        ag5.closeAll()
+        mh.stop()
+        try await Task.sleep(nanoseconds: 300_000_000)
 
         // ---- a copy that could not be written is offered again at the next session ----
         try await phone.quick.lockedAdd(EntryList.new(site: "retry.example", username: "r", password: "retry-pw"), main: phone.store.main)

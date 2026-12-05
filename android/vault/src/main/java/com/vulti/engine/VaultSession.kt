@@ -49,6 +49,8 @@ class VaultSession(
     interface Listener {
         /** New list contents (after every reconcile). Called on the thread that made the change. */
         fun onContents(contents: VaultContents) {}
+        /** The vault is about to lock; [contents] is what it holds, for the last time. */
+        fun onLocking(contents: VaultContents) {}
         /** This device's log changed (summary differs from before the operation): tell the link. */
         fun onLogChanged() {}
         /** A missing blob arrived: its file is on this device now. */
@@ -1013,6 +1015,8 @@ class VaultSession(
 
     /** Forget the vault key and the slot, and with them the decoy vault's. Recent is written first. */
     fun lock() {
+        // What the listeners keep from the vault as it is at this moment (the lists for the other devices).
+        if (!isLocked) { val c = contents; listeners.forEach { try { it.onLocking(c) } catch (_: Exception) {} } }
         synchronized(lock) {
             if (isLocked) return
             isLocked = true

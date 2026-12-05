@@ -399,8 +399,27 @@ class RelayAsk(val key: ByteArray, val seen: Long, mine: List<String>) {
  * package), for the [seen] asked, made at [at] by the unlocked device's
  * clock. [to] is the key id of the device it is for.
  */
-data class RelayList(val to: String, val seen: Long, val at: Long, val news: Int, val changes: List<String>) {
-    fun toJson(): Map<String, Any?> = mapOf("to" to to, "seen" to seen, "at" to at, "news" to news, "changes" to changes)
+data class RelayList(val to: String, val seen: Long, val at: Long, val news: Int, val changes: List<String>,
+                     /**
+                      * When each note's change or use happened, beside [changes], and how many of them
+                      * (the first [n]) are changes: so the device it is for can drop, with no key, what
+                      * it has seen since [seen]. Empty from a device from before this.
+                      */
+                     val ats: List<Long> = emptyList(), val n: Int = 0) {
+    fun toJson(): Map<String, Any?> = mapOf("to" to to, "seen" to seen, "at" to at, "news" to news, "changes" to changes) +
+        (if (ats.isEmpty()) emptyMap() else mapOf("ats" to ats, "n" to n))
+
+    /**
+     * The count and the notes for a device whose `seen` is now [s]: as they
+     * are when the list was made for it; with [ats], one made for an earlier
+     * `seen` less what that device has seen since. Null: not usable.
+     */
+    fun counted(s: Long): Pair<Int, List<String>>? {
+        if (seen == s) return news to changes
+        if (seen > s || ats.isEmpty() || ats.size != changes.size) return null
+        val keep = ats.indices.filter { ats[it] > s }
+        return keep.count { it < n } to keep.map { changes[it] }
+    }
 
     companion object {
         fun parse(v: Any?): List<RelayList> = (v as? List<*>).orEmpty().take(Vaults.MAX_PEERS).mapNotNull { a ->
@@ -410,8 +429,13 @@ data class RelayList(val to: String, val seen: Long, val at: Long, val news: Int
             val seen = num("seen")?.takeIf { it > 0 } ?: return@mapNotNull null
             val at = num("at")?.takeIf { it >= 0 } ?: return@mapNotNull null
             val news = num("news") ?: return@mapNotNull null
-            RelayList(to, seen, at, news.coerceIn(0, 1_000_000).toInt(),
-                (j["changes"] as? List<*>).orEmpty().take(NEWS_NOTES_KEPT).filterIsInstance<String>().filter { it.length <= MAX_NEWS_NOTE })
+            val raw = (j["changes"] as? List<*>).orEmpty().take(NEWS_NOTES_KEPT)
+            val changes = raw.filterIsInstance<String>().filter { it.length <= MAX_NEWS_NOTE }
+            // `ats` runs beside `changes`: only when every note was kept.
+            val ats = (j["ats"] as? List<*>).orEmpty().mapNotNull { (it as? Number)?.takeIf { v -> v !is Double }?.toLong() }
+            val aligned = ats.isNotEmpty() && ats.size == raw.size && changes.size == raw.size
+            RelayList(to, seen, at, news.coerceIn(0, 1_000_000).toInt(), changes,
+                if (aligned) ats else emptyList(), if (aligned) (num("n") ?: 0).coerceIn(0, changes.size.toLong()).toInt() else 0)
         }
     }
 }
@@ -1574,7 +1598,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         }
         asks = asks.takeLast(MAX_PEERS)
         val seen = asks.associate { it.id to it.seen }
-        writePeers(readPeers(), asks, relayLists(own).filter { seen[it.to] == null || seen[it.to] == it.seen })
+        writePeers(readPeers(), asks, relayLists(own).filter { l -> seen[l.to]?.let { l.seen <= it } ?: true })
     }
 
     /**
@@ -1593,11 +1617,17 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         var took = false
         for (l in new) {
             if (l.at > limit) continue
-            if (l.to == me) { if (takeNews(l.news, l.changes, l.seen, l.at, direct = false)) took = true; continue }
+            if (l.to == me) {
+                val mine = files.loadMainRoster()?.let { MainRoster.fromBytes(it) }?.seen?.takeIf { it > 0 } ?: continue
+                val (count, notes) = l.counted(mine) ?: continue
+                if (takeNews(count, notes, mine, l.at, direct = false)) took = true
+                continue
+            }
+            // One made for a later `seen` than that device says it has: not for it.
             val s = seen[l.to]
-            if (s != null && s != l.seen) continue
+            if (s != null && l.seen > s) continue
             val had = lists.firstOrNull { it.to == l.to }
-            if (had != null && !(l.at > had.at || l.seen > had.seen)) continue
+            if (had != null && l.at < had.at) continue
             lists = lists.filter { it !== had } + l
         }
         writePeers(readPeers(), asks, lists.takeLast(MAX_PEERS))

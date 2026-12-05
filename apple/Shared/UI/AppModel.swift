@@ -1487,9 +1487,11 @@ final class AppModel: ObservableObject {
     }
 
     /// A tap on "changes from your other devices": one user check, then
-    /// the list. With no list here (an earlier version told the count), the unlock.
+    /// the list. With no list here (the count came from an earlier version,
+    /// or records came with no list yet) there is nothing to open: the tap
+    /// does nothing, and never starts an unlock nobody asked for.
     func showNews() {
-        guard let quick, newsNotes > 0 else { askUnlock(); return }
+        guard let quick, newsNotes > 0 else { return }
         guard newsList == nil else { return }
         let main = store.main
         Task {

@@ -2339,12 +2339,18 @@ passes that on to the unlocked device it next meets, and that one answers
 with a count and notes for each of them too, sealed to the key asked for,
 which the locked device carries back (APP-PROTOCOL.md "Changes by way of
 a locked device"). The device in between learns the count and how many
-notes there are, nothing in them. A list is taken only for the `seen` it
-was made for, and one that was carried only when it is newer (by the
-clock of the unlocked device that made it) than the one kept. While the
+notes there are, nothing in them. A list is taken for the `seen` it was made for, or, when it says when
+each change was, for a later one, less what the device has seen since;
+one that was carried only when it is newer (by the clock of the unlocked
+device that made it) than the one kept. A device that has the vault
+unlocked makes these lists for the vault's other devices on every change
+and as it locks, and hands them over while locked (APP-PROTOCOL.md
+"Lists kept for the other devices"): the count and the list reach a
+locked device with no device unlocked, and it shows them after one user
+check, with no unlock. While the
 inbox log holds records and no count or note has come either way, the
-locked home says only "Updates from your other devices", and a tap asks
-for the unlock.
+locked home says only "Updates from your other devices", and a tap does
+nothing: the unlock is never started by it.
 
 ### 6.27 One-device vaults
 

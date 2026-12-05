@@ -89,7 +89,13 @@ enum LockedInboxTest {
         // note was sealed to the phone too, and shows there as it does here.
         check(try android.store.main.peerKeys() == [phone.quick.key.publicKey()]
               && phone.store.main.peerKeys() == [try android.quick.key.publicKey()], "each side remembers the other's quick key")
-        let phoneRows = try await phone.quick.unsynced(main: phone.store.main).changes.map { "\($0.title)|\($0.what)" }
+        // The copy is written, then its note: wait for the note.
+        var phoneRows: [String] = []
+        for _ in 0..<50 {
+            phoneRows = try await phone.quick.unsynced(main: phone.store.main).changes.map { "\($0.title)|\($0.what)" }
+            if phoneRows.contains("carry-two.example|Added") { break }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
         check(phoneRows.contains("carry-two.example|Added"),
               "a copy saved after the two met is listed as on the device that saved it: \(phoneRows)")
         check(phone.store.main.peerNotes(of: phone.store.main.inboxEntries().first { $0.hash == l2.hash }!.url).isEmpty == false,

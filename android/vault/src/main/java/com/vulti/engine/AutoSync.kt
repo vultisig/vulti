@@ -96,6 +96,9 @@ internal const val SESSION_HELD_MS = 30_000L
 
 /** The longest wait before a local host still advertising is tried again. */
 internal const val MAX_AGAIN_MS = 60_000L
+
+/** How far back a list goes for a device that never said what it last saw ("Lists kept for the other devices"). */
+internal const val LISTS_REACH_S = 30L * 86_400
 /** How many asks a member may make of one owner device in an hour; more are dropped. */
 internal const val ASKS_PER_HOUR = 10
 
@@ -220,6 +223,7 @@ class AutoSync(
         synchronized(lock) {
             session?.listeners?.remove(upkeep)
             session = unlocked
+            synchronized(listsLock) { listsSig = "" }
             unlocked?.listeners?.add(upkeep)
             if (unlocked == null) { linked.clear(); sent.clear() }
             links.forEach { it.bye() }
@@ -245,7 +249,63 @@ class AutoSync(
      * carried here join the vault through the member checks.
      */
     private val upkeep = object : VaultSession.Listener {
-        override fun onContents(contents: VaultContents) { keepUp() }
+        override fun onContents(contents: VaultContents) { keepUp(); keepLists(contents) }
+        override fun onLocking(contents: VaultContents) { keepLists(contents) }
+    }
+
+    /** What the lists last kept were made from. */
+    private var listsSig = ""
+    private val listsLock = Any()
+
+    private fun noteSig(l: List<UnsyncedNote>) = l.joinToString("\u0001") { "${it.kind}\u0000${it.site}\u0000${it.username}\u0000${it.at}" }
+
+    /** The list for the device that asked: its count, its notes sealed to its key, and when each happened. */
+    private fun relayList(a: RelayAsk, news: Long, notes: List<UnsyncedNote>, at: Long): RelayList {
+        val sealed = notes.mapNotNull { n -> try { B64.encode(sealUnsyncedNote(a.key, n)) to n } catch (_: Exception) { null } }
+        return RelayList(a.id, a.seen, at, news.coerceIn(0, 1_000_000).toInt(), sealed.map { it.first },
+            sealed.map { it.second.at.toLong() }, sealed.count { it.second.kind != "used" })
+    }
+
+    /**
+     * While the main vault is unlocked (APP-PROTOCOL "Lists kept for the
+     * other devices"): what each of the vault's other devices has not seen,
+     * as a list sealed to that device, kept beside the main vault. This
+     * device hands them over after it locks too, so a locked device hears
+     * what changed with no device unlocked. One for each ask held, and one
+     * for each key known with no ask, going back [LISTS_REACH_S]. Made
+     * again only when one would say something else.
+     */
+    private fun keepLists(c: VaultContents) {
+        try {
+            val s = session ?: return
+            if (!s.ready || s.isLocked || !vaults.isMain(s.vaultBytes)) return
+            val own = ownKey() ?: return
+            synchronized(listsLock) {
+                val asks = vaults.relayAsks(own)
+                val since = ((nowSeconds() - LISTS_REACH_S).coerceAtLeast(1) / 86_400 * 86_400).coerceAtLeast(1)
+                val others = vaults.peerKeys().filter { k -> !k.contentEquals(own) && asks.none { it.key.contentEquals(k) } }
+                    .map { RelayAsk(it, since, emptyList()) }
+                val made = (asks + others).takeLast(Vaults.MAX_PEERS).map { a ->
+                    val mine = a.mine.toSet()
+                    Triple(a, newsFor(c, a.seen, mine), newsNotesFor(c, a.seen, mine))
+                }
+                val sig = made.joinToString("\u0003") { (a, n, l) -> "${a.id}\u0002${a.seen}\u0002$n\u0002${noteSig(l)}" }
+                if (sig == listsSig) return
+                val at = nowSeconds()
+                vaults.takeLists(made.map { (a, n, l) -> relayList(a, n, l, at) }, own)
+                listsSig = sig
+            }
+        } catch (_: Exception) {}
+    }
+
+    /** A locked device's ask, as a session told this unlocked device: kept, and its list made now. */
+    private fun keepAsks(s: VaultSession, asks: List<RelayAsk>, direct: Boolean) {
+        if (asks.isEmpty()) return
+        try {
+            if (!vaults.isMain(s.vaultBytes)) return
+            vaults.rememberAsks(asks, direct, ownKey())
+            keepLists(s.contents)
+        } catch (_: Exception) {}
     }
     private val keepingUp = java.util.concurrent.atomic.AtomicBoolean(false)
 
@@ -1597,6 +1657,7 @@ class AutoSync(
                         // The newest ask of each device stays; the others it told of before too.
                         val new = RelayAsk.parse(m["asks"]).filter { !it.key.contentEquals(k) }
                         asks = (asks.filter { a -> new.none { it.key.contentEquals(a.key) } } + new).takeLast(Vaults.MAX_PEERS)
+                        keepAsks(session, new, direct = false)
                     }
                     sendPackage(k, sent[hex(k)]?.first ?: 0, onlyIfChanged = false)
                 }
@@ -1621,6 +1682,9 @@ class AutoSync(
             // What the other locked devices the guest met last saw: each gets a list of its own,
             // which the guest carries to it ("Changes by way of a locked device").
             asks = RelayAsk.parse(h["asks"]).filter { !it.key.contentEquals(k) }
+            // Kept, so this device has a list ready for each of them after it locks too.
+            seen?.let { (at, mine) -> if (at > 0) keepAsks(session, listOf(RelayAsk(k, at, mine.toList())), direct = true) }
+            keepAsks(session, asks, direct = false)
             flushEarly()
             // Not taken in (the vault locked, or its save failed): no answer, so the guest keeps them.
             if (!takeSaves(h)) { finish(); return }
@@ -1712,9 +1776,7 @@ class AutoSync(
                 fun sealed(to: ByteArray, l: List<UnsyncedNote>) = l.mapNotNull { n -> try { B64.encode(sealUnsyncedNote(to, n)) } catch (_: Exception) { null } }
                 return (news - "changesSig" - "relaySig") +
                     (if (notes == null) emptyMap() else mapOf("changes" to sealed(k, notes), "at" to at)) +
-                    (if (relayed.isEmpty()) emptyMap() else mapOf("relay" to relayed.map { (a, n, l) ->
-                        RelayList(a.id, a.seen, at, n.coerceIn(0, 1_000_000).toInt(), sealed(a.key, l)).toJson()
-                    }))
+                    (if (relayed.isEmpty()) emptyMap() else mapOf("relay" to relayed.map { (a, n, l) -> relayList(a, n, l, at).toJson() }))
             }
             if (last != null && last.second == now) {
                 if (onlyIfChanged) { if (news.isNotEmpty() && news != lastNews) { send(mapOf("t" to "device_same") + wire()); lastNews = news }; return }

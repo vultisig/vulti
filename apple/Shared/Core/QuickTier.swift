@@ -386,6 +386,9 @@ actor QuickTier {
     /// this device's key, public half. No user check.
     private var noteKey: Data? { try? key.publicKey() }
 
+    /// This device's quick key, public half: what the other devices seal its lists and notes to.
+    nonisolated var ownPublicKey: Data? { try? key.publicKey() }
+
     /// The locked home's list of unsynced changes: one user check, then
     /// each note is opened with the device key. This device's own saves,
     /// then the ones for the owner of the shared logins.

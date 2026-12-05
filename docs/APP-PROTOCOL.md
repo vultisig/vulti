@@ -1750,12 +1750,18 @@ unlocked one and its answer back down.
   `device_hello`, or `seen` and `mine` in its `inbox`) replaces the one
   kept; one passed on replaces it only with a later `seen`, or the same
   `seen` and more ids.
-- **List.** `{"to":"<key id>","seen":<the ask's>,"at":<Unix seconds>,"news":<n>,"changes":["<b64 sealUnsyncedNote(that key, note)>",...]}`:
+- **List.** `{"to":"<key id>","seen":<the ask's>,"at":<Unix seconds>,"news":<n>,"changes":["<b64 sealUnsyncedNote(that key, note)>",...],"ats":[<Unix seconds>,...],"n":<count>}`:
   an unlocked device's answer to an ask, `news` and `changes` exactly as
   it would send that device in a `device_package`, made at `at` by its
-  own clock. A device keeps the lists it carries with the asks (at most 8,
-  the newest `at` of each `to`; one whose `seen` is not the `seen` of the
-  ask kept for that device is dropped, and not kept).
+  own clock. `ats` runs beside `changes`: when each note's change or use
+  happened; the first `n` notes are changes, the rest uses. With them the
+  device the list is for can use one made for an earlier `seen`, with no
+  key: it keeps the notes whose time is after its `seen` now, and counts
+  those among the first `n`. A list with no `ats` (a device from before),
+  or with a count that differs from `changes`, is only for the exact
+  `seen` it names. A device keeps the lists it carries with the asks (at
+  most 8, the newest `at` of each `to`; one whose `seen` is after the
+  `seen` of the ask kept for that device is dropped, and not kept).
 
 Where they go:
 
@@ -1771,14 +1777,39 @@ Where they go:
    change in any of those lists sends a new `device_same`, as a change in
    the guest's own does.
 3. A device takes a list whose `to` is its own key id as its count and
-   notes when `seen` is its `seen` now and `at` is after the `at` of what
-   it keeps; any other list it carries. A list dated more than an hour
+   notes when `seen` is its `seen` now, or earlier with `ats` (then less
+   what it has seen since), and `at` is after the `at` of what it keeps;
+   any other list it carries. A list dated more than an hour
    ahead of its own clock is dropped. What an unlocked host says to the
    device itself is always taken, and its `at` kept if later (a host from
    before sends none: the device's own clock).
 4. The unlock that moves `seen` on drops the count, the notes and their
    `at`, as before; the device's next `device_hello` or `inbox` says its
-   new `seen`, and a device holding a list for the old one drops it.
+   new `seen`. A list for the old one stays where it is carried until a
+   newer one replaces it: with `ats` it still tells the device what it
+   has not seen.
+
+### Lists kept for the other devices
+
+A list above is made only while a locked device is in a session with an
+unlocked one, or by way of a device that was. So that a locked device
+hears what changed with no device unlocked at all, an unlocked device
+makes the lists ahead and keeps them:
+
+- While its main vault is unlocked, on every change to it and once more
+  as it locks, a device makes a list for each ask it holds, and for each
+  quick device key it knows with no ask: for those `seen` is 30 days
+  back, cut to the day, and `mine` is empty. It keeps them with the lists
+  it carries, under the same rules.
+- An unlocked host keeps the asks a session tells it (the guest's own
+  from its `device_hello`, and `asks`) as a locked device does.
+- After it locks, the device hands the lists over in `inbox` and
+  `device_hello` (`relay`) like any it carries. The device a list is for
+  takes it by rule 3; `ats` leaves out what it has seen since.
+
+Nothing new is told: a list is sealed to the device it is for, and the
+device holding it sees a count and how many notes, as with any carried
+list.
 
 A list is sealed to the key it is for and not signed, like a device
 package: what vouches for it is that every session it crossed is pinned to

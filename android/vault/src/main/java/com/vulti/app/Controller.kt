@@ -3455,7 +3455,9 @@ class Controller private constructor(context: Context) {
     fun openNews() {
         val u = ui ?: return
         if (vault != null) return
-        if (try { vaults.newsNotes().isEmpty() } catch (e: Exception) { true }) { startUnlock(); return }
+        // No list here (the count came from an earlier version, or records came with no list yet):
+        // nothing to open, so the tap does nothing, and never starts an unlock nobody asked for.
+        if (try { vaults.newsNotes().isEmpty() } catch (e: Exception) { true }) return
         u.authenticate("Show changes from your other devices") { ok ->
             if (!ok) return@authenticate
             quick.approved()
