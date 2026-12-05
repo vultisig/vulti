@@ -70,7 +70,7 @@ fn one_of_each(at: u64) -> Vec<Entry> {
             "",
             at,
         ),
-        typed("wifi", item::WIFI, "Home", &[("ssid", "Home 5G"), ("password", "correct horse"), ("security", "WPA")], "", at),
+        typed("wifi", item::WIFI, "Home", &[("ssid", "Home 5G"), ("password", "correct horse")], "", at),
         typed("note", item::NOTE, "Safe combination", &[], "12-34-56\nturn left first", at),
         typed(
             "ssh",
@@ -268,11 +268,7 @@ fn a_locked_device_adds_a_new_item_and_never_edits_one() {
         "chosen-by-device",
         item::WIFI,
         "Starlink Farm",
-        &[
-            ("ssid", "Starlink Farm"),
-            ("password", "dish"),
-            ("security", "WPA"),
-        ],
+        &[("ssid", "Starlink Farm"), ("password", "dish")],
         "shed",
         20,
     );

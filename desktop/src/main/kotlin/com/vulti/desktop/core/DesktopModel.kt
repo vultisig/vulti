@@ -2435,6 +2435,38 @@ class DesktopModel(
         }
     }
 
+    /**
+     * A card's or ID's Save (APP-UI.md "Scan card and Scan ID"): each new photo
+     * becomes a photo file entry (core `photo_label`: "JP Driver's licence NT photo", folder "Scans")
+     * before the item that names it; the item's `photos` field lists the kept
+     * and new ids; a photo it no longer keeps is deleted.
+     */
+    override fun saveItemPhotos(id: String?, kind: String, title: String, fields: Map<String, String>, notes: String,
+                                kept: List<String>, added: List<ByteArray>) = onMain {
+        val v = vault ?: return@onMain
+        io.execute {
+            try {
+                val old = id?.let { v.entry(it) }
+                val label = uniffi.vulti_ffi.itemPhotoLabel(uniffi.vulti_ffi.Item(kind, title.trim(), fields.filterValues { it.isNotEmpty() }))
+                val at = System.currentTimeMillis()
+                val newIds = added.mapIndexed { i, jpeg ->
+                    v.addFile(label, com.vulti.engine.PhotoClean.name(at, i), com.vulti.engine.PhotoClean.MIME, jpeg, "", SCANS).id
+                }
+                val ids = kept + newIds
+                // "" removes the field: an edit would otherwise keep the old one as a field the kind does not list.
+                val photos = uniffi.vulti_ffi.itemWithPhotos(uniffi.vulti_ffi.Item(kind, "", emptyMap()), ids).fields[PHOTOS] ?: ""
+                val all = fields - PHOTOS + (PHOTOS to photos)
+                val saved = if (old != null) v.editItem(old, title, all, notes) else v.addItem(kind, title, all, notes)
+                val dropped = old?.item?.let { uniffi.vulti_ffi.itemPhotos(it) }.orEmpty().filter { it !in ids }
+                deletePhotos(v, dropped)
+                onMain { if (vault === v) { stack.clear(); stack.addLast(Screen.VaultList); show(Screen.Detail(saved.id)) } }
+            } catch (e: Exception) {
+                warn("save item", e)
+                formError("Not saved")
+            }
+        }
+    }
+
     override fun deleteQuietly(ids: List<String>) {
         val v = vault ?: return
         if (ids.isEmpty()) return
@@ -2490,6 +2522,23 @@ class DesktopModel(
         }
         writer.dispose()
         return bytes.toByteArray()
+    }
+
+    /** The photo file entries among [ids] (only files: the field names nothing else). */
+    private fun deletePhotos(v: VaultSession, ids: List<String>) {
+        for (pid in ids) {
+            try { v.entry(pid)?.takeIf { it.file != null && !it.deleted }?.let { v.delete(it) } } catch (e: Exception) { warn("delete photo", e) }
+        }
+    }
+
+    override fun photoBytes(id: String, done: (ByteArray?) -> Unit) {
+        val v = vault ?: return done(null)
+        io.execute {
+            val bytes = try {
+                v.entry(id)?.takeIf { it.file != null && !it.deleted && v.hasFile(it) }?.let { v.readFile(it) }
+            } catch (e: Exception) { null }
+            done(bytes)
+        }
     }
 
     // ------------------------------------------------------------- files
@@ -2698,7 +2747,10 @@ class DesktopModel(
         val e = v.entry(id) ?: return@onMain
         val f = e.file ?: return@onMain
         val kind = previewOf(f)
-        if (kind == Preview.NONE) { show(Screen.Detail(id, NO_PREVIEW)); return@onMain }
+        // From its own detail, or from a card's or ID's photo (whose detail is the item's).
+        val at = screen
+        val noPreview = { if (at is Screen.Detail && at.id != id) { error = NO_PREVIEW; publish() } else show(Screen.Detail(id, NO_PREVIEW)) }
+        if (kind == Preview.NONE) { noPreview(); return@onMain }
         io.execute {
             val p = try {
                 v.readFile(e)?.let { bytes ->
@@ -2710,10 +2762,9 @@ class DesktopModel(
                 }
             } catch (t: Exception) { null }
             onMain {
-                val s = screen
                 when {
-                    vault !== v || s !is Screen.Detail || s.id != id -> (p as? FilePreview.Pdf)?.pages?.close() // locked or moved on meanwhile
-                    p == null -> show(Screen.Detail(id, NO_PREVIEW))
+                    vault !== v || screen != at || at !is Screen.Detail -> (p as? FilePreview.Pdf)?.pages?.close() // locked or moved on meanwhile
+                    p == null -> noPreview()
                     else -> { push(Screen.Preview(id)); preview = p; publish() }
                 }
             }
@@ -2763,7 +2814,13 @@ class DesktopModel(
     override fun delete(id: String) {
         val v = vault ?: return
         io.execute {
-            try { v.entry(id)?.let { v.delete(it) } } catch (e: Exception) { warn("delete", e) }
+            try {
+                v.entry(id)?.let { e ->
+                    v.delete(e)
+                    // A card's or ID's photos go with it.
+                    e.item?.let { deletePhotos(v, uniffi.vulti_ffi.itemPhotos(it)) }
+                }
+            } catch (e: Exception) { warn("delete", e) }
             onMain { if (vault === v) home() }
         }
     }
@@ -4084,13 +4141,13 @@ class DesktopModel(
     }
 
     /** Join: one at a time; the line under the buttons says how it went. */
-    override fun joinWifi(ssid: String, password: String, security: String) = onMain {
+    override fun joinWifi(ssid: String, password: String) = onMain {
         val w = wifi ?: return@onMain
         if (ssid.isEmpty() || joinLine?.startsWith("Joining") == true) return@onMain
         val at = screen
         joinLine = "Joining $ssid…"; publish()
         io.execute {
-            val why = try { w.join(com.vulti.desktop.platform.WifiNetwork(ssid, password, security)) } catch (e: Throwable) { e.message ?: "failed" }
+            val why = try { w.join(com.vulti.desktop.platform.WifiNetwork(ssid, password, if (password.isEmpty()) "None" else "WPA")) } catch (e: Throwable) { e.message ?: "failed" }
             onMain { if (screen == at) { joinLine = if (why == null) "Joined $ssid" else "Couldn't join $ssid: $why"; publish() } }
         }
     }

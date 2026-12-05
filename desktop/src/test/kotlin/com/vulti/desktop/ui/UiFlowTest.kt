@@ -731,12 +731,12 @@ class UiFlowTest {
     }
 
     @Test
-    fun editedWifiKeepsItsChoice() = uiTest(Fixtures.withItems(Screen.Edit("i2")), height = 1200) { fake ->
+    fun editedWifiHasNoSecurityChoice() = uiTest(Fixtures.withItems(Screen.Edit("i2")), height = 1200) { fake ->
         onNodeWithText("Edit").assertExists()
-        onNodeWithText("WPA").assertExists()
+        onNodeWithText("Security").assertDoesNotExist()
         onNodeWithTag("save").performClick()
         mainClock.advanceTimeBy(300)
-        assertTrue(fake.calls.any { it.startsWith("saveItem:i2:wifi:Home:") && "security=WPA" in it && "ssid=Example-Home-5G" in it }, "${fake.calls}")
+        assertTrue(fake.calls.any { it.startsWith("saveItem:i2:wifi:Home:") && "security" !in it && "ssid=Example-Home-5G" in it }, "${fake.calls}")
     }
 
     @Test

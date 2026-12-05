@@ -27,7 +27,7 @@ class WifiScanTest {
         assertNull(note)
         assertEquals("Home net", net.fields["ssid"])
         assertEquals("pa;ss", net.fields["password"])
-        assertEquals("WPA", net.fields["security"])
+        assertNull(net.fields["security"])
         assertEquals("Home net", net.title)
     }
 

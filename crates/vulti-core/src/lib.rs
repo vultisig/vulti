@@ -35,6 +35,7 @@ pub mod error;
 pub mod genpass;
 mod group;
 pub mod health;
+pub mod idscan;
 pub mod item;
 pub mod login_page;
 pub mod pairing;

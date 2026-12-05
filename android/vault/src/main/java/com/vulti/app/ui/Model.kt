@@ -222,6 +222,16 @@ interface Actions {
     fun notePicture(id: String, done: (ByteArray?) -> Unit) { done(null) }
     /** The photo picker for a note: the photo is cleaned and sealed in Note pictures; [done] gets its file entry's id. */
     fun pickNotePicture(done: (String) -> Unit) {}
+    /**
+     * Save a card or ID with its photos: [keep] the photo entries it had that stay, [photos] the
+     * new ones (each a photo file entry in "Scans"); a photo it had and not in [keep] is deleted.
+     */
+    fun saveItemWithPhotos(id: String?, kind: String, title: String, fields: Map<String, String>, notes: String,
+                           keep: List<String>, photos: List<ScanPhoto>, error: (String) -> Unit) {}
+    /** A card's or ID's photo [id]: shown as any opened photo. */
+    fun openPhoto(id: String) {}
+    /** Photo entry [id], [px] on its longest side; null when not on this device. Call off the main thread. */
+    fun photoThumb(id: String, px: Int): android.graphics.Bitmap? = null
     /** "+", File: the system file picker; then the Add form (or "Too large. 16 MB at most"). */
     fun pickFile()
     /** "+", Take Photo: the camera inside Vulti; then the file form for the photo. */
@@ -382,6 +392,12 @@ interface Actions {
 
 
 /** A file opened inside Vulti. [close] frees it (and a PDF's memory file). */
+/**
+ * A photo taken on a card's or ID's form, not saved yet: the camera's JPEG and
+ * how far to turn it. In memory only; Save cleans and adds it, Cancel drops it.
+ */
+class ScanPhoto(val jpeg: ByteArray, val rotation: Int)
+
 sealed class FilePreview {
     open fun close() {}
     class Image(val bitmap: ImageBitmap) : FilePreview()

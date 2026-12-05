@@ -413,12 +413,18 @@ class VaultSession(
         return e
     }
 
-    /** The deletion marker keeps `file`, so every device learns which blob to drop; an item's fields go. */
+    /**
+     * The deletion marker keeps `file`, so every device learns which blob to drop; an item's fields go.
+     * A card's or ID's photos (`itemPhotos`) are deleted with it, in the same change.
+     */
     fun delete(old: Entry) {
-        val e = old.copy(host = "", username = "", password = "", notes = "", quick = false, item = null,
-            updatedAt = maxOf(now(), old.updatedAt + 1u), deleted = true)
-        mutate { log.add(unlocked.sealEntry(vault, e)) }
+        val photos = old.item?.let { item -> itemPhotos(item).mapNotNull { id -> entry(id)?.takeIf { it.file != null && !it.deleted } } }
+            ?: emptyList()
+        mutate { (photos + old).forEach { log.add(unlocked.sealEntry(vault, deletion(it))) } }
     }
+
+    private fun deletion(old: Entry): Entry = old.copy(host = "", username = "", password = "", notes = "", quick = false, item = null,
+        updatedAt = maxOf(now(), old.updatedAt + 1u), deleted = true)
 
     // ------------------------------------------------------------- items
 
@@ -435,6 +441,39 @@ class VaultSession(
         val e = Items.edited(old, title, fields, notes, now())
         mutate { log.add(unlocked.sealEntry(vault, e)) }
         return e
+    }
+
+    /**
+     * Save from a card's or ID's form with its photos (APP-UI.md "Scan card and
+     * Scan ID"): each of [photos] (already cleaned JPEGs, PhotoPrep) becomes a
+     * photo file entry labelled as core `photo_label` says ("JP Driver's licence NT photo") in the folder "Scans",
+     * saved before the item; the item's `photos` lists [keep] (ids it had and
+     * still has) then the new ones; a photo it had and not in [keep] is
+     * deleted. [old] null adds a new item of [kind].
+     */
+    fun saveItem(old: Entry?, kind: String, title: String, fields: Map<String, String>, notes: String,
+                 keep: List<String>, photos: List<ByteArray>): Entry {
+        if (old != null && old.item == null) throw ProtocolException("not an item")
+        val clean = fields - Items.PHOTOS
+        val label = uniffi.vulti_ffi.itemPhotoLabel(Item(old?.item?.kind ?: kind, title.trim(), clean.filterValues { it.isNotEmpty() }))
+        val at = System.currentTimeMillis()
+        val added = mutableListOf<Entry>()
+        try {
+            photos.forEachIndexed { i, jpeg -> added += addFile(label, PhotoClean.name(at, i), PhotoClean.MIME, jpeg, "", Items.SCANS) }
+            val base = if (old != null) Items.edited(old, title, clean, notes, now()) else Items.newEntry(kind, title, clean, notes, now())
+            val e = base.copy(item = itemWithPhotos(base.item!!, keep + added.map { it.id }))
+            val had = old?.item?.let { itemPhotos(it) } ?: emptyList()
+            val gone = had.filter { it !in keep }.mapNotNull { id -> entry(id)?.takeIf { it.file != null && !it.deleted } }
+            mutate {
+                log.add(unlocked.sealEntry(vault, e))
+                gone.forEach { log.add(unlocked.sealEntry(vault, deletion(it))) }
+            }
+            return e
+        } catch (t: Throwable) {
+            // No item names them: they would only be clutter in Scans.
+            if (added.isNotEmpty()) try { mutate { added.forEach { log.add(unlocked.sealEntry(vault, deletion(it))) } } } catch (_: Throwable) {}
+            throw t
+        }
     }
 
     // ------------------------------------------------------------- files

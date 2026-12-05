@@ -5,8 +5,9 @@
 //   VultiHarness            run everything
 //   VultiHarness -v         with a frame log
 //   VultiHarness --probe    find running hosts over Bonjour
-//   VultiHarness --card-scan    the Scan card parser only
+//   VultiHarness --card-scan    the Scan card parser and the scan camera's crop only
 //   VultiHarness --wifi-scan    the Wi-Fi form's Scan only
+//   VultiHarness --id-scan      Scan ID and the photos kept with a card or an ID only
 //   VultiHarness --two-device   setup and the two-device tests only
 //   VultiHarness --one-device   the one-device tests only
 //   VultiHarness --emergency    the emergency-key tests only (three devices; QR and picture)
@@ -39,7 +40,7 @@ PasskeyList.enabled = false
 UnsyncedReminder.enabled = false
 if !CommandLine.arguments.contains("-v") { Log.enabled = false }
 
-// `--card-scan`: the Scan card parser alone (no devices, no network).
+// `--card-scan`: the Scan card parser and the scan camera's crop alone (no devices, no network).
 if CommandLine.arguments.contains("--card-scan") {
     CardScanTest.run()
     print("all checks passed")
@@ -106,7 +107,7 @@ if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.conta
     || CommandLine.arguments.contains("--records") || CommandLine.arguments.contains("--codes")
     || CommandLine.arguments.contains("--relay")
     || CommandLine.arguments.contains("--bench") || CommandLine.arguments.contains("--agent")
-    || CommandLine.arguments.contains("--relay") {
+    || CommandLine.arguments.contains("--relay") || CommandLine.arguments.contains("--id-scan") {
     if let i = CommandLine.arguments.firstIndex(of: "--bench") {
         try await BenchTest.run(CommandLine.arguments.dropFirst(i + 1).first.flatMap { Int($0) } ?? 1500)
     }
@@ -138,6 +139,7 @@ if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.conta
     if let i = CommandLine.arguments.firstIndex(of: "--relay"), i + 1 < CommandLine.arguments.count {
         try await BrowserRelayTest.run(helper: CommandLine.arguments[i + 1], dir: tmp)
     }
+    if CommandLine.arguments.contains("--id-scan") { IdScanTest.run(); try await SetupTest.run(); try await IdScanTest.devices() }
     if CommandLine.arguments.contains("--agent") {
         try AgentTest.plan()
         try AgentTest.listing()
@@ -164,6 +166,7 @@ try await ImportTest.run(second)
 try await FillTest.run()
 try await FilesTest.run()
 try await ItemsTest.run()
+IdScanTest.run()
 try await FilesTest.dropped()
 try await VaultsTest.switchMain()
 try await VaultsTest.legacy()

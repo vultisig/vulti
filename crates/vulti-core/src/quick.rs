@@ -377,7 +377,7 @@ pub(crate) fn quick_item_fields(kind: &str) -> Option<&'static [&'static str]> {
         crate::item::IDENTITY => {
             Some(&["document", "name", "number", "issuer", "issued", "expires"])
         }
-        crate::item::WIFI => Some(&["ssid", "password", "security"]),
+        crate::item::WIFI => Some(&["ssid", "password"]),
         crate::item::NOTE => Some(&[]),
         crate::item::SSH => Some(&["public_key"]),
         _ => None,

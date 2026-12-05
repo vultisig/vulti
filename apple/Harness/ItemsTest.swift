@@ -16,7 +16,7 @@ enum ItemsTest {
         let passport = Items.new(kind: "identity", title: "", fields: ["document": "Passport", "name": "Alice Smith",
                                                                      "number": "PA1234567", "issuer": "New Zealand",
                                                                      "issued": "2021-03-01", "expires": "2031-03-01"], notes: "")
-        let wifi = Items.new(kind: "wifi", title: "", fields: ["ssid": "Home;5G", "password": "correct horse", "security": "WPA"], notes: "")
+        let wifi = Items.new(kind: "wifi", title: "", fields: ["ssid": "Home;5G", "password": "correct horse"], notes: "")
         let note = Items.new(kind: "note", title: "Safe", fields: [:], notes: "12-34-56\nturn left first")
         let ssh = Items.new(kind: "ssh", title: "github", fields: [
             "private_key": "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXk\n-----END OPENSSH PRIVATE KEY-----\n",

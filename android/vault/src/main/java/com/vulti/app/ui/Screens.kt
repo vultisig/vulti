@@ -188,7 +188,8 @@ fun VultiApp(
                     val e = state.entries.firstOrNull { it.id == s.id }
                     if (e?.file != null) FileDetail(e, e.file!!.blob in state.held, s.note, state.openDialog == "delete", a, state.usedBefore[e.id] ?: 0L)
                     else if (e?.item?.kind == "note") NoteScreen(s, e, e.id in state.decoyIds, a)
-                    else if (e?.item != null) ItemDetail(e, e.id in state.decoyIds, state.openDialog == "delete", a, state.usedBefore[e.id] ?: 0L)
+                    else if (e?.item != null) ItemDetail(e, e.id in state.decoyIds, state.openDialog == "delete", a, state.usedBefore[e.id] ?: 0L,
+                        photos = presentPhotos(e, state.entries))
                     else EntryDetail(e, e?.let { it.id in state.decoyIds }, state.openDialog == "delete", a,
                         shared = e?.let { it.id in state.sharedIds }, shareAll = state.shareAll,
                         health = e?.let { x -> state.health?.logins?.firstOrNull { it.id == x.id } },
@@ -199,7 +200,7 @@ fun VultiApp(
                     val f = old?.file
                     val item = old?.item
                     if (f != null) FileForm(s, old, f.name, f.size.toLong(), tooLarge = false, a)
-                    else if (item != null) ItemForm(s, old, item.kind, a)
+                    else if (item != null) ItemForm(s, old, item.kind, a, present = presentPhotos(old, state.entries))
                     else if (old == null && s.kind == "note") NoteScreen(s, null, false, a)
                     else if (old == null && s.kind != null) ItemForm(s, null, s.kind, a)
                     else EntryForm(s, old, locked = false, s.site, s.username, s.password, a, scanTotp)
@@ -2070,4 +2071,12 @@ private fun LockedAddMenu(a: Actions, items: Boolean, button: @Composable (open:
             }
         }
     }
+}
+
+/** A card's or ID's photos (core `itemPhotos`) whose file entry is in the vault; one that is gone is skipped. */
+internal fun presentPhotos(e: uniffi.vulti_ffi.Entry, entries: List<uniffi.vulti_ffi.Entry>): List<String> {
+    val ids = e.item?.let { uniffi.vulti_ffi.itemPhotos(it) }.orEmpty()
+    if (ids.isEmpty()) return ids
+    val files = entries.filter { it.file != null }.mapTo(HashSet()) { it.id }
+    return ids.filter { it in files }
 }

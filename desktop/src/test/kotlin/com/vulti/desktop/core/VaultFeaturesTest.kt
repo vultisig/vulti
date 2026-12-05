@@ -48,8 +48,8 @@ class VaultFeaturesTest : LoopbackHarness() {
         assertEquals(card.createdAt, edited.createdAt)
 
         // A Wi-Fi network with its choice, and a note with only its text.
-        d.model.saveItem(null, "wifi", "Home", mapOf("ssid" to "Example-Home", "password" to "fake-wifi", "security" to "WPA"), "")
-        d.await("wifi") { s -> s.entries.any { it.item?.kind == "wifi" && it.item?.fields?.get("security") == "WPA" } }
+        d.model.saveItem(null, "wifi", "Home", mapOf("ssid" to "Example-Home", "password" to "fake-wifi"), "")
+        d.await("wifi") { s -> s.entries.any { it.item?.kind == "wifi" && it.item?.fields?.get("password") == "fake-wifi" } }
         d.model.saveItem(null, "note", "", emptyMap(), "just some example text")
         d.await("note") { s -> s.entries.any { it.item?.kind == "note" && it.notes == "just some example text" } }
 
@@ -60,6 +60,51 @@ class VaultFeaturesTest : LoopbackHarness() {
         lockBoth(d, a)
     }
 
+    /**
+     * A card's or ID's photos (APP-UI.md "Scan card and Scan ID"): saved as photo
+     * files in "Scans" named by the item's `photos` field; an edit keeps them,
+     * one removed on the form is deleted, and deleting the item deletes them.
+     */
+    @Test fun itemPhotosAreKeptAndDeletedWithTheItem() {
+        val (d, _, _) = newVault()
+        val jpeg = photoJpeg(java.awt.image.BufferedImage(40, 30, java.awt.image.BufferedImage.TYPE_INT_RGB))
+        val fields = mapOf("document" to "Driver's licence", "number" to "D1234562", "name" to "Sam Lee", "issuer" to "NT, AUS")
+        fun live(s: UiState, id: String) = s.entries.firstOrNull { it.id == id && !it.deleted }
+        d.model.saveItemPhotos(null, "identity", "Example licence", fields, "", emptyList(), listOf(jpeg))
+        val shown = d.screen<Screen.Detail>("ID detail")
+        var s = d.await("ID saved") { st -> live(st, shown.id) != null }
+        val id = live(s, shown.id)!!
+        val photos = uniffi.vulti_ffi.itemPhotos(id.item!!)
+        assertEquals(1, photos.size)
+        val photo = assertNotNull(live(s, photos[0])?.file, "the photo is a file entry")
+        assertEquals("Sam Driver's licence NT photo", photo.label)
+        assertEquals("Scans", photo.folder)
+        assertEquals("image/jpeg", photo.mime)
+        assertEquals("D1234562", id.item!!.fields["number"])
+        val read = java.util.concurrent.LinkedBlockingQueue<java.util.Optional<ByteArray>>()
+        d.model.photoBytes(photos[0]) { read.put(java.util.Optional.ofNullable(it)) }
+        assertTrue(read.poll(5, java.util.concurrent.TimeUnit.SECONDS)!!.get().contentEquals(jpeg), "the thumbnail reads the photo")
+
+        // An edit keeps it; a second photo joins it, oldest first.
+        d.model.saveItemPhotos(id.id, "identity", "Example licence", fields + ("issuer" to "CA, USA"), "", photos, listOf(jpeg))
+        s = d.await("edited") { st -> live(st, id.id)?.item?.let { uniffi.vulti_ffi.itemPhotos(it).size } == 2 }
+        val two = uniffi.vulti_ffi.itemPhotos(live(s, id.id)!!.item!!)
+        assertEquals(photos[0], two[0])
+        assertEquals("CA, USA", live(s, id.id)!!.item!!.fields["issuer"])
+        // A plain save (no photos given) keeps them too.
+        d.model.saveItem(id.id, "identity", "Example licence", fields, "")
+        Thread.sleep(300)
+        assertEquals(two, uniffi.vulti_ffi.itemPhotos(live(d.state, id.id)!!.item!!))
+
+        // Removed on the form: deleted at Save.
+        d.model.saveItemPhotos(id.id, "identity", "Example licence", fields, "", listOf(two[0]), emptyList())
+        d.await("one removed") { st -> live(st, two[1]) == null && live(st, id.id)?.item?.let { uniffi.vulti_ffi.itemPhotos(it) } == listOf(two[0]) }
+
+        // Delete: the item and its photo.
+        d.model.delete(id.id)
+        d.await("deleted with its photo") { st -> live(st, id.id) == null && live(st, two[0]) == null }
+    }
+
     /** Join on a Wi-Fi item: the network as stored goes to the system; the line says how it went. */
     @Test fun wifiJoin() {
         val (d, a, _) = newVault()
@@ -68,14 +113,14 @@ class VaultFeaturesTest : LoopbackHarness() {
         d.platform.wifiJoin = com.vulti.desktop.platform.WifiJoin { n -> joined.put(n); why }
         d.lock(); unlockHosted(d, a)
         d.await("Join offered") { it.canJoinWifi }
-        d.model.saveItem(null, "wifi", "Home", mapOf("ssid" to "Example-Home", "password" to "fake-wifi", "security" to "WPA"), "")
+        d.model.saveItem(null, "wifi", "Home", mapOf("ssid" to "Example-Home", "password" to "fake-wifi"), "")
         d.screen<Screen.Detail>("detail")
-        d.model.joinWifi("Example-Home", "fake-wifi", "WPA")
+        d.model.joinWifi("Example-Home", "fake-wifi")
         val n = joined.poll(5, java.util.concurrent.TimeUnit.SECONDS)!!
         assertEquals(Triple("Example-Home", "fake-wifi", "WPA"), Triple(n.ssid, n.password, n.security))
         d.await("joined") { it.joinLine == "Joined Example-Home" }
         why = "Insufficient privileges"
-        d.model.joinWifi("Example-Home", "fake-wifi", "WPA")
+        d.model.joinWifi("Example-Home", "fake-wifi")
         d.await("refused") { it.joinLine == "Couldn't join Example-Home: Insufficient privileges" }
         d.model.back()
         d.await("the line goes with the screen") { it.screen == Screen.VaultList && it.joinLine == null }

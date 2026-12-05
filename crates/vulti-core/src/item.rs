@@ -62,6 +62,8 @@ pub struct Field {
     pub hint: &'static str,
     /// When not empty, the value is one of these (the form offers a picker).
     pub choices: &'static [&'static str],
+    /// A date, stored as YYYY-MM-DD (the form offers a date picker).
+    pub date: bool,
 }
 
 /// A kind of item and its fields, in form order.
@@ -83,6 +85,7 @@ const fn field(key: &'static str, label: &'static str, hint: &'static str) -> Fi
         multiline: false,
         hint,
         choices: &[],
+        date: false,
     }
 }
 
@@ -94,11 +97,21 @@ const fn secret(key: &'static str, label: &'static str, hint: &'static str) -> F
         multiline: false,
         hint,
         choices: &[],
+        date: false,
     }
 }
 
-/// Wi-Fi security values, as stored. `None` is an open network.
-const WIFI_SECURITY: &[&str] = &["WPA", "WEP", "None"];
+const fn date(key: &'static str, label: &'static str) -> Field {
+    Field {
+        key,
+        label,
+        secret: false,
+        multiline: false,
+        hint: "YYYY-MM-DD",
+        choices: &[],
+        date: true,
+    }
+}
 
 const KINDS: &[Kind] = &[
     Kind {
@@ -120,10 +133,11 @@ const KINDS: &[Kind] = &[
         fields: &[
             field("document", "Kind", "Passport, driver's licence…"),
             field("name", "Name", "Full name"),
+            date("birth", "Date of birth"),
             field("number", "Number", "Document number"),
             field("issuer", "Issuer or country", ""),
-            field("issued", "Issued", "YYYY-MM-DD"),
-            field("expires", "Expires", "YYYY-MM-DD"),
+            date("issued", "Issued"),
+            date("expires", "Expires"),
         ],
     },
     Kind {
@@ -133,14 +147,6 @@ const KINDS: &[Kind] = &[
         fields: &[
             field("ssid", "Network name", "SSID"),
             secret("password", "Password", ""),
-            Field {
-                key: "security",
-                label: "Security",
-                secret: false,
-                multiline: false,
-                hint: "",
-                choices: WIFI_SECURITY,
-            },
         ],
     },
     Kind {
@@ -161,6 +167,7 @@ const KINDS: &[Kind] = &[
                 multiline: true,
                 hint: "-----BEGIN OPENSSH PRIVATE KEY-----",
                 choices: &[],
+                date: false,
             },
             Field {
                 key: "public_key",
@@ -169,6 +176,7 @@ const KINDS: &[Kind] = &[
                 multiline: true,
                 hint: "ssh-ed25519 AAAA…",
                 choices: &[],
+                date: false,
             },
             secret("passphrase", "Passphrase", "Optional"),
         ],
@@ -185,9 +193,61 @@ pub fn kind(kind: &str) -> Option<&'static Kind> {
     KINDS.iter().find(|k| k.kind == kind)
 }
 
+/// The field a card or ID keeps its photos in (`SPEC.md` 6.16): the entry
+/// ids of the photo file entries taken when it was scanned, comma
+/// separated, oldest first. Not one of the kind's fields, so no form shows
+/// it, and an older version keeps it as any unknown field.
+pub const PHOTOS: &str = "photos";
+
 impl Item {
     pub fn field(&self, key: &str) -> &str {
         self.fields.get(key).map(String::as_str).unwrap_or("")
+    }
+
+    /// The entry ids of its photos ([`PHOTOS`]), oldest first.
+    pub fn photos(&self) -> Vec<String> {
+        self.field(PHOTOS)
+            .split(',')
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// The same item with these photos (none: the field goes).
+    pub fn with_photos(mut self, ids: &[String]) -> Self {
+        let ids: Vec<&str> = ids
+            .iter()
+            .map(|id| id.trim())
+            .filter(|id| !id.is_empty() && !id.contains(','))
+            .collect();
+        if ids.is_empty() {
+            self.fields.remove(PHOTOS);
+        } else {
+            self.fields.insert(PHOTOS.to_owned(), ids.join(","));
+        }
+        self
+    }
+
+    /// An ID's name from its own fields: "<first name> <document> <issuer>"
+    /// ("JP Driver's licence NT"), the issuer up to its first comma; empty
+    /// when none of them has a value. What a scan names an ID.
+    pub fn id_name(&self) -> String {
+        let first = self.field("name").split_whitespace().next().unwrap_or("");
+        let issuer = self.field("issuer").split(',').next().unwrap_or("").trim();
+        [first, self.field("document").trim(), issuer]
+            .into_iter()
+            .filter(|p| !p.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    /// The label of a photo kept with this item: an ID's `id_name` (so the
+    /// photos of two IDs never share a label, whatever their titles), else
+    /// what the row is called; then " photo".
+    pub fn photo_label(&self) -> String {
+        let id = if self.kind == IDENTITY { self.id_name() } else { String::new() };
+        format!("{} photo", if id.is_empty() { self.display_title() } else { id })
     }
 
     /// What a row is called: the title; without one the first non-secret
@@ -231,16 +291,18 @@ impl Item {
     }
 
     /// For a Wi-Fi item: the text of a join-network QR code,
-    /// `WIFI:T:<WPA|WEP|nopass>;S:<ssid>;P:<password>;;`, with `\ ; , : "`
-    /// escaped. `None` for another kind or a network without a name.
+    /// `WIFI:T:WPA;S:<ssid>;P:<password>;;` (`T:nopass` and no `P` when it
+    /// has no password: an open network), with `\ ; , : "` escaped. `None`
+    /// for another kind or a network without a name.
     pub fn wifi_qr(&self) -> Option<String> {
         if self.kind != WIFI || self.field("ssid").is_empty() {
             return None;
         }
-        let security = match self.field("security") {
-            "WEP" => "WEP",
-            "None" => "nopass",
-            _ => "WPA",
+        // No type to keep: a password means WPA (WPA2 and WPA3 join from it too), none an open network.
+        let security = if self.field("password").is_empty() {
+            "nopass"
+        } else {
+            "WPA"
         };
         let mut out = format!("WIFI:T:{security};S:{};", escape(self.field("ssid")));
         if security != "nopass" {
@@ -255,9 +317,9 @@ impl Item {
     /// A Wi-Fi item from a join-network QR code's text (`WIFI:T:WPA;S:<ssid>;
     /// P:<password>;H:true;;`, fields in any order, `\` escapes, `T` any case;
     /// what a router's sticker, Android's and iOS's "Share Wi-Fi" show).
-    /// Titled by the network name; `T:SAE` / WPA2 / WPA3 are kept as WPA,
-    /// `nopass` or no `T` and no `P` as None. `None` for other text or no
-    /// network name.
+    /// Titled by the network name, with its password (none for `T:nopass`);
+    /// the type itself is not kept. `None` for other text or no network
+    /// name.
     pub fn from_wifi_qr(text: &str) -> Option<Item> {
         let body = text.trim();
         let body = body
@@ -296,18 +358,14 @@ impl Item {
         }
         let ssid = parts.get("S").filter(|s| !s.is_empty())?.clone();
         let password = parts.get("P").cloned().unwrap_or_default();
-        let security = match parts.get("T").map(|t| t.to_ascii_uppercase()) {
-            Some(t) if t == "WEP" => "WEP",
-            Some(t) if t == "NOPASS" || t.is_empty() => "None",
-            None if password.is_empty() => "None",
-            _ => "WPA",
-        };
+        let open = parts
+            .get("T")
+            .is_some_and(|t| t.is_empty() || t.eq_ignore_ascii_case("nopass"));
         let mut fields = BTreeMap::new();
         fields.insert("ssid".to_owned(), ssid.clone());
-        if security != "None" && !password.is_empty() {
+        if !open && !password.is_empty() {
             fields.insert("password".to_owned(), password);
         }
-        fields.insert("security".to_owned(), security.to_owned());
         Some(Item {
             kind: WIFI.to_owned(),
             title: ssid,
@@ -349,17 +407,12 @@ mod tests {
         let home = item(
             WIFI,
             "Home;5G",
-            &[
-                ("ssid", "Home;5G"),
-                ("password", r#"a:b\c,"d"#),
-                ("security", "WPA"),
-            ],
+            &[("ssid", "Home;5G"), ("password", r#"a:b\c,"d"#)],
         );
         let back = Item::from_wifi_qr(&home.wifi_qr().unwrap()).unwrap();
         assert_eq!(back, home);
-        let open = Item::from_wifi_qr("WIFI:S:Cafe;T:nopass;;").unwrap();
-        assert_eq!(open.field("security"), "None");
-        assert_eq!(open.field("password"), "");
+        let open = Item::from_wifi_qr("WIFI:S:Cafe;T:nopass;P:ignored;;").unwrap();
+        assert_eq!(open.fields.keys().collect::<Vec<_>>(), ["ssid"]);
         assert_eq!(open.title, "Cafe");
         // Android's and iOS's share codes: any order, lower case, WPA3 and hidden.
         let shared = Item::from_wifi_qr("wifi:P:pw123;S:Office;T:SAE;H:true;;").unwrap();
@@ -367,45 +420,49 @@ mod tests {
             (
                 shared.field("ssid"),
                 shared.field("password"),
-                shared.field("security")
+                shared.fields.len()
             ),
-            ("Office", "pw123", "WPA")
+            ("Office", "pw123", 2)
         );
-        let wep = Item::from_wifi_qr("WIFI:T:wep;S:Old;P:x;;").unwrap();
-        assert_eq!(wep.field("security"), "WEP");
         assert!(Item::from_wifi_qr("WIFI:T:WPA;P:x;;").is_none());
         assert!(Item::from_wifi_qr("https://example.com").is_none());
         assert!(Item::from_wifi_qr("").is_none());
     }
 
     #[test]
+    fn photos_are_kept_beside_the_fields() {
+        let id = item(IDENTITY, "Passport", &[("number", "X1")]);
+        let with = id
+            .clone()
+            .with_photos(&["a".into(), " ".into(), "b".into()]);
+        assert_eq!(with.photos(), ["a", "b"]);
+        assert_eq!(with.field(PHOTOS), "a,b");
+        // Not a field the form shows or search reads.
+        assert!(!kind(IDENTITY)
+            .unwrap()
+            .fields
+            .iter()
+            .any(|f| f.key == PHOTOS));
+        assert!(!with.search_text().contains("a,b"));
+        assert_eq!(with.with_photos(&[]), id);
+    }
+
+    #[test]
     fn wifi_qr_escapes_and_knows_open_networks() {
-        let home = item(
-            WIFI,
-            "",
-            &[
-                ("ssid", "Home;5G"),
-                ("password", "a:b\\c,\"d"),
-                ("security", "WPA"),
-            ],
-        );
+        let home = item(WIFI, "", &[("ssid", "Home;5G"), ("password", "a:b\\c,\"d")]);
         assert_eq!(
             home.wifi_qr().unwrap(),
             r#"WIFI:T:WPA;S:Home\;5G;P:a\:b\\c\,\"d;;"#
         );
-        let open = item(WIFI, "Cafe", &[("ssid", "Cafe"), ("security", "None")]);
+        let open = item(WIFI, "Cafe", &[("ssid", "Cafe")]);
         assert_eq!(open.wifi_qr().unwrap(), "WIFI:T:nopass;S:Cafe;;");
-        let wep = item(
+        // An older item's stored type is not read: the password decides.
+        let old = item(
             WIFI,
             "",
             &[("ssid", "Old"), ("password", "x"), ("security", "WEP")],
         );
-        assert_eq!(wep.wifi_qr().unwrap(), "WIFI:T:WEP;S:Old;P:x;;");
-        // No security set: WPA, the common case.
-        assert!(item(WIFI, "", &[("ssid", "N"), ("password", "p")])
-            .wifi_qr()
-            .unwrap()
-            .starts_with("WIFI:T:WPA;"));
+        assert_eq!(old.wifi_qr().unwrap(), "WIFI:T:WPA;S:Old;P:x;;");
         assert_eq!(item(WIFI, "No name", &[]).wifi_qr(), None);
         assert_eq!(item(CARD, "Visa", &[("ssid", "x")]).wifi_qr(), None);
     }
@@ -473,5 +530,19 @@ mod tests {
         let json = serde_json::to_string(&note).unwrap();
         assert!(json.contains(r#""folder":"Taxes/2025""#));
         assert_eq!(serde_json::from_str::<Item>(&json).unwrap(), note);
+    }
+
+    #[test]
+    fn a_photo_label_names_the_id() {
+        let mut id = Item { kind: IDENTITY.into(), title: "Licence".into(), fields: BTreeMap::new(), ..Default::default() };
+        id.fields.insert("document".into(), "Driver's licence".into());
+        id.fields.insert("name".into(), "Sam Lee".into());
+        id.fields.insert("issuer".into(), "NT, AUS".into());
+        assert_eq!(id.id_name(), "Sam Driver's licence NT");
+        assert_eq!(id.photo_label(), "Sam Driver's licence NT photo");
+        id.fields.clear();
+        assert_eq!(id.photo_label(), "Licence photo");
+        let card = Item { kind: CARD.into(), title: "Travel card".into(), fields: BTreeMap::new(), ..Default::default() };
+        assert_eq!(card.photo_label(), "Travel card photo");
     }
 }

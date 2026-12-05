@@ -11,6 +11,16 @@ import uniffi.vulti_ffi.itemKinds
 import uniffi.vulti_ffi.itemTitle
 
 object Items {
+    /** The item field listing a card's or ID's photo entries (core `item::PHOTOS`); not one of the kind's fields. */
+    const val PHOTOS = "photos"
+    /** The folder a scan's photos are saved in. */
+    const val SCANS = "Scans"
+    /** The most photos a card or ID keeps. */
+    const val MAX_PHOTOS = 4
+
+    /** Kinds whose form has Scan and keeps photos. */
+    fun scans(kind: String): Boolean = kind == "card" || kind == "identity"
+
     /** Every kind, in "+" menu order. */
     val kinds: List<ItemKind> by lazy { itemKinds() }
 

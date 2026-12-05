@@ -1404,12 +1404,34 @@ their fields are defined once, in the core (`item::kinds`), and the apps
 build their screens from `item_kinds()`.
 
 **Kinds.** `card` (cardholder, number, expiry, CVV, PIN), `identity` (kind
-of document, name, number, issuer or country, issued, expires), `wifi`
-(network name, password, security), `note` (no fields: the text is the
+of document, name, date of birth, number, issuer or country, issued,
+expires; the dates are YYYY-MM-DD and marked `date`, so forms offer a date
+picker), `wifi`
+(network name, password; no network type: a password means WPA, none an
+open network, and an older item's `security` is kept but not read), `note` (no fields: the text is the
 entry's `notes`), `ssh` (private key, public key, passphrase). The secret
 fields are the card number, CVV and PIN, the Wi-Fi password, the private
 key and the passphrase: masked until revealed, copied as secrets, never
 searched (`Item::search_text`).
+
+**Scanning and photos.** A card or ID is scanned from a photo, never a
+live feed. The platform finds the text or barcode; the core reads an ID
+from it (`idscan.rs`: `from_aamva` for a US or Canadian licence's PDF417,
+`from_mrz_lines` for a passport's or ID card's machine-readable zone,
+TD1/TD2/TD3, whose number and expiry must pass their check digits,
+`from_printed_text` for a card's printed text, front and back: a Medicare
+card, a licence's labelled number and dates, any other card's labelled
+number and expiry, the name from the front only; FFI `id_from_barcode`,
+`id_from_text`, `id_from_printed_text`). Scans fill the birth date too
+(the zone's, the barcode's `DBB`, a licence's earliest printed date). The
+phones crop each photo to a frame in the document's shape; an ID card is
+taken front and back. The photo is kept: saved as a photo
+file entry (folder "Scans"), and the item's `photos` field (`item::PHOTOS`,
+not one of the kind's fields) lists those entry ids
+(`Item::photos`, `with_photos`; FFI `item_photos`, `item_with_photos`). No
+format change: the field is one more string in the map, which older
+versions keep. Deleting the item deletes its photos; `mirror` drops the
+field from the decoy's copy, since files never go there.
 
 **Which tier.**
 

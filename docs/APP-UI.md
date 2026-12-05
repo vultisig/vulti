@@ -992,10 +992,11 @@ only add an item, never change or delete one.
   ("Notes" below), except from the locked home's **+**, where it is this
   form (**Title** and **Text**):
   - Card: Cardholder, Number, Expiry (MM/YY), CVV, PIN (optional).
-  - ID: Kind (Passport, driver's licence...), Name, Number, Issuer or
-    country, Issued, Expires.
-  - Wi-Fi: Network name, Password, Security (WPA, WEP, None; a menu,
-    default WPA).
+  - ID: Kind (Passport, driver's licence...), Name, Date of birth,
+    Number, Issuer or country, Issued, Expires. The three dates are picked
+    from a date picker (shown as "8 Jul 2031", kept as YYYY-MM-DD), each
+    with a clear button; a value that isn't a date shows as typed.
+  - Wi-Fi: Network name, Password (empty for an open network).
   - Secure note: no fields.
   - SSH key: Private key, Public key (both several lines, monospaced),
     Passphrase.
@@ -1003,26 +1004,76 @@ only add an item, never change or delete one.
   passphrase) are masked while typing, with a reveal button; the number
   pad for card number, CVV and PIN. Save once anything is filled in. After
   Save the list shows the item and opens its detail.
-- **Scan card** (camera icon) at the top of the Card form (Add and Edit)
-  fills in Cardholder, Number and Expiry from the front of the card: on
-  iPhone the live camera (only where it supports reading text), on Android
-  Vulti's own camera (as "+, Take Photo"), on the Mac a photo of the card
-  chosen from a file. The text is read on the device (Vision; Android:
-  Tesseract with its bundled English model, over the photo and over a
-  contrast-cleaned copy, for embossed and low-contrast cards; nothing goes
-  to the network) and the photo is not kept. The number must pass the
-  Luhn check; the expiry is MM/YY (the date by "VALID THRU" / "EXP", else
-  the latest); the cardholder is a line of two or more words in capitals
-  that is not the bank's, the network's or a label. Nothing is saved: the
-  values show in the form (the number revealed) with "Check the details,
-  then add the CVV". The CVV is never read; it is on the back. Nothing
-  read: "Couldn't read the card. Type it in instead."
+- **Scan card** and **Scan ID** (camera icon) at the top of the Card and
+  ID forms (Add and Edit) take a **photo** and read it: never a live
+  camera feed. iPhone and Android: Vulti's own camera with frames in the
+  document's shape, each photo cropped to its frame (that is what is
+  read and kept). Scan card: one card-shaped frame, "Fit the card in the
+  frame", **Take Photo**. Scan ID: **ID card** or **Passport** above the
+  frames. ID card: two card-shaped frames, **Front** above **Back**, each
+  taken with its own button (the photo then shows in its frame; tap again
+  to retake), and **Done** once either is taken. Passport: one frame the
+  shape of the photo page, "Fit the photo page in the frame", **Take
+  Photo**. Mac, Windows and
+  Linux: a picture chosen from a file. Everything is read on the device
+  (Vision; Android: PaddleOCR's bundled English models run by ONNX
+  Runtime, and ZXing; Windows and Linux: ZXing; nothing goes to the
+  network).
+  - Card: Cardholder, Number and Expiry from the front of the card
+    (iPhone, Android, Mac; Windows and Linux have no text reader, so
+    their **Add photo** keeps the photo and reads nothing). The number
+    must pass the Luhn check; the expiry is MM/YY (the date by "VALID
+    THRU" / "EXP", else the latest); the cardholder is a line of two or
+    more words in capitals that is not the bank's, the network's or a
+    label. "Check the details, then add the CVV"; the CVV is never read.
+  - ID: first the barcode on the back of a US or Canadian driver's licence
+    or state ID (PDF417, core `idFromBarcode`: Kind "Driver's licence",
+    Name, Date of birth, Number, Issuer as "CA, USA", Issued, Expires); else the
+    machine-readable lines at the bottom of a passport's photo page or an
+    ID card (core `idFromText` over the photo's text lines: Kind
+    "Passport" / "ID card", Name as "Given Names Surname", Number, Issuer
+    as the printed country code, Expires; the number and expiry must pass
+    their check digits; Date of birth); else the card's printed text,
+    front and back (core `idFromPrintedText`; the name from the front
+    only): a **Medicare card** (Kind "Medicare card", Number with the
+    holder's reference number as "1234 56789 0, IRN 1", Name, Issuer
+    "AUS", Expires as the last day of "Valid to"); a **driver's licence**
+    with no barcode the app reads (Australia and others: Number and
+    Expires after their labels, read through a lost space or one misread
+    letter ("LICENCENO"); else the latest date printed; Issued; Date of
+    birth as the earliest date; Issuer as "NSW, AUS", from the state's
+    name or the address's "VIC 3116"; Name as the capitals near the top);
+    any other card (Kind "ID card": a labelled number, a labelled expiry,
+    a date or a month; a payment card's number is not taken). Windows and
+    Linux read the barcode only.
+    "Check the details".
+  - What was read replaces those fields in the form (a card's number
+    revealed); the rest of the form stays. Nothing read: "Couldn't read
+    the card. Type it in instead." / "Couldn't read the ID. Type it in
+    instead." (the photo is still kept).
+  - **The photo is kept** with the item: a **Photos** row on the form
+    shows each photo taken (a thumbnail, with a remove button), up to 4
+    (front and back: scan each). Nothing is saved until Save; Cancel
+    drops them. At Save each new photo becomes a photo file entry, cleaned
+    like any photo (see "Photos": re-encoded, metadata stripped), labelled
+    as core `itemPhotoLabel` says in the folder "Scans": an ID's own name
+    from its fields, "<first name> <document> <issuer>" ("JP Driver's
+    licence NT photo"), so two IDs' photos never share a label; a card's
+    "<item's name> photo". A scanned ID with no Name yet is given that
+    name too ("JP Driver's licence NT"). The item's `photos`
+    field lists their entry ids (core `itemWithPhotos`). A photo removed
+    on the form is deleted at Save. Photos are kept only while unlocked:
+    on a locked device's Add form, Scan fills the fields and the photo is
+    dropped. Tapping a photo (detail or form) opens a full-screen gallery
+    of the item's photos: swipe (phones) or arrows and the arrow keys
+    (Mac, Windows, Linux) between them, "1 of 2" with "Front" / "Back"
+    when there are two, pinch to zoom on phones; Done, Back or Esc closes
+    it. Photos are decrypted into memory only.
 - **Scan** (QR icon) at the top of the Wi-Fi form (Add and Edit) reads a
   network's join code: a router's sticker, a printed card, or the "Share
   Wi-Fi" code Android and iOS show for a network the phone is on (a
-  screenshot of it works too). It fills in Network name, Password and
-  Security (WPA2 and WPA3 are WPA, `nopass` is None), and the Name when
-  empty (core `wifiFromQr`). Nothing is saved until Save. iPhone and
+  screenshot of it works too). It fills in Network name and Password
+  (empty for `nopass`), and the Name when empty (core `wifiFromQr`). Nothing is saved until Save. iPhone and
   Android: the camera or a picture; Mac: the camera or an image file;
   Windows and Linux: an image file. Another code: "That isn't a Wi-Fi
   code."
@@ -1043,17 +1094,21 @@ only add an item, never change or delete one.
   uses the title.
 - **Detail**: title and kind; each filled-in field with **Copy**, secrets
   masked with a reveal button (a key shows in full, monospaced, once
-  revealed); notes ("Text" for a note); **Show in decoy**; "Added <date>";
-  **Edit**; **Delete** (confirm: "Deletes it from all your devices"). No
-  "Shared" switch.
-  - Wi-Fi: **Show QR**: the network's join code (`WIFI:T:WPA;S:...;P:...;;`)
+  revealed); a card's or ID's **Photos** (thumbnails, from core
+  `itemPhotos`; one whose entry is gone is skipped; a tap opens it as any
+  photo); notes ("Text" for a note); **Show in decoy**; "Added <date>";
+  **Edit**; **Delete** (confirm: "Deletes it from all your devices", with
+  photos "Deletes it and its photos from all your devices": its photo
+  entries are deleted too). No "Shared" switch.
+  - Wi-Fi: **Show QR**: the network's join code (`WIFI:T:WPA;S:...;P:...;;`,
+    `T:nopass` without a password)
     large, with the network name and "Scan with the camera to join".
     **Join** (iPhone, Android, Windows and Linux; hidden while the network
     has no name): the device joins the network. iPhone asks "Join <name>?" and keeps it
     as a known network ("Joined <name>"; declining shows nothing); Android
     11 and later shows the system's "Save this network?"
-    ("Saved <name>"; Android can't add WEP networks, so a WEP network has
-    no Join). Windows adds it as a Wi-Fi profile (the WLAN API) and Linux
+    ("Saved <name>"). A password joins as WPA (WPA2 or WPA3), none as an
+    open network. Windows adds it as a Wi-Fi profile (the WLAN API) and Linux
     as a NetworkManager connection, then connects; the line under the
     buttons reads "Joining <name>…", then "Joined <name>". A failure shows
     the system's reason; Copy and Show QR still work. The Mac has no

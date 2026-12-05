@@ -166,7 +166,7 @@ fun itemsTest(hub: TestHub, a: Device, b: Device) {
         "expiry" to "08/29", "cvv" to "123", "pin" to ""), "travel card")
     val passport = v.addItem("identity", "", mapOf("document" to "Passport", "name" to "Alice Smith", "number" to "PA1234567",
         "issuer" to "New Zealand", "issued" to "2021-03-01", "expires" to "2031-03-01"), "")
-    val wifi = v.addItem("wifi", "", mapOf("ssid" to "Home;5G", "password" to "correct horse", "security" to "WPA"), "")
+    val wifi = v.addItem("wifi", "", mapOf("ssid" to "Home;5G", "password" to "correct horse"), "")
     val note = v.addItem("note", "Safe", emptyMap(), "12-34-56\nturn left first")
     val ssh = v.addItem("ssh", "github", mapOf(
         "private_key" to "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXk\n-----END OPENSSH PRIVATE KEY-----\n",

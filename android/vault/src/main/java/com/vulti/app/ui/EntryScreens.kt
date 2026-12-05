@@ -12,6 +12,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -43,6 +45,9 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -63,6 +68,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -86,6 +92,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
@@ -94,6 +101,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.vulti.app.ItemDates
 import com.vulti.app.Screen
 import com.vulti.engine.shownSite
 import com.vulti.engine.Items
@@ -105,6 +113,7 @@ import java.util.Date
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import uniffi.vulti_ffi.Entry
+import uniffi.vulti_ffi.itemPhotos
 import uniffi.vulti_ffi.LoginHealth
 import uniffi.vulti_ffi.PasswordStyle
 import uniffi.vulti_ffi.PastPassword
@@ -786,23 +795,33 @@ private fun digitsOnly(kind: String, key: String) = kind == "card" && key in set
  * kind's fields in order (secrets hidden until revealed; a choice as a
  * menu), Notes (a note's Text). Unknown fields are kept by the engine.
  * [locked]: the locked home's Add; Save goes into the main vault's inbox.
+ * A card or ID: Scan card / Scan ID, and (unlocked) its Photos: [present] the
+ * photo entries it has that are on this vault, the photos taken here kept in
+ * memory until Save.
  */
 @Composable
-internal fun ItemForm(key: Screen, old: Entry?, kindName: String, a: Actions, locked: Boolean = false) {
+internal fun ItemForm(key: Screen, old: Entry?, kindName: String, a: Actions, locked: Boolean = false, present: List<String> = emptyList()) {
     val kind = Items.kind(kindName)
     val isNote = kindName == "note"
     var title by rememberSaveable(key) { mutableStateOf(old?.item?.title ?: "") }
     var notes by rememberSaveable(key) { mutableStateOf(old?.notes ?: "") }
     val values = remember(key) {
         mutableStateMapOf<String, String>().apply {
-            old?.item?.fields?.let { putAll(it) }
+            old?.item?.fields?.let { putAll(it - Items.PHOTOS) }
             kind?.fields?.forEach { f -> if (f.choices.isNotEmpty() && this[f.key] == null) this[f.key] = f.choices.first() }
         }
     }
     val revealed = remember(key) { mutableStateMapOf<String, Boolean>() }
     var error by remember(key) { mutableStateOf<String?>(null) }
     var saving by remember(key) { mutableStateOf(false) }
-    val scan = rememberScanCard(key)
+    val scan = rememberScanCard(key, kindName)
+    val keepsPhotos = Items.scans(kindName) && !locked
+    // Photos: removed ones go at Save; new ones are saved then. A locked Add keeps none.
+    val removed = remember(key) { mutableStateListOf<String>() }
+    val pending = remember(key) { mutableStateListOf<ScanPhoto>() }
+    val shown = present.filter { it !in removed }
+    // The kept photo open full screen (an index into [shown]), or null.
+    var gallery by remember(key) { mutableStateOf<Int?>(null) }
     val wifi = rememberWifiForm(key)
     val scanning = scan.scanning || wifi.scanning
     val passwordFocus = remember(key) { FocusRequester() }
@@ -821,13 +840,17 @@ internal fun ItemForm(key: Screen, old: Entry?, kindName: String, a: Actions, lo
             saving = !locked
             val failed = { e: String -> error = e; saving = false }
             if (locked) a.saveLockedItem(kindName, title, values.toMap(), notes, failed)
+            else if (keepsPhotos) {
+                val keep = old?.item?.let { itemPhotos(it) }.orEmpty().filter { it !in removed }
+                a.saveItemWithPhotos(old?.id, kindName, title, values.toMap(), notes, keep, pending.toList(), failed)
+            }
             else a.saveItem(old?.id, kindName, title, values.toMap(), notes, failed)
         }
     }
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (scan.scanning) "Scan card" else if (wifi.scanning) "Scan" else if (old != null) "Edit" else kind?.name ?: "Add") },
+                title = { Text(if (scan.scanning) scan.label else if (wifi.scanning) "Scan" else if (old != null) "Edit" else kind?.name ?: "Add") },
                 navigationIcon = {
                     IconButton(onClick = { if (scan.scanning) scan.scanning = false else if (wifi.scanning) wifi.scanning = false else a.back() }) {
                         Icon(Icons.Close, contentDescription = if (scanning) "Close" else "Cancel")
@@ -843,10 +866,14 @@ internal fun ItemForm(key: Screen, old: Entry?, kindName: String, a: Actions, lo
     ) { padding ->
         if (scan.scanning) {
             Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-                ScanCardCamera(scan) { found ->
+                ScanCardCamera(scan, onFound = { found ->
                     values.putAll(found.fields)
-                    if (found.number != null) revealed["number"] = true
-                }
+                    // An empty Name gets the scan's: "JP Passport AUS".
+                    if (title.isBlank() && found.title.isNotBlank()) title = found.title
+                    if (found.revealNumber) revealed["number"] = true
+                }, onPhoto = { photo ->
+                    if (keepsPhotos && shown.size + pending.size < Items.MAX_PHOTOS) pending += photo
+                })
             }
             return@Scaffold
         }
@@ -864,7 +891,14 @@ internal fun ItemForm(key: Screen, old: Entry?, kindName: String, a: Actions, lo
                 .verticalScroll(rememberScrollState()).padding(horizontal = Gutter, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (kindName == "card") ScanCardButton(scan)
+            if (Items.scans(kindName)) ScanCardButton(scan)
+            if (keepsPhotos) {
+                PhotosRow(shown.map { PhotoTile(it, null) } + pending.map { PhotoTile(null, it) }, a,
+                    onOpen = { id -> gallery = shown.indexOf(id).takeIf { it >= 0 } }) { t ->
+                    t.id?.let { removed += it }
+                    t.pending?.let { p -> pending.removeAll { it === p } }
+                }
+            }
             if (kindName == "wifi") WifiFormButtons(wifi, adding = old == null) { ssid -> fill(mapOf("ssid" to ssid), ssid) }
             OutlinedTextField(
                 value = title, onValueChange = { title = it; error = null },
@@ -876,6 +910,8 @@ internal fun ItemForm(key: Screen, old: Entry?, kindName: String, a: Actions, lo
                 val value = values[f.key] ?: ""
                 if (f.choices.isNotEmpty()) {
                     ChoiceField(f.label, value, f.choices) { values[f.key] = it }
+                } else if (f.date) {
+                    DateField(f.label, value) { values[f.key] = it }
                 } else {
                     val shown = !f.secret || revealed[f.key] == true
                     OutlinedTextField(
@@ -913,6 +949,44 @@ internal fun ItemForm(key: Screen, old: Entry?, kindName: String, a: Actions, lo
             )
         }
     }
+    gallery?.let { start -> if (shown.isNotEmpty()) PhotoGallery(shown, start.coerceIn(0, shown.size - 1), a) { gallery = null } }
+}
+
+/**
+ * A date field (`ItemField.date`): the stored YYYY-MM-DD shown for reading
+ * ("8 Jul 2031"; other text as it is), not typed. Tapping it opens the date
+ * picker at the value (or this month); OK stores YYYY-MM-DD, Cancel keeps the
+ * value, and the clear button empties it. The picker works in UTC, so no time
+ * zone moves the day.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DateField(label: String, value: String, onChange: (String) -> Unit) {
+    var picking by remember { mutableStateOf(false) }
+    val source = remember { MutableInteractionSource() }
+    LaunchedEffect(source) {
+        source.interactions.collect { if (it is PressInteraction.Release) picking = true }
+    }
+    OutlinedTextField(
+        value = ItemDates.readable(value), onValueChange = {}, readOnly = true, singleLine = true,
+        label = { Text(label) }, interactionSource = source,
+        modifier = Modifier.fillMaxWidth().semantics { onClick(label = "Choose date") { picking = true; true } },
+        trailingIcon = if (value.isEmpty()) null else ({
+            IconButton(onClick = { onChange("") }) { Icon(Icons.Close, contentDescription = "Clear ${label.lowercase()}") }
+        }),
+    )
+    if (picking) {
+        val start = ItemDates.toUtcMillis(value)
+        val state = rememberDatePickerState(initialSelectedDateMillis = start, initialDisplayedMonthMillis = start ?: ItemDates.todayUtcMillis())
+        DatePickerDialog(
+            onDismissRequest = { picking = false },
+            confirmButton = {
+                TextButton(onClick = { state.selectedDateMillis?.let { onChange(ItemDates.fromUtcMillis(it)) }; picking = false },
+                    enabled = state.selectedDateMillis != null) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { picking = false }) { Text("Cancel") } },
+        ) { DatePicker(state) }
+    }
 }
 
 /** A field with fixed choices (Wi-Fi security): the value, and a menu to pick another. */
@@ -943,14 +1017,17 @@ private fun ChoiceField(label: String, value: String, choices: List<String>, onP
  * decoy", "Added <date>", Edit and Delete. Items are never shared.
  */
 @Composable
-internal fun ItemDetail(e: Entry, inDecoy: Boolean, confirmOpen: Boolean, a: Actions, usedBefore: Long = 0L) {
+internal fun ItemDetail(e: Entry, inDecoy: Boolean, confirmOpen: Boolean, a: Actions, usedBefore: Long = 0L,
+                        photos: List<String> = emptyList()) {
     val item = e.item!!
     val kind = Items.kind(item.kind)
     val title = Items.title(item)
     var confirm by remember { mutableStateOf(confirmOpen) }
+    // The photo open full screen (an index into [photos]), or null.
+    var gallery by remember(e.id) { mutableStateOf<Int?>(null) }
     val filled = kind?.fields?.filter { !item.fields[it.key].isNullOrEmpty() } ?: emptyList()
     // Fields this version does not know: masked, since it cannot tell whether they are secret.
-    val unknown = item.fields.filterKeys { k -> kind?.fields?.none { it.key == k } ?: true }.filterValues { it.isNotEmpty() }.toSortedMap()
+    val unknown = item.fields.filterKeys { k -> k != Items.PHOTOS && kind?.fields?.none { it.key == k } ?: true }.filterValues { it.isNotEmpty() }.toSortedMap()
     Scaffold(
         topBar = {
             TopAppBar(
@@ -982,7 +1059,12 @@ internal fun ItemDetail(e: Entry, inDecoy: Boolean, confirmOpen: Boolean, a: Act
                     filled.forEachIndexed { i, f ->
                         if (i > 0) RowDivider()
                         val v = item.fields[f.key] ?: ""
-                        ValueRow(f.label, v, secret = f.secret, a, shown = if (item.kind == "card" && f.key == "number") spacedCardNumber(v) else v)
+                        val shown = when {
+                            f.date -> ItemDates.readable(v)
+                            item.kind == "card" && f.key == "number" -> spacedCardNumber(v)
+                            else -> v
+                        }
+                        ValueRow(f.label, v, secret = f.secret, a, shown = shown)
                     }
                 }
             }
@@ -994,6 +1076,8 @@ internal fun ItemDetail(e: Entry, inDecoy: Boolean, confirmOpen: Boolean, a: Act
                     }
                 }
             }
+            if (photos.isNotEmpty()) PhotosRow(photos.map { PhotoTile(it, null) }, a,
+                onOpen = { id -> gallery = photos.indexOf(id).takeIf { it >= 0 } }, onRemove = null)
             if (item.kind == "wifi" && wifiQr(item) != null) {
                 Box(Modifier.align(Alignment.CenterHorizontally)) { WifiActions(item, title) }
             }
@@ -1040,7 +1124,7 @@ internal fun ItemDetail(e: Entry, inDecoy: Boolean, confirmOpen: Boolean, a: Act
         AlertDialog(
             onDismissRequest = { confirm = false },
             title = { Text("Delete $title?") },
-            text = { Text("Deletes it from all your devices") },
+            text = { Text(if (photos.isNotEmpty()) "Deletes it and its photos from all your devices" else "Deletes it from all your devices") },
             confirmButton = {
                 TextButton(onClick = { confirm = false; a.delete(e.id) },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete") }
@@ -1048,6 +1132,7 @@ internal fun ItemDetail(e: Entry, inDecoy: Boolean, confirmOpen: Boolean, a: Act
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
         )
     }
+    gallery?.let { start -> if (photos.isNotEmpty()) PhotoGallery(photos, start.coerceIn(0, photos.size - 1), a) { gallery = null } }
 }
 
 // ------------------------------------------------------------------- files
