@@ -1,7 +1,7 @@
 //! Reading the hidden key from any image: the saved picture, a
 //! screenshot, a shrunk copy, or a photo of a print.
 
-use super::{conv, fft, image::Gray, key_of, Layout, Params, CODED, KEY};
+use super::{conv, fft, image::Gray, key_of, scramble_mask, Layout, Params, CODED, KEY, SCRAMBLES};
 
 /// Images are read at most this size (long side).
 const WORK: usize = 2048;
@@ -783,8 +783,8 @@ fn decode(
     for i in 0..n * n {
         l[layout.bit[i] as usize] += layout.sign[i] * f[i];
     }
-    let bits = conv::decode(&l);
     if debug() {
+        let bits = conv::decode(&l);
         let rms = (l.iter().map(|v| v * v).sum::<f32>() / l.len() as f32).sqrt();
         let coded = conv::encode(&bits);
         let agree = l
@@ -810,7 +810,16 @@ fn decode(
             l.len()
         );
     }
-    let key = key_of(&bits)?;
+    // Each scramble in turn: its flipped bits change sign back.
+    let (key, bits, l) = (0..SCRAMBLES).find_map(|s| {
+        let l: Vec<f32> = l
+            .iter()
+            .zip(scramble_mask(s))
+            .map(|(v, m)| if m == 1 { -*v } else { *v })
+            .collect();
+        let bits = conv::decode(&l);
+        key_of(&bits).map(|k| (k, bits, l))
+    })?;
     let coded = conv::encode(&bits);
     let ys: Vec<f32> = l
         .iter()

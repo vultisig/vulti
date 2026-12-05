@@ -31,7 +31,7 @@ mod tests;
 
 use sha2::{Digest, Sha256};
 
-pub use embed::{embed, embed_checked, Strength, BOOST};
+pub use embed::{embed, embed_checked, embed_scrambled, Strength, BOOST};
 pub use read::{read, read_gray, Reading};
 
 /// Bytes of key a picture holds.
@@ -130,8 +130,31 @@ impl Layout {
     }
 }
 
-fn coded_of(key: &[u8; KEY]) -> Vec<u8> {
-    conv::encode(&message_bits(key))
+/// Scrambles of the coded bits a picture may carry. Scramble 0 flips
+/// nothing; the others flip a fixed public pattern, so a key whose tile
+/// happens to clash with a picture's own structure can be drawn as a
+/// different tile. The reader tries each; the check says which was used.
+pub const SCRAMBLES: usize = 4;
+
+/// The coded bits scramble `s` flips (1) and keeps (0).
+fn scramble_mask(s: usize) -> Vec<u8> {
+    if s == 0 {
+        return vec![0; CODED];
+    }
+    let seed = Sha256::new()
+        .chain_update(b"vulti/emergency/key/scramble/v1")
+        .chain_update([s as u8])
+        .finalize();
+    let mut rng = super::Rng::new(u64::from_be_bytes(seed[..8].try_into().expect("8")));
+    (0..CODED).map(|_| (rng.next() & 1) as u8).collect()
+}
+
+fn coded_of(key: &[u8; KEY], scramble: usize) -> Vec<u8> {
+    let mut coded = conv::encode(&message_bits(key));
+    for (c, m) in coded.iter_mut().zip(scramble_mask(scramble)) {
+        *c ^= m;
+    }
+    coded
 }
 
 /// Long side, in pixels, of a picture with a key hidden in it.
@@ -140,6 +163,9 @@ pub const SIDE: usize = 2048;
 /// The soft-bit SNR a picture must keep after every check damage before it
 /// is used; Viterbi needs about 1.4.
 pub const MARGIN: f32 = 2.0;
+
+/// The first boost step [`hide`] retries with the other scrambles.
+const STRONG: usize = 5;
 
 /// A picture with a key hidden in it, `width x height` RGBA.
 pub struct Hidden {
@@ -181,8 +207,11 @@ fn to_side(rgba: &[u8], w: usize, h: usize) -> (Vec<u8>, usize, usize) {
 /// Hide `key` in `rgba` (`w x h`, any size; scaled to [`SIDE`] on its long
 /// side). Climbs the boost steps from 2 until the picture still reads with
 /// [`MARGIN`] after every damage in [`attack::suite`], the hardest first so
-/// a weak step stops early. `None`: no step survives (a dark picture of
-/// fine repeating lines, say); offer the gallery.
+/// a weak step stops early. If none does, the strong steps again with each
+/// other scramble ([`SCRAMBLES`]): a key's tile can clash with a picture
+/// (about 1 key in 25 for some gallery pictures) where another tile
+/// doesn't. `None`: nothing survives (a dark picture of fine repeating
+/// lines, say); offer the gallery.
 pub fn hide(rgba: &[u8], w: usize, h: usize, key: &[u8; KEY]) -> Option<Hidden> {
     if w < 16 || h < 16 || rgba.len() != w * h * 4 {
         return None;
@@ -191,8 +220,20 @@ pub fn hide(rgba: &[u8], w: usize, h: usize, key: &[u8; KEY]) -> Option<Hidden> 
     let p = DEFAULT;
     let mut suite = attack::suite();
     suite.reverse(); // the prints first
-    for (step, s) in BOOST.iter().enumerate().skip(2) {
-        let out = embed(&src, w, h, key, &p, s);
+    let tries = BOOST
+        .iter()
+        .enumerate()
+        .skip(2)
+        .map(|(step, s)| (step, s, 0))
+        .chain((1..SCRAMBLES).flat_map(|sc| {
+            BOOST
+                .iter()
+                .enumerate()
+                .skip(STRONG)
+                .map(move |(step, s)| (step, s, sc))
+        }));
+    for (step, s, scramble) in tries {
+        let out = embed_scrambled(&src, w, h, key, &p, s, scramble);
         let g = image::Gray::from_rgba(&out, w, h);
         let ok = suite
             .iter()

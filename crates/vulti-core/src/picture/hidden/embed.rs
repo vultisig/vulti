@@ -137,8 +137,22 @@ pub fn embed(
     p: &Params,
     s: &Strength,
 ) -> Vec<u8> {
+    embed_scrambled(rgba, w, h, key, p, s, 0)
+}
+
+/// [`embed`] with the coded bits under scramble `scramble`
+/// (below [`super::SCRAMBLES`]).
+pub fn embed_scrambled(
+    rgba: &[u8],
+    w: usize,
+    h: usize,
+    key: &[u8; KEY],
+    p: &Params,
+    s: &Strength,
+    scramble: usize,
+) -> Vec<u8> {
     let layout = Layout::new(p.cells);
-    let tile = layout.tile(&coded_of(key), p.pilot);
+    let tile = layout.tile(&coded_of(key, scramble), p.pilot);
     let y = Gray::from_rgba(rgba, w, h);
     let base = (s.contrast > 0.0).then(|| y.blur(24.0));
     let mottle = (s.mottle > 0.0).then(|| {
