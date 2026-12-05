@@ -358,7 +358,8 @@ extension RecordsTest {
             phone.store.main.relayAsks(own: phoneKey).map(\.key) == [androidKey]
                 && android.store.main.relayAsks(own: androidKey).map(\.key) == [phoneKey]
         }, "relay: two locked devices tell each other what they last saw")
-        check(android.store.main.news == 0 && android.store.main.newsNotes().isEmpty, "relay: the Android knows of no change yet")
+        check(android.store.main.news == 0 && android.store.main.newsNotes().isEmpty && !android.store.main.newsCounted,
+              "relay: the Android knows of no change yet, and no unlocked device has said")
         ag.closeAll()
         ph.stop()
         try await Task.sleep(nanoseconds: 300_000_000)
@@ -418,6 +419,7 @@ extension RecordsTest {
             check(none?.news == 0 && none?.notes.isEmpty == true, "relay: and what it has seen since is left out")
         }
         check(carried.counted(for: carried.seen - 1) == nil, "relay: a list made for a later time than it has is not for it")
+        check(android.store.main.newsCounted, "relay: an unlocked device has said what changed: records alone show no line now")
 
         // ---- the Android says it has seen more: the phone keeps the list, the Android leaves out what it has seen ----
         guard let ask = android.store.main.seenAndMine().flatMap({ RelayAsk(key: androidKey, seen: $0.seen + 10, mine: $0.mine) }) else { return }

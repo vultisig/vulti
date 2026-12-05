@@ -15,6 +15,9 @@ fun relayTest(net: LocalNet) {
     check(setUp && hH == Outcome.AddedDevice(1) && hS == Outcome.Added && hN == Outcome.AddedHere(1),
         "relay: a vault on three phones ($hH / $hS / $hN)")
     listOf(a, b, c).forEach { it.lock() }
+    c.store.inboxLog = byteArrayOf(1)
+    check(c.vaults.newsShown() == -2, "relay: records with no word from an unlocked device: \"Updates\" (${c.vaults.newsShown()})")
+    c.store.inboxLog = null
     check(unlockBoth(a, b, "relay") && eventually { a.vault!!.ready && b.vault!!.ready }, "relay: A and B unlock")
     b.lock()
     Thread.sleep(1_100) // a change in the second B and C last saved their vault counts as seen
@@ -61,6 +64,12 @@ fun relayTest(net: LocalNet) {
     check(carried.counted(carried.seen - 1) == null, "relay: a list made for a later time than C has is not for it")
     check(!c.vaults.takeLists(listOf(carried.copy(at = nowSeconds() + 7200, news = 7)), own) && c.vaults.news() == 1,
         "relay: nor one dated hours ahead")
+    // A list that says nothing changed is the unlocked device's word: records alone show no line.
+    check(c.vaults.takeLists(listOf(carried.copy(at = carried.at + 6, news = 0, changes = emptyList(), ats = emptyList(), n = 0)), own),
+        "relay: a list that says nothing changed is taken")
+    c.store.inboxLog = byteArrayOf(1)
+    check(c.vaults.newsShown() == 0, "relay: then records that are no change show no line (${c.vaults.newsShown()})")
+    c.store.inboxLog = null
 
     // ---- C unlocks: its count and list go, and B drops the list it carried once C says so ----
     b.auto.stop(); c.auto.stop()

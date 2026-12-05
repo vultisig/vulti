@@ -2370,7 +2370,8 @@ and as it locks, and hands them over while locked (APP-PROTOCOL.md
 "Lists kept for the other devices"): the count and the list reach a
 locked device with no device unlocked, and it shows them after one user
 check, with no unlock. While the
-inbox log holds records and no count or note has come either way, the
+inbox log holds records and no unlocked device's list has been taken
+since the device last had the vault, the
 locked home says only "Updates from your other devices", and a tap does
 nothing: the unlock is never started by it.
 

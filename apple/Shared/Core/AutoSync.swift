@@ -188,6 +188,11 @@ extension SharedContainer {
     /// "2 changes from your other devices"; 0: none or not known.
     var news: Int { max(0, (rosterJSON()?["news"] as? NSNumber)?.intValue ?? 0) }
 
+    /// An unlocked device has said what changed since this one last had
+    /// the vault (a list taken, even one that says nothing did). Its word
+    /// stands: records that are no change and no use show no line.
+    var newsCounted: Bool { ((rosterJSON()?["newsAt"] as? NSNumber)?.uint64Value ?? 0) > 0 }
+
     /// "1 change from your other devices", "2 changes from your other devices" (SPEC.md 6.26).
     static func newsLabel(_ count: Int) -> String {
         count == 1 ? "1 change from your other devices" : "\(count) changes from your other devices"

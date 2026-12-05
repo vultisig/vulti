@@ -1481,7 +1481,7 @@ final class AppModel: ObservableObject {
             if news != newsCount { newsCount = news }
             let notes = device == nil ? await Task.detached { store.main.newsNotes().count }.value : 0
             if notes != newsNotes { newsNotes = notes }
-            let waiting = device == nil ? await Task.detached { store.main.hasInboxLog }.value : false
+            let waiting = device == nil ? await Task.detached { store.main.hasInboxLog && !store.main.newsCounted }.value : false
             if waiting != newsWaiting { newsWaiting = waiting }
         }
     }

@@ -1342,16 +1342,19 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
     /**
      * The locked home's line: how many changes the other devices made; -1
      * when none but there are notes (logins used there); -2 when no
-     * unlocked device has said either, but records came while locked (its
-     * inbox log, through another locked device: nothing here can read or
-     * count them); 0: no line.
+     * unlocked device has said either since this device last had the
+     * vault, but records came while locked (its inbox log, through another
+     * locked device: nothing here can read or count them); 0: no line.
+     * Once an unlocked device has said (a list taken, [MainRoster.newsAt]),
+     * its word stands: records that are no change and no use (the vault's
+     * own bookkeeping) show no line.
      */
     fun newsShown(): Int {
         val r = mainRoster() ?: return 0
         return when {
             r.news > 0 -> r.news
             r.seen > 0 && r.newsNotes.isNotEmpty() -> -1
-            (try { synchronized(files) { files.loadInboxLog() } } catch (_: Exception) { null })?.isNotEmpty() == true -> -2
+            r.newsAt == 0L && (try { synchronized(files) { files.loadInboxLog() } } catch (_: Exception) { null })?.isNotEmpty() == true -> -2
             else -> 0
         }
     }
