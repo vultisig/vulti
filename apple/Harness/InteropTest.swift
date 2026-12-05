@@ -137,7 +137,22 @@ enum InteropTest {
         }
         check(got, "interop: the locked Swift Mac carries the Kotlin device's login and file, blob included " +
               "(\(LockedInboxTest.carried(mac).count) carried)")
-        try put("c.swift", got ? "ok" : "no")
+        // "Changes by way of a locked device": each side's ask reaches the other, and a list
+        // carried here reaches the device it is for.
+        let macKey = try mac.key.publicKey()
+        let asked = await eventually(20) { !mac.store.main.relayAsks(own: macKey).isEmpty }
+        check(asked, "interop: the locked Kotlin device told the Swift Mac what it last saw")
+        if let ask = mac.store.main.relayAsks(own: macKey).first {
+            let note = try sealUnsyncedNote(deviceKey: ask.key, note: UnsyncedNote(site: "relay-swift.example", username: "sam",
+                                                                                   kind: "add", at: VaultOps.now()))
+            mac.store.main.takeLists([RelayList(to: SharedContainer.keyId(ask.key), seen: ask.seen, at: VaultOps.now(), news: 3,
+                                                changes: [Wire.b64(note)])], own: macKey)
+        }
+        let listed = await eventually(30) { mac.store.main.news == 4 && mac.store.main.newsNotes().count == 1 }
+        check(listed, "interop: a list the Kotlin device carried for the Swift Mac reached it (\(mac.store.main.news))")
+        let named = ((try? await mac.quick.news(main: mac.store.main))?.changes ?? []).map(\.username)
+        check(named == ["kim"], "interop: and its note opens here (\(named))")
+        try put("c.swift", got && asked && listed ? "ok" : "no")
         lockedHost.stop()
     }
 }

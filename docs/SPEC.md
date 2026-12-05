@@ -2322,10 +2322,19 @@ operation a note): what changed, then what was used there, leaving out
 the logins this device used itself while locked (their notes are in its
 own uses, opened under the same check). What a copy of the storage shows:
 how many such notes there are, which the count already said. A change that
-reached the device only through another locked device has no note until
-an unlocked one tells it: the inbox log is ciphertext. While the inbox log
-holds records and there is no count or note, the locked home says only
-"Updates from your other devices", and a tap asks for the unlock.
+reached the device only through another locked device has no note of its
+own: the inbox log is ciphertext. So a locked device tells the locked
+devices it meets its quick key, `seen` and `mine` (at most 128 ids), each
+passes that on to the unlocked device it next meets, and that one answers
+with a count and notes for each of them too, sealed to the key asked for,
+which the locked device carries back (APP-PROTOCOL.md "Changes by way of
+a locked device"). The device in between learns the count and how many
+notes there are, nothing in them. A list is taken only for the `seen` it
+was made for, and one that was carried only when it is newer (by the
+clock of the unlocked device that made it) than the one kept. While the
+inbox log holds records and no count or note has come either way, the
+locked home says only "Updates from your other devices", and a tap asks
+for the unlock.
 
 ### 6.27 One-device vaults
 

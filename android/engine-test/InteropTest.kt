@@ -4,6 +4,8 @@
 // each in its own process over 127.0.0.1. They take turns through files in a
 // shared folder: one writes `<step>`, the other waits for it.
 import com.vulti.engine.*
+import uniffi.vulti_ffi.UnsyncedNote
+import uniffi.vulti_ffi.sealUnsyncedNote
 import java.io.File
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -103,6 +105,21 @@ fun interopTest(dir: File) {
     // A carried copy shows the same row as on the device that saved it.
     check(rows.contains("carry-swift.example|Added"), "interop: the Swift Mac's save is listed as there: $rows")
     put("c.done", if (carried) "ok" else "unsynced ${k.vaults.unsyncedCount()}")
-    take("c.swift")
+
+    // ---- "Changes by way of a locked device": asks and lists cross the two implementations ----
+    val own = k.key.publicKey
+    val asked = eventually(20_000) { k.vaults.relayAsks(own).isNotEmpty() }
+    check(asked, "interop: the locked Swift Mac told this device what it last saw")
+    k.vaults.relayAsks(own).firstOrNull()?.let { ask ->
+        val note = sealUnsyncedNote(ask.key, UnsyncedNote("relay-kotlin.example", "kim", "add", nowSeconds().toULong()))
+        k.vaults.takeLists(listOf(RelayList(ask.id, ask.seen, nowSeconds(), 4, listOf(B64.encode(note)))), own)
+    }
+    val listed = eventually(30_000) { k.vaults.news() == 3 && k.vaults.newsNotes().size == 1 }
+    check(listed, "interop: a list the Swift Mac carried for this device reached it (${k.vaults.news()})")
+    k.biometrics()
+    val named = try { k.quick.news().changes.map { it.username } } catch (e: Exception) { listOf("$e") }
+    check(named == listOf("sam"), "interop: and its note opens here ($named)")
+    val swiftC = take("c.swift")
+    check(swiftC == "ok", "interop: the Swift Mac says the same of this device's list ($swiftC)")
     k.auto.stop()
 }

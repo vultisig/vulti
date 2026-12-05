@@ -35,6 +35,8 @@ fun main(args: Array<String>) {
         else if (args.firstOrNull() == "carry") lockedInboxTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `records`: changes reaching locked devices, and a member's saves through a locked owner device.
         else if (args.firstOrNull() == "records") recordsTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
+        // `relay`: only the changes a locked device hears of by way of another locked one.
+        else if (args.firstOrNull() == "relay") relayTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         else if (args.firstOrNull() == "drop") lockedDropTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `item`: only a typed item saved while locked.
         else if (args.firstOrNull() == "item") lockedItemTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
@@ -449,6 +451,7 @@ fun runAll() {
     autoSyncTest(net)
     lockedInboxTest(net)
     recordsTest(net)
+    relayTest(net)
     linkAgainTest(net)
     backupTest(net)
     emergencyTest(net)

@@ -23,6 +23,64 @@ import Network
 /// `member`: a member's save a locked device of the vault keeps for it
 /// (docs/APP-PROTOCOL.md "A member, while locked"); it joins the vault only
 /// through an unlocked device's member checks.
+/// What a locked device of the vault last saw, as it or a device that met
+/// it tells an unlocked one: its quick key, when it last saved the main
+/// vault, and the ids of its own locked saves since (SPEC.md 6.26).
+struct RelayAsk: Equatable, Sendable {
+    /// The most ids of its own saves an ask carries: the newest.
+    static let mineKept = 128
+    static let limit = 8
+
+    var key: Data
+    var seen: UInt64
+    var mine: [String]
+
+    init?(key: Data, seen: UInt64, mine: [String]) {
+        guard ShareOps.isDeviceKey(key), seen > 0 else { return nil }
+        self.key = key
+        self.seen = seen
+        self.mine = Array(mine.filter { !$0.isEmpty && $0.count <= 128 }.suffix(Self.mineKept))
+    }
+
+    var json: JSON { ["key": Wire.b64(key), "seen": Int(seen), "mine": mine] }
+
+    static func parse(_ any: Any?) -> [RelayAsk] {
+        ((any as? [Any]) ?? []).prefix(limit).compactMap { a -> RelayAsk? in
+            guard let j = a as? JSON, let k = (j["key"] as? String).flatMap({ Data(base64Encoded: $0) }),
+                  let seen = (j["seen"] as? NSNumber)?.uint64Value else { return nil }
+            return RelayAsk(key: k, seen: seen, mine: ((j["mine"] as? [Any]) ?? []).compactMap { $0 as? String })
+        }
+    }
+}
+
+/// What an unlocked device answers an ask with, carried to the device that
+/// asked: its count and its list (as `news` and `changes` of a device
+/// package), for the `seen` asked, made at `at` by the unlocked device's clock.
+struct RelayList: Equatable, Sendable {
+    /// The key id of the device it is for.
+    var to: String
+    var seen: UInt64
+    var at: UInt64
+    var news: Int
+    /// Each `sealUnsyncedNote(its key, note)`, base64.
+    var changes: [String]
+
+    var json: JSON { ["to": to, "seen": Int(seen), "at": Int(at), "news": news, "changes": changes] }
+
+    static func parse(_ any: Any?) -> [RelayList] {
+        ((any as? [Any]) ?? []).prefix(RelayAsk.limit).compactMap { a -> RelayList? in
+            guard let j = a as? JSON, let to = (j["to"] as? String)?.lowercased(), to.count == 16,
+                  to.allSatisfy({ $0.isHexDigit }),
+                  let seen = (j["seen"] as? NSNumber)?.uint64Value, seen > 0,
+                  let at = (j["at"] as? NSNumber)?.uint64Value,
+                  let news = (j["news"] as? NSNumber)?.intValue else { return nil }
+            let changes = ((j["changes"] as? [Any]) ?? []).prefix(SharedContainer.newsNotesKept)
+                .compactMap { ($0 as? String).flatMap { $0.count <= 4096 ? $0 : nil } }
+            return RelayList(to: to, seen: seen, at: at, news: min(max(news, 0), 1_000_000), changes: Array(changes))
+        }
+    }
+}
+
 struct InboxMeta: Equatable, Sendable {
     var blob: String = ""
     var carried: Bool = false
@@ -114,6 +172,104 @@ extension SharedContainer {
 
     /// `keys` as `device_hello` and `inbox` send them: this device's, then the peers'.
     func knownKeys(own: Data?) -> [String] { ((own.map { [$0] } ?? []) + peerKeys().filter { $0 != own }).map(Wire.b64) }
+
+    // MARK: what a locked device passes on for the others ("Changes by way of a locked device")
+
+    /// Beside the main vault, going with it: what the vault's other locked
+    /// devices last saw (their asks), and the lists an unlocked device
+    /// sealed for them, carried until they meet.
+    ///   relay.json  {"v":1,"asks":[{"key","seen","mine"}],"lists":[{"to","seen","at","news","changes"}]}
+    var relayURL: URL { dir.appendingPathComponent("relay.json") }
+
+    private func relayJSON() -> JSON {
+        guard let d = try? Data(contentsOf: relayURL), let j = try? Wire.parse(d), (j["v"] as? NSNumber)?.intValue == 1 else { return [:] }
+        return j
+    }
+
+    private func writeRelay(asks: [RelayAsk], lists: [RelayList]) {
+        if asks.isEmpty, lists.isEmpty { try? FileManager.default.removeItem(at: relayURL); return }
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let data = try Wire.json(["v": 1, "asks": asks.map(\.json), "lists": lists.map(\.json)])
+            if (try? Data(contentsOf: relayURL)) == data { return }
+            try data.write(to: relayURL, options: [.atomic, .completeFileProtectionUnlessOpen])
+        } catch { Log.net("relay: \(error)") }
+    }
+
+    /// The other locked devices' asks held, oldest first; never `own`'s.
+    func relayAsks(own: Data?) -> [RelayAsk] { RelayAsk.parse(relayJSON()["asks"]).filter { $0.key != own } }
+
+    /// The lists carried for other devices; never one for `own`.
+    func relayLists(own: Data?) -> [RelayList] {
+        let me = own.map(Self.keyId)
+        return RelayList.parse(relayJSON()["lists"]).filter { $0.to != me }
+    }
+
+    /// Remembers other devices' asks. `direct`: said by the device itself,
+    /// so it replaces what was held; else only a later `seen`, or the same
+    /// with more of its own saves, does. A list for another `seen` of that
+    /// device goes. Nothing without a main vault.
+    func rememberAsks(_ new: [RelayAsk], direct: Bool, own: Data?) {
+        let new = new.filter { $0.key != own }
+        guard !new.isEmpty, vaultBytes() != nil else { return }
+        Self.peersLock.withLock {
+            var asks = relayAsks(own: own)
+            for a in new {
+                if let i = asks.firstIndex(where: { $0.key == a.key }) {
+                    let had = asks[i]
+                    guard direct || a.seen > had.seen || (a.seen == had.seen && a.mine.count > had.mine.count) else { continue }
+                    asks.remove(at: i)
+                }
+                asks.append(a)
+            }
+            if asks.count > Self.peerLimit { asks.removeFirst(asks.count - Self.peerLimit) }
+            let seen = Dictionary(asks.map { (Self.keyId($0.key), $0.seen) }, uniquingKeysWith: { _, b in b })
+            writeRelay(asks: asks, lists: relayLists(own: own).filter { seen[$0.to] == nil || seen[$0.to] == $0.seen })
+        }
+    }
+
+    /// Takes the lists a session brought. One for this device becomes its
+    /// own (true is returned) when it is for its `seen` and newer than what
+    /// it has; the others are carried, the newest of each device, when no
+    /// ask held says another `seen`.
+    @discardableResult func takeLists(_ new: [RelayList], own: Data?) -> Bool {
+        guard !new.isEmpty, vaultBytes() != nil else { return false }
+        let me = own.map(Self.keyId)
+        var took = false
+        let limit = VaultOps.now() + 3600
+        Self.peersLock.withLock {
+            let asks = relayAsks(own: own)
+            let seen = Dictionary(asks.map { (Self.keyId($0.key), $0.seen) }, uniquingKeysWith: { _, b in b })
+            var lists = relayLists(own: own)
+            for l in new where l.at <= limit {
+                if l.to == me {
+                    if takeNews(count: l.news, notes: l.changes.compactMap { Data(base64Encoded: $0) }, seen: l.seen, at: l.at, direct: false) { took = true }
+                    continue
+                }
+                if let s = seen[l.to], s != l.seen { continue }
+                if let i = lists.firstIndex(where: { $0.to == l.to }) {
+                    guard l.at > lists[i].at || l.seen > lists[i].seen else { continue }
+                    lists.remove(at: i)
+                }
+                lists.append(l)
+            }
+            if lists.count > Self.peerLimit { lists.removeFirst(lists.count - Self.peerLimit) }
+            writeRelay(asks: asks, lists: lists)
+        }
+        return took
+    }
+
+    /// `asks` and `relay` as `device_hello`, `device_more` and `inbox` send
+    /// them, with what tells one sending from the next.
+    func relayFields(own: Data?) -> (fields: JSON, sig: String) {
+        let asks = relayAsks(own: own), lists = relayLists(own: own)
+        var f: JSON = [:]
+        if !asks.isEmpty { f["asks"] = asks.map(\.json) }
+        if !lists.isEmpty { f["relay"] = lists.map(\.json) }
+        let sig = asks.map { "\(Self.keyId($0.key)):\($0.seen):\($0.mine.count)" }.joined(separator: ",") + "|"
+            + lists.map { "\($0.to):\($0.seen):\($0.at)" }.joined(separator: ",")
+        return (f, sig)
+    }
 
     /// The notes of a save sealed to other devices' quick keys, by key id:
     /// the same name as the item, another extension.
@@ -478,6 +634,9 @@ final class LockedInboxSync: @unchecked Sendable {
     private var known: Set<String> = []
     /// Done hashes the other side has or has been sent.
     private var knownDone: Set<String> = []
+    /// The asks and lists last sent (`relayFields`), and this device's own ask.
+    private var sentRelay = "|"
+    private var sentOwn = ""
     private var poller: Task<Void, Never>?
 
     init(session: KeptSession, main: SharedContainer, blobs: BlobStore?, noteKey: Data?, name: String,
@@ -503,6 +662,21 @@ final class LockedInboxSync: @unchecked Sendable {
         }
     }
 
+    /// The other locked devices' asks and the lists carried for them, for
+    /// this side's `device_hello`; they count as sent.
+    func helloRelay() -> JSON {
+        let r = main.relayFields(own: noteKey)
+        lock.withLock { sentRelay = r.sig }
+        return r.fields
+    }
+
+    /// This device's own ask as `inbox` says it (`seen`, `mine`; its key is the first of `keys`).
+    private func ownAsk() -> (fields: JSON, sig: String) {
+        guard let s = main.seenAndMine() else { return ([:], "") }
+        let mine = Array(s.mine.suffix(RelayAsk.mineKept))
+        return (["seen": Int(s.seen), "mine": mine], "\(s.seen):\(mine.count)")
+    }
+
     /// One message's worth of `entries`, oldest first: at most
     /// `ShareOps.maxSaves`, and no more than fit a third of a frame with
     /// their notes (as `inboxItems`). What the other side has is left out
@@ -525,13 +699,19 @@ final class LockedInboxSync: @unchecked Sendable {
     func next(always: Bool = false) -> JSON? {
         let entries = main.inboxEntries(limit: Int.max)
         let done = main.doneList()
+        let relay = main.relayFields(own: noteKey)
+        let own = ownAsk()
         return lock.withLock {
             let new = Self.oneMessage(entries.filter { !known.contains($0.hash) })
             let newDone = done.filter { !knownDone.contains($0) }
-            guard always || !new.isEmpty || !newDone.isEmpty else { return nil }
+            let newRelay = relay.sig != sentRelay, newOwn = own.sig != sentOwn
+            guard always || !new.isEmpty || !newDone.isEmpty || newRelay || newOwn else { return nil }
             known.formUnion(new.map(\.hash))
             knownDone.formUnion(newDone)
             var m = main.inboxFields(new, done: newDone, ownKey: noteKey)
+            // What this device last saw, the other locked devices' asks, and the lists carried for them.
+            if newOwn { m.merge(own.fields) { a, _ in a }; sentOwn = own.sig }
+            if newRelay { m.merge(relay.fields) { a, _ in a }; sentRelay = relay.sig }
             m["t"] = "inbox"
             m["name"] = name
             return m
@@ -543,11 +723,17 @@ final class LockedInboxSync: @unchecked Sendable {
     /// with the entries sent; nil when none are new.
     func more() -> (entries: [InboxEntry], message: JSON)? {
         let entries = main.inboxEntries(limit: Int.max)
+        let relay = main.relayFields(own: noteKey)
         return lock.withLock {
             let new = Self.oneMessage(entries.filter { !known.contains($0.hash) })
-            guard !new.isEmpty else { return nil }
+            // An ask that came since (another locked device met this one) goes too, with no saves.
+            let asks = String(relay.sig.prefix(while: { $0 != "|" }))
+            let newAsks = asks != String(sentRelay.prefix(while: { $0 != "|" }))
+            guard !new.isEmpty || newAsks else { return nil }
             known.formUnion(new.map(\.hash))
             var m = main.inboxFields(new, done: [], ownKey: noteKey)
+            if newAsks, let a = relay.fields["asks"] { m["asks"] = a }
+            sentRelay = asks + String(sentRelay.drop(while: { $0 != "|" }))
             m["t"] = "device_more"
             m["name"] = name
             return (new, m)
@@ -571,6 +757,16 @@ final class LockedInboxSync: @unchecked Sendable {
         let done = ((m["done"] as? [Any]) ?? []).prefix(SharedContainer.doneLimit).compactMap { ($0 as? String)?.lowercased() }
             .filter(SharedContainer.isItemHash)
         let from = DeviceNames.clean(m["name"] as? String) ?? ""
+        // What the other side last saw (its hello's `key`, or the first of
+        // an inbox's `keys`), the asks it carries, and the lists: one for
+        // this device shows on its locked home.
+        let theirs = ((m["key"] as? String) ?? (m["keys"] as? [Any])?.first as? String).flatMap { Data(base64Encoded: $0) }
+        if let k = theirs, let seen = (m["seen"] as? NSNumber)?.uint64Value,
+           let ask = RelayAsk(key: k, seen: seen, mine: ((m["mine"] as? [Any]) ?? []).compactMap { $0 as? String }) {
+            main.rememberAsks([ask], direct: true, own: noteKey)
+        }
+        main.rememberAsks(RelayAsk.parse(m["asks"]).filter { $0.key != theirs }, direct: false, own: noteKey)
+        let newsCame = main.takeLists(RelayList.parse(m["relay"]), own: noteKey)
         lock.withLock {
             knownDone.formUnion(done)
             known.formUnion(saves.compactMap { $0.map(SharedContainer.itemHash) })
@@ -592,7 +788,7 @@ final class LockedInboxSync: @unchecked Sendable {
                 want.append(blob) // held already, its blob perhaps not yet
             }
         }
-        if touched { changed() }
+        if touched || newsCame { changed() }
         return blobs?.missing(want) ?? []
     }
 

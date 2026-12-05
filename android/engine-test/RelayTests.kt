@@ -1,0 +1,69 @@
+import com.vulti.engine.*
+
+/**
+ * "Changes by way of a locked device" (docs/APP-PROTOCOL.md): locked C never
+ * meets unlocked A. Locked B meets C, tells A what C last saw, and carries
+ * A's list for C back to it, so C's locked home lists what changed.
+ */
+fun relayTest(net: LocalNet) {
+    val hub = net.hub("Relay Mac")
+    val a = Device("Relay A", net)
+    val b = Device("Relay B", net)
+    val c = Device("Relay C", net)
+    val setUp = setupVault(hub, a, b, "relay")
+    val (hH, hS, hN) = phoneAddDevice(a, b, c, "relay")
+    check(setUp && hH == Outcome.AddedDevice(1) && hS == Outcome.Added && hN == Outcome.AddedHere(1),
+        "relay: a vault on three phones ($hH / $hS / $hN)")
+    listOf(a, b, c).forEach { it.lock() }
+    check(unlockBoth(a, b, "relay") && eventually { a.vault!!.ready && b.vault!!.ready }, "relay: A and B unlock")
+    b.lock()
+    Thread.sleep(1_100) // a change in the second B and C last saved their vault counts as seen
+    val z = a.vault!!.add("relayed.example", "z", "r3layed", "")
+
+    // ---- B and C, both locked, meet: each learns what the other last saw ----
+    b.auto.start(); c.auto.start()
+    check(eventually { b.vaults.relayAsks(null).size == 1 && c.vaults.relayAsks(null).size == 1 },
+        "relay: two locked phones tell each other what they last saw (${b.vaults.relayAsks(null).size} / ${c.vaults.relayAsks(null).size})")
+    check(c.vaults.news() == 0 && c.vaults.newsNotes().isEmpty(), "relay: C knows of no change yet")
+    c.auto.stop()
+    Thread.sleep(300)
+
+    // ---- B meets unlocked A, without C: A makes a list for C too ----
+    a.auto.start()
+    check(eventually { b.vaults.news() == 1 }, "relay: B is told of the login added on A (${b.vaults.news()})")
+    check(eventually { b.vaults.relayLists(null).size == 1 }, "relay: and carries A's list for C (${b.vaults.relayLists(null).size})")
+    val carried = b.vaults.relayLists(null).first()
+    check(carried.to == Vaults.keyId(c.key.publicKey) && carried.news == 1 && carried.changes.size == 1,
+        "relay: the list is for C's key: one change (${carried.news}, ${carried.changes.size} notes)")
+    a.auto.stop()
+    Thread.sleep(300)
+
+    // ---- B meets C again, A away: C's locked home lists the change ----
+    c.auto.start()
+    check(eventually { c.vaults.news() == 1 && c.vaults.newsNotes().size == 1 } && c.vaults.newsShown() == 1,
+        "relay: C, which never met A, has the count and the note (${c.vaults.news()}, ${c.vaults.newsNotes().size})")
+    c.biometrics()
+    val list = c.quick.news()
+    check(list.changes.size == 1 && list.changes[0].kind == "add" && list.changes[0].username == "z",
+        "relay: and lists the login added on A (${list.changes.map { "${it.site} ${it.what}" }})")
+
+    // ---- an older list never replaces a newer one; one for another `seen` is not taken ----
+    val own = c.key.publicKey
+    val seen = c.vaults.seenAndMine()!!.first
+    check(!c.vaults.takeLists(listOf(carried.copy(at = carried.at - 5, news = 7)), own) && c.vaults.news() == 1,
+        "relay: an older list does not replace what C has")
+    check(!c.vaults.takeLists(listOf(carried.copy(at = carried.at + 5, seen = seen - 1, news = 7)), own) && c.vaults.news() == 1,
+        "relay: nor one made for another time C saved its vault")
+    check(!c.vaults.takeLists(listOf(carried.copy(at = nowSeconds() + 7200, news = 7)), own) && c.vaults.news() == 1,
+        "relay: nor one dated hours ahead")
+
+    // ---- C unlocks: its count and list go, and B drops the list it carried once C says so ----
+    b.auto.stop(); c.auto.stop()
+    Thread.sleep(300)
+    check(unlockBoth(a, c, "relay") && eventually { c.vault!!.ready && c.entry(z.id) != null }, "relay: C unlocks and has the login")
+    check(c.vaults.news() == 0 && c.vaults.newsNotes().isEmpty(), "relay: nothing is news on C after the unlock")
+    c.lock(); a.lock()
+    b.auto.start(); c.auto.start()
+    check(eventually { b.vaults.relayLists(null).isEmpty() }, "relay: B lets the old list go when C says it has seen more")
+    listOf(a, b, c).forEach { it.auto.stop() }
+}

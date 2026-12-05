@@ -328,3 +328,87 @@ enum RecordsTest {
         check(m.store.member.membership()?.tcs[2] == "tc2example", "an owner device's tc is kept by its device id")
     }
 }
+
+// "Changes by way of a locked device" (docs/APP-PROTOCOL.md), as
+// android/engine-test/RelayTests.kt runs it: the locked Android never meets
+// the unlocked Mac. The locked phone meets it, tells the Mac what it last
+// saw, and carries the Mac's list back, so its locked home lists the change.
+extension RecordsTest {
+    static func relay() async throws {
+        print("-- changes by way of a locked device")
+        for d in [mac, phone, android] {
+            try d.reload()
+            try d.store.setMain(d.stored)
+            d.store.main.removeItems(d.store.main.inboxEntries(limit: Int.max).map(\.url))
+            d.store.main.dropInboxLog()
+        }
+        let a = try await unlock(host: mac, guest: phone)
+        check(await settled(a), "relay: the Mac and the phone unlock")
+        a.guest.lock()
+        try phone.reload()
+        try await Task.sleep(nanoseconds: 1_100_000_000) // a change in the second they last saved counts as seen
+        try await a.host.save(EntryList.new(site: "relayed.example", username: "z", password: "r3layed"))
+        let phoneKey = try phone.key.publicKey(), androidKey = try android.key.publicKey()
+
+        // ---- the phone and the Android, both locked, meet: each learns what the other last saw ----
+        let (ph, pAt) = try await LockedInboxTest.lockedHost(phone)
+        let (ag, _) = LockedInboxTest.lockedGuest(android)
+        await ag.connect(pAt)
+        check(await eventually {
+            phone.store.main.relayAsks(own: phoneKey).map(\.key) == [androidKey]
+                && android.store.main.relayAsks(own: androidKey).map(\.key) == [phoneKey]
+        }, "relay: two locked devices tell each other what they last saw")
+        check(android.store.main.news == 0 && android.store.main.newsNotes().isEmpty, "relay: the Android knows of no change yet")
+        ag.closeAll()
+        ph.stop()
+        try await Task.sleep(nanoseconds: 300_000_000)
+
+        // ---- the phone meets the unlocked Mac, without the Android: the Mac makes a list for it too ----
+        let (h, hAt) = try await AutoSyncTest.host(a.host, mac)
+        let (pg, _) = LockedInboxTest.lockedGuest(phone)
+        await pg.connect(hAt)
+        check(await eventually { phone.store.main.news == 1 }, "relay: the phone is told of the login added on the Mac (\(phone.store.main.news))")
+        check(await eventually { phone.store.main.relayLists(own: phoneKey).count == 1 }, "relay: and carries the Mac's list for the Android")
+        guard let carried = phone.store.main.relayLists(own: phoneKey).first else { return }
+        check(carried.to == SharedContainer.keyId(androidKey) && carried.news == 1 && carried.changes.count == 1,
+              "relay: the list is for the Android's key: one change (\(carried.news), \(carried.changes.count) notes)")
+        pg.closeAll()
+        h.stop()
+        try await Task.sleep(nanoseconds: 300_000_000)
+
+        // ---- the phone meets the Android again, the Mac away: its locked home lists the change ----
+        let (ph2, pAt2) = try await LockedInboxTest.lockedHost(phone)
+        let (ag2, _) = LockedInboxTest.lockedGuest(android)
+        await ag2.connect(pAt2)
+        check(await eventually { android.store.main.news == 1 && android.store.main.newsNotes().count == 1 },
+              "relay: the Android, which never met the Mac, has the count and the note (\(android.store.main.news), \(android.store.main.newsNotes().count))")
+        let list = try await android.quick.news(main: android.store.main)
+        check(list.changes.count == 1 && list.changes[0].username == "z" && list.changes[0].what == "Added",
+              "relay: and lists the login added on the Mac (\(list.changes.map { "\($0.username) \($0.what)" }))")
+        ag2.closeAll()
+        ph2.stop()
+
+        // ---- an older list never replaces a newer one; one for another `seen` is not taken ----
+        var older = carried
+        older.at -= 5
+        older.news = 7
+        var other = carried
+        other.at += 5
+        other.seen -= 1
+        other.news = 7
+        var ahead = carried
+        ahead.at = VaultOps.now() + 7200
+        ahead.news = 7
+        let took = [older, other, ahead].map { android.store.main.takeLists([$0], own: androidKey) }
+        check(took == [false, false, false] && android.store.main.news == 1,
+              "relay: an older list, one for another time it saved its vault, and one dated hours ahead are not taken (\(took))")
+
+        // ---- the Android says it has seen more: the phone lets the old list go ----
+        guard let ask = android.store.main.seenAndMine().flatMap({ RelayAsk(key: androidKey, seen: $0.seen + 10, mine: $0.mine) }) else { return }
+        phone.store.main.rememberAsks([ask], direct: true, own: phoneKey)
+        check(phone.store.main.relayLists(own: phoneKey).isEmpty, "relay: a list for an earlier time the Android saved its vault goes")
+        a.host.lock()
+        a.server.stop()
+        for d in [mac, phone, android] { try? FileManager.default.removeItem(at: d.store.main.relayURL) }
+    }
+}

@@ -117,7 +117,7 @@ extension SharedContainer {
             // What the other devices changed is in the vault now: its list goes with the count.
             try? FileManager.default.removeItem(at: newsNotesURL)
         } else if let old {
-            for k in ["seen", "mine", "news"] { if let v = old[k] { j[k] = v } }
+            for k in ["seen", "mine", "news", "newsAt"] { if let v = old[k] { j[k] = v } }
         }
         // The vault's phone members stay until the unlocked vault lists them again ("A member, while locked").
         if let m = old?["members"] { j["members"] = m }
@@ -168,6 +168,24 @@ extension SharedContainer {
         guard var j = rosterJSON(), (j["news"] as? NSNumber)?.intValue != count else { return }
         j["news"] = count
         writeRosterJSON(j)
+    }
+
+    /// A count and its list, made at `at` by an unlocked device's clock for
+    /// this device's `seen`. `direct`: that device said it itself, and is
+    /// taken at its word; one passed on by a locked device is taken only
+    /// when newer than what is kept. False: not for this `seen`, or older.
+    @discardableResult func takeNews(count: Int, notes: [Data]?, seen: UInt64, at: UInt64, direct: Bool) -> Bool {
+        guard var j = rosterJSON(), (j["seen"] as? NSNumber)?.uint64Value == seen else { return false }
+        let had = (j["newsAt"] as? NSNumber)?.uint64Value ?? 0
+        guard direct || at > had else { return false }
+        let count = min(max(count, 0), 1_000_000)
+        if (j["news"] as? NSNumber)?.intValue != count || max(at, had) != had {
+            j["news"] = count
+            j["newsAt"] = Int(max(at, had))
+            writeRosterJSON(j)
+        }
+        if let notes { saveNewsNotes(notes, seen: seen) }
+        return true
     }
 
     /// "2 changes from your other devices"; 0: none or not known.
@@ -302,7 +320,7 @@ extension SharedContainer {
 
     func clearSyncFiles() {
         HeldLog.lock.withLock {
-            for u in [rosterURL, devicePackageURL, deviceSyncURL, peersURL, mainLogURL, inboxLogURL, newsNotesURL] {
+            for u in [rosterURL, devicePackageURL, deviceSyncURL, peersURL, relayURL, mainLogURL, inboxLogURL, newsNotesURL] {
                 try? FileManager.default.removeItem(at: u)
             }
             HeldLog.forget(dir)
@@ -1312,6 +1330,10 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         // When it last saved the vault, and its own saves since: what is new to it is counted (SPEC.md 6.26).
         let seenAt = (dh["seen"] as? NSNumber)?.uint64Value
         let mine = Array(((dh["mine"] as? [Any]) ?? []).compactMap { $0 as? String }.prefix(SharedContainer.mineKept))
+        /// What the other locked devices the guest met last saw: each gets a list of its own,
+        /// which the guest carries to it ("Changes by way of a locked device").
+        let asks = Box<[RelayAsk]>()
+        asks.value = RelayAsk.parse(dh["asks"]).filter { $0.key != key }
         // 2. Its locked saves join the log, as at an unlock.
         try await takeSaves(dh)
         /// The guest's batch last taken in (`batch` of its hello or `device_more`), said back as
@@ -1371,11 +1393,30 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
                 news["changesSig"] = NewsNotes.signature(listed)
             }
             let notes = listed
+            // The same for each device the guest asked for, sealed to that device's key.
+            let relayed = (asks.value ?? []).map { a in
+                (ask: a, news: newsFor(contents, seen: a.seen, mine: a.mine), notes: NewsNotes.of(contents, seen: a.seen, mine: a.mine))
+            }
+            if !relayed.isEmpty {
+                news["relaySig"] = relayed.map {
+                    "\(SharedContainer.keyId($0.ask.key))\u{2}\($0.ask.seen)\u{2}\($0.news)\u{2}\(NewsNotes.signature($0.notes))"
+                }.joined(separator: "\u{3}")
+            }
             let compared = news
             /// `news` as it goes on the wire.
             let wire = { () -> JSON in
                 var w = compared
-                if w.removeValue(forKey: "changesSig") != nil { w["changes"] = NewsNotes.seal(notes, to: key) }
+                let at = Int(VaultOps.now())
+                if w.removeValue(forKey: "changesSig") != nil {
+                    w["changes"] = NewsNotes.seal(notes, to: key)
+                    w["at"] = at
+                }
+                if w.removeValue(forKey: "relaySig") != nil {
+                    w["relay"] = relayed.map {
+                        RelayList(to: SharedContainer.keyId($0.ask.key), seen: $0.ask.seen, at: UInt64(at), news: $0.news,
+                                  changes: NewsNotes.seal($0.notes, to: $0.ask.key)).json
+                    }
+                }
                 return w
             }
             if !first, sent.value == now {
@@ -1463,6 +1504,12 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
                     return false
                 }
                 took.value = (m["batch"] as? NSNumber)?.intValue ?? 0
+                if m["asks"] != nil {
+                    // The newest ask of each device stays; the others it told of before too.
+                    let new = RelayAsk.parse(m["asks"]).filter { $0.key != key }
+                    let kept = (asks.value ?? []).filter { a in !new.contains { $0.key == a.key } }
+                    asks.value = Array((kept + new).suffix(RelayAsk.limit))
+                }
                 let named = Set(((m["blobs"] as? [Any]) ?? []).compactMap { $0 as? String })
                 pieces.want(Array(await vault.missing).filter { named.contains($0) })
                 push(false, true)
@@ -1854,6 +1901,9 @@ final class AutoSyncGuest: @unchecked Sendable {
         dh["batch"] = 1
         let seenNow = main.seenAndMine()
         if let s = seenNow { dh["seen"] = Int(s.seen); dh["mine"] = s.mine }
+        // What the other locked devices last saw, for an unlocked host to answer; and the lists
+        // carried for them, for a locked one ("Changes by way of a locked device").
+        dh.merge(sync.helloRelay()) { a, _ in a }
         /// The `seen` this hello said: the host's list of changes is for it.
         let helloSeen = seenNow?.seen
         do {
@@ -1931,13 +1981,20 @@ final class AutoSyncGuest: @unchecked Sendable {
                 // The shared logins with a code, for a member's ask ("A member asking for a code").
                 main.keepCodeLogins(from: m["codeLogins"])
                 // What the other devices changed that this one has not seen (SPEC.md 6.26).
-                if let n = (m["news"] as? NSNumber)?.intValue { main.saveNews(min(max(n, 0), 1_000_000)) }
                 // And what they are, with what was used there: for the `seen` this hello said.
-                if let seen = helloSeen, let list = m["changes"] as? [Any] {
-                    main.saveNewsNotes(list.prefix(SharedContainer.newsNotesKept).compactMap {
-                        ($0 as? String).flatMap { $0.count <= 4096 ? Data(base64Encoded: $0) : nil }
-                    }, seen: seen)
+                if let n = (m["news"] as? NSNumber)?.intValue {
+                    let notes = (m["changes"] as? [Any]).map { list in
+                        list.prefix(SharedContainer.newsNotesKept).compactMap {
+                            ($0 as? String).flatMap { $0.count <= 4096 ? Data(base64Encoded: $0) : nil }
+                        }
+                    }
+                    let now = VaultOps.now()
+                    let at = min((m["at"] as? NSNumber)?.uint64Value ?? now, now + 3600)
+                    if let seen = helloSeen { main.takeNews(count: n, notes: notes, seen: seen, at: at, direct: true) }
+                    else { main.saveNews(min(max(n, 0), 1_000_000)) }
                 }
+                // The lists it made for the other locked devices this one told it of: carried to them.
+                main.takeLists(RelayList.parse(m["relay"]), own: ctx.ownKey)
                 // A new count alone (a pending save came) is not answered again.
                 if m.t == "device_same", !first, m["news"] != nil { events(.synced); return true }
                 session.send(["t": "device_done"])

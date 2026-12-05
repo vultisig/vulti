@@ -16,6 +16,7 @@
 //   VultiHarness --locked-drop  setup and the files-dropped-while-locked tests only
 //   VultiHarness --locked-inbox setup and the two-locked-devices inbox tests only
 //   VultiHarness --records  setup and the records-while-locked and member-while-locked tests only
+//   VultiHarness --relay    setup and the changes a locked device hears of through another locked one
 //   VultiHarness --files        setup and the files tests only
 //   VultiHarness --tailcat      the tailcat tests only (two devices of their own; needs the internet)
 //   VultiHarness --interop <dir>  the inbox with the Kotlin engine (scripts/interop-inbox.sh)
@@ -103,6 +104,7 @@ if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.conta
     || CommandLine.arguments.contains("--files") || CommandLine.arguments.contains("--locked-inbox")
     || CommandLine.arguments.contains("--backup")
     || CommandLine.arguments.contains("--records") || CommandLine.arguments.contains("--codes")
+    || CommandLine.arguments.contains("--relay")
     || CommandLine.arguments.contains("--bench") || CommandLine.arguments.contains("--agent")
     || CommandLine.arguments.contains("--relay") {
     if let i = CommandLine.arguments.firstIndex(of: "--bench") {
@@ -127,6 +129,8 @@ if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.conta
     if CommandLine.arguments.contains("--locked-inbox") { try await SetupTest.run(); try await LockedInboxTest.run() }
     // A vault on the three devices (setup alone, without SetupTest's checks), then the records tests.
     if CommandLine.arguments.contains("--records") { try await setUp(" Main "); try await RecordsTest.run() }
+    // The same vault, then what a locked device hears of by way of another locked one.
+    if CommandLine.arguments.contains("--relay") { try await setUp(" Main "); try await RecordsTest.relay() }
     if CommandLine.arguments.contains("--files") { try await SetupTest.run(); try await FilesTest.run(); try await FilesTest.dropped() }
     if CommandLine.arguments.contains("--tailcat") { try await TailcatTest.run() }
     if CommandLine.arguments.contains("--codes") { try await AutoSyncTest.codes() }

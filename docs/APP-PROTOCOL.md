@@ -1562,7 +1562,8 @@ device's next unlock.
    and `name`, `notes` and `keys` too. A device from before this sends none of the three;
    missing means empty. `seen` and `mine` (SPEC.md 6.26): when it last
    saved its main vault, and the ids its locked saves since will have (at
-   most 256); left out when not known.
+   most 256); left out when not known. `asks` and `relay`: "Changes by
+   way of a locked device".
 2. H takes in the saves (`VaultLog.add`, then reconcile, as when an inbox
    is merged on unlock) and the guest deletes them once H answers. If the
    take-in itself fails (the vault locked meanwhile, or its save failed),
@@ -1724,6 +1725,60 @@ of this device for the daily reminder: it counts only this device's own. The loc
 with a peer note as the saving device does, one without as "Saved on <name>", without a site (APP-UI). A copy cannot be found by
 Get: it is sealed to the vault, and the device that made it is the only
 one whose quick store has it.
+
+### Changes by way of a locked device
+
+A locked device that only meets other locked ones gets the vault's records
+from them ("Records while locked"), but records are ciphertext: it cannot
+count or list what changed. An unlocked device can, for the device's
+`seen` and `mine` (SPEC.md 6.26). So locked devices pass those up to an
+unlocked one and its answer back down.
+
+- **Ask.** `{"key":"<b64 X9.63 quick device key>","seen":<Unix seconds>,"mine":["<id>",...]}`:
+  what a locked device last saw, as its `device_hello` says it (`mine`
+  cut to its newest 128). A device keeps the asks of the vault's other
+  locked devices beside its main vault, going with it (at most 8, the
+  oldest dropped; never its own). One the device said itself (its
+  `device_hello`, or `seen` and `mine` in its `inbox`) replaces the one
+  kept; one passed on replaces it only with a later `seen`, or the same
+  `seen` and more ids.
+- **List.** `{"to":"<key id>","seen":<the ask's>,"at":<Unix seconds>,"news":<n>,"changes":["<b64 sealUnsyncedNote(that key, note)>",...]}`:
+  an unlocked device's answer to an ask, `news` and `changes` exactly as
+  it would send that device in a `device_package`, made at `at` by its
+  own clock. A device keeps the lists it carries with the asks (at most 8,
+  the newest `at` of each `to`; one whose `seen` is not the `seen` of the
+  ask kept for that device is dropped, and not kept).
+
+Where they go:
+
+1. `device_hello` and `inbox` carry `"asks":[<ask>,...]`, the asks kept,
+   and `"relay":[<list>,...]`, the lists carried. `inbox` also carries the
+   sender's own `"seen"` and `"mine"` (its key is the first of `keys`).
+   After the first message of a session each goes again only when it
+   changed. `device_more` carries `asks` when they changed since the
+   hello, with no saves if none are new; a host from before ignores it.
+2. An unlocked host answers every ask but the guest's own: its
+   `device_package` and `device_same` carry `"relay":[<list>,...]`, and,
+   with `changes`, `"at":<Unix seconds>` for the guest's own list. A
+   change in any of those lists sends a new `device_same`, as a change in
+   the guest's own does.
+3. A device takes a list whose `to` is its own key id as its count and
+   notes when `seen` is its `seen` now and `at` is after the `at` of what
+   it keeps; any other list it carries. A list dated more than an hour
+   ahead of its own clock is dropped. What an unlocked host says to the
+   device itself is always taken, and its `at` kept if later (a host from
+   before sends none: the device's own clock).
+4. The unlock that moves `seen` on drops the count, the notes and their
+   `at`, as before; the device's next `device_hello` or `inbox` says its
+   new `seen`, and a device holding a list for the old one drops it.
+
+A list is sealed to the key it is for and not signed, like a device
+package: what vouches for it is that every session it crossed is pinned to
+the vault's roster. A device in between reads `to`, `seen`, `at`, `news`
+and how many notes there are, never a site or username. Any number of
+locked devices may stand in between; each hop is a session of its own.
+A device from before this sends and keeps neither, and shows "Updates from
+your other devices" as before (APP-UI).
 
 ### Records while locked
 

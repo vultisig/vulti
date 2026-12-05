@@ -774,6 +774,10 @@ class AutoSync(
     private inner class Carrier(val pipe: BlobPipe) {
         private val known = HashSet<String>()
         private val doneSent = HashSet<String>()
+        /** The asks and lists last sent ([Vaults.relayFields]), and this device's own ask. */
+        private var sentAsks = ""
+        private var sentLists = ""
+        private var sentOwn = ""
 
         /** The other side's `device_hello` or `inbox`; the app is told (the unsynced label) when it changed anything here. */
         fun take(m: JsonObject) {
@@ -791,6 +795,17 @@ class AutoSync(
                 (k as? String)?.let { try { B64.decode(it) } catch (_: ProtocolException) { null } }
             }
             try { vaults.rememberPeerKeys(keys, own) } catch (_: Exception) {}
+            // What the other side last saw (its hello's `key`, or the first of an inbox's `keys`), the
+            // asks it carries, and the lists: one for this device shows on its locked home.
+            val theirs = (m["key"] as? String)?.let { try { B64.decode(it) } catch (_: ProtocolException) { null } } ?: keys.firstOrNull()
+            val newsCame = try {
+                val at = (m["seen"] as? Number)?.takeIf { it !is Double }?.toLong()
+                if (theirs != null && Vaults.isDeviceKey(theirs) && at != null && at > 0) {
+                    vaults.rememberAsks(listOf(RelayAsk(theirs, at, strings(m["mine"]))), direct = true, own = own)
+                }
+                vaults.rememberAsks(RelayAsk.parse(m["asks"]).filter { theirs == null || !it.key.contentEquals(theirs) }, direct = false, own = own)
+                vaults.takeLists(RelayList.parse(m["relay"]), own)
+            } catch (_: Exception) { false }
             // `notes` runs beside `saves` (raw: decodeAll drops bad items, so index the raw list).
             val notes = (m["notes"] as? List<*>).orEmpty()
             val raw = (m["saves"] as? List<*>).orEmpty().take(MAX_SHARE_SAVES)
@@ -809,28 +824,53 @@ class AutoSync(
                 vaults.keepCarried(withNotes, own, withMembers) { carriedNote(from) }
             } catch (_: Exception) { emptyList() }
             pipe.want(wanted.filter { !vaults.blobs.has(it) })
-            if (try { vaults.unsyncedCount() } catch (_: Exception) { -1 } != before) listener.onDeviceSynced(System.currentTimeMillis())
+            if (newsCame || try { vaults.unsyncedCount() } catch (_: Exception) { -1 } != before) listener.onDeviceSynced(System.currentTimeMillis())
         }
 
-        /** The first message's fields, sent whatever they hold, with the ids of the saves in it. */
+        /** The other locked devices' asks and the lists carried for them, as they are now. */
+        private fun relay(): Triple<Map<String, Any?>, String, String> =
+            try { vaults.relayFields(ownKey()) } catch (_: Exception) { Triple(emptyMap(), "", "") }
+
+        /** This device's own ask as `inbox` says it (`seen`, `mine`; its key is the first of `keys`). */
+        private fun ownAsk(): Pair<Map<String, Any?>, String> {
+            val s = (try { vaults.seenAndMine() } catch (_: Exception) { null }) ?: return emptyMap<String, Any?>() to ""
+            val mine = s.second.takeLast(MINE_RELAYED)
+            return mapOf("seen" to s.first, "mine" to mine) to "${s.first}:${mine.size}"
+        }
+
+        /** The first message's fields (`device_hello`), sent whatever they hold, with the ids of the saves in it. */
         fun first(): Pair<List<String>, JsonObject> {
             val saves = vaults.mainSaves()
-            return saves.map { it.id } to fields(saves, vaults.inboxDone())
+            val (r, asks, lists) = relay()
+            sentAsks = asks
+            sentLists = lists
+            return saves.map { it.id } to fields(saves, vaults.inboxDone()) + r
         }
 
         /** Saves made since the first message, for an unlocked host (`device_more`), with their ids; null when none are new. */
         fun more(): Pair<List<String>, JsonObject>? {
             val saves = vaults.mainSaves(skip = known)
-            if (saves.isEmpty()) return null
-            return saves.map { it.id } to fields(saves, emptyList())
+            // An ask that came since (another locked device met this one) goes too, with no saves.
+            val (r, asks, _) = relay()
+            val newAsks = asks != sentAsks
+            if (saves.isEmpty() && !newAsks) return null
+            sentAsks = asks
+            return saves.map { it.id } to fields(saves, emptyList()) + (if (newAsks) r - "relay" else emptyMap())
         }
 
         /** This side's `inbox`: everything new to the other side, or null when nothing is ([always]: send anyway). */
         fun next(always: Boolean): JsonObject? {
             val saves = vaults.mainSaves(skip = known)
             val done = vaults.inboxDone().filter { it !in doneSent }
-            if (!always && saves.isEmpty() && done.isEmpty()) return null
-            return fields(saves, done)
+            val (r, asks, lists) = relay()
+            val (own, ownSig) = ownAsk()
+            val newRelay = asks != sentAsks || lists != sentLists
+            val newOwn = ownSig != sentOwn
+            if (!always && saves.isEmpty() && done.isEmpty() && !newRelay && !newOwn) return null
+            // What this device last saw, the other locked devices' asks, and the lists carried for them.
+            if (newRelay) { sentAsks = asks; sentLists = lists }
+            if (newOwn) sentOwn = ownSig
+            return fields(saves, done) + (if (newOwn) own else emptyMap()) + (if (newRelay) r else emptyMap())
         }
 
         private fun fields(saves: List<Vaults.OutSave>, done: List<String>): JsonObject {
@@ -1494,6 +1534,8 @@ class AutoSync(
          * `took` with every answer: it lets go of a batch only once an answer names it. 0: it numbers none.
          */
         private var tookBatch = 0
+        /** The asks the guest carries for the other locked devices (its hello's, then each `device_more`'s). */
+        private var asks: List<RelayAsk> = emptyList()
         /** Records the guest sent before the vault had its first contents: applied once it has. */
         private val early = ArrayList<ByteArray>()
         private val records = Records(::send, { if (session.isLocked) null else session.summary() }, { session.deltaPartsFor(it) }) { delta ->
@@ -1539,6 +1581,11 @@ class AutoSync(
                     // Not taken in (the vault locked, or its save failed): no answer, so the guest keeps them.
                     if (!takeSaves(m)) { finish(); return }
                     tookBatch = (m["batch"] as? Number)?.toInt() ?: 0
+                    if (m["asks"] != null) {
+                        // The newest ask of each device stays; the others it told of before too.
+                        val new = RelayAsk.parse(m["asks"]).filter { !it.key.contentEquals(k) }
+                        asks = (asks.filter { a -> new.none { it.key.contentEquals(a.key) } } + new).takeLast(Vaults.MAX_PEERS)
+                    }
                     sendPackage(k, sent[hex(k)]?.first ?: 0, onlyIfChanged = false)
                 }
                 "device_done" -> {
@@ -1559,6 +1606,9 @@ class AutoSync(
             (h["seen"] as? Number)?.takeIf { it !is Double }?.toLong()?.let { at ->
                 seen = at to strings(h["mine"]).take(MINE_KEPT).toSet()
             }
+            // What the other locked devices the guest met last saw: each gets a list of its own,
+            // which the guest carries to it ("Changes by way of a locked device").
+            asks = RelayAsk.parse(h["asks"]).filter { !it.key.contentEquals(k) }
             flushEarly()
             // Not taken in (the vault locked, or its save failed): no answer, so the guest keeps them.
             if (!takeSaves(h)) { finish(); return }
@@ -1629,15 +1679,31 @@ class AutoSync(
             // What those changes are, and what was used on the other devices: sealed to its key as each
             // message goes (a seal is never the same twice, so what is compared is the list itself).
             val notes = seen?.let { (at, mine) -> try { newsNotesFor(session.contents, at, mine) } catch (_: Exception) { null } }
+            // The same for each device the guest asked for, sealed to that device's key.
+            val relayed = asks.mapNotNull { a ->
+                try {
+                    val mine = a.mine.toSet()
+                    Triple(a, newsFor(session.contents, a.seen, mine), newsNotesFor(session.contents, a.seen, mine))
+                } catch (_: Exception) { null }
+            }
+            fun sig(l: List<UnsyncedNote>) = l.joinToString("\u0001") { "${it.kind}\u0000${it.site}\u0000${it.username}\u0000${it.at}" }
             val news = (seen?.let { (at, mine) -> try { mapOf("news" to newsFor(session.contents, at, mine)) } catch (_: Exception) { null } } ?: emptyMap()) +
+                (if (relayed.isEmpty()) emptyMap() else mapOf("relaySig" to relayed.joinToString("\u0003") { (a, n, l) -> "${a.id}\u0002${a.seen}\u0002$n\u0002${sig(l)}" })) +
                 (if (tookBatch > 0) mapOf("took" to tookBatch) else emptyMap()) +
                 (if (notes == null) emptyMap() else mapOf("changesSig" to notes.joinToString("\u0001") { "${it.kind}\u0000${it.site}\u0000${it.username}\u0000${it.at}" })) +
                 mapOf("members" to keptMembers(session).map { it.toJson() }) +
                 // And which shared logins have a code (hashes only), for a member's ask while locked (SPEC.md 6.30).
                 mapOf("codeLogins" to codeLoginHashes(session))
             /** [news] as it goes on the wire. */
-            fun wire(): Map<String, Any?> = if (notes == null) news else (news - "changesSig") +
-                mapOf("changes" to notes.mapNotNull { n -> try { B64.encode(sealUnsyncedNote(k, n)) } catch (_: Exception) { null } })
+            fun wire(): Map<String, Any?> {
+                val at = nowSeconds()
+                fun sealed(to: ByteArray, l: List<UnsyncedNote>) = l.mapNotNull { n -> try { B64.encode(sealUnsyncedNote(to, n)) } catch (_: Exception) { null } }
+                return (news - "changesSig" - "relaySig") +
+                    (if (notes == null) emptyMap() else mapOf("changes" to sealed(k, notes), "at" to at)) +
+                    (if (relayed.isEmpty()) emptyMap() else mapOf("relay" to relayed.map { (a, n, l) ->
+                        RelayList(a.id, a.seen, at, n.coerceIn(0, 1_000_000).toInt(), sealed(a.key, l)).toJson()
+                    }))
+            }
             if (last != null && last.second == now) {
                 if (onlyIfChanged) { if (news.isNotEmpty() && news != lastNews) { send(mapOf("t" to "device_same") + wire()); lastNews = news }; return }
                 if (guestSeq == last.first) { send(mapOf("t" to "device_same") + wire()); lastNews = news; return }
@@ -1927,12 +1993,16 @@ class AutoSync(
                     (m["codeLogins"] as? List<*>)?.filterIsInstance<String>()?.filter { it.length == 64 })
             } catch (_: Exception) {} }
             // And what they are, with what was used there: for the `seen` this hello said.
-            val at = helloSeen
-            if (at != null) (m["changes"] as? List<*>)?.let { l ->
-                try { vaults.saveNewsNotes(l.filterIsInstance<String>(), at) } catch (_: Exception) {}
-            }
-            val n = (m["news"] as? Number)?.takeIf { it !is Double }?.toLong() ?: return
-            try { vaults.saveNews(n.coerceIn(0, 1_000_000).toInt()) } catch (_: Exception) {}
+            // The lists it made for the other locked devices this one told it of: carried to them.
+            try { vaults.takeLists(RelayList.parse(m["relay"]), ownKey()) } catch (_: Exception) {}
+            val seen = helloSeen
+            val n = (m["news"] as? Number)?.takeIf { it !is Double }?.toLong()?.coerceIn(0, 1_000_000)?.toInt() ?: return
+            val now = nowSeconds()
+            val at = ((m["at"] as? Number)?.takeIf { it !is Double }?.toLong() ?: now).coerceIn(0, now + 3600)
+            try {
+                if (seen != null) vaults.takeNews(n, (m["changes"] as? List<*>)?.filterIsInstance<String>(), seen, at, direct = true)
+                else vaults.saveNews(n)
+            } catch (_: Exception) {}
         }
 
         /** The `seen` this session's hello said: the host's list of changes is for it. */

@@ -491,7 +491,7 @@ final class VaultStore: @unchecked Sendable {
         // decoy unlock never: their times follow too. The same for the copy
         // of the main vault's log (written) and its inbox log (deleted), and
         // the other devices' activity boxes kept beside them.
-        for u in [main.quickURL, main.decoyQuickURL, main.activityURL, main.usesURL, main.mainLogURL, main.inboxLogURL, main.peerActivityURL, main.newsNotesURL]
+        for u in [main.quickURL, main.decoyQuickURL, main.activityURL, main.usesURL, main.mainLogURL, main.inboxLogURL, main.peerActivityURL, main.newsNotesURL, main.relayURL]
         where fm.fileExists(atPath: u.path) {
             try? fm.setAttributes(same, ofItemAtPath: u.path)
         }
