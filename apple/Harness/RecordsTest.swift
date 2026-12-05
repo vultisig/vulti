@@ -409,6 +409,48 @@ extension RecordsTest {
         check(phone.store.main.relayLists(own: phoneKey).isEmpty, "relay: a list for an earlier time the Android saved its vault goes")
         a.host.lock()
         a.server.stop()
+
+        // ---- a copy that could not be written is offered again at the next session ----
+        try await phone.quick.lockedAdd(EntryList.new(site: "retry.example", username: "r", password: "retry-pw"), main: phone.store.main)
+        let fm = FileManager.default
+        let inbox = android.store.main.inboxURL
+        let aside = inbox.deletingLastPathComponent().appendingPathComponent("inbox.aside")
+        let hadInbox = fm.fileExists(atPath: inbox.path)
+        if hadInbox { try fm.moveItem(at: inbox, to: aside) }
+        try Data([1]).write(to: inbox) // a file where the folder goes: nothing can be written into it
+        let (ph3, pAt3) = try await LockedInboxTest.lockedHost(phone)
+        let (ag3, _) = LockedInboxTest.lockedGuest(android)
+        await ag3.connect(pAt3)
+        check(await eventually { ph3.servedCount == 1 && !ph3.hasSession(with: 3) },
+              "relay: the Android's storage refuses the copy of the phone's locked save, and the session ends")
+        ag3.closeAll()
+        try fm.removeItem(at: inbox)
+        if hadInbox { try fm.moveItem(at: aside, to: inbox) }
+        check(LockedInboxTest.carried(android).isEmpty, "relay: it holds no copy")
+        let (ag4, _) = LockedInboxTest.lockedGuest(android)
+        await ag4.connect(pAt3)
+        check(await eventually { LockedInboxTest.carried(android).count == 1 }, "relay: the next session offers the copy again")
+        ag4.closeAll()
+        ph3.stop()
+
+        // ---- the inbox log at an unlock: kept unless it joined the vault ----
+        try android.reload()
+        let logURL = android.store.main.inboxLogURL
+        try Data([1, 2, 3]).write(to: logURL)
+        check(android.store.main.mergeInboxLog(into: android.stored.log, vault: android.stored.vault) == nil && !AutoSyncTest.exists(logURL),
+              "relay: an inbox log that cannot be read is not merged, and goes")
+        let empty = try VaultLog().toBytes()
+        try empty.write(to: logURL)
+        let merged = android.store.main.mergeInboxLog(into: android.stored.log, vault: android.stored.vault)
+        check(merged == empty && AutoSyncTest.exists(logURL), "relay: one that is merged stays until the vault is saved")
+        try Data([9]).write(to: logURL)
+        android.store.main.dropInboxLog(merged: merged)
+        check(AutoSyncTest.exists(logURL), "relay: records that came after the merge are not dropped with it")
+        try empty.write(to: logURL)
+        android.store.main.dropInboxLog(merged: merged)
+        check(!AutoSyncTest.exists(logURL), "relay: the log as it was merged goes")
+        android.store.main.removeItems(android.store.main.inboxEntries(limit: Int.max).map(\.url))
+        phone.store.main.removeItems(phone.store.main.inboxEntries(limit: Int.max).map(\.url))
         for d in [mac, phone, android] { try? FileManager.default.removeItem(at: d.store.main.relayURL) }
     }
 }

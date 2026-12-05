@@ -130,7 +130,10 @@ class MemoryStore : DeviceStore {
     override fun saveOwnerKeys(bytes: ByteArray?) { ownerKeys = bytes }
     @Synchronized override fun inboxPeerNotes(): Map<String, ByteArray> = peerNotes.toMap()
     @Synchronized override fun addInbox(item: ByteArray, note: ByteArray?, meta: ByteArray?) = addInbox(item, note, meta, null)
+    /** The storage refuses inbox items (a full disk). */
+    @Volatile var failInbox = false
     @Synchronized override fun addInbox(item: ByteArray, note: ByteArray?, meta: ByteArray?, peerNotes: ByteArray?) {
+        if (failInbox) throw java.io.IOException("no space left")
         val id = "item${next++}"
         if (peerNotes != null) this.peerNotes[id] = peerNotes
         items[id] = item

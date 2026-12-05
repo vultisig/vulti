@@ -1389,20 +1389,30 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
     /**
      * At an unlock of the main vault, before its first reconcile: the inbox
      * log's records join [log] and the inbox log goes. [slot]'s vault must
-     * be the main vault; nothing happens otherwise.
+     * be the main vault; nothing happens otherwise. When its records did
+     * not join the log it stays for the next unlock (the devices that sent
+     * them send them again meanwhile); one that cannot be read at all holds
+     * nothing to keep and goes. One that changed since it was merged
+     * (records came from a session still open during the unlock) stays
+     * too: the next unlock merges it again, skipping what the vault has.
      */
     internal fun importInboxLog(slot: Slot, log: VaultLog) {
         val state = slot.state ?: return
-        synchronized(files) {
+        val merged = synchronized(files) {
             if (!isMain(state.vault)) return
             val bytes = files.loadInboxLog() ?: return
-            try {
-                val inbox = VaultLog.fromBytes(bytes)
-                log.apply(Vault.fromBytes(state.vault), inbox.deltaFor(log.summary()))
-            } catch (_: VultiException) {}
+            val inbox = try { VaultLog.fromBytes(bytes) } catch (_: Exception) {
+                files.saveInboxLog(null); HeldLog.forget(files)
+                return
+            }
+            try { log.apply(Vault.fromBytes(state.vault), inbox.deltaFor(log.summary())) } catch (_: Exception) { return }
+            bytes
         }
         slot.saveLog(log.toBytes()) // in the blob before the inbox log goes
-        synchronized(files) { files.saveInboxLog(null); HeldLog.forget(files) }
+        synchronized(files) {
+            if (files.loadInboxLog()?.contentEquals(merged) == false) return
+            files.saveInboxLog(null); HeldLog.forget(files)
+        }
     }
 
     /**

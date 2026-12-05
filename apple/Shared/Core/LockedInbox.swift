@@ -375,12 +375,21 @@ extension SharedContainer {
     @discardableResult
     func keepCopy(_ item: Data, blob: String, from name: String, noteKey: Data?, notes: [String: String] = [:],
                   held: Set<String>, member: String = "") -> Bool {
-        guard let bytes = vaultBytes() else { return false }
+        tryKeepCopy(item, blob: blob, from: name, noteKey: noteKey, notes: notes, held: held, member: member) == .kept
+    }
+
+    /// What became of a copy offered here: kept, not wanted (held, done, or
+    /// not for this vault), or wanted and not written (the storage refused).
+    enum CopyKept { case kept, skipped, failed }
+
+    func tryKeepCopy(_ item: Data, blob: String, from name: String, noteKey: Data?, notes: [String: String] = [:],
+                     held: Set<String>, member: String = "") -> CopyKept {
+        guard let bytes = vaultBytes() else { return .skipped }
         let prefix = Self.inboxMark(bytes)
         guard item.count > prefix.count, item.prefix(prefix.count) == prefix,
-              item.count - prefix.count <= ShareOps.maxSave else { return false }
+              item.count - prefix.count <= ShareOps.maxSave else { return .skipped }
         let hash = Self.itemHash(item)
-        guard !held.contains(hash), !doneList().contains(hash) else { return false }
+        guard !held.contains(hash), !doneList().contains(hash) else { return .skipped }
         do {
             try FileManager.default.createDirectory(at: inboxURL, withIntermediateDirectories: true)
             let url = inboxURL.appendingPathComponent("\(UUID().uuidString).bin")
@@ -402,10 +411,10 @@ extension SharedContainer {
                         .write(to: Self.noteURL(url), options: [.atomic, .completeFileProtectionUnlessOpen])
                 } catch { Log.net("carried note: \(error)") }
             }
-            return true
+            return .kept
         } catch {
             Log.net("carried copy: \(error)")
-            return false
+            return .failed
         }
     }
 
@@ -634,6 +643,11 @@ final class LockedInboxSync: @unchecked Sendable {
     private var known: Set<String> = []
     /// Done hashes the other side has or has been sent.
     private var knownDone: Set<String> = []
+    /// A copy the other side sent could not be written here. It counts
+    /// that copy as sent for as long as this session lasts, so the session
+    /// ends and the next one is offered it again.
+    private var copyFailed = false
+    var failedCopy: Bool { lock.withLock { copyFailed } }
     /// The asks and lists last sent (`relayFields`), and this device's own ask.
     private var sentRelay = "|"
     private var sentOwn = ""
@@ -780,7 +794,9 @@ final class LockedInboxSync: @unchecked Sendable {
             let blob = i < ids.count ? (ids[i] as? String ?? "") : ""
             let n = SharedContainer.cleanPeerNotes(i < notes.count ? notes[i] : nil)
             let member = i < members.count ? (members[i] as? String ?? "") : ""
-            if main.keepCopy(item, blob: blob, from: from, noteKey: noteKey, notes: n, held: held, member: member) {
+            let kept = main.tryKeepCopy(item, blob: blob, from: from, noteKey: noteKey, notes: n, held: held, member: member)
+            if kept == .failed { lock.withLock { copyFailed = true } }
+            if kept == .kept {
                 held.insert(SharedContainer.itemHash(item))
                 touched = true
                 if member.isEmpty, isFileBlobId(id: blob) { want.append(blob) }
@@ -808,8 +824,19 @@ final class LockedInboxSync: @unchecked Sendable {
 
     /// `inbox` and the blob messages; false for anything else.
     func handle(_ m: JSON) async -> Bool {
-        if m.t == "inbox" { pieces.want(take(m)); return true }
+        if m.t == "inbox" {
+            pieces.want(take(m))
+            if failedCopy { endForRetry() }
+            return true
+        }
         return await pieces.handle(m)
+    }
+
+    /// A copy was not kept (`failedCopy`): the session ends, and the one
+    /// that follows starts from what each side really holds.
+    func endForRetry() {
+        Log.net("auto: a carried copy was not kept: ending the session so it is offered again")
+        session.close()
     }
 
     func stop() {
@@ -987,6 +1014,8 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
             })
             session.send(first)
             CodePieces.shared.opened(codes)
+            // A copy from its hello was not kept: it is offered again at the next session.
+            if sync.failedCopy { sync.endForRetry(); return }
             // 4. Then the blobs of the copies kept.
             sync.pieces.want(wanted)
             lock.withLock { served += 1 }

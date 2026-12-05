@@ -51,7 +51,14 @@ interface AutoSyncListener {
      * starts as soon as this returns.
      */
     fun onLink(link: Link) {}
-    /** A locked device of the vault got a device package, or was told nothing changed: "Synced <time>". */
+    /**
+     * A locked device of the vault got a device package or was told nothing
+     * changed, or what it holds while locked changed (copies swapped with
+     * another locked device, records or a list of changes that came): the
+     * unsynced label, the line about the other devices and the reminder are
+     * read again. Not a time to show: copies swapped between two locked
+     * devices are in no vault yet.
+     */
     fun onDeviceSynced(atMs: Long) {}
     /** A member got a share package: "Updated <time>", whether or not anything changed. */
     fun onMemberUpdated(atMs: Long) {}
@@ -776,8 +783,12 @@ class AutoSync(
         private var sentLists = ""
         private var sentOwn = ""
 
-        /** The other side's `device_hello` or `inbox`; the app is told (the unsynced label) when it changed anything here. */
-        fun take(m: JsonObject) {
+        /**
+         * The other side's `device_hello` or `inbox`; the app is told (the unsynced label) when it changed anything here.
+         * False: a copy it sent could not be written here. It counts that copy as sent for as long as
+         * this session lasts, so the caller ends the session and the next one is offered it again.
+         */
+        fun take(m: JsonObject): Boolean {
             val before = try { vaults.unsyncedCount() } catch (_: Exception) { -1 }
             val done = strings(m["done"]).filter { Vaults.isItemHash(it) }
             doneSent.addAll(done)
@@ -817,11 +828,13 @@ class AutoSync(
                 (raw[i] as? String)?.let { try { B64.decode(it) } catch (_: ProtocolException) { null } }
                     ?.let { it.isNotEmpty() && it.size <= MAX_SHARE_SAVE + 8 } == true
             }.map { members.getOrNull(it) ?: "" }
+            var kept = true
             val wanted = try {
                 vaults.keepCarried(withNotes, own, withMembers) { carriedNote(from) }
-            } catch (_: Exception) { emptyList() }
+            } catch (_: Exception) { kept = false; emptyList() }
             pipe.want(wanted.filter { !vaults.blobs.has(it) })
             if (newsCame || try { vaults.unsyncedCount() } catch (_: Exception) { -1 } != before) listener.onDeviceSynced(System.currentTimeMillis())
+            return kept
         }
 
         /** The other locked devices' asks and the lists carried for them, as they are now. */
@@ -1459,13 +1472,15 @@ class AutoSync(
                 "device_hello" -> {
                     if (greeted) return
                     greeted = true
-                    carrier.take(m)
+                    val kept = carrier.take(m)
                     carrier.next(always = true)?.let { send(it) }
+                    // A copy from its hello was not kept: it is offered again at the next session.
+                    if (!kept) { finish(); return }
                     records.announce()
                     boxes.announce()
-                    listener.onDeviceSynced(System.currentTimeMillis()) // "Synced <time>"
+                    listener.onDeviceSynced(System.currentTimeMillis()) // the unsynced label is read again
                 }
-                "inbox" -> if (greeted) carrier.take(m)
+                "inbox" -> if (greeted && !carrier.take(m)) finish()
                 else -> {}
             }
         }
@@ -2040,7 +2055,7 @@ class AutoSync(
             when (m.type) {
                 "inbox" -> {
                     if (!peerLocked) { peerLocked = true; listener.onDeviceSynced(System.currentTimeMillis()) }
-                    carrier.take(m)
+                    if (!carrier.take(m)) finish()
                 }
                 "sync_none" -> finish()
                 "device_package" -> {

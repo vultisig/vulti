@@ -151,7 +151,7 @@ struct SharedContainer: Sendable {
     @discardableResult func importProposals(into stored: StoredVault, store: VaultStore) throws -> Int {
         let vaultBytes = try stored.vault.toBytes()
         let mark = Self.inboxMark(vaultBytes)
-        let merged = !stored.isDecoy && self.vaultBytes() == vaultBytes && mergeInboxLog(into: stored.log, vault: stored.vault)
+        let merged = !stored.isDecoy && self.vaultBytes() == vaultBytes ? mergeInboxLog(into: stored.log, vault: stored.vault) : nil
         let files = (try? FileManager.default.contentsOfDirectory(at: inboxURL, includingPropertiesForKeys: nil)) ?? []
         var mine: [URL] = []
         var hashes: [String] = []
@@ -169,11 +169,11 @@ struct SharedContainer: Sendable {
         }
         guard !mine.isEmpty else {
             // In the slot before the inbox log goes; kept for the next unlock if the save fails.
-            if merged { try store.saveLog(stored); dropInboxLog() }
+            if let merged { try store.saveLog(stored); dropInboxLog(merged: merged) }
             return 0
         }
         try store.saveLog(stored)
-        if merged { dropInboxLog() }
+        if let merged { dropInboxLog(merged: merged) }
         removeItems(mine)
         // In the vault now: a locked device of the vault that still carries
         // a copy deletes it when it hears this.

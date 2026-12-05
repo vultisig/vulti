@@ -69,7 +69,9 @@ enum LockedInboxTest {
         check(phone.store.blobs.read(b1) == android.store.blobs.read(b1), "the same blob, every piece")
         check(own(phone).map(\.hash) == [l1.hash] && own(android).map(\.hash) == [file1.hash],
               "neither side's own save is deleted by the session")
-        check(pe.count(.synced) >= 1 && ah.servedCount == 1 && ah.hasSession(with: 2), "one session, recorded by the host")
+        check(ah.servedCount == 1 && ah.hasSession(with: 2), "one session, recorded by the host")
+        check(pe.count(.synced) == 0 && pe.count(.inbox) >= 1,
+              "two locked devices swapping copies show no \"Synced\": nothing reached a vault (\(pe.count(.synced)) synced, \(pe.count(.inbox)) inbox)")
         let list = try await android.quick.unsynced(main: android.store.main)
         let rows = list.changes.map { "\($0.title)|\($0.what)" }
         check(rows.contains("Saved on Test Phone|Not in the vault yet"),

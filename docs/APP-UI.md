@@ -422,7 +422,9 @@ Unlock: Add vault takes its place (Apple devices and Android).
   saves made while locked that have not joined their vault yet: a quiet
   amber label, "1 unsynced change" / "3 unsynced changes". With none
   waiting, the same place shows "Synced <time>" (quiet grey) after an
-  automatic sync while locked (Apple devices). It counts the
+  automatic sync while locked with an unlocked device (Apple devices):
+  its answer, or its `sync_none`. Two locked devices swapping copies
+  change the count only, never this line: nothing reached a vault. It counts the
   inbox items for the main vault and, on a member, the saves waiting for
   the owner of the shared logins. The count needs no key and is read again
   when the app comes to the front, after a locked save, after every

@@ -1718,6 +1718,14 @@ nothing is lost if either goes away.
    before the limits, so every save gets its turn. Pings and `bye` as for a locked device of the vault. Neither
    side's own saves are deleted by this session: only an unlock or an
    unlocked host takes them in.
+6. A side that could not write a copy it wanted (its storage refused)
+   ends the session, a host after its own `inbox` has gone. The other
+   side counts what it sent as held there for as long as a session
+   lasts, so only a new session offers that copy again ("Coming back
+   after a session ends").
+
+Such a session shows no "Synced <time>" on either device: nothing reached
+a vault. Only the unsynced count follows what each now holds (APP-UI).
 
 The store marks a copy as carried, in the clear beside the item (with its
 blob id), so no key is needed to tell copies apart. A copy is not a save
@@ -1799,7 +1807,12 @@ main vault, outside the slot:
   on a link; a part with a bad one is dropped whole. At an unlock of the
   main vault it is merged into the slot's log (`apply` of its delta for
   the slot's summary) before the first reconcile, with the locked saves,
-  and then deleted.
+  and then deleted: only once the slot is saved, and only if it is still
+  the log that was merged. When the merge fails, or records came between
+  the merge and the save (a session still open during the unlock), it
+  stays for the next unlock, which merges it again; what the vault has is
+  skipped there, and the devices that sent the records send them again
+  meanwhile. One that cannot be read at all holds nothing and is deleted.
 
 What a device **holds** is the log copy with the inbox log merged in
 (unlocked: the session's log). On every session between two of the

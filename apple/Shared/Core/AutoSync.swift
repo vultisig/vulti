@@ -408,22 +408,40 @@ extension SharedContainer {
     }
 
     /// At an unlock of the main vault, before its first reconcile: the
-    /// inbox log's records join `log`. True if there was one (the caller
-    /// saves the vault, then `dropInboxLog`).
-    func mergeInboxLog(into log: VaultLog, vault: Vault) -> Bool {
+    /// inbox log's records join `log` (the caller saves the vault, then
+    /// `dropInboxLog(merged:)`).
+    ///
+    /// Returns the inbox log as it was merged, for `dropInboxLog(merged:)`
+    /// once the vault is saved; nil when there is none or its records did
+    /// not join the log (it stays for the next unlock, and the devices that
+    /// sent them send them again meanwhile). One that cannot be read at
+    /// all holds nothing to keep: it goes here.
+    func mergeInboxLog(into log: VaultLog, vault: Vault) -> Data? {
         HeldLog.lock.withLock {
-            guard let bytes = try? Data(contentsOf: inboxLogURL) else { return false }
-            if let inbox = try? VaultLog.fromBytes(bytes: bytes),
-               let delta = try? inbox.deltaFor(theirSummary: try log.summary()) {
-                _ = try? log.apply(vault: vault, delta: delta)
+            guard let bytes = try? Data(contentsOf: inboxLogURL) else { return nil }
+            guard let inbox = try? VaultLog.fromBytes(bytes: bytes) else {
+                Log.net("auto: inbox log unreadable, dropped")
+                try? FileManager.default.removeItem(at: inboxLogURL)
+                HeldLog.forget(dir)
+                return nil
             }
-            return true
+            do {
+                _ = try log.apply(vault: vault, delta: try inbox.deltaFor(theirSummary: try log.summary()))
+                return bytes
+            } catch {
+                Log.net("auto: inbox log not merged, kept: \(error)")
+                return nil
+            }
         }
     }
 
-    /// The inbox log is in the vault now.
-    func dropInboxLog() {
+    /// The inbox log is in the vault now. `merged`: what `mergeInboxLog`
+    /// merged; a log that changed since (records came from a session still
+    /// open during the unlock) stays for the next unlock, which merges it
+    /// again: what is in the vault already is skipped there.
+    func dropInboxLog(merged: Data? = nil) {
         HeldLog.lock.withLock {
+            if let merged, (try? Data(contentsOf: inboxLogURL)) != merged { return }
             try? FileManager.default.removeItem(at: inboxLogURL)
             HeldLog.forget(dir)
         }
@@ -1930,7 +1948,9 @@ final class AutoSyncGuest: @unchecked Sendable {
                     sync.poll(every: poll)
                 }
                 _ = await sync.handle(m)
-                events(.synced)
+                // Two locked devices swapped copies: nothing reached a vault, so no "Synced"
+                // line. The unsynced label follows what is held here now.
+                events(.inbox)
                 return true
             case "blob_want", "blob", "blob_none":
                 return await sync.handle(m)

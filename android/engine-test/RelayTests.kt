@@ -65,5 +65,23 @@ fun relayTest(net: LocalNet) {
     c.lock(); a.lock()
     b.auto.start(); c.auto.start()
     check(eventually { b.vaults.relayLists(null).isEmpty() }, "relay: B lets the old list go when C says it has seen more")
+
+    // ---- a copy that could not be written is offered again at the next session ----
+    c.store.failInbox = true
+    b.biometrics()
+    b.quick.saveLocked("retry.example", "r", "retry-pw")
+    Thread.sleep(3_000)
+    check(c.vaults.unsyncedCount() == 0, "relay: C's storage refuses the copy of B's locked save (${c.vaults.unsyncedCount()})")
+    c.store.failInbox = false
+    check(eventually(90_000) { c.vaults.unsyncedCount() == 1 },
+        "relay: that session ended, and the next one offers the copy again (${c.vaults.unsyncedCount()})")
     listOf(a, b, c).forEach { it.auto.stop() }
+    Thread.sleep(300)
+
+    // ---- an inbox log that cannot be read goes at the unlock, and does not stop it ----
+    c.store.inboxLog = byteArrayOf(1, 2, 3)
+    check(unlockBoth(a, c, "relay") && eventually { c.vault!!.ready } && c.store.inboxLog == null,
+        "relay: C unlocks with an inbox log that cannot be read, and it is gone")
+    check(eventually { c.entries().any { it.host == "retry.example" } }, "relay: and the copy C carried is in the vault")
+    c.lock(); a.lock()
 }

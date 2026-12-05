@@ -256,6 +256,7 @@ extension AppModel {
             refreshUnsynced()
             if !canGet { stopAutoSync() }
         case .inbox:
+            autoSync.restarts = 0 // a session with another locked device is a working one
             refreshUnsynced() // copies kept here, or gone as done
         case .linked:
             break // the device's state says "Linked to <name>"
