@@ -1085,6 +1085,10 @@
       "ul": [
        "**The locked home lists what your other devices did:** each change and each login used, with its site, username and time, never a password. On every app.",
        "A locked device hears what changed even when it meets only other locked devices: they carry it from the next unlocked one.",
+       "The list comes even when the device that made the changes has locked since, and a tap on the line never starts an unlock: only Face ID or your fingerprint on the locked device.",
+       "**Import 2FA codes:** scan Google Authenticator's transfer codes, or choose an Aegis, 2FAS or otpauth export. Each code goes onto its login, or a new one.",
+       "CSV imports from Dashlane, RoboForm and Keeper bring every field, Dashlane and Keeper's 2FA codes included.",
+       "**Scan an ID:** a driver's licence, passport or Medicare card fills in its fields and name from a photo, and keeps the photos in a gallery. Dates have a date picker.",
        "**Hold Get to search the decoy:** holding Get searches only what the decoy shows, and logins shared with this device.",
        "**Search in the extension:** a field above Get and Add finds any site's logins to copy (Mac, Windows and Linux).",
        "Activity shows more of what a locked device did: a passkey sign-in, Show code and Show CVV.",
