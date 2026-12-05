@@ -2369,7 +2369,10 @@ unlocked makes these lists for the vault's other devices on every change
 and as it locks, and hands them over while locked (APP-PROTOCOL.md
 "Lists kept for the other devices"): the count and the list reach a
 locked device with no device unlocked, and it shows them after one user
-check, with no unlock. While the
+check, with no unlock. A login used on a locked device is told to the
+vault's other devices by that device itself, as a note sealed to each
+one's quick key (APP-PROTOCOL.md "Uses told by a locked device"), so it
+is listed there under "Used" with every device locked. While the
 inbox log holds records and no unlocked device's list has been taken
 since the device last had the vault, the
 locked home says only "Updates from your other devices", and a tap does

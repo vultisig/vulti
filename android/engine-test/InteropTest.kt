@@ -113,12 +113,20 @@ fun interopTest(dir: File) {
     k.vaults.relayAsks(own).firstOrNull()?.let { ask ->
         val note = sealUnsyncedNote(ask.key, UnsyncedNote("relay-kotlin.example", "kim", "add", nowSeconds().toULong()))
         k.vaults.takeLists(listOf(RelayList(ask.id, ask.seen, nowSeconds(), 4, listOf(B64.encode(note)))), own)
+        // "Uses told by a locked device": a login used here, told to the Swift Mac.
+        val use = sealUnsyncedNote(ask.key, UnsyncedNote("use-kotlin.example", "kit", "used", nowSeconds().toULong()))
+        k.vaults.takeUses(listOf(RelayUse(ask.id, nowSeconds(), B64.encode(use))), own)
     }
     val listed = eventually(30_000) { k.vaults.news() == 3 && k.vaults.newsNotes().size == 1 }
     check(listed, "interop: a list the Swift Mac carried for this device reached it (${k.vaults.news()})")
     k.biometrics()
     val named = try { k.quick.news().changes.map { it.username } } catch (e: Exception) { listOf("$e") }
     check(named == listOf("sam"), "interop: and its note opens here ($named)")
+    val told = eventually(30_000) { k.vaults.newsUses().size == 1 }
+    check(told, "interop: a login used on the locked Swift Mac was told to this device")
+    k.biometrics()
+    val used = try { k.quick.news().used.map { it.username } } catch (e: Exception) { listOf("$e") }
+    check(used == listOf("uma"), "interop: and it is listed here as used ($used)")
     val swiftC = take("c.swift")
     check(swiftC == "ok", "interop: the Swift Mac says the same of this device's list ($swiftC)")
     k.auto.stop()

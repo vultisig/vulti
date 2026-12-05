@@ -872,7 +872,10 @@ class AutoSync(
                     vaults.rememberAsks(listOf(RelayAsk(theirs, at, strings(m["mine"]))), direct = true, own = own)
                 }
                 vaults.rememberAsks(RelayAsk.parse(m["asks"]).filter { theirs == null || !it.key.contentEquals(theirs) }, direct = false, own = own)
-                vaults.takeLists(RelayList.parse(m["relay"]), own)
+                val lists = vaults.takeLists(RelayList.parse(m["relay"]), own)
+                // Logins used on other locked devices: one for this device shows on its locked home too.
+                val uses = vaults.takeUses(RelayUse.parse(m["uses"]), own)
+                lists || uses
             } catch (_: Exception) { false }
             // `notes` runs beside `saves` (raw: decodeAll drops bad items, so index the raw list).
             val notes = (m["notes"] as? List<*>).orEmpty()
@@ -925,7 +928,7 @@ class AutoSync(
             val newAsks = asks != sentAsks
             if (saves.isEmpty() && !newAsks) return null
             sentAsks = asks
-            return saves.map { it.id } to fields(saves, emptyList()) + (if (newAsks) r - "relay" else emptyMap())
+            return saves.map { it.id } to fields(saves, emptyList()) + (if (newAsks) r - "relay" - "uses" else emptyMap())
         }
 
         /** This side's `inbox`: everything new to the other side, or null when nothing is ([always]: send anyway). */

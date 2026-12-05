@@ -91,6 +91,23 @@ fun relayTest(net: LocalNet) {
     check(all.changes.map { it.username } == listOf("s"), "relay: and one check on C lists it (${all.changes.map { it.username }})")
     b.auto.start()
 
+    // ---- a login used on locked B: locked C lists it, with nothing unlocked ----
+    b.biometrics()
+    b.quick.used("used.example", "u")
+    b.quick.used("standing.example", "s")
+    check(b.vaults.relayUses().count { it.to == Vaults.keyId(own) } == 2 && b.vaults.newsUses().isEmpty(),
+        "relay: B, locked, seals each use to C's key (${b.vaults.relayUses().size})")
+    check(eventually { c.vaults.newsUses().size == 2 }, "relay: locked C is told of them (${c.vaults.newsUses().size})")
+    c.biometrics()
+    val withUses = c.quick.news()
+    check(withUses.used.map { it.username } == listOf("u") && withUses.changes.size == 1,
+        "relay: and lists the one that is no change under Used (${withUses.used.map { it.username }})")
+    check(c.vaults.relayUses().none { it.to == Vaults.keyId(own) }, "relay: it carries none that are for itself")
+    val one = b.vaults.relayUses().first { it.to == Vaults.keyId(own) }
+    check(!c.vaults.takeUses(listOf(one.copy(at = c.vaults.seenAndMine()!!.first, note = one.note + "A"),
+        one.copy(at = nowSeconds() + 7200, note = one.note + "B")), own) && c.vaults.newsUses().size == 2,
+        "relay: a use from before C last had the vault, or dated hours ahead, is not taken")
+
     // ---- a copy that could not be written is offered again at the next session ----
     c.store.failInbox = true
     b.biometrics()

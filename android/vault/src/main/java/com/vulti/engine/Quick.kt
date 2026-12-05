@@ -188,9 +188,24 @@ class QuickTier(
         val sealed = vaults.newsNotes()
         val own = publicKey?.invoke() ?: return NewsList(emptyList(), emptyList(), vaults.news())
         val mine = vaults.useNotes()
-        val k = Limited(key, sealed.size + mine.size)
-        val notes = sealed.mapNotNull { try { openUnsyncedNote(k, own, it) } catch (e: Exception) { null } }
+        val toldSealed = vaults.newsUses()
+        val k = Limited(key, sealed.size + mine.size + toldSealed.size)
+        val listed = sealed.mapNotNull { try { openUnsyncedNote(k, own, it) } catch (e: Exception) { null } }
         fun login(site: String, username: String) = (siteKey(site) ?: site.lowercase()) + "\u0000" + username
+        // With what the other devices used while locked, told by them: each login once, at its newest use.
+        val told = HashMap<String, UnsyncedNote>()
+        // A change is listed once, as the change.
+        val changed = listed.filter { it.kind != "used" }.map { login(it.site, it.username) }.toSet()
+        for (s in toldSealed) {
+            val n = try { openUnsyncedNote(k, own, s) } catch (e: Exception) { null } ?: continue
+            if (n.kind != "used") continue
+            val id = login(n.site, n.username)
+            if (id !in changed && (told[id]?.at ?: 0uL) < n.at) told[id] = n
+        }
+        val keptListed = listed.filter { it.kind != "used" || (told[login(it.site, it.username)]?.at ?: 0uL) <= it.at }
+        val have = keptListed.filter { it.kind == "used" }.map { login(it.site, it.username) }.toSet()
+        val all = keptListed + told.filterKeys { it !in have }.values
+        val notes = all.filter { it.kind != "used" } + all.filter { it.kind == "used" }.sortedByDescending { it.at }.take(RelayUse.LISTED)
         val usedHere = if (notes.none { it.kind == "used" }) emptySet() else
             mine.mapNotNull { try { openUnsyncedNote(k, own, it) } catch (e: Exception) { null } }.map { login(it.site, it.username) }.toSet()
         val rows = notes.map { UnsyncedChange(it.site, it.username, it.kind, it.at.toLong() * 1000, false) }
@@ -865,7 +880,11 @@ class QuickTier(
         vaults.recordActivity(USED, host, username, now = clockS())
         try {
             val own = publicKey?.invoke() ?: return
-            vaults.addUse(sealUnsyncedNote(own, UnsyncedNote(host, username, "used", clockS().toULong())))
+            val note = UnsyncedNote(host, username, "used", clockS().toULong())
+            vaults.addUse(sealUnsyncedNote(own, note))
+            // And told to the vault's other devices, sealed to each one's quick key, so their locked
+            // home lists it with no device unlocked (APP-PROTOCOL "Uses told by a locked device").
+            vaults.tellUse(note, own)
         } catch (e: Exception) {}
     }
 

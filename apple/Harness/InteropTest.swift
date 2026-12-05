@@ -147,12 +147,20 @@ enum InteropTest {
                                                                                    kind: "add", at: VaultOps.now()))
             mac.store.main.takeLists([RelayList(to: SharedContainer.keyId(ask.key), seen: ask.seen, at: VaultOps.now(), news: 3,
                                                 changes: [Wire.b64(note)])], own: macKey)
+            // "Uses told by a locked device": a login used here, told to the Kotlin device.
+            let use = try sealUnsyncedNote(deviceKey: ask.key, note: UnsyncedNote(site: "use-swift.example", username: "uma",
+                                                                                  kind: "used", at: VaultOps.now()))
+            mac.store.main.takeUses([RelayUse(to: SharedContainer.keyId(ask.key), at: VaultOps.now(), note: Wire.b64(use))], own: macKey)
         }
         let listed = await eventually(30) { mac.store.main.news == 4 && mac.store.main.newsNotes().count == 1 }
         check(listed, "interop: a list the Kotlin device carried for the Swift Mac reached it (\(mac.store.main.news))")
         let named = ((try? await mac.quick.news(main: mac.store.main))?.changes ?? []).map(\.username)
         check(named == ["kim"], "interop: and its note opens here (\(named))")
-        try put("c.swift", got && asked && listed ? "ok" : "no")
+        let told = await eventually(30) { mac.store.main.newsUses().count == 1 }
+        check(told, "interop: a login used on the locked Kotlin device was told to the Swift Mac")
+        let used = ((try? await mac.quick.news(main: mac.store.main))?.used ?? []).map(\.username)
+        check(used == ["kit"], "interop: and it is listed here as used (\(used))")
+        try put("c.swift", got && asked && listed && told ? "ok" : "no")
         lockedHost.stop()
     }
 }

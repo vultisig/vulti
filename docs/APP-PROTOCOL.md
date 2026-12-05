@@ -1822,6 +1822,33 @@ Nothing new is told: a list is sealed to the device it is for, and the
 device holding it sees a count and how many notes, as with any carried
 list.
 
+### Uses told by a locked device
+
+A login used on a locked device (copied or revealed from a locked Get, or
+filled) goes into its activity box, sealed to the vault ("Locked uses"):
+only an unlocked device can read that, so with every device locked the
+others would not hear of it. The device therefore also tells them itself:
+
+- **Use.** `{"to":"<key id>","at":<Unix seconds>,"note":"<b64 sealUnsyncedNote(that key, note)>"}`:
+  the note is `{site, username, kind "used", at}`, sealed to the quick
+  key of the device it is for. At a use while locked, a device makes one
+  for each quick device key it knows of the vault, and keeps them with
+  the asks and lists (at most 64, the newest; none older than 30 days).
+- `device_hello` and `inbox` carry `"uses":[<use>,...]`: every use held.
+  After the first message of a session they go again only when they
+  changed. A device holds the uses a session brings for other devices
+  and passes them on the same way; an unlocked host ignores them (it
+  reads the activity box, and its lists say the use).
+- A device takes a use whose `to` is its own key id when `at` is after
+  its `seen` and not more than an hour ahead of its clock: at most 20,
+  the newest, kept beside the main vault. They count as notes for the
+  locked home's line and are opened with the list: under "Used", each
+  login once at its newest use, left out when the list has it as a
+  change. The unlock that moves `seen` on leaves them out.
+
+A device in between learns that a device used something and when, never
+what.
+
 A list is sealed to the key it is for and not signed, like a device
 package: what vouches for it is that every session it crossed is pinned to
 the vault's roster. A device in between reads `to`, `seen`, `at`, `news`

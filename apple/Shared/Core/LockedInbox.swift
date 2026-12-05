@@ -53,6 +53,34 @@ struct RelayAsk: Equatable, Sendable {
     }
 }
 
+/// A login used on a locked device, told to one of the vault's other
+/// devices ("Uses told by a locked device"): the note sealed to that
+/// device's quick key, and when. Passed between locked devices until it
+/// reaches the one it is for, which lists it under "Used".
+struct RelayUse: Equatable, Sendable {
+    /// The key id of the device it is for.
+    var to: String
+    var at: UInt64
+    /// `sealUnsyncedNote(its key, note)`, base64.
+    var note: String
+
+    /// The most held, the newest; and the most one device lists.
+    static let kept = 64
+    static let listed = 20
+
+    var json: JSON { ["to": to, "at": Int(at), "note": note] }
+
+    static func parse(_ any: Any?) -> [RelayUse] {
+        ((any as? [Any]) ?? []).prefix(kept).compactMap { a -> RelayUse? in
+            guard let j = a as? JSON, let to = (j["to"] as? String)?.lowercased(), to.count == 16,
+                  to.allSatisfy({ $0.isHexDigit }),
+                  let at = (j["at"] as? NSNumber)?.uint64Value, at > 0,
+                  let note = j["note"] as? String, note.count <= 4096, Data(base64Encoded: note) != nil else { return nil }
+            return RelayUse(to: to, at: at, note: note)
+        }
+    }
+}
+
 /// What an unlocked device answers an ask with, carried to the device that
 /// asked: its count and its list (as `news` and `changes` of a device
 /// package), for the `seen` asked, made at `at` by the unlocked device's clock.
@@ -213,11 +241,15 @@ extension SharedContainer {
         return j
     }
 
-    private func writeRelay(asks: [RelayAsk], lists: [RelayList]) {
-        if asks.isEmpty, lists.isEmpty { try? FileManager.default.removeItem(at: relayURL); return }
+    /// `uses` nil: as they are.
+    private func writeRelay(asks: [RelayAsk], lists: [RelayList], uses: [RelayUse]? = nil) {
+        let uses = uses ?? relayUses()
+        if asks.isEmpty, lists.isEmpty, uses.isEmpty { try? FileManager.default.removeItem(at: relayURL); return }
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let data = try Wire.json(["v": 1, "asks": asks.map(\.json), "lists": lists.map(\.json)])
+            var j: JSON = ["v": 1, "asks": asks.map(\.json), "lists": lists.map(\.json)]
+            if !uses.isEmpty { j["uses"] = uses.map(\.json) }
+            let data = try Wire.json(j)
             if (try? Data(contentsOf: relayURL)) == data { return }
             try data.write(to: relayURL, options: [.atomic, .completeFileProtectionUnlessOpen])
         } catch { Log.net("relay: \(error)") }
@@ -288,16 +320,81 @@ extension SharedContainer {
         return took
     }
 
-    /// `asks` and `relay` as `device_hello`, `device_more` and `inbox` send
-    /// them, with what tells one sending from the next.
+    /// `asks`, `relay` and `uses` as `device_hello`, `device_more` and
+    /// `inbox` send them, with what tells one sending from the next.
     func relayFields(own: Data?) -> (fields: JSON, sig: String) {
-        let asks = relayAsks(own: own), lists = relayLists(own: own)
+        let asks = relayAsks(own: own), lists = relayLists(own: own), uses = relayUses()
         var f: JSON = [:]
         if !asks.isEmpty { f["asks"] = asks.map(\.json) }
         if !lists.isEmpty { f["relay"] = lists.map(\.json) }
+        if !uses.isEmpty { f["uses"] = uses.map(\.json) }
         let sig = asks.map { "\(Self.keyId($0.key)):\($0.seen):\($0.mine.count)" }.joined(separator: ",") + "|"
-            + lists.map { "\($0.to):\($0.seen):\($0.at)" }.joined(separator: ",")
+            + lists.map { "\($0.to):\($0.seen):\($0.at)" }.joined(separator: ",") + "|"
+            + "\(uses.count):\(uses.last?.at ?? 0):\(uses.last?.note.suffix(8) ?? "")"
         return (f, sig)
+    }
+
+    // MARK: uses told by a locked device
+
+    /// The uses held for the vault's other devices (made here while
+    /// locked, or carried), oldest first.
+    func relayUses() -> [RelayUse] { RelayUse.parse(relayJSON()["uses"]) }
+
+    /// The uses the other devices told this one, sealed to its quick key:
+    ///   news-uses.json  {"v":1,"uses":[{"at","note"}]}
+    var newsUsesURL: URL { dir.appendingPathComponent("news-uses.json") }
+
+    private func ownUses() -> [(at: UInt64, note: String)] {
+        guard let d = try? Data(contentsOf: newsUsesURL), let j = try? Wire.parse(d), (j["v"] as? NSNumber)?.intValue == 1 else { return [] }
+        return ((j["uses"] as? [Any]) ?? []).prefix(RelayUse.listed).compactMap { a in
+            guard let u = a as? JSON, let at = (u["at"] as? NSNumber)?.uint64Value, let n = u["note"] as? String else { return nil }
+            return (at, n)
+        }
+    }
+
+    /// Logins used on the vault's other devices while they were locked,
+    /// since this device last had the vault: notes sealed to its quick
+    /// key, newest first. Needs no key to count.
+    func newsUses() -> [Data] {
+        guard let seen = seenAndMine()?.seen else { return [] }
+        return ownUses().filter { $0.at > seen }.sorted { $0.at > $1.at }.compactMap { Data(base64Encoded: $0.note) }
+    }
+
+    /// Takes uses made here or brought by a session. One for this device
+    /// (true is returned) is kept for its locked home when it is after its
+    /// `seen`; the others are held for the device they are for. None dated
+    /// more than an hour ahead, or older than the lists reach.
+    @discardableResult func takeUses(_ new: [RelayUse], own: Data?) -> Bool {
+        guard !new.isEmpty, vaultBytes() != nil else { return false }
+        let me = own.map(Self.keyId)
+        let now = VaultOps.now()
+        let fresh = new.filter { $0.at <= now + 3600 && $0.at + NewsNotes.reach > now }
+        var took = false
+        Self.peersLock.withLock {
+            let seen = seenAndMine()?.seen
+            var mine = ownUses().filter { u in seen.map { u.at > $0 } ?? false }
+            var held = relayUses().filter { $0.at + NewsNotes.reach > now && $0.to != me }
+            let hadMine = mine.count, hadHeld = held
+            for u in fresh {
+                if u.to == me {
+                    guard let seen, u.at > seen, !mine.contains(where: { $0.note == u.note }) else { continue }
+                    mine.append((u.at, u.note))
+                    took = true
+                } else if !held.contains(u) {
+                    held.append(u)
+                }
+            }
+            if took || mine.count != hadMine {
+                mine = Array(mine.sorted { $0.at < $1.at }.suffix(RelayUse.listed))
+                do {
+                    try Wire.json(["v": 1, "uses": mine.map { ["at": Int($0.at), "note": $0.note] as JSON }])
+                        .write(to: newsUsesURL, options: [.atomic, .completeFileProtectionUnlessOpen])
+                } catch { Log.net("uses: \(error)") }
+            }
+            held = Array(held.sorted { $0.at < $1.at }.suffix(RelayUse.kept))
+            if held != hadHeld { writeRelay(asks: relayAsks(own: own), lists: relayLists(own: own), uses: held) }
+        }
+        return took
     }
 
     /// The notes of a save sealed to other devices' quick keys, by key id:
@@ -809,7 +906,10 @@ final class LockedInboxSync: @unchecked Sendable {
             main.rememberAsks([ask], direct: true, own: noteKey)
         }
         main.rememberAsks(RelayAsk.parse(m["asks"]).filter { $0.key != theirs }, direct: false, own: noteKey)
-        let newsCame = main.takeLists(RelayList.parse(m["relay"]), own: noteKey)
+        let listsCame = main.takeLists(RelayList.parse(m["relay"]), own: noteKey)
+        // Logins used on other locked devices: one for this device shows on its locked home too.
+        let usesCame = main.takeUses(RelayUse.parse(m["uses"]), own: noteKey)
+        let newsCame = listsCame || usesCame
         lock.withLock {
             knownDone.formUnion(done)
             known.formUnion(saves.compactMap { $0.map(SharedContainer.itemHash) })

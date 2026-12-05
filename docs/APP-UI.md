@@ -486,7 +486,9 @@ Unlock: Add vault takes its place (Apple devices and Android).
   "and N more" for those counted and not listed; under "Used", the logins
   used on the other devices since this one last had the vault and not
   changed (site, username, "Used", when), without the ones used here while
-  locked. Never a password. Then "These are in your vault on the other
+  locked. A login used on another device while that device was locked is
+  listed too, told by that device with no device unlocked (APP-PROTOCOL
+  "Uses told by a locked device"). Never a password. Then "These are in your vault on the other
   devices." and "Unlock to have them here.", with Unlock. At most 30
   changes and 20 uses. With no list on the device (the count came from an
   earlier version) the tap does nothing: it never starts the unlock and

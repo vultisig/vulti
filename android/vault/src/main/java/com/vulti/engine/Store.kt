@@ -394,6 +394,32 @@ class RelayAsk(val key: ByteArray, val seen: Long, mine: List<String>) {
 }
 
 /**
+ * A login used on a locked device, told to one of the vault's other devices
+ * (APP-PROTOCOL "Uses told by a locked device"): [note] is
+ * `sealUnsyncedNote(its key, note)` in base64, [to] the key id of the device
+ * it is for, [at] when. Passed between locked devices until it reaches the
+ * one it is for, which lists it under "Used".
+ */
+data class RelayUse(val to: String, val at: Long, val note: String) {
+    fun toJson(): Map<String, Any?> = mapOf("to" to to, "at" to at, "note" to note)
+
+    companion object {
+        /** The most held, the newest; and the most one device lists. */
+        const val KEPT = 64
+        const val LISTED = 20
+
+        fun parse(v: Any?): List<RelayUse> = (v as? List<*>).orEmpty().take(KEPT).mapNotNull { a ->
+            val j = a as? Map<*, *> ?: return@mapNotNull null
+            val to = (j["to"] as? String)?.lowercase()?.takeIf { it.length == 16 && it.all { c -> c in '0'..'9' || c in 'a'..'f' } } ?: return@mapNotNull null
+            val at = (j["at"] as? Number)?.takeIf { it !is Double }?.toLong()?.takeIf { it > 0 } ?: return@mapNotNull null
+            val note = (j["note"] as? String)?.takeIf { it.length <= MAX_NEWS_NOTE } ?: return@mapNotNull null
+            try { B64.decode(note) } catch (_: Exception) { return@mapNotNull null }
+            RelayUse(to, at, note)
+        }
+    }
+}
+
+/**
  * What an unlocked device answers an ask with, carried to the device that
  * asked: its count and its list (as `news` and `changes` of a device
  * package), for the [seen] asked, made at [at] by the unlocked device's
@@ -1353,7 +1379,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         val r = mainRoster() ?: return 0
         return when {
             r.news > 0 -> r.news
-            r.seen > 0 && r.newsNotes.isNotEmpty() -> -1
+            r.seen > 0 && (r.newsNotes.isNotEmpty() || newsUses().isNotEmpty()) -> -1
             r.newsAt == 0L && (try { synchronized(files) { files.loadInboxLog() } } catch (_: Exception) { null })?.isNotEmpty() == true -> -2
             else -> 0
         }
@@ -1567,10 +1593,90 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         } ?: (emptyList<RelayAsk>() to emptyList<RelayList>())
     } catch (_: Exception) { emptyList<RelayAsk>() to emptyList<RelayList>() }
 
-    private fun writePeers(keys: List<ByteArray>, asks: List<RelayAsk>, lists: List<RelayList>) {
+    /** [uses], [mine] null: as they are. */
+    private fun writePeers(keys: List<ByteArray>, asks: List<RelayAsk>, lists: List<RelayList>,
+                           uses: List<RelayUse>? = null, mine: List<Pair<Long, String>>? = null) {
+        val u = uses ?: readUses().first
+        val m = mine ?: readUses().second
         files.savePeers(Json.write(mapOf("v" to 1, "keys" to keys.map { B64.encode(it) }) +
             (if (asks.isEmpty()) emptyMap() else mapOf("asks" to asks.map { it.toJson() })) +
-            (if (lists.isEmpty()) emptyMap() else mapOf("lists" to lists.map { it.toJson() }))).toByteArray(Charsets.UTF_8))
+            (if (lists.isEmpty()) emptyMap() else mapOf("lists" to lists.map { it.toJson() })) +
+            (if (u.isEmpty()) emptyMap() else mapOf("uses" to u.map { it.toJson() })) +
+            (if (m.isEmpty()) emptyMap() else mapOf("newsUses" to m.map { mapOf("at" to it.first, "note" to it.second) }))
+        ).toByteArray(Charsets.UTF_8))
+    }
+
+    // ---------------------------------------- uses told by a locked device (APP-PROTOCOL, same name)
+
+    /**
+     * `"uses"` of `peers.json`: the uses held for the vault's other devices
+     * (made here while locked, or carried), oldest first; and `"newsUses"`:
+     * the ones the other devices told this one, sealed to its quick key.
+     */
+    private fun readUses(): Pair<List<RelayUse>, List<Pair<Long, String>>> = try {
+        files.loadPeers()?.let { b ->
+            val j = Json.parseObject(String(b, Charsets.UTF_8))
+            RelayUse.parse(j["uses"]) to (j["newsUses"] as? List<*>).orEmpty().take(RelayUse.LISTED).mapNotNull { a ->
+                val u = a as? Map<*, *> ?: return@mapNotNull null
+                val at = (u["at"] as? Number)?.takeIf { it !is Double }?.toLong() ?: return@mapNotNull null
+                val note = u["note"] as? String ?: return@mapNotNull null
+                at to note
+            }
+        } ?: (emptyList<RelayUse>() to emptyList<Pair<Long, String>>())
+    } catch (_: Exception) { emptyList<RelayUse>() to emptyList<Pair<Long, String>>() }
+
+    /** The uses held for the vault's other devices, oldest first. */
+    fun relayUses(): List<RelayUse> = synchronized(files) { readUses().first }
+
+    /**
+     * Logins used on the vault's other devices while they were locked, since
+     * this device last had the vault: notes sealed to its quick key, newest
+     * first. Needs no key to count.
+     */
+    fun newsUses(): List<ByteArray> = synchronized(files) {
+        val seen = mainRoster()?.seen?.takeIf { it > 0 } ?: return@synchronized emptyList()
+        readUses().second.filter { it.first > seen }.sortedByDescending { it.first }
+            .mapNotNull { try { B64.decode(it.second) } catch (_: Exception) { null } }
+    }
+
+    /**
+     * Takes uses made here or brought by a session. One for this device (true
+     * is returned) is kept for its locked home when it is after its `seen`;
+     * the others are held for the device they are for. None dated more than
+     * an hour ahead, or older than the lists reach.
+     */
+    fun takeUses(new: List<RelayUse>, own: ByteArray?): Boolean = synchronized(files) {
+        if (new.isEmpty() || files.loadMain() == null) return@synchronized false
+        val me = own?.let { keyId(it) }
+        val now = nowSeconds()
+        val seen = mainRoster()?.seen?.takeIf { it > 0 }
+        val (hadHeld, hadMine) = readUses()
+        var mine = hadMine.filter { seen != null && it.first > seen }
+        var held = hadHeld.filter { it.at + LISTS_REACH_S > now && it.to != me }
+        var took = false
+        for (u in new) {
+            if (u.at > now + 3600 || u.at + LISTS_REACH_S <= now) continue
+            if (u.to == me) {
+                if (seen == null || u.at <= seen || mine.any { it.second == u.note }) continue
+                mine = mine + (u.at to u.note)
+                took = true
+            } else if (u !in held) held = held + u
+        }
+        mine = mine.sortedBy { it.first }.takeLast(RelayUse.LISTED)
+        held = held.sortedBy { it.at }.takeLast(RelayUse.KEPT)
+        if (mine != hadMine || held != hadHeld) {
+            val (asks, lists) = readRelay()
+            writePeers(readPeers(), asks, lists, held, mine)
+        }
+        took
+    }
+
+    /** A login this device used while locked, told to every other device known: sealed to each one's quick key. */
+    fun tellUse(note: UnsyncedNote, own: ByteArray?) {
+        val uses = peerKeys().filter { own == null || !it.contentEquals(own) }.mapNotNull { k ->
+            try { RelayUse(keyId(k), note.at.toLong(), B64.encode(sealUnsyncedNote(k, note))) } catch (_: Exception) { null }
+        }
+        takeUses(uses, own)
     }
 
     /** The other locked devices' asks held, oldest first; never [own]'s. */
@@ -1637,14 +1743,20 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         took
     }
 
-    /** `asks` and `relay` as `device_hello`, `device_more` and `inbox` send them, with what tells one sending from the next (asks, then lists). */
+    /**
+     * `asks`, `relay` and `uses` as `device_hello`, `device_more` and `inbox`
+     * send them, with what tells one sending from the next (asks, then lists
+     * with the uses).
+     */
     fun relayFields(own: ByteArray?): Triple<Map<String, Any?>, String, String> = synchronized(files) {
         val asks = relayAsks(own)
         val lists = relayLists(own)
+        val uses = readUses().first
         Triple((if (asks.isEmpty()) emptyMap() else mapOf("asks" to asks.map { it.toJson() })) +
-            (if (lists.isEmpty()) emptyMap() else mapOf("relay" to lists.map { it.toJson() })),
+            (if (lists.isEmpty()) emptyMap() else mapOf("relay" to lists.map { it.toJson() })) +
+            (if (uses.isEmpty()) emptyMap() else mapOf("uses" to uses.map { it.toJson() })),
             asks.joinToString(",") { "${it.id}:${it.seen}:${it.mine.size}" },
-            lists.joinToString(",") { "${it.to}:${it.seen}:${it.at}" })
+            lists.joinToString(",") { "${it.to}:${it.seen}:${it.at}" } + "|${uses.size}:${uses.lastOrNull()?.at ?: 0}:${uses.lastOrNull()?.note?.takeLast(8) ?: ""}")
     }
 
     /** A locked save's notes for every known peer: `{"<key id>":"<b64>"}`, or null when there are none. */

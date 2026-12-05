@@ -692,7 +692,7 @@ class DesktopModel(
      */
     override fun openNews() = onMain {
         if (vault != null) return@onMain
-        if (try { vaults.newsNotes().isEmpty() } catch (e: Exception) { true }) return@onMain
+        if (try { vaults.newsNotes().isEmpty() && vaults.newsUses().isEmpty() } catch (e: Exception) { true }) return@onMain
         val id = begin()
         approve("Show changes from your other devices", id) {
             val list = try { quick.news() } catch (e: Exception) { warn("news", e); null }

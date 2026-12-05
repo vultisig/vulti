@@ -447,6 +447,34 @@ extension RecordsTest {
         mh.stop()
         try await Task.sleep(nanoseconds: 300_000_000)
 
+        // ---- a login used on the locked phone: the locked Android lists it, with nothing unlocked ----
+        let pQuick = QuickTier(url: phone.store.quickURL, sharedURL: phone.store.member.quickURL, key: phone.key,
+                               auth: phone.auth, activity: phone.store.main)
+        await pQuick.used(site: "used.example", username: "u")
+        await pQuick.used(site: "relayed.example", username: "z")
+        let toAndroid = phone.store.main.relayUses().filter { $0.to == SharedContainer.keyId(androidKey) }
+        check(toAndroid.count == 2 && phone.store.main.newsUses().isEmpty,
+              "relay: the phone, locked, seals each use to the Android's key (\(toAndroid.count))")
+        let (ph6, pAt6) = try await LockedInboxTest.lockedHost(phone)
+        let (ag6, _) = LockedInboxTest.lockedGuest(android)
+        await ag6.connect(pAt6)
+        check(await eventually { android.store.main.newsUses().count == 2 },
+              "relay: the locked Android is told of them (\(android.store.main.newsUses().count))")
+        let withUses = try await android.quick.news(main: android.store.main)
+        check(withUses.used.map(\.username) == ["u"] && withUses.used.first?.what == "Used" && withUses.changes.count == 2,
+              "relay: and lists the one that is no change under Used (\(withUses.used.map(\.username)))")
+        check(android.store.main.relayUses().allSatisfy { $0.to != SharedContainer.keyId(androidKey) },
+              "relay: it carries none that are for itself")
+        // A use dated before the Android last had its vault, or hours ahead, is not taken.
+        if let seen = android.store.main.seenAndMine()?.seen, let one = toAndroid.first {
+            let stale = [RelayUse(to: one.to, at: seen, note: one.note + "A"), RelayUse(to: one.to, at: VaultOps.now() + 7200, note: one.note + "B")]
+            check(!android.store.main.takeUses(stale, own: androidKey) && android.store.main.newsUses().count == 2,
+                  "relay: a use from before it last had the vault, or dated hours ahead, is not taken")
+        }
+        ag6.closeAll()
+        ph6.stop()
+        try await Task.sleep(nanoseconds: 300_000_000)
+
         // ---- a copy that could not be written is offered again at the next session ----
         try await phone.quick.lockedAdd(EntryList.new(site: "retry.example", username: "r", password: "retry-pw"), main: phone.store.main)
         let fm = FileManager.default

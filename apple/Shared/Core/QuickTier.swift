@@ -412,7 +412,20 @@ actor QuickTier {
         defer { grant.invalidate() }
         let k = key.provider(grant)
         let own = try key.publicKey()
-        let notes = main.newsNotes().compactMap { try? openUnsyncedNote(key: k, ownKey: own, sealed: $0) }
+        let listed = main.newsNotes().compactMap { try? openUnsyncedNote(key: k, ownKey: own, sealed: $0) }
+        // With what the other devices used while locked, told by them: each login once, at its newest use.
+        var told: [String: UnsyncedNote] = [:]
+        // A change is listed once, as the change.
+        let changed = Set(listed.filter { $0.kind != "used" }.map { NewsList.login($0.site, $0.username) })
+        for sealed in main.newsUses() {
+            guard let n = try? openUnsyncedNote(key: k, ownKey: own, sealed: sealed), n.kind == "used" else { continue }
+            let id = NewsList.login(n.site, n.username)
+            if !changed.contains(id), (told[id]?.at ?? 0) < n.at { told[id] = n }
+        }
+        var notes = listed.filter { n in n.kind != "used" || (told[NewsList.login(n.site, n.username)]?.at ?? 0) <= n.at }
+        let kept = Set(notes.filter { $0.kind == "used" }.map { NewsList.login($0.site, $0.username) })
+        notes += told.filter { !kept.contains($0.key) }.values
+        notes = notes.filter { $0.kind != "used" } + notes.filter { $0.kind == "used" }.sorted { $0.at > $1.at }.prefix(NewsNotes.maxUsed)
         var usedHere = Set<String>()
         if notes.contains(where: { $0.kind == "used" }) {
             for sealed in main.useNotes() {
@@ -655,6 +668,12 @@ actor QuickTier {
         guard let own = try? key.publicKey() else { return }
         let note = UnsyncedNote(site: host, username: username, kind: "used", at: VaultOps.now())
         do { try activity.addUse(try sealUnsyncedNote(deviceKey: own, note: note)) } catch { Log.net("locked use: \(error)") }
+        // And told to the vault's other devices, sealed to each one's quick
+        // key, so their locked home lists it with no device unlocked
+        // (docs/APP-PROTOCOL.md "Uses told by a locked device").
+        activity.takeUses(activity.peerKeys().filter { $0 != own }.compactMap { k in
+            (try? sealUnsyncedNote(deviceKey: k, note: note)).map { RelayUse(to: SharedContainer.keyId(k), at: note.at, note: Wire.b64($0)) }
+        }, own: own)
     }
 
     /// Unlocked, under the rebuild's approval: the uses noted while locked,
