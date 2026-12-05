@@ -111,6 +111,26 @@ class BrowserBridgeTest : LoopbackHarness() {
             BrowserRequests.handle(mapOf("type" to "save", "host" to "a.com", "username" to "u", "password" to "p"), f))
     }
 
+    /** The popup's search: anything typed, logins with their sites, never a code; an app without it says so. */
+    @Test fun findRequest() {
+        assertEquals(mapOf("ok" to false, "error" to "unrecognised request"), BrowserRequests.handle(mapOf("type" to "find", "query" to "bank"), Fake()))
+        assertEquals(mapOf("ok" to false, "error" to "missing query"), BrowserRequests.handle(mapOf("type" to "find", "query" to "  "), Fake()))
+        var asked = ""
+        val finder = object : BrowserActions by Fake() {
+            override fun find(query: String): Result<List<uniffi.vulti_ffi.FoundLogin>> {
+                asked = query
+                return Result.success(listOf(
+                    uniffi.vulti_ffi.FoundLogin("bank.com", "me", "pw", totp = uniffi.vulti_ffi.totpFromSecret("JBSWY3DPEHPK3PXP", "bank.com", "")),
+                    uniffi.vulti_ffi.FoundLogin("bank.co.uk", "you", "pw2", shared = true)))
+            }
+        }
+        val r = BrowserRequests.handle(mapOf("type" to "find", "query" to " bank "), finder)
+        assertEquals("bank", asked)
+        assertEquals(mapOf("ok" to true, "logins" to listOf(
+            mapOf("site" to "bank.com", "username" to "me", "password" to "pw"),
+            mapOf("site" to "bank.co.uk", "username" to "you", "password" to "pw2", "shared" to true))), r)
+    }
+
     /** Generate: the app's generator; an app without one says the request is unknown. */
     @Test fun generateRequest() {
         assertEquals(mapOf("ok" to false, "error" to "unrecognised request"), BrowserRequests.handle(mapOf("type" to "generate"), Fake()))

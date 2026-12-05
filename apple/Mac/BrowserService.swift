@@ -100,6 +100,11 @@ private struct ModelActions: BrowserActions {
         return await model.browserGet(host)
     }
 
+    func find(query: String) async -> Result<[FoundLogin], BrowserFailure> {
+        guard let model else { return .failure(BrowserFailure("Vulti is closing")) }
+        return await model.browserFind(query)
+    }
+
     func save(host: String, username: String, password: String, url: String) async -> Result<Bool, BrowserFailure> {
         guard let model else { return .failure(BrowserFailure("Vulti is closing")) }
         return await model.browserSave(host: host, username: username, password: password, url: url)
@@ -146,6 +151,22 @@ private struct ModelActions: BrowserActions {
 }
 
 extension AppModel {
+    /// The popup's search: the locked home's Get for what was typed (a
+    /// bare name or a site), one user check, logins only. The popup shows
+    /// them with Copy and never fills them into the page.
+    func browserFind(_ query: String) async -> Result<[FoundLogin], BrowserFailure> {
+        guard hasVault else { return .failure(BrowserFailure("No vault")) }
+        guard let quick else { return .failure(BrowserFailure("No device key")) }
+        do {
+            guard let found = try await quick.findWithFiles(site: query) else { return .failure(BrowserFailure("Not a site")) }
+            return .success(found.filter { $0.file == nil && $0.card == nil && $0.item == nil })
+        } catch is AuthCancelled {
+            return .failure(BrowserFailure("Cancelled"))
+        } catch {
+            return .failure(BrowserFailure(FailureText.describe(error)))
+        }
+    }
+
     /// Fill: the Get flow for the browser's site.
     func browserGet(_ host: String) async -> Result<[Credential], BrowserFailure> {
         guard hasVault else { return .failure(BrowserFailure("No vault")) }

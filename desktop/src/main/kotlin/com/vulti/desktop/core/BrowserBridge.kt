@@ -6,6 +6,10 @@
 //   {"type":"query","host":H}                          -> {"ok":true,"credentials":[{username,password,totp?}]}
 //     totp: {"code","remaining"}, the current one-time code and its seconds
 //     left; the secret itself never leaves the app
+//   {"type":"find","query":Q}                          -> {"ok":true,"logins":[{site,username,password,shared?}]}
+//     the popup's search field: the locked home's Get for anything typed
+//     ("github", "bank.com"), one user check. Logins only, never codes; the
+//     popup shows them with Copy and never fills them into the page
 //   {"type":"save","host":H,"username":U,"password":P} -> {"ok":true,"locked":Bool}
 //   {"type":"add-code","host":H,"username":U,"images":["<b64 PNG>",...],"text":T} -> {"ok":true,"locked":Bool,"username":U}
 //   {"type":"agent-fill","host":H}                     -> {"ok":true,"fill":{rotation,form,username,current,new,code?}|null}
@@ -26,6 +30,7 @@ import com.vulti.engine.Json
 import com.vulti.engine.JsonObject
 import com.vulti.engine.siteToHost
 import uniffi.vulti_ffi.Credential
+import uniffi.vulti_ffi.FoundLogin
 import uniffi.vulti_ffi.Totp
 import uniffi.vulti_ffi.parseOtpauth
 import uniffi.vulti_ffi.totpCode
@@ -47,6 +52,8 @@ class BrowserFailure(message: String) : Exception(message)
 interface BrowserActions {
     /** The Get flow for exactly [host]: one user check, one lookup, never a name lookup. Empty: none found. */
     fun query(host: String): Result<List<Credential>>
+    /** The popup's search: the locked home's Get for [query], logins only, one user check. Empty: none found. */
+    fun find(query: String): Result<List<FoundLogin>> = Result.failure(BrowserFailure("unrecognised request"))
     /** The Add form prefilled; the answer comes when the user saves or closes it. True: a locked save. */
     fun save(host: String, username: String, password: String): Result<Boolean>
     /** A login the extension got and filled: noted for Recent, as a Copy from a locked Get is. */
@@ -117,6 +124,10 @@ object SetupCode {
 
 object BrowserRequests {
     /** One login for the extension: with its current one-time code, if it has one. */
+    /** A login the popup's search found: its site, username and password; never a code. */
+    fun found(f: FoundLogin): JsonObject =
+        mapOf("site" to f.site, "username" to f.username, "password" to f.password).let { if (f.shared) it + ("shared" to true) else it }
+
     fun credential(c: Credential, nowMs: Long = System.currentTimeMillis()): JsonObject =
         // Used lately on a device of the vault: the chooser lists it under Recent.
         login(c, nowMs).let { if (c.recent) it + ("recent" to true) else it }
@@ -148,6 +159,12 @@ object BrowserRequests {
                 val host = (req["host"] as? String)?.takeIf { it.isNotEmpty() } ?: return fail("missing host")
                 actions.query(host).fold(
                     { creds -> mapOf("ok" to true, "credentials" to creds.map { credential(it) }) },
+                    ::failure)
+            }
+            "find" -> {
+                val query = (req["query"] as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: return fail("missing query")
+                actions.find(query).fold(
+                    { found -> mapOf("ok" to true, "logins" to found.map { found(it) }) },
                     ::failure)
             }
             "save" -> {

@@ -3854,6 +3854,37 @@ class DesktopModel(
             return try { answer.get() } catch (e: Exception) { Result.failure(BrowserFailure("Vulti is closing")) }
         }
 
+        /**
+         * The popup's search: the locked home's Get for [query] (a bare name or a site), one user
+         * check ("Get <query>"), logins only. Shown in the popup with Copy, never filled.
+         */
+        override fun find(query: String): Result<List<FoundLogin>> {
+            if (!hasMain && vault == null) return Result.failure(BrowserFailure("No vault"))
+            val q = getQuery(query) ?: return Result.failure(BrowserFailure("Not a site"))
+            val wait = quick.waitSeconds()
+            if (wait > 0) return Result.failure(BrowserFailure(tooManyTries(wait)))
+            val answer = CompletableFuture<Result<List<FoundLogin>>>()
+            auth.execute {
+                answer.complete(try {
+                    if (keyProblem != null) Result.failure(BrowserFailure(keyProblem!!))
+                    else if (!verify("Get $q")) Result.failure(BrowserFailure("Cancelled"))
+                    else {
+                        openKeyWindow()
+                        if (quick.isDirty) try { quick.rebuildIfApproved() } catch (e: Exception) { warn("quick rebuild", e) }
+                        Result.success(quick.find(q).filter { it.file == null && it.card == null && it.item == null })
+                    }
+                } catch (e: GetThrottledException) {
+                    Result.failure(BrowserFailure(tooManyTries(e.seconds)))
+                } catch (e: NotApprovedException) {
+                    Result.failure(BrowserFailure("Not approved"))
+                } catch (e: Exception) {
+                    warn("browser find", e)
+                    Result.failure(BrowserFailure("Failed"))
+                })
+            }
+            return try { answer.get() } catch (e: Exception) { Result.failure(BrowserFailure("Vulti is closing")) }
+        }
+
         /** Save: the Add flow prefilled, in front; the answer comes when the form is saved or closed. True: saved while locked. */
         override fun save(host: String, username: String, password: String): Result<Boolean> {
             val opened = CompletableFuture<Pair<CompletableFuture<Boolean>, Boolean>?>()

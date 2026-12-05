@@ -116,6 +116,13 @@
       .field .word { font-size: 12px; }
       form { display: flex; flex-direction: column; gap: 10px; }
       [hidden] { display: none !important; }
+      /* The search field above Get and Add: anything, not only this page's site. */
+      #search-box { gap: 6px; }
+      #search-box > svg { color: var(--muted); width: 16px; height: 16px; }
+      #search { height: 40px; }
+      #search::-webkit-search-cancel-button { display: none; }
+      .row small { display: block; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .row .two { flex: 1; min-width: 0; }
       /* Every button answers the click: it sinks a little and darkens while held. */
       button { transition: transform 0.12s ease-out, filter 0.12s ease-out, background-color 0.12s ease-out; }
       button:not(:disabled):active { transform: scale(0.96); filter: brightness(0.85); transition-duration: 0.04s; }
@@ -135,6 +142,14 @@
           <button id="pending-dismiss" class="pill tonal">Not now</button>
           <button id="pending-save" class="pill primary">Save</button>
         </div>
+      </div>
+
+      <!-- Search anything in Vulti: the locked home's Get for what is typed. Shown here with Copy, never filled. -->
+      <div class="field" id="search-box" hidden>
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg>
+        <input id="search" type="search" placeholder="Search any site or app" aria-label="Search Vulti"
+               autocomplete="off" spellcheck="false" enterkeyhint="search" />
+        <button id="search-go" class="word" hidden><span class="label">Get</span><span class="spin" hidden></span></button>
       </div>
 
       <div id="actions">
@@ -167,6 +182,26 @@
         <b id="list-title">Logins</b>
       </div>
       <div class="list" id="logins"></div>
+    </main>
+
+    <!-- What the search field found: a list when there are several, then the one picked. Copy only. -->
+    <main id="found-page" hidden>
+      <div class="bar">
+        <button id="found-back" class="word" aria-label="Back">
+          <svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6" /></svg>
+        </button>
+        <b id="found-title"></b>
+      </div>
+      <div class="list" id="found-list"></div>
+      <div id="found-one" hidden>
+        <div class="list">
+          <div class="detail"><div><small>Site</small><span id="f-site"></span></div></div>
+          <div class="detail"><div><small>Username</small><span id="f-user"></span></div>
+            <button class="word" id="f-user-copy">Copy</button></div>
+          <div class="detail"><div><small>Password</small><span id="f-pass" class="masked"></span></div>
+            <button class="word" id="f-pass-show">Show</button><button class="word" id="f-pass-copy">Copy</button></div>
+        </div>
+      </div>
     </main>
 
     <main id="cards-page" hidden>

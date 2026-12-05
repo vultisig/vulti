@@ -15,7 +15,7 @@ function notice(text) {
 
 // One page at a time: home (Get, Add), add, list (several logins), account (the one picked).
 function page(name) {
-  for (const p of ["home", "add-page", "list-page", "account-page", "edit-page", "code-page", "cards-page"]) $(p).hidden = p !== name;
+  for (const p of ["home", "add-page", "list-page", "account-page", "edit-page", "code-page", "cards-page", "found-page"]) $(p).hidden = p !== name;
   if (name === "add-page") {
     show($("add-status"), "");
     $("add-user").focus();
@@ -31,7 +31,7 @@ function savedText(reply) {
 
 // background.js API: a worker started before the files changed answers with
 // another number (or none), so the extension reloads and starts the new one.
-const API = 11;
+const API = 12;
 
 async function init() {
   const state = await send({ type: "state" });
@@ -48,13 +48,15 @@ async function init() {
     $("add-site").value = state.host;
     $("get-label").textContent = `Get: ${state.host}`;
   }
-  if (!state.host) {
-    notice("Vulti works on https pages only.");
+  if (state.app === "missing") {
+    notice("The Vulti app isn't reachable. Open or install it, then try again.");
     $("actions").hidden = true;
     return;
   }
-  if (state.app === "missing") {
-    notice("The Vulti app isn't reachable. Open or install it, then try again.");
+  // The search field works on any page: it never fills one.
+  $("search-box").hidden = false;
+  if (!state.host) {
+    notice("Get and Add work on https pages only.");
     $("actions").hidden = true;
     return;
   }
@@ -343,6 +345,82 @@ $("get").addEventListener("click", async () => {
 });
 
 $("add").addEventListener("click", () => page("add-page"));
+
+// The search field: anything typed ("github", "bank.com") goes to the app's
+// locked-home Get, after its user check. The logins found show here with
+// Copy and are never filled into this page: they may be another site's.
+let found = [];
+
+function searchText() { return $("search").value.trim(); }
+$("search").addEventListener("input", () => { $("search-go").hidden = !searchText(); });
+$("search").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); search(); } });
+$("search-go").addEventListener("click", search);
+
+async function search() {
+  const query = searchText();
+  if (!query || $("search-go").disabled) return;
+  show($("status"), "");
+  $("search-go").hidden = false;
+  busy(true, $("search-go"));
+  const reply = await send({ type: "find", query });
+  busy(false, $("search-go"));
+  if (!reply.ok) {
+    return show($("status"), reply.error === "unrecognised request" ? "Update the Vulti app to search." : reply.error, true);
+  }
+  found = reply.logins || [];
+  if (!found.length) return show($("status"), `None found for ${query}`);
+  if (found.length === 1) return openFound(0);
+  // Several: username, and the site under it.
+  $("found-list").replaceChildren(...found.map((f, i) => {
+    const b = document.createElement("button");
+    b.className = "row";
+    b.innerHTML = '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>';
+    const two = Object.assign(document.createElement("span"), { className: "two" });
+    two.append(document.createTextNode(f.username || "(no username)"), Object.assign(document.createElement("small"), { textContent: f.site }));
+    b.append(two);
+    b.insertAdjacentHTML("beforeend", '<svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>');
+    b.addEventListener("click", () => openFound(i));
+    return b;
+  }));
+  $("found-title").textContent = `${found.length} logins`;
+  $("found-list").hidden = false;
+  $("found-one").hidden = true;
+  page("found-page");
+  $("found-list").querySelector(".row")?.focus();
+}
+
+// One login the search found: its site, username and password (hidden until Show), each with Copy.
+function openFound(i) {
+  const f = found[i];
+  $("found-title").textContent = f.username || f.site;
+  $("f-site").textContent = f.site;
+  $("f-user").textContent = f.username || "(no username)";
+  $("f-user-copy").hidden = !f.username;
+  $("f-user-copy").onclick = () => copy(f.username, $("f-user-copy"));
+  $("f-pass").textContent = "••••••••";
+  $("f-pass").classList.add("masked");
+  $("f-pass-show").textContent = "Show";
+  $("f-pass-show").onclick = () => {
+    const masked = $("f-pass").classList.toggle("masked");
+    $("f-pass").textContent = masked ? "••••••••" : f.password;
+    $("f-pass-show").textContent = masked ? "Show" : "Hide";
+  };
+  $("f-pass-copy").onclick = () => copy(f.password, $("f-pass-copy"));
+  $("found-list").hidden = true;
+  $("found-one").hidden = false;
+  page("found-page");
+}
+
+$("found-back").addEventListener("click", () => {
+  // From a login back to the list when there was one; otherwise home.
+  if (found.length > 1 && $("found-list").hidden) {
+    $("found-title").textContent = `${found.length} logins`;
+    $("found-list").hidden = false;
+    $("found-one").hidden = true;
+  } else {
+    page("home");
+  }
+});
 
 // Fill card (SPEC.md 6.24): unlocked only, the open vault's cards after
 // Vulti's user check ("Fill a card on shop.com"). One card fills at once;

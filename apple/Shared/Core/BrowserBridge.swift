@@ -10,6 +10,10 @@
 //     codeElsewhere: true when the code needs two devices (its piece goes on at `used`)
 //     ownerCode: true for a member's shared login whose code the owner keeps (see code-ask)
 //     recent: true for a login in Recent; those come first
+//   {"type":"find","query":Q}                          -> {"ok":true,"logins":[{site,username,password,shared?}]}
+//     the popup's search field: the locked home's Get for anything typed
+//     ("github", "bank.com"), one user check. Logins only, never codes; the
+//     popup shows them with Copy and never fills them into the page
 //   {"type":"save","host":H,"username":U,"password":P} -> {"ok":true,"locked":Bool}
 //     optional "url": the page it was saved on, for the form's Login page
 //   {"type":"generate"}                                -> {"ok":true,"password":P}
@@ -55,6 +59,9 @@ import Security
 protocol BrowserActions: Sendable {
     /// The Get flow for `host`. Empty when there is no login.
     func query(host: String) async -> Result<[Credential], BrowserFailure>
+    /// The popup's search: the locked home's Get for `query`, logins only,
+    /// one user check. Empty when none is found.
+    func find(query: String) async -> Result<[FoundLogin], BrowserFailure>
     /// The Add flow prefilled; `locked` says it was a locked save.
     /// `url`: the page the browser saved on (empty: not given).
     func save(host: String, username: String, password: String, url: String) async -> Result<Bool, BrowserFailure>
@@ -83,6 +90,7 @@ protocol BrowserActions: Sendable {
 }
 
 extension BrowserActions {
+    func find(query: String) async -> Result<[FoundLogin], BrowserFailure> { .failure(BrowserFailure("unrecognised request")) }
     func addCode(_ code: Totp, host: String, username: String) async -> Result<AddedCode, BrowserFailure> {
         .failure(BrowserFailure("unrecognised request"))
     }
@@ -132,6 +140,13 @@ struct BrowserFailure: Error, Equatable {
 
 enum BrowserRequests {
     /// One login for the extension: with its current one-time code, if it has one.
+    /// A login the popup's search found: its site, username and password; never a code.
+    static func found(_ f: FoundLogin) -> JSON {
+        var out: JSON = ["site": f.site, "username": f.username, "password": f.password]
+        if f.shared { out["shared"] = true }
+        return out
+    }
+
     static func credential(_ c: Credential, now: Date = Date()) -> JSON {
         var out: JSON = ["username": c.username, "password": c.password]
         if c.recent { out["recent"] = true }
@@ -179,6 +194,14 @@ enum BrowserRequests {
                 return ["ok": true, "credentials": creds.map { Self.credential($0) }]
             case .failure(let e):
                 return fail(e.message)
+            }
+        case "find":
+            guard let query = (req["query"] as? String)?.trimmingCharacters(in: .whitespaces), !query.isEmpty else {
+                return fail("missing query")
+            }
+            switch await actions.find(query: query) {
+            case .success(let found): return ["ok": true, "logins": found.map { Self.found($0) }]
+            case .failure(let e): return fail(e.message)
             }
         case "save":
             guard let host = req["host"] as? String, !host.isEmpty else { return fail("missing host") }

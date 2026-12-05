@@ -1494,6 +1494,15 @@ The browser hands Vulti a site, and for saves a username and password.
 Both always use the main vault; without one, Fill finds nothing and Save
 answers "No vault".
 
+- **Search** (the browser extension's popup, above Get and Add): an empty
+  field, "Search any site or app". Enter (or the **Get** word that shows
+  once something is typed) asks Vulti for it: the locked home's Get for
+  what was typed (biometrics; "github" finds every github site). One login
+  opens its page in the popup (Site, **Username** with **Copy**,
+  **Password** hidden with **Show** and **Copy**); several are listed by
+  username with the site under each, and one picked opens. Nothing found:
+  "None found for github". What it finds is never filled into the page:
+  it may be another site's. The field works on any page, https or not.
 - **Fill** = the Get flow for that site: biometrics, then the login is
   returned to the browser. No login: nothing is filled, and the user sees
   "None found". A login whose one-time code is kept on one device, or any

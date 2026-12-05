@@ -11,6 +11,9 @@
 //    and kept when the browser stops this worker) for a minute after the
 //    last pick while the user picks
 //    (and may go back and pick another).
+//  * The popup's search field asks the app for anything the user typed
+//    (one approval). What it finds is shown in the popup with Copy and is
+//    never filled into a page: it may be another site's login.
 //  * A captured login waiting to be saved lives only in session storage
 //    (memory, not readable by pages) and expires after a few minutes.
 //  * Agent fills (docs/SPEC.md 6.22): when the top frame of a tab has a
@@ -30,7 +33,7 @@ const NATIVE_HOST = "com.vulti.host";
 // other. Brave and Chrome read an unpacked popup from disk on every open but
 // keep this worker until the extension reloads; the popup reloads it when
 // the numbers differ (popup.js API).
-const API = 11;
+const API = 12;
 const PENDING_TTL_MS = 5 * 60 * 1000; // a captured login waiting to be saved
 const HELD_TTL_MS = 60 * 1000; // several logins: a minute from the last pick
 const HTTPS_ONLY = "Vulti only works on https pages";
@@ -505,6 +508,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // The page has a card form: the popup offers Fill card.
         cardForm: host ? (await inFrames(tab, cardInPage, [host, null])).some((r) => r.cardForm) : false,
       };
+    }
+    // The search field: the app's locked-home Get for what was typed. The
+    // popup shows the logins with Copy; nothing goes into the page.
+    if (msg.type === "find") {
+      const query = String(msg.query || "").trim().slice(0, 253);
+      if (!query) return { ok: false, error: "missing query" };
+      return native({ type: "find", query });
     }
     if (msg.type === "fill") {
       // From a login's page: Get that login only (a fresh approval, a fresh
