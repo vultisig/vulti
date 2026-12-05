@@ -86,13 +86,6 @@ final class UnlockedDevice: @unchecked Sendable {
                       onState: @escaping @Sendable (State) -> Void) async throws -> UnlockedDevice {
         // Tailcat addresses learned while locked join the slot first.
         let clock = Log.Clock("unlock start")
-        // Pins upgraded while locked, and the peer's of this unlock: the
-        // identity the session showed in place of a shorter pin.
-        var stored = stored
-        if let store {
-            stored = store.takeLockedPins(stored)
-            if let outcome { stored = store.upgradePin(outcome.channel.session.peerIdentity(), in: stored) }
-        }
         store?.takeLockedTailcats(stored)
         let session = try VaultSession.open(stored: stored, unlocked: unlocked, store: store,
                                             reconcileNow: outcome == nil)
@@ -497,18 +490,6 @@ final class UnlockedDevice: @unchecked Sendable {
     func rememberTailcat(_ tc: String?, for id: UInt8) {
         guard let store, Tailcat.address(tc) != nil, session.stored.tcs[id] != tc else { return }
         store.remember(tcs: [id: tc!], in: session.stored)
-    }
-
-    /// A linked session's `peerIdentity()`: where this vault pins that
-    /// device (one of its own, or a phone member) by P-256 alone, the pin
-    /// becomes the whole identity (`VaultStore.upgradePin`).
-    func upgradePin(_ peer: Data) async {
-        if let store, session.stored.roster.upgrading(peer) != nil {
-            store.upgradePin(peer, in: session.stored)
-        }
-        if let m = ShareOps.state(state.contents).members.first(where: { $0.kind == "phone" && Pin.upgrades($0.identity, to: peer) }) {
-            do { try await session.upgradeMemberIdentity(m.id, peer) } catch { Log.net("share: pin: \(error)") }
-        }
     }
 
     /// A device's name as this vault knows it.

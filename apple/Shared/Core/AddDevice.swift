@@ -87,12 +87,8 @@ enum AddDeviceHost {
             let newTC = Tailcat.address(confirmed["tc"])
             progress(join)
 
-            // 3. The new roster, and the key shares as they are now. The
-            // host's and the other device's pins are their whole identities
-            // (a pin from before the ML-DSA keys is upgraded here).
+            // 3. The new roster, and the key shares as they are now.
             var roster = stored.roster
-            roster[h] = myIdentity
-            roster[s] = chS.session.peerIdentity()
             roster[lost] = newKey
             let oldPublic = try stored.share.publicShares()
             var rosterMsg: JSON = ["t": "roster", "devices": Wire.idMap(roster), "public_shares": Wire.b64(oldPublic),

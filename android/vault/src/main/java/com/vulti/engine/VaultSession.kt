@@ -637,14 +637,6 @@ class VaultSession(
         saveShared { s -> if (s.members.none { it.id == id }) null else s.copy(members = s.members.map { if (it.id == id) it.copy(key = key) else it }) }
     }
 
-    /** A member pinned by P-256 alone showed its full identity ([Pins]): pinned with both keys from here on. */
-    fun updateMemberIdentity(id: String, identity: ByteArray): Boolean = mutate {
-        saveShared { s ->
-            if (s.members.none { it.id == id && Pins.same(it.identity, identity) && it.identity.size < identity.size }) null
-            else s.copy(members = s.members.map { if (it.id == id) it.copy(identity = identity) else it })
-        }
-    }
-
     /** Remove, in Settings, Sharing: a phone or a Mac account. */
     fun removeMember(id: String): Boolean = mutate {
         sharedState().members.firstOrNull { it.id == id }?.let { pendingActivity += activityEvent("unshared", "", it.name, 0u, now()) }

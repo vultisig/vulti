@@ -100,12 +100,9 @@ extension SharedContainer {
     /// from another device are done with. Otherwise those stay as they were.
     func saveRoster(device: UInt8, roster: [UInt8: Data], tcs: [UInt8: String] = [:], seen: Bool = false) throws {
         // Addresses learned while locked (`rememberTailcat`) that the vault
-        // has not heard of stay, while the device keeps its key. So do pins
-        // upgraded while locked (`upgradeMainPin`): never the shorter pin back.
-        var roster = roster
+        // has not heard of stay, while the device keeps its key.
         var kept: [UInt8: String] = [:]
         if let old = mainRoster(), old.device == device {
-            for (id, pin) in old.roster where Pin.upgrades(roster[id], to: pin) { roster[id] = pin }
             kept = old.tcs.filter { Pin.same(old.roster[$0.key], roster[$0.key]) }
         }
         let all = kept.merging(tcs.filter { $0.key != device && roster[$0.key] != nil }) { _, new in new }
@@ -236,14 +233,6 @@ extension SharedContainer {
         var all = r.tcs
         all[id] = tc
         do { try saveRoster(device: r.device, roster: r.roster, tcs: all) } catch { Log.net("auto: tcs: \(error)") }
-    }
-
-    /// A locked device linked device `peer` (automatic sync): a pin from
-    /// before the ML-DSA keys becomes its whole identity, beside the roster;
-    /// the slot takes it at the next unlock (`VaultStore.takeLockedPins`).
-    func upgradeMainPin(_ peer: Data) {
-        guard Pin.valid(peer), let r = mainRoster(), let roster = r.roster.upgrading(peer) else { return }
-        do { try saveRoster(device: r.device, roster: roster, tcs: r.tcs) } catch { Log.net("auto: pin: \(error)") }
     }
 
     /// The main vault's mark, or nil without a main vault.
@@ -1242,8 +1231,6 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
             let peer = ch.session.peerIdentity()
             if let id = stored.roster.id(of: peer), id != stored.deviceId {
                 guard (try? hello.int("device")) == Int(id) else { ch.close(); return }
-                // A pin from before the ML-DSA keys: the whole identity now.
-                await device.upgradePin(peer)
                 // Its tailcat address; ours goes in the first message we send after.
                 device.rememberTailcat(hello["tc"] as? String, for: id)
                 var mine: JSON = [:]
@@ -1256,7 +1243,6 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
                     try await serveDevice(ch, id, first: mine)
                 }
             } else if ShareOps.state(device.state.contents).members.contains(where: { $0.kind == "phone" && Pin.same($0.identity, peer) }) {
-                await device.upgradePin(peer)
                 // A member keeps our tailcat address too, to reach this device from any network.
                 try await serveMember(ch, peer, tc: tailcat?.address)
             } else {
@@ -1770,13 +1756,8 @@ final class AutoSyncGuest: @unchecked Sendable {
             // Already in a session with that device by the other way: one per pair.
             if isConnected(to: host) { ch.close(); return Self.recheck }
             if let own, let hostId = own.roster.id(of: host), hostId != own.device {
-                // A pin from before the ML-DSA keys: the whole identity now,
-                // beside the roster (and in the slot, if unlocked).
-                ctx.main.upgradeMainPin(host)
-                await ctx.unlocked?.upgradePin(host)
                 try await asOwner(ch, ctx, device: own.device, host: hostId)
             } else if let membership, memberPeers.contains(where: { Pin.same($0, host) }) {
-                ctx.main.member.upgradeOwnerPin(host)
                 try await asMember(ch, ctx, membership)
             } else {
                 ch.close()

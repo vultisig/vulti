@@ -81,8 +81,6 @@ enum ShareHost {
                 joined = true
             } else if let m = state.members.first(where: { $0.id == memberId }), !m.identity.isEmpty,
                       Pin.same(m.identity, peer), m.key == key || ShareOps.isDeviceKey(key) {
-                // Pinned by P-256 alone (from before the ML-DSA keys): the whole identity now.
-                await device.upgradePin(peer)
                 let saves = ((hello["saves"] as? [Any]) ?? []).prefix(ShareOps.maxSaves)
                     .compactMap { ($0 as? String).flatMap { Data(base64Encoded: $0) } }
                 try await device.takeIn(saves, from: m.name)
@@ -213,8 +211,6 @@ enum ShareGuest {
             if !moving { member.removeItems(queued.map(\.url)) }
             // The share code's tailcat address: automatic sync dials it from any network.
             member.rememberMemberTc(locator.tailcat?.address, identity: info.identity)
-            // The owner's device, pinned by P-256 alone: its whole identity now.
-            member.upgradeOwnerPin(ch.session.peerIdentity())
             try ch.send(["t": "share_done"])
             ch.closeSoon()
             return membership == nil || moving ? .shared(from: package.from) : .updated(from: package.from)

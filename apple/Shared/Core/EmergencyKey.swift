@@ -837,10 +837,7 @@ extension AddDeviceHost {
             try chN.send(["t": "assigned", "device_id": Int(lost)])
             working()
 
-            // This device's pin is its whole identity (upgraded here if it
-            // was from before the ML-DSA keys).
             var roster = stored.roster
-            roster[h] = myIdentity
             roster[lost] = newKey
             let oldPublic = try stored.share.publicShares()
             var rosterMsg: JSON = ["t": "roster", "devices": Wire.idMap(roster), "public_shares": Wire.b64(oldPublic),
