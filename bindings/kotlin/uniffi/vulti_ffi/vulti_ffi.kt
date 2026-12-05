@@ -853,6 +853,12 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_generate_password(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_id_from_barcode(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_id_from_printed_text(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_id_from_text(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_is_code_transfer(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_is_emergency_key(
@@ -861,9 +867,15 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_item_kinds(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_item_photo_label(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_item_photos(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_item_search_text(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_item_title(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_item_with_photos(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_label_menu(
     ): Int
@@ -1598,6 +1610,12 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_generate_password(`style`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_id_from_barcode(`text`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_id_from_printed_text(`front`: RustBuffer.ByValue,`back`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_id_from_text(`lines`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_is_code_transfer(`text`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Byte
     external fun uniffi_vulti_ffi_fn_func_is_emergency_key(`text`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1606,9 +1624,15 @@ internal object UniffiLib {
     ): Byte
     external fun uniffi_vulti_ffi_fn_func_item_kinds(uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_item_photo_label(`item`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_item_photos(`item`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_item_search_text(`item`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_item_title(`item`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_item_with_photos(`item`: RustBuffer.ByValue,`ids`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_label_menu(`inUse`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1963,6 +1987,15 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_generate_password() and 0xFFFF) != 1495) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_func_id_from_barcode() and 0xFFFF) != 10345) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_id_from_printed_text() and 0xFFFF) != 52571) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_id_from_text() and 0xFFFF) != 48321) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_func_is_code_transfer() and 0xFFFF) != 2629) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1975,10 +2008,19 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_item_kinds() and 0xFFFF) != 40451) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_func_item_photo_label() and 0xFFFF) != 28476) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_item_photos() and 0xFFFF) != 24490) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_func_item_search_text() and 0xFFFF) != 50001) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_item_title() and 0xFFFF) != 28386) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_item_with_photos() and 0xFFFF) != 52022) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_label_menu() and 0xFFFF) != 9922) {
@@ -2362,7 +2404,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_member_save_allowed() and 0xFFFF) != 49446) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_mirror() and 0xFFFF) != 4184) {
+    if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_mirror() and 0xFFFF) != 18030) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_open_activity_box() and 0xFFFF) != 52273) {
@@ -8054,8 +8096,8 @@ public interface UnlockedVaultInterface {
      * Call on the DECOY vault's session (from `open_decoy`), with the decoy
      * vault and its log: makes the decoy hold exactly `wanted` (the real
      * vault's entries chosen for it), adding, updating and deleting as
-     * needed. Logins and items are copied; files, and the quick flag, are
-     * never copied; the decoy vault's
+     * needed. Logins and items are copied; files (and so an item's
+     * `photos` link), and the quick flag, are never copied; the decoy vault's
      * own decoy record is kept. Pass the real vault's device records too
      * (`device_entry` of each `VaultContents.devices`), so the decoy shows
      * the same devices and sync times. Returns true if the log changed;
@@ -8381,8 +8423,8 @@ open class UnlockedVault: Disposable, AutoCloseable, UnlockedVaultInterface
      * Call on the DECOY vault's session (from `open_decoy`), with the decoy
      * vault and its log: makes the decoy hold exactly `wanted` (the real
      * vault's entries chosen for it), adding, updating and deleting as
-     * needed. Logins and items are copied; files, and the quick flag, are
-     * never copied; the decoy vault's
+     * needed. Logins and items are copied; files (and so an item's
+     * `photos` link), and the quick flag, are never copied; the decoy vault's
      * own decoy record is kept. Pass the real vault's device records too
      * (`device_entry` of each `VaultContents.devices`), so the decoy shows
      * the same devices and sync times. Returns true if the log changed;
@@ -11147,6 +11189,11 @@ data class ItemField (
      * When not empty, the value is one of these: offer a picker.
      */
     var `choices`: List<kotlin.String>
+    , 
+    /**
+     * A date, stored as YYYY-MM-DD: offer a date picker (and a way to clear it).
+     */
+    var `date`: kotlin.Boolean
     
 ){
     
@@ -11169,6 +11216,7 @@ public object FfiConverterTypeItemField: FfiConverterRustBuffer<ItemField> {
             FfiConverterBoolean.read(buf),
             FfiConverterString.read(buf),
             FfiConverterSequenceString.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -11178,7 +11226,8 @@ public object FfiConverterTypeItemField: FfiConverterRustBuffer<ItemField> {
             FfiConverterBoolean.allocationSize(value.`secret`) +
             FfiConverterBoolean.allocationSize(value.`multiline`) +
             FfiConverterString.allocationSize(value.`hint`) +
-            FfiConverterSequenceString.allocationSize(value.`choices`)
+            FfiConverterSequenceString.allocationSize(value.`choices`) +
+            FfiConverterBoolean.allocationSize(value.`date`)
     )
 
     override fun write(value: ItemField, buf: ByteBuffer) {
@@ -11188,6 +11237,7 @@ public object FfiConverterTypeItemField: FfiConverterRustBuffer<ItemField> {
             FfiConverterBoolean.write(value.`multiline`, buf)
             FfiConverterString.write(value.`hint`, buf)
             FfiConverterSequenceString.write(value.`choices`, buf)
+            FfiConverterBoolean.write(value.`date`, buf)
     }
 }
 
@@ -15814,6 +15864,57 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
+         * An ID from a barcode's text: a US or Canadian driver's licence's PDF417
+         * (AAMVA). `None` for any other code.
+         */ fun `idFromBarcode`(`text`: kotlin.String): Item? {
+            return FfiConverterOptionalTypeItem.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_id_from_barcode(
+    
+        
+        FfiConverterString.lower(`text`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * An ID from a card's printed text (its text reader's lines, top to
+         * bottom, front and back): a Medicare card, a driver's licence with no
+         * barcode the app reads (Australia and others), or another card's labelled
+         * number and expiry. The name is read from the front only. `None` when
+         * nothing is found.
+         */ fun `idFromPrintedText`(`front`: List<kotlin.String>, `back`: List<kotlin.String>): Item? {
+            return FfiConverterOptionalTypeItem.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_id_from_printed_text(
+    
+        
+        FfiConverterSequenceString.lower(`front`),
+        FfiConverterSequenceString.lower(`back`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * An ID from the text lines read off a photo of it (any order, with the
+         * rest of the page): its machine-readable zone (passport, ID card), when
+         * one passes its check digits. Fills Kind, Name, Number, Issuer and
+         * Expires; nothing else.
+         */ fun `idFromText`(`lines`: List<kotlin.String>): Item? {
+            return FfiConverterOptionalTypeItem.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_id_from_text(
+    
+        
+        FfiConverterSequenceString.lower(`lines`),_status)
+}
+    )
+    }
+    
+
+        /**
          * Whether scanned text is a Google Authenticator transfer code
          * (`otpauth-migration://`), to hand to `parse_code_transfer`.
          */ fun `isCodeTransfer`(`text`: kotlin.String): kotlin.Boolean {
@@ -15872,6 +15973,37 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
+         * The label of a photo kept with a card or an ID: an ID's own name from
+         * its fields ("JP Driver's licence NT photo"), else the item's title, then
+         * " photo".
+         */ fun `itemPhotoLabel`(`item`: Item): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_item_photo_label(
+    
+        
+        FfiConverterTypeItem.lower(`item`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * A card's or ID's photos: the entry ids of its photo file entries, oldest
+         * first (the `photos` field, which no form shows).
+         */ fun `itemPhotos`(`item`: Item): List<kotlin.String> {
+            return FfiConverterSequenceString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_item_photos(
+    
+        
+        FfiConverterTypeItem.lower(`item`),_status)
+}
+    )
+    }
+    
+
+        /**
          * The lowercased text search looks in: title, kind name and non-secret
          * fields. Never a secret.
          */ fun `itemSearchText`(`item`: Item): kotlin.String {
@@ -15896,6 +16028,21 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
         
         FfiConverterTypeItem.lower(`item`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The item with these photos (an empty list removes the field).
+         */ fun `itemWithPhotos`(`item`: Item, `ids`: List<kotlin.String>): Item {
+            return FfiConverterTypeItem.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_item_with_photos(
+    
+        
+        FfiConverterTypeItem.lower(`item`),
+        FfiConverterSequenceString.lower(`ids`),_status)
 }
     )
     }

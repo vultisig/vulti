@@ -15,7 +15,7 @@ the commands.
 | Build | Rust core | libtailcat (Go) | JVM libraries | Other |
 |---|---|---|---|---|
 | iPhone, Mac | yes | yes | | Apple's frameworks only: no Swift packages, CocoaPods or Carthage |
-| Android | yes | yes | 80 (AndroidX, Kotlin, JNA, ZXing, Tesseract) | |
+| Android | yes | yes | 80 (AndroidX, Kotlin, JNA, ZXing, ONNX Runtime) | |
 | Windows, Linux | yes | yes | 106 (Compose Desktop, JNA, jmdns, dbus-java) | `vulti-relay`, a bundled Java 17 runtime |
 | Browser extension | | | | none: plain JavaScript |
 
@@ -230,9 +230,24 @@ Direct dependencies (android/vault/build.gradle.kts):
 
 - `net.java.dev.jna:jna` 5.17.0 (calls the Rust core)
 - `com.google.zxing:core` 3.5.3 (QR codes)
-- `cz.adaptech.tesseract4android:tesseract4android` 4.9.0 (Scan card, on
-  the device). It bundles native Tesseract and Leptonica with their image
-  libraries.
+- `com.microsoft.onnxruntime:onnxruntime-android` 1.32.0 (Scan card and
+  Scan ID text reading, on the device; MIT). It bundles the native ONNX
+  Runtime. Its Android build ships telemetry that sends usage events to
+  Microsoft, started by a content provider (`ai.onnxruntime.TelemetryInitializer`)
+  at app launch: the app's manifest removes that provider and `PaddleOcr`
+  calls `setTelemetry(false)`, so nothing of it runs. Check the merged
+  manifest again on every upgrade.
+- PaddleOCR's PP-OCRv3 English models (Apache-2.0) in
+  android/vault/src/main/assets/ocr, RapidOCR's ONNX conversions of
+  PaddleOCR's official models from huggingface.co/SWHL/RapidOCR (converting
+  the official models ourselves is still to do):
+  - `det.onnx` (`en_PP-OCRv3_det_infer.onnx`), SHA-256
+    `f139598bc2af4e4b6fe98dec11574e30edfdd91fc94ac1425c18ace3bd5a866b`
+  - `rec.onnx` (`en_PP-OCRv3_rec_infer.onnx`), SHA-256
+    `ef7abd8bd3629ae57ea2c28b425c1bd258a871b93fd2fe7c433946ade9b5d9ea`
+  - `en_dict.txt`, from PaddleOCR's `ppocr/utils/en_dict.txt` on GitHub,
+    SHA-256
+    `5662df9d2d03f0e8ca0d3b0649d6acbab904b6a14b3d3521463c71c37c668ce3`
 - `androidx.biometric:biometric` 1.1.0, `androidx.credentials:credentials`
   1.6.0 (passkeys, without Play services), `androidx.camera` 1.4.2,
   `androidx.activity` 1.12.4, `androidx.fragment` 1.8.5
@@ -472,8 +487,8 @@ the developer's Mac to write bindings/ and is not in any app.
 
 ### Not covered by this check
 
-- Native code inside the Android libraries: Tesseract, Leptonica and their
-  image decoders (in tesseract4android), and CameraX's native helpers. OSV
+- Native code inside the Android libraries: ONNX Runtime (in
+  onnxruntime-android) and CameraX's native helpers. OSV
   tracks the Java packages, not the C libraries they bundle. Scan card
   reads only the camera, which limits exposure to crafted images.
 - Skia inside Compose Desktop (`skiko`), the same way.

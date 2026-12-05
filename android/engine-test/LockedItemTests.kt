@@ -1,7 +1,10 @@
 // Locked Add of a typed item (card, Wi-Fi, ...): into the main vault's inbox
 // like a locked login Add, and an item entry at the next unlock.
+// Then, unlocked, a scanned ID's photos: kept, edited and deleted with it.
 // `run.sh item` runs only this.
 import com.vulti.engine.*
+import uniffi.vulti_ffi.folderPath
+import uniffi.vulti_ffi.itemPhotos
 
 fun lockedItemTest(net: LocalNet) {
     val hub = net.hub("Item Mac")
@@ -36,5 +39,28 @@ fun lockedItemTest(net: LocalNet) {
         "locked item: an item entry with its fields (the CVV too) and notes")
     check(a.entries().any { it.item?.kind == "wifi" && it.item?.fields?.get("ssid") == "home-net" }, "locked item: the Wi-Fi too")
     check(eventually { b.entries().any { it.item?.title == "Visa" } }, "locked item: the other device gets it over the link")
+
+    // ---- a scanned ID keeps its photos (APP-PROTOCOL.md "Items", Photos) ----
+    val front = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 1, 2, 3); val back = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 4, 5, 6)
+    val scanned = b.vault!!.saveItem(null, "identity", "", mapOf("document" to "Driver's licence", "number" to "D1234567",
+        Items.PHOTOS to "forged"), "", emptyList(), listOf(front, back))
+    val shots = itemPhotos(scanned.item!!)
+    val shotFiles = shots.mapNotNull { id -> b.entry(id)?.file }
+    check(shots.size == 2 && shotFiles.size == 2 && shotFiles.all { it.label == "Driver's licence photo" && it.folder == folderPath(Items.SCANS) } &&
+        shots.map { b.vault!!.readFile(b.entry(it)!!)!!.toList() } == listOf(front.toList(), back.toList()),
+        "item photos: each scan photo is a file entry in Scans, named after the item, listed by the item in order")
+    check(b.vault!!.editItem(b.entry(scanned.id)!!, "Licence", mapOf("number" to "D7654321"), "").item!!.let { itemPhotos(it) == shots } &&
+        eventually { a.entry(scanned.id)?.item?.let { itemPhotos(it) } == shots && shots.all { a.entry(it)?.file != null } },
+        "item photos: an edit keeps the photos, and the item and its photos reach the other phone")
+    val third = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 7)
+    val kept = b.vault!!.saveItem(b.entry(scanned.id)!!, "identity", "Licence", mapOf("number" to "D7654321"), "", listOf(shots[0]), listOf(third))
+    val now = itemPhotos(kept.item!!)
+    check(now.size == 2 && now[0] == shots[0] && b.entry(now[1])?.file?.label == "Licence photo" &&
+        b.entry(shots[1]) == null && eventually { a.entry(shots[1]) == null },
+        "item photos: a photo removed on the form is deleted at Save; a new one is added after the kept ones")
+    b.vault!!.delete(b.entry(scanned.id)!!)
+    check(now.all { b.entry(it) == null } && eventually { a.entry(scanned.id) == null && now.all { a.entry(it) == null } },
+        "item photos: deleting the item deletes its photos everywhere")
+
     a.lock(); b.lock()
 }

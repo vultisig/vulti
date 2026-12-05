@@ -119,7 +119,7 @@ object Fixtures {
             item = uniffi.vulti_ffi.Item("card", "Example Visa", mapOf("cardholder" to "Alex Example", "number" to "4111111111111111",
                 "expiry" to "12/29", "cvv" to "123"))),
         Entry("i2", "", "", "", "Router in the hall (example).", false, (NOW / 1000).toULong() - 6u * day, (NOW / 1000).toULong() - 6u * day, false,
-            item = uniffi.vulti_ffi.Item("wifi", "Home", mapOf("ssid" to "Example-Home-5G", "password" to "fake-wifi-password", "security" to "WPA"))),
+            item = uniffi.vulti_ffi.Item("wifi", "Home", mapOf("ssid" to "Example-Home-5G", "password" to "fake-wifi-password"))),
     )
 
     /** The list with the items too. */
@@ -308,6 +308,11 @@ class FakeActions(initial: UiState) : DesktopActions {
         note("saveLockedItem:$kind:$title:${fields.toSortedMap()}")
     override fun saveItem(id: String?, kind: String, title: String, fields: Map<String, String>, notes: String) =
         note("saveItem:$id:$kind:$title:${fields.toSortedMap()}")
+    override fun saveItemPhotos(id: String?, kind: String, title: String, fields: Map<String, String>, notes: String,
+                                kept: List<String>, added: List<ByteArray>) {
+        saveItem(id, kind, title, fields, notes)
+        note("photos:$kept:${added.size}")
+    }
     override fun openSite(url: String) = note("openSite:$url")
     override fun openHealth() { note("openHealth"); state = state.copy(screen = Screen.Health) }
     override fun setBreachCheck(on: Boolean) { note("setBreachCheck:$on"); state = state.copy(breachCheck = on) }

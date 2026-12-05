@@ -76,6 +76,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.vulti.desktop.core.DesktopActions
 import com.vulti.desktop.core.DELETES_EVERYWHERE
+import com.vulti.desktop.core.DELETES_WITH_PHOTOS
+import com.vulti.desktop.core.PHOTOS
 import com.vulti.desktop.core.KEY_NOT_SAVED
 import com.vulti.desktop.core.OPENED_WITH_KEY
 import com.vulti.engine.FileTree
@@ -920,9 +922,10 @@ internal fun UsageBars(months: List<Int>) {
 }
 
 /**
- * An item's detail: its fields (secrets masked, with Reveal and Copy), Show
- * QR for a Wi-Fi network, notes, "Show in decoy", "Added <date>", Edit and
- * Delete. Items are never shared.
+ * An item's detail: its fields (secrets masked, with Reveal and Copy), a
+ * card's or ID's Photos (a click opens the gallery), Show QR for a Wi-Fi network,
+ * notes, "Show in decoy", "Added <date>", Edit and Delete (with its photos).
+ * Items are never shared.
  */
 @Composable
 fun ItemDetail(e: Entry, state: UiState, a: DesktopActions) {
@@ -931,9 +934,16 @@ fun ItemDetail(e: Entry, state: UiState, a: DesktopActions) {
     val title = Items.title(item)
     var confirm by remember { mutableStateOf(false) }
     var qr by remember { mutableStateOf(false) }
+    // The photo the gallery shows; null when closed.
+    var gallery by remember(e.id) { mutableStateOf<Int?>(null) }
     val filled = kind?.fields?.filter { !item.fields[it.key].isNullOrEmpty() } ?: emptyList()
     // Fields this version does not know: masked, since it cannot tell whether they are secret.
-    val unknown = item.fields.filterKeys { k -> kind?.fields?.none { it.key == k } ?: true }.filterValues { it.isNotEmpty() }.toSortedMap()
+    val unknown = item.fields.filterKeys { k -> k != PHOTOS && kind?.fields?.none { it.key == k } ?: true }.filterValues { it.isNotEmpty() }.toSortedMap()
+    // A card's or ID's photos; one whose entry is gone is skipped.
+    val photos = if (item.kind == "card" || item.kind == "identity") {
+        val ids = uniffi.vulti_ffi.itemPhotos(item)
+        ids.filter { id -> state.entries.any { it.id == id && it.file != null && !it.deleted } }
+    } else emptyList()
     BarPage(title = title.ifEmpty { DASH }, leading = { BackArrow(a) },
         actions = { if (kind != null) Small("Edit", { a.openEdit(e.id) }) }) {
         ScrollBody {
@@ -949,13 +959,23 @@ fun ItemDetail(e: Entry, state: UiState, a: DesktopActions) {
                 filled.forEachIndexed { i, f ->
                     if (i > 0) CardDivider()
                     val v = item.fields[f.key] ?: ""
-                    ValueRow(f.label, v, secret = f.secret, a, shown = if (item.kind == "card" && f.key == "number") spacedCardNumber(v) else v)
+                    val shown = when {
+                        item.kind == "card" && f.key == "number" -> spacedCardNumber(v)
+                        f.date -> readableDate(v)
+                        else -> v
+                    }
+                    ValueRow(f.label, v, secret = f.secret, a, shown = shown)
                 }
             }
             if (unknown.isNotEmpty()) VCard {
                 unknown.entries.forEachIndexed { i, (k, v) ->
                     if (i > 0) CardDivider()
                     ValueRow(k, v, secret = true, a)
+                }
+            }
+            if (photos.isNotEmpty()) PhotosRow {
+                photos.forEachIndexed { i, id ->
+                    PhotoTile(id, "Photo ${i + 1}", load = { photoOf(a, id) }, tag = "photo-$id", onClick = { gallery = i })
                 }
             }
             if (item.kind == "wifi" && wifiQr(item) != null) WifiButtons(item.fields, a) { qr = true }
@@ -974,8 +994,13 @@ fun ItemDetail(e: Entry, state: UiState, a: DesktopActions) {
             }
         }
     }
-    if (confirm) Confirm("Delete $title?", DELETES_EVERYWHERE, "Delete",
+    if (confirm) Confirm("Delete $title?", if (photos.isNotEmpty()) DELETES_WITH_PHOTOS else DELETES_EVERYWHERE, "Delete",
         onConfirm = { confirm = false; a.delete(e.id) }, onDismiss = { confirm = false })
+    gallery?.let { start ->
+        if (start < photos.size) PhotoGallery(photos.size, start, photoLabels(item.kind, photos.size), onClose = { gallery = null }) { i ->
+            photoFull(a, photos[i])
+        }
+    }
     // The standard join code: it carries the password in the clear to whoever sees the screen.
     if (qr) Overlay({ qr = false }) {
         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,

@@ -5,13 +5,10 @@ import NetworkExtension
 /// picked in Settings > Wi-Fi. iOS asks the user first.
 enum WifiJoin {
     /// "Joined <name>", the reason it could not, or nil when the user said no.
-    static func join(ssid: String, password: String, security: String) async -> String? {
-        let config: NEHotspotConfiguration
-        if security == "None" || password.isEmpty {
-            config = NEHotspotConfiguration(ssid: ssid)
-        } else {
-            config = NEHotspotConfiguration(ssid: ssid, passphrase: password, isWEP: security == "WEP")
-        }
+    /// A password means WPA (WPA2 or WPA3); none, an open network.
+    static func join(ssid: String, password: String) async -> String? {
+        let config = password.isEmpty ? NEHotspotConfiguration(ssid: ssid)
+            : NEHotspotConfiguration(ssid: ssid, passphrase: password, isWEP: false)
         config.joinOnce = false
         do {
             try await NEHotspotConfigurationManager.shared.apply(config)

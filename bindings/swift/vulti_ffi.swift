@@ -3693,8 +3693,8 @@ public protocol UnlockedVaultProtocol: AnyObject, Sendable {
      * Call on the DECOY vault's session (from `open_decoy`), with the decoy
      * vault and its log: makes the decoy hold exactly `wanted` (the real
      * vault's entries chosen for it), adding, updating and deleting as
-     * needed. Logins and items are copied; files, and the quick flag, are
-     * never copied; the decoy vault's
+     * needed. Logins and items are copied; files (and so an item's
+     * `photos` link), and the quick flag, are never copied; the decoy vault's
      * own decoy record is kept. Pass the real vault's device records too
      * (`device_entry` of each `VaultContents.devices`), so the decoy shows
      * the same devices and sync times. Returns true if the log changed;
@@ -3935,8 +3935,8 @@ open func memberSaveAllowed(sealed: Data, entries: [Entry], shared: SharedState)
      * Call on the DECOY vault's session (from `open_decoy`), with the decoy
      * vault and its log: makes the decoy hold exactly `wanted` (the real
      * vault's entries chosen for it), adding, updating and deleting as
-     * needed. Logins and items are copied; files, and the quick flag, are
-     * never copied; the decoy vault's
+     * needed. Logins and items are copied; files (and so an item's
+     * `photos` link), and the quick flag, are never copied; the decoy vault's
      * own decoy record is kept. Pass the real vault's device records too
      * (`device_entry` of each `VaultContents.devices`), so the decoy shows
      * the same devices and sync times. Returns true if the log changed;
@@ -6644,6 +6644,10 @@ public struct ItemField: Equatable, Hashable {
      * When not empty, the value is one of these: offer a picker.
      */
     public var choices: [String]
+    /**
+     * A date, stored as YYYY-MM-DD: offer a date picker (and a way to clear it).
+     */
+    public var date: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -6662,13 +6666,17 @@ public struct ItemField: Equatable, Hashable {
          */hint: String, 
         /**
          * When not empty, the value is one of these: offer a picker.
-         */choices: [String]) {
+         */choices: [String], 
+        /**
+         * A date, stored as YYYY-MM-DD: offer a date picker (and a way to clear it).
+         */date: Bool) {
         self.key = key
         self.label = label
         self.secret = secret
         self.multiline = multiline
         self.hint = hint
         self.choices = choices
+        self.date = date
     }
 
     
@@ -6692,7 +6700,8 @@ public struct FfiConverterTypeItemField: FfiConverterRustBuffer {
                 secret: FfiConverterBool.read(from: &buf), 
                 multiline: FfiConverterBool.read(from: &buf), 
                 hint: FfiConverterString.read(from: &buf), 
-                choices: FfiConverterSequenceString.read(from: &buf)
+                choices: FfiConverterSequenceString.read(from: &buf), 
+                date: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -6703,6 +6712,7 @@ public struct FfiConverterTypeItemField: FfiConverterRustBuffer {
         FfiConverterBool.write(value.multiline, into: &buf)
         FfiConverterString.write(value.hint, into: &buf)
         FfiConverterSequenceString.write(value.choices, into: &buf)
+        FfiConverterBool.write(value.date, into: &buf)
     }
 }
 
@@ -11719,6 +11729,48 @@ public func generatePassword(style: PasswordStyle)throws  -> String  {
 })
 }
 /**
+ * An ID from a barcode's text: a US or Canadian driver's licence's PDF417
+ * (AAMVA). `None` for any other code.
+ */
+public func idFromBarcode(text: String) -> Item?  {
+    return try!  FfiConverterOptionTypeItem.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_id_from_barcode(
+        FfiConverterString.lower(text),uniffiCallStatus
+    )
+})
+}
+/**
+ * An ID from a card's printed text (its text reader's lines, top to
+ * bottom, front and back): a Medicare card, a driver's licence with no
+ * barcode the app reads (Australia and others), or another card's labelled
+ * number and expiry. The name is read from the front only. `None` when
+ * nothing is found.
+ */
+public func idFromPrintedText(front: [String], back: [String]) -> Item?  {
+    return try!  FfiConverterOptionTypeItem.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_id_from_printed_text(
+        FfiConverterSequenceString.lower(front),
+        FfiConverterSequenceString.lower(back),uniffiCallStatus
+    )
+})
+}
+/**
+ * An ID from the text lines read off a photo of it (any order, with the
+ * rest of the page): its machine-readable zone (passport, ID card), when
+ * one passes its check digits. Fills Kind, Name, Number, Issuer and
+ * Expires; nothing else.
+ */
+public func idFromText(lines: [String]) -> Item?  {
+    return try!  FfiConverterOptionTypeItem.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_id_from_text(
+        FfiConverterSequenceString.lower(lines),uniffiCallStatus
+    )
+})
+}
+/**
  * Whether scanned text is a Google Authenticator transfer code
  * (`otpauth-migration://`), to hand to `parse_code_transfer`.
  */
@@ -11765,6 +11817,31 @@ public func itemKinds() -> [ItemKind]  {
 })
 }
 /**
+ * The label of a photo kept with a card or an ID: an ID's own name from
+ * its fields ("JP Driver's licence NT photo"), else the item's title, then
+ * " photo".
+ */
+public func itemPhotoLabel(item: Item) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_item_photo_label(
+        FfiConverterTypeItem_lower(item),uniffiCallStatus
+    )
+})
+}
+/**
+ * A card's or ID's photos: the entry ids of its photo file entries, oldest
+ * first (the `photos` field, which no form shows).
+ */
+public func itemPhotos(item: Item) -> [String]  {
+    return try!  FfiConverterSequenceString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_item_photos(
+        FfiConverterTypeItem_lower(item),uniffiCallStatus
+    )
+})
+}
+/**
  * The lowercased text search looks in: title, kind name and non-secret
  * fields. Never a secret.
  */
@@ -11785,6 +11862,18 @@ public func itemTitle(item: Item) -> String  {
         uniffiCallStatus in
     uniffi_vulti_ffi_fn_func_item_title(
         FfiConverterTypeItem_lower(item),uniffiCallStatus
+    )
+})
+}
+/**
+ * The item with these photos (an empty list removes the field).
+ */
+public func itemWithPhotos(item: Item, ids: [String]) -> Item  {
+    return try!  FfiConverterTypeItem_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_item_with_photos(
+        FfiConverterTypeItem_lower(item),
+        FfiConverterSequenceString.lower(ids),uniffiCallStatus
     )
 })
 }
@@ -12814,6 +12903,15 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_generate_password() != 1495) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_func_id_from_barcode() != 10345) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_id_from_printed_text() != 52571) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_id_from_text() != 48321) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_func_is_code_transfer() != 2629) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -12826,10 +12924,19 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_item_kinds() != 40451) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_func_item_photo_label() != 28476) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_item_photos() != 24490) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_func_item_search_text() != 50001) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_item_title() != 28386) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_item_with_photos() != 52022) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_label_menu() != 9922) {
@@ -13213,7 +13320,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_method_unlockedvault_member_save_allowed() != 49446) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_method_unlockedvault_mirror() != 4184) {
+    if (uniffi_vulti_ffi_checksum_method_unlockedvault_mirror() != 18030) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_unlockedvault_open_activity_box() != 52273) {

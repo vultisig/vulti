@@ -1116,8 +1116,7 @@ struct FoundItemView: View {
         joining = true
         joinNote = nil
         Task {
-            let note = await WifiJoin.join(ssid: item.fields["ssid"] ?? "", password: item.fields["password"] ?? "",
-                                           security: item.fields["security"] ?? "WPA")
+            let note = await WifiJoin.join(ssid: item.fields["ssid"] ?? "", password: item.fields["password"] ?? "")
             joining = false
             joinNote = note
         }

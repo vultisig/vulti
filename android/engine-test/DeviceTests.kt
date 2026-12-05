@@ -1359,7 +1359,7 @@ fun recentSyncTest(net: LocalNet) {
     check(a.quick.find("nab visa").singleOrNull()?.recent == true, "cards: a locked Get marks the card opened")
     // IDs, Wi-Fi, notes and SSH keys (SPEC.md 6.25).
     Thread.sleep(2_200)
-    a.vault!!.addItem("wifi", "Home", mapOf("ssid" to "HomeNet", "password" to "w1f1", "security" to "WPA"), "")
+    a.vault!!.addItem("wifi", "Home", mapOf("ssid" to "HomeNet", "password" to "w1f1"), "")
     a.vault!!.addItem("ssh", "Server", mapOf("private_key" to "-----BEGIN OPENSSH PRIVATE KEY-----x", "public_key" to "ssh-ed25519 AAAA"), "")
     a.biometrics()
     a.quick.noteEntries(a.vault!!.vaultBytes, a.entries(), a.vault)

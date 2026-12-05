@@ -51,6 +51,14 @@
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:supportsRtl="true"
         android:theme="@style/Theme.Vulti">
+        <!-- ONNX Runtime (Scan card / Scan ID text reading) ships a telemetry
+             starter that sends usage events to Microsoft: removed, so nothing
+             of it runs (PaddleOcr also turns its telemetry off). -->
+        <provider
+            android:name="ai.onnxruntime.TelemetryInitializer"
+            android:authorities="${applicationId}.onnxruntime_telemetry_initializer"
+            tools:node="remove" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

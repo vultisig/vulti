@@ -21,8 +21,6 @@ android {
         versionName = "1.0"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
-    // Scan card's Tesseract model is read by size and copied out once: kept uncompressed.
-    androidResources { noCompress += "traineddata" }
 
     // The upload key is not in git: android/keystore.properties (ignored) or
     // the VULTI_UPLOAD_* environment variables name it. Without either, the
@@ -84,9 +82,9 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.4.2")
     implementation("androidx.camera:camera-view:1.4.2")
     implementation("com.google.zxing:core:3.5.3")
-    // Scan card: Tesseract on the device (Apache-2.0), with the tessdata_fast
-    // English model in assets/tessdata. No network, no metrics.
-    implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
+    // Scan card and Scan ID: PaddleOCR's PP-OCRv3 English models (assets/ocr)
+    // run by ONNX Runtime on the device (MIT). No network, no metrics.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
     // Passkey provider (Credential Manager). Not credentials-play-services-auth: no Play services.
     implementation("androidx.credentials:credentials:1.6.0")
 

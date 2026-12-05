@@ -1193,6 +1193,21 @@ RustBuffer uniffi_vulti_ffi_fn_func_folder_path(RustBuffer folder, RustCallStatu
 RustBuffer uniffi_vulti_ffi_fn_func_generate_password(RustBuffer style, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ID_FROM_BARCODE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ID_FROM_BARCODE
+RustBuffer uniffi_vulti_ffi_fn_func_id_from_barcode(RustBuffer text, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ID_FROM_PRINTED_TEXT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ID_FROM_PRINTED_TEXT
+RustBuffer uniffi_vulti_ffi_fn_func_id_from_printed_text(RustBuffer front, RustBuffer back, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ID_FROM_TEXT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ID_FROM_TEXT
+RustBuffer uniffi_vulti_ffi_fn_func_id_from_text(RustBuffer lines, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_IS_CODE_TRANSFER
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_IS_CODE_TRANSFER
 int8_t uniffi_vulti_ffi_fn_func_is_code_transfer(RustBuffer text, RustCallStatus *_Nonnull out_status
@@ -1214,6 +1229,16 @@ RustBuffer uniffi_vulti_ffi_fn_func_item_kinds(RustCallStatus *_Nonnull out_stat
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ITEM_PHOTO_LABEL
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ITEM_PHOTO_LABEL
+RustBuffer uniffi_vulti_ffi_fn_func_item_photo_label(RustBuffer item, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ITEM_PHOTOS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ITEM_PHOTOS
+RustBuffer uniffi_vulti_ffi_fn_func_item_photos(RustBuffer item, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ITEM_SEARCH_TEXT
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ITEM_SEARCH_TEXT
 RustBuffer uniffi_vulti_ffi_fn_func_item_search_text(RustBuffer item, RustCallStatus *_Nonnull out_status
@@ -1222,6 +1247,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_item_search_text(RustBuffer item, RustCallSt
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ITEM_TITLE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ITEM_TITLE
 RustBuffer uniffi_vulti_ffi_fn_func_item_title(RustBuffer item, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ITEM_WITH_PHOTOS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ITEM_WITH_PHOTOS
+RustBuffer uniffi_vulti_ffi_fn_func_item_with_photos(RustBuffer item, RustBuffer ids, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_LABEL_MENU
@@ -2030,6 +2060,24 @@ uint16_t uniffi_vulti_ffi_checksum_func_generate_password(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ID_FROM_BARCODE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ID_FROM_BARCODE
+uint16_t uniffi_vulti_ffi_checksum_func_id_from_barcode(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ID_FROM_PRINTED_TEXT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ID_FROM_PRINTED_TEXT
+uint16_t uniffi_vulti_ffi_checksum_func_id_from_printed_text(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ID_FROM_TEXT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ID_FROM_TEXT
+uint16_t uniffi_vulti_ffi_checksum_func_id_from_text(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_IS_CODE_TRANSFER
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_IS_CODE_TRANSFER
 uint16_t uniffi_vulti_ffi_checksum_func_is_code_transfer(void
@@ -2054,6 +2102,18 @@ uint16_t uniffi_vulti_ffi_checksum_func_item_kinds(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ITEM_PHOTO_LABEL
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ITEM_PHOTO_LABEL
+uint16_t uniffi_vulti_ffi_checksum_func_item_photo_label(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ITEM_PHOTOS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ITEM_PHOTOS
+uint16_t uniffi_vulti_ffi_checksum_func_item_photos(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ITEM_SEARCH_TEXT
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ITEM_SEARCH_TEXT
 uint16_t uniffi_vulti_ffi_checksum_func_item_search_text(void
@@ -2063,6 +2123,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_item_search_text(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ITEM_TITLE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ITEM_TITLE
 uint16_t uniffi_vulti_ffi_checksum_func_item_title(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ITEM_WITH_PHOTOS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ITEM_WITH_PHOTOS
+uint16_t uniffi_vulti_ffi_checksum_func_item_with_photos(void
     
 );
 #endif

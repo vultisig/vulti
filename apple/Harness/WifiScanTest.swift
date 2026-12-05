@@ -5,11 +5,11 @@ import Foundation
 enum WifiScanTest {
     static func run() {
         let home = WifiScan.read(#"WIFI:T:WPA;S:Home\;5G;P:pa\:ss;;"#)
-        check(home == WifiScan.Found(title: "Home;5G", fields: ["ssid": "Home;5G", "password": "pa:ss", "security": "WPA"]),
+        check(home == WifiScan.Found(title: "Home;5G", fields: ["ssid": "Home;5G", "password": "pa:ss"]),
               "wifi scan: a router's code, with escapes")
-        check(WifiScan.read("wifi:P:pw123;S:Office;T:SAE;H:true;;")?.fields == ["ssid": "Office", "password": "pw123", "security": "WPA"],
+        check(WifiScan.read("wifi:P:pw123;S:Office;T:SAE;H:true;;")?.fields == ["ssid": "Office", "password": "pw123"],
               "wifi scan: a phone's Share Wi-Fi code (any order, lower case, WPA3)")
-        check(WifiScan.read("WIFI:S:Cafe;T:nopass;;")?.fields == ["ssid": "Cafe", "password": "", "security": "None"],
+        check(WifiScan.read("WIFI:S:Cafe;T:nopass;;")?.fields == ["ssid": "Cafe", "password": ""],
               "wifi scan: an open network, with an empty password")
         check(WifiScan.read("https://example.com") == nil && WifiScan.read("otpauth://totp/x?secret=AAAA") == nil
               && WifiScan.read("WIFI:T:WPA;P:x;;") == nil, "wifi scan: other codes, and one with no network name, are not Wi-Fi codes")

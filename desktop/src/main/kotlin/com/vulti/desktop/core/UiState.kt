@@ -804,6 +804,16 @@ interface DesktopActions {
     fun notePicture(id: String, done: (ByteArray?) -> Unit) { done(null) }
     /** A picture picked for a note: only its pixels kept, sealed in Note pictures; [done] gets its file entry's id. */
     fun addNotePicture(file: java.nio.file.Path, done: (String) -> Unit) {}
+    /**
+     * Save on a card's or ID's form, with its photos: [kept], the entry ids of
+     * the photos it had and still has; [added], the new ones (cleaned JPEGs),
+     * each saved first as a photo file entry in "Scans". A photo it had and
+     * no longer keeps is deleted.
+     */
+    fun saveItemPhotos(id: String?, kind: String, title: String, fields: Map<String, String>, notes: String,
+                       kept: List<String>, added: List<ByteArray>) = saveItem(id, kind, title, fields, notes)
+    /** A photo file entry's bytes, for its thumbnail; [done] gets null when it is not on this computer. */
+    fun photoBytes(id: String, done: (ByteArray?) -> Unit) { done(null) }
     /** Open site, Change password on site: [url] (`openSiteUrl`) in the default browser. */
     fun openSite(url: String)
 
@@ -990,7 +1000,7 @@ interface DesktopActions {
     /** The banner's End: the agent's access ends now; open rotations stay pending saves. */
     fun endAgent() {}
     /** Join on a Wi-Fi item: adds the network to this computer and connects. */
-    fun joinWifi(ssid: String, password: String, security: String) {}
+    fun joinWifi(ssid: String, password: String) {}
     /** Take Photo from the + menu: the camera screen. */
     fun startPhoto() {}
     /** The shutter: the camera's current frame, as a photo, to the file form. */
@@ -1082,6 +1092,13 @@ const val DELETE_LINE = "Your other two devices keep the vault."
 const val DELETE_LINE_TWO = "Your other device keeps the vault."
 /** Delete on a file or an item (confirm). */
 const val DELETES_EVERYWHERE = "Deletes it from all your devices"
+const val DELETES_WITH_PHOTOS = "Deletes it and its photos from all your devices"
+/** A card's or ID's `photos` field (core `item::PHOTOS`): the entry ids of its photo file entries. No form shows it. */
+const val PHOTOS = "photos"
+/** The folder a card's or ID's photos are saved in. */
+const val SCANS = "Scans"
+/** The most photos a card or ID keeps. */
+const val MAX_ITEM_PHOTOS = 4
 
 /** Settings, Add device: [ADD_DEVICE_LINE], or in a two-device vault [ADD_DEVICE_LINE_TWO]. */
 fun addDeviceLine(twoDevices: Boolean, oneDevice: Boolean = false) = if (oneDevice) ADD_DEVICE_LINE_ONE else if (twoDevices) ADD_DEVICE_LINE_TWO else ADD_DEVICE_LINE

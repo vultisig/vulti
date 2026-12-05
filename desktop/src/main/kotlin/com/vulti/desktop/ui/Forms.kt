@@ -1,6 +1,7 @@
 // The forms: a login (locked Add and Edit; unlocked "+", Edit, a browser's
 // Save), with Generate password and its strength; a card, ID, Wi-Fi network
-// (Scan: a join code in a picture), note or SSH key; a file (Label, Notes); the one-time code typed in by hand.
+// (Scan: a join code in a picture; Scan ID and a card's Add photo, with the
+// photos kept), note or SSH key; a file (Label, Notes); the one-time code typed in by hand.
 package com.vulti.desktop.ui
 
 import androidx.compose.foundation.clickable
@@ -8,6 +9,25 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,6 +59,11 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.vulti.desktop.core.DesktopActions
+import com.vulti.desktop.core.MAX_ITEM_PHOTOS
+import com.vulti.desktop.core.PHOTOS
+import com.vulti.desktop.core.photoJpeg
+import com.vulti.desktop.core.photoThumb
+import com.vulti.desktop.core.readPicture
 import com.vulti.desktop.core.QrCodes
 import com.vulti.desktop.core.Screen
 import com.vulti.desktop.core.TOO_LARGE
@@ -53,6 +78,28 @@ import uniffi.vulti_ffi.Totp
 import uniffi.vulti_ffi.parseOtpauth
 import uniffi.vulti_ffi.totpFromSecret
 import uniffi.vulti_ffi.wifiFromQr
+import uniffi.vulti_ffi.idFromBarcode
+import uniffi.vulti_ffi.itemPhotos
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /**
  * Add and Edit of a login. Locked ([Screen.AddLocked]): Site, Username,
@@ -286,8 +333,8 @@ fun FileForm(key: Screen, old: Entry?, name: String, size: Long, tooLarge: Boole
 
 /**
  * Add ("+" with a kind) or Edit an item: Name (a note's Title), the kind's
- * fields in order (secrets hidden until revealed; a choice as a menu), Notes
- * (a note's Text). Fields this version does not know are kept by the engine.
+ * fields in order (secrets hidden until revealed; a choice as a menu; a date
+ * with the date picker), Notes (a note's Text). Fields this version does not know are kept by the engine.
  */
 @Composable
 fun ItemForm(key: Screen, old: Entry?, kindName: String, formError: String?, a: DesktopActions, locked: Boolean = false) {
@@ -298,21 +345,84 @@ fun ItemForm(key: Screen, old: Entry?, kindName: String, formError: String?, a: 
     val values = remember(key) {
         mutableStateMapOf<String, String>().apply {
             old?.item?.fields?.let { putAll(it) }
+            remove(PHOTOS) // kept apart, below
             kind?.fields?.forEach { f -> if (f.choices.isNotEmpty() && this[f.key] == null) this[f.key] = f.choices.first() }
         }
     }
     val revealed = remember(key) { mutableStateMapOf<String, Boolean>() }
     var scanNote by remember(key) { mutableStateOf<String?>(null) }
     val env = LocalEnv.current
-    val canSave = kind != null && Items.canSave(title, values, notes)
+    // A card's or ID's photos (unlocked only; the locked Add drops them): those it
+    // has (entry ids) and those taken here (cleaned JPEGs, in memory until Save).
+    val keepsPhotos = (kindName == "card" || kindName == "identity") && !locked
+    val kept = remember(key) { mutableStateListOf<String>().apply { if (keepsPhotos) old?.item?.let { addAll(itemPhotos(it)) } } }
+    val added = remember(key) { mutableStateListOf<ByteArray>() }
+    val room = kept.size + added.size < MAX_ITEM_PHOTOS
+    var reading by remember(key) { mutableStateOf(false) }
+    // The photo the gallery shows (kept first, then those taken here); null when closed.
+    var gallery by remember(key) { mutableStateOf<Int?>(null) }
+    val scope = rememberCoroutineScope()
+    val canSave = kind != null && Items.canSave(title, values, notes) && !reading
     // [locked]: the locked home's Add; Save goes into the main vault's inbox.
-    val save = { if (canSave) { if (locked) a.saveLockedItem(kindName, title, values.toMap(), notes) else a.saveItem(old?.id, kindName, title, values.toMap(), notes) } }
+    val save = {
+        if (canSave) when {
+            locked -> a.saveLockedItem(kindName, title, values.toMap(), notes)
+            keepsPhotos -> a.saveItemPhotos(old?.id, kindName, title, values.toMap(), notes, kept.toList(), added.toList())
+            else -> a.saveItem(old?.id, kindName, title, values.toMap(), notes)
+        }
+    }
     BarPage(
         title = if (old != null) "Edit" else kind?.name ?: "Add",
         leading = { CloseButton { a.back() } },
         actions = { Small("Save", save, Modifier.padding(end = 4.dp).testTag("save"), enabled = canSave) },
     ) {
         ScrollBody {
+            // Scan ID: a picture of the back of a licence, its barcode read here (no text reader on
+            // Windows and Linux). Add photo on a card: the photo is kept, nothing is read.
+            if (kindName == "identity" || (kindName == "card" && keepsPhotos)) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val isId = kindName == "identity"
+                OutlinedButton(
+                    onClick = {
+                        scanNote = null
+                        env.openFile("Choose image", picture = true)?.let { file ->
+                            reading = true
+                            val keep = keepsPhotos && room
+                            scope.launch {
+                                val scan = withContext(Dispatchers.Default) { if (isId) idInPicture(file, keep) else photoInPicture(file) }
+                                reading = false
+                                scan.id?.let {
+                                    values.putAll(it.fields)
+                                    // An empty Name gets the scan's: "John Driver's licence CA".
+                                    if (title.isBlank() && it.title.isNotBlank()) title = it.title
+                                }
+                                scan.photo?.let { if (kept.size + added.size < MAX_ITEM_PHOTOS) added += it }
+                                scanNote = when {
+                                    isId -> if (scan.id != null) ID_READ else NO_ID
+                                    scan.photo == null -> NOT_A_PICTURE
+                                    else -> null
+                                }
+                            }
+                        }
+                    },
+                    enabled = !reading && (isId || room),
+                    modifier = Modifier.fillMaxWidth().testTag(if (isId) "scan-id" else "add-photo"),
+                ) {
+                    Icon(Icons.Camera, contentDescription = null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (isId) "Scan ID" else "Add photo")
+                }
+                scanNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+            if (kept.isNotEmpty() || added.isNotEmpty()) PhotosRow {
+                kept.toList().forEachIndexed { i, id ->
+                    PhotoTile(id, "Photo", load = { photoOf(a, id) }, onRemove = { kept.remove(id) }, tag = "photo-$id",
+                        onClick = { gallery = i })
+                }
+                added.toList().forEachIndexed { i, jpeg ->
+                    PhotoTile(jpeg, "New photo ${i + 1}", load = { photoThumb(jpeg, THUMB_PX) }, onRemove = { added.removeAt(i) }, tag = "photo-new-$i",
+                        onClick = { gallery = kept.size + i })
+                }
+            }
             if (kindName == "wifi") Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 OutlinedButton(
                     onClick = {
@@ -339,6 +449,8 @@ fun ItemForm(key: Screen, old: Entry?, kindName: String, formError: String?, a: 
                 val value = values[f.key] ?: ""
                 if (f.choices.isNotEmpty()) {
                     ChoiceField(f.label, value, f.choices) { values[f.key] = it }
+                } else if (f.date) {
+                    DateField(f.label, value, tag = "field-${f.key}") { values[f.key] = it }
                 } else {
                     val shown = !f.secret || revealed[f.key] == true
                     OutlinedTextField(
@@ -362,9 +474,206 @@ fun ItemForm(key: Screen, old: Entry?, kindName: String, formError: String?, a: 
                 minLines = if (isNote) 6 else 3, maxLines = if (isNote) 20 else 8, modifier = Modifier.fillMaxWidth().testTag("notes"))
         }
     }
+    gallery?.let { start ->
+        val keptNow = kept.toList()
+        val addedNow = added.toList()
+        val count = keptNow.size + addedNow.size
+        if (start < count) PhotoGallery(count, start, photoLabels(kindName, count), onClose = { gallery = null }) { i ->
+            if (i < keptNow.size) photoFull(a, keptNow[i]) else photoThumb(addedNow[i - keptNow.size], FULL_PX)
+        }
+    }
 }
 
 internal const val NOT_WIFI = "That isn't a Wi-Fi code."
+internal const val NO_ID = "Couldn't read the ID. Type it in instead."
+internal const val ID_READ = "Check the details"
+internal const val NOT_A_PICTURE = "That file could not be read"
+
+/** What Scan ID or Add photo got from a picture: the ID read from it, and the photo to keep (cleaned). */
+internal class PictureScan(val id: Item?, val photo: ByteArray?)
+
+/**
+ * Scan ID: the ID in the PDF417 barcode of the picture at [file] (the back
+ * of a US or Canadian licence, core idFromBarcode), and, when [keep], the
+ * picture as a photo to keep: re-encoded, no metadata. A picture with no
+ * barcode that reads still gives its photo.
+ */
+internal fun idInPicture(file: Path, keep: Boolean): PictureScan {
+    val img = readPicture(file) ?: return PictureScan(null, null)
+    val id = QrCodes.decodePdf417(img)?.let { idFromBarcode(it) }
+    val photo = if (keep) try { photoJpeg(img) } catch (e: Exception) { null } else null
+    return PictureScan(id, photo)
+}
+
+/** Add photo on a card: the picture at [file] as a photo to keep, nothing read. */
+internal fun photoInPicture(file: Path): PictureScan =
+    PictureScan(null, readPicture(file)?.let { try { photoJpeg(it) } catch (e: Exception) { null } })
+
+/** A photo file entry's thumbnail, read on the io thread; null when it is not on this computer. */
+internal suspend fun photoOf(a: DesktopActions, id: String): java.awt.image.BufferedImage? {
+    val bytes = suspendCoroutine<ByteArray?> { c -> a.photoBytes(id) { c.resume(it) } } ?: return null
+    return photoThumb(bytes, THUMB_PX)
+}
+
+/** "Photos" over a row of thumbnails: a card's or ID's, on its form and its detail. */
+@Composable
+internal fun PhotosRow(tiles: @Composable () -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Text("Photos", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 4.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { tiles() }
+}
+
+/** A photo's thumbnail; [onClick] opens it, [onRemove] (the form) puts a remove button in its corner. */
+@Composable
+internal fun PhotoTile(key: Any, label: String, load: suspend () -> java.awt.image.BufferedImage?, tag: String,
+                       onClick: (() -> Unit)? = null, onRemove: (() -> Unit)? = null) {
+    val thumb by produceState<ImageBitmap?>(null, key) {
+        value = withContext(Dispatchers.Default) { try { load()?.toComposeImageBitmap() } catch (e: Exception) { null } }
+    }
+    Box(Modifier.size(THUMB_DP.dp)) {
+        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .then(if (onClick != null) Modifier.clickable(onClickLabel = "Open") { onClick() } else Modifier)
+            .semantics { contentDescription = label }.testTag(tag)) {
+            thumb?.let { Image(it, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, filterQuality = FilterQuality.Medium) }
+        }
+        if (onRemove != null) Box(Modifier.align(Alignment.TopEnd).padding(2.dp).size(22.dp).clip(CircleShape)
+            .background(MaterialTheme.colorScheme.inverseSurface).clickable(onClickLabel = "Remove photo") { onRemove() }
+            .testTag("$tag-remove"), contentAlignment = Alignment.Center) {
+            Icon(Icons.Close, contentDescription = "Remove photo", Modifier.size(14.dp), tint = MaterialTheme.colorScheme.inverseOnSurface)
+        }
+    }
+}
+
+private const val THUMB_DP = 72
+/** A thumbnail's longest side in pixels: twice its size on screen. */
+private const val THUMB_PX = 2 * THUMB_DP
+/** The gallery's longest side in pixels: enough for a full window, kept in memory only. */
+private const val FULL_PX = 2400
+
+/** A photo file entry for the gallery, decrypted into memory (never to disk); null when it is not on this computer. */
+internal suspend fun photoFull(a: DesktopActions, id: String): java.awt.image.BufferedImage? {
+    val bytes = suspendCoroutine<ByteArray?> { c -> a.photoBytes(id) { c.resume(it) } } ?: return null
+    return photoThumb(bytes, FULL_PX)
+}
+
+/** The gallery's names for an item's photos: "Front" and "Back" for an ID's two (Scan ID); else none, only the count. */
+internal fun photoLabels(kind: String, count: Int): List<String>? =
+    if (kind == "identity" && count == 2) listOf("Front", "Back") else null
+
+/**
+ * An item's photos over the whole window, on dark: the one at [start] fitted,
+ * Previous and Next (and the arrow keys) through them in order, "1 of 2" and
+ * its label ([labels], when given), Esc or Close to close. [load] gives photo
+ * i, in memory only.
+ */
+@Composable
+internal fun PhotoGallery(count: Int, start: Int, labels: List<String>?, onClose: () -> Unit,
+                          load: suspend (Int) -> java.awt.image.BufferedImage?) {
+    var at by remember { mutableStateOf(start.coerceIn(0, count - 1)) }
+    val focus = remember { FocusRequester() }
+    // (loaded, picture) for the photo at [at].
+    val shown by produceState<Pair<Boolean, ImageBitmap?>>(false to null, at) {
+        value = false to null
+        value = true to withContext(Dispatchers.Default) { try { load(at)?.toComposeImageBitmap() } catch (e: Exception) { null } }
+    }
+    // Focus stays on the gallery, so the keys keep working after an arrow is clicked (and disabled at an end).
+    fun move(by: Int) { at = (at + by).coerceIn(0, count - 1); try { focus.requestFocus() } catch (_: Exception) {} }
+    Box(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.92f))
+            // Clicks stop here (without merging what it shows into one node).
+            .pointerInput(Unit) { detectTapGestures {} }
+            .onPreviewKeyEvent { e ->
+                if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (e.key) {
+                    Key.Escape -> { onClose(); true }
+                    Key.DirectionLeft -> { move(-1); true }
+                    Key.DirectionRight -> { move(1); true }
+                    else -> false
+                }
+            }
+            .focusRequester(focus).focusable().testTag("gallery"),
+    ) {
+        val (loaded, bitmap) = shown
+        Box(Modifier.fillMaxSize().padding(horizontal = 72.dp, vertical = 64.dp), contentAlignment = Alignment.Center) {
+            when {
+                bitmap != null -> Image(bitmap, contentDescription = labels?.getOrNull(at) ?: "Photo ${at + 1}",
+                    Modifier.fillMaxSize().testTag("gallery-photo-$at"), contentScale = ContentScale.Fit, filterQuality = FilterQuality.Medium)
+                loaded -> Text("This photo is not on this device", color = Color.White.copy(alpha = 0.8f),
+                    modifier = Modifier.testTag("gallery-photo-$at"))
+            }
+        }
+        Column(Modifier.align(Alignment.TopCenter).padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            labels?.getOrNull(at)?.let { Text(it, color = Color.White, style = MaterialTheme.typography.titleMedium) }
+            Text("${at + 1} of $count", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.testTag("gallery-count"))
+        }
+        IconButton(onClick = onClose, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).testTag("gallery-close")) {
+            Icon(Icons.Close, contentDescription = "Close", tint = Color.White)
+        }
+        if (count > 1) {
+            IconButton(onClick = { move(-1) }, enabled = at > 0,
+                modifier = Modifier.align(Alignment.CenterStart).padding(12.dp).testTag("gallery-previous")) {
+                Icon(Icons.ChevronLeft, contentDescription = "Previous photo", Modifier.size(36.dp),
+                    tint = Color.White.copy(alpha = if (at > 0) 1f else 0.3f))
+            }
+            IconButton(onClick = { move(1) }, enabled = at < count - 1,
+                modifier = Modifier.align(Alignment.CenterEnd).padding(12.dp).testTag("gallery-next")) {
+                Icon(Icons.ChevronRight, contentDescription = "Next photo", Modifier.size(36.dp),
+                    tint = Color.White.copy(alpha = if (at < count - 1) 1f else 0.3f))
+            }
+        }
+    }
+    FocusOnShow(focus)
+}
+
+/** A date as stored (YYYY-MM-DD), or null when [text] is not one. */
+private fun storedDate(text: String): LocalDate? =
+    if (Regex("\\d{4}-\\d{2}-\\d{2}").matches(text)) try { LocalDate.parse(text) } catch (e: Exception) { null } else null
+
+/** A date field's value for reading: "8 Jul 2031", or the text as it is when it is not a YYYY-MM-DD date. */
+internal fun readableDate(text: String): String =
+    storedDate(text)?.format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)) ?: text
+
+/**
+ * A date field (an ID's Date of birth, Issued, Expires): the value for
+ * reading, not typed into; a click opens the date picker at the value or
+ * today, OK stores YYYY-MM-DD and Cancel leaves it. A value has a clear
+ * button, since dates are optional.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DateField(label: String, value: String, tag: String, onChange: (String) -> Unit) {
+    var picking by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth()) {
+        OutlinedTextField(
+            value = readableDate(value), onValueChange = {}, readOnly = true, label = { Text(label) }, singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            trailingIcon = if (value.isEmpty()) null else ({
+                IconButton(onClick = { onChange("") }, modifier = Modifier.testTag("$tag-clear")) {
+                    Icon(Icons.Close, contentDescription = "Clear ${label.lowercase()}")
+                }
+            }),
+        )
+        // The whole field opens the picker, but for its clear button.
+        Box(Modifier.matchParentSize().padding(top = 8.dp, end = if (value.isEmpty()) 0.dp else 48.dp)
+            .clickable(onClickLabel = "Choose date") { picking = true }.testTag(tag))
+    }
+    if (picking) {
+        val zone = ZoneOffset.UTC
+        val start = (storedDate(value) ?: LocalDate.now()).atStartOfDay(zone).toInstant().toEpochMilli()
+        val picker = rememberDatePickerState(initialSelectedDateMillis = start)
+        DatePickerDialog(
+            onDismissRequest = { picking = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    picker.selectedDateMillis?.let { onChange(Instant.ofEpochMilli(it).atZone(zone).toLocalDate().toString()) }
+                    picking = false
+                }, modifier = Modifier.testTag("date-ok")) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { picking = false }, modifier = Modifier.testTag("date-cancel")) { Text("Cancel") } },
+        ) { DatePicker(picker) }
+    }
+}
 internal const val NO_CODE = "No code in that image"
 
 /**

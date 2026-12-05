@@ -544,7 +544,7 @@ fun WifiButtons(fields: Map<String, String>, a: DesktopActions, showQr: () -> Un
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Secondary("Show QR", showQr, icon = Icons.QrScan)
             if (join != null && ssid.isNotEmpty()) {
-                Secondary("Join", { a.joinWifi(ssid, fields["password"].orEmpty(), fields["security"] ?: "WPA") }, Modifier.testTag("joinWifi"),
+                Secondary("Join", { a.joinWifi(ssid, fields["password"].orEmpty()) }, Modifier.testTag("joinWifi"),
                     enabled = join.line?.startsWith("Joining") != true, icon = Icons.Wifi)
             }
         }

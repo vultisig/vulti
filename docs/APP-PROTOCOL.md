@@ -1087,8 +1087,8 @@ a login, and needs no new message.
   | kind | name | fields (key: label; **secret**) |
   |---|---|---|
   | `card` | Card | `cardholder`, **`number`**, `expiry` (MM/YY), **`cvv`**, **`pin`** |
-  | `identity` | ID | `document` (Passport, driver's licence...), `name`, `number`, `issuer` (issuer or country), `issued`, `expires` (YYYY-MM-DD) |
-  | `wifi` | Wi-Fi | `ssid` (network name), **`password`**, `security` (one of `WPA`, `WEP`, `None`) |
+  | `identity` | ID | `document` (Passport, driver's licence...), `name`, `birth`, `number`, `issuer` (issuer or country), `issued`, `expires` (dates YYYY-MM-DD, `ItemField.date`: a date picker) |
+  | `wifi` | Wi-Fi | `ssid` (network name), **`password`** (none: an open network) |
   | `note` | Secure note | none: the text is the entry's `notes` |
   | `ssh` | SSH key | **`private_key`** (several lines), `public_key` (several lines), **`passphrase`** |
 
@@ -1102,14 +1102,25 @@ a login, and needs no new message.
   every field whose key the kind does not list, and keep an item of a kind
   this version does not know unchanged (such an item can be shown by title
   and notes, and deleted, but not edited).
+- **Photos** (cards and IDs): the item field `photos` lists the entry
+  ids of photo file entries taken when it was scanned, comma separated,
+  oldest first (`itemPhotos` / `itemWithPhotos`). It is not one of the
+  kind's fields: no form shows it, search does not read it, and an older
+  app keeps it as any unknown field. The photos are ordinary file entries
+  (folder "Scans"), saved before the item that names them. Deleting the
+  item deletes them too; an id whose entry is gone is skipped. The decoy
+  copy of an item never carries it.
 - **Deleting**: the usual deletion marker, with `item = null`.
 - **Secrets** (the fields marked secret) are masked until revealed, copied
   as secrets (cleared from the clipboard after 60 s where the platform
   allows) and never searched. Search uses `itemSearchText(item)`: the
   title, the kind's name and the non-secret fields.
 - **Wi-Fi**: `wifiQr(item)` gives the join code
-  `WIFI:T:<WPA|WEP|nopass>;S:<ssid>;P:<password>;;` with `\ ; , : "`
-  escaped (no `P:` for an open network).
+  `WIFI:T:WPA;S:<ssid>;P:<password>;;` with `\ ; , : "` escaped, or
+  `WIFI:T:nopass;S:<ssid>;;` for one with no password (an open network).
+  No network type is kept: a password means WPA (WPA2 and WPA3 join from
+  it). An older item's `security` field is kept as any unknown field and
+  not read.
 - **Not while locked.** Items never go into the quick store
   (`QuickStore.rebuild` skips them), are never offered by Get, Fill or a
   locked Add, and a locked device's proposal that carries an `item` is

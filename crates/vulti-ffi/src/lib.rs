@@ -1047,6 +1047,8 @@ pub struct ItemField {
     pub hint: String,
     /// When not empty, the value is one of these: offer a picker.
     pub choices: Vec<String>,
+    /// A date, stored as YYYY-MM-DD: offer a date picker (and a way to clear it).
+    pub date: bool,
 }
 
 /// A kind of item and its fields, in form order.
@@ -1081,6 +1083,7 @@ pub fn item_kinds() -> Vec<ItemKind> {
                     multiline: f.multiline,
                     hint: f.hint.into(),
                     choices: f.choices.iter().map(|c| c.to_string()).collect(),
+                    date: f.date,
                 })
                 .collect(),
         })
@@ -1092,6 +1095,14 @@ pub fn item_kinds() -> Vec<ItemKind> {
 #[uniffi::export]
 pub fn item_title(item: Item) -> String {
     vulti_core::item::Item::from(item).display_title()
+}
+
+/// The label of a photo kept with a card or an ID: an ID's own name from
+/// its fields ("JP Driver's licence NT photo"), else the item's title, then
+/// " photo".
+#[uniffi::export]
+pub fn item_photo_label(item: Item) -> String {
+    vulti_core::item::Item::from(item).photo_label()
 }
 
 /// The lowercased text search looks in: title, kind name and non-secret
@@ -1113,6 +1124,45 @@ pub fn wifi_qr(item: Item) -> Option<String> {
 #[uniffi::export]
 pub fn wifi_from_qr(text: String) -> Option<Item> {
     vulti_core::item::Item::from_wifi_qr(&text).map(Item::from)
+}
+
+/// An ID from the text lines read off a photo of it (any order, with the
+/// rest of the page): its machine-readable zone (passport, ID card), when
+/// one passes its check digits. Fills Kind, Name, Number, Issuer and
+/// Expires; nothing else.
+#[uniffi::export]
+pub fn id_from_text(lines: Vec<String>) -> Option<Item> {
+    vulti_core::idscan::from_mrz_lines(&lines).map(Item::from)
+}
+
+/// An ID from a barcode's text: a US or Canadian driver's licence's PDF417
+/// (AAMVA). `None` for any other code.
+#[uniffi::export]
+pub fn id_from_barcode(text: String) -> Option<Item> {
+    vulti_core::idscan::from_aamva(&text).map(Item::from)
+}
+
+/// An ID from a card's printed text (its text reader's lines, top to
+/// bottom, front and back): a Medicare card, a driver's licence with no
+/// barcode the app reads (Australia and others), or another card's labelled
+/// number and expiry. The name is read from the front only. `None` when
+/// nothing is found.
+#[uniffi::export]
+pub fn id_from_printed_text(front: Vec<String>, back: Vec<String>) -> Option<Item> {
+    vulti_core::idscan::from_printed_text(&front, &back).map(Item::from)
+}
+
+/// A card's or ID's photos: the entry ids of its photo file entries, oldest
+/// first (the `photos` field, which no form shows).
+#[uniffi::export]
+pub fn item_photos(item: Item) -> Vec<String> {
+    vulti_core::item::Item::from(item).photos()
+}
+
+/// The item with these photos (an empty list removes the field).
+#[uniffi::export]
+pub fn item_with_photos(item: Item, ids: Vec<String>) -> Item {
+    Item::from(vulti_core::item::Item::from(item).with_photos(&ids))
 }
 
 /// What a file entry says about its file.
@@ -2324,8 +2374,8 @@ impl UnlockedVault {
     /// Call on the DECOY vault's session (from `open_decoy`), with the decoy
     /// vault and its log: makes the decoy hold exactly `wanted` (the real
     /// vault's entries chosen for it), adding, updating and deleting as
-    /// needed. Logins and items are copied; files, and the quick flag, are
-    /// never copied; the decoy vault's
+    /// needed. Logins and items are copied; files (and so an item's
+    /// `photos` link), and the quick flag, are never copied; the decoy vault's
     /// own decoy record is kept. Pass the real vault's device records too
     /// (`device_entry` of each `VaultContents.devices`), so the decoy shows
     /// the same devices and sync times. Returns true if the log changed;
@@ -2374,7 +2424,11 @@ impl UnlockedVault {
                 .filter(|w| !w.deleted && w.file.is_none() && device_of(&w.id).is_none())
             {
                 let old = have.iter().find(|e| e.id == w.id);
-                let item: Option<vulti_core::item::Item> = w.item.clone().map(Into::into);
+                // Files are not copied, so neither is a card's or ID's link to its photos.
+                let item: Option<vulti_core::item::Item> = w
+                    .item
+                    .clone()
+                    .map(|i| vulti_core::item::Item::from(i).with_photos(&[]));
                 let same = old.is_some_and(|e| {
                     e.host == w.host
                         && e.username == w.username

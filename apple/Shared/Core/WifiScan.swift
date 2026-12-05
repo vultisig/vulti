@@ -8,8 +8,8 @@ enum WifiScan {
     struct Found: Equatable {
         /// The network name, as the core titles it.
         var title: String
-        /// The Wi-Fi kind's fields, all three: an open network's password
-        /// is empty, so a scan over an old one clears it.
+        /// The Wi-Fi kind's fields, both: an open network's password is
+        /// empty, so a scan over an old one clears it.
         var fields: [String: String]
     }
 
@@ -17,8 +17,7 @@ enum WifiScan {
     static func read(_ text: String) -> Found? {
         guard let item = wifiFromQr(text: text), item.kind == "wifi" else { return nil }
         let f = item.fields
-        return Found(title: item.title, fields: ["ssid": f["ssid"] ?? "", "password": f["password"] ?? "",
-                                                 "security": f["security"] ?? "None"])
+        return Found(title: item.title, fields: ["ssid": f["ssid"] ?? "", "password": f["password"] ?? ""])
     }
 
     /// The form after a scan: the fields replaced, the name only if empty.

@@ -1,12 +1,9 @@
 // Cards, IDs, Wi-Fi networks, secure notes and SSH keys in the unlocked
 // vault (docs/APP-UI.md "Cards, IDs, Wi-Fi, notes and SSH keys"): the add /
 // edit form and the detail, both built from the core's kinds.
+import ImageIO
 import SwiftUI
-import Vision
-#if os(iOS)
-import AVFoundation
-import VisionKit
-#else
+#if os(macOS)
 import AppKit
 import UniformTypeIdentifiers
 #endif
@@ -53,23 +50,54 @@ struct ItemForm: View {
     @State private var notes = ""
     @State private var revealed: Set<String> = []
     @State private var saving = false
-    /// Scan card: the camera (iPhone) is up.
-    @State private var scanning = false
+    /// Scan card / Scan ID: the scan camera (iPhone) is up.
+    @State private var camera = false
+    /// Scan card / Scan ID: the photo is being read.
+    @State private var reading = false
+    /// Photos the item listed when the form opened and still keeps (entry ids).
+    @State private var keptPhotos: [String] = []
+    /// Photos taken on this form: in memory until Save; Cancel drops them.
+    @State private var newPhotos: [NewPhoto] = []
+    /// Photos the item listed that were removed: deleted at Save.
+    @State private var removedPhotos: [String] = []
+    /// The date field whose picker is showing (its key).
+    @State private var openDate: String?
     /// Scan on a Wi-Fi network: the camera is up.
     @State private var scanningWifi = false
     /// After a scan: what to do next, or that it could not be read.
     @State private var scanNote: String?
 
     private var isNote: Bool { kind.kind == "note" }
+    private var isID: Bool { kind.kind == "identity" }
+    /// Cards and IDs are scanned from a photo.
+    private var scans: Bool { kind.kind == "card" || isID }
+    /// The photo is kept only while unlocked: a locked Add drops it.
+    private var keepsPhotos: Bool { ScanPhotos.kept(kind.kind) && !locked && model.device != nil }
+    private var photoCount: Int { keptPhotos.count + newPhotos.count }
+
+    struct NewPhoto: Identifiable {
+        let id = UUID()
+        let data: Data
+    }
 
     var body: some View {
         NavigationStack {
             Form { Group {
-                if kind.kind == "card", CardReader.available {
+                if scans {
                     Section {
-                        Button(action: scanCard) { Label("Scan card", systemImage: "camera") }.vultiLink()
+                        Button(action: scan) {
+                            HStack {
+                                Label(isID ? "Scan ID" : "Scan card", systemImage: "camera")
+                                if reading { Spacer(); ProgressView() }
+                            }
+                        }
+                        .disabled(reading)
+                        .vultiLink()
                     } footer: {
                         if let scanNote { Text(scanNote) }
+                    }
+                    if keepsPhotos && photoCount > 0 {
+                        Section("Photos") { photosRow }
                     }
                 }
                 if kind.kind == "wifi" {
@@ -107,14 +135,31 @@ struct ItemForm: View {
         .frame(minWidth: 420, minHeight: 360)
         .sheet(isPresented: $scanningWifi) { WifiScanSheet(done: scannedWifi).vultiTheme() }
         #else
-        .fullScreenCover(isPresented: $scanning) { CardScannerSheet(done: scanned).vultiTheme() }
+        .fullScreenCover(isPresented: $camera) {
+            if CameraView.available {
+                // Frames in the document's shape; each photo is cut to its frame.
+                ScanCamera(id: isID) { shots in
+                    camera = false
+                    if let shots, shots.front != nil || shots.back != nil { read(front: shots.front, back: shots.back) }
+                }
+            } else {
+                // No camera (the Simulator): a photo from the library instead.
+                CameraView(library: true) { data in
+                    camera = false
+                    if let data { read(data) }
+                }
+                .ignoresSafeArea()
+            }
+        }
         .fullScreenCover(isPresented: $scanningWifi) { WifiScanSheet(done: scannedWifi) }
         #endif
         .onAppear {
             guard let e = editing, let item = e.item else { return }
             title = item.title
-            values = item.fields
+            // The photos field is not the form's: Save writes it from the Photos row.
+            values = item.fields.filter { $0.key != ScanPhotos.field }
             notes = e.notes
+            keptPhotos = ScanPhotos.entries(of: e, in: model.contents.entries).map(\.id)
         }
     }
 
@@ -124,7 +169,9 @@ struct ItemForm: View {
 
     @ViewBuilder private func fieldRow(_ f: ItemField) -> some View {
         let shown = !f.secret || revealed.contains(f.key)
-        if !f.choices.isEmpty {
+        if f.date {
+            dateRow(f)
+        } else if !f.choices.isEmpty {
             Picker(f.label, selection: binding(f.key)) {
                 Text("—").tag("")
                 ForEach(f.choices, id: \.self) { Text($0).tag($0) }
@@ -166,31 +213,127 @@ struct ItemForm: View {
         }
     }
 
-    /// Scan card: the live camera on iPhone; on the Mac, a photo of the card.
-    private func scanCard() {
-        #if os(iOS)
-        AVCaptureDevice.requestAccess(for: .video) { granted in
-            DispatchQueue.main.async {
-                if granted && DataScannerViewController.isAvailable { scanning = true } else { scanned(CardScan.Found()) }
+    /// A date field: the day as read; tapping it shows the date picker
+    /// (starting at the value, else today, which it then fills in), and the
+    /// clear button empties it, dates being optional. Stored as YYYY-MM-DD.
+    @ViewBuilder private func dateRow(_ f: ItemField) -> some View {
+        let value = values[f.key] ?? ""
+        let open = openDate == f.key
+        HStack {
+            Text(f.label)
+            Spacer()
+            Button {
+                withAnimation {
+                    openDate = open ? nil : f.key
+                    if !open && value.isEmpty { values[f.key] = ItemDates.text(Date()) }
+                }
+            } label: {
+                Text(value.isEmpty ? "Add date" : ItemDates.readable(value))
+                    .foregroundStyle(value.isEmpty ? Color.secondary : (open ? Palette.primary : Color.primary))
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(value.isEmpty ? "Add \(f.label.lowercased())" : "\(f.label), \(ItemDates.readable(value))")
+            if !value.isEmpty {
+                Button {
+                    withAnimation { values[f.key] = ""; if open { openDate = nil } }
+                } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Clear \(f.label.lowercased())")
             }
         }
+        if open {
+            DatePicker(f.label, selection: Binding(get: { ItemDates.date(values[f.key] ?? "") ?? Date() },
+                                                   set: { values[f.key] = ItemDates.text($0) }),
+                       displayedComponents: .date)
+                .environment(\.calendar, .gregorianHere)
+                .labelsHidden()
+                #if os(iOS)
+                .datePickerStyle(.graphical)
+                #else
+                .datePickerStyle(.field)
+                #endif
+        }
+    }
+
+    /// The Photos row: each photo kept or taken, with a remove button.
+    private var photosRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                ForEach(keptPhotos, id: \.self) { id in
+                    photoTile(ScanThumbnail(model: model, entry: model.contents.entries.first { $0.id == id })) {
+                        keptPhotos.removeAll { $0 == id }
+                        removedPhotos.append(id)
+                    }
+                }
+                ForEach(newPhotos) { p in
+                    photoTile(ScanThumbnail(model: model, data: p.data)) { newPhotos.removeAll { $0.id == p.id } }
+                }
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    private func photoTile(_ thumb: ScanThumbnail, remove: @escaping () -> Void) -> some View {
+        thumb
+            .overlay(alignment: .topTrailing) {
+                Button(action: remove) {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.title3)
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, .black.opacity(0.6))
+                }
+                .buttonStyle(.borderless)
+                .padding(4)
+                .accessibilityLabel("Remove photo")
+            }
+    }
+
+    /// Scan card / Scan ID: a photo from the scan camera, cut to its frame (iPhone), or a
+    /// picture chosen from a file (Mac). Never a live feed.
+    private func scan() {
+        scanNote = nil
+        #if os(iOS)
+        camera = true
         #else
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.image]
-        panel.message = "Choose a photo of the front of the card"
+        panel.message = isID ? "Choose a photo of the ID: the back of a licence, or a passport's photo page"
+            : "Choose a photo of the front of the card"
         panel.prompt = "Scan"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        Task {
-            let lines = await Task.detached { CardReader.lines(url: url) }.value
-            scanned(CardScan.read(lines))
+        guard let data = try? Data(contentsOf: url) else {
+            scanNote = isID ? "Couldn't read the ID. Type it in instead." : "Couldn't read the card. Type it in instead."
+            return
         }
+        read(data)
         #endif
     }
 
+    /// The photo read on the device (Vision; an ID's barcode, then its
+    /// machine-readable lines), its values into the form; the photo is kept
+    /// on the form (up to 4) while unlocked, read or not. Nothing is saved.
+    private func read(_ data: Data) { read(front: data, back: nil) }
+
+    /// Scan ID's ID card: both sides read (`IdScan.read(front:back:)`) and
+    /// kept, front then back. A card's or a passport's photo is the front.
+    private func read(front: Data?, back: Data?) {
+        let id = isID
+        reading = true
+        Task {
+            let (f, b) = await Task.detached {
+                (front.map { ScanReader.read($0, barcodes: id) }, back.map { ScanReader.read($0, barcodes: id) })
+            }.value
+            reading = false
+            for data in [front, back].compactMap({ $0 }) where keepsPhotos && photoCount < ScanPhotos.limit {
+                newPhotos.append(NewPhoto(data: data))
+            }
+            if id { scannedID(IdScan.named(front: f, back: b)) } else { scanned(CardScan.read(f?.lines ?? [])) }
+        }
+    }
+
     /// The scan's values into the form for the user to check; nothing is
-    /// saved. The CVV is never read: it is on the back. nil: cancelled.
-    private func scanned(_ found: CardScan.Found?) {
-        guard let found else { return }
+    /// saved. The CVV is never read: it is on the back.
+    private func scanned(_ found: CardScan.Found) {
         if found.isEmpty {
             scanNote = "Couldn't read the card. Type it in instead."
             return
@@ -198,6 +341,18 @@ struct ItemForm: View {
         for (key, value) in found.fields { values[key] = value }
         if found.number != nil { revealed.insert("number") }
         scanNote = "Check the details, then add the CVV"
+    }
+
+    /// Scan ID: what was read replaces those fields; the rest stays.
+    private func scannedID(_ found: (fields: [String: String], title: String)?) {
+        guard let found else {
+            scanNote = "Couldn't read the ID. Type it in instead."
+            return
+        }
+        for (key, value) in found.fields { values[key] = value }
+        // An empty Name gets the scan's: "JP Passport AUS".
+        if title.trimmingCharacters(in: .whitespaces).isEmpty { title = found.title }
+        scanNote = "Check the details"
     }
 
     /// Scan on a Wi-Fi network: the code's name, password and security into
@@ -219,11 +374,34 @@ struct ItemForm: View {
 
     private func save() {
         if let e = editing {
-            model.save(Items.edited(e, title: title, fields: values, notes: notes))
-            dismiss()
+            let edited = Items.edited(e, title: title, fields: values, notes: notes)
+            guard ScanPhotos.kept(kind.kind) else {
+                model.save(edited)
+                dismiss()
+                return
+            }
+            saving = true
+            Task {
+                let ok = await model.saveItem(ScanPhotos.with(edited, photos: keptPhotos), photos: newPhotos.map(\.data),
+                                              removing: removedPhotos)
+                saving = false
+                if ok { dismiss() }
+            }
             return
         }
         saving = true
+        if keepsPhotos && !newPhotos.isEmpty {
+            let entry = Items.new(kind: kind.kind, title: title, fields: values, notes: notes)
+            Task {
+                let ok = await model.saveItem(entry, photos: newPhotos.map(\.data), removing: [])
+                saving = false
+                if ok {
+                    dismiss()
+                    saved(entry.id)
+                }
+            }
+            return
+        }
         if locked {
             Task {
                 let ok = await model.addItemLocked(kind: kind.kind, title: title, fields: values, notes: notes)
@@ -240,32 +418,6 @@ struct ItemForm: View {
                 saved(id)
             }
         }
-    }
-}
-
-/// Text recognition for Scan card, on the device (Vision; VisionKit's live
-/// scanner on iPhone). Nothing leaves the device.
-enum CardReader {
-    /// iPhone: a camera that the live text scanner supports. Mac: a photo.
-    @MainActor static var available: Bool {
-        #if os(iOS)
-        DataScannerViewController.isSupported
-        #else
-        true
-        #endif
-    }
-
-    /// The lines of text in a photo, upright as its orientation says.
-    static func lines(url: URL) -> [String] {
-        let opts = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
-                    kCGImageSourceThumbnailMaxPixelSize: 3000] as CFDictionary
-        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let image = CGImageSourceCreateThumbnailAtIndex(src, 0, opts) else { return [] }
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = false
-        try? VNImageRequestHandler(cgImage: image).perform([request])
-        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
     }
 }
 
@@ -323,105 +475,6 @@ struct WifiScanSheet: View {
     }
 }
 
-#if os(iOS)
-/// The live camera for Scan card: reads the front of the card until the
-/// number and expiry are found (a moment more for the name), or gives up
-/// after a while with what it has.
-struct CardScannerSheet: View {
-    let done: (CardScan.Found?) -> Void
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            CardTextScanner { found in
-                dismiss()
-                done(found)
-            }
-            .ignoresSafeArea(edges: .bottom)
-            .overlay(alignment: .bottom) {
-                Text("Hold the front of the card in view")
-                    .padding(.horizontal, 16).padding(.vertical, 10)
-                    .background(.thinMaterial, in: Capsule())
-                    .padding(.bottom, 40)
-            }
-            .navigationTitle("Scan card")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss(); done(nil) }.vultiAction()
-                }
-            }
-        }
-    }
-}
-
-private struct CardTextScanner: UIViewControllerRepresentable {
-    let finish: (CardScan.Found) -> Void
-
-    func makeCoordinator() -> Coordinator { Coordinator(finish: finish) }
-
-    func makeUIViewController(context: Context) -> DataScannerViewController {
-        let vc = DataScannerViewController(recognizedDataTypes: [.text()], qualityLevel: .accurate,
-                                           recognizesMultipleItems: true, isHighFrameRateTrackingEnabled: false,
-                                           isHighlightingEnabled: true)
-        vc.delegate = context.coordinator
-        context.coordinator.start(vc)
-        return vc
-    }
-
-    func updateUIViewController(_ vc: DataScannerViewController, context: Context) {}
-
-    static func dismantleUIViewController(_ vc: DataScannerViewController, coordinator: Coordinator) {
-        vc.stopScanning()
-        coordinator.finished = true
-    }
-
-    @MainActor final class Coordinator: NSObject, DataScannerViewControllerDelegate {
-        let finish: (CardScan.Found) -> Void
-        var finished = false
-        private var found = CardScan.Found()
-        private var waiting = false
-
-        init(finish: @escaping (CardScan.Found) -> Void) { self.finish = finish }
-
-        func start(_ vc: DataScannerViewController) {
-            DispatchQueue.main.async {
-                do { try vc.startScanning() } catch { self.end() }
-            }
-            // Gives up after a while with what it has (nothing: "Couldn't read").
-            DispatchQueue.main.asyncAfter(deadline: .now() + 15) { self.end() }
-        }
-
-        func dataScanner(_ s: DataScannerViewController, didAdd added: [RecognizedItem], allItems: [RecognizedItem]) { read(allItems) }
-        func dataScanner(_ s: DataScannerViewController, didUpdate updated: [RecognizedItem], allItems: [RecognizedItem]) { read(allItems) }
-
-        /// Each frame's text; what one frame finds is kept for the next.
-        private func read(_ items: [RecognizedItem]) {
-            let lines = items.compactMap { item -> String? in
-                if case .text(let t) = item { return t.transcript }
-                return nil
-            }
-            let now = CardScan.read(lines)
-            found.number = found.number ?? now.number
-            found.expiry = found.expiry ?? now.expiry
-            found.cardholder = found.cardholder ?? now.cardholder
-            guard found.number != nil, found.expiry != nil else { return }
-            if found.cardholder != nil { return end() }
-            // Number and expiry: a moment more for the name, then done.
-            guard !waiting else { return }
-            waiting = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.end() }
-        }
-
-        private func end() {
-            guard !finished else { return }
-            finished = true
-            finish(found)
-        }
-    }
-}
-#endif
-
 struct ItemDetail: View {
     @ObservedObject var model: AppModel
     let entry: Entry
@@ -434,6 +487,8 @@ struct ItemDetail: View {
     @State private var joining = false
     /// After Join: "Joined <name>", or why not.
     @State private var joinNote: String?
+    /// The photo gallery is open, at this photo.
+    @State private var gallery: PhotoGallery.Start?
 
     private var kind: ItemKind? { Items.kind(item.kind) }
     private var title: String { Items.title(item) }
@@ -442,8 +497,12 @@ struct ItemDetail: View {
     /// Fields this version does not know: shown masked, since it cannot
     /// tell whether they are secret.
     private var unknown: [(String, String)] {
-        let known = Set(kind?.fields.map(\.key) ?? [])
+        let known = Set(kind?.fields.map(\.key) ?? []).union([ScanPhotos.field])
         return item.fields.filter { !known.contains($0.key) && !$0.value.isEmpty }.sorted { $0.key < $1.key }
+    }
+    /// A card's or ID's photos still in the vault.
+    private var photos: [Entry] {
+        ScanPhotos.kept(item.kind) ? ScanPhotos.entries(of: entry, in: model.contents.entries) : []
     }
 
     var body: some View {
@@ -459,8 +518,25 @@ struct ItemDetail: View {
             if let kind, kind.fields.contains(where: { !(item.fields[$0.key] ?? "").isEmpty }) {
                 Section {
                     ForEach(kind.fields.filter { !(item.fields[$0.key] ?? "").isEmpty }, id: \.key) { f in
-                        ItemValueRow(label: f.label, value: item.fields[f.key] ?? "", secret: f.secret, multiline: f.multiline,
-                                     shown: item.kind == "card" && f.key == "number" ? spacedCardNumber(item.fields[f.key] ?? "") : nil)
+                        let v = item.fields[f.key] ?? ""
+                        ItemValueRow(label: f.label, value: v, secret: f.secret, multiline: f.multiline,
+                                     shown: f.date ? ItemDates.readable(v)
+                                         : item.kind == "card" && f.key == "number" ? spacedCardNumber(v) : nil)
+                    }
+                }
+            }
+            if !photos.isEmpty {
+                Section("Photos") {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 10) {
+                            ForEach(Array(photos.enumerated()), id: \.element.id) { i, p in
+                                // Opens the item's photos in a gallery, at this one.
+                                Button { gallery = PhotoGallery.Start(index: i) } label: { ScanThumbnail(model: model, entry: p) }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel(p.file?.label ?? "Photo")
+                            }
+                        }
+                        .padding(.vertical, 4)
                     }
                 }
             }
@@ -518,14 +594,54 @@ struct ItemDetail: View {
             if let kind { ItemForm(model: model, kind: kind, editing: entry).vultiTheme() }
         }
         .sheet(isPresented: $showQR) { WifiQRSheet(item: item).vultiTheme() }
+        #if os(iOS)
+        .fullScreenCover(item: $gallery) { PhotoGallery(model: model, photos: photos, start: $0.index) }
+        #else
+        .sheet(item: $gallery) { PhotoGallery(model: model, photos: photos, start: $0.index).vultiTheme() }
+        #endif
         .confirmationDialog("Delete \(title)?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
-                model.delete(entry)
+                if photos.isEmpty { model.delete(entry) } else { model.deleteItem(entry) }
                 if !path.isEmpty { path.removeLast() }
             }
         } message: {
-            Text("Deletes it from all your devices")
+            Text(photos.isEmpty ? "Deletes it from all your devices" : "Deletes it and its photos from all your devices")
         }
+    }
+}
+
+/// A small picture of a card's or ID's photo: one taken on the form (in
+/// memory), or a photo entry, decrypted into memory. Nothing is written.
+struct ScanThumbnail: View {
+    @ObservedObject var model: AppModel
+    var entry: Entry? = nil
+    var data: Data? = nil
+    @State private var image: CGImage?
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 8).fill(Palette.surfaceContainer)
+            if let image {
+                Image(decorative: image, scale: 1).resizable().scaledToFill()
+            } else {
+                Image(systemName: "photo").foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: 96, height: 72)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .task(id: entry?.file?.blob ?? data?.count.description) {
+            var bytes = data
+            if bytes == nil, let entry { bytes = await model.imageData(entry) }
+            guard let bytes else { image = nil; return }
+            image = await Task.detached { Self.small(bytes) }.value
+        }
+    }
+
+    private static func small(_ data: Data) -> CGImage? {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let opts = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceThumbnailMaxPixelSize: 300] as CFDictionary
+        return CGImageSourceCreateThumbnailAtIndex(src, 0, opts)
     }
 }
 
@@ -537,8 +653,7 @@ extension ItemDetail {
         joining = true
         joinNote = nil
         Task {
-            let note = await WifiJoin.join(ssid: item.fields["ssid"] ?? "", password: item.fields["password"] ?? "",
-                                           security: item.fields["security"] ?? "WPA")
+            let note = await WifiJoin.join(ssid: item.fields["ssid"] ?? "", password: item.fields["password"] ?? "")
             joining = false
             joinNote = note
         }

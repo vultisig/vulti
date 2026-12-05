@@ -47,6 +47,24 @@ private fun image(bytes: ByteArray): FilePreview? {
     return FilePreview.Image(bitmap.asImageBitmap())
 }
 
+/**
+ * A small copy of a photo (JPEG bytes), [px] on its longest side, turned by
+ * [rotation] degrees: a card's or ID's photo in its form and detail. In memory only.
+ */
+fun thumbnail(bytes: ByteArray, px: Int, rotation: Int = 0): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || px <= 0) return null
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= px) sample *= 2
+    val b = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+    val m = android.graphics.Matrix()
+    val scale = px.toFloat() / maxOf(b.width, b.height)
+    if (scale < 1f) m.postScale(scale, scale)
+    if (rotation % 360 != 0) m.postRotate(rotation.toFloat())
+    return if (m.isIdentity) b else Bitmap.createBitmap(b, 0, 0, b.width, b.height, m, true)
+}
+
 private fun pdf(bytes: ByteArray): FilePreview? {
     val fd = Os.memfd_create("vulti-preview", OsConstants.MFD_CLOEXEC)
     val pfd = try {

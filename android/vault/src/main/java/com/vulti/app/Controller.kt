@@ -2158,13 +2158,23 @@ class Controller private constructor(context: Context) {
         }
     }
 
-    /** Save from an item's form: id == null adds a new item of [kind]; otherwise Edit. Unlocked only. */
-    fun saveItem(id: String?, kind: String, title: String, fields: Map<String, String>, notes: String, error: (String) -> Unit) {
+    /**
+     * Save from an item's form: id == null adds a new item of [kind]; otherwise Edit. Unlocked only.
+     * [keep] (a card or ID; null for other kinds): the photos it had that stay; [photos]: the new
+     * ones taken on the form, cleaned here and saved before the item (VaultSession.saveItem).
+     */
+    fun saveItem(id: String?, kind: String, title: String, fields: Map<String, String>, notes: String,
+                 keep: List<String>?, photos: List<com.vulti.app.ui.ScanPhoto>, error: (String) -> Unit) {
         val v = vault ?: return
         io.execute {
             try {
                 val old = id?.let { v.entry(it) }
-                val saved = if (old != null) v.editItem(old, title, fields, notes) else v.addItem(kind, title, fields, notes)
+                val saved = if (keep != null) {
+                    val clean = photos.mapNotNull { p ->
+                        try { PhotoPrep.clean(p.jpeg, p.rotation, exif = false) } catch (e: Exception) { Log.w(TAG, "photo: ${e::class.java.simpleName}"); null }
+                    }
+                    v.saveItem(old, kind, title, fields, notes, keep, clean)
+                } else if (old != null) v.editItem(old, title, fields, notes) else v.addItem(kind, title, fields, notes)
                 onMain { if (vault === v) { stack.clear(); stack.addLast(Screen.VaultList); show(Screen.Detail(saved.id)) } }
             } catch (e: Exception) {
                 Log.w(TAG, "save item: ${e::class.java.simpleName}")
@@ -3002,6 +3012,34 @@ class Controller private constructor(context: Context) {
                 }
             }
         }
+    }
+
+    /**
+     * A card's or ID's photo, tapped in its detail or form: shown inside Vulti like
+     * any opened photo; not on this device yet, the photo's own detail says so.
+     */
+    fun openPhoto(id: String) {
+        val v = vault ?: return
+        val e = v.entry(id) ?: return
+        val f = e.file ?: return
+        val from = screen
+        io.execute {
+            val p = try { v.readFile(e)?.let { buildPreview(f, it) } } catch (t: Exception) { null }
+            onMain {
+                when {
+                    vault !== v || screen != from -> p?.close() // locked or moved on meanwhile
+                    p == null -> push(Screen.Detail(id))
+                    else -> { preview = p; push(Screen.Preview(id)) }
+                }
+            }
+        }
+    }
+
+    /** A photo entry's thumbnail, [px] on its longest side; null when it is not on this device. Off the main thread. */
+    fun photoThumb(id: String, px: Int): android.graphics.Bitmap? {
+        val v = vault ?: return null
+        val e = v.entry(id)?.takeIf { it.file != null } ?: return null
+        return try { v.readFile(e)?.let { thumbnail(it, px) } } catch (t: Exception) { null }
     }
 
     /** Export: the system "save as" dialog, prefilled with the file's name. */

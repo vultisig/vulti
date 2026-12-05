@@ -2126,6 +2126,33 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Save on a card's or ID's form (add or edit, unlocked only) with the
+    /// photos it took: each new photo is cleaned like any photo
+    /// (`Photos.clean`) and saved as a photo file entry in "Scans" before the
+    /// item, and the photos removed on the form are deleted. False: not saved.
+    func saveItem(_ entry: Entry, photos: [Data], removing: [String]) async -> Bool {
+        guard let device else { return false }
+        let cleaned: [Data?] = await Task.detached { photos.map { try? Photos.clean($0) } }.value
+        do {
+            let saved = try await device.saveItem(entry, photos: cleaned.compactMap { $0 }, removing: removing)
+            noteSaved(saved.id)
+        } catch {
+            self.error = FailureText.describe(error)
+            return false
+        }
+        let failed = cleaned.filter { $0 == nil }.count
+        if failed > 0 { error = failed == 1 ? "1 photo could not be read" : "\(failed) photos could not be read" }
+        return true
+    }
+
+    /// Delete a card or ID with the photos it lists (any other item: as `delete`).
+    func deleteItem(_ e: Entry) {
+        guard let device else { return }
+        Task {
+            do { try await device.deleteItem(e) } catch { self.error = FailureText.describe(error) }
+        }
+    }
+
     /// The locked item form's Save (a card, ID, Wi-Fi network, note or SSH
     /// key from the locked home's +): the same user check as a locked login
     /// Add, then the new item goes into this device's own vault's inbox with

@@ -213,20 +213,17 @@ internal fun ssidName(raw: String?): String {
 }
 
 /**
- * The suggestion Join hands to Android for [item]: a WPA2 passphrase for
- * WPA, open for None. Null for WEP (suggestions cannot carry it), for a
- * network with no name, and for a password Android would not take.
+ * The suggestion Join hands to Android for [item]: a WPA2 passphrase when it
+ * has a password (a WPA3 network takes it too), open when it has none. Null
+ * for a network with no name, and for a password Android would not take.
  */
 internal fun joinSuggestion(item: Item): WifiNetworkSuggestion? {
     val ssid = item.fields["ssid"].orEmpty()
     if (ssid.isEmpty()) return null
     return runCatching {
         val b = WifiNetworkSuggestion.Builder().setSsid(ssid)
-        when (item.fields["security"] ?: "WPA") {
-            "WPA" -> b.setWpa2Passphrase(item.fields["password"].orEmpty())
-            "None" -> b
-            else -> return null
-        }.build()
+        val password = item.fields["password"].orEmpty()
+        (if (password.isEmpty()) b else b.setWpa2Passphrase(password)).build()
     }.getOrNull()
 }
 

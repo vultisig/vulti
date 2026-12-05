@@ -49,3 +49,47 @@ enum Items {
             || !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 }
+
+/// A date field's value (`ItemField.date`): YYYY-MM-DD as stored, a calendar
+/// day for the date picker, and the day as read ("8 Jul 2031").
+enum ItemDates {
+    /// The day `value` names, at the start of that day in `calendar`; nil
+    /// unless it is exactly YYYY-MM-DD and a real day.
+    static func date(_ value: String, calendar: Calendar = .gregorianHere) -> Date? {
+        let parts = value.split(separator: "-", omittingEmptySubsequences: false)
+        guard parts.count == 3, parts[0].count == 4, parts[1].count == 2, parts[2].count == 2,
+              parts.allSatisfy({ $0.allSatisfy(\.isASCII) && $0.allSatisfy(\.isNumber) }),
+              let y = Int(parts[0]), let m = Int(parts[1]), let d = Int(parts[2]),
+              let day = calendar.date(from: DateComponents(year: y, month: m, day: d))
+        else { return nil }
+        // No 30 February: the day must give back the same text.
+        return text(day, calendar: calendar) == value ? day : nil
+    }
+
+    /// `date`'s day in `calendar` as YYYY-MM-DD.
+    static func text(_ date: Date, calendar: Calendar = .gregorianHere) -> String {
+        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    }
+
+    /// The value as read in `locale` ("8 Jul 2031"); the text as it is when
+    /// it is not a date.
+    static func readable(_ text: String, locale: Locale = .current, calendar: Calendar = .gregorianHere) -> String {
+        guard let day = date(text, calendar: calendar) else { return text }
+        let f = DateFormatter()
+        f.calendar = calendar
+        f.timeZone = calendar.timeZone
+        f.locale = locale
+        f.setLocalizedDateFormatFromTemplate("dMMMyyyy")
+        return f.string(from: day)
+    }
+}
+
+extension Calendar {
+    /// The Gregorian calendar in this device's time zone: stored dates are Gregorian days.
+    static var gregorianHere: Calendar {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = .current
+        return c
+    }
+}

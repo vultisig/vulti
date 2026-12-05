@@ -1,6 +1,6 @@
 // QR codes with ZXing: the modules of a code to draw (setup, unlock, rename,
 // Add device), and reading a code from a camera frame, a picture or the
-// clipboard (Scan).
+// clipboard (Scan); and the PDF417 on the back of a driver's licence (Scan ID).
 package com.vulti.desktop.core
 
 import com.google.zxing.BarcodeFormat
@@ -11,6 +11,7 @@ import com.google.zxing.NotFoundException
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.GlobalHistogramBinarizer
 import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.pdf417.PDF417Reader
 import com.google.zxing.qrcode.QRCodeReader
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
@@ -64,6 +65,40 @@ object QrCodes {
             }
         }
         return null
+    }
+
+    /**
+     * The text of the PDF417 barcode in [image] (the back of a US or Canadian
+     * driver's licence), or null. The picture as it is, then turned a
+     * quarter: a licence photographed upright has its barcode on its side.
+     */
+    fun decodePdf417(image: BufferedImage): String? {
+        val hints = mapOf(DecodeHintType.TRY_HARDER to true, DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.PDF_417))
+        for (img in listOf(image, quarterTurn(image))) {
+            val w = img.width
+            val h = img.height
+            val px = IntArray(w * h)
+            img.getRGB(0, 0, w, h, px, 0, w)
+            val source = RGBLuminanceSource(w, h, px)
+            for (binarizer in listOf(HybridBinarizer(source), GlobalHistogramBinarizer(source))) {
+                try {
+                    return PDF417Reader().decode(BinaryBitmap(binarizer), hints).text
+                } catch (e: com.google.zxing.ReaderException) {
+                }
+            }
+        }
+        return null
+    }
+
+    private fun quarterTurn(image: BufferedImage): BufferedImage {
+        val out = BufferedImage(image.height, image.width, BufferedImage.TYPE_INT_RGB)
+        val g = out.createGraphics()
+        try {
+            g.translate(image.height, 0)
+            g.rotate(Math.PI / 2)
+            g.drawImage(image, 0, 0, null)
+        } finally { g.dispose() }
+        return out
     }
 
     /** A picture file (PNG, JPEG, ...) holding a code; null when it is not a picture or holds none. */
