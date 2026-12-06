@@ -157,6 +157,7 @@ fun VaultList(state: UiState, a: DesktopActions) {
         state.agentGrant?.let { AgentBanner(it, a) }
         if (state.keyNotSaved && !state.openedWithKey) KeyNotSavedLine(a)
         else if (state.backupDue) BackupDueLine(state.lastBackupAt == null, a)
+        state.fetching?.let { FetchLine(it) }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             Column(Modifier.fillMaxSize()) {
                 when {
@@ -172,7 +173,8 @@ fun VaultList(state: UiState, a: DesktopActions) {
                         // The top row stays: the switch to the Files side is on it.
                         FilterPill(state.vaultName ?: "", state.pill, a)
                         DecoyGetLine(state.pill)
-                        EmptyVault()
+                        // Getting the vault: the bar above says so, not "Nothing here yet".
+                        if (state.fetching == null) EmptyVault()
                     }
                     else -> PasswordRows(state, a)
                 }
@@ -758,6 +760,19 @@ internal fun EntryRow(e: Entry, state: UiState, a: DesktopActions, moveTargets: 
                     onClick = { menu = false; a.moveFile(e.id, p) }, modifier = Modifier.testTag("move-$p"))
             }
         }
+    }
+}
+
+/** Getting the vault from the linked device: "Getting your vault from Mac", a bar, "340 of 1,234 records". */
+@Composable
+private fun FetchLine(f: com.vulti.engine.Fetching) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).semantics(mergeDescendants = true) {}) {
+        Text("Getting your vault from ${f.from}", style = MaterialTheme.typography.titleSmall)
+        androidx.compose.material3.LinearProgressIndicator(
+            progress = { if (f.total > 0) f.have.toFloat() / f.total else 0f },
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        )
+        Text(f.line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

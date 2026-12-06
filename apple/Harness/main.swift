@@ -7,6 +7,7 @@
 //   VultiHarness --probe    find running hosts over Bonjour
 //   VultiHarness --card-scan    the Scan card parser and the scan camera's crop only
 //   VultiHarness --join-steps   the joining screens' steps only
+//   VultiHarness --fetch        setup, then a device far behind shows its records coming in
 //   VultiHarness --wifi-scan    the Wi-Fi form's Scan only
 //   VultiHarness --id-scan      Scan ID and the photos kept with a card or an ID only
 //   VultiHarness --two-device   setup and the two-device tests only
@@ -117,12 +118,13 @@ if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.conta
     || CommandLine.arguments.contains("--relay")
     || CommandLine.arguments.contains("--bench") || CommandLine.arguments.contains("--agent")
     || CommandLine.arguments.contains("--relay") || CommandLine.arguments.contains("--id-scan")
-    || CommandLine.arguments.contains("--decoy-retired") {
+    || CommandLine.arguments.contains("--decoy-retired") || CommandLine.arguments.contains("--fetch") {
     if let i = CommandLine.arguments.firstIndex(of: "--bench") {
         try await BenchTest.run(CommandLine.arguments.dropFirst(i + 1).first.flatMap { Int($0) } ?? 1500)
     }
     if CommandLine.arguments.contains("--list") { try await ListTest.run() }
     // A vault on the three devices, then "Use retired logins as decoy".
+    if CommandLine.arguments.contains("--fetch") { try await setUp(" Main "); try await FetchTest.run() }
     if CommandLine.arguments.contains("--decoy-retired") { try await setUp(" Main "); try await DecoyTest.retired() }
     if CommandLine.arguments.contains("--import") {
         try await SetupTest.run()

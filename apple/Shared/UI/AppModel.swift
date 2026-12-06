@@ -172,6 +172,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var linkedTo: String?
     /// Just unlocked with another device: the logins come with the first sync.
     @Published private(set) var loadingVault = false
+    /// Getting the vault's records from the linked device: the progress bar.
+    @Published private(set) var fetching: UnlockedDevice.Fetching?
     @Published private(set) var lastSync: Date?
     @Published private(set) var keyStorage: KeyStorage = .secureEnclave
     @Published private(set) var deviceId: UInt8 = 0
@@ -1263,6 +1265,7 @@ final class AppModel: ObservableObject {
         missingBlobs = s.missingBlobs
         linkedTo = s.linkedLine
         if loadingVault != s.loading { loadingVault = s.loading }
+        if fetching != s.fetching { fetching = s.fetching }
         lastSync = s.lastSync
         if s.linkedTo == nil { stopLinkServer() }
         showQuickBuilding(s.quickBuilding)
@@ -1318,6 +1321,7 @@ final class AppModel: ObservableObject {
         Self.clearPreviews()
         linkedTo = nil
         loadingVault = false
+        fetching = nil
         lastSync = nil
         cancelDraft()
         emergencyShare = nil

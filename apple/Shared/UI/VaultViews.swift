@@ -295,7 +295,9 @@ struct VaultList: View {
                 }
             }
         }
-        if model.loadingVault {
+        if let f = model.fetching {
+            Section { FetchProgress(fetching: f) }
+        } else if model.loadingVault {
             Section {
                 HStack(spacing: 10) {
                     ProgressView().controlSize(.small)
@@ -529,7 +531,8 @@ struct VaultList: View {
         NavigationStack(path: $path) {
             plainList
             .overlay {
-                if model.contents.entries.isEmpty && pill != .withMe && mode == .passwords {
+                if model.contents.entries.isEmpty && pill != .withMe && mode == .passwords
+                    && model.fetching == nil && !model.loadingVault {
                     Text("Nothing here yet").foregroundStyle(.secondary)
                 }
             }
@@ -2270,3 +2273,24 @@ struct SitePage: View {
     }
 }
 
+
+/// Getting the vault from the linked device: "Getting your vault from Mac",
+/// a bar, and how many records have come of how many.
+struct FetchProgress: View {
+    let fetching: UnlockedDevice.Fetching
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Getting your vault from \(fetching.from)").font(.subheadline.weight(.medium))
+            ProgressView(value: Double(fetching.have), total: Double(max(fetching.total, 1)))
+            Text(Self.count(fetching)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// "340 of 1,234 records".
+    static func count(_ f: UnlockedDevice.Fetching) -> String {
+        "\(f.have.formatted()) of \(f.total.formatted()) records"
+    }
+}

@@ -27,6 +27,8 @@ data class UiState(
     /** The linked device's name, or null when not linked. */
     val linkedTo: String? = null,
     val syncedAtMs: Long = 0,
+    /** Getting the vault's records from the linked device: the progress bar. */
+    val fetching: com.vulti.engine.Fetching? = null,
     val onWifi: Boolean = true,
     val query: String = "",
     val sort: Sort = Sort.NAME,

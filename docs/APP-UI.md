@@ -772,6 +772,15 @@ Unlock: Add vault takes its place (Apple devices and Android).
   **Syncing with your other device…** with a small spinner above the
   entries, and the Android, Windows and Linux apps leave out **+** (and a
   device that holds nothing yet shows a spinner).
+- **Getting your vault from <name>**, a progress bar and "340 of 1,234
+  records", above the list on every platform, while a link brings 50 or more
+  records this device lacks (a new device's first unlock, or one long
+  away). The count comes first, from the other device's `summary` (its
+  record ids this device neither holds nor knows retired), before any
+  `delta`; it rises as each delta part is applied and goes once all have
+  come, or when the link ends (the rest comes at the next link). Meanwhile
+  "Nothing here yet" is not shown. Nothing new is sent: any version of the
+  other device works.
 - **Preparing Get and AutoFill for these logins…** with a small spinner,
   above the entries, while a quick-store rebuild has run for over a second
   (the first after a large import asks the device key once per site name).

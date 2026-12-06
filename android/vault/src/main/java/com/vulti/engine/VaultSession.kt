@@ -882,6 +882,17 @@ class VaultSession(
     fun summary(): ByteArray = synchronized(lock) { log.summary() }
 
     /**
+     * How many of [ids] this log neither holds nor knows retired: what is
+     * still to come from the device whose summary listed them.
+     */
+    fun lacking(ids: Set<String>): Int {
+        val mine = Json.parse(String(summary(), Charsets.UTF_8)) as? Map<*, *> ?: return ids.size
+        val have = HashSet<String>()
+        for (key in listOf("records", "retired")) (mine[key] as? List<*>).orEmpty().filterIsInstance<String>().forEach { have.add(it) }
+        return ids.count { it !in have }
+    }
+
+    /**
      * By link: a summary of what the device at its other end has of this log,
      * as far as this device knows (what it said it had, what it was sent,
      * what it sent). With it a change here goes out as a delta at once, with

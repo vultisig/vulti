@@ -563,6 +563,8 @@ data class UiState(
     val linkedBy: String? = null,
     /** When the last delta came over the link ("Synced <time>"), 0 = never. */
     val syncedAtMs: Long = 0,
+    /** Getting the vault's records from the linked device: the progress bar. */
+    val fetching: com.vulti.engine.Fetching? = null,
     val query: String = "",
     val sort: Sort = Sort.NAME,
     /** Passwords / Files / 2FA / All (default); offered when [hasFiles]. */

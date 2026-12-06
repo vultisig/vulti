@@ -264,6 +264,7 @@ class MainActivity : FragmentActivity(), Ui {
             ready = v?.ready == true,
             linkedTo = controller.linkedTo(),
             syncedAtMs = controller.syncedAtMs(),
+            fetching = controller.fetching(),
             onWifi = onWifiNow(),
             query = controller.query,
             sort = controller.sort,

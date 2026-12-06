@@ -543,6 +543,20 @@ actor VaultSession {
 
     func summary() throws -> Data { try stored.log.summary() }
 
+    /// The record ids a `summary` lists (its `records`).
+    static func recordIds(_ summary: Data) -> Set<String> {
+        Set(((try? Wire.parse(summary))?["records"] as? [Any] ?? []).compactMap { $0 as? String })
+    }
+
+    /// How many of `ids` this log neither holds nor knows retired: what is
+    /// still to come from the device whose summary listed them.
+    func lacking(_ ids: Set<String>) throws -> Int {
+        let mine = try Wire.parse(try stored.log.summary())
+        var have = Set<String>()
+        for key in ["records", "retired"] { have.formUnion((mine[key] as? [Any] ?? []).compactMap { $0 as? String }) }
+        return ids.subtracting(have).count
+    }
+
     /// By link: a summary of what the device at its other end has of this
     /// log, as far as this device knows (what it said it had, what it was
     /// sent, what it sent). With it a change here goes out as a delta at

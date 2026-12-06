@@ -52,6 +52,7 @@ import com.vulti.engine.FileTree
 import com.vulti.engine.Preview
 import com.vulti.engine.EngineListener
 import com.vulti.engine.Link
+import com.vulti.engine.Fetching
 import com.vulti.engine.Located
 import com.vulti.engine.LinkListener
 import com.vulti.engine.NotApprovedException
@@ -390,6 +391,7 @@ class Controller private constructor(context: Context) {
         override fun onLink(link: Link) {
             val v = vault ?: return
             link.listeners.add(object : LinkListener {
+                override fun onFetch(peerName: String, fetch: Link.Fetch?) = data()
                 override fun onLinkState(linked: Boolean, peerName: String, syncedAtMs: Long) {
                     data()
                     val me = deviceId
@@ -459,6 +461,11 @@ class Controller private constructor(context: Context) {
 
     /** The linked device's name and how the link goes ("Linked to <name> by Wi-Fi" / "by tailcat"): the unlock's link or one automatic sync made. */
     fun linkedTo(): String? = (listOfNotNull(link) + autoLinks).firstOrNull { it.linked }?.let { "${it.peerName} by ${it.way}" }
+
+    /** Getting the vault's records from a linked device: the progress bar, with that device's name. */
+    fun fetching(): Fetching? = (listOfNotNull(link) + autoLinks).firstNotNullOfOrNull { l ->
+        l.fetch?.takeIf { l.linked }?.let { Fetching(it.have, it.total, l.peerName) }
+    }
 
     /** When the last delta came over any link (ms, 0 = never): "Synced <time>". */
     fun syncedAtMs(): Long = (listOfNotNull(link) + autoLinks).maxOfOrNull { it.syncedAtMs } ?: 0L
@@ -2053,6 +2060,7 @@ class Controller private constructor(context: Context) {
 
     private fun startLink(uv: VaultSession, l: Link) {
         l.listeners.add(object : LinkListener {
+            override fun onFetch(peerName: String, fetch: Link.Fetch?) = data()
             override fun onLinkState(linked: Boolean, peerName: String, syncedAtMs: Long) {
                 data()
                 // Synced: record it in the vault for the other devices' Settings.

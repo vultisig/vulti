@@ -45,6 +45,12 @@ final class Link: @unchecked Sendable {
     private var ended = false
     private var tasks: [Task<Void, Never>] = []
     private var onSynced: (@Sendable (Date) -> Void)?
+    /// The first sync's progress (`Fetch`), nil once caught up.
+    private var onFetch: (@Sendable (Fetch?) -> Void)?
+    /// Records the other side's summary listed that this log lacked, and
+    /// how many: what the progress counts down.
+    private var expected: Set<String> = []
+    private var expectedTotal = 0
     private var onEnd: (@Sendable (End) -> Void)?
     /// Blob ids asked for on this link (each at most once).
     private var asked: Set<String> = []
@@ -69,6 +75,16 @@ final class Link: @unchecked Sendable {
         self.timing = timing
     }
 
+    /// Getting a vault's records from the other side: `have` of `total`.
+    struct Fetch: Equatable, Sendable {
+        var have: Int
+        var total: Int
+    }
+
+    /// Fewer records than this to come: no progress is shown (an ordinary
+    /// sync is over before it would be read).
+    static let fetchShown = 50
+
     var isOpen: Bool { lock.lock(); defer { lock.unlock() }; return !ended }
 
     /// This link in the code-piece relay while it runs (`CodePieces`).
@@ -79,9 +95,11 @@ final class Link: @unchecked Sendable {
 
     /// Starts the initial sync, the reader and the timers. `synced` is called
     /// after every applied delta; `end` exactly once.
-    func start(synced: @escaping @Sendable (Date) -> Void, end: @escaping @Sendable (End) -> Void) {
+    func start(synced: @escaping @Sendable (Date) -> Void, fetch: @escaping @Sendable (Fetch?) -> Void = { _ in },
+               end: @escaping @Sendable (End) -> Void) {
         lock.lock()
         onSynced = synced
+        onFetch = fetch
         onEnd = end
         lock.unlock()
         let reader = Task.detached { [weak self] in
@@ -156,14 +174,17 @@ final class Link: @unchecked Sendable {
             do {
                 switch m.t {
                 case "summary":
+                    let theirs = try m.bytes("summary")
+                    await noteIncoming(theirs)
                     // A big vault's delta does not fit one frame: in parts, each a delta of its own.
-                    for d in try await session.answer(summary: try m.bytes("summary"), link: hook) {
+                    for d in try await session.answer(summary: theirs, link: hook) {
                         try channel.send(["t": "delta", "delta": Wire.b64(d)])
                     }
                 case "delta":
                     try await session.receive(delta: try m.bytes("delta"), from: hook)
                     let cb = lock.withLock { onSynced }
                     cb?(Date())
+                    await fetchProgress()
                     await wantMissing()
                 case "blob_want":
                     wanted(m)
@@ -195,6 +216,33 @@ final class Link: @unchecked Sendable {
                 return
             }
         }
+    }
+
+    // MARK: first sync's progress
+
+    /// The other side's summary: when it holds many records this log lacks
+    /// (a new device, a long time away), the progress starts at 0 of them.
+    private func noteIncoming(_ summary: Data) async {
+        let ids = VaultSession.recordIds(summary)
+        guard let lacking = try? await session.lacking(ids), lacking >= Self.fetchShown else { return }
+        let cb: (@Sendable (Fetch?) -> Void)? = lock.withLock {
+            expected = ids
+            expectedTotal = lacking
+            return onFetch
+        }
+        cb?(Fetch(have: 0, total: lacking))
+    }
+
+    /// After a delta: how many of the expected records are here now; nil
+    /// (and nothing more to count) once all are.
+    private func fetchProgress() async {
+        let (ids, total) = lock.withLock { (expected, expectedTotal) }
+        guard total > 0, let lacking = try? await session.lacking(ids) else { return }
+        let cb: (@Sendable (Fetch?) -> Void)? = lock.withLock {
+            if lacking == 0 { expected = []; expectedTotal = 0 }
+            return onFetch
+        }
+        cb?(lacking == 0 ? nil : Fetch(have: max(0, total - lacking), total: total))
     }
 
     // MARK: blobs
@@ -336,6 +384,9 @@ final class Link: @unchecked Sendable {
         codeToken = nil
         onEnd = nil
         onSynced = nil
+        onFetch = nil
+        expected = []
+        expectedTotal = 0
         // A partly received blob is thrown away; it is asked for again on
         // the next link.
         incoming = nil

@@ -185,6 +185,7 @@ internal fun VaultList(state: UiState, a: Actions) {
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
             if (state.keyNotSaved && !state.openedWithKey) KeyNotSavedLine(a)
             else if (state.backupDue) BackupDueLine(state.lastBackupAt == null, a)
+            state.fetching?.let { FetchLine(it) }
             val withMe = state.sharedBy != null
             if (files) {
                 if (state.ready) FileDragHost(drag, Modifier.fillMaxSize()) {
@@ -208,7 +209,8 @@ internal fun VaultList(state: UiState, a: Actions) {
                 // Until the first list is made; and while not ready, only if the vault shows nothing yet.
                 computing || (!state.ready && logins.isEmpty()) -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 withMe && state.withMeOnly -> SharedWithMe(state, a)
-                empty -> EmptyVault()
+                // Getting the vault: the bar above says so, not "Nothing here yet".
+                empty -> if (state.fetching == null) EmptyVault()
                 else -> {
                   // Sort Label: the groups folded from their header (kept while the app runs).
                   var foldedLabels by rememberSaveable { mutableStateOf("") }
@@ -754,6 +756,19 @@ internal fun loginLine(e: Entry): String? = when {
     e.passkey != null -> listOf(e.username, "Passkey").filter { it.isNotEmpty() }.joinToString(" · ")
     e.username.isEmpty() -> null
     else -> e.username
+}
+
+/** Getting the vault from the linked device: "Getting your vault from Mac", a bar, "340 of 1,234 records". */
+@Composable
+private fun FetchLine(f: com.vulti.engine.Fetching) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).semantics(mergeDescendants = true) {}) {
+        Text("Getting your vault from ${f.from}", style = MaterialTheme.typography.titleSmall)
+        androidx.compose.material3.LinearProgressIndicator(
+            progress = { if (f.total > 0) f.have.toFloat() / f.total else 0f },
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        )
+        Text(f.line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 /** Nothing on the Passwords side yet: the + at the bottom right adds. */

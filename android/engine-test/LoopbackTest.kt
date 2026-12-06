@@ -65,6 +65,8 @@ fun main(args: Array<String>) {
         else if (args.firstOrNull() == "one") oneDeviceTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `backup`: only the encrypted backup, restore and the CSV.
         else if (args.firstOrNull() == "backup") backupTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
+        // `fetch`: only the progress of getting many records over a link.
+        else if (args.firstOrNull() == "fetch") fetchTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `link`: only showing the unlock code again from an open vault.
         else if (args.firstOrNull() == "link") linkAgainTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `codes`: only importing one-time codes (Google transfer, Aegis / 2FAS / otpauth exports, gather and resolve).

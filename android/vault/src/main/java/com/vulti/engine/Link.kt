@@ -29,6 +29,12 @@ import kotlin.concurrent.thread
 interface LinkListener {
     /** Linked or not, the peer's name, and when the last delta was applied (ms, 0 = never). */
     fun onLinkState(linked: Boolean, peerName: String, syncedAtMs: Long) {}
+    /**
+     * Getting many records from [peerName] (a new device's first sync):
+     * [fetch] is how many have come of how many; null once all have, or
+     * when the link ends part way.
+     */
+    fun onFetch(peerName: String, fetch: Link.Fetch?) {}
 }
 
 class Link internal constructor(
@@ -78,6 +84,9 @@ class Link internal constructor(
         private set
     @Volatile var syncedAtMs = 0L
         private set
+    /** Getting many records from the other side: how many have come of how many; null when caught up. */
+    @Volatile var fetch: Fetch? = null
+        private set
     /** Why the link ended, for logs and tests. */
     @Volatile var endReason: String? = null
         private set
@@ -120,6 +129,34 @@ class Link internal constructor(
 
     /** How the link goes, for the status line: "tailcat", or "Wi-Fi" for anything on the local network. */
     val way: String get() = if (channel.conn.viaTailcat) "tailcat" else "Wi-Fi"
+
+    /** Getting the vault's records from the other side: [have] of [total]. */
+    data class Fetch(val have: Int, val total: Int)
+
+    // ---- the first sync's progress; link thread only ----
+    /** Records the other side's summary listed that this log lacked. */
+    private var expected: Set<String> = emptySet()
+    private var expectedTotal = 0
+
+    /** The other side's summary: when it holds many records this log lacks, the progress starts at 0 of them. */
+    private fun noteIncoming(summary: ByteArray) {
+        val ids = recordIds(summary)
+        val lacking = vault.lacking(ids)
+        if (lacking < FETCH_SHOWN) return
+        expected = ids; expectedTotal = lacking
+        fetch = Fetch(0, lacking)
+        listeners.forEach { it.onFetch(peerName, fetch) }
+    }
+
+    /** After a delta: how many of the expected records are here now; null (and nothing more to count) once all are. */
+    private fun fetchProgress() {
+        if (expectedTotal == 0) return
+        val lacking = vault.lacking(expected)
+        val f = if (lacking == 0) null else Fetch(maxOf(0, expectedTotal - lacking), expectedTotal)
+        if (lacking == 0) { expected = emptySet(); expectedTotal = 0 }
+        fetch = f
+        listeners.forEach { it.onFetch(peerName, f) }
+    }
 
     private fun notifyState() = listeners.forEach { it.onLinkState(linked, peerName, syncedAtMs) }
 
@@ -179,11 +216,16 @@ class Link internal constructor(
     private fun handle(m: JsonObject) {
         when (m.type) {
             // A big vault's delta does not fit one frame: in parts, each a delta of its own.
-            "summary" -> vault.answerSummary(m.bytes("summary"), this).forEach { send(mapOf("t" to "delta", "delta" to B64.encode(it))) }
+            "summary" -> {
+                val theirs = m.bytes("summary")
+                noteIncoming(theirs)
+                vault.answerSummary(theirs, this).forEach { send(mapOf("t" to "delta", "delta" to B64.encode(it))) }
+            }
             "delta" -> {
                 val reconcileChanged = vault.applyDelta(m.bytes("delta"), this)
                 syncedAtMs = System.currentTimeMillis()
                 notifyState()
+                fetchProgress()
                 if (reconcileChanged) pushChanges()
                 askForMissing()
             }
@@ -276,6 +318,13 @@ class Link internal constructor(
         const val PIECE = 262_144
         /** Most ids in one `blob_want`. */
         const val MAX_WANT = 64
+        /** Fewer records than this to come: no progress is shown (an ordinary sync is over before it would be read). */
+        const val FETCH_SHOWN = 50
+
+        /** The record ids a summary lists (its `records`). */
+        fun recordIds(summary: ByteArray): Set<String> =
+            ((Json.parse(String(summary, Charsets.UTF_8)) as? Map<*, *>)?.get("records") as? List<*>).orEmpty()
+                .filterIsInstance<String>().toHashSet()
     }
 
     @Synchronized
@@ -290,6 +339,13 @@ class Link internal constructor(
         channel.close()
         try { vault.ensureReady() } catch (_: Exception) {}
         try { onEnd() } catch (_: Exception) {}
+        // Cut off part way: what came stays; the rest comes at the next link.
+        if (expectedTotal > 0) { expected = emptySet(); expectedTotal = 0; fetch = null; listeners.forEach { it.onFetch(peerName, null) } }
         notifyState()
     }
+}
+
+/** Getting the vault's records from [from], a linked device: [have] of [total] ("340 of 1,234 records"). */
+data class Fetching(val have: Int, val total: Int, val from: String) {
+    val line: String get() = "%,d of %,d records".format(have, total)
 }

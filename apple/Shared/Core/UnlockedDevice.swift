@@ -5,6 +5,12 @@
 import Foundation
 
 final class UnlockedDevice: @unchecked Sendable {
+    struct Fetching: Equatable, Sendable {
+        var have: Int
+        var total: Int
+        var from: String
+    }
+
     struct State: Sendable {
         var contents: VaultContents
         /// Blob ids of files that are not on this device yet.
@@ -25,6 +31,10 @@ final class UnlockedDevice: @unchecked Sendable {
         /// Unlocked with a link, and the first sync has not come yet: the
         /// list is empty until it does.
         var loading = false
+        /// Getting many records from a linked device (a new device's first
+        /// sync): how many have come of how many, and from whom. Nil when
+        /// caught up.
+        var fetching: Fetching?
         /// Times logins copied from a locked Get went into Recent (the apps then read it again).
         var usesTaken = 0
     }
@@ -185,12 +195,17 @@ final class UnlockedDevice: @unchecked Sendable {
         guard !lock.withLock({ locked }) else { channel.close(); return }
         old?.close()
         let session = self.session
+        let peer = peerName
         link.start(synced: { [weak self] at in
             self?.update { $0.lastSync = at }
             self?.noteSynced(at)
+        }, fetch: { [weak self] f in
+            self?.update { $0.fetching = f.map { Fetching(have: $0.have, total: $0.total, from: peer) } }
         }, end: { [weak self, weak link] why in
             guard let self else { return }
             self.lock.withLock {
+                // Cut off part way: what came stays; the rest comes at the next link.
+                if self._state.fetching?.from == peer { self._state.fetching = nil }
                 if let link, self.links[peerId] === link { self.links[peerId] = nil }
                 self._state.linkedTo = Self.linkNames(self.links)
                 self._state.linkedLine = Self.linkLine(self.links)

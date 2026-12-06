@@ -47,6 +47,7 @@ import com.vulti.engine.GetThrottle
 import com.vulti.engine.GetThrottledException
 import com.vulti.engine.Kind
 import com.vulti.engine.Link
+import com.vulti.engine.Fetching
 import com.vulti.engine.LinkListener
 import com.vulti.engine.Located
 import com.vulti.engine.Membership
@@ -514,6 +515,7 @@ class DesktopModel(
             linkedTo = links.firstOrNull { it.linked }?.let { linkName(v, it) },
             linkedBy = links.firstOrNull { it.linked }?.way,
             syncedAtMs = links.maxOfOrNull { it.syncedAtMs } ?: 0,
+            fetching = links.firstNotNullOfOrNull { l -> l.fetch?.takeIf { l.linked }?.let { Fetching(it.have, it.total, linkName(v, l)) } },
             query = query,
             sort = sort,
             kind = kind,
@@ -2161,6 +2163,7 @@ class DesktopModel(
     /** A link of [session], the unlock's or automatic sync's: the status line, and this computer's sync record in the vault. */
     private fun watchLink(session: VaultSession, l: Link) {
         l.listeners.add(object : LinkListener {
+            override fun onFetch(peerName: String, fetch: Link.Fetch?) = onMain { publish() }
             override fun onLinkState(linked: Boolean, peerName: String, syncedAtMs: Long) {
                 onMain { publish() }
                 // Synced: this computer's record in the vault, for the other devices' Settings.

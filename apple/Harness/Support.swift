@@ -183,7 +183,8 @@ extension UnlockGuest {
 /// user typed; the guest takes it from the QR.
 func unlock(host: Device, guest: Device, vault: String = "main", approve: Bool = true,
             hostTiming: Link.Timing = Link.Timing(), guestTiming: Link.Timing = Link.Timing(),
-            guestPausesPings: Bool = false) async throws -> Pair {
+            guestPausesPings: Bool = false,
+            onGuestState: @escaping @Sendable (UnlockedDevice.State) -> Void = { _ in }) async throws -> Pair {
     let server = try HostServer(bonjourName: nil, loopbackOnly: true)
     let p = try await server.start()
     let loc = FixedHosts(hosts: [("decoy", ep(decoyPort)), (host.name, ep(p))])
@@ -217,7 +218,7 @@ func unlock(host: Device, guest: Device, vault: String = "main", approve: Bool =
     // The guest's approval check covers its rebuilds.
     let gd = try await UnlockedDevice.start(stored: guestStored, unlocked: go.unlocked, store: guest.store, outcome: go,
                                             quick: guestMain ? guest.quick : nil, grant: AuthGrant(context: nil), linkTiming: guestTiming,
-                                            onState: { gs.value = $0 })
+                                            onState: { gs.value = $0; onGuestState($0) })
     if guestPausesPings { gd.currentLink?.pausePings = true }
     return Pair(host: hd, guest: gd, hostState: hs, guestState: gs, askedName: asked.value ?? "", server: server, port: p)
 }
