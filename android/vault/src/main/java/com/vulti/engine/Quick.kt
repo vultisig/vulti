@@ -940,12 +940,17 @@ class QuickTier(
         return any
     }
 
+    /** Counts [locked]: a rebuild that started before the last one writes nothing. */
+    private var generation = 0
+
     private fun rebuildOnce(): Boolean {
         settled()
         try { takeUses() } catch (e: Exception) {}
         var noKey = false
+        var gen = 0
         val (entries, recent, decoyIds) = synchronized(this) {
             val w = wanted ?: return false
+            gen = generation
             // A store with nothing to seal (a new, empty vault) needs no key: it is built at any time.
             if (needsKey(w) && (approvedAt == 0L || clockMs() - approvedAt > authWindowMs)) noKey = true
             Triple(w, wantedRecent, wantedDecoy)
@@ -973,12 +978,18 @@ class QuickTier(
         val decoyStore = try {
             memo.copy().use { QuickStore.rebuildRanked(Limited(key, if (noKey) 0 else retired), it, decoy, emptyList(), decoysFor(slotNames(decoy)).toUInt()) }
         } catch (e: Exception) { null }
+        // Locked, or no longer the main vault ("Use for Get and Add" off), while it was
+        // built (a sync's rebuild runs on the link's thread): nothing is written. The memo
+        // first, outside this lock (sealing it takes the session's); the stores under it, so
+        // [locked] cannot come between the check and the writes.
+        if (synchronized(this) { generation != gen } || !vaults.hasMain()) return false
         saveMemo(memo, session)
-        vaults.saveQuick(fresh.toBytes())
-        decoyStore?.let { vaults.saveDecoyQuick(it.toBytes()) }
-        markBuilt(false)
-        vaults.savePasskeys(passkeyIdentities(entries))
         synchronized(this) {
+            if (generation != gen || !vaults.hasMain()) return false
+            vaults.saveQuick(fresh.toBytes())
+            decoyStore?.let { vaults.saveDecoyQuick(it.toBytes()) }
+            markBuilt(false)
+            vaults.savePasskeys(passkeyIdentities(entries))
             built = signature(entries, recent)
             builtDecoy = if (decoyStore != null) decoyIds else null
             if (wanted === entries) wanted = null
@@ -995,6 +1006,7 @@ class QuickTier(
      */
     @Synchronized
     fun locked() {
+        generation++
         wanted = null
         built = null
         builtDecoy = null

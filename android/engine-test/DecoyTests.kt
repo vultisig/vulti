@@ -385,3 +385,33 @@ fun retiredDecoyTest(net: LocalNet) {
     check(a.quick.findDecoy("old-shop.example").isEmpty(), "retired decoy: and Get held no longer finds the retired login")
     a.lock(); b.lock()
 }
+
+/**
+ * A rebuild still running when the vault locks or stops being the main vault
+ * ("Use for Get and Add" off; a sync's rebuild runs on the link's thread)
+ * writes nothing. Run alone with android/engine-test/run.sh quickrace.
+ */
+fun quickRaceTest(net: LocalNet) {
+    val hub = net.hub("Race Mac")
+    val a = Device("Pixel Q1", net); val b = Device("Pixel Q2", net)
+    check(setupVault(hub, a, b, "main") && unlockBoth(a, b), "quick race: two phones unlocked and linked")
+    a.vault!!.add("race.example", "r", "r4ce", "")
+    check(eventually { a.vaults.hasMain() && !a.quick.isDirty }, "quick race: the main vault's store is up to date")
+    // A second tier on the same store, whose first key operation (mid-rebuild: a new memo
+    // knows no site) is when the user turns "Use for Get and Add" off.
+    var tier: QuickTier? = null
+    var writes = -1 // after clearMain, which itself removes the store (one write)
+    var hook: (() -> Unit)? = { a.vaults.clearMain(); writes = a.store.quickWrites; tier!!.locked() }
+    val key = object : uniffi.vulti_ffi.DeviceKeyProvider {
+        override fun ecdh(peerPublicKey: ByteArray): ByteArray { hook?.also { hook = null }?.invoke(); return a.key.ecdh(peerPublicKey) }
+    }
+    val q = QuickTier(a.vaults, key, authWindowMs = 60_000, publicKey = { a.key.publicKey })
+    tier = q
+    a.key.authenticate(); q.approved()
+    q.noteEntries(a.vault!!.vaultBytes, a.entries(), a.vault)
+    q.rebuildIfApproved()
+    check(hook == null && !a.vaults.hasMain(), "quick race: the vault stopped being main during the rebuild")
+    check(q.rebuilds == 0 && a.store.quickWrites == writes && a.store.quick == null,
+        "quick race: the rebuild that was running writes no quick store (${a.store.quickWrites - writes} writes)")
+    a.lock(); b.lock()
+}

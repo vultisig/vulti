@@ -46,6 +46,8 @@ fun main(args: Array<String>) {
         else if (args.firstOrNull() == "history") historyTest(LocalNet())
         // `retireddecoy`: only "Use retired logins as decoy" (SPEC.md 6.12).
         else if (args.firstOrNull() == "retireddecoy") retiredDecoyTest(LocalNet())
+        // `quickrace`: only a rebuild running when the vault stops being main.
+        else if (args.firstOrNull() == "quickrace") quickRaceTest(LocalNet())
         else if (args.firstOrNull() == "share") shareTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `recent`: only Recent shared between the devices of a vault.
         else if (args.firstOrNull() == "recent") recentSyncTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
@@ -466,6 +468,7 @@ fun runAll() {
     pqIdentityTest(net)
     historyTest(net)
     retiredDecoyTest(net)
+    quickRaceTest(net)
 }
 
 /** What a browser sends through Credential Manager and what it gets back (WebAuthn.kt), for the passkey [pk] that sign-in [found]. */
