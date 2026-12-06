@@ -8,6 +8,7 @@
 package com.vulti.desktop.core
 
 import com.vulti.engine.B64
+import com.vulti.engine.JoinProgress
 import com.vulti.engine.ProtocolException
 import com.vulti.engine.Slot
 import com.vulti.engine.VaultSession
@@ -19,6 +20,8 @@ interface RenameListener {
     fun onRenameQr(phone: Int, of: Int, qr: String) {}
     /** Every other device is ready: "Renaming vault". */
     fun onCommitting() {}
+    /** Who has joined so far, for the joining steps. */
+    fun onJoin(progress: JoinProgress) {}
 }
 
 /**
@@ -59,6 +62,8 @@ class RenameHost(
             val phones = mutableListOf<GuestHost.Guest>()
             // Every other device of the vault: one in a two-device vault.
             val others = othersOf(state)
+            var join = JoinProgress.pairing(state).with(state.deviceId, myName)
+            listener.onJoin(join)
             for (phone in 1..others) {
                 listener.onRenameQr(phone, others, host.offer(SessionPurpose.UNLOCK, state.others(), slot.name))
                 val g = host.accept()
@@ -72,6 +77,8 @@ class RenameHost(
                 g.send(mapOf("t" to "rename_request", "challenge" to B64.encode(challenge), "name" to newName, "host" to myName))
                 host.expect(g, "rename_ready")
                 phones += g
+                join = join.with(id, state.names[id])
+                listener.onJoin(join)
             }
             host.stopListening()
             listener.onCommitting()

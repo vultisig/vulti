@@ -3622,6 +3622,7 @@ class DesktopModel(
                     override fun onRenameQr(phone: Int, of: Int, qr: String) =
                         show(Screen.ShowCode(if (phone == 1) "Scan with another device" else "Now scan with the third device", qr), id)
                     override fun onCommitting() = show(Screen.Busy("Renaming vault"), id)
+                    override fun onJoin(progress: com.vulti.engine.JoinProgress) = showJoin(progress, id)
                 }
                 qrRunning(true)
                 val failure = try {

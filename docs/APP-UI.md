@@ -331,9 +331,10 @@ one (SPEC.md 6.11): its title and text only. Files and the other items
   it was sent open the vault here, so it too is unlocked, with no link. From a host that sends no key, "Vault created" says "Finish on
   your other device: save the emergency key".
 
-## Joining (setup and Add device)
+## Joining (every run that pairs devices)
 
-While a vault is set up or a device is added, every device taking part
+While a vault is set up, a device is added, an emergency key is exported or
+the vault is renamed, every device taking part
 shows the run as numbered steps above its code or progress line, one per
 device, under a progress bar headed "Step 2 of 3" ("All 3 devices joined"
 at the end); a two-device setup has two steps. The vault's devices come in
@@ -344,7 +345,13 @@ until then "Receiving its key pieces"). The first step not done is the one
 under way: its number in a gold ring, "Waiting to join" and a small
 spinner; later steps are grey. Before it joins a device goes by its place
 ("Second device", "Third device") or "New device", so the lost device's
-name is never shown. The steps replace the spinner and the tick on these
+name is never shown. Export emergency key and Rename vault need every
+device of the vault, so each step has its device's name from the start
+("Pixel", "Waiting to join"); on a device that scanned, the host and itself
+are done and the rest tick together when the run goes on (the host does not
+say who else has scanned before then). Add device after opening with the
+emergency key has two steps, this device and the new one: the key stands in
+for the other device. The steps replace the spinner and the tick on these
 screens (iPhone, Mac, Android, Windows and Linux), and stay on the "Device
 added" result. Names come from the devices (APP-PROTOCOL.md, setup steps
 1-4); a device that sends none shows as "Other device".

@@ -1266,7 +1266,9 @@ class Engine(
             val challenge = request.bytes("challenge")
             val vault = Vault.fromBytes(state.vault)
             if (!challenge.contentEquals(vault.unlockChallenge())) throw ProtocolException("challenge does not match this vault")
-            if (request.type == "rename_request") return rename(at, request)
+            if (request.type == "rename_request") {
+                return rename(at, request, state, peerId, (request["host"] as? String)?.takeIf { it.isNotBlank() } ?: state.names[peerId] ?: roleName(peerId))
+            }
             if (request.type == "emergency_request") {
                 return emergencyGuest(at, state, peerId, (request["host"] as? String)?.takeIf { it.isNotBlank() } ?: state.names[peerId] ?: roleName(peerId))
             }
@@ -1299,7 +1301,7 @@ class Engine(
          * leaves both. In the decoy vault, and when the new name's slot is the
          * vault's own, the same messages run and nothing is written or removed.
          */
-        fun rename(at: Located, request: JsonObject): Outcome {
+        fun rename(at: Located, request: JsonObject, state: VaultState, h: Int, hostName: String): Outcome {
             val slot = at.slot
             val newName = try { normalizeVaultName(request.str("name")) } catch (e: VultiException) { throw ProtocolException("not a vault name") }
             // One key operation, under the approval given after the scan (also in the decoy
@@ -1310,10 +1312,15 @@ class Engine(
                 // Never over another vault (a phone that still holds two from an earlier version).
                 if (move && target.state != null) throw ProtocolException("name in use")
                 listener.onRenaming(newName)
+                // The steps: the host and this device have joined; the others while the host waits.
+                val join = JoinProgress.pairing(state).with(h, hostName).with(state.deviceId, myName)
+                listener.onJoin(join)
                 send(mapOf("t" to "rename_ready"))
                 // The Mac waits for the other phone. Cancel, an error or a lost connection leaves everything as it was.
                 var m: JsonObject
                 do { m = next() } while (m.type != "rename_commit")
+                // The commit comes once every device is ready.
+                listener.onJoin(join.allJoined())
                 if (move) target.save(slot.state!!.withRecent(slot.recent()))
                 send(mapOf("t" to "renamed"))
                 do { m = next(cancellable = false) } while (m.type != "rename_done")
@@ -1347,6 +1354,8 @@ class Engine(
                 // Never over another vault.
                 if (move && target.state != null) throw ProtocolException("name in use")
                 val others = try { state.devices() } catch (e: Exception) { state.roster.keys.toList() }.count { it != h }.coerceAtLeast(1)
+                var join = JoinProgress.pairing(state).with(h, myName)
+                listener.onJoin(join)
                 listenForGuests()
                 val guests = mutableListOf<Guest>()
                 for (step in 1..others) {
@@ -1359,6 +1368,8 @@ class Engine(
                     g.send(mapOf("t" to "rename_request", "challenge" to B64.encode(challenge), "name" to newName, "host" to myName))
                     expect(g, "rename_ready")
                     guests += g
+                    join = join.with(id, state.names[id])
+                    listener.onJoin(join)
                 }
                 stopHosting()
                 listener.onRenameCommitting()
@@ -1807,17 +1818,23 @@ class Engine(
             val k = emergency.deviceId().toInt()
             if (k != EMERGENCY_ID && k != SPARE_ID) throw ProtocolException("not the emergency key")
             val lost = (1..3).first { it != h }
+            // The steps: this device and the new one; the key stands in for the other device.
+            var join = JoinProgress(devices = 2, members = listOf(h, lost).sorted(), newcomer = lost).with(h, myName)
+            listener.onJoin(join)
             listenForGuests()
             listener.onAddQr(2, offer(SessionPurpose.RESHARE, null, at.slot.name))
             val gN = acceptGuest()
             stopHosting()
-            val newTc = Tailcat.parse(expect(gN, "confirmed")["tc"])
+            val confirmed = expect(gN, "confirmed")
+            val newTc = Tailcat.parse(confirmed["tc"])
             val newKey = gN.session.peerIdentity()
             if (Pins.same(newKey, identity.publicKey()) || state.roster.values.any { Pins.same(it, newKey) }) {
                 throw ProtocolException("Scan with the new device")
             }
             gN.id = lost
             gN.send(mapOf("t" to "assigned", "device_id" to lost))
+            join = join.with(lost, confirmed["name"] as? String)
+            listener.onJoin(join)
             listener.onAddWorking()
 
             val roster = state.roster + (lost to newKey)
@@ -1865,6 +1882,7 @@ class Engine(
             vaults.reshared(at, share.toBytes(), roster, if (one) share.epoch() else null)
             at.slot.setTc(lost, newTc)
             try { gN.send(mapOf("t" to "done") + (made?.let { mapOf("key" to B64.encode(it.toBytes())) } ?: emptyMap())) } catch (_: Exception) {}
+            listener.onJoin(join.completed())
             Thread.sleep(200)
             val added = Outcome.AddedDevice(lost)
             if (made != null) {
@@ -1891,6 +1909,8 @@ class Engine(
             val participants = state.devices()
             if (h !in participants || participants.size < 2) throw ProtocolException("unknown device")
             val two = participants.size == 2
+            var join = JoinProgress.pairing(state).with(h, myName)
+            listener.onJoin(join)
             listenForGuests()
             val byId = sortedMapOf<Int, Guest>()
             for (step in 1 until participants.size) {
@@ -1903,6 +1923,8 @@ class Engine(
                 g.send(mapOf("t" to "emergency_request", "challenge" to B64.encode(challenge), "host" to myName))
                 expect(g, "emergency_ready")
                 byId[id] = g
+                join = join.with(id, state.names[id])
+                listener.onJoin(join)
             }
             stopHosting()
             listener.onEmergencyWorking()
@@ -1990,9 +2012,14 @@ class Engine(
         fun emergencyGuest(at: Located, state: VaultState, h: Int, hostName: String): Outcome {
             val me = state.deviceId
             listener.onMakingKey(hostName)
+            // The steps: the host and this device have joined; the others while the host waits.
+            val join = JoinProgress.pairing(state).with(h, hostName).with(me, myName)
+            listener.onJoin(join)
             send(mapOf("t" to "emergency_ready"))
             var m: JsonObject
             do { m = next() } while (m.type != "emergency_deal")
+            // The deal comes once every device has scanned.
+            listener.onJoin(join.allJoined())
             val current = KeyShare.fromBytes(state.share)
             val pub = current.publicShares()
             if (!m.bytes("public_shares").contentEquals(pub)) throw ProtocolException("key shares differ")

@@ -1,5 +1,6 @@
-// Who has joined a setup or Add device run so far, for the joining
-// steps (docs/APP-UI.md "Joining"). Every device taking part keeps one:
+// Who has joined a run that pairs the vault's devices so far (setup, Add
+// device, Export emergency key, Rename vault), for the joining steps
+// (docs/APP-UI.md "Joining"). Every device taking part keeps one:
 // it learns the others' names from `assigned` and `roster`
 // (docs/APP-PROTOCOL.md). Names are optional on the wire; older apps send
 // none and the steps show the fallback name.
@@ -15,6 +16,29 @@ struct JoinProgress: Equatable, Sendable {
     /// The vault's devices: 3, or 2 for a two-device setup (then the
     /// run has two steps).
     var devices = 3
+    /// The devices taking part, in id order, when not 1 to `devices` (a
+    /// vault whose ids are 1 and 3).
+    var members: [UInt8] = []
+    /// Names to show before a device joins: the vault's own devices in a
+    /// run that needs all of them (Export emergency key, Rename vault).
+    /// Never set in Add device, whose lost device's name is not shown.
+    var known: [UInt8: String] = [:]
+
+    /// The steps of a run that needs every device of the vault: its
+    /// devices, by the names it keeps.
+    static func pairing(_ stored: StoredVault) -> JoinProgress {
+        let ids = stored.deviceIds
+        return JoinProgress(devices: ids.count, members: ids, known: stored.names.all)
+    }
+
+    private var order: [UInt8] { members.isEmpty ? Array(1...UInt8(devices)) : members }
+
+    /// Every device taking part has joined: the rest of the run is under way.
+    func allJoined() -> JoinProgress {
+        var p = self
+        for id in order where p.joined[id] == nil { p.joined[id] = known[id] ?? DeviceNames.fallback }
+        return p
+    }
 
     /// A line is filled when both ends have joined, and for the new
     /// device's lines when the run is complete.
@@ -63,7 +87,7 @@ struct JoinProgress: Equatable, Sendable {
     /// place ("Second device"), or "New device", so a lost device's name
     /// is never shown.
     var steps: [Step] {
-        let order = (1...UInt8(devices)).filter { $0 != newcomer } + (newcomer.map { [$0] } ?? [])
+        let order = self.order.filter { $0 != newcomer } + (newcomer.map { [$0] } ?? [])
         let places = ["First device", "Second device", "Third device"]
         var current = false
         return order.enumerated().map { i, id in
@@ -72,7 +96,7 @@ struct JoinProgress: Equatable, Sendable {
             let done = name != nil && (!isNew || complete)
             let state: Step.State = done ? .done : (current ? .next : .now)
             if !done { current = true }
-            let title = name ?? (isNew ? "New device" : places[min(i, 2)])
+            let title = name ?? known[id] ?? (isNew ? "New device" : places[min(i, 2)])
             let detail: String
             switch state {
             case .done: detail = isNew ? "Added" : "Joined"

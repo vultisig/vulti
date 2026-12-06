@@ -607,7 +607,11 @@ fun emergencyTest(net: LocalNet) {
 
     // ---- export, hosted by a phone ----
     b.makingKeyFor = null; c.makingKeyFor = null
+    listOf(a, b, c).forEach { it.joins.clear() }
     val (eH, e1, e2) = phoneExport(a, listOf(b, c), "main", pass)
+    check(a.joins.first().stepsDone() == 1 && listOf(a, b, c).all { it.joins.last().stepsDone() == 3 } &&
+        b.joins.first().stepsDone() == 2,
+        "export: the steps start with the host, a guest joins with the host, all three end done (${a.joins} / ${b.joins})")
     val qr1 = (eH as? Outcome.EmergencyKeyMade)?.qr ?: error("export failed: $eH / $e1 / $e2")
     check(gotQr(e1, qr1) && gotQr(e2, qr1) && b.makingKeyFor == "Pixel E1" && c.makingKeyFor == "Pixel E1",
         "export: the host and both others show the same key, the others with no check ($eH / $e1 / $e2)")
@@ -1199,8 +1203,13 @@ fun phoneRenameTest(net: LocalNet) {
     val before = listOf(a, b, c).map { it.stored("alpha")!! }
     val slots = listOf(a, b, c).map { it.store.slotCount }
 
+    listOf(a, b, c).forEach { it.joins.clear() }
     val r = phoneRename(a, listOf(b, c), "alpha", "  Beta ")
     check(r.all { it is Outcome.Renamed && it.newName == "beta" } && a.vault == null, "phone rename: host and both guests end with Renamed and the new name ($r)")
+    // The joining steps (APP-UI.md "Joining"): the host starts with itself, every device ends with all three.
+    check(a.joins.first().stepsDone() == 1 && a.joins.first().steps()[0].title == "Pixel N1" &&
+        listOf(a, b, c).all { d -> d.joins.last().stepsDone() == 3 && d.joins.last().steps().map { it.title } == listOf("Pixel N1", "Pixel N2", "Pixel N3") },
+        "phone rename: the steps tick each device by name (${a.joins} / ${b.joins.last()} / ${c.joins.last()})")
     check(listOf(a, b, c).withIndex().all { (i, d) ->
         val now = d.stored("beta")
         now != null && now.vault.contentEquals(before[i].vault) && now.share.contentEquals(before[i].share) && now.deviceId == before[i].deviceId &&

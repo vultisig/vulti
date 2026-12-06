@@ -1,8 +1,9 @@
 package com.vulti.engine
 
 /**
- * Who has joined a setup or Add device run so far, for the joining
- * steps (docs/APP-UI.md "Joining"). Every device taking part keeps one;
+ * Who has joined a run that pairs the vault's devices so far (setup, Add
+ * device, Export emergency key, Rename vault), for the joining steps
+ * (docs/APP-UI.md "Joining"). Every device taking part keeps one;
  * it learns the others' names from `assigned` and `roster`
  * (docs/APP-PROTOCOL.md). Names are optional on the wire.
  */
@@ -14,6 +15,14 @@ data class JoinProgress(
     val complete: Boolean = false,
     /** The vault's devices: 3, or 2 for a two-device setup (two steps). */
     val devices: Int = 3,
+    /** The devices taking part, in id order, when not 1 to [devices] (a vault whose ids are 1 and 3). */
+    val members: List<Int> = emptyList(),
+    /**
+     * Names to show before a device joins: the vault's own devices in a run
+     * that needs all of them (Export emergency key, Rename vault). Never set
+     * in Add device, whose lost device's name is not shown.
+     */
+    val known: Map<Int, String> = emptyMap(),
 ) {
     /** A line is filled when both ends have joined, the new device's once the run is complete. */
     fun edge(a: Int, b: Int): Boolean {
@@ -28,6 +37,9 @@ data class JoinProgress(
     fun merging(names: Map<Int, String>) = copy(joined = joined + names)
 
     fun completed() = copy(complete = true)
+
+    /** Every device taking part has joined: the rest of the run is under way. */
+    fun allJoined(): JoinProgress = merging((members.ifEmpty { (1..devices).toList() }).filter { it !in joined }.associateWith { known[it] ?: roleName(it) })
 
     /** The names other devices actually sent (a fallback name is not one), to keep in the vault state. */
     fun heard(except: Int): Map<Int, String> = joined.filter { it.key != except && it.value != roleName(it.key) }
@@ -45,7 +57,7 @@ data class JoinProgress(
      * ("Second device"), or "New device", so a lost device's name is never shown.
      */
     fun steps(): List<Step> {
-        val order = (1..devices).filter { it != newcomer } + listOfNotNull(newcomer)
+        val order = (members.ifEmpty { (1..devices).toList() }).filter { it != newcomer } + listOfNotNull(newcomer)
         val places = listOf("First device", "Second device", "Third device")
         var current = false
         return order.mapIndexed { i, id ->
@@ -54,7 +66,7 @@ data class JoinProgress(
             val done = name != null && (!isNew || complete)
             val state = if (done) Step.State.DONE else if (current) Step.State.NEXT else Step.State.NOW
             if (!done) current = true
-            val title = name ?: if (isNew) "New device" else places[minOf(i, 2)]
+            val title = name ?: known[id] ?: if (isNew) "New device" else places[minOf(i, 2)]
             val detail = when (state) {
                 Step.State.DONE -> if (isNew) "Added" else "Joined"
                 Step.State.NOW -> if (name != null) "Receiving its key pieces" else "Waiting to join"
@@ -68,6 +80,15 @@ data class JoinProgress(
     fun stepsDone(): Int = steps().count { it.state == Step.State.DONE }
 
     companion object {
+        /**
+         * The steps of a run that needs every device of the vault (Export
+         * emergency key, Rename vault): its devices, by the names it keeps.
+         */
+        fun pairing(state: VaultState): JoinProgress {
+            val ids = try { state.devices() } catch (e: Exception) { state.roster.keys.filter { it in 1..3 }.sorted() }
+            return JoinProgress(devices = ids.size, members = ids, known = state.names)
+        }
+
         /** `"names"` on the wire: `{"1": "Mac", ...}`. */
         fun wire(names: Map<Int, String>): Map<String, String> = names.mapKeys { it.key.toString() }
 

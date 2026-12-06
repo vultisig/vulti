@@ -1146,7 +1146,8 @@ final class AppModel: ObservableObject {
             slot: { try store.slot(name: $0, key: key.provider(grant)) },
             renaming: { new in
                 Task { @MainActor in self.show(.working(title: "Renaming vault", hint: "New name: \(new)", done: false), id) }
-            })
+            },
+            joined: joinHook(id))
         // The user approved this unlock right after the scan; no second question.
         let answer = try await UnlockGuest.answer(qr: qr, identity: identity, stored: stored, name: platform.deviceName,
                                                   locator: BonjourHosts(also: Tailnet.hosts(stored.addrs[hostId], name: hostName),
@@ -1162,7 +1163,7 @@ final class AppModel: ObservableObject {
             }
         }, name: platform.deviceName, progress: joinHook(id)), emergency: EmergencyGuest.Hooks(store: store, making: { _ in
             Task { @MainActor in self.show(.working(title: "Making an emergency key", hint: nil, done: false), id) }
-        }))
+        }, joined: joinHook(id)))
         switch answer {
         case .unlocked(let outcome):
             try await enterUnlocked(stored, outcome.unlocked, outcome: outcome, grant: grant, id)
@@ -2388,7 +2389,8 @@ final class AppModel: ObservableObject {
                     },
                     committing: {
                         Task { @MainActor in self.show(.working(title: "Renaming vault", hint: nil, done: false), id) }
-                    })
+                    },
+                    joined: self.joinHook(id))
                 guard id == self.flow else { return }
                 // The vault is under its new name now: lock, and say so.
                 self.lock()

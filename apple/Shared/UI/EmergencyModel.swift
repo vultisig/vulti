@@ -82,7 +82,8 @@ extension AppModel {
                         Task { @MainActor in
                             self.show(.working(title: "Making the emergency key", hint: nil, done: false), id)
                         }
-                    })
+                    },
+                    joined: self.joinHook(id))
                 guard id == self.flow, try await self.showKey(made.key, id) else {
                     made.link?.end()
                     return
@@ -371,7 +372,9 @@ extension AppModel {
                     },
                     working: {
                         Task { @MainActor in self.show(.working(title: "Adding the new device", hint: nil, done: false), id) }
-                    })
+                    },
+                    name: deviceName,
+                    joined: self.joinHook(id))
                 guard id == self.flow else { return }
                 self.lock()
                 // A one-device vault is a two-device vault now, with a new

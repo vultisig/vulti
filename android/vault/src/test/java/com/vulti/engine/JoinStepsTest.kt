@@ -22,6 +22,14 @@ class JoinStepsTest {
         assertEquals(listOf("Pixel", "Second device"), JoinProgress(devices = 2).with(1, "Pixel").steps().map { it.title })
     }
 
+    @Test fun allDeviceRunsNameEveryDeviceOfTheVault() {
+        val run = JoinProgress(devices = 2, members = listOf(1, 3), known = mapOf(1 to "Mac", 3 to "Pixel")).with(3, "Pixel")
+        assertEquals(listOf(Step("Mac", "Waiting to join", State.NOW), Step("Pixel", "Joined", State.DONE)), run.steps())
+        assertEquals(1, run.stepsDone())
+        assertEquals(2, run.allJoined().stepsDone())
+        assertEquals("Mac", run.allJoined().steps()[0].title)
+    }
+
     @Test fun addDeviceListsTheNewDeviceLastByItsRole() {
         val add = JoinProgress(mapOf(1 to "Mac", 3 to "Pixel"), newcomer = 2)
         assertEquals(listOf("Mac", "Pixel", "New device"), add.steps().map { it.title })

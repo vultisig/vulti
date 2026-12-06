@@ -98,6 +98,8 @@ enum UnlockGuest {
         /// "Renaming vault", with the new name, while the Mac waits for
         /// the other phone.
         let renaming: @Sendable (_ newName: String) -> Void
+        /// Who has joined so far, for the joining steps.
+        var joined: @Sendable (JoinProgress) -> Void = { _ in }
     }
 
     /// Answers a scanned QR of another device of this vault (`qr` is the
@@ -141,9 +143,14 @@ enum UnlockGuest {
                 let newName = try normalizeVaultName(name: try request.string("name"))
                 let newSlot = try rename.slot(newName)
                 rename.renaming(newName)
+                // The steps: the host and this device have joined; the others while the host waits.
+                let hostName = DeviceNames.clean(request["host"] as? String) ?? stored.names[hostId] ?? DeviceNames.fallback
+                let join = JoinProgress.pairing(stored).with(hostId, hostName).with(stored.deviceId, name)
+                rename.joined(join)
                 try ch.send(["t": "rename_ready"])
                 // Nothing is written before the Mac has both phones.
                 _ = try await ch.next("rename_commit")
+                rename.joined(join.allJoined())
                 try rename.store.copy(stored, to: newSlot)
                 try ch.send(["t": "renamed"])
                 // Without `rename_done` both names keep opening the vault.
@@ -218,13 +225,16 @@ enum RenameHost {
     static func run(server: HostServer, identity: IdentityKeyProvider, stored: StoredVault, store: VaultStore,
                     newName: String, newSlot: VaultSlot, name: String,
                     showQR: (_ phone: UInt8, _ qr: String) -> Void,
-                    committing: () -> Void = {}) async throws {
+                    committing: () -> Void = {},
+                    joined: (JoinProgress) -> Void = { _ in }) async throws {
         let newName = try normalizeVaultName(name: newName)
         var channels: [SecureChannel] = []
         do {
             let challenge = try stored.vault.unlockChallenge()
             // Every other device of the vault: one in a two-device vault.
             let others = max(1, stored.roster.count - 1)
+            var join = JoinProgress.pairing(stored).with(stored.deviceId, name)
+            joined(join)
             for phone in 1 ... UInt8(others) {
                 let offer = try server.offer(.unlock, identity: identity, allowedPeers: stored.peers(except: stored.deviceId))
                 showQR(phone, try server.qrText(offer, vaultName: stored.name))
@@ -245,6 +255,10 @@ enum RenameHost {
                 channels.append(ch)
                 try ch.send(["t": "rename_request", "challenge": Wire.b64(challenge), "name": newName, "host": name])
                 _ = try await ch.next("rename_ready")
+                if let id = stored.roster.id(of: ch.session.peerIdentity()) {
+                    join = join.with(id, stored.names[id])
+                    joined(join)
+                }
             }
             committing()
             for ch in channels { try ch.send(["t": "rename_commit"]) }

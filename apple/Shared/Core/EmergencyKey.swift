@@ -576,7 +576,8 @@ enum EmergencyHost {
     static func export(server: HostServer, identity: IdentityKeyProvider, stored: StoredVault, store: VaultStore,
                        form: EmergencyForm, name: String,
                        showQR: (_ step: UInt8, _ qr: String) -> Void,
-                       working: @escaping @Sendable () -> Void = {}) async throws -> EmergencyMade {
+                       working: @escaping @Sendable () -> Void = {},
+                       joined: (JoinProgress) -> Void = { _ in }) async throws -> EmergencyMade {
         if case .qr(let passphrase) = form, let why = EmergencyKeys.problem(passphrase, name: stored.name) {
             throw EmergencyError.passphrase(why)
         }
@@ -591,6 +592,8 @@ enum EmergencyHost {
             let participants = Data(ids)
             let members = [UInt8](emergencyMembers(participants: participants))
             let challenge = try stored.vault.unlockChallenge()
+            var join = JoinProgress.pairing(stored).with(h, name)
+            joined(join)
             for step in 1 ... UInt8(ids.count - 1) {
                 let o = try server.offer(.unlock, identity: identity, allowedPeers: stored.peers(except: h))
                 offer = o
@@ -612,6 +615,8 @@ enum EmergencyHost {
                 guests.append((id, ch))
                 try ch.send(["t": "emergency_request", "challenge": Wire.b64(challenge), "host": name])
                 _ = try await ch.next("emergency_ready")
+                join = join.with(id, stored.names[id])
+                joined(join)
             }
             working()
 
@@ -717,6 +722,8 @@ enum EmergencyGuest {
     struct Hooks: Sendable {
         let store: VaultStore
         let making: @Sendable (_ hostName: String) -> Void
+        /// Who has joined so far, for the joining steps.
+        var joined: @Sendable (JoinProgress) -> Void = { _ in }
     }
 
     /// One of the vault's other devices, after `emergency_request` from `h`
@@ -731,11 +738,16 @@ enum EmergencyGuest {
         guard h != me else { throw ProtocolError.unexpected("emergency_request from this device") }
         let hostName = DeviceNames.clean(request["host"] as? String) ?? stored.names[h] ?? DeviceNames.fallback
         hooks.making(hostName)
+        // The steps: the host and this device have joined; the others while the host waits.
+        let join = JoinProgress.pairing(stored).with(h, hostName).with(me, name)
+        hooks.joined(join)
         try ch.send(["t": "emergency_ready"])
 
         // 2. The same sharing as the host's; deal to the others and the key.
         let oldPublic = try stored.share.publicShares()
         let deal = try await ch.next("emergency_deal")
+        // The deal comes once every device has scanned.
+        hooks.joined(join.allJoined())
         guard try deal.bytes("public_shares") == oldPublic else {
             throw ProtocolError.mismatch("public shares")
         }
@@ -814,7 +826,9 @@ extension AddDeviceHost {
     static func runWithEmergencyKey(server: HostServer, identity: IdentityKeyProvider, stored: StoredVault,
                                     emergency: KeyShare, store: VaultStore, decoyVault: Data?,
                                     showQR: (_ qr: String) -> Void,
-                                    working: @escaping @Sendable () -> Void = {}) async throws -> Added {
+                                    working: @escaping @Sendable () -> Void = {},
+                                    name: String = "",
+                                    joined: (JoinProgress) -> Void = { _ in }) async throws -> Added {
         var channel: SecureChannel?
         var offer: HostServer.Offer?
         do {
@@ -822,19 +836,24 @@ extension AddDeviceHost {
             let k = emergency.deviceId()
             let one = stored.isOneDevice
             let lost = [UInt8(1), 2, 3].filter { $0 != h }.min()!
+            // The steps: this device and the new one; the key stands in for the other device.
+            var join = JoinProgress(newcomer: lost, devices: 2, members: [h, lost].sorted()).with(h, name)
+            joined(join)
             let o = try server.offer(.reshare, identity: identity, allowedPeers: nil)
             offer = o
             showQR(try server.qrText(o, vaultName: stored.name))
             let chN = try await o.accept()
             offer = nil
             channel = chN
-            _ = try await chN.next("confirmed")
+            let confirmed = try await chN.next("confirmed")
             let newKey = chN.session.peerIdentity()
             let myIdentity = try ownIdentity(identity: identity)
             guard !Pin.same(newKey, myIdentity), !stored.roster.holds(newKey) else {
                 throw AddDeviceError.notNew
             }
             try chN.send(["t": "assigned", "device_id": Int(lost)])
+            join = join.with(lost, confirmed["name"] as? String)
+            joined(join)
             working()
 
             var roster = stored.roster
@@ -886,6 +905,7 @@ extension AddDeviceHost {
             var doneMsg: JSON = ["t": "done"]
             if let made { doneMsg["key"] = Wire.b64(try made.toBytes()) }
             try chN.send(doneMsg)
+            joined(join.completed())
             chN.closeSoon()
             return Added(id: lost, key: made)
         } catch {
