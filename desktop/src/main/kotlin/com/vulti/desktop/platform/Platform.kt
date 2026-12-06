@@ -123,7 +123,10 @@ internal fun defaultDeviceName(): String {
         null
     }
     // "box.local" -> "box": the other devices show it in one short line.
-    return name?.substringBefore('.')?.trim()?.take(64)?.takeIf { it.isNotEmpty() } ?: "PC"
+    val computer = name?.substringBefore('.')?.trim()?.take(64)?.takeIf { it.isNotEmpty() } ?: "PC"
+    // "dev@box": copies in two accounts on one computer show up apart.
+    val user = System.getProperty("user.name")?.trim()?.take(32)
+    return if (user.isNullOrEmpty()) computer else "$user@$computer"
 }
 
 interface Platform {

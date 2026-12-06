@@ -82,7 +82,10 @@ without it still works on the local network.
   it.
 - **Fixed port.** An app's host listens on TCP **47823** when it is free
   (one host per app at a time), else on any free port. Bonjour still
-  advertises whichever it got.
+  advertises whichever it got. The fixed port is bound without port
+  reuse, so copies in two accounts on one computer never share it: the
+  second takes any port. A computer's device name is `user@computer`
+  ("dev@mbp"), so the two copies show up apart.
 - **Guest.** After a scan, the guest knows which of the vault's devices
   showed the code (the offer's identity key). It browses Bonjour as usual;
   if nothing answers within about 2 seconds (1.5 s on Apple, 2.5 s in the

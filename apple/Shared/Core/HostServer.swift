@@ -65,7 +65,11 @@ final class HostServer: @unchecked Sendable {
 
     private static func listener(on port: NWEndpoint.Port, bonjourName: String?) throws -> NWListener {
         let params = NWParameters.tcp
-        params.allowLocalEndpointReuse = true
+        // Not on the fixed port: with reuse a second copy (another macOS
+        // account on this Mac) binds it too, both advertise 47823, and a
+        // guest's connection reaches whichever the system picks. Without
+        // it the second copy fails here and takes any port.
+        params.allowLocalEndpointReuse = port.rawValue != Tailnet.port
         let l = try NWListener(using: params, on: port)
         if let bonjourName {
             l.service = NWListener.Service(name: bonjourName.isEmpty ? nil : bonjourName, type: Wire.serviceType)

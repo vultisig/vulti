@@ -149,6 +149,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 enum MacPlatform {
+    /// "dev@mbp": the account and the computer, so copies running in two
+    /// macOS accounts on one Mac show up apart on a phone.
+    static var macName: String {
+        let computer = Host.current().localizedName ?? "Mac"
+        let user = NSUserName()
+        return user.isEmpty ? computer : "\(user)@\(computer)"
+    }
+
     static var info: PlatformInfo {
         let dir = VaultStore.appSupport()
         let secrets = KeychainStore(service: "com.vulti.mac")
@@ -163,7 +171,7 @@ enum MacPlatform {
             }
         }
         return PlatformInfo(isMac: true,
-                            deviceName: Host.current().localizedName ?? "Mac",
+                            deviceName: macName,
                             store: VaultStore(dir: dir, secrets: secrets, shared: shared, quickSecrets: quickSecrets))
     }
 }
