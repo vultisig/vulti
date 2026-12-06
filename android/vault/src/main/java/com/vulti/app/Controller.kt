@@ -268,8 +268,6 @@ interface Ui {
     fun exportFile(name: String, mime: String): Boolean
     /** The system's notification permission question (Android 13+), for the daily reminder. */
     fun askNotifications() {}
-    /** The share sheet with one PNG named [name] (the emergency key's Save image). False: it could not open. */
-    fun shareImage(png: ByteArray, name: String): Boolean = false
     /** The system photo picker (one image); the answer comes back in [Controller.picturePicked]. */
     fun pickPicture(): Boolean = false
     /** A haptic the user feels ([Feel]). */
@@ -1770,20 +1768,43 @@ class Controller private constructor(context: Context) {
 
     /**
      * Save image on the emergency key screen (the QR, or the picture): the
-     * share sheet. The file is deleted when the screen goes. The picture's
-     * file has a plain name and no metadata.
+     * PNG straight into the gallery (Pictures), as Apple's Save Image puts
+     * it in Photos. Android's share sheet has no "save to gallery". The
+     * picture's file has a plain name, no Vulti folder and no metadata;
+     * the bytes go in as they are, never re-encoded.
      */
     fun saveKeyImage() {
         val s = screen
         if (s !is Screen.EmergencyKeyCode && s !is Screen.KeyPicture) return
-        val u = ui ?: return
         io.execute {
-            val png = try { keyImagePng(s) } catch (e: Exception) { null }
+            val saved = try { saveToGallery(keyImagePng(s), keyImageName(s)) } catch (e: Exception) { false }
             onMain {
-                if (png == null || screen !== s) return@onMain
-                inSystemDialog = true
-                if (!u.shareImage(png, keyImageName(s))) inSystemDialog = false
+                android.widget.Toast.makeText(app, if (saved) "Saved to your gallery" else "Couldn't save to your gallery",
+                    android.widget.Toast.LENGTH_SHORT).show()
             }
+        }
+    }
+
+    /** A PNG into the shared Pictures folder (no permission needed from Android 10). */
+    private fun saveToGallery(png: ByteArray, name: String): Boolean {
+        val resolver = app.contentResolver
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name)
+            put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
+            put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, android.os.Environment.DIRECTORY_PICTURES)
+            put(android.provider.MediaStore.Images.Media.IS_PENDING, 1)
+        }
+        val uri = resolver.insert(android.provider.MediaStore.Images.Media.getContentUri(
+            android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY), values) ?: return false
+        return try {
+            resolver.openOutputStream(uri)?.use { it.write(png) } ?: throw java.io.IOException("no stream")
+            resolver.update(uri, android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Images.Media.IS_PENDING, 0)
+            }, null, null)
+            true
+        } catch (e: Exception) {
+            resolver.delete(uri, null, null)
+            false
         }
     }
 
@@ -1819,7 +1840,7 @@ class Controller private constructor(context: Context) {
 
     private fun keyImageName(s: Screen) = if (s is Screen.KeyPicture) "picture.png" else "emergency-key.png"
 
-    /** What Save image left in the cache, and a key PNG waiting for Save to Files. */
+    /** A key PNG waiting for Save to Files, and a share copy older builds left in the cache. */
     private fun dropKeyImage() {
         keyPng = null
         try { java.io.File(app.cacheDir, "share").deleteRecursively() } catch (e: Exception) {}
@@ -3630,7 +3651,7 @@ class Controller private constructor(context: Context) {
             Screen.Scan, Screen.KeyOpen, is Screen.ShowCode, is Screen.ShareCode, is Screen.ShareAsk -> cancel()
             is Screen.Busy -> if (!runningSetup) cancel() // setup keeps running: the Mac waits for the other phone
             Screen.VaultName, is Screen.NoVault, is Screen.Result, is Screen.OpenKey, is Screen.OpenPicture -> home() // nothing with a vault name or a key stays up
-            // The key goes with the screen, except while Save image's share sheet is in front.
+            // The key goes with the screen, except while Save to Files' "save as" dialog is in front.
             is Screen.EmergencyKeyCode, is Screen.KeyPicture, is Screen.CheckKey, is Screen.CheckPassphrase, Screen.AddVault ->
                 if (inSystemDialog) inSystemDialog = false else home()
             is Screen.Home, is Screen.Unsynced -> { stack.clear(); show(Screen.Home()) }

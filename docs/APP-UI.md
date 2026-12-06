@@ -1449,8 +1449,9 @@ title is its first line with words, without the marks. A note from before
     then a tick "Emergency key made". Cancelling before the commit changes
     nothing anywhere.
   - **The emergency key screen** (QR): "Your emergency key", the key's QR,
-    its warning (as in "Adding a vault"), **Save image** (the share sheet; Apple's has Save Image and
-    Print), **Save to Files** (the system "save as" dialog with a PNG,
+    its warning (as in "Adding a vault"), **Save image** (Apple: the share sheet, with Save Image and
+    Print; Android: straight into the gallery's Pictures, "Saved to your
+    gallery"), **Save to Files** (the system "save as" dialog with a PNG,
     Emergency key.png on Apple and emergency-key.png on Android, to a
     folder the user picks) and **Done**.
   - On Mac and iPad the key's QR or picture can also be **dragged** out of
@@ -1466,8 +1467,9 @@ title is its first line with words, without the marks. A note from before
     another, or pick one below" and the choice stays. Then the picture
     with the key hidden in it, the warning of the form, **Choose another
     picture** (a button on the picture: the same key, in another picture),
-    **Save image** (the share sheet with a PNG named Picture.png: Save
-    Image, Save to Files), **Save to Files** (the "save as" dialog with the
+    **Save image** (Apple: the share sheet with a PNG named Picture.png:
+    Save Image, Save to Files; Android: picture.png straight into the
+    gallery's Pictures, no folder of Vulti's), **Save to Files** (the "save as" dialog with the
     same PNG) and **Done**. The same screen serves setup's picture key and
     a one-device vault's picture key.
   - Done returns to the locked home. In a two-device vault Done is

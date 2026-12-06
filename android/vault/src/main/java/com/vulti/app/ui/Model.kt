@@ -336,7 +336,7 @@ interface Actions {
     fun exportKey(passphrase: String, repeat: String, error: (String) -> Unit) {}
     /** Open on the "Emergency key" screen: the scanned key [text], its passphrase and the vault name. */
     fun openWithKey(text: String, passphrase: String, vaultName: String, error: (String) -> Unit) {}
-    /** Save image on the emergency key screen: the share sheet. */
+    /** Save image on the emergency key screen: into the gallery. */
     fun saveKeyImage() {}
     /** Save to Files on the emergency key screen: the system "save as" dialog. */
     fun saveKeyFile() {}

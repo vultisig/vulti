@@ -246,17 +246,6 @@ class MainActivity : FragmentActivity(), Ui {
         pickVisual.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)); true
     } catch (e: ActivityNotFoundException) { false }
 
-    /** The emergency key's Save image: a PNG in the cache, offered through the share sheet (deleted when its screen goes). */
-    override fun shareImage(png: ByteArray, name: String): Boolean = try {
-        val dir = java.io.File(cacheDir, "share").apply { deleteRecursively(); mkdirs() }
-        val f = java.io.File(dir, name).apply { writeBytes(png) }
-        val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.share", f)
-        val send = Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        startActivity(Intent.createChooser(send, null))
-        true
-    } catch (e: Exception) { false }
-
     override fun exportFile(name: String, mime: String): Boolean {
         exportMime = mime
         return try { createDocument.launch(name); true } catch (e: ActivityNotFoundException) { false }
