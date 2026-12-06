@@ -19,10 +19,9 @@ struct UnsyncedLabel: View {
             ZStack {
                 if model.hasMain { Color.clear.frame(height: 32) }
                 // What the other devices changed since this one last had the vault, or used (SPEC.md 6.26); a tap lists it.
-                if model.hasMain, model.newsCount > 0 || model.newsNotes > 0 || model.newsWaiting {
+                if model.hasMain, model.newsCount > 0 || model.newsNotes > 0 {
                     Button { model.showNews() } label: {
-                        Text(model.newsCount > 0 ? SharedContainer.newsLabel(model.newsCount)
-                             : model.newsNotes > 0 ? SharedContainer.usedLabel : SharedContainer.updatesLabel)
+                        Text(model.newsCount > 0 ? SharedContainer.newsLabel(model.newsCount) : SharedContainer.usedLabel)
                             .font(.callout.weight(.medium))
                             .foregroundStyle(Palette.review)
                             .frame(minHeight: 32)

@@ -447,6 +447,12 @@ extension RecordsTest {
             check(none?.news == 0 && none?.notes.isEmpty == true, "relay: and what it has seen since is left out")
         }
         check(carried.counted(for: carried.seen - 1) == nil, "relay: a list made for a later time than it has is not for it")
+        var nothing = RelayList(to: carried.to, seen: carried.seen - 60, at: carried.at, news: 0, changes: [])
+        let quiet = nothing.counted(for: carried.seen)
+        check(quiet?.news == 0 && quiet?.notes.isEmpty == true,
+              "relay: a list that says nothing changed since an earlier time says so for now too")
+        nothing.news = 3
+        check(nothing.counted(for: carried.seen) == nil, "relay: a count with no notes, for an earlier time, is not usable")
         check(android.store.main.newsCounted, "relay: an unlocked device has said what changed: records alone show no line now")
 
         // ---- the Android says it has seen more: the phone keeps the list, the Android leaves out what it has seen ----

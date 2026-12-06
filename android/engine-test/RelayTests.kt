@@ -16,7 +16,7 @@ fun relayTest(net: LocalNet) {
         "relay: a vault on three phones ($hH / $hS / $hN)")
     listOf(a, b, c).forEach { it.lock() }
     c.store.inboxLog = byteArrayOf(1)
-    check(c.vaults.newsShown() == -2, "relay: records with no word from an unlocked device: \"Updates\" (${c.vaults.newsShown()})")
+    check(c.vaults.newsShown() == 0, "relay: records with no list from an unlocked device show no line: every line opens a list (${c.vaults.newsShown()})")
     c.store.inboxLog = null
     check(unlockBoth(a, b, "relay") && eventually { a.vault!!.ready && b.vault!!.ready }, "relay: A and B unlock")
     b.lock()
@@ -62,6 +62,10 @@ fun relayTest(net: LocalNet) {
         "relay: one made for an earlier time is counted by what C has not seen (${c.vaults.news()})")
     check(carried.counted(carried.ats[0]) == (0 to emptyList<String>()), "relay: and what C has seen since is left out")
     check(carried.counted(carried.seen - 1) == null, "relay: a list made for a later time than C has is not for it")
+    val nothing = RelayList(carried.to, carried.seen - 60, carried.at, 0, emptyList())
+    check(nothing.counted(carried.seen) == (0 to emptyList<String>()),
+        "relay: a list that says nothing changed since an earlier time says so for now too")
+    check(nothing.copy(news = 3).counted(carried.seen) == null, "relay: a count with no notes, for an earlier time, is not usable")
     check(!c.vaults.takeLists(listOf(carried.copy(at = nowSeconds() + 7200, news = 7)), own) && c.vaults.news() == 1,
         "relay: nor one dated hours ahead")
     // A list that says nothing changed is the unlocked device's word: records alone show no line.

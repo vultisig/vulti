@@ -442,7 +442,10 @@ data class RelayList(val to: String, val seen: Long, val at: Long, val news: Int
      */
     fun counted(s: Long): Pair<Int, List<String>>? {
         if (seen == s) return news to changes
-        if (seen > s || ats.isEmpty() || ats.size != changes.size) return null
+        if (seen > s) return null
+        // Nothing changed or was used since an earlier `seen`: nothing since [s] either.
+        if (news == 0 && changes.isEmpty()) return 0 to emptyList()
+        if (ats.isEmpty() || ats.size != changes.size) return null
         val keep = ats.indices.filter { ats[it] > s }
         return keep.count { it < n } to keep.map { changes[it] }
     }
@@ -1355,20 +1358,16 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
 
     /**
      * The locked home's line: how many changes the other devices made; -1
-     * when none but there are notes (logins used there); -2 when no
-     * unlocked device has said either since this device last had the
-     * vault, but records came while locked (its inbox log, through another
-     * locked device: nothing here can read or count them); 0: no line.
-     * Once an unlocked device has said (a list taken, [MainRoster.newsAt]),
-     * its word stands: records that are no change and no use (the vault's
-     * own bookkeeping) show no line.
+     * when none but there are notes (logins used there); 0: no line. A
+     * line is only shown with a list to open behind it: records that came
+     * while locked with no list (the vault's own bookkeeping, or no
+     * unlocked device has listed them yet) show nothing.
      */
     fun newsShown(): Int {
         val r = mainRoster() ?: return 0
         return when {
             r.news > 0 -> r.news
             r.seen > 0 && (r.newsNotes.isNotEmpty() || newsUses().isNotEmpty()) -> -1
-            r.newsAt == 0L && (try { synchronized(files) { files.loadInboxLog() } } catch (_: Exception) { null })?.isNotEmpty() == true -> -2
             else -> 0
         }
     }
@@ -2316,9 +2315,6 @@ data class NewsList(val changes: List<UnsyncedChange>, val used: List<UnsyncedCh
 /** With nothing changed, only logins used there: the same line, for the same list. */
 const val USED_LABEL = "Used on your other devices"
 
-/** Records came while locked and no unlocked device has said what they are: the line still says something waits. */
-const val UPDATES_LABEL = "Updates from your other devices"
-
 /**
  * A failed run's reason when two devices' shares are from different key
  * changes (core EpochMismatch): one missed an Export emergency key or Add
@@ -2366,11 +2362,10 @@ fun newsNotesFor(c: VaultContents, seen: Long, mine: Set<String>): List<Unsynced
 
 /**
  * "1 change from your other devices", "2 changes from your other devices"
- * (SPEC.md 6.26); below 0 ([Vaults.newsShown]): -1, nothing changed there,
- * only logins used; -2, records came while locked that only an unlock reads.
+ * (SPEC.md 6.26); below 0 ([Vaults.newsShown]): nothing changed there,
+ * only logins used.
  */
 fun newsLabel(count: Int): String = when {
-    count == -2 -> UPDATES_LABEL
     count < 0 -> USED_LABEL
     count == 1 -> "1 change from your other devices"
     else -> "$count changes from your other devices"

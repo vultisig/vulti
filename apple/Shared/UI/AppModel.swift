@@ -210,7 +210,6 @@ final class AppModel: ObservableObject {
     /// What those changes are, and what was used there: how many notes this device keeps for the list (no key).
     @Published private(set) var newsNotes = 0
     /// Records from the other devices wait here for the unlock (the inbox log), with no count or list for them.
-    @Published private(set) var newsWaiting = false
     /// The list behind "changes from your other devices", while its sheet is open. Memory only.
     @Published var newsList: NewsList?
     /// The list behind the label, while its sheet is open. Memory only.
@@ -1533,8 +1532,6 @@ final class AppModel: ObservableObject {
             if news != newsCount { newsCount = news }
             let notes = device == nil ? await Task.detached { store.main.newsNotes().count + store.main.newsUses().count }.value : 0
             if notes != newsNotes { newsNotes = notes }
-            let waiting = device == nil ? await Task.detached { store.main.hasInboxLog && !store.main.newsCounted }.value : false
-            if waiting != newsWaiting { newsWaiting = waiting }
         }
     }
 

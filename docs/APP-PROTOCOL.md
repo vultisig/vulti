@@ -1800,7 +1800,8 @@ unlocked one and its answer back down.
   key: it keeps the notes whose time is after its `seen` now, and counts
   those among the first `n`. A list with no `ats` (a device from before),
   or with a count that differs from `changes`, is only for the exact
-  `seen` it names. A device keeps the lists it carries with the asks (at
+  `seen` it names; except one with `news` 0 and no `changes`, which says
+  nothing changed since its `seen` and so nothing since any later one. A device keeps the lists it carries with the asks (at
   most 8, the newest `at` of each `to`; one whose `seen` is after the
   `seen` of the ask kept for that device is dropped, and not kept).
 
@@ -1819,7 +1820,7 @@ Where they go:
    the guest's own does.
 3. A device takes a list whose `to` is its own key id as its count and
    notes when `seen` is its `seen` now, or earlier with `ats` (then less
-   what it has seen since), and `at` is after the `at` of what it keeps;
+   what it has seen since) or with nothing in it, and `at` is after the `at` of what it keeps;
    any other list it carries. A list dated more than an hour
    ahead of its own clock is dropped. What an unlocked host says to the
    device itself is always taken, and its `at` kept if later (a host from

@@ -1033,10 +1033,6 @@ class UiFlowTest {
         uiTest(Fixtures.locked.copy(news = -1)) {
             onNodeWithText("Used on your other devices").assertExists()
         }
-        // Records came through another locked device: no count, but the line says something waits.
-        uiTest(Fixtures.locked.copy(news = -2)) {
-            onNodeWithText("Updates from your other devices").assertExists()
-        }
     }
 
     /** The list behind that line: what changed on the other devices, what was used there, and the unlock. */

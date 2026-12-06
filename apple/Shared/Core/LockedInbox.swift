@@ -110,7 +110,10 @@ struct RelayList: Equatable, Sendable {
     /// earlier `seen` less what that device has seen since. Nil: not usable.
     func counted(for s: UInt64) -> (news: Int, notes: [String])? {
         if seen == s { return (news, changes) }
-        guard seen < s, !ats.isEmpty, ats.count == changes.count else { return nil }
+        guard seen < s else { return nil }
+        // Nothing changed or was used since an earlier `seen`: nothing since `s` either.
+        if news == 0, changes.isEmpty { return (0, []) }
+        guard !ats.isEmpty, ats.count == changes.count else { return nil }
         let keep = ats.indices.filter { ats[$0] > s }
         return (keep.filter { $0 < n }.count, keep.map { changes[$0] })
     }

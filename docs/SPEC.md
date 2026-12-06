@@ -2396,11 +2396,12 @@ locked device with no device unlocked, and it shows them after one user
 check, with no unlock. A login used on a locked device is told to the
 vault's other devices by that device itself, as a note sealed to each
 one's quick key (APP-PROTOCOL.md "Uses told by a locked device"), so it
-is listed there under "Used" with every device locked. While the
-inbox log holds records and no unlocked device's list has been taken
-since the device last had the vault, the
-locked home says only "Updates from your other devices", and a tap does
-nothing: the unlock is never started by it.
+is listed there under "Used" with every device locked. The locked
+home shows a line only when it has a list to open behind it: records
+that came with no list (they are no change and no use, or no unlocked
+device has listed them yet) show nothing, and the line comes with the
+list. A list that says nothing changed since an earlier point than the
+device last had the vault is taken as it is: nothing changed since.
 
 ### 6.27 One-device vaults
 

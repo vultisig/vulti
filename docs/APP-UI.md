@@ -509,11 +509,9 @@ Unlock: Add vault takes its place (Apple devices and Android).
   line reads "Used on your other devices". A device that only met another
   locked one shows the same count and list once that one has met an
   unlocked device and come back (APP-PROTOCOL "Changes by way of a locked
-  device"). Until then, when records came through
-  another locked device and no unlocked one has counted them, it reads
-  "Updates from your other devices" and a tap does nothing. Once a list
-  has been taken, even one that says nothing changed, that line is not
-  shown: records that are no change and no use show nothing. A device
+  device"). The line is only ever shown with a
+  list behind it: records that came with no list yet show nothing, and
+  the line comes when the list does. A device
   that had the vault unlocked keeps the lists for the others after it
   locks, so the count and the list also come from a locked device
   (APP-PROTOCOL "Lists kept for the other devices"). Hidden while
