@@ -7,7 +7,7 @@ import Foundation
 enum DecoyOps {
     /// Run when a real vault is unlocked and after every change to its
     /// contents. Returns the record to save into the real vault when it has
-    /// no decoy yet (or its record needs repair); otherwise makes this device's decoy vault hold exactly
+    /// no decoy yet; otherwise makes this device's decoy vault hold exactly
     /// the chosen entries and returns nil. In the decoy vault it only makes
     /// sure the vault has a (hollow) decoy state, so both look the same.
     /// `realChanged`: the decoy's activity brought events into this vault's
@@ -33,19 +33,6 @@ enum DecoyOps {
             }
             let vault = try unlocked.createDecoy(share: stored.share)
             return try decoyEntry(state: DecoyState(vault: try vault.toBytes(), ids: [], createdAt: now, updatedAt: now))
-        }
-        // One-shot repair (remove once it has run): the version 3 migration
-        // sealed the decoy record again as it was, so it still names the
-        // version 1 decoy vault. Record the decoy slot's vault if this vault
-        // opens it, else a new decoy vault (its entries are made again from
-        // the chosen ones), keeping the chosen entries and settings.
-        if (try? unlocked.openDecoy(decoy: Vault.fromBytes(bytes: state.vault))) == nil {
-            let held = stored.decoySlot.flatMap { try? store.load($0, name: stored.name) }?.vault
-            let usable = held.flatMap { (try? unlocked.openDecoy(decoy: $0)) != nil ? $0 : nil }
-            var fixed = state
-            fixed.vault = try (usable ?? unlocked.createDecoy(share: stored.share)).toBytes()
-            fixed.updatedAt = max(now, state.updatedAt + 1)
-            return try decoyEntry(state: fixed)
         }
         let vault = try Vault.fromBytes(bytes: state.vault)
         let existing = try? store.loadDecoy(of: stored, vault: state.vault)
