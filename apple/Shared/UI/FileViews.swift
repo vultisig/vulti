@@ -98,14 +98,21 @@ struct FileDetail: View {
     @State private var exporting = false
     @State private var busy = false
     @State private var noPreview = false
+    /// The preview, once read; nil while it is read or when there is none.
+    @State private var peek: FilePeek.Peek?
 
     private var here: Bool { model.isHere(entry) }
 
     var body: some View {
         Form { Group {
             Section {
-                if here { FilePeek(model: model, entry: entry, file: file, open: open).disabled(busy) }
+                if here, let peek { FilePeek(peek: peek, file: file, open: open).disabled(busy) }
+                // The read hangs on a row that is always there: on a view that
+                // shows nothing until it has read, `.task` would never run.
                 Text(file.label).font(.headline)
+                    .task(id: here ? file.blob : "") {
+                        peek = here ? await FilePeek.load(model: model, entry: entry, file: file) : nil
+                    }
                 LabeledContent("File", value: file.name)
                 LabeledContent("Size", value: EntryList.fileSize(file.size))
             }
@@ -196,11 +203,9 @@ struct FileDetail: View {
 /// Open does. Nothing shows for a file it can't preview, or while it is
 /// read. Decoded in memory: no decrypted copy is written for it.
 struct FilePeek: View {
-    @ObservedObject var model: AppModel
-    let entry: Entry
+    let peek: Peek
     let file: FileRef
     let open: () -> Void
-    @State private var peek: Peek?
 
     enum Peek {
         /// An image, or a PDF's first page (`page`: drawn with an edge).
@@ -228,26 +233,25 @@ struct FilePeek: View {
     static let height: CGFloat = 280
 
     var body: some View {
-        Group {
-            if let peek {
-                Button(action: open) {
-                    VStack(spacing: 6) {
-                        content(peek)
-                        Text(Self.hint).font(.footnote).foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Preview of \(file.label.isEmpty ? file.name : file.label)")
-                .accessibilityHint("Opens it")
+        Button(action: open) {
+            VStack(spacing: 6) {
+                content(peek)
+                Text(Self.hint).font(.footnote).foregroundStyle(.secondary)
             }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
         }
-        .task(id: file.blob) {
-            guard let kind = Self.kind(file), let data = await model.peekData(entry) else { peek = nil; return }
-            peek = await Task.detached(priority: .userInitiated) { Self.make(kind, data) }.value
-        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Preview of \(file.label.isEmpty ? file.name : file.label)")
+        .accessibilityHint("Opens it")
         // Locking leaves the vault screens, and the preview goes with them.
+    }
+
+    /// Reads and decodes the preview of `entry`, off the main thread; nil
+    /// when it has none or is not on this device.
+    static func load(model: AppModel, entry: Entry, file: FileRef) async -> Peek? {
+        guard let kind = kind(file), let data = await model.peekData(entry) else { return nil }
+        return await Task.detached(priority: .userInitiated) { make(kind, data) }.value
     }
 
     #if os(macOS)
