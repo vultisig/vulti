@@ -5,14 +5,14 @@ import Foundation
 
 enum VaultsTest {
     /// What `d` does after scanning a rename QR; returns the new name.
-    static func scanRename(_ d: Device, _ qr: String, _ loc: HostLocator) async throws -> String {
+    static func scanRename(_ d: Device, _ qr: String, _ loc: HostLocator) async throws -> (String, OpenedView?) {
         let scanned = try splitQr(text: qr)
         guard let stored = try d.find(scanned.vaultName).vault else { throw VaultNameError.missing }
         let rename = UnlockGuest.Rename(store: d.store, slot: { try d.slot($0) }, renaming: { _ in })
         let answer = try await UnlockGuest.answer(qr: scanned.qr, identity: d.identity, stored: stored, name: d.name,
                                                   locator: loc, approve: { _ in true }, rename: rename)
-        guard case .renamed(let new) = answer else { throw ProtocolError.unexpected("unlocked") }
-        return new
+        guard case .renamed(let new, let opened) = answer else { throw ProtocolError.unexpected("unlocked") }
+        return (new, openedView(opened))
     }
 
     /// The Mac renames the vault it opened as `typed` to `new`; `phones` scan in order.
@@ -27,7 +27,7 @@ enum VaultsTest {
         let host = Task { try await RenameHost.run(server: server, identity: mac.identity, stored: stored, store: mac.store,
                                                    newName: new, newSlot: newSlot, name: mac.name,
                                                    showQR: { n, q in qrs[n]!.resolve(q) }) }
-        var guests: [Task<String, Error>] = []
+        var guests: [Task<(String, OpenedView?), Error>] = []
         for (i, d) in phones.enumerated() {
             let qr = try await withTimeout(10) { try await qrs[UInt8(i + 1)]!.wait() }
             guests.append(Task { try await scanRename(d, qr, loc) })
@@ -42,8 +42,14 @@ enum VaultsTest {
             for g in guests { _ = try? await withTimeout(10) { try await g.value } }
             throw ProtocolError.cancelled
         }
-        try await withTimeout(20) { try await host.value }
-        for g in guests { check(try await withTimeout(10) { try await g.value } == (try normalizeVaultName(name: new)), "a phone reports the new name") }
+        let opened = try await withTimeout(20) { try await host.value }
+        var all = [openedView(opened)]
+        for g in guests {
+            let (name, o) = try await withTimeout(10) { try await g.value }
+            check(name == (try normalizeVaultName(name: new)), "a phone reports the new name")
+            all.append(o)
+        }
+        lastOpened.value = all
     }
 
     static func renames() async throws {
@@ -60,6 +66,11 @@ enum VaultsTest {
         let twice = await thrown { try await rename(typed: "main", to: "twice", phones: [phone, phone]) } != nil
         check(try twice && phone.load("main") != nil && phone.load("twice") == nil, "the second scan must be the other phone")
         try await rename(typed: "main", to: " New Name ", phones: [phone, android])
+        let opened = lastOpened.value ?? []
+        // Each with the records it holds (a device that never synced holds fewer).
+        check(opened.count == 3 && opened.allSatisfy { $0?.name == "new name" && $0?.isDecoy == false }
+              && opened[0]?.entries.isEmpty == false && opened[1]?.entries == opened[0]?.entries,
+              "every device ends with the vault open under its new name, with its records (\(opened))")
         let moved = try [mac, phone, android].map { try $0.load("new name") }
         check(try moved.allSatisfy { $0 != nil } && moved[0]!.log.toBytes() == logBefore
               && moved.map { $0!.deviceId } == [1, 2, 3], "all three devices hold the vault under the new name, unchanged")
@@ -72,6 +83,9 @@ enum VaultsTest {
         rn.lock()
         // Rename pressed in the decoy vault: the same steps, and nothing moves.
         try await rename(typed: "some wrong name", to: "other", phones: [android, phone])
+        let decoyOpened = lastOpened.value ?? []
+        check(decoyOpened.count == 3 && decoyOpened.allSatisfy { $0?.name == "other" && $0?.isDecoy == true },
+              "from the decoy vault every device ends with the decoy open under the new name, as with the real one (\(decoyOpened))")
         check(try mac.load("other") == nil && phone.load("other") == nil && mac.load("new name") != nil
               && phone.load("new name") != nil && [mac, phone, android].map(\.slotFiles.count) == counts,
               "a rename from the decoy vault runs the same and changes nothing")

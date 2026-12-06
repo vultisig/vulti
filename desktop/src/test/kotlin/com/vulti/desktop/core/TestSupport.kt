@@ -422,6 +422,25 @@ abstract class LoopbackHarness {
         p.lock()
     }
 
+    /**
+     * The vault a phone's run opened at its end (APP-PROTOCOL.md "Ending
+     * unlocked"), locked here so the test goes on from a locked phone as
+     * before. True if there was one.
+     */
+    protected fun lockOpened(o: Outcome): Boolean {
+        val v = when (o) {
+            is Outcome.Added -> o.vault
+            is Outcome.AddedDevice -> o.vault
+            is Outcome.AddedHere -> o.vault
+            is Outcome.Renamed -> o.vault
+            is Outcome.EmergencyKeyMade -> o.vault
+            is Outcome.EmergencyPictureMade -> o.vault
+            else -> null
+        }
+        v?.lock()
+        return v != null
+    }
+
     protected fun login(entries: List<Entry>, host: String) = entries.firstOrNull { it.host == host && !it.deleted }
 }
 

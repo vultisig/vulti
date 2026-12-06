@@ -146,6 +146,9 @@ enum EmergencyTest {
         // Export: all three reshare to 1, 2, 3 and the key.
         let key1 = try await export(host: m, typed: "family vault", guests: [p, a])
         check(isEmergencyKey(text: key1) && key1.count == 268, "the export gives a \(key1.count)-character key")
+        let openedExport = lastOpened.value ?? []
+        check(openedExport.count == 3 && openedExport.allSatisfy { $0?.name == "family vault" && $0?.isDecoy == false && $0?.entries.count == 2 },
+              "every device ends with the vault open, with its logins (\(openedExport))")
         check(try epochs([m, p, a]) == [1, 1, 1], "all three moved to the next epoch")
         check(try Set([m, p, a].map { try $0.load("family vault")!.vaultPublicKey }).count == 1, "with the same vault key")
         check(try m.find("not the name").vault?.share.epoch() == 1 && p.find("not the name").vault?.share.epoch() == 1,
@@ -181,6 +184,9 @@ enum EmergencyTest {
         // The decoy vault: the same steps, nothing saved, a key of the same look that opens nothing.
         let fake = try await export(host: p, typed: "not the name", guests: [m, a])
         check(fake.count == key1.count && isEmergencyKey(text: fake), "an export from the decoy vault shows a key of the same look")
+        let openedDecoy = lastOpened.value ?? []
+        check(openedDecoy.count == 3 && openedDecoy.allSatisfy { $0?.name == "not the name" && $0?.isDecoy == true },
+              "and every device ends with the decoy vault open, as with the real one (\(openedDecoy))")
         check(try epochs([m, p, a]) == [1, 1, 1] && m.find("not the name").vault?.share.epoch() == 1,
               "and saves nothing on any device")
         check(replaced { try recover(p, fake, typed: "family vault") } && replaced { try recover(m, fake, typed: "not the name") },
@@ -209,6 +215,9 @@ enum EmergencyTest {
         let phone = try p.load("family vault")!
         check(id == 1 && added.deviceId == 1 && phone.roster[1] == n1.pin && added.roster == phone.roster,
               "with the key, the new device took id 1 and both hold the new roster")
+        let openedWithKey = lastOpened.value ?? []
+        check(openedWithKey.count == 2 && openedWithKey.allSatisfy { $0?.name == "family vault" && $0?.entries.count == 2 },
+              "Add device with the key: both end with the vault open, the new device with its logins (\(openedWithKey))")
         check(added.share.epoch() == 3 && phone.share.epoch() == 3 && added.vaultPublicKey == phone.vaultPublicKey,
               "the new set is at the next epoch, same vault key")
         check(replaced { try recover(p, key2, typed: "family vault") }, "the key is used up")
@@ -224,6 +233,9 @@ enum EmergencyTest {
         // The third device comes in with the normal Add device.
         let n3 = Device("Em Third")
         let id3 = try await addDevice(host: p, typed: "family vault", survivor: n1, newPhone: n3)
+        let openedAdd = lastOpened.value ?? []
+        check(openedAdd.count == 3 && openedAdd.allSatisfy { $0?.name == "family vault" && $0?.isDecoy == false && $0?.entries.count == 2 },
+              "Add device: all three end with the vault open, the new one with the logins (\(openedAdd))")
         let third = try await unlock(host: n3, guest: n1, vault: "family vault")
         let thirdSettled = await settled(third)
         check(id3 == 3 && thirdSettled, "Add device with the two brings in the third, which unlocks")
@@ -427,14 +439,18 @@ enum EmergencyTest {
             guard f.vault == nil else { throw VaultNameError.alreadySetUp }
             var hooks = AddDeviceGuest.NewPhoneHooks()
             hooks.key = { shown.resolve($0) }
+            let opened = Box<Reopened>()
+            hooks.opened = { opened.value = $0 }
             let v = try await AddDeviceGuest.join(qr: s.qr, name: s.vaultName, slot: f.slot, decoySlot: f.decoySlot,
                                                   store: newDevice.store, identity: newDevice.identity, locator: loc,
                                                   hooks: hooks)
             try newDevice.store.setMain(v.vault)
+            return openedView(opened.value)
         }
         do {
             let added = try await withTimeout(30) { try await host.value }
-            try await withTimeout(10) { try await join.value }
+            let guestOpened = try await withTimeout(10) { try await join.value }
+            lastOpened.value = [openedView(added.opened), guestOpened]
             return (added.id, added.key, shown.value)
         } catch {
             _ = try? await withTimeout(10) { try await join.value }

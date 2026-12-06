@@ -1113,12 +1113,20 @@ class DesktopModel(
                 }
                 return@execute
             }
-            val saved = try { com.vulti.engine.OneDevice.commitNewKeys(vaults, nk); true } catch (e: Exception) { warn("new keys", e); false }
+            var reopened: Outcome.Recovered? = null
+            val saved = try { reopened = com.vulti.engine.OneDevice.commitNewKeys(vaults, nk); true } catch (e: Exception) { warn("new keys", e); false }
             onMain {
-                if (newKeys !== nk) return@onMain
+                if (newKeys !== nk) { reopened?.let { it.vault.lock(); it.emergency.destroy() }; return@onMain }
                 newKeys = null
                 oneStep = null
                 stack.clear()
+                // Opened again with the new code's share (APP-PROTOCOL.md "Ending unlocked"): back to the list.
+                reopened?.let { r ->
+                    enterUnlocked(r.vault, null, flow)
+                    if (vault === r.vault) emergency = r.emergency else r.emergency.destroy()
+                    publish()
+                    return@onMain
+                }
                 show(if (saved) Screen.Result(true, "New code and key checked", "Your old code and key no longer open the vault")
                      else Screen.Result(false, "Could not save the new keys"))
             }
@@ -1967,6 +1975,7 @@ class DesktopModel(
                     if (outcome is Outcome.AddedDevice) { outcome.key?.destroy(); outcome.check?.close() }
                     if (outcome is Outcome.AddedHere) { outcome.key?.destroy(); outcome.check?.close() }
                     if (outcome is Outcome.EmergencyPictureMade) { outcome.check?.close(); outcome.picture.destroy(); outcome.link?.close() }
+                    openedBy(outcome)?.lock()
                     publish()
                     return@onMain
                 }
@@ -1981,8 +1990,25 @@ class DesktopModel(
                 addingToOne = false
                 // Added to a one-device vault (SPEC.md 6.27): a two-device vault now, with a new emergency key,
                 // shown here and on the new device, as at the end of a two-device setup.
+                // A run that paired this computer with others ends unlocked (APP-PROTOCOL.md "Ending unlocked"):
+                // the list, or the key screens first, whose Done goes to the list.
+                val opened = openedBy(outcome)
+                if (opened != null) {
+                    enterUnlocked(opened, null, id)
+                    if (vault !== opened) {
+                        newKeyOf(outcome)?.destroy(); newCheckOf(outcome)?.close()
+                        if (outcome is Outcome.EmergencyKeyMade) outcome.check?.close()
+                        if (outcome is Outcome.EmergencyPictureMade) { outcome.check?.close(); outcome.picture.destroy(); outcome.link?.close() }
+                        return@onMain
+                    }
+                }
                 val addedKey = newKeyOf(outcome)
                 if (addedKey != null) { showAddedKey(addedKey, newCheckOf(outcome)!!); return@onMain }
+                if (opened != null && (outcome is Outcome.Added || outcome is Outcome.AddedDevice || outcome is Outcome.AddedHere ||
+                        outcome is Outcome.Renamed)) {
+                    newCheckOf(outcome)?.close()
+                    return@onMain
+                }
                 when (outcome) {
                     // The picture ends ticked, its bar full.
                     is Outcome.SharedWith -> {
@@ -2069,6 +2095,17 @@ class DesktopModel(
                 }
             }
         }
+    }
+
+    /** The vault a run opened here at its end (APP-PROTOCOL.md "Ending unlocked"); null: left locked. */
+    private fun openedBy(o: Outcome): VaultSession? = when (o) {
+        is Outcome.Added -> o.vault
+        is Outcome.AddedDevice -> o.vault
+        is Outcome.AddedHere -> o.vault
+        is Outcome.Renamed -> o.vault
+        is Outcome.EmergencyKeyMade -> o.vault
+        is Outcome.EmergencyPictureMade -> o.vault
+        else -> null
     }
 
     private fun newKeyOf(o: Outcome): uniffi.vulti_ffi.KeyShare? = when (o) {
@@ -3625,26 +3662,45 @@ class DesktopModel(
                     override fun onJoin(progress: com.vulti.engine.JoinProgress) = showJoin(progress, id)
                 }
                 qrRunning(true)
+                val decoySlot = session.decoySlot
+                // The vault opened again under its new name with another device's partial (APP-PROTOCOL.md
+                // "Ending unlocked"), holding the slots it opened with; null: left locked.
+                var reopened: VaultSession? = null
                 val failure = try {
-                    RenameHost(host, platform.deviceName, listener).run(session, newSlot, newName) {
-                        // Locked first, so nothing is saved into the old slot after the copy.
+                    val partials = RenameHost(host, platform.deviceName, listener).run(session, newSlot, newName) {
+                        // Locked first, so nothing is saved into the old slot after the copy. Its slots stay
+                        // open, to open the vault again with at the end.
                         val st = (oldSlot.state ?: throw com.vulti.engine.ProtocolException("no vault")).withRecent(oldSlot.recent())
                         link?.bye()
-                        session.lock()
+                        session.lock(closeSlots = false)
                         if (move) newSlot.save(st)
                     }
                     if (move) vaults.retire(oldSlot)
+                    for (p in partials) {
+                        reopened = p?.let { vaults.openRenamed(oldSlot, decoySlot, newSlot, newName, it) }
+                        if (reopened != null) break
+                    }
                     null
                 } catch (e: Throwable) {
                     warn("rename", e)
                     e
                 } finally {
-                    newSlot.close()
+                    if (reopened?.slot !== newSlot) newSlot.close()
+                    // Locked here and not opened again: its slots close, as a lock would have.
+                    if (reopened == null && session.isLocked) { oldSlot.close(); decoySlot?.close() }
                     cancelRun = null
                     qrRunning(false)
                 }
                 onMain {
                     val stillOpen = vault === session && !session.isLocked
+                    val opened = reopened
+                    if (failure == null && opened != null) {
+                        if (vault === session) closeVault(revoke = false)
+                        if (id != flow) { opened.lock(); publish(); return@onMain }
+                        enterUnlocked(opened, null, id)
+                        publish()
+                        return@onMain
+                    }
                     if (failure == null || !stillOpen) {
                         if (vault === session) closeVault()
                         if (id != flow) { publish(); return@onMain }

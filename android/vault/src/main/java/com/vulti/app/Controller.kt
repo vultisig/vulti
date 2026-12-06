@@ -1447,13 +1447,21 @@ class Controller private constructor(context: Context) {
             }
             return
         }
-        val saved = try { com.vulti.engine.OneDevice.commitNewKeys(vaults, nk); true } catch (e: Exception) {
+        var reopened: Outcome.Recovered? = null
+        val saved = try { reopened = com.vulti.engine.OneDevice.commitNewKeys(vaults, nk); true } catch (e: Exception) {
             Log.w(TAG, "new keys: ${e::class.java.simpleName}"); false
         }
         onMain {
-            if (newKeys !== nk) return@onMain
+            if (newKeys !== nk) { reopened?.let { it.vault.lock(); it.emergency.destroy() }; return@onMain }
             newKeys = null; oneStep = null; keyScreen = null
             stack.clear()
+            // Opened again with the new code's share (APP-PROTOCOL.md "Ending unlocked"): back to the list.
+            reopened?.let { r ->
+                emergency = r.emergency
+                adopt(r.vault, null)
+                if (!foreground) lock()
+                return@onMain
+            }
             show(if (saved) Screen.Result(true, "New code and key checked", "Your old code and key no longer open the vault")
                  else Screen.Result(false, "Could not save the new keys"))
         }
@@ -1980,11 +1988,20 @@ class Controller private constructor(context: Context) {
                         adopt(outcome.vault, outcome.link)
                         if (!foreground) lock() // finished after the app went to the background
                     }
-                    // The phone stays locked. The new name is on this screen only, until Done or the background.
-                    is Outcome.Renamed -> { stack.clear(); show(Screen.Result(true, "Renamed", "Unlock with ${outcome.newName} from now on")) }
-                    // Add device. Every device ends locked.
+                    // Every device ends unlocked under the new name (APP-PROTOCOL.md "Ending unlocked").
+                    // Left locked (an older device): the new name on this screen only, until Done or the background.
+                    is Outcome.Renamed -> {
+                        stack.clear()
+                        val opened = outcome.vault
+                        if (opened != null) { adopt(opened, null); if (!foreground) lock() }
+                        else show(Screen.Result(true, "Renamed", "Unlock with ${outcome.newName} from now on"))
+                    }
+                    // Add device. Every device ends unlocked, in the list or the new key's screens first;
+                    // left locked (an older device), the result.
                     is Outcome.Added, is Outcome.AddedDevice -> {
                         stack.clear()
+                        val opened = (outcome as? Outcome.Added)?.vault ?: (outcome as? Outcome.AddedDevice)?.vault
+                        if (opened != null) adopt(opened, null)
                         // A one-device vault (SPEC.md 6.27): the new emergency key, shown here and on the new device.
                         val newKey = (outcome as? Outcome.AddedDevice)?.key
                         val newCheck = (outcome as? Outcome.AddedDevice)?.check
@@ -1992,6 +2009,9 @@ class Controller private constructor(context: Context) {
                             setupKey = newKey
                             keyCheck = newCheck
                             show(Screen.SaveKey)
+                        } else if (opened != null) {
+                            newKey?.destroy(); newCheck?.close()
+                            if (!foreground) lock()
                         } else {
                         newKey?.destroy(); newCheck?.close()
                         show(Screen.Result(true, "Device added", when {
@@ -2006,35 +2026,44 @@ class Controller private constructor(context: Context) {
                     }
                     is Outcome.AddedHere -> {
                         stack.clear()
-                        // Added to a one-device vault: the new key, shown here too, while still locked
-                        // (as a two-device setup's guest does).
+                        // Opened here with its passwords; added to a one-device vault, the new key
+                        // shown here too (as a two-device setup's guest does).
+                        val opened = outcome.vault
+                        if (opened != null) adopt(opened, null)
                         val k = outcome.key
                         val c = outcome.check
                         if (k != null && c != null && foreground) {
                             setupKey = k
                             keyCheck = c
                             show(Screen.SaveKey)
+                        } else if (opened != null) {
+                            k?.destroy(); c?.close()
+                            if (!foreground) lock()
                         } else {
                             k?.destroy(); c?.close()
                             show(Screen.Result(true, "Device added", "Unlock with one of your devices to bring your passwords over"))
                         }
                     }
-                    // Export emergency key: the host is locked; the key is on this screen only, until Done.
+                    // Export emergency key: every device ends unlocked (an older device: locked), with
+                    // the key on this screen only; Done goes to the list.
                     // Two devices: the key screens end with the check (closed with them).
                     is Outcome.EmergencyKeyMade -> {
-                        stack.clear(); keyCheck = outcome.check
-                        if (foreground) show(Screen.EmergencyKeyCode(outcome.qr)) else home()
+                        stack.clear()
+                        outcome.vault?.let { adopt(it, null) }
+                        keyCheck = outcome.check
+                        if (foreground) show(Screen.EmergencyKeyCode(outcome.qr)) else if (vault != null) lock() else home()
                     }
                     is Outcome.EmergencyPictureMade -> {
                         // Every device that took part shows the picture choice; the connections stay open
                         // through the key screens. A guest's check (two devices) waits for a picture made here.
                         stack.clear()
+                        outcome.vault?.let { adopt(it, null) }
                         val link = outcome.link
                         if (link == null || link.isHost) keyCheck = outcome.check else guestCheck = outcome.check
                         if (foreground) {
                             startPictureLink(link)
                             show(Screen.KeyPicture(outcome.picture))
-                        } else { link?.close(); home() }
+                        } else { link?.close(); if (vault != null) lock() else home() }
                     }
                     is Outcome.EmergencyMade -> { stack.clear(); show(Screen.Result(true, "Emergency key made")) }
                     is Outcome.Recovered -> {

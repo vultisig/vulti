@@ -105,6 +105,14 @@ final class Mailbox: @unchecked Sendable {
         return failure
     }
 
+    /// Every message already here that `match` takes, in order, without waiting.
+    func takeAll(_ match: (JSON) -> Bool) -> [JSON] {
+        lock.lock(); defer { lock.unlock() }
+        let taken = queue.filter(match)
+        queue.removeAll(where: match)
+        return taken
+    }
+
     func next(_ match: @escaping (JSON) -> Bool) async throws -> JSON {
         let id = UUID()
         return try await withTaskCancellationHandler {

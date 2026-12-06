@@ -4,6 +4,21 @@
 import Foundation
 
 enum AddDeviceTest {
+    /// From a bare three-device vault with a login: the Mac adds a new
+    /// phone in the Android device's place, and every device ends with the
+    /// vault open, the new one with the same records (docs/APP-PROTOCOL.md
+    /// "Ending unlocked").
+    static func endsUnlocked() async throws {
+        print("-- add device: every device ends unlocked")
+        let newPhone = Device("Test Unlocked Phone")
+        let id = try await addDevice(typed: "main", survivor: phone, newPhone: newPhone)
+        let o = lastOpened.value ?? []
+        check(id == 3 && o.count == 3 && o.allSatisfy { $0?.name == "main" && $0?.isDecoy == false }
+              && o[2]?.entries.isEmpty == false && Set(o.map { $0?.entries }).count == 1,
+              "Add device: the Mac, the phone and the new phone end with the vault open, the new one with its records (\(o))")
+        check(try newPhone.load("main")!.log.toBytes() != VaultLog().toBytes(), "the new phone saved the vault's records")
+    }
+
     static func run() async throws {
         print("-- add device: a new phone takes the lost phone's place")
         try mac.reload(); try phone.reload()

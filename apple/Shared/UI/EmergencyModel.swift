@@ -84,6 +84,13 @@ extension AppModel {
                         }
                     },
                     joined: self.joinHook(id))
+                guard id == self.flow else { made.link?.end(); return }
+                // Opened again here at the end (docs/APP-PROTOCOL.md "Ending unlocked"): the list
+                // behind the key screens, whose Done goes to it.
+                if let opened = made.opened {
+                    do { try await self.enterUnlocked(opened.stored, opened.unlocked, outcome: nil, grant: nil, id) }
+                    catch { Log.net("export: reopen: \(error)") }
+                }
                 guard id == self.flow, try await self.showKey(made.key, id) else {
                     made.link?.end()
                     return
@@ -91,7 +98,7 @@ extension AppModel {
                 // A two-device vault: the key screens end with the check.
                 if let check = made.check {
                     self.keyCheck = check
-                    self.checkStored = stored
+                    self.checkStored = made.opened?.stored ?? stored
                 }
                 // A picture key: every device that took part offers it.
                 self.attachPictureLink(made.link)
@@ -377,6 +384,21 @@ extension AppModel {
                     joined: self.joinHook(id))
                 guard id == self.flow else { return }
                 self.lock()
+                // Opened again with the new device's partial (docs/APP-PROTOCOL.md "Ending unlocked"):
+                // the list, or a one-device vault's new key first; left locked, as before.
+                if let opened = added.opened {
+                    let next = self.flow
+                    do {
+                        try await self.enterUnlocked(opened.stored, opened.unlocked, outcome: nil, grant: nil, next)
+                        guard next == self.flow, self.device != nil else { return }
+                        if one, let key = added.key {
+                            self.setupKey = key
+                            self.checkStored = opened.stored
+                            self.screen = .emergencyForm(setup: true)
+                        }
+                        return
+                    } catch { Log.net("add device: reopen: \(error)") }
+                }
                 // A one-device vault is a two-device vault now, with a new
                 // emergency key: Save your emergency key, as a two-device
                 // setup ends (the new device shows it too).
@@ -619,6 +641,7 @@ extension AppModel {
                 }.value
                 guard id == self.flow else { return }
                 self.pendingKeys = (stored, made?.share)
+                self.newKeysReopen = made?.key ?? key
                 self.setupKey = made?.key
                 // The decoy vault: a picture key of the same kind, sealing nothing.
                 let picture = made?.picture ?? HiddenPicture.decoy()
@@ -641,11 +664,30 @@ extension AppModel {
     func commitNewKeys() {
         guard let (stored, share) = pendingKeys else { return }
         pendingKeys = nil
+        let reopen = newKeysReopen
+        newKeysReopen = nil
         if let share {
             do { try OneDeviceKeys.commit(stored, share: share, store: store) } catch {
                 fail(error, flow)
                 return
             }
+        }
+        // Opened again with the new code's share (in the decoy vault, the key it was opened
+        // with), as before Make a new code and key locked it (docs/APP-PROTOCOL.md "Ending unlocked").
+        if let reopen, let now = EndUnlocked.reloaded(stored, store: store),
+           let unlocked = EndUnlocked.open(now, with: try? reopen.partialUnlock(challenge: try now.vault.unlockChallenge()))?.unlocked {
+            let id = begin()
+            task = Task {
+                do {
+                    try await self.enterUnlocked(now, unlocked, outcome: nil, grant: nil, id)
+                    guard id == self.flow, self.device != nil else { return }
+                    self.emergencyShare = reopen
+                    self.openedWithEmergency = true
+                } catch {
+                    self.fail(error, id)
+                }
+            }
+            return
         }
         screen = .finished(title: "New code and key checked", hint: "Your old code and key no longer open the vault")
     }
@@ -683,7 +725,7 @@ extension AppModel {
     func endKeyCheck(keepVault: Bool = false) {
         // A one-device vault whose keys were not both checked was never saved.
         if !keepVault, let (_, grant) = pendingAlone { grant.invalidate(); pendingAlone = nil }
-        if !keepVault { pendingKeys = nil }
+        if !keepVault { pendingKeys = nil; newKeysReopen = nil }
         if !keepVault, let p = pendingRestore { p.grant.invalidate(); pendingRestore = nil }
         oneCheck = nil
         oneDecoyEpoch = 0

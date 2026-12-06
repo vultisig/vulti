@@ -28,16 +28,25 @@ func thirdId(_ a: UInt8, _ b: UInt8) -> UInt8 { 6 - a - b }
 /// The two devices that reshare, in id order.
 private func pair(_ a: UInt8, _ b: UInt8) -> Data { Data([min(a, b), max(a, b)]) }
 
+/// The host's end of Add device: the id the new device took, and the vault
+/// opened again here (docs/APP-PROTOCOL.md "Ending unlocked"); nil: left locked.
+struct AddedOnHost: @unchecked Sendable {
+    let lost: UInt8
+    let opened: Reopened?
+}
+
 enum AddDeviceHost {
     /// `stored` is the unlocked vault; `decoyVault` its decoy vault's public
     /// material (`VaultContents.decoy.vault`), sent to the new device.
     /// `showQR` gets step 1 (the other device that has the vault) and step 2
-    /// (the new device). Returns the id the new device took.
+    /// (the new device). Returns the id the new device took, and the vault
+    /// opened with another device's partial at the end.
+    @discardableResult
     static func run(server: HostServer, identity: IdentityKeyProvider, stored: StoredVault, store: VaultStore,
                     decoyVault: Data?, name: String,
                     showQR: (_ step: UInt8, _ qr: String) -> Void,
                     working: @escaping @Sendable (_ title: String) -> Void = { _ in },
-                    progress: (_ p: JoinProgress) -> Void = { _ in }) async throws -> UInt8 {
+                    progress: (_ p: JoinProgress) -> Void = { _ in }) async throws -> AddedOnHost {
         var channels: [SecureChannel] = []
         var offer: HostServer.Offer?
         var relays: [Task<Void, Never>] = []
@@ -140,10 +149,12 @@ enum AddDeviceHost {
 
             // 8. The new device saves first: until the host saves, nothing
             // that works changed.
+            // The vault's records first, as `log` parts, so it opens there with its passwords.
+            EndUnlocked.sendLog(chN, log: EndUnlocked.reloaded(stored, store: store)?.log ?? stored.log)
             var vaultMsg: JSON = ["t": "vault", "vault": Wire.b64(try stored.vault.toBytes())]
             if let decoyVault, !decoyVault.isEmpty { vaultMsg["decoy"] = Wire.b64(decoyVault) }
             try chN.send(vaultMsg)
-            _ = try await chN.next("saved")
+            let newSaved = try await chN.next("saved")
 
             // 9. The host, then the other device. From here the host and the
             // new device can unlock together whatever happens next.
@@ -156,12 +167,16 @@ enum AddDeviceHost {
             progress(join.completed())
             store.main.recordActivity("device_added")
             try chS.send(["t": "add_commit"])
-            _ = try await chS.next("saved")
+            let survivorSaved = try await chS.next("saved")
 
-            // 10. Done.
-            for ch in [chS, chN] { try ch.send(["t": "done"]) }
+            // 10. Done, with this device's partial: both open the vault, and
+            // so does this one with either of theirs.
+            let saved = EndUnlocked.reloaded(stored, store: store)
+            let done: JSON = ["t": "done"].merging(EndUnlocked.field(saved)) { $1 }
+            for ch in [chS, chN] { try ch.send(done) }
             channels.forEach { $0.closeSoon() }
-            return lost
+            return AddedOnHost(lost: lost, opened: EndUnlocked.open(saved, withAny: [EndUnlocked.partial(of: survivorSaved),
+                                                                                    EndUnlocked.partial(of: newSaved)]))
         } catch {
             if let offer { server.withdraw(offer) }
             relays.forEach { $0.cancel() }
@@ -186,9 +201,10 @@ enum AddDeviceGuest {
     }
 
     /// The other device that still has the vault, after `add_request` from
-    /// `h` (its challenge already checked against `stored`).
+    /// `h` (its challenge already checked against `stored`). Returns the
+    /// vault opened here with the host's partial; nil: left locked.
     static func survive(_ ch: SecureChannel, stored: StoredVault, host h: UInt8, request: JSON,
-                        _ s: Survivor) async throws {
+                        _ s: Survivor) async throws -> Reopened? {
         let me = stored.deviceId
         guard h != me, (1...3).contains(h) else { throw ProtocolError.unexpected("add_request from this device") }
         let lost = thirdId(h, me)
@@ -249,9 +265,12 @@ enum AddDeviceGuest {
             }
         }
         s.progress(join.completed())
-        try ch.send(["t": "saved"])
-        _ = try await ch.next("done")
+        // With its partial: the host opens the vault with it at the end.
+        let saved = EndUnlocked.reloaded(stored, store: s.store)
+        try ch.send(["t": "saved"].merging(EndUnlocked.field(saved)) { $1 })
+        let done = try await ch.next("done")
         ch.close()
+        return EndUnlocked.open(saved, with: EndUnlocked.partial(of: done))
     }
 
     struct NewPhoneHooks {
@@ -262,6 +281,10 @@ enum AddDeviceGuest {
         /// A one-device vault's new emergency key (id 4), from the host's
         /// `done`: shown here too, never saved.
         var key: (_ key: KeyShare) -> Void = { _ in }
+        /// The vault, opened here with the host's partial at the end
+        /// (docs/APP-PROTOCOL.md "Ending unlocked"); not called when it is
+        /// left locked (an older host).
+        var opened: (_ opened: Reopened) -> Void = { _ in }
     }
 
     /// The new device: answers the host's second QR (`qr` and `name` from
@@ -356,19 +379,28 @@ enum AddDeviceGuest {
             let vaultMsg = try await ch.next("vault")
             let vault = try Vault.fromBytes(bytes: try vaultMsg.bytes("vault"))
             let decoy = vaultMsg["decoy"] == nil ? nil : try Vault.fromBytes(bytes: try vaultMsg.bytes("decoy"))
+            // The vault's records from the host, sent before `vault`: the vault opens here with its
+            // passwords. Parts that do not apply are left out: the next link brings what is missing.
+            let log = VaultLog()
+            for part in ch.drain("log") {
+                guard let delta = try? part.bytes("delta") else { continue }
+                _ = try? log.apply(vault: vault, delta: delta)
+            }
             let stored = StoredVault(name: try normalizeVaultName(name: name), slot: slot, deviceId: me, roster: roster,
-                                     vault: vault, share: share, log: VaultLog(),
+                                     vault: vault, share: share, log: log,
                                      names: NameBook(join.heard(except: me)),
                                      tcs: TailcatBook(Tailcat.addresses(rosterMsg["tcs"]).filter { $0.key != me && roster[$0.key] != nil }),
                                      decoySlot: decoySlot,
                                      keyCheck: KeyCheckFlag(one ? share.epoch() : nil))
             try store.saveSetup(stored, decoy: decoy)
             hooks.progress(join.completed())
-            try ch.send(["t": "saved"])
+            let saved = EndUnlocked.reloaded(stored, store: store)
+            try ch.send(["t": "saved"].merging(EndUnlocked.field(saved)) { $1 })
 
             // 10. A one-device vault: the new key, to show here too.
             let done = try await ch.next("done")
             ch.close()
+            if let opened = EndUnlocked.open(saved, with: EndUnlocked.partial(of: done)) { hooks.opened(opened) }
             // Saved already: a key that does not read is not shown, and the
             // vault says its key is not saved.
             if one, let key = try? KeyShare.fromBytes(bytes: try done.bytes("key")),

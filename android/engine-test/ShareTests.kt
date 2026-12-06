@@ -461,7 +461,7 @@ fun autoSyncTest(net: LocalNet) {
     val setUp = setupVault(hub, a, b, "auto")
     // The phones replace the Mac: three engine devices, C is device 1.
     val (hH, hS, hN) = phoneAddDevice(a, b, c, "auto")
-    check(setUp && hH == Outcome.AddedDevice(1) && hS == Outcome.Added && hN == Outcome.AddedHere(1),
+    check(setUp && hH == Outcome.AddedDevice(1) && hS is Outcome.Added && hN == Outcome.AddedHere(1),
         "auto: a vault on three phones, C as device 1 ($hH / $hS / $hN)")
     val rosters = listOf(a, b, c).map { it.vaults.mainRoster() }
     check(rosters.all { r -> r != null && r.roster.keys == setOf(1, 2, 3) && r.roster.getValue(1).contentEquals(ownIdentity(c.identity)) &&

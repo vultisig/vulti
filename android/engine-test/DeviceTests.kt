@@ -278,7 +278,7 @@ fun addDeviceTest(net: LocalNet) {
     val approvals = a.approvals
     val newApprovals = newPhone.approvals
     val (rS, rN, lost) = hubAddDevice(hub, a, newPhone, "main", decoy = false)
-    check(rS == Outcome.Added && rN == Outcome.AddedHere(3) && lost == 3 && a.adding && newPhone.addingHere,
+    check(rS is Outcome.Added && rN == Outcome.AddedHere(3) && lost == 3 && a.adding && newPhone.addingHere,
         "add device: \"Phone added\" on the phone that has the vault and on the new phone ($rS / $rN)")
     check(a.approvals - approvals == 1 && newPhone.approvals - newApprovals == 1, "add device: one approval on each phone, right after its scan")
     check("main" !in rS.toString() && "main" !in rN.toString(), "add device: the outcomes' text (which the app logs) holds no vault name")
@@ -362,8 +362,12 @@ fun addDeviceTest(net: LocalNet) {
     check(a.stored("main")!!.names[1] == "Pixel Stand-in" && newPhone.stored("main")!!.names[1] == "Pixel Stand-in" &&
         standIn.stored("main")!!.names == mapOf(2 to "Pixel Kept", 3 to "Pixel New"),
         "add device: the new device's name is kept, and it learns the others'")
-    check(hH == Outcome.AddedDevice(1) && hS == Outcome.Added && hN == Outcome.AddedHere(1) && a.addingFor == "Pixel New",
+    check(hH == Outcome.AddedDevice(1) && hS is Outcome.Added && hN == Outcome.AddedHere(1) && a.addingFor == "Pixel New",
         "add device hosted by a phone: the new device takes the lost Mac's id 1 ($hH / $hS / $hN)")
+    val openedAdd = lastOpened
+    check(openedAdd.size == 3 && openedAdd.all { it != null && it.name == "main" && !it.isDecoy } &&
+        openedAdd[2]!!.entries.isNotEmpty() && openedAdd[2]!!.entries == openedAdd[1]!!.entries && openedAdd[0]!!.entries == openedAdd[1]!!.entries,
+        "add device: all three end with the vault open, the new device with the same passwords as the others ($openedAdd)")
     val m = standIn.stored("main")!!
     val p2 = a.stored("main")!!
     val p3 = newPhone.stored("main")!!
@@ -386,6 +390,33 @@ fun addDeviceTest(net: LocalNet) {
  * Settings, Add device on [host] (an Android phone): [survivor] scans the
  * first code, [newDevice] the second. Returns the three outcomes.
  */
+/** What a run's end opened on a device (APP-PROTOCOL.md "Ending unlocked"): its name, decoy or not, and its live entries' ids. */
+data class Opened(val name: String, val isDecoy: Boolean, val entries: Set<String>)
+
+/** The vault [o] opened at its end, or null (left locked). */
+fun openedBy(o: Outcome): VaultSession? = when (o) {
+    is Outcome.Added -> o.vault
+    is Outcome.AddedDevice -> o.vault
+    is Outcome.AddedHere -> o.vault
+    is Outcome.Renamed -> o.vault
+    is Outcome.EmergencyKeyMade -> o.vault
+    is Outcome.EmergencyPictureMade -> o.vault
+    else -> null
+}
+
+/** The last run's [Opened], in the order of its outcomes (host first); null where it was left locked. */
+var lastOpened: List<Opened?> = emptyList()
+
+/** Records what each outcome opened, then locks it, so the next steps find the vault as before. */
+fun <T : List<Outcome>> settle(outs: T): T {
+    lastOpened = outs.map { o ->
+        openedBy(o)?.let { v ->
+            try { Opened(v.slot.name, v.isDecoy, v.contents.entries.filter { !it.deleted }.map { it.id }.toSet()) } finally { v.lock() }
+        }
+    }
+    return outs
+}
+
 fun phoneAddDevice(host: Device, survivor: Device, newDevice: Device, vaultName: String): Triple<Outcome, Outcome, Outcome> {
     host.addQrs.clear()
     val outH = host.addDevice(vaultName)
@@ -394,7 +425,8 @@ fun phoneAddDevice(host: Device, survivor: Device, newDevice: Device, vaultName:
     val (step2, qr2) = host.addQrs.next()
     val outN = newDevice.scan(qr2)
     if (step1 != 1 || step2 != 2) error("add device codes out of order")
-    return Triple(outH.next(), outS.next(), outN.next())
+    val (h, sv, n) = settle(listOf(outH.next(), outS.next(), outN.next()))
+    return Triple(h, sv, n)
 }
 
 /** The main vault's privileges, delete, and a vault from before slots. */
@@ -460,7 +492,7 @@ fun phoneExport(host: Device, guests: List<Device>, vaultName: String, passphras
         if (step != i + 1) error("emergency codes out of order")
         g.scan(qr)
     }
-    return listOf(outH.next()) + outs.map { it.next() }
+    return settle(listOf(outH.next()) + outs.map { it.next() })
 }
 
 /** "Opening with the emergency key" on [d]: open the key, one approval, the name, then unlock here alone. */
@@ -487,7 +519,8 @@ fun addWithKey(survivor: Device, qr: String, passphrase: String, newDevice: Devi
     val outH = survivor.async { survivor.biometrics(); it.addDeviceWithKey(survivor.vaults.locate(vaultName), r.emergency) }
     val (step, code) = survivor.addQrs.next()
     val outN = newDevice.scan(code)
-    return Triple(step, outH.next(), outN.next())
+    val (h, n) = settle(listOf(outH.next(), outN.next()))
+    return Triple(step, h, n)
 }
 
 /** "Choose image" on [d]: the picture file decoded to RGBA (javax.imageio here; the app uses android.graphics), no passphrase. */
@@ -615,6 +648,8 @@ fun emergencyTest(net: LocalNet) {
     val qr1 = (eH as? Outcome.EmergencyKeyMade)?.qr ?: error("export failed: $eH / $e1 / $e2")
     check(gotQr(e1, qr1) && gotQr(e2, qr1) && b.makingKeyFor == "Pixel E1" && c.makingKeyFor == "Pixel E1",
         "export: the host and both others show the same key, the others with no check ($eH / $e1 / $e2)")
+    check(lastOpened.size == 3 && lastOpened.all { it != null && it.name == "main" && !it.isDecoy && it.entries.isNotEmpty() },
+        "export: all three end with the vault open ($lastOpened)")
     // The key (docs/PQ-HYBRID.md 5.3): the P-384 scalar and the share of k, 268 characters.
     check(Emergency.isKey(qr1) && qr1.length == 268, "export: the key is a VULTIK1 text of 268 characters (${qr1.length})")
     check(listOf(a, b, c).all { epochsOf(it) == listOf(epoch0 + 1u, epoch0 + 1u) } &&
@@ -642,6 +677,8 @@ fun emergencyTest(net: LocalNet) {
     val decoyQr = (dH as? Outcome.EmergencyKeyMade)?.qr ?: error("decoy export failed: $dH / $d1 / $d2")
     check(gotQr(d1, decoyQr) && gotQr(d2, decoyQr) && decoyQr.length == qr1.length && Emergency.isKey(decoyQr),
         "decoy export: every device shows the same screens, the host a key of the same length ($dH / $d1 / $d2)")
+    check(lastOpened.size == 3 && lastOpened.all { it != null && it.name == "not the name" && it.isDecoy },
+        "decoy export: all three end with the decoy vault open, as with the real one ($lastOpened)")
     check(listOf(a, b, c).all { epochsOf(it) == listOf(epoch0 + 1u, epoch0 + 1u) }, "decoy export: no device saves anything")
     check(runCatching { Emergency.open(decoyQr, pass) }.isSuccess && throws<StaleKeyException> { recoverOn(a, decoyQr, pass) },
         "decoy export: its key opens with the passphrase but opens no vault")
@@ -955,7 +992,7 @@ fun twoDeviceTest(net: LocalNet) {
     // ---- Add device with both: three devices, the key revoked ----
     val c = Device("Pixel T3", net)
     val (aH, aS, aN) = phoneAddDevice(a, b, c, "two")
-    check(aH == Outcome.AddedDevice(3) && aS == Outcome.Added && aN == Outcome.AddedHere(3),
+    check(aH == Outcome.AddedDevice(3) && aS is Outcome.Added && aN == Outcome.AddedHere(3),
         "two devices, Add device: the new device takes id 3 ($aH / $aS / $aN)")
     check(listOf(a, b, c).all { d -> d.stored("two")!!.let { it.roster.keys == setOf(1, 2, 3) && membersOf(it) == listOf(1, 2, 3) && !it.keyNotChecked() } },
         "two devices, Add device: three devices now, members 1, 2, 3")
@@ -1186,7 +1223,7 @@ fun phoneRename(host: Device, guests: List<Device>, vaultName: String, newName: 
         if (step != i + 1) error("rename codes out of order")
         g.scan(qr)
     }
-    return listOf(outH.next()) + outs.map { it.next() }
+    return settle(listOf(outH.next()) + outs.map { it.next() })
 }
 
 /** Rename vault hosted by a phone (APP-UI.md "Where each feature exists": every platform hosts). */
@@ -1206,6 +1243,10 @@ fun phoneRenameTest(net: LocalNet) {
     listOf(a, b, c).forEach { it.joins.clear() }
     val r = phoneRename(a, listOf(b, c), "alpha", "  Beta ")
     check(r.all { it is Outcome.Renamed && it.newName == "beta" } && a.vault == null, "phone rename: host and both guests end with Renamed and the new name ($r)")
+    // The third phone was not part of the sync above: open, with what it holds.
+    check(lastOpened.size == 3 && lastOpened.all { it != null && it.name == "beta" && !it.isDecoy } &&
+        lastOpened.take(2).all { kept.id in it!!.entries },
+        "phone rename: all three end with the vault open under its new name ($lastOpened)")
     // The joining steps (APP-UI.md "Joining"): the host starts with itself, every device ends with all three.
     check(a.joins.first().stepsDone() == 1 && a.joins.first().steps()[0].title == "Pixel N1" &&
         listOf(a, b, c).all { d -> d.joins.last().stepsDone() == 3 && d.joins.last().steps().map { it.title } == listOf("Pixel N1", "Pixel N2", "Pixel N3") },

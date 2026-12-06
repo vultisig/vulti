@@ -99,8 +99,9 @@ class OneDeviceTest : LoopbackHarness() {
         // Make a new code and key: the old ones stop working once the new ones are checked.
         d.model.makeNewKeys()
         val (qr2, picture2) = makeKeys(d, "new")
-        d.screen<Screen.Result>("new keys checked") { it.ok && it.title == "New code and key checked" }
-        d.model.done()
+        // Saved, then open again with the new code's share (APP-PROTOCOL.md "Ending unlocked").
+        d.await("new keys checked: the list again") { it.unlocked && it.screen == Screen.VaultList && it.openedWithKey }
+        d.lock()
         d.model.startUnlock(); d.screen<Screen.KeyOpen>("open with your key")
         d.model.chooseKey(picture)
         d.screen<Screen.OpenKey>("old picture")
@@ -166,10 +167,10 @@ class OneDeviceTest : LoopbackHarness() {
         val code = d.screen<Screen.ShowCode>("new device code") { it.title == "Scan with the new device" }
         val added = c.scan(code.qr).next()
         assertTrue(added is com.vulti.engine.Outcome.AddedHere && added.key != null, "the new phone joined, with the new key: $added")
-        (added as com.vulti.engine.Outcome.AddedHere).key?.destroy(); added.check?.close()
+        (added as com.vulti.engine.Outcome.AddedHere).key?.destroy(); added.check?.close(); lockOpened(added)
         d.screen<Screen.KeyForm>("make an emergency key")
         assertFalse(d.state.keyPictureOffered, "no picture key here: a QR code")
-        assertFalse(d.state.unlocked)
+        assertTrue(d.state.unlocked, "the vault is open behind the key screens (APP-PROTOCOL.md \"Ending unlocked\")")
         d.model.makeEmergencyKey(false, pass, pass)
         d.screen<Screen.KeyShown>("the key") { it.qr != null && it.check }
         val qr = save(d, "add-key.png")
@@ -180,7 +181,12 @@ class OneDeviceTest : LoopbackHarness() {
         d.model.keyPassphrase(pass)
         d.screen<Screen.Result>("checked") { it.ok }
         d.model.done()
-        // A two-device vault now: Unlock asks for the name, and the phone opens it with the desktop.
+        // Done goes to the list: the vault stayed open, a two-device vault now.
+        d.await("the list after the check") { it.unlocked && it.screen == Screen.VaultList }
+        assertEquals(listOf(1, 2), d.state.devices.map { it.id })
+        assertFalse(d.state.oneDevice)
+        d.lock()
+        // Unlock asks for the name, and the phone opens it with the desktop.
         d.await("main has two devices") { it.screen is Screen.Home && it.hasMain && !it.mainOneDevice }
         unlockHosted(d, c, "solo")
         assertEquals(listOf(1, 2), d.state.devices.map { it.id })

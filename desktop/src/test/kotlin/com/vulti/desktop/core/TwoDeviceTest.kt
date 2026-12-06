@@ -301,7 +301,11 @@ class TwoDeviceTest : LoopbackHarness() {
         d.model.hideInGallery(1)
         Thread.sleep(200)
         assertTrue(d.state.screen is Screen.Result)
+        lockOpened(made)
         d.model.done()
+        // Both ended unlocked (APP-PROTOCOL.md "Ending unlocked"): the list, then locked for the unlock below.
+        d.await("the list after the export") { it.unlocked && it.screen == Screen.VaultList }
+        d.lock()
 
         // The new key opens with the desktop's new share: both unlock, and the epoch moved on, so no line.
         unlockHosted(d, p)
@@ -588,11 +592,11 @@ class TwoDeviceTest : LoopbackHarness() {
         d.model.renameVault("cottage", "cottage")
         val code = d.screen<Screen.ShowCode>("rename code") { it.title == "Scan with another device" }
         val q = p.scan(code.qr)
-        assertTrue(q.next() is Outcome.Renamed, "the phone renamed")
-        val r = d.screen<Screen.Result>("renamed after one scan") { it.ok }
-        assertEquals("Unlock with cottage from now on", r.hint)
-        assertFalse(d.state.unlocked)
-        d.model.done()
+        val rp = q.next()
+        assertTrue(rp is Outcome.Renamed && rp.vault?.slot?.name == "cottage", "the phone renamed, and open ($rp)")
+        (rp as Outcome.Renamed).vault!!.lock()
+        d.await("renamed after one scan, the list again") { it.unlocked && it.screen == Screen.VaultList && login(it.entries, "keep.com") != null }
+        d.lock()
 
         // The new name opens the vault on both; the old one only the decoy.
         unlockHosted(d, p, name = "cottage")
@@ -654,8 +658,11 @@ class TwoDeviceTest : LoopbackHarness() {
         assertEquals("closed", heard.events.next())
         // The phone was handed the same picture key: the saved picture is a picture of it.
         (EmergencyImages.read(file) as KeyRead.Picture).key.use { assertTrue(it.isKeyOf(guest.picture), "the same picture key on the guest") }
-        guest.picture.destroy(); guest.check?.close(); guest.link?.close()
+        guest.picture.destroy(); guest.check?.close(); guest.link?.close(); lockOpened(guest)
         d.model.done()
+        // Both ended unlocked (APP-PROTOCOL.md "Ending unlocked"): the list, then locked for the unlock below.
+        d.await("the list after the check") { it.unlocked && it.screen == Screen.VaultList }
+        d.lock()
 
         // The new key opens with either device's share, and the line is gone.
         unlockHosted(d, p)
@@ -764,12 +771,11 @@ class TwoDeviceTest : LoopbackHarness() {
         d.model.addDevice()
         val code = d.screen<Screen.ShowCode>("new device code") { it.title == "Scan with the new device" }
         val qc = c.scan(code.qr)
-        assertTrue(qc.next() is Outcome.AddedHere, "the new phone joined")
-        val done = d.screen<Screen.Result>("added") { it.ok }
-        assertEquals("Now export a new emergency key with both devices", done.hint)
-        d.model.done()
-        d.await("locked after Add device") { !it.unlocked }
+        assertTrue(qc.next().let { it is Outcome.AddedHere && lockOpened(it) }, "the new phone joined, and is open")
+        // Open with the new share and the new phone's partial, no longer with the key.
+        d.await("added: the list again") { it.unlocked && it.screen == Screen.VaultList }
         assertFalse(d.state.openedWithKey)
+        d.lock()
 
         // The desktop and the new phone unlock together; the old phone no longer can.
         unlockHosted(d, c)
@@ -1049,10 +1055,10 @@ class TwoDeviceTest : LoopbackHarness() {
         val (_, qr2) = p.addQrs.next()
         val qc = c.scan(qr2)
         val added = host.next()
-        assertTrue(added is Outcome.AddedDevice && added.deviceId == 3, "added: $added")
-        assertTrue(qc.next() is Outcome.AddedHere)
-        assertEquals("Device added", d.screen<Screen.Result>("survivor done") { it.ok }.title)
-        d.model.done()
+        assertTrue(added is Outcome.AddedDevice && added.deviceId == 3 && lockOpened(added), "added: $added")
+        assertTrue(qc.next().let { it is Outcome.AddedHere && lockOpened(it) })
+        d.await("survivor done: the list") { it.unlocked && it.screen == Screen.VaultList }
+        d.lock()
 
         // A three-device vault now, with no flag; the new phone unlocks with the desktop.
         unlockHosted(d, c)

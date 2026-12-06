@@ -22,7 +22,7 @@ fun recordsTest(net: LocalNet) {
     val c = Device("Rec C", net)
     val setUp = setupVault(hub, a, b, "records")
     val (hH, hS, hN) = phoneAddDevice(a, b, c, "records")
-    check(setUp && hH == Outcome.AddedDevice(1) && hS == Outcome.Added && hN == Outcome.AddedHere(1),
+    check(setUp && hH == Outcome.AddedDevice(1) && hS is Outcome.Added && hN == Outcome.AddedHere(1),
         "records: a vault on three phones ($hH / $hS / $hN)")
     check(listOf(a, b, c).all { it.store.mainLog != null },
         "records: each phone keeps a plain copy of its main vault's log, written when the vault is saved")

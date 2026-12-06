@@ -12,6 +12,7 @@ import com.vulti.engine.JoinProgress
 import com.vulti.engine.ProtocolException
 import com.vulti.engine.Slot
 import com.vulti.engine.VaultSession
+import uniffi.vulti_ffi.KeyShare
 import uniffi.vulti_ffi.SessionPurpose
 import uniffi.vulti_ffi.Vault
 
@@ -49,8 +50,13 @@ class RenameHost(
      * into [newSlot] there if [moves] says so, and locks, so nothing is saved
      * into the old slot after it. The old slot is retired after `rename_done`
      * by the caller.
+     *
+     * `rename_done` carries this device's partial unlock, so every other
+     * device opens the vault under its new name; returned are theirs, from
+     * `renamed` (null from an older device), with which this one opens it
+     * again (APP-PROTOCOL.md "Ending unlocked").
      */
-    fun run(session: VaultSession, newSlot: Slot, newName: String, writeOwn: () -> Unit) {
+    fun run(session: VaultSession, newSlot: Slot, newName: String, writeOwn: () -> Unit): List<ByteArray?> {
         val slot = session.slot
         val state = slot.state ?: throw ProtocolException("no vault")
         val move = moves(session, newSlot)
@@ -58,6 +64,11 @@ class RenameHost(
         if (move && newSlot.state != null) throw ProtocolException("name in use")
         try {
             val challenge = Vault.fromBytes(state.vault).unlockChallenge()
+            // Before the lock in [writeOwn]: the share does not change in a rename.
+            val mine = try {
+                val k = KeyShare.fromBytes(state.share)
+                try { k.partialUnlock(challenge) } finally { k.destroy() }
+            } catch (_: Exception) { null }
             host.listen()
             val phones = mutableListOf<GuestHost.Guest>()
             // Every other device of the vault: one in a two-device vault.
@@ -84,11 +95,16 @@ class RenameHost(
             listener.onCommitting()
             phones.forEach { it.send(mapOf("t" to "rename_commit")) }
             // From here a cancel changes nothing: the phones may have written already.
-            phones.forEach { host.expect(it, "renamed", cancellable = false) }
+            val partials = phones.map { g ->
+                val m = host.expect(g, "renamed", cancellable = false)
+                if (m["partial"] is String) try { B64.decode(m["partial"] as String) } catch (_: Exception) { null } else null
+            }
             writeOwn()
-            phones.forEach { it.send(mapOf("t" to "rename_done")) }
+            val done = mapOf("t" to "rename_done") + (mine?.let { mapOf("partial" to B64.encode(it)) } ?: emptyMap())
+            phones.forEach { it.send(done) }
             Thread.sleep(150) // let `rename_done` leave before the connections close
             host.close()
+            return partials
         } catch (e: Throwable) {
             host.fail(if (e is CancelledException) "cancelled" else e.message ?: "rename failed")
             host.close()

@@ -188,6 +188,9 @@ struct EmergencyMade: @unchecked Sendable {
     /// A two-device vault's guest: the check its run ends with if the
     /// picture is made here.
     var checkIfMade: EmergencyCheck? = nil
+    /// The vault, opened here at the run's end (docs/APP-PROTOCOL.md
+    /// "Ending unlocked"): Done goes to it. Nil: left locked.
+    var opened: Reopened? = nil
 }
 
 /// A finished picture key another device made and sent (`picture`), whole
@@ -688,12 +691,15 @@ enum EmergencyHost {
             // not checked yet.
             let two = ids.count == 2
             for g in guests { try g.ch.send(commit) }
-            for g in guests { _ = try await g.ch.next("saved") }
+            var partials: [Data?] = []
+            for g in guests { partials.append(EndUnlocked.partial(of: try await g.ch.next("saved"))) }
             if let mine { try store.reshared(stored, share: mine, roster: stored.roster, keyUnchecked: two) }
+            // With this device's partial, so each opens the vault at the end.
+            let saved = EndUnlocked.reloaded(stored, store: store)
             // Every device that took part shows the key too: the QR code, or
             // the picture choice with the same picture key (the decoy vault's
             // in the decoy vault), over connections that stay open.
-            var done: JSON = ["t": "done"]
+            var done: JSON = ["t": "done"].merging(EndUnlocked.field(saved)) { $1 }
             if let wire = made.wire { done["key"] = wire }
             if let picture { done["picture_key"] = Wire.b64(picture.bytes()) }
             for g in guests { try g.ch.send(done) }
@@ -707,7 +713,7 @@ enum EmergencyHost {
             }
             return EmergencyMade(key: made, check: two ? EmergencyCheck(share: mine, decoyEpoch: stored.share.epoch() + 1,
                                                                        decoyPicture: decoyPicture) : nil,
-                                 link: link)
+                                 link: link, opened: EndUnlocked.open(saved, withAny: partials))
         } catch {
             if let offer { server.withdraw(offer) }
             let reason = error.reason
@@ -783,8 +789,12 @@ enum EmergencyGuest {
         let commit = try await ch.next("emergency_commit")
         if commit["sealed_key"] != nil { share = share.withSealedKey(sealed: try commit.bytes("sealed_key")) }
         if !stored.isDecoy { try hooks.store.reshared(stored, share: share, roster: stored.roster) }
-        try ch.send(["t": "saved"])
+        // With its partial: the host opens the vault with it at the end.
+        let saved = EndUnlocked.reloaded(stored, store: hooks.store)
+        try ch.send(["t": "saved"].merging(EndUnlocked.field(saved)) { $1 })
         let done = try await ch.next("done")
+        // The host's partial: the vault opens here too (none from an older host: left locked).
+        let opened = EndUnlocked.open(saved, with: EndUnlocked.partial(of: done))
         // A picture key: the same picture choice as the host's, while the
         // connection stays open ("The picture on every device").
         if done["picture_key"] != nil, let picture = try? HiddenPicture.fromBytes(bytes: try done.bytes("picture_key")) {
@@ -795,13 +805,13 @@ enum EmergencyGuest {
                 ? EmergencyCheck(share: stored.isDecoy ? nil : share, decoyEpoch: stored.share.epoch() + 1,
                                  decoyPicture: stored.isDecoy ? picture : nil)
                 : nil
-            return EmergencyMade(key: .picture(picture), check: nil, link: link, checkIfMade: check)
+            return EmergencyMade(key: .picture(picture), check: nil, link: link, checkIfMade: check, opened: opened)
         }
         ch.close()
         // Saved already: a key that does not read is not shown, but the
         // export stands.
         guard let key = (try? EmergencyExport(wire: done["key"])) ?? nil else { return nil }
-        return EmergencyMade(key: key, check: nil)
+        return EmergencyMade(key: key, check: nil, opened: opened)
     }
 }
 
@@ -821,6 +831,9 @@ extension AddDeviceHost {
         let id: UInt8
         /// A one-device vault's new emergency key (id 4); never saved.
         let key: KeyShare?
+        /// The vault, opened here with the new device's partial
+        /// (docs/APP-PROTOCOL.md "Ending unlocked"); nil: left locked.
+        var opened: Reopened? = nil
     }
 
     static func runWithEmergencyKey(server: HostServer, identity: IdentityKeyProvider, stored: StoredVault,
@@ -894,20 +907,22 @@ extension AddDeviceHost {
             }
             if stored.isDecoy { throw AddDeviceError.failed }
 
-            // 8-10.
+            // 8-10. The vault's records first, as `log` parts, so it opens there with its passwords.
+            EndUnlocked.sendLog(chN, log: EndUnlocked.reloaded(stored, store: store)?.log ?? stored.log)
             var vaultMsg: JSON = ["t": "vault", "vault": Wire.b64(try stored.vault.toBytes())]
             if let decoyVault, !decoyVault.isEmpty { vaultMsg["decoy"] = Wire.b64(decoyVault) }
             try chN.send(vaultMsg)
-            _ = try await chN.next("saved")
+            let newSaved = try await chN.next("saved")
             // A one-device vault: the new key goes to the new device too,
             // which shows it as well; neither has checked it yet.
             try store.reshared(stored, share: share, roster: roster, keyUnchecked: one)
-            var doneMsg: JSON = ["t": "done"]
+            let saved = EndUnlocked.reloaded(stored, store: store)
+            var doneMsg: JSON = ["t": "done"].merging(EndUnlocked.field(saved)) { $1 }
             if let made { doneMsg["key"] = Wire.b64(try made.toBytes()) }
             try chN.send(doneMsg)
             joined(join.completed())
             chN.closeSoon()
-            return Added(id: lost, key: made)
+            return Added(id: lost, key: made, opened: EndUnlocked.open(saved, with: EndUnlocked.partial(of: newSaved)))
         } catch {
             if let offer { server.withdraw(offer) }
             channel?.fail(error.reason)

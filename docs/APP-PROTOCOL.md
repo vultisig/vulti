@@ -517,6 +517,37 @@ A device that was not part of this unlock receives the changes
 the next time it takes part in an unlock, and the blobs it is missing from
 whichever device it links with, if that device holds them.
 
+## Ending unlocked
+
+Every run that pairs this vault's devices ends with the vault open on each
+of them, as setup does: Add device (and Add device with the emergency key),
+Export emergency key and Renaming the vault. Each device that saves sends
+its **partial** with the message that says it saved (`saved`, or `renamed`),
+and the host sends its own in `done` (or `rename_done`):
+`"partial":"<b64 share.partialUnlock(vault.unlockChallenge())>"`, from the
+share and vault as saved in the slot after that device's save (a rename
+saves no share; the decoy vault saves nothing, so its slot's share and
+vault, the same look). Then:
+
+- Each guest calls `Vault.unlock(publicShares, [own partial, host's
+  partial])` on its saved vault and goes to its vault list, unlocked, with
+  no link (as after an unlock whose link has ended).
+- The host does the same with a guest's partial: the survivor's in Add
+  device (else the new device's), else the first that opens it.
+- After a rename every device opens the vault under the new name: the real
+  vault from the new name's slot, the decoy vault from the decoy slot.
+- A run that ends on the key screens (an export, or a one-device vault's
+  Add device) shows them first; their Done goes to the vault list.
+- No `partial` (an older device), or one that does not open the vault: that
+  device is left locked, and shows what it showed before.
+
+Unknown fields are ignored, so an older device on either end just stays
+locked. In **Add device** the new device would open an empty vault, since
+records come over a link: the host sends it the vault's records first, in
+`log` messages before `vault` (step 8). **Make a new code and key** on a
+one-device vault opens it again too, with the new code's share once it is
+saved (the decoy vault: the key it was opened with).
+
 ## Vaults on a device
 
 A device stores each vault as one encrypted blob, found only by the vault's
@@ -686,12 +717,14 @@ Per guest, after the session opens:
 When every guest is ready:
 
 3. H→each `{"t":"rename_commit"}`. Each guest writes its vault into the new
-   name's slot (keeping the old slot until step 4) and answers `{"t":"renamed"}`.
+   name's slot (keeping the old slot until step 4) and answers
+   `{"t":"renamed","partial":"<b64>"}`.
 4. The host writes its own vault into the new slot, then H→each
-   `{"t":"rename_done"}`. Every device, on sending or receiving it, removes
-   the old slot (no filler: the new slot took its place, so the number of
-   slots is unchanged). Connections close. The host locks; every device
-   shows "Renamed" and the new name once.
+   `{"t":"rename_done","partial":"<b64>"}`. Every device, on sending or
+   receiving it, removes the old slot (no filler: the new slot took its
+   place, so the number of slots is unchanged). Connections close. Every
+   device opens the vault under its new name ("Ending unlocked"); one left
+   locked shows "Renamed" and the new name once.
 
 Rules:
 
@@ -755,15 +788,22 @@ vault (as for setup):
 7. Every device calls `reshareFinalize(id, public_shares, [h, s], dealings,
    shares)`; S,N→H `{"t":"ready","vault_key":...}`, which must equal the
    vault key.
-8. H→N `{"t":"vault","vault":...,"decoy":...}` as in setup. N saves its new
-   vault (and its decoy vault) and answers `{"t":"saved"}`.
+8. H→N `{"t":"log","delta":"<b64>"}`, zero or more: the vault's records,
+   `VaultLog.deltaPartsFor(VaultLog().summary(), max)` of the host's saved
+   log, each part under half a frame. Then H→N
+   `{"t":"vault","vault":...,"decoy":...}` as in setup. N applies each part
+   to an empty log (`apply(vault, part)`, which needs no unlock; a part that
+   does not apply is left out, and the next link brings it), saves its new
+   vault with that log (and its decoy vault), and answers
+   `{"t":"saved","partial":"<b64>"}`.
 9. The host saves its new share and roster, in the vault's slot and in the
    decoy vault's slot (which keeps a copy of both), overwriting the old
    share. Then H→S `{"t":"add_commit"}`; S saves the same way and answers
-   `{"t":"saved"}`.
-10. H→S,N `{"t":"done"}`. Connections close. The host locks; all three show
-    that the device was added. The new device gets the entries at its first
-    unlock.
+   `{"t":"saved","partial":"<b64>"}`.
+10. H→S,N `{"t":"done","partial":"<b64>"}`. Connections close. All three
+    open the vault ("Ending unlocked"), the new device with its passwords
+    from step 8. A device left locked shows that the device was added; a new
+    device left so gets the entries at its first unlock.
 
 Rules:
 
@@ -853,18 +893,19 @@ When both guests are ready (ids `a` and `b`; all three deal, participants
    (docs/SPEC.md 6.18, "The hidden picture key"). Each guest, for a
    picture, takes `share.withSealedKey(sealed_key)`; it saves its new share
    in its vault's slot and its decoy vault's slot (as `add_commit` does,
-   roster unchanged) and answers `{"t":"saved"}`.
+   roster unchanged) and answers `{"t":"saved","partial":"<b64>"}`.
 5. The host saves its new share the same way (with the sealed key for a
-   picture), then H→both `{"t":"done","key":{"qr":"<the QR text>"}}`, or
-   for a picture `{"t":"done","picture_key":"<b64 HiddenPicture.bytes()>"}`.
-   For a QR, connections close. The host locks (its share changed) and
-   shows `sealEmergencyKey(emergency share, passphrase, vault name)` as a
+   picture), then H→both `{"t":"done","key":{"qr":"<the QR text>"},"partial":"<b64>"}`, or
+   for a picture `{"t":"done","picture_key":"<b64 HiddenPicture.bytes()>","partial":"<b64>"}`.
+   For a QR, connections close. Every device opens the vault ("Ending
+   unlocked") and the host shows `sealEmergencyKey(emergency share, passphrase, vault name)` as a
    QR, or for a picture the picture choice ("The picture" below). Each
    guest shows the QR text as it came, or for a picture the same picture
    choice with `HiddenPicture.fromBytes(picture_key)`; for a picture the
-   connections stay open ("The picture on every device" below). A `done`
-   with neither (an older host), or one that does not read, ends in
-   "Emergency key made": the guest has saved already. In the decoy vault
+   connections stay open ("The picture on every device" below). Done on
+   the key screens goes to the vault list. A `done` with neither (an older
+   host), or one that does not read, ends in "Emergency key made", locked:
+   the guest has saved already. In the decoy vault
    the host hands over its decoy QR in the same form, and for a picture
    sends 65 random bytes (first byte 1) as `sealed_key` and its decoy
    picture key as `picture_key`, so every device's screens and messages
@@ -1031,8 +1072,10 @@ in memory until lock.
   and `ReshareSession(key, [1, k])` deal to `[1, 4, 5]`
   (`newKeysFinalize` for each, checked against the vault key), in memory;
   show a new code and key and check each as at setup; only then save share 1
-  (`reshared`), which makes the old code and key stale. Leaving before that saves
-  nothing. The decoy vault shows keys at its epoch + 1 and saves nothing.
+  (`reshared`), which makes the old code and key stale, and open the vault
+  again with share 1 and the new code's share (the vault locked when this
+  began). Leaving before that saves nothing. The decoy vault shows keys at
+  its epoch + 1, saves nothing, and opens again with the key it was opened with.
 - **Add device**: "Add device with the emergency key" below, with
   participants `[1, k]`; the new device takes 2. When `k` is 5 (opened with
   the picture key) the `roster` carries `"key_id":5`, and the new device
@@ -1074,7 +1117,9 @@ step 2:
   `ReshareSession(share, [h, 4])` and `ReshareSession(emergency, [h, 4])`.
 - Step 6: H→N `{"t":"share","from":h,...}` and `{"t":"share","from":4,...}`.
 - Step 7: N calls `reshareFinalize(l, public_shares, [h, 4], dealings,
-  shares)`. Steps 8 to 10 are as usual (there is no survivor to commit).
+  shares)`. Steps 8 to 10 are as usual (there is no survivor to commit):
+  the host opens the vault with the new device's partial, the new device
+  with the host's.
 
 The new set is ids 1, 2 and 3 (a one-device vault: 1, 2 and a new key,
 above), so the emergency key is spent and the third id's old share is dead. Add the third device with the normal Add

@@ -12,7 +12,7 @@ fun relayTest(net: LocalNet) {
     val c = Device("Relay C", net)
     val setUp = setupVault(hub, a, b, "relay")
     val (hH, hS, hN) = phoneAddDevice(a, b, c, "relay")
-    check(setUp && hH == Outcome.AddedDevice(1) && hS == Outcome.Added && hN == Outcome.AddedHere(1),
+    check(setUp && hH == Outcome.AddedDevice(1) && hS is Outcome.Added && hN == Outcome.AddedHere(1),
         "relay: a vault on three phones ($hH / $hS / $hN)")
     listOf(a, b, c).forEach { it.lock() }
     c.store.inboxLog = byteArrayOf(1)

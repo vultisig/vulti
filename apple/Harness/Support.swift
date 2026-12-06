@@ -244,6 +244,33 @@ func decoyKept(_ d: UnlockedDevice) async -> Bool {
     return await eventually { await d.session.decoyRuns > before }
 }
 
+// ---------------------------------------------------------------- ending unlocked
+
+/// What a run's end opened on a device (docs/APP-PROTOCOL.md "Ending
+/// unlocked"): its name, decoy or not, and its live entries' ids.
+struct OpenedView: Equatable, CustomStringConvertible {
+    let name: String
+    let isDecoy: Bool
+    let entries: Set<String>
+    var description: String { "\(name)\(isDecoy ? " (decoy)" : ""): \(entries.count) entries" }
+}
+
+func openedView(_ o: Reopened?) -> OpenedView? {
+    guard let o, let c = try? o.unlocked.reconcile(vault: o.stored.vault, log: o.stored.log, now: VaultOps.now()) else { return nil }
+    return OpenedView(name: o.stored.name, isDecoy: o.stored.isDecoy, entries: Set(c.entries.filter { !$0.deleted }.map(\.id)))
+}
+
+/// The last run's, host first, then the others in scan order; nil where it was left locked.
+let lastOpened = Box<[OpenedView?]>()
+
+/// A login in the main vault, on the Mac and the phone, for the sections that start from a bare setup.
+func seed() async throws {
+    let p = try await unlock(host: mac, guest: phone)
+    try await p.host.save(EntryList.new(site: "seed.example", username: "s", password: "s33d"))
+    check(await settled(p), "a login in the vault, on the Mac and the phone")
+    p.lock()
+}
+
 // ---------------------------------------------------------------- add device
 
 /// `host` (the Mac unless named) adds `newPhone` with `survivor`, from the
@@ -273,23 +300,28 @@ func addDevice(host hostDevice: Device = mac, typed: String, survivor: Device, n
         let answer = try await UnlockGuest.answer(qr: scanned.qr, identity: survivor.identity, stored: st,
                                                   name: survivor.name, locator: loc, approve: { _ in true },
                                                   rename: nil, add: add)
-        guard case .added = answer else { throw ProtocolError.unexpected("unlocked") }
+        guard case .added(let opened) = answer else { throw ProtocolError.unexpected("unlocked") }
+        return openedView(opened)
     }
     let n = Task {
         let scanned = try splitQr(text: try await qrs[2]!.wait())
         let found = try newPhone.find(scanned.vaultName)
         guard found.vault == nil else { throw VaultNameError.alreadySetUp }
+        let opened = Box<Reopened>()
         let v = try await AddDeviceGuest.join(qr: scanned.qr, name: scanned.vaultName, slot: found.slot,
                                               decoySlot: found.decoySlot, store: newPhone.store,
                                               identity: newPhone.identity, locator: loc, deviceName: newPhone.name,
-                                              hooks: .init(progress: { seen[newPhone.name]!.add($0) }))
+                                              hooks: .init(progress: { seen[newPhone.name]!.add($0) },
+                                                           opened: { opened.value = $0 }))
         if !newPhone.store.hasMain { try newPhone.store.setMain(v.vault) }
+        return openedView(opened.value)
     }
     do {
-        let id = try await withTimeout(30) { try await host.value }
-        try await withTimeout(10) { try await s.value }
-        try await withTimeout(10) { try await n.value }
-        return id
+        let added = try await withTimeout(30) { try await host.value }
+        let sv = try await withTimeout(10) { try await s.value }
+        let nv = try await withTimeout(10) { try await n.value }
+        lastOpened.value = [openedView(added.opened), sv, nv]
+        return added.lost
     } catch {
         _ = try? await withTimeout(10) { try await s.value }
         _ = try? await withTimeout(10) { try await n.value }
@@ -373,6 +405,7 @@ func exportKeyLive(host: Device, typed: String, guests: [Device], form: Emergenc
         let made = try await withTimeout(60) { try await h.value }
         var theirs: [EmergencyMade?] = []
         for s in scans { theirs.append(try await withTimeout(10) { try await s.value }) }
+        lastOpened.value = [openedView(made.opened)] + theirs.map { openedView($0?.opened) }
         check(shown.value == Array(1 ... UInt8(guests.count)), "the export showed \(guests.count) QR(s), one per other device")
         if case .picture(let k) = made.key {
             let two = guests.count == 1

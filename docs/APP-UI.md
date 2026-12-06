@@ -1349,10 +1349,12 @@ title is its first line with words, without the marks. A note from before
   vault, which renames here alone: no QR, straight from biometrics to the
   tick). Then biometrics / device passcode, then the QR with "Scan with
   another device", then (three-device vault) "Now scan with the third
-  device", then a tick: "Renamed / Unlock with <new name> from now on", and
-  the host locks. Each other device, after its scan and approval:
-  "Renaming vault / New name: <new name>" with a spinner until every other
-  device has scanned, then the same tick. Every device of the vault is
+  device", then every device goes to its vault list, unlocked, under the
+  new name (APP-PROTOCOL.md "Ending unlocked"). Each other device, after its
+  scan and approval: "Renaming vault / New name: <new name>" with a spinner
+  until every other device has scanned, then its vault list too. A device
+  left locked (an older version on the other end, or a one-device vault)
+  shows a tick instead: "Renamed / Unlock with <new name> from now on". Every device of the vault is
   needed; cancelling before the last one has scanned changes nothing
   anywhere.
 - **Add device** (every device), with a (?) for "Replacing a device" and
@@ -1366,17 +1368,20 @@ title is its first line with words, without the marks. A note from before
   now, and your keys no longer open it. Export an emergency key with both
   of them"). Then
   biometrics / device passcode, the QR with "Scan with your other device",
-  then "Now scan with the new device", then "Adding the new device" and a
-  tick: "Device added / Your lost device can no longer unlock the vault",
-  and this device locks (Android locks as soon as the codes show). The other
-  device that has the vault scans as for an unlock (Scan on its locked
-  home); after its approval it shows "Adding a device / Now scan
-  <host> with the new device", then the same tick. The new device (with no
-  vault) scans from its home screen (Scan on the locked home, or
-  "Scan instead" under "No vault on this device"), is asked "Add this device
-  to <name>?", shows "Adding this device", then "Device added
-  / Unlock with one of your devices to bring your passwords over". In the
-  decoy vault the same screens end with "Could not add the device".
+  then "Now scan with the new device", then "Adding the new device" (Android
+  locks as soon as the codes show). The other device that has the vault
+  scans as for an unlock (Scan on its locked home); after its approval it
+  shows "Adding a device / Now scan <host> with the new device". The new
+  device (with no vault) scans from its home screen (Scan on the locked
+  home, or "Scan instead" under "No vault on this device"), is asked "Add
+  this device to <name>?" and shows "Adding this device". Then all three go
+  to their vault list, unlocked, the new device with every password
+  (APP-PROTOCOL.md "Ending unlocked"). A device left locked (an older
+  version on the other end) shows a tick instead: "Device added / Your lost
+  device can no longer unlock the vault" on the host and the other device,
+  "Device added / Unlock with one of your devices to bring your passwords
+  over" on the new one. In the decoy vault the same screens end with "Could
+  not add the device".
 - **Backup and export** (`docs/SPEC.md` 6.17): one row
   in Settings, "Encrypted backup, CSV, emergency key", opening a page of
   that name with the rows below and then **Export emergency key** (its own
@@ -1417,9 +1422,10 @@ title is its first line with words, without the marks. A note from before
   QR and no other device; the approval, "Making new keys", then the one-device
   setup's steps 1 to 3 (a new QR code and a new picture key, and their
   checks; Adding a vault). The vault locks first; nothing is saved until
-  the new code and key are checked (Cancel keeps the old code and key), then "New code and key
-  checked", "Your old code and key no longer open the vault". The decoy vault
-  shows keys of the same kind and saves nothing.
+  the new code and key are checked (Cancel keeps the old code and key), then the
+  vault opens again and its list shows (if it does not open: "New code and key
+  checked", "Your old code and key no longer open the vault", locked). The decoy vault
+  shows keys of the same kind, saves nothing and opens again too.
   - **The form**: "Export emergency key" / "Replaces the current key.
     Needs both devices" (three devices: "… all three
     devices …"; Android: "… every device …"), then the choice and warnings
@@ -1434,7 +1440,9 @@ title is its first line with words, without the marks. A note from before
     biometrics, Android right after them). Each other device, after its
     scan and approval: "Making an emergency key" with a spinner, then the
     same key on the same screen as the host's (below), with **Done**: every
-    device that took part shows the key; for a picture, every device shows
+    device that took part shows the key, with the vault open behind it
+    (APP-PROTOCOL.md "Ending unlocked"), and Done goes to the vault list (a
+    device left locked: to its locked home); for a picture, every device shows
     the picture choice, so the user can pick the picture on any of them
     (start on the Mac, choose from the phone's photos). The first device to
     make a picture sends it to the others: they show "Picture key made on
@@ -1546,14 +1554,14 @@ device**, in place of "Not linked" (see the vault list's link status).
   decoy vault, here too.
 - **Add device** (the line's button, or Settings) skips "Scan with your
   other device": the QR with "Scan with the new device" at once, then
-  "Adding the new device" and the tick "Device added / Add your third
-  device the same way, then export a new emergency key", and this device
-  locks. The new device sees exactly what it sees in Add device. The key is
+  "Adding the new device", then both go to their vault list, unlocked, as
+  in Add device (left locked: the tick "Device added / Add your third
+  device the same way, then export a new emergency key"). The new device sees exactly what it sees in Add device. The key is
   used up by this: the vault now has two devices, and Add device (with the
   two) brings in the third. In a one-device vault the tick is skipped:
   the vault is a two-device vault now, with a new emergency key, and both
   this device and the new one go to **Save your emergency key**, as at the
-  end of a two-device setup (the new device still locked). Leaving it
+  end of a two-device setup, each with the vault open behind it. Leaving it
   leaves the "key not saved" line, as there.
 
 **Restore on a new device** (a one-device vault whose device is lost;

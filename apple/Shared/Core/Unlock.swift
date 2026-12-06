@@ -78,10 +78,12 @@ enum UnlockGuest {
     /// What a scan of an unlock QR ended in.
     enum Answer {
         case unlocked(UnlockOutcome)
-        /// The Mac renamed the vault; this is the new name.
-        case renamed(String)
-        /// The host added a new device in place of a lost one.
-        case added
+        /// The Mac renamed the vault; this is the new name, and the vault
+        /// opened under it (docs/APP-PROTOCOL.md "Ending unlocked"; nil: left locked).
+        case renamed(String, Reopened?)
+        /// The host added a new device in place of a lost one; the vault
+        /// opened here at the end (nil: left locked).
+        case added(Reopened?)
         /// All the vault's devices made an emergency key (docs/APP-PROTOCOL.md
         /// "The emergency key"): the key the host made, to show here too; nil
         /// from a host that does not send it.
@@ -135,8 +137,7 @@ enum UnlockGuest {
             }
             if request.t == "add_request" {
                 guard let add else { throw ProtocolError.unexpected("add device") }
-                try await AddDeviceGuest.survive(ch, stored: stored, host: hostId, request: request, add)
-                return .added
+                return .added(try await AddDeviceGuest.survive(ch, stored: stored, host: hostId, request: request, add))
             }
             if request.t == "rename_request" {
                 guard let rename else { throw ProtocolError.unexpected("rename") }
@@ -152,12 +153,14 @@ enum UnlockGuest {
                 _ = try await ch.next("rename_commit")
                 rename.joined(join.allJoined())
                 try rename.store.copy(stored, to: newSlot)
-                try ch.send(["t": "renamed"])
+                // With its partial (unchanged by a rename): the host opens the vault with it at the end.
+                try ch.send(["t": "renamed"].merging(EndUnlocked.savedField(stored, store: rename.store)) { $1 })
                 // Without `rename_done` both names keep opening the vault.
-                _ = try await ch.next("rename_done")
+                let done = try await ch.next("rename_done")
                 rename.store.dropOld(stored, movedTo: newSlot)
                 ch.close()
-                return .renamed(newName)
+                let moved = EndUnlocked.renamed(stored, newSlot: newSlot, newName: newName, store: rename.store)
+                return .renamed(newName, EndUnlocked.open(moved, with: EndUnlocked.partial(of: done)))
             }
             let hostName = DeviceNames.clean(request["name"] as? String) ?? DeviceNames.fallback
             let ok = try await withThrowingTaskGroup(of: Bool.self) { g in
@@ -221,12 +224,15 @@ enum RenameHost {
     }
 
     /// `stored` is the unlocked vault, `newSlot` the slot for `newName` on
-    /// this Mac. `showQR` gets the QR for phone 1, then for phone 2.
+    /// this Mac. `showQR` gets the QR for phone 1, then for phone 2. Returns
+    /// the vault under its new name, opened with another device's partial
+    /// (docs/APP-PROTOCOL.md "Ending unlocked"); nil: left locked.
+    @discardableResult
     static func run(server: HostServer, identity: IdentityKeyProvider, stored: StoredVault, store: VaultStore,
                     newName: String, newSlot: VaultSlot, name: String,
                     showQR: (_ phone: UInt8, _ qr: String) -> Void,
                     committing: () -> Void = {},
-                    joined: (JoinProgress) -> Void = { _ in }) async throws {
+                    joined: (JoinProgress) -> Void = { _ in }) async throws -> Reopened? {
         let newName = try normalizeVaultName(name: newName)
         var channels: [SecureChannel] = []
         do {
@@ -262,11 +268,15 @@ enum RenameHost {
             }
             committing()
             for ch in channels { try ch.send(["t": "rename_commit"]) }
-            for ch in channels { _ = try await ch.next("renamed") }
+            var partials: [Data?] = []
+            for ch in channels { partials.append(EndUnlocked.partial(of: try await ch.next("renamed"))) }
             try store.copy(stored, to: newSlot)
-            for ch in channels { try ch.send(["t": "rename_done"]) }
+            // With this device's partial (a rename leaves the share as it is), so each opens the vault under its new name.
+            let done: JSON = ["t": "rename_done"].merging(EndUnlocked.field(stored)) { $1 }
+            for ch in channels { try ch.send(done) }
             store.dropOld(stored, movedTo: newSlot)
             channels.forEach { $0.closeSoon() }
+            return EndUnlocked.open(EndUnlocked.renamed(stored, newSlot: newSlot, newName: newName, store: store), withAny: partials)
         } catch {
             let reason = error.reason
             channels.forEach { $0.fail(reason) }
@@ -333,5 +343,79 @@ enum FailureText {
             if ns.domain == "Network.NWError" || ns.domain == NSPOSIXErrorDomain { return "Connection lost" }
             return "Failed"
         }
+    }
+}
+
+/// A run that paired this device with others ends with the vault open here
+/// (docs/APP-PROTOCOL.md "Ending unlocked"): each device sends its partial
+/// unlock of the vault as saved, read from its slot after its own save (in
+/// the decoy vault nothing is saved, so the decoy's, the same look), and
+/// opens the vault with its own and another device's. With no link, as after
+/// a setup. A device that sends none (an older version) leaves the others
+/// locked, as before; unknown fields are ignored, so it stays locked too.
+struct Reopened: @unchecked Sendable {
+    let stored: StoredVault
+    let unlocked: UnlockedVault
+}
+
+enum EndUnlocked {
+    /// `v` as its slot holds it now, under `name` (default its own), keeping
+    /// what is held in memory only: decoy or not, and the decoy slot.
+    static func reloaded(_ v: StoredVault, store: VaultStore, name: String? = nil) -> StoredVault? {
+        guard var s = try? store.load(v.slot, name: name ?? v.name) else { return nil }
+        s.isDecoy = v.isDecoy
+        s.decoySlot = v.decoySlot
+        return s
+    }
+
+    /// The vault under its new name after a rename: the real vault from
+    /// `newSlot`, the decoy vault from the decoy slot (where it stays).
+    static func renamed(_ v: StoredVault, newSlot: VaultSlot, newName: String, store: VaultStore) -> StoredVault? {
+        if v.isDecoy { return reloaded(v, store: store, name: newName) }
+        var moved = v
+        moved.slot = newSlot
+        return reloaded(moved, store: store, name: newName)
+    }
+
+    /// This device's partial of `v` (as saved), as message fields; empty if
+    /// it cannot be made.
+    static func field(_ v: StoredVault?) -> JSON {
+        guard let v, let p = try? v.share.partialUnlock(challenge: try v.vault.unlockChallenge()) else { return [:] }
+        return ["partial": Wire.b64(p)]
+    }
+
+    /// [field] of `v` as its slot holds it now.
+    static func savedField(_ v: StoredVault, store: VaultStore) -> JSON { field(reloaded(v, store: store)) }
+
+    /// Another device's `partial`, or nil (an older device sends none).
+    static func partial(of m: JSON) -> Data? {
+        guard m["partial"] is String else { return nil }
+        return try? m.bytes("partial")
+    }
+
+    /// `v` opened with its own share and `theirs`; nil when there is none or
+    /// it does not open the vault.
+    static func open(_ v: StoredVault?, with theirs: Data?) -> Reopened? {
+        guard let v, let theirs else { return nil }
+        guard let u = try? { () throws -> UnlockedVault in
+            let challenge = try v.vault.unlockChallenge()
+            return try v.vault.unlock(publicShares: try v.share.publicShares(),
+                                      partials: [try v.share.partialUnlock(challenge: challenge), theirs])
+        }() else { return nil }
+        return Reopened(stored: v, unlocked: u)
+    }
+
+    /// The first of `partials` that opens `v`.
+    static func open(_ v: StoredVault?, withAny partials: [Data?]) -> Reopened? {
+        for p in partials { if let r = open(v, with: p) { return r } }
+        return nil
+    }
+
+    /// Add device, host: the vault's records as `log` parts, each fitting a
+    /// frame, before `vault`, so the new device opens with its passwords.
+    static func sendLog(_ ch: SecureChannel, log: VaultLog) {
+        guard let empty = try? VaultLog().summary(),
+              let parts = try? log.deltaPartsFor(theirSummary: empty, maxBytes: UInt64(Wire.maxFrame / 2)) else { return }
+        for part in parts { try? ch.send(["t": "log", "delta": Wire.b64(part)]) }
     }
 }

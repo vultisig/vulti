@@ -158,11 +158,13 @@ class DesktopLoopbackTest : LoopbackHarness() {
         val qa = a.scan(c1.qr)
         val c2 = d.screen<Screen.ShowCode>("rename phone 2") { it.title == "Now scan with the third device" }
         val qb = b.scan(c2.qr)
-        assertTrue(qa.next() is Outcome.Renamed); assertTrue(qb.next() is Outcome.Renamed)
-        val r = d.screen<Screen.Result>("renamed") { it.ok }
-        assertEquals("Unlock with cottage from now on", r.hint)
-        assertFalse(d.state.unlocked)
-        d.model.done()
+        // Every device ends unlocked under the new name (APP-PROTOCOL.md "Ending unlocked").
+        val ra = qa.next(); val rb = qb.next()
+        assertTrue(ra is Outcome.Renamed && ra.vault?.slot?.name == "cottage" && rb is Outcome.Renamed && rb.vault?.slot?.name == "cottage",
+            "both phones renamed and open ($ra / $rb)")
+        (ra as Outcome.Renamed).vault!!.lock(); (rb as Outcome.Renamed).vault!!.lock()
+        d.await("renamed, the list again") { it.unlocked && it.screen == Screen.VaultList && login(it.entries, "keep.com") != null }
+        d.lock()
 
         // The new name opens the vault; the old one only the decoy.
         unlockHosted(d, a, name = "cottage")
@@ -185,10 +187,11 @@ class DesktopLoopbackTest : LoopbackHarness() {
         val qa = a.scan(s1.qr)
         val s2 = d.screen<Screen.ShowCode>("step 2") { it.title == "Now scan with the new device" }
         val qc = c.scan(s2.qr)
-        assertTrue(qa.next() is Outcome.Added)
-        assertTrue(qc.next() is Outcome.AddedHere)
-        assertEquals("Device added", d.screen<Screen.Result>("added") { it.ok }.title)
-        d.model.done()
+        // Every device ends unlocked (APP-PROTOCOL.md "Ending unlocked").
+        assertTrue(qa.next().let { it is Outcome.Added && lockOpened(it) })
+        assertTrue(qc.next().let { it is Outcome.AddedHere && lockOpened(it) })
+        d.await("added: the list again") { it.unlocked && it.screen == Screen.VaultList && login(it.entries, "x.com") != null }
+        d.lock()
 
         // C unlocks with the desktop; lost B no longer can.
         unlockHosted(d, c)
@@ -216,10 +219,10 @@ class DesktopLoopbackTest : LoopbackHarness() {
         d.screen<Screen.Busy>("adding a device") { it.title == "Adding a device" }
         val (_, qr2) = a.addQrs.next()
         val qc = c.scan(qr2)
-        assertTrue(host.next() is Outcome.AddedDevice)
-        assertTrue(qc.next() is Outcome.AddedHere)
-        assertEquals("Device added", d.screen<Screen.Result>("survivor done") { it.ok }.title)
-        d.model.done()
+        assertTrue(host.next().let { it is Outcome.AddedDevice && lockOpened(it) })
+        assertTrue(qc.next().let { it is Outcome.AddedHere && lockOpened(it) })
+        d.await("survivor done: the list") { it.unlocked && it.screen == Screen.VaultList }
+        d.lock()
         unlockHosted(d, c)
         lockBoth(d, c)
 
@@ -231,12 +234,11 @@ class DesktopLoopbackTest : LoopbackHarness() {
         val (_, q2) = a.addQrs.next()
         d2.model.startScan(); d2.screen<Screen.Scan>("scan")
         d2.model.scanned(q2)
-        val r = d2.screen<Screen.Result>("computer added") { it.ok }
-        assertEquals("Device added", r.title)
-        assertTrue(host2.next() is Outcome.AddedDevice)
-        assertTrue(qs.next() is Outcome.Added)
+        d2.await("computer added: the list") { it.unlocked && it.screen == Screen.VaultList }
+        assertTrue(host2.next().let { it is Outcome.AddedDevice && lockOpened(it) })
+        assertTrue(qs.next().let { it is Outcome.Added && lockOpened(it) })
         assertTrue(d2.state.hasMain)
-        d2.model.done()
+        d2.lock()
         unlockHosted(d2, a)
         assertEquals(1, d2.state.deviceId)
         lockBoth(d2, a)

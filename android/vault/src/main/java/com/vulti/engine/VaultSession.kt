@@ -1087,8 +1087,12 @@ class VaultSession(
         return listOfNotNull(here, there).maxOrNull()
     }
 
-    /** Forget the vault key and the slot, and with them the decoy vault's. Recent is written first. */
-    fun lock() {
+    /**
+     * Forget the vault key and the slot, and with them the decoy vault's. Recent is written first.
+     * [closeSlots] false: the slots stay open for the caller, who closes them (a rename that opens
+     * the vault again under its new name, [Vaults.openRenamed]).
+     */
+    fun lock(closeSlots: Boolean = true) {
         // What the listeners keep from the vault as it is at this moment (the lists for the other devices).
         if (!isLocked) { val c = contents; listeners.forEach { try { it.onLocking(c) } catch (_: Exception) {} } }
         synchronized(lock) {
@@ -1099,8 +1103,10 @@ class VaultSession(
             worker.shutdown()
             unlocked.destroy()
             dropDecoy()
-            slot.close()
-            decoySlot?.close()
+            if (closeSlots) {
+                slot.close()
+                decoySlot?.close()
+            }
             contents = VaultContents(emptyList(), emptyList(), 0u, 0u)
         }
     }

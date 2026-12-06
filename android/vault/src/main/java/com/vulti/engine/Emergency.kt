@@ -93,6 +93,13 @@ object Emergency {
         val state = slot.state ?: throw ProtocolException("no vault")
         val own = KeyShare.fromBytes(state.share)
         val emergency = try { key.shareFor(own) } catch (e: VultiException.StaleShare) { throw StaleKeyException() }
+        return openWith(vaults, at, own, emergency)
+    }
+
+    /** [recover] with the key's share in hand: [own] (the slot's) and [emergency] open the vault here. */
+    internal fun openWith(vaults: Vaults, at: Located, own: KeyShare, emergency: KeyShare): Outcome.Recovered {
+        val slot = at.slot
+        val state = slot.state ?: throw ProtocolException("no vault")
         val vault = Vault.fromBytes(state.vault)
         val challenge = vault.unlockChallenge()
         val unlocked = vault.unlock(own.publicShares(), listOf(own.partialUnlock(challenge), emergency.partialUnlock(challenge)))
@@ -210,10 +217,13 @@ object OneDevice {
         try {
             if (!current.isOneDevice()) throw ProtocolException("not a one-device vault")
             // The decoy vault: a picture key of the same kind, sealing nothing.
-            if (at.isDecoy) return NewKeys(at, null, null, null, HiddenPicture.decoy(), null, current.epoch() + 1u)
+            // What reopens the vault after the commit: here the key it was opened with, which nothing changed.
+            if (at.isDecoy) return NewKeys(at, null, null, null, HiddenPicture.decoy(), null, current.epoch() + 1u,
+                KeyShare.fromBytes(key.toBytes()))
             val made = reshare(current, key)
             val hidden = hidePictureKey(made[0], made[2])
-            return NewKeys(at, hidden.share, made[1], made[2], hidden.picture, hidden.sealed, null)
+            // The new code's share reopens it: the vault stays open as it was, under the new keys.
+            return NewKeys(at, hidden.share, made[1], made[2], hidden.picture, hidden.sealed, null, KeyShare.fromBytes(made[1].toBytes()))
         } finally { current.destroy() }
     }
 
@@ -241,11 +251,23 @@ object OneDevice {
     }
 
     /** Both new keys checked: this device's new share replaces the old one, and the old code and key stop working. */
-    fun commitNewKeys(vaults: Vaults, k: NewKeys) {
+    /**
+     * Both new keys checked: the new share saved, and the vault opened again
+     * with the new code's share (APP-PROTOCOL.md "Ending unlocked"), as it was
+     * before Make a new code and key locked it. Null when it does not open:
+     * saved all the same, and left locked.
+     */
+    fun commitNewKeys(vaults: Vaults, k: NewKeys): Outcome.Recovered? {
+        var opened: Outcome.Recovered? = null
         try {
             val s = k.share
             if (s != null) vaults.reshared(k.at, s.toBytes(), k.at.slot.state?.roster ?: throw ProtocolException("no vault"))
-        } finally { k.discard() }
+            val e = k.reopen
+            if (e != null) opened = try {
+                Emergency.openWith(vaults, k.at, KeyShare.fromBytes(k.at.slot.state!!.share), KeyShare.fromBytes(e.toBytes()))
+            } catch (_: Exception) { null }
+            return opened
+        } finally { k.discard(keepSlots = opened != null) }
     }
 
     fun commit(vaults: Vaults, a: AloneSetup): VaultSession {
@@ -280,6 +302,8 @@ class NewKeys internal constructor(
     private val sealedSpare: ByteArray?,
     /** Decoy: the epoch its code and key show; null for the real vault. */
     private val decoyEpoch: UInt?,
+    /** The key's share that opens the vault again after the commit. */
+    internal val reopen: KeyShare? = null,
 ) {
     /** The vault's name, for the QR code's passphrase rule. */
     val vaultName: String get() = at.slot.name
@@ -304,9 +328,12 @@ class NewKeys internal constructor(
     }
 
     /** The key screens ended before the code and the key were checked: nothing is saved. */
-    fun discard() {
-        qrKey?.destroy(); pictureKey?.destroy(); share?.destroy()
-        at.close()
+    fun discard() = discard(keepSlots = false)
+
+    /** [keepSlots]: the vault opened again after the commit, whose session holds them. */
+    internal fun discard(keepSlots: Boolean) {
+        qrKey?.destroy(); pictureKey?.destroy(); share?.destroy(); reopen?.destroy()
+        if (!keepSlots) at.close()
     }
 }
 

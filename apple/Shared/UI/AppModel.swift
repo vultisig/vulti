@@ -309,6 +309,10 @@ final class AppModel: ObservableObject {
     /// Make a new code and key (one-device vault): the vault and its new share (nil in
     /// the decoy vault), saved only once the new code and key are checked.
     var pendingKeys: (stored: StoredVault, share: KeyShare?)?
+    /// Make a new code and key: the key's share that opens the vault again
+    /// after the commit (docs/APP-PROTOCOL.md "Ending unlocked"): the new
+    /// code's, or in the decoy vault the key it was opened with.
+    var newKeysReopen: KeyShare?
     /// One-device key screens: what the keys read back must match, and in
     /// the decoy vault the epoch its code and key show (they hold shares of nothing).
     var oneCheck: EmergencyCheck?
@@ -997,9 +1001,9 @@ final class AppModel: ObservableObject {
                 try Task.checkCancellation()
                 if joining {
                     guard found.vault == nil else { throw VaultNameError.alreadySetUp }
-                    g.invalidate()
+                    // Kept: Add device opens the vault here at the end; joinAsNewPhone lets it go otherwise.
                     grant = nil
-                    try await self.joinAsNewPhone(parts.qr, name, parts.tailcat, found, identity, id)
+                    try await self.joinAsNewPhone(parts.qr, name, parts.tailcat, found, identity, g, id)
                 } else if adding {
                     guard found.vault == nil else { throw VaultNameError.alreadySetUp }
                     // Kept for a two-device setup, which opens the vault here
@@ -1085,7 +1089,7 @@ final class AppModel: ObservableObject {
 
     /// The new device in Add device: the host's second QR.
     private func joinAsNewPhone(_ qr: String, _ name: String, _ tailcat: String, _ found: VaultStore.Found,
-                                _ identity: IdentityKeyProvider, _ id: Int) async throws {
+                                _ identity: IdentityKeyProvider, _ grant: AuthGrant, _ id: Int) async throws {
         let store = self.store
         show(.working(title: "Finding your device", hint: nil, done: false), id)
         var hooks = AddDeviceGuest.NewPhoneHooks()
@@ -1096,11 +1100,30 @@ final class AppModel: ObservableObject {
         // A one-device vault: its new emergency key, shown here too.
         let key = OneShot<KeyShare>()
         hooks.key = { key.resolve($0) }
-        let stored = try await AddDeviceGuest.join(qr: qr, name: name, slot: found.slot, decoySlot: found.decoySlot,
+        // The vault, opened here with the host's partial (docs/APP-PROTOCOL.md "Ending unlocked").
+        let opened = OneShot<Reopened>()
+        hooks.opened = { opened.resolve($0) }
+        let stored: StoredVault
+        do {
+            stored = try await AddDeviceGuest.join(qr: qr, name: name, slot: found.slot, decoySlot: found.decoySlot,
                                                    store: store, identity: identity,
                                                    locator: BonjourHosts(tailcat: tailcatTarget(tailcat)),
                                                    deviceName: platform.deviceName, hooks: hooks)
+        } catch { grant.invalidate(); throw error }
         adoptFirstVault(stored)
+        // Opened: straight to the list, with its passwords; a one-device vault's new key first.
+        if let o = opened.value, id == flow {
+            try await enterUnlocked(o.stored, o.unlocked, outcome: nil, grant: grant, id)
+            if id == flow { task = nil }
+            guard id == flow, device != nil else { return }
+            if let k = key.value {
+                setupKey = k
+                checkStored = o.stored
+                screen = .emergencyForm(setup: true)
+            }
+            return
+        }
+        grant.invalidate()
         if id == flow { task = nil }
         // Save your emergency key, while still locked (as a two-device
         // setup's guest can): the vault's data comes over on the next unlock.
@@ -1189,16 +1212,30 @@ final class AppModel: ObservableObject {
         switch answer {
         case .unlocked(let outcome):
             try await enterUnlocked(stored, outcome.unlocked, outcome: outcome, grant: grant, id)
-        case .renamed(let new):
+        case .renamed(let new, let opened):
+            // Every device ends unlocked under the new name (docs/APP-PROTOCOL.md "Ending unlocked").
+            if let opened {
+                try await enterUnlocked(opened.stored, opened.unlocked, outcome: nil, grant: grant, id)
+                return
+            }
             grant.invalidate()
             if id == flow { task = nil }
             show(.finished(title: "Renamed", hint: "Unlock with \(new) from now on"), id)
-        case .added:
+        case .added(let opened):
+            if let opened {
+                try await enterUnlocked(opened.stored, opened.unlocked, outcome: nil, grant: grant, id)
+                return
+            }
             grant.invalidate()
             if id == flow { task = nil }
             show(.finished(title: "Device added", hint: "Your lost device can no longer unlock the vault"), id)
         case .emergencyMade(let made):
-            grant.invalidate()
+            // Opened here at the end: the list behind the key screens, whose Done goes to it.
+            if let opened = made?.opened {
+                try await enterUnlocked(opened.stored, opened.unlocked, outcome: nil, grant: grant, id)
+            } else {
+                grant.invalidate()
+            }
             // The key the host made, here too, with Done (the host runs a
             // two-device vault's check, and this device too if the picture
             // is made here). A host that sends none: the tick.
@@ -2432,7 +2469,7 @@ final class AppModel: ObservableObject {
                 let server = try HostServer(bonjourName: deviceName)
                 self.server = server
                 _ = try await server.start()
-                try await RenameHost.run(
+                let opened = try await RenameHost.run(
                     server: server, identity: identity, stored: stored, store: store,
                     newName: newName, newSlot: newSlot, name: deviceName,
                     showQR: { phone, qr in
@@ -2443,8 +2480,14 @@ final class AppModel: ObservableObject {
                     },
                     joined: self.joinHook(id))
                 guard id == self.flow else { return }
-                // The vault is under its new name now: lock, and say so.
+                // The vault is under its new name now: lock, then open it again under that name with
+                // another device's partial (docs/APP-PROTOCOL.md "Ending unlocked"); left locked, say so.
                 self.lock()
+                if let opened {
+                    let next = self.flow
+                    do { try await self.enterUnlocked(opened.stored, opened.unlocked, outcome: nil, grant: nil, next); return }
+                    catch { Log.net("rename: reopen: \(error)") }
+                }
                 self.screen = .finished(title: "Renamed", hint: "Unlock with \(newName) from now on")
             } catch {
                 grant?.invalidate()
@@ -2484,7 +2527,7 @@ final class AppModel: ObservableObject {
                 let server = try HostServer(bonjourName: deviceName)
                 self.server = server
                 _ = try await server.start()
-                _ = try await AddDeviceHost.run(
+                let added = try await AddDeviceHost.run(
                     server: server, identity: identity, stored: stored, store: store,
                     decoyVault: decoyVault, name: deviceName,
                     showQR: { step, qr in
@@ -2496,9 +2539,15 @@ final class AppModel: ObservableObject {
                     },
                     progress: self.joinHook(id))
                 guard id == self.flow else { return }
-                // This device's key share changed: lock, and say so.
+                // This device's key share changed: lock, then open it again with another device's
+                // partial (docs/APP-PROTOCOL.md "Ending unlocked"); left locked, say so.
                 let join = self.join
                 self.lock()
+                if let opened = added.opened {
+                    let next = self.flow
+                    do { try await self.enterUnlocked(opened.stored, opened.unlocked, outcome: nil, grant: nil, next); return }
+                    catch { Log.net("add device: reopen: \(error)") }
+                }
                 self.join = join?.completed()
                 self.screen = .finished(title: "Device added",
                                         hint: two ? "The vault has three devices now. Any two open it; an emergency key is optional"

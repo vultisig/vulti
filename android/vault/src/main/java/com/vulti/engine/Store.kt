@@ -848,6 +848,18 @@ class Slot internal constructor(
         state = state?.withRecent(r)
     }
 
+    /**
+     * The same slot under [newName]: a decoy vault renamed, which stays in the
+     * decoy slot and opens under the new name, as the real vault does in its
+     * new slot. This one is closed; its key moves to the copy.
+     */
+    @Synchronized
+    internal fun renamed(newName: String): Slot {
+        if (closed) throw LockedException()
+        closed = true
+        return Slot(newName, handle, files)
+    }
+
     /** Forget the slot key. */
     @Synchronized
     fun close() {
@@ -1027,6 +1039,45 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
      * the number of slot files is what it was before the rename. Only that
      * slot: the decoy slot, the main vault's files and the blobs are not named.
      */
+    /**
+     * A run that paired this device with others ends with the vault open here
+     * (APP-PROTOCOL.md "Ending unlocked"): [at]'s saved vault, opened with the
+     * saved share and [theirs], another device's partial from its saved share.
+     * With no link, as after a setup; the session holds [at]'s slots. Null when
+     * it does not open: the caller still holds them.
+     */
+    fun openWithPartial(at: Located, theirs: ByteArray): VaultSession? = try {
+        val state = at.slot.state!!
+        val share = KeyShare.fromBytes(state.share)
+        val vault = Vault.fromBytes(state.vault)
+        val unlocked = vault.unlock(share.publicShares(), listOf(share.partialUnlock(vault.unlockChallenge()), theirs))
+        val log = VaultLog.fromBytes(state.log)
+        if (!at.isDecoy) {
+            importInbox(at.slot, log)
+            if (isMain(vault.toBytes())) dropDevicePackage()
+        }
+        VaultSession(vault, log, unlocked, at.slot, blobs, at.decoy, activity = this).also { it.ensureReady() }
+    } catch (e: Exception) { null }
+
+    /**
+     * Rename's end: the vault opened under [newName], as [openWithPartial]. [old]
+     * is the vault's slot as it was found, [decoy] the device's decoy slot (null:
+     * [old] is the decoy slot, the decoy vault), [target] the new name's slot.
+     * The real vault opens from [target] (its copy, or its own slot when the name
+     * keeps it), the decoy vault from the decoy slot under the new name. On
+     * success the session holds the slots it opened with and [old] is closed; on
+     * failure nothing is closed but a renamed decoy slot, and [old] with it.
+     */
+    fun openRenamed(old: Slot, decoy: Slot?, target: Slot, newName: String, theirs: ByteArray): VaultSession? {
+        if (decoy == null) {
+            val renamed = try { old.renamed(newName) } catch (_: Exception) { return null }
+            return openWithPartial(Located(renamed, null), theirs) ?: run { renamed.close(); null }
+        }
+        val opened = openWithPartial(Located(target, decoy), theirs) ?: return null
+        if (old !== target) old.close()
+        return opened
+    }
+
     fun retire(old: Slot) {
         old.close()
         Recents.drop(files, old.tag)

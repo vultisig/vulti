@@ -52,6 +52,8 @@ fun main(args: Array<String>) {
         else if (args.firstOrNull() == "share") shareTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `recent`: only Recent shared between the devices of a vault.
         else if (args.firstOrNull() == "recent") recentSyncTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
+        // `add`: only Add device (hosted by the Mac and by a phone).
+        else if (args.firstOrNull() == "add") addDeviceTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `rename`: only a rename hosted by a phone.
         else if (args.firstOrNull() == "rename") phoneRenameTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `pq`: only post-quantum device identities.
