@@ -350,8 +350,9 @@ class DesktopModel(
     /** Which one-device key screen is up. */
     private var oneStep: OneStep? = null
     /**
-     * Export emergency key, host: the device that did not say it saved its new key share; null:
-     * every device did. The key screens show the key as usual, with `notConfirmed` under their title.
+     * Export emergency key, host: the line for the device (or two) that did not say it saved its
+     * new key share (the engine's `notConfirmed`); null: every device did. The key screens show
+     * the key as usual, with this line under their title.
      */
     private var keyUnconfirmed: String? = null
     /** One-device setup (or Restore on a new device): made, not saved until the code and the key are checked. SECRET, memory only. */
@@ -2094,8 +2095,8 @@ class DesktopModel(
                     Outcome.EmergencyMade -> show(Screen.Result(true, "Emergency key made"))
                     // Export from another device, which handed over the key: shown here too.
                     // Hosted here: the same, and in a two-device vault the check after it.
-                    is Outcome.EmergencyKeyMade -> showHandedKey(outcome.qr, null, outcome.check, unconfirmed = outcome.unconfirmed)
-                    is Outcome.EmergencyPictureMade -> showHandedKey(null, outcome.picture, outcome.check, outcome.link, outcome.unconfirmed)
+                    is Outcome.EmergencyKeyMade -> showHandedKey(outcome.qr, null, outcome.check, unconfirmed = outcome.unconfirmedLine)
+                    is Outcome.EmergencyPictureMade -> showHandedKey(null, outcome.picture, outcome.check, outcome.link, outcome.unconfirmedLine)
                     is Outcome.Recovered -> { outcome.vault.lock(); show(resting()) }
                     is Outcome.Cancelled -> show(resting())
                     is Outcome.Failed -> {

@@ -146,6 +146,35 @@ final class Mailbox: @unchecked Sendable {
         try await next { $0.t == type }
     }
 
+    /// The next `type` message, waited for at most `seconds`: then
+    /// `KeyChangeError.noAnswer`. For a key change past its commit
+    /// (`KeyChangeWait`), so cancelling the waiting task does not end the
+    /// wait: this device has saved. A message already here is taken
+    /// whatever `seconds` is; a failed connection fails the wait at once.
+    func next(_ type: String, within seconds: Double) async throws -> JSON {
+        let id = UUID()
+        return try await withCheckedThrowingContinuation { (c: CheckedContinuation<JSON, Error>) in
+            lock.lock()
+            if let i = queue.firstIndex(where: { $0.t == type }) {
+                let m = queue.remove(at: i)
+                lock.unlock()
+                c.resume(returning: m)
+            } else if let e = failure {
+                lock.unlock()
+                c.resume(throwing: e)
+            } else {
+                waiters.append(Waiter(id: id, match: { $0.t == type }, continuation: c))
+                lock.unlock()
+                DispatchQueue.global().asyncAfter(deadline: .now() + max(0, seconds)) { [self] in
+                    lock.lock()
+                    let w = waiters.firstIndex(where: { $0.id == id }).map { waiters.remove(at: $0) }
+                    lock.unlock()
+                    w?.continuation.resume(throwing: KeyChangeError.noAnswer)
+                }
+            }
+        }
+    }
+
     /// Returns a message taken with `next` to the front of the queue, for
     /// the next reader (a waiting reader that wants it gets it at once).
     func putBack(_ message: JSON) {
@@ -157,6 +186,40 @@ final class Mailbox: @unchecked Sendable {
         } else {
             queue.insert(message, at: 0)
             lock.unlock()
+        }
+    }
+}
+
+/// A key change past its commit (Export emergency key, Add device), where
+/// Cancel no longer ends the run (docs/APP-PROTOCOL.md "Exporting", "Adding
+/// a device"): how long the host waits for the guests' `saved`, and a guest
+/// for the host's `done`. A connection that is open but silent then counts
+/// as one that closed. The same limits as Android's `savedTimeoutMs`.
+enum KeyChangeWait {
+    /// The host's wait for `saved`, in seconds: once for all the guests of
+    /// an export. A variable for the harness, which does not wait 15 s.
+    static var saved: Double = 15
+    /// A guest's wait for `done`: twice the host's.
+    static var done: Double { 2 * saved }
+}
+
+/// How a key change past its commit ends when a device does not answer.
+enum KeyChangeError: Error, LocalizedError, Equatable {
+    /// A guest that has saved: the host's `done` did not come in time.
+    case noAnswer
+    /// Add device, host: the other device that has the vault (named) did
+    /// not say it saved. This device and the new one have.
+    case survivorNotConfirmed(String)
+
+    /// The host's line for `survivorNotConfirmed`, the same on every platform.
+    static func survivorLine(_ device: String) -> String {
+        "\(device) did not confirm the key change. Bring it back with Add device"
+    }
+
+    var errorDescription: String? {
+        switch self {
+        case .noAnswer: return "No answer"
+        case .survivorNotConfirmed(let device): return Self.survivorLine(device)
         }
     }
 }

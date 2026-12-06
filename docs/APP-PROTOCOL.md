@@ -646,11 +646,15 @@ name. Nothing on the device lists the vaults or their names.
   before a key change (the vault was open during the run, or the run
   failed after this device had saved) would put the old share back. So
   when the slot holds a share of the same vault at a later epoch than
-  the copy being saved, the save keeps the slot's `share`, `roster` and
-  `prev` and writes only the rest of the copy (the log; Apple also keeps
-  the slot's `names`, `addrs`, `tcs` and "key not checked" flags, Android,
-  Windows and Linux write the copy's). Epochs only count up, so the older
-  share is never wanted back.
+  the copy being saved, the save keeps what goes with the slot's share,
+  as the key change wrote it: its `share`, `roster` and `prev`, its
+  "key not checked" flags (`key_unchecked`, and `spare_unchecked` where
+  the platform has it) and its `names`, `addrs` and `tcs`. Only the rest
+  of the copy is written (the log, the backup mark). So a copy from
+  before a key change never drops a "key not checked" flag that key
+  change set, and never writes back the name or address of a device it
+  replaced. The same set on every platform. Epochs only count up, so the
+  older share is never wanted back.
 - **Filler slots.** When the `slots` directory is first created the app writes
   between 5 and 11 `decoyVaultSlot()` files into it. Deleting a vault removes
   its file and writes one new filler. The app can never tell a filler from
@@ -913,27 +917,26 @@ Rules:
   the host's previous share ("Unlock and link", step 4), but not with the
   new device; it rejoins the same way.
 - **A survivor that does not confirm.** After `add_commit` the host has
-  saved, so the run is no longer undone. Android, Windows and Linux: the
-  host waits 15 s for the survivor's `saved` (`savedTimeoutMs`; Cancel is
-  ignored, and a connection that is open but silent counts as one that
-  closed). Without it the host still sends the new device its `done`
-  (with the host's `partial`, so the new device opens the vault; the host
-  itself stays locked), keeps its `prev`, and ends with "<device> did not confirm the key
-  change. Bring it back with Add device" (the survivor's name, or "Other
-  device"). Apple: the host waits with no time limit, until the `saved`,
-  an `error`, the end of the connection or Cancel. Without the `saved` it
-  keeps its `prev`, sends both guests an `error` (the new device gets no
-  `done`, though it has saved and unlocks with the host) and ends with
-  the plain line for what went wrong ("Connection lost", "The other
-  device stopped"; nothing after Cancel). On either, the survivor is then
-  as in the rule above. The host's wait for the new device's `saved`
-  (step 8, before it saves) has no time limit on any platform.
+  saved, so the run is no longer undone. On every platform the host
+  waits 15 s for the survivor's `saved` (Android, Windows and Linux:
+  `savedTimeoutMs`; Apple: `KeyChangeWait.saved`). Cancel is ignored,
+  and an `error`, a connection that closed and one that is open but
+  silent all count the same. Without the `saved` the host still sends
+  the new device its `done` (with the host's `partial`, so the new
+  device opens the vault; the host itself stays locked), keeps its
+  `prev`, ends the survivor's connection with an `error`, and ends with
+  "<device> did not confirm the key change. Bring it back with Add
+  device" (the survivor's name, or "Other device"). The survivor is then
+  as in the rule above. The host's wait
+  for the new device's `saved` (step 8, before it saves) has no time
+  limit on any platform.
 - **A guest's wait for `done`.** A survivor or new device that has sent
   `saved` has saved, and Cancel no longer ends its run. An `error` or a
-  lost connection instead of `done` ends it as a failed run on every
-  platform; Android, Windows and Linux also end it after 30 s without
-  `done` (twice `savedTimeoutMs`), with "No answer"; Apple sets no time
-  limit. Nothing saved is undone.
+  lost connection instead of `done` ends it as a failed run, and so do
+  30 s without `done` (twice the host's wait), with "No answer", on
+  every platform. Nothing saved is undone, and the device is left locked
+  (no `done`, so no partial). A host whose guests stopped waiting still
+  ends its own run as usual: its `done` is sent as far as it goes.
 - **Rejoin.** The new device may already hold this vault: a device that
   missed a key change comes back with Add device, and nothing is deleted
   there. A device that holds anything under the QR's name (its vault, or
@@ -949,8 +952,8 @@ Rules:
   that of the share the device holds; `l` is the device's own id, with
   its own identity key there in `roster`; the host is at the id the
   stored roster has for it; the host's vault is no one-device vault and
-  (Android, Windows and Linux only) the host is not adding with the
-  emergency key. Otherwise it fails there with "Already set up" (an
+  the host is not adding with the emergency key (`roster` without
+  `"emergency":true`). Otherwise it fails there with "Already set up" (an
   `error` to the host) and saves nothing. Every refusal is made at that
   step and in those words, so the decoy vault and a different vault of
   that name send the same messages and cannot be told apart. (Apple
@@ -1055,28 +1058,30 @@ When both guests are ready (ids `a` and `b`; all three deal, participants
    Each `saved` removes that guest from the host's `pending`; after both
    the host's `prev` is dropped. If `emergency_commit` could be sent to
    no guest, the run ends as cancelled with nothing saved. A guest whose
-   `saved` does not come (an `error`, a lost connection; on Android also
-   15 s without it, `savedTimeoutMs`, counted once for all guests, with
-   Cancel ignored; Apple sets no time limit) has not confirmed. That no
-   longer ends the run: the guest stays in the host's `pending`, and the
-   host ends its connection with `{"t":"error","reason":"not confirmed"}`.
+   `saved` does not come (an `error`, a lost connection, or 15 s without
+   it: `savedTimeoutMs`, on Apple `KeyChangeWait.saved`, counted once for
+   all guests, with Cancel ignored) has not confirmed, on every
+   platform. That no longer ends the run: the guest stays in the host's
+   `pending`, and the host ends its connection with
+   `{"t":"error","reason":"not confirmed"}`.
 5. H→each guest that said `saved`: `{"t":"done","key":{"qr":"<the QR text>"},"partial":"<b64>"}`, or
    for a picture `{"t":"done","picture_key":"<b64 HiddenPicture.bytes()>","partial":"<b64>"}`,
    with `"all":false` added when a guest did not confirm (absent: every
    device saved). A guest that gets `done` without `"all":false` drops its
    `prev`. One that gets `"all":false` shows the key as ever and keeps its
    `prev` and `pending` as they are (the message does not say who did not
-   confirm); one that never gets `done` keeps them too (Android, Windows
-   and Linux stop waiting after 30 s, twice `savedTimeoutMs`, with "No
-   answer"; Apple sets no time limit). A guest from before `all` drops
-   its `prev` on any `done`.
+   confirm); one that never gets `done` keeps them too: every platform
+   stops waiting after 30 s (twice the host's wait, Cancel ignored),
+   with "No answer", and the device is left locked. A guest from before
+   `all` drops its `prev` on any `done`.
    The host returns the key whoever confirmed. When a guest did not, its
    key screen shows one line more, on the host only: "<device> did not
    confirm the new code. Bring it back with Add device" (QR) or "<device>
    did not confirm the new key. Bring it back with Add device" (picture);
    <device> is the guest's name as the host knows it, or "Other device".
-   When neither guest confirmed, Android names both ("<a> and <b>") and
-   Apple the first.
+   When neither guest confirmed, the line names both, in id order, and
+   says "them": "<a> and <b> did not confirm the new code. Bring them
+   back with Add device" (picture: "the new key"), on every platform.
    For a QR, connections close. The host (which locked as the run began,
    its share changing) and every guest that said `saved` open the vault
    ("Ending unlocked"): the host with the partial of a guest that saved,

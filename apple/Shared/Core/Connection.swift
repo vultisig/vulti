@@ -246,6 +246,8 @@ final class SecureChannel: @unchecked Sendable {
 
     func next(_ type: String) async throws -> JSON { try await mailbox.next(type) }
     func next(_ match: @escaping (JSON) -> Bool) async throws -> JSON { try await mailbox.next(match) }
+    /// As `Mailbox.next(_:within:)`: bounded, and not ended by Cancel.
+    func next(_ type: String, within seconds: Double) async throws -> JSON { try await mailbox.next(type, within: seconds) }
     /// Every `type` message already received, in order, without waiting.
     func drain(_ type: String) -> [JSON] { mailbox.takeAll { $0.t == type } }
 

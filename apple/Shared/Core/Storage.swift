@@ -483,6 +483,10 @@ final class VaultStore: @unchecked Sendable {
         return base.appendingPathComponent("Vulti", isDirectory: true)
     }
 
+    /// The harness only: runs before every save of a vault into its slot
+    /// (a save that fails, or one slower than another device waits).
+    var beforeSave: ((StoredVault) throws -> Void)?
+
     private var slotsURL: URL { dir.appendingPathComponent("slots", isDirectory: true) }
     /// One writer in `slots/` at a time: `levelLocked` reads and rewrites
     /// every file, and must not put back a slot that was saved meanwhile.
@@ -651,6 +655,7 @@ final class VaultStore: @unchecked Sendable {
     /// A key change only counts up, so nothing ever needs the older share
     /// back in the slot.
     func save(_ v: StoredVault) throws {
+        try beforeSave?(v)
         try prepare()
         try io.withLock {
             var v = v

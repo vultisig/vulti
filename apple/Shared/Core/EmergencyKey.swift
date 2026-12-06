@@ -190,20 +190,25 @@ struct EmergencyMade: @unchecked Sendable {
     /// The vault, opened here at the run's end (docs/APP-PROTOCOL.md
     /// "Ending unlocked"): Done goes to it. Nil: left locked.
     var opened: Reopened? = nil
-    /// The host's: a device that did not say it saved its new share after
-    /// the commit (the first, by name). The key stands, and this device
-    /// holds its new share; that one may still hold the old one.
+    /// The host's: the device that did not say it saved its new share after
+    /// the commit, by name; both guests, in id order: "<a> and <b>"
+    /// (`notConfirmedSeveral`). The key stands, and this device holds its
+    /// new share; those may still hold the old one.
     var notConfirmed: String? = nil
+    var notConfirmedSeveral = false
+
+    /// `names` as one subject: "<a>", or "<a> and <b>".
+    static func namedTogether(_ names: [String]) -> String { names.joined(separator: " and ") }
 
     /// The line the key's screen adds for `notConfirmed`. A picture is a
-    /// key, a QR a code.
-    static func notConfirmedLine(_ device: String, picture: Bool) -> String {
-        "\(device) did not confirm the new \(picture ? "key" : "code"). Bring it back with Add device"
+    /// key, a QR a code; two devices are "them". The same on every platform.
+    static func notConfirmedLine(_ device: String, picture: Bool, several: Bool = false) -> String {
+        "\(device) did not confirm the new \(picture ? "key" : "code"). Bring \(several ? "them" : "it") back with Add device"
     }
     var notConfirmedLine: String? {
         notConfirmed.map { device in
-            if case .picture = key { return Self.notConfirmedLine(device, picture: true) }
-            return Self.notConfirmedLine(device, picture: false)
+            if case .picture = key { return Self.notConfirmedLine(device, picture: true, several: notConfirmedSeveral) }
+            return Self.notConfirmedLine(device, picture: false, several: notConfirmedSeveral)
         }
     }
 }
@@ -721,23 +726,28 @@ enum EmergencyHost {
                                    pending: Set(guests.map(\.id)))
             }
             // Every guest is heard out, so each that saved is known to hold
-            // the new key; the first that did not is named. Each `saved`
+            // the new key; those that did not are named. Each `saved`
             // carries that guest's partial: this device opens the vault
-            // with one at the end.
+            // with one at the end. Not without end, and not ended by Cancel
+            // (this device has saved): `KeyChangeWait.saved` for all the
+            // guests together, after which a guest whose connection is open
+            // but silent has not confirmed, like one whose connection closed.
             var saved: [(id: UInt8, ch: SecureChannel)] = []
             var partials: [Data?] = []
-            var silent: UInt8?
+            var silent: [UInt8] = []
+            let end = Date().addingTimeInterval(KeyChangeWait.saved)
             for g in guests {
                 do {
                     guard sent.contains(where: { $0.id == g.id }) else { throw ProtocolError.cancelled }
-                    partials.append(EndUnlocked.partial(of: try await g.ch.next("saved")))
+                    partials.append(EndUnlocked.partial(of: try await g.ch.next("saved", within: end.timeIntervalSinceNow)))
                     if let mine { store.confirmed([g.id], epoch: mine.epoch(), in: stored) }
                     saved.append(g)
                 } catch {
-                    if silent == nil { silent = g.id }
+                    silent.append(g.id)
                     g.ch.fail("not confirmed")
                 }
             }
+            silent.sort()
             // The key was made and this device is on it, whoever confirmed:
             // from here nothing throws, and the run returns the key.
             // The vault as the slot holds it now, after this device's save
@@ -754,7 +764,7 @@ enum EmergencyHost {
             var done: JSON = ["t": "done"].merging(EndUnlocked.field(here)) { $1 }
             if let wire = made.wire { done["key"] = wire }
             if let picture { done["picture_key"] = Wire.b64(picture.bytes()) }
-            if silent != nil { done["all"] = false }
+            if !silent.isEmpty { done["all"] = false }
             for g in saved { try? g.ch.send(done) }
             var link: PictureKeyLink?
             if let picture {
@@ -767,7 +777,9 @@ enum EmergencyHost {
             return EmergencyMade(key: made, check: two ? EmergencyCheck(share: mine, decoyEpoch: stored.share.epoch() + 1,
                                                                        decoyPicture: decoyPicture) : nil,
                                  link: link, opened: EndUnlocked.open(here, withAny: partials),
-                                 notConfirmed: silent.map { stored.names[$0] ?? DeviceNames.fallback })
+                                 notConfirmed: silent.isEmpty ? nil : EmergencyMade.namedTogether(
+                                     silent.map { stored.names[$0] ?? DeviceNames.fallback }),
+                                 notConfirmedSeveral: silent.count > 1)
         } catch {
             if let offer { server.withdraw(offer) }
             let reason = error.reason
@@ -849,7 +861,10 @@ enum EmergencyGuest {
         }
         // With its partial, from the share just saved: the host opens the vault with it at the end.
         try ch.send(["t": "saved"].merging(EndUnlocked.savedField(stored, store: hooks.store)) { $1 })
-        let done = try await ch.next("done")
+        // This device has saved: Cancel no longer ends its run, and it waits
+        // `KeyChangeWait.done` for the host, then "No answer". Without
+        // `done` the share from before stays, and the vault stays locked.
+        let done = try await ch.next("done", within: KeyChangeWait.done)
         // `all: false`: a device did not say it saved. The key is shown here
         // as ever, and the share from before stays.
         if !stored.isDecoy, done["all"] as? Bool != false { hooks.store.confirmed(nil, epoch: share.epoch(), in: stored) }

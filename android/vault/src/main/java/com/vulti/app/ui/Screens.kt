@@ -1615,7 +1615,7 @@ private fun KeySaveRow(a: Actions) = Row(horizontalArrangement = Arrangement.spa
 private fun EmergencyKeyScreen(qr: String, checking: Boolean, a: Actions, one: Controller.OneStep? = null, unconfirmed: String? = null) = CenteredPage {
     Guide(if (one != null) "Your QR code" else "Your emergency key")
     // An export one device did not confirm: the code is the vault's all the same.
-    if (unconfirmed != null) Hint(com.vulti.engine.notConfirmed(unconfirmed, picture = false))
+    if (unconfirmed != null) Hint(unconfirmed)
     var big by remember { mutableStateOf(false) }
     Box(Modifier.size(KeyArt).clickable(onClickLabel = "Show full screen") { big = true }) { QrCard(qr, max = KeyArt) }
     if (big) FullScreenKey({ big = false }) {
@@ -1642,7 +1642,7 @@ private fun KeyPictureScreen(s: Screen.KeyPicture, checking: Boolean, a: Actions
     if (one != null) Guide("Your picture key", if (image == null) choose else "Your spare, for when the QR code is lost")
     else Guide("Your emergency key", if (image == null) choose else s.madeOn?.let { "Made on $it" })
     // An export one device did not confirm: the key is the vault's all the same.
-    if (unconfirmed != null) Hint(com.vulti.engine.notConfirmed(unconfirmed, picture = true))
+    if (unconfirmed != null) Hint(unconfirmed)
     if (image == null) { PictureChoice(s, checking, a, one); return@CenteredPage }
     var big by remember { mutableStateOf(false) }
     // Any shape: the picture the user chose, at most KeyArt high.

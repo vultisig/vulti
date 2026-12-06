@@ -324,6 +324,10 @@ struct AddRun {
     var refusal: String { "assigned \(assigned), heard \(heard), host working \(hostWorking), \(newError.map { "\($0)" } ?? "none")" }
     /// What the host saw of it.
     var hostSaw: String { hostError.map { "\($0)" } ?? "none" }
+    /// What each ended with open (docs/APP-PROTOCOL.md "Ending unlocked"); nil: left locked, or it failed.
+    var hostOpened: OpenedView?, survivorOpened: OpenedView?, newOpened: OpenedView?
+    /// Seconds from the new device's code being shown to the host's end.
+    var hostTook = 0.0
 }
 
 /// `host` adds `newPhone` with `survivor`, from the vault opened as `typed`:
@@ -344,11 +348,11 @@ func addDeviceRun(host hostDevice: Device, typed: String, survivor: Device, newP
     let qrs = [UInt8(1): OneShot<String>(), 2: OneShot<String>()]
     let seen = [hostDevice.name: Joins(), survivor.name: Joins(), newPhone.name: Joins()]
     joins.value = seen
-    let working = Box<Bool>(), assigned = Box<Bool>(), heard = Box<Int>()
+    let working = Box<Bool>(), assigned = Box<Bool>(), heard = Box<Int>(), secondShown = Box<Date>()
     heard.value = 0
     let host = Task { try await AddDeviceHost.run(server: server, identity: hostDevice.identity, stored: stored,
                                                   store: hostDevice.store, decoyVault: decoyVault, name: hostDevice.name,
-                                                  showQR: { n, q in qrs[n]!.resolve(q) },
+                                                  showQR: { n, q in if n == 2 { secondShown.value = Date() }; qrs[n]!.resolve(q) },
                                                   working: { _ in working.value = true },
                                                   progress: { seen[hostDevice.name]!.add($0) }) }
     let s = Task {
@@ -389,10 +393,12 @@ func addDeviceRun(host hostDevice: Device, typed: String, survivor: Device, newP
     var run = AddRun()
     let (added, hostError) = await end(host, 30)
     (run.id, run.hostError) = (added?.lost, hostError)
+    run.hostTook = secondShown.value.map { Date().timeIntervalSince($0) } ?? 0
     if run.hostError != nil { qrs.values.forEach { $0.fail(run.hostError!) } }
     let (sv, survivorError) = await end(s, 10)
     let (nv, newError) = await end(n, 10)
     (run.survivorError, run.newError) = (survivorError, newError)
+    (run.hostOpened, run.survivorOpened, run.newOpened) = (openedView(added?.opened), sv ?? nil, nv ?? nil)
     // Every side ended well: what each opened (docs/APP-PROTOCOL.md "Ending unlocked").
     if let added, survivorError == nil, newError == nil { lastOpened.value = [openedView(added.opened), sv ?? nil, nv ?? nil] }
     run.assigned = assigned.value == true
@@ -446,6 +452,60 @@ func makePicture(on link: PictureKeyLink, gallery: Int = 1) throws -> Data? {
         link.endHiding(made: false)
         throw error
     }
+}
+
+/// An export run to every side's end, whatever that is: the host's key or
+/// error, how long the host took from its last code being shown, and each
+/// guest's end, in scan order. For runs in which a device does not answer.
+struct ExportRun {
+    var made: EmergencyMade?
+    var hostError: Error?
+    var hostTook = 0.0
+    var guests: [Result<EmergencyMade?, Error>] = []
+    /// The QR text the host made.
+    var text: String? {
+        if case .qr(let t)? = made?.key { return t }
+        return nil
+    }
+}
+
+func exportRun(host: Device, typed: String, guests: [Device], form: EmergencyForm) async throws -> ExportRun {
+    let server = try HostServer(bonjourName: nil, loopbackOnly: true)
+    let port = try await server.start()
+    defer { server.stop() }
+    let loc = FixedHosts(hosts: [("decoy", ep(decoyPort)), (host.name, ep(port))])
+    let stored = try host.find(typed).vault!
+    let qrs = [UInt8(1): OneShot<String>(), 2: OneShot<String>()]
+    let lastShown = Box<Date>()
+    let last = UInt8(guests.count)
+    let h = Task {
+        try await EmergencyHost.export(server: server, identity: host.identity, stored: stored, store: host.store,
+                                       form: form, name: host.name,
+                                       showQR: { n, q in if n == last { lastShown.value = Date() }; qrs[n]!.resolve(q) })
+    }
+    let scans = guests.enumerated().map { i, g in
+        Task { () -> EmergencyMade? in
+            let s = try splitQr(text: try await qrs[UInt8(i + 1)]!.wait())
+            guard let st = try g.find(s.vaultName).vault else { throw VaultNameError.missing }
+            let answer = try await UnlockGuest.answer(
+                qr: s.qr, identity: g.identity, stored: st, name: g.name, locator: loc, approve: { _ in true },
+                rename: nil, add: nil, emergency: EmergencyGuest.Hooks(store: g.store, making: { _ in }))
+            guard case .emergencyMade(let key) = answer else { throw ProtocolError.unexpected("not an export") }
+            return key
+        }
+    }
+    var run = ExportRun()
+    do { run.made = try await withTimeout(60) { try await h.value } } catch {
+        run.hostError = error
+        qrs.values.forEach { $0.fail(error) }
+    }
+    run.hostTook = lastShown.value.map { Date().timeIntervalSince($0) } ?? 0
+    for s in scans {
+        do { run.guests.append(.success(try await withTimeout(20) { try await s.value })) } catch { run.guests.append(.failure(error)) }
+    }
+    run.made?.link?.end()
+    for case .success(let g?) in run.guests { g.link?.end() }
+    return run
 }
 
 /// The same, keeping a picture key's links open (the key screens up on

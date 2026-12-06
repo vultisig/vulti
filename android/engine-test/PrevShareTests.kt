@@ -151,13 +151,36 @@ fun prevShareTest(net: LocalNet) {
         "cut export: the host keeps its old share for the guest that did not confirm; the guest that saved, told that not all did (\"all\": false), for both others; in both slots (${pendingOf(a)} ${pendingOf(b)} ${pendingOf(c)})")
     run {
         val shareNow = a.stored("main")!!.share
+        // What a key change writes with the share, set in the slot since the copy was read: the
+        // "key not checked" flag (a two-device export sets it), a name, an address.
+        a.biometrics()
+        a.vaults.locate("main").let { now ->
+            val st = now.slot.state!!
+            now.slot.save(st.with(keyUnchecked = e0 + 2u, names = st.names + (idB to "B, as the key change wrote it"),
+                addrs = st.addrs + (idB to listOf("100.64.0.9")), tcs = st.tcs + (idB to "tc-now")))
+            now.close()
+        }
+        val held = a.stored("main")!!
+        // The copy's own name for that device, from before; then its log.
+        before.slot.setName(idB, "B, from before")
+        val afterName = a.stored("main")!!
         val log = before.slot.state!!.log
         before.slot.saveLog(log); before.decoy!!.saveLog(before.decoy!!.state!!.log)
+        val st = a.stored("main")!!
+        check(epochsOf(a) == listOf(e0 + 2u, e0 + 2u) && st.share.contentEquals(shareNow) && prevEpochs(a) == listOf(e0 + 1u, e0 + 1u) &&
+            pendingOf(a) == listOf(setOf(idC), setOf(idC)) && before.slot.state!!.share.contentEquals(shareNow),
+            "stale copy: a slot read before the key change saves its log, and the share, roster and previous share stay the slot's (${epochsOf(a)} ${pendingOf(a)})")
+        check(held.keyNotChecked() && afterName.keyNotChecked() && st.keyNotChecked() && st.keyUnchecked == e0 + 2u &&
+            afterName.names == held.names && st.names[idB] == "B, as the key change wrote it" &&
+            st.addrs == held.addrs && st.tcs == held.tcs && st.tcs[idB] == "tc-now",
+            "stale copy: it does not drop the \"key not checked\" flag set since, or write its names and addresses over the slot's (${st.keyUnchecked} ${st.names[idB]})")
+        // Once it has saved, the copy holds the slot's key: a name it learns now is written.
         before.slot.setName(idB, "B, renamed")
-        check(epochsOf(a) == listOf(e0 + 2u, e0 + 2u) && a.stored("main")!!.share.contentEquals(shareNow) && prevEpochs(a) == listOf(e0 + 1u, e0 + 1u) &&
-            pendingOf(a) == listOf(setOf(idC), setOf(idC)) && a.stored("main")!!.names[idB] == "B, renamed" &&
-            before.slot.state!!.share.contentEquals(shareNow),
-            "stale copy: a slot read before the key change saves its log and a name, and the share, roster and previous share stay the slot's (${epochsOf(a)} ${pendingOf(a)})")
+        check(a.stored("main")!!.names[idB] == "B, renamed" && a.stored("main")!!.keyNotChecked(),
+            "stale copy: after that save it is no longer a copy from before, and saves a name as ever")
+        // The flag was this check's own: a three-device vault has none.
+        before.slot.save(before.slot.state!!.with(keyUnchecked = null))
+        check(a.stored("main")!!.keyUnchecked == null, "stale copy: (the flag cleared again)")
         before.close()
     }
     run {
@@ -388,5 +411,30 @@ fun prevShareTest(net: LocalNet) {
         check(unlockPair(a, c, kept.id) == (null to null) && unlockPair(b, c, kept.id) == (null to null) && unlockPair(a, b, kept.id) == (null to null) &&
             listOf(a, b, c).all { pendingOf(it) == listOf(null, null) },
             "silent guest: unlocks at the new key confirm every device, and no previous share is left")
+    }
+
+    // ---- an export neither guest confirms: the host names both, in id order ----
+    run {
+        val eNow = epochsOf(a).first()
+        b.store.beforeSlotWrite = { throw IllegalStateException("disk full") }
+        c.store.beforeSlotWrite = { throw IllegalStateException("disk full") }
+        val both = phoneExport(a, listOf(b, c), "main", pass)
+        b.store.beforeSlotWrite = null; c.store.beforeSlotWrite = null
+        val h = both[0] as? Outcome.EmergencyKeyMade
+        val names = listOf(idB to b.name, idC to c.name).sortedBy { it.first }.map { it.second }
+        check(h != null && h.unconfirmed == "${names[0]} and ${names[1]}" && h.unconfirmedSeveral &&
+            h.unconfirmedLine == "${names[0]} and ${names[1]} did not confirm the new code. Bring them back with Add device" &&
+            both[1] is Outcome.Failed && both[2] is Outcome.Failed,
+            "both silent: the host still gets the key and names both devices, \"Bring them back\" ($both ${h?.unconfirmedLine})")
+        check(notConfirmed("Pixel and iPhone", picture = true, several = true) == "Pixel and iPhone did not confirm the new key. Bring them back with Add device" &&
+            notConfirmed("Pixel", picture = false, several = false) == "Pixel did not confirm the new code. Bring it back with Add device" &&
+            Outcome.EmergencyKeyMade("qr", null, "Pixel").unconfirmedLine == "Pixel did not confirm the new code. Bring it back with Add device" &&
+            Outcome.EmergencyKeyMade("qr").unconfirmedLine == null,
+            "wording: two devices are \"them\", one is \"it\", for a key and for a code")
+        check(epochsOf(a) == listOf(eNow + 1u, eNow + 1u) && epochsOf(b) == listOf(eNow, eNow) && epochsOf(c) == listOf(eNow, eNow) &&
+            pendingOf(a) == listOf(setOf(idB, idC), setOf(idB, idC)) && pendingOf(b) == listOf(null, null) && pendingOf(c) == listOf(null, null),
+            "both silent: the host holds the new key and its previous share for both; the guests are as they were (${pendingOf(a)})")
+        check(unlockPair(a, b, kept.id) == (b.name to null) && unlockPair(c, a, kept.id) == (null to c.name),
+            "both silent: the host still unlocks with each of them by its previous share")
     }
 }

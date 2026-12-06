@@ -907,6 +907,11 @@ kept; the next key change replaces it.
   only to the guests that said `saved`, and drops it unless it says that
   a device did not confirm (`"all": false`); then, and if `done` never
   comes, it stays.
+- **The waits end.** Past the commit a host waits 15 s for the `saved`
+  it is owed, and a device that said `saved` 30 s for `done`, on every
+  platform; Cancel ends neither. A device that is silent that long is
+  treated as one whose connection closed: not confirmed (the host), "No
+  answer" (the guest). Nothing saved is undone by either.
 - **None** in Add device with the emergency key (6.18) and when a
   one-device vault makes a new code and key (6.27).
 - **An unlock clears it too.** An unlock with a pending device in which
@@ -925,9 +930,12 @@ change replaces the previous share.
 **No older share over a newer one.** An unlocked device writes its copy
 of the slot again with every change. When the slot already holds a share
 of the same vault at a later epoch (the copy is from before a key
-change), the save keeps the slot's share, roster and previous share and
-writes only the rest. Epochs only count up, so the older share is never
-wanted back.
+change), the save keeps the slot's share, roster and previous share,
+with what the key change wrote beside them (the "key not checked" flags,
+6.21, and the devices' names and addresses), and writes only the rest.
+So such a copy cannot drop a "key not checked" flag the key change set.
+Epochs only count up, so the older share is never wanted back. Every
+platform keeps the same set.
 
 **Rejoin.** A device that missed a key change is brought back with Add
 device, as the new device; nothing is deleted on it. A device that holds
@@ -939,7 +947,8 @@ device it still knows. It then runs the same reshare, and once its new
 share is made, before it says `ready`, goes on only if the name found
 its real vault, the new share has that vault's public key and a greater
 epoch than the share it holds, and the host's roster keeps this device
-and the host at the ids they had; never from a one-device vault. Every
+and the host at the ids they had; never from a one-device vault, and
+never from a host adding with the emergency key. Every
 other case ends at that one step with the same "Already set up" and
 nothing saved, so the decoy and a different vault of that name cannot be
 told apart. A device that goes on keeps its slot (records, log) and
@@ -1727,7 +1736,7 @@ guest that does not confirm does not end the run: the host is on the new
 key, tells the guests that saved that not every device did (`done` with
 `"all": false`, so they keep their previous shares), ends that guest's
 connection (`not confirmed`), and shows the key with one line naming
-that device. Such a guest still unlocks with the others by their
+that device (both, when neither guest confirmed). Such a guest still unlocks with the others by their
 previous shares (6.4, 6.8) and rejoins with Add device (6.8). Why not
 the simpler designs:
 

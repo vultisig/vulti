@@ -1399,14 +1399,16 @@ title is its first line with words, without the marks. A note from before
     scans any other Add device code (another vault's, one that finds its
     decoy vault, or one shown by a device it does not know) gets a cross,
     "Already set up".
-  - **The other device did not confirm**: this device and the new one
-    hold the new key, the other one may not. Android, Windows and Linux:
-    a cross on this device, "<device> did not confirm the key change.
-    Bring it back with Add device", and the new device still ends as
-    usual (its list, unlocked). Apple: a cross with the plain reason
-    ("Connection lost", "The other device stopped") on this device, and a
-    cross on the new device too, which was sent an error in place of the
-    last message.
+  - **The other device did not confirm** (its connection was lost, or
+    it said nothing for 15 seconds): this device and the new one hold
+    the new key, the other one may not. A cross on this device, "<device>
+    did not confirm the key change. Bring it back with Add device", and
+    the new device still ends as usual (its list, unlocked). The same on
+    every platform.
+  - **This device never answers**: the other device and the new one,
+    once they have saved, wait 30 seconds for the last message, then
+    show a cross, "No answer". Nothing they saved is undone; they unlock
+    as usual afterwards.
 - **Backup and export** (`docs/SPEC.md` 6.17): one row
   in Settings, "Encrypted backup, CSV, emergency key", opening a page of
   that name with the rows below and then **Export emergency key** (its own
@@ -1487,6 +1489,13 @@ title is its first line with words, without the marks. A note from before
     new code. Bring it back with Add device" (QR), or "<device> did not
     confirm the new key. Bring it back with Add device" (picture, on the
     picture choice and on the picture). It stays while the key screens do.
+    When neither of the other devices confirmed it names both and says
+    "them": "<a> and <b> did not confirm the new code. Bring them back
+    with Add device" ("the new key" for a picture). A device counts as
+    not having confirmed when its connection was lost or it said nothing
+    for 15 seconds after the key was made. A device that saved and then
+    hears nothing from the host for 30 seconds shows a cross, "No
+    answer", and keeps the new key. The same on every platform.
   - **The emergency key screen** (QR): "Your emergency key", the key's QR,
     its warning (as in "Adding a vault"), **Save image** (Apple: the share sheet, with Save Image and
     Print; Android: straight into the gallery's Pictures, "Saved to your

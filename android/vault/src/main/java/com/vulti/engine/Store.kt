@@ -130,11 +130,15 @@ class VaultState(
     fun withRecent(recent: Map<String, Long>) = VaultState(share, roster, vault, log, names, deviceId, addrs, keyUnchecked, recent, tcs, backup, prev)
 
     /**
-     * This state with the key share, roster and previous share of [newer]: what a copy read
-     * before a key change saves, so that it never puts the share from before back ([Slot.save]).
+     * This state with what goes with the key share of [newer], as the key change wrote it: its
+     * share, roster and previous share, its "key not checked" flag, and its books of names and
+     * addresses (a key change drops a replaced device's). What a copy read before a key change
+     * saves, so that it never puts the share from before back, drops a flag the key change set
+     * or writes a name or address from before it ([Slot.save]). The rest (the log, the backup
+     * mark) is this copy's. The same set on every platform (APP-PROTOCOL.md "Vaults on a device").
      */
     fun withKeyOf(newer: VaultState) =
-        VaultState(newer.share, newer.roster, vault, log, names, newer.deviceId, addrs, keyUnchecked, recent, tcs, backup, newer.prev)
+        VaultState(newer.share, newer.roster, vault, log, newer.names, newer.deviceId, newer.addrs, newer.keyUnchecked, recent, newer.tcs, backup, newer.prev)
 
     /** The same state with [prev] as the previous share (null: none kept). */
     fun withPrev(prev: PrevShare?) = VaultState(share, roster, vault, log, names, deviceId, addrs, keyUnchecked, recent, tcs, backup, prev)
@@ -830,7 +834,8 @@ class Slot internal constructor(
     /**
      * [s] as it may be written: a copy of this slot read before a key change (another copy of
      * the slot saved a share of a later epoch since) keeps what the slot holds of the key (its
-     * share, roster and previous share) and writes only the rest. Never an older share over a
+     * share, roster and previous share, its "key not checked" flag, its names and addresses:
+     * [VaultState.withKeyOf]) and writes only the rest. Never an older share over a
      * newer one of the same vault. Another vault in the slot, or none, is written as it is.
      */
     private fun current(s: VaultState): VaultState {
@@ -2524,8 +2529,11 @@ const val OUT_OF_STEP_WIRE = "keys out of step"
  * did; it may hold the share from before. The one line on the key screens, under the key that
  * was made all the same: a picture ([picture]) is a key, a QR a code.
  */
-fun notConfirmed(device: String, picture: Boolean) =
-    "$device did not confirm the new ${if (picture) "key" else "code"}. Bring it back with Add device"
+fun notConfirmed(device: String, picture: Boolean, several: Boolean = false) =
+    "$device did not confirm the new ${if (picture) "key" else "code"}. Bring ${if (several) "them" else "it"} back with Add device"
+
+/** [names] as one subject: "<a>", or "<a> and <b>" when neither guest confirmed. */
+fun namedTogether(names: List<String>) = names.joinToString(" and ")
 
 /** Add device, host: the same of the other device that has the vault; the reason the run ends with. */
 fun survivorNotConfirmed(device: String) = "$device did not confirm the key change. Bring it back with Add device"

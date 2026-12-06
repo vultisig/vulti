@@ -168,15 +168,38 @@ enum AddDeviceHost {
             }
             progress(join.completed())
             store.main.recordActivity("device_added")
-            try chS.send(["t": "add_commit"])
-            let survivorSaved = try await chS.next("saved")
+            // This device has saved, so the run is no longer undone: Cancel
+            // is ignored, and a guest that drops no longer fails the other.
+            // Not without end either: the other device has
+            // `KeyChangeWait.saved` to say it saved. Without that (an
+            // `error`, its connection lost, or open and silent) it has not
+            // confirmed. This device and the new one have saved and unlock
+            // together, so the new device still gets its `done`, with this
+            // device's partial from the share just saved: it opens the vault
+            // there. This device keeps its previous share, with which the
+            // other device still unlocks, stays locked, and says who to
+            // bring back.
+            for ch in [chS, chN] { ch.mailbox.onFail = nil }
+            let survivorSaved: JSON
+            do {
+                try chS.send(["t": "add_commit"])
+                survivorSaved = try await chS.next("saved", within: KeyChangeWait.saved)
+            } catch {
+                let saved = EndUnlocked.reloaded(stored, store: store)
+                try? chN.send(["t": "done"].merging(EndUnlocked.field(saved)) { $1 })
+                chN.closeSoon()
+                chS.fail("not confirmed")
+                channels = []
+                throw KeyChangeError.survivorNotConfirmed(stored.names[s] ?? DeviceNames.fallback)
+            }
             store.confirmed([s], epoch: share.epoch(), in: stored)
 
             // 10. Done, with this device's partial: both open the vault, and
-            // so does this one with either of theirs.
+            // so does this one with either of theirs. A guest that stopped
+            // waiting has saved all the same.
             let saved = EndUnlocked.reloaded(stored, store: store)
             let done: JSON = ["t": "done"].merging(EndUnlocked.field(saved)) { $1 }
-            for ch in [chS, chN] { try ch.send(done) }
+            for ch in [chS, chN] { try? ch.send(done) }
             channels.forEach { $0.closeSoon() }
             return AddedOnHost(lost: lost, opened: EndUnlocked.open(saved, withAny: [EndUnlocked.partial(of: survivorSaved),
                                                                                     EndUnlocked.partial(of: newSaved)]))
@@ -271,7 +294,9 @@ enum AddDeviceGuest {
         // With its partial: the host opens the vault with it at the end.
         let saved = EndUnlocked.reloaded(stored, store: s.store)
         try ch.send(["t": "saved"].merging(EndUnlocked.field(saved)) { $1 })
-        let done = try await ch.next("done")
+        // Saved: Cancel no longer ends the run, and the host has
+        // `KeyChangeWait.done` to answer, then "No answer" (left locked).
+        let done = try await ch.next("done", within: KeyChangeWait.done)
         ch.close()
         return EndUnlocked.open(saved, with: EndUnlocked.partial(of: done))
     }
@@ -314,7 +339,8 @@ enum AddDeviceGuest {
     /// decoy; the host's vault is this one (the same vault key); the new
     /// share is of a later key change than the one held; the host's roster
     /// keeps this device at its own id and the host at its id; the host's
-    /// vault is no one-device vault. Otherwise `alreadySetUp` there, and
+    /// vault is no one-device vault, and the host is not adding with the
+    /// emergency key. Otherwise `alreadySetUp` there, and
     /// nothing changes: the decoy vault and another vault of that name
     /// send the same messages up to the same step and fail the same way.
     static func join(qr: String, name: String, slot: VaultSlot, decoySlot: VaultSlot?, store: VaultStore,
@@ -371,9 +397,11 @@ enum AddDeviceGuest {
             // key), in this one step.
             let one = rosterMsg["one_device"] as? Bool == true
             guard !one || (withKey && h == 1 && me == 2 && roster.count == 2) else { throw ProtocolError.mismatch("roster") }
-            // Rejoin is no step from a one-device vault, and the roster
-            // keeps this device's key and the host's where they were.
-            if let existing, one || !Pin.same(roster[existing.deviceId], myIdentity)
+            // Rejoin is no step from a one-device vault, never from a host
+            // adding with the emergency key (that host refuses a device it
+            // knows), and the roster keeps this device's key and the host's
+            // where they were.
+            if let existing, one || withKey || !Pin.same(roster[existing.deviceId], myIdentity)
                 || existing.roster.id(of: ch.session.peerIdentity()) != h { refused = true }
             let other = withKey ? keyId : thirdId(h, me)
             join = join.merging(JoinProgress.parse(rosterMsg["names"]).filter { $0.key != me }).with(h, nil).with(other, nil)
@@ -449,7 +477,7 @@ enum AddDeviceGuest {
                 // With its partial, from the share just saved: the host opens the vault with it at the end.
                 let saved = EndUnlocked.reloaded(now, store: store)
                 try ch.send(["t": "saved"].merging(EndUnlocked.field(saved)) { $1 })
-                let done = try await ch.next("done")
+                let done = try await ch.next("done", within: KeyChangeWait.done)
                 ch.close()
                 // The host's partial: the vault opens here too, with everything this device held.
                 if let opened = EndUnlocked.open(saved, with: EndUnlocked.partial(of: done)) { hooks.opened(opened) }
@@ -473,8 +501,11 @@ enum AddDeviceGuest {
             let saved = EndUnlocked.reloaded(stored, store: store)
             try ch.send(["t": "saved"].merging(EndUnlocked.field(saved)) { $1 })
 
-            // 10. A one-device vault: the new key, to show here too.
-            let done = try await ch.next("done")
+            // 10. A one-device vault: the new key, to show here too. Saved:
+            // Cancel no longer ends the run, and the host has
+            // `KeyChangeWait.done` to answer, then "No answer" (left locked;
+            // the vault stays saved here).
+            let done = try await ch.next("done", within: KeyChangeWait.done)
             ch.close()
             if let opened = EndUnlocked.open(saved, with: EndUnlocked.partial(of: done)) { hooks.opened(opened) }
             // Saved already: a key that does not read is not shown, and the

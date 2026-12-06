@@ -191,7 +191,7 @@ fun KeyShownScreen(s: Screen.KeyShown, a: DesktopActions, step: com.vulti.deskto
     // A picture another device made and sent here: where it was made.
     else Guide("Your emergency key", s.madeOn?.let(::madeOnLine))
     // An export one device did not confirm: the key or code is the vault's all the same.
-    if (unconfirmed != null) Hint(com.vulti.engine.notConfirmed(unconfirmed, picture = s.picture != null), Modifier.testTag("keyUnconfirmed"))
+    if (unconfirmed != null) Hint(unconfirmed, Modifier.testTag("keyUnconfirmed"))
     // Clicked, the picture or QR fills the window alone (FullScreenKey); a click closes it.
     var big by remember(s) { mutableStateOf(false) }
     if (s.picture != null) {
@@ -237,7 +237,7 @@ fun ChoosePictureScreen(s: Screen.ChoosePicture, a: DesktopActions, one: Boolean
         Badge(Icons.Key)
         Guide(if (one) "Your picture key" else "Your emergency key", CHOOSE_PICTURE_LINE)
         // An export one device did not confirm: the key is the vault's all the same.
-        if (unconfirmed != null) Hint(com.vulti.engine.notConfirmed(unconfirmed, picture = true), Modifier.testTag("keyUnconfirmed"))
+        if (unconfirmed != null) Hint(unconfirmed, Modifier.testTag("keyUnconfirmed"))
     }
     if (s.hiding) {
         Column(Modifier.heightIn(min = 120.dp).testTag("hidingPicture"), horizontalAlignment = Alignment.CenterHorizontally,

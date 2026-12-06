@@ -1020,9 +1020,9 @@ class Controller private constructor(context: Context) {
     /** The key screen the check came from (its kind: picture or QR). */
     private var keyScreen: Screen? = null
     /**
-     * Export emergency key, host: the device that did not say it saved its new key share
-     * ([Outcome.EmergencyKeyMade.unconfirmed]); null: every device did. The key screens show
-     * the key as usual, with [com.vulti.engine.notConfirmed] under their title.
+     * Export emergency key, host: the line for the device (or two) that did not say it saved
+     * its new key share ([Outcome.EmergencyKeyMade.unconfirmedLine]); null: every device did.
+     * The key screens show the key as usual, with this line under their title.
      */
     var keyUnconfirmed: String? = null
         private set
@@ -2082,7 +2082,7 @@ class Controller private constructor(context: Context) {
                         stack.clear()
                         outcome.vault?.let { adopt(it, null) }
                         keyCheck = outcome.check
-                        keyUnconfirmed = outcome.unconfirmed
+                        keyUnconfirmed = outcome.unconfirmedLine
                         if (foreground) show(Screen.EmergencyKeyCode(outcome.qr)) else if (vault != null) lock() else home()
                     }
                     is Outcome.EmergencyPictureMade -> {
@@ -2092,7 +2092,7 @@ class Controller private constructor(context: Context) {
                         outcome.vault?.let { adopt(it, null) }
                         val link = outcome.link
                         if (link == null || link.isHost) keyCheck = outcome.check else guestCheck = outcome.check
-                        keyUnconfirmed = outcome.unconfirmed
+                        keyUnconfirmed = outcome.unconfirmedLine
                         if (foreground) {
                             startPictureLink(link)
                             show(Screen.KeyPicture(outcome.picture))

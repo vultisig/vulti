@@ -425,8 +425,10 @@ enum EmergencyTest {
         try await addWithKeyShown(d, r, newDevice).id
     }
 
+    /// `holding`: as the app, a device that holds something under the name
+    /// goes in with it (a rejoin, which a host with the key never is).
     static func addWithKeyShown(_ d: Device, _ r: (stored: StoredVault, unlocked: UnlockedVault, key: KeyShare, hosts: [String]),
-                                _ newDevice: Device) async throws -> (id: UInt8, hostKey: KeyShare?, guestKey: KeyShare?) {
+                                _ newDevice: Device, holding: Bool = false) async throws -> (id: UInt8, hostKey: KeyShare?, guestKey: KeyShare?) {
         let server = try HostServer(bonjourName: nil, loopbackOnly: true)
         let port = try await server.start()
         defer { server.stop() }
@@ -443,15 +445,15 @@ enum EmergencyTest {
         let join = Task {
             let s = try splitQr(text: try await qr.wait())
             let f = try newDevice.find(s.vaultName)
-            guard f.vault == nil else { throw VaultNameError.alreadySetUp }
+            guard holding || f.vault == nil else { throw VaultNameError.alreadySetUp }
             var hooks = AddDeviceGuest.NewPhoneHooks()
             hooks.key = { shown.resolve($0) }
             let opened = Box<Reopened>()
             hooks.opened = { opened.value = $0 }
             let v = try await AddDeviceGuest.join(qr: s.qr, name: s.vaultName, slot: f.slot, decoySlot: f.decoySlot,
                                                   store: newDevice.store, identity: newDevice.identity, locator: loc,
-                                                  hooks: hooks)
-            try newDevice.store.setMain(v.vault)
+                                                  existing: f.vault, hooks: hooks)
+            if !newDevice.store.hasMain { try newDevice.store.setMain(v.vault) }
             return openedView(opened.value)
         }
         do {
@@ -699,6 +701,10 @@ enum KeyChangeTest {
         })
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: pSlots)
         if !n.store.hasMain { try n.store.setMain(try n.load(typed)!.vault) }
+        check(silent.hostError as? KeyChangeError == .survivorNotConfirmed(p.name)
+              && silent.hostError.map(FailureText.describe) == "\(p.name) did not confirm the key change. Bring it back with Add device"
+              && silent.hostOpened == nil && silent.newError == nil && silent.newOpened?.isDecoy == false && silent.survivorError != nil,
+              "Add device the other device never confirmed: the host says which device to bring back, in Android's words, and stays locked; the new device, which saved, gets its done and opens the vault")
         check(try silent.id == nil && silent.hostError != nil
               && m.load(typed)!.share.epoch() == e + 4 && n.load(typed)!.share.epoch() == e + 4
               && p.load(typed)!.share.epoch() == e + 3 && pending(m) == [2] && m.load(typed)!.roster[3] == n.pin,
@@ -732,5 +738,150 @@ enum KeyChangeTest {
               "the host it knows takes it back under its own id, with the roster as it is now")
         r = try await opens(p, n)
         check(r.ok && !r.host && !r.guest, "and it unlocks with the device it had missed")
+
+        try await waits(m, p, n, e: e + 5)
+    }
+
+    /// The waits past a commit end (docs/APP-PROTOCOL.md "Exporting",
+    /// "Adding a device"): a host's for `saved`, a guest's for `done`, with
+    /// the limits made short. `m`, `p` and `n` are devices 1, 2 and 3 at
+    /// epoch `e` with no previous share.
+    static func waits(_ m: Device, _ p: Device, _ n: Device, e: UInt32) async throws {
+        let all = [m, p, n]
+        check(KeyChangeWait.saved == 15 && KeyChangeWait.done == 30 && KeyChangeError.noAnswer.reason == "No answer"
+              && FailureText.describe(KeyChangeError.noAnswer) == "No answer",
+              "past a commit a host waits 15 s for each saved and a guest 30 s for done, then \"No answer\": Android's limits")
+        let wait = 1.0
+        KeyChangeWait.saved = wait
+        defer { KeyChangeWait.saved = 15 }
+        let form = EmergencyForm.qr(passphrase: EmergencyTest.pass)
+        /// `d`'s next save of a share later than `epoch` takes `seconds`, once.
+        func slow(_ d: Device, after epoch: UInt32, _ seconds: Double, when: @escaping @Sendable (StoredVault) -> Bool = { _ in true }) {
+            let done = Box<Bool>()
+            d.store.beforeSave = { v in
+                guard done.value != true, !v.isDecoy, v.share.epoch() > epoch, when(v) else { return }
+                done.value = true
+                Thread.sleep(forTimeInterval: seconds)
+            }
+        }
+        func failed(_ r: Result<EmergencyMade?, Error>) -> Error? {
+            if case .failure(let e) = r { return e }
+            return nil
+        }
+        func key(_ r: Result<EmergencyMade?, Error>) -> EmergencyMade? { (try? r.get()) ?? nil }
+
+        // An export with a guest whose connection stays open and silent
+        // (its save takes longer than the host waits): the host stops
+        // waiting, and it is a device that did not confirm.
+        slow(n, after: e, wait + 1.5)
+        let late = try await exportRun(host: m, typed: typed, guests: [p, n], form: form)
+        n.store.beforeSave = nil
+        check(late.made?.notConfirmed == n.name && late.made?.notConfirmedSeveral == false && late.hostTook < wait + 1.2
+              && late.hostTook >= wait && late.made?.opened != nil && late.text != nil && key(late.guests[0])?.opened != nil
+              && key(late.guests[0]).map({ if case .qr(let t) = $0.key { return t == late.text }; return false }) == true
+              && failed(late.guests[1]) != nil,
+              "an export with a guest that stays silent on an open connection: the host stops waiting after its limit (\(late.hostTook) s) and names it; the host and the guest that saved have the key and open the vault")
+        check(try epochs(all) == [e + 1, e + 1, e + 1] && pending(m) == [3] && pending(p) == [1, 3] && pending(n) == [1, 2],
+              "it saved after all, too late to be heard: each keeps its previous share for those it has no word from")
+        var r = try await opens(m, n)
+        let r2 = try await opens(p, n)
+        let r3 = try await opens(m, p)
+        check(try r.ok && r2.ok && r3.ok && !r.host && !r.guest && all.allSatisfy { try pending($0) == nil },
+              "unlocks at the new key confirm every device, and no previous share is left")
+
+        // A host that does not answer after the guests saved (its own save
+        // of the first confirmation takes longer than they wait): each guest
+        // stops waiting for done, with "No answer", locked, its previous share kept.
+        slow(m, after: e + 1, 2 * wait + 1.2, when: { $0.prev.kept?.pending.count == 1 })
+        let mute = try await exportRun(host: m, typed: typed, guests: [p, n], form: form)
+        m.store.beforeSave = nil
+        check(mute.guests.allSatisfy { failed($0) as? KeyChangeError == .noAnswer } && mute.guests.count == 2
+              && failed(mute.guests[0]).map(FailureText.describe) == "No answer",
+              "an export whose host does not send done: each guest that saved stops waiting after its limit, with \"No answer\", and stays locked")
+        check(try epochs(all) == [e + 2, e + 2, e + 2] && pending(p) == [1, 3] && pending(n) == [1, 2]
+              && mute.made != nil && mute.made?.notConfirmed == nil && pending(m) == nil,
+              "nothing saved is undone: all three hold the new key; each guest keeps its previous share (no done came), the host, which heard both, none")
+        r = try await opens(p, n)
+        let r4 = try await opens(m, p)
+        let r5 = try await opens(m, n)
+        check(try r.ok && r4.ok && r5.ok && all.allSatisfy { try pending($0) == nil }, "(unlocks clear the previous shares again)")
+
+        // Neither guest confirms (neither can save): the host names both,
+        // in id order whatever the scan order, and "them".
+        let s0 = try all.map(snap)
+        for d in [p, n] { d.store.beforeSave = { _ in throw CocoaError(.fileWriteNoPermission) } }
+        let none = try await exportRun(host: m, typed: typed, guests: [n, p], form: form)
+        for d in [p, n] { d.store.beforeSave = nil }
+        check(none.made?.notConfirmed == "\(p.name) and \(n.name)" && none.made?.notConfirmedSeveral == true
+              && none.made?.notConfirmedLine == "\(p.name) and \(n.name) did not confirm the new code. Bring them back with Add device"
+              && none.made?.opened == nil && none.guests.allSatisfy { failed($0) != nil },
+              "an export neither guest confirmed: the host still has the key and names both devices, \"Bring them back\"; it stays locked")
+        check(EmergencyMade.notConfirmedLine("Pixel and iPhone", picture: true, several: true)
+                  == "Pixel and iPhone did not confirm the new key. Bring them back with Add device"
+              && EmergencyMade.notConfirmedLine("Pixel", picture: false) == "Pixel did not confirm the new code. Bring it back with Add device"
+              && EmergencyMade.namedTogether(["a", "b"]) == "a and b" && EmergencyMade.namedTogether(["a"]) == "a",
+              "wording: two devices are \"them\", one is \"it\", for a key and for a code, as on Android")
+        check(try epochs(all) == [e + 3, e + 2, e + 2] && pending(m) == [2, 3] && pending(p) == nil && pending(n) == nil,
+              "the host holds the new key and its previous share for both; the guests are as they were")
+        r = try await opens(m, p)
+        check(r.ok && r.host, "and it still unlocks with one of them by its previous share")
+        for (d, s) in zip(all, s0) { try put(d, s) }
+
+        // Add device with the other device silent on an open connection:
+        // the host stops waiting, the new device gets its done and opens.
+        let q = Device("Kc Fourth")
+        let stalled = try await addDeviceRun(host: m, typed: typed, survivor: p, newPhone: q, afterPeek: {
+            slow(p, after: e + 2, wait + 1.5)
+        })
+        p.store.beforeSave = nil
+        if !q.store.hasMain { try q.store.setMain(try q.load(typed)!.vault) }
+        check(stalled.hostError as? KeyChangeError == .survivorNotConfirmed(p.name) && stalled.hostTook < wait + 1.5 && stalled.hostTook >= wait
+              && stalled.hostOpened == nil && stalled.newError == nil && stalled.newOpened?.isDecoy == false
+              && stalled.newOpened?.entries.isEmpty == false && stalled.survivorError != nil,
+              "Add device with the other device silent on an open connection: the host stops waiting after its limit (\(stalled.hostTook) s) and says which device to bring back; the new device opens the vault with its logins")
+        check(try epochs([m, p, q]) == [e + 3, e + 3, e + 3] && pending(m) == [2] && pending(p) == nil && pending(q) == nil
+              && m.load(typed)!.roster[3] == q.pin,
+              "the host keeps its previous share for that device, which saved after all, too late to be heard")
+        r = try await opens(m, p)
+        check(try r.ok && !r.host && !r.guest && pending(m) == nil, "an unlock with it at the new key confirms it")
+
+        // Add device whose host does not send done (its save of the other
+        // device's confirmation takes longer than the guests wait): the
+        // other device and the device coming back stop waiting, "No
+        // answer", locked; all three have saved. The new device is one that
+        // holds the vault (a rejoin): `n`, replaced above.
+        let stuck = try await addDeviceRun(host: m, typed: typed, survivor: p, newPhone: n, afterPeek: {
+            slow(m, after: e + 3, 2 * wait + 1.2, when: { $0.prev.kept == nil })
+        })
+        m.store.beforeSave = nil
+        check(stuck.survivorError as? KeyChangeError == .noAnswer && stuck.newError as? KeyChangeError == .noAnswer
+              && stuck.survivorOpened == nil && stuck.newOpened == nil,
+              "Add device whose host does not send done: the other device and the new one stop waiting after their limit, with \"No answer\", and stay locked")
+        check(try stuck.id == 3 && stuck.hostError == nil && epochs(all) == [e + 4, e + 4, e + 4]
+              && all.allSatisfy { try pending($0) == nil } && n.load(typed)!.roster == m.load(typed)!.roster
+              && m.load(typed)!.roster[3] == n.pin,
+              "nothing saved is undone: all three hold the new key and roster, and the host, which heard the other device, keeps no previous share")
+        r = try await opens(p, n)
+        let r6 = try await opens(m, n)
+        check(r.ok && r6.ok && !r.host && !r.guest, "and they unlock with each other")
+
+        // A device that holds the vault never rejoins from a host adding
+        // with the emergency key. `p` is replaced (a new device takes its
+        // id), so the host no longer knows it and takes its scan; `p` still
+        // knows the host, and would come back as device 2 over the new one.
+        let x = Device("Kc Fifth")
+        let swap = try await addDeviceRun(host: m, typed: typed, survivor: n, newPhone: x)
+        if !x.store.hasMain { try x.store.setMain(try x.load(typed)!.vault) }
+        let text = try await EmergencyTest.export(host: m, typed: typed, guests: [n, x])
+        let withKey = try EmergencyTest.recover(m, text, typed: typed)
+        let pWas = try snap(p), hostWas = try snap(m)
+        let keyRefused = await thrown { _ = try await EmergencyTest.addWithKeyShown(m, withKey, p, holding: true) }
+        let pNow = try snap(p), hostNow = try snap(m)
+        check(try swap.id == 2 && swap.hostError == nil && keyRefused as? ProtocolError == .remote("Already set up")
+              && pNow.real.share.toBytes() == pWas.real.share.toBytes() && pNow.real.roster == pWas.real.roster
+              && pNow.decoy?.share.toBytes() == pWas.decoy?.share.toBytes()
+              && hostNow.real.share.toBytes() == hostWas.real.share.toBytes() && hostNow.real.roster[2] == x.pin
+              && epochs([m, n, x]) == [e + 6, e + 6, e + 6],
+              "a device that holds the vault does not rejoin from a host adding with the emergency key: \"Already set up\" at step 7, as on Android, and nothing saved on either")
     }
 }

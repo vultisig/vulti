@@ -217,10 +217,14 @@ sealed class Outcome {
      * Export emergency key, host: the key to show as a QR. The host is left
      * locked (its key share changed). Not a data class: the text is secret.
      * [unconfirmed]: null, or on the host the name of a device that did not
-     * say it saved its new key share (two: "<a> and <b>"). The key is the
-     * vault's all the same: shown as usual, with [notConfirmed] under it.
+     * say it saved its new key share (two: "<a> and <b>", [unconfirmedSeveral]).
+     * The key is the vault's all the same: shown as usual, with
+     * [unconfirmedLine] ([notConfirmed]) under it.
      */
-    class EmergencyKeyMade(val qr: String, val check: KeyCheck? = null, val unconfirmed: String? = null) : Outcome() {
+    class EmergencyKeyMade(val qr: String, val check: KeyCheck? = null, val unconfirmed: String? = null,
+                           val unconfirmedSeveral: Boolean = false) : Outcome() {
+        /** The line the key screen adds for [unconfirmed]; null: every device confirmed. */
+        val unconfirmedLine: String? get() = unconfirmed?.let { notConfirmed(it, picture = false, several = unconfirmedSeveral) }
         /** The vault, opened here at the run's end (APP-PROTOCOL.md "Ending unlocked"); Done goes to it. Null: left locked. */
         var vault: VaultSession? = null
         override fun toString() = "EmergencyKeyMade(unlocked=${vault != null})"
@@ -234,10 +238,12 @@ sealed class Outcome {
      * kept open through the key screens ("The picture on every device");
      * close it when they end. On a guest of a two-device vault [check] is
      * the check its run ends with if the picture is made there.
-     * [unconfirmed]: as [EmergencyKeyMade.unconfirmed].
+     * [unconfirmed], [unconfirmedSeveral]: as [EmergencyKeyMade.unconfirmed].
      */
     class EmergencyPictureMade(val picture: HiddenPicture, val check: KeyCheck? = null, val link: PictureLink? = null,
-                               val unconfirmed: String? = null) : Outcome() {
+                               val unconfirmed: String? = null, val unconfirmedSeveral: Boolean = false) : Outcome() {
+        /** As [EmergencyKeyMade.unconfirmedLine], for a picture key. */
+        val unconfirmedLine: String? get() = unconfirmed?.let { notConfirmed(it, picture = true, several = unconfirmedSeveral) }
         /** As [EmergencyKeyMade.vault]. */
         var vault: VaultSession? = null
         override fun toString() = "EmergencyPictureMade(host=${link?.isHost ?: true}, unlocked=${vault != null})"
@@ -2274,7 +2280,8 @@ class Engine(
             // same, with who did not confirm ([notConfirmed]). Those that saved are told that not
             // every device did (`"all": false`): they keep their previous share, as this device does.
             // `done` goes only to the guests that said `saved`; the others' connections end with "not confirmed".
-            val silent = unconfirmed.takeIf { it.isNotEmpty() }?.joinToString(" and ") { id -> state.names[id] ?: roleName(id) }
+            val silent = unconfirmed.takeIf { it.isNotEmpty() }?.let { ids -> namedTogether(ids.map { id -> state.names[id] ?: roleName(id) }) }
+            val several = unconfirmed.size > 1
             val confirmed = byId.filterKeys { it !in unconfirmed }.values
             for (id in unconfirmed) byId.getValue(id).let { g ->
                 try { g.send(mapOf("t" to "error", "reason" to NOT_CONFIRMED_WIRE)) } catch (_: Exception) {}
@@ -2299,8 +2306,8 @@ class Engine(
             val check = if (two) KeyCheck(at.slot, if (at.isDecoy) current.epoch() + 1u else null, if (opened != null) null else at, decoyPicture)
                 .also { keepSlots = true } else null
             return when (made) {
-                is Outcome.EmergencyKeyMade -> Outcome.EmergencyKeyMade(made.qr, check, silent)
-                is Outcome.EmergencyPictureMade -> Outcome.EmergencyPictureMade(made.picture, check, link, silent)
+                is Outcome.EmergencyKeyMade -> Outcome.EmergencyKeyMade(made.qr, check, silent, several)
+                is Outcome.EmergencyPictureMade -> Outcome.EmergencyPictureMade(made.picture, check, link, silent, several)
                 else -> made
             }.also { if (it is Outcome.EmergencyKeyMade) it.vault = opened else if (it is Outcome.EmergencyPictureMade) it.vault = opened }
         }
