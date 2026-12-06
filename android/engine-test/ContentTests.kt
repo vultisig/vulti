@@ -234,9 +234,12 @@ fun itemsTest(hub: TestHub, a: Device, b: Device) {
     check(keys.none { "private_key" in it.fields || "passphrase" in it.fields } &&
         visa.none { it.item?.fields?.containsKey("pin") == true || it.item?.fields?.containsKey("cvv") == true },
         "items: Get never gives an SSH private key, its passphrase, or a card's PIN or whole CVV")
-    check(sharedLogins(SharedState(true, made.map { it.id }, emptyList(), 0u, 0u), a.entries()).none { it.item != null } &&
+    // A secure note is shared one by one when marked (SPEC.md 6.11), as its title and text; no other item.
+    val sharedItems = sharedLogins(SharedState(true, made.map { it.id }, emptyList(), 0u, 0u), a.entries()).mapNotNull { it.item }
+    check(sharedItems.map { it.kind } == listOf("note") && sharedItems[0].fields.isEmpty() &&
+        sharedLogins(SharedState(true, emptyList(), emptyList(), 0u, 0u), a.entries()).none { it.item != null } &&
         throws<ProtocolException> { a.vault!!.setShared(a.entry(wifi.id)!!, true) },
-        "items: items are never shared, even with Share all logins, and cannot be marked shared")
+        "items: only a marked secure note is shared, Share all logins shares no item, and other items cannot be marked shared")
 
     // ---- in the decoy, like a login ----
     check(a.vault!!.setInDecoy(a.entry(wifi.id)!!, true) && eventually { b.vault!!.decoyIds().contains(wifi.id) },

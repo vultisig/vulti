@@ -109,15 +109,19 @@ The owner chooses logins to share and people to share them with
 (docs/APP-PROTOCOL.md, "Sharing"). Those people can Get the shared logins
 on their own device, Edit them and Add new ones; every change reaches the
 owner, who takes it in. They cannot unlock, list or delete, and they never
-see anything that is not shared. Files and items (cards, IDs, Wi-Fi, notes,
-SSH keys) are never shared.
+see anything that is not shared. A secure note can be shared too, one by
+one (SPEC.md 6.11): its title and text only. Files and the other items
+(cards, IDs, Wi-Fi, SSH keys) are never shared.
 
 **In the owner's vault (unlocked):**
 
 - **Row label**: a shared item has a small "shared" pill on its row.
 - **Add / remove**: swipe a row (Mac: right-click) for **Share** / **Stop
   sharing**; the same as a switch "Shared" on the item's detail. No
-  confirmation. Files and items offer neither.
+  confirmation. A secure note has them too (its row's menu, and
+  **Shared** in the note's own ⋯ menu); "Share all logins" never covers
+  a note, so it stays a choice per note. Files and other items offer
+  neither.
 - **The `shared` filter** (the middle segment of the pill) is where
   sharing is run from. Above its list:
   - the button **Show share code**: a QR with "Scan with their device" and
@@ -211,8 +215,18 @@ SSH keys) are never shared.
     code to send it." on a phone (automatic sync also delivers it; see
     APP-PROTOCOL.md "Automatic sync").
   - A phone member updates by scanning the owner's QR again: "Updated".
-- **`with me`** (unlocked): one row per shared site, names only, nothing to
-  open. Under them "Shared by <name>" and a red **Leave** (confirm: "Remove
+  - **A shared note**: Get finds it by its title (or "note"), with its text,
+    the "shared" pill and **Edit**. Edit opens the note form (title and
+    text); Save goes to the owner with the same lines as a login's save.
+    Get keeps showing the note as it was until the owner takes the edit in
+    and the next package arrives. A picture in the note does not travel:
+    its reference shows as text.
+- **A member's note edit, on the owner** (the review list): headed by the
+  note's title, "Shared note edited", then "Title: <new>" and/or
+  "Text: <new>" for what it changes. **Update** sets those on the note,
+  **Keep both** adds it as a new note, **Discard** drops it.
+- **`with me`** (unlocked): one row per shared site, then one per shared
+  note by title, names only, nothing to open. Under them "Shared by <name>" and a red **Leave** (confirm: "Remove
   the shared logins from this device?"). A device with no vault of its own
   has the same line under every Get
   result (what was found, or "None found") on the locked home.

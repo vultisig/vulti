@@ -1230,6 +1230,9 @@ struct NotePage: View {
                 MoveToMenu(model: model, entry: e)
                 Toggle("Show in decoy", isOn: Binding(get: { model.decoyIds.contains(e.id) },
                                                       set: { model.setDecoy(e, $0) }))
+                // Shared one by one (SPEC.md 6.11): the people it is shared with get it.
+                Toggle("Shared", isOn: Binding(get: { model.isMarkedShared(e) },
+                                               set: { model.setShared(e, $0) }))
                 Divider()
                 Button("Delete", systemImage: "trash", role: .destructive) { confirmDelete = true }
             }

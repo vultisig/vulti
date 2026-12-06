@@ -486,6 +486,10 @@ private fun FoundItemCard(c: FoundLogin, item: uniffi.vulti_ffi.FoundItem, a: De
             Text(c.site, Modifier.padding(start = 8.dp).weight(1f, fill = false), style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.primary)
             if (c.recent) RecentMark(Modifier.padding(start = 6.dp))
+            // A note someone shared with this computer (SPEC.md 6.11): an Edit goes to them.
+            if (c.shared) Box(Modifier.padding(start = 8.dp)) { RowLabel(SHARED) }
+            Spacer(Modifier.weight(1f))
+            if (c.shared && item.kind == "note" && c.id.isNotEmpty()) Small("Edit", { a.editSharedNote(c) }, Modifier.testTag("editSharedNote"))
         }
         val rows = kind?.fields.orEmpty().mapNotNull { f -> item.fields[f.key]?.takeIf { it.isNotEmpty() }?.let { f to it } }
         rows.forEachIndexed { i, (f, v) ->

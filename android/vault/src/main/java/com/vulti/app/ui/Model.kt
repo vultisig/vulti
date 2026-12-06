@@ -182,6 +182,9 @@ interface Actions {
     fun openNews() {}
     /** Locked Edit of a Get result: username, password and notes, held for approval at the next unlock. */
     fun editLocked(login: FoundLogin)
+    /** Edit on a secure note someone shared with this device: its form; Save goes to the owner. */
+    fun editSharedNote(note: FoundLogin) {}
+    fun saveSharedNote(title: String, text: String, error: (String) -> Unit) {}
     /** [toShared]: Add's "Save to" choice; null where there is none. [loginPage]: the form's Login page field. */
     fun saveLocked(site: String, username: String, password: String, notes: String, toShared: Boolean?, loginPage: String,
                    error: (String) -> Unit)

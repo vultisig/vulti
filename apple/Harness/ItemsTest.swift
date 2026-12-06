@@ -74,8 +74,14 @@ enum ItemsTest {
               && visa.allSatisfy { $0.item?.fields["pin"] == nil && $0.item?.fields["cvv"] == nil },
               "a locked Get never gives an SSH private key, its passphrase, or a card's PIN or whole CVV")
         let everything = SharedState(all: true, ids: made.map(\.id), members: [], createdAt: 0, updatedAt: 0)
-        check(sharedLogins(state: everything, entries: all).allSatisfy { $0.item == nil },
-              "items are never shared, even with Share all logins")
+        // A secure note is shared one by one when marked (SPEC.md 6.11), as
+        // its title and text; no other item, and "Share all logins" none.
+        let sharedItems = sharedLogins(state: everything, entries: all).compactMap(\.item)
+        check(sharedItems.map(\.kind) == ["note"] && sharedItems[0].fields.isEmpty,
+              "of the items only a marked secure note is shared, as its title and text")
+        let allOnly = SharedState(all: true, ids: [], members: [], createdAt: 0, updatedAt: 0)
+        check(sharedLogins(state: allOnly, entries: all).allSatisfy { $0.item == nil },
+              "Share all logins shares no item")
 
         // An edit on the phone (a new CVV) reaches the Mac; a field this
         // version does not know is kept.

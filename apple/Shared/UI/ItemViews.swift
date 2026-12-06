@@ -44,6 +44,9 @@ struct ItemForm: View {
     var locked = false
     /// Called with the new entry's id after an add.
     var saved: (String) -> Void = { _ in }
+    /// A member's Edit of a note shared with this device (SPEC.md 6.11):
+    /// the form starts from it and Save goes to the owner.
+    var sharedNote: FoundLogin? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var title = ""
     @State private var values: [String: String] = [:]
@@ -118,7 +121,7 @@ struct ItemForm: View {
                 }
             }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
             .formStyle(.grouped)
-            .navigationTitle(editing == nil ? kind.name : "Edit \(kind.name)")
+            .navigationTitle(editing == nil && sharedNote == nil ? kind.name : "Edit \(kind.name)")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -154,6 +157,11 @@ struct ItemForm: View {
         .fullScreenCover(isPresented: $scanningWifi) { WifiScanSheet(done: scannedWifi) }
         #endif
         .onAppear {
+            if let n = sharedNote {
+                title = n.site
+                notes = n.notes
+                return
+            }
             guard let e = editing, let item = e.item else { return }
             title = item.title
             // The photos field is not the form's: Save writes it from the Photos row.
@@ -373,6 +381,15 @@ struct ItemForm: View {
     }
 
     private func save() {
+        if let n = sharedNote {
+            saving = true
+            Task {
+                let ok = await model.editSharedNoteLocked(n, title: title, text: notes)
+                saving = false
+                if ok { dismiss() }
+            }
+            return
+        }
         if let e = editing {
             let edited = Items.edited(e, title: title, fields: values, notes: notes)
             guard ScanPhotos.kept(kind.kind) else {

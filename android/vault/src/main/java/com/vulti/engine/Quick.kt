@@ -458,6 +458,29 @@ class QuickTier(
     }
 
     /**
+     * A member's Edit of a secure note someone shared with this device
+     * (SPEC.md 6.11): sealed with the shared vault into its inbox, like a
+     * locked Edit of a shared login, naming the note by [id] (`FoundLogin.id`).
+     * [changes]: "title" and/or "notes". The owner reviews it; the shared
+     * quick store keeps the note as it was until the owner's next package.
+     * One approval, taken here.
+     */
+    fun saveLockedNoteEdit(id: String, title: String, text: String, changes: List<String>): Entry {
+        if (id.isEmpty()) throw ProtocolException("not a shared note")
+        val keep = changes.filter { it == "title" || it == "notes" }
+        if (keep.isEmpty()) throw ProtocolException("nothing changed")
+        if (title.isBlank() && text.isBlank()) throw ProtocolException("empty note")
+        val main = vaults.sharedVault() ?: throw ProtocolException("no shared vault")
+        synchronized(this) { takeApproval() }
+        useWaiting()
+        val t = clockS().toULong()
+        val entry = Entry(newEntryId(), "", "", "", text, false, t, t, false,
+            item = uniffi.vulti_ffi.Item("note", title.trim(), emptyMap(), ""), editOf = id, changes = keep)
+        queue(main, Vault.fromBytes(main).sealEntry(entry), UnsyncedNote(title.trim(), "", "edit", t))
+        return entry
+    }
+
+    /**
      * Locked Add of a typed item (card, identity, wifi, note, ssh): sealed
      * with the main vault's public bytes into its inbox, like a locked login
      * Add, with a note ("add": the item's title, no username). One approval,
@@ -676,16 +699,19 @@ class QuickTier(
 
     /**
      * The unlocked vault's "with me" list: the sites in the last package
-     * taken, names only, one per site. One key operation, under an approval
-     * still in its window (the unlock's). Null: no package kept.
+     * taken, names only, one per site, and with [notes] the shared notes'
+     * titles after them. One key operation, under an approval still in its
+     * window (the unlock's). Null: no package kept.
      */
-    fun sharedSites(): List<String>? {
+    fun sharedSites(notes: Boolean = false): List<String>? {
         val m = vaults.membership() ?: return null
         val sealed = vaults.sharedPackage() ?: return null
         synchronized(this) { if (approvedAt == 0L || clockMs() - approvedAt > authWindowMs) throw NotApprovedException() }
         val p = try { openSharePackage(Limited(keyFor(m.key), 1), m.key, sealed) } catch (e: VultiException.DeviceKey) { throw NotApprovedException() }
+        // The sites, then ([notes]) the shared notes by title.
         return p.logins.filter { !it.deleted && it.file == null && it.host.isNotEmpty() }
-            .map { siteKey(it.host) ?: it.host.lowercase() }.toSortedSet().toList()
+            .map { siteKey(it.host) ?: it.host.lowercase() }.toSortedSet().toList() +
+            (if (notes) p.logins.filter { !it.deleted && it.item?.kind == "note" }.map { Items.title(it.item!!) }.sorted() else emptyList())
     }
 
     /**
@@ -743,7 +769,8 @@ class QuickTier(
             }
         }
         return try {
-            QuickStore.rebuildWith(counting, memo, logins, decoysFor(sharedSites(logins)).toUInt()).toBytes()
+            // Its shared notes take name slots too.
+            QuickStore.rebuildWith(counting, memo, logins, decoysFor(slotNames(logins)).toUInt()).toBytes()
         } catch (e: VultiException.DeviceKey) {
             throw NotApprovedException()
         }

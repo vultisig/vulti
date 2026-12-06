@@ -43,10 +43,11 @@ import com.vulti.notes.NoteFormatBar
 import com.vulti.notes.NoteMarkdown
 import kotlinx.coroutines.delay
 import uniffi.vulti_ffi.Entry
+import androidx.compose.ui.platform.testTag
 
 /** [e]: the note, or null for a new one. */
 @Composable
-fun NoteScreen(key: Screen, e: Entry?, inDecoy: Boolean, a: DesktopActions) {
+fun NoteScreen(key: Screen, e: Entry?, inDecoy: Boolean, a: DesktopActions, shared: Boolean = false) {
     val env = LocalEnv.current
     var id by remember(key) { mutableStateOf(e?.id) }
     var value by remember(key) {
@@ -108,6 +109,9 @@ fun NoteScreen(key: Screen, e: Entry?, inDecoy: Boolean, a: DesktopActions) {
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text(if (inDecoy) "✓ Show in decoy" else "Show in decoy") },
                         onClick = { menu = false; id?.let { a.setInDecoy(it, !inDecoy) } })
+                    // Shared one by one (SPEC.md 6.11): the people it is shared with get it.
+                    DropdownMenuItem(text = { Text(if (shared) "✓ Shared" else "Shared") },
+                        onClick = { menu = false; id?.let { a.setShared(it, !shared) } }, modifier = Modifier.testTag("noteShared"))
                     DropdownMenuItem(text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
                         onClick = { menu = false; confirmDelete = true })
                 }

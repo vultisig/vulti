@@ -2183,7 +2183,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_shared_entry() and 0xFFFF) != 37330) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_func_shared_logins() and 0xFFFF) != 55710) {
+    if ((lib.uniffi_vulti_ffi_checksum_func_shared_logins() and 0xFFFF) != 38137) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_spare_key_id() and 0xFFFF) != 37785) {
@@ -10967,6 +10967,12 @@ data class FoundLogin (
      * passphrase.
      */
     var `item`: FoundItem? = null 
+    , 
+    /**
+     * A shared secure note's entry id on a member (empty otherwise): a
+     * locked Edit of it names the note (`note_edit`).
+     */
+    var `id`: kotlin.String = "" 
     
 ){
     
@@ -10994,6 +11000,7 @@ public object FfiConverterTypeFoundLogin: FfiConverterRustBuffer<FoundLogin> {
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalTypeFoundCard.read(buf),
             FfiConverterOptionalTypeFoundItem.read(buf),
+            FfiConverterString.read(buf),
         )
     }
 
@@ -11008,7 +11015,8 @@ public object FfiConverterTypeFoundLogin: FfiConverterRustBuffer<FoundLogin> {
             FfiConverterBoolean.allocationSize(value.`recent`) +
             FfiConverterBoolean.allocationSize(value.`ownerCode`) +
             FfiConverterOptionalTypeFoundCard.allocationSize(value.`card`) +
-            FfiConverterOptionalTypeFoundItem.allocationSize(value.`item`)
+            FfiConverterOptionalTypeFoundItem.allocationSize(value.`item`) +
+            FfiConverterString.allocationSize(value.`id`)
     )
 
     override fun write(value: FoundLogin, buf: ByteBuffer) {
@@ -11023,6 +11031,7 @@ public object FfiConverterTypeFoundLogin: FfiConverterRustBuffer<FoundLogin> {
             FfiConverterBoolean.write(value.`ownerCode`, buf)
             FfiConverterOptionalTypeFoundCard.write(value.`card`, buf)
             FfiConverterOptionalTypeFoundItem.write(value.`item`, buf)
+            FfiConverterString.write(value.`id`, buf)
     }
 }
 
@@ -12240,6 +12249,14 @@ data class PendingSave (
      * With "note_line": the line Update adds under the notes.
      */
     var `noteLine`: kotlin.String = "" 
+    , 
+    /**
+     * A member's Edit of a shared secure note: the note as proposed (its
+     * title; its text is `notes`). Then `edit_of` and `matches` name the
+     * note, `host` and `username` are empty, and `changes` holds "title"
+     * and/or "notes".
+     */
+    var `item`: Item? = null 
     
 ){
     
@@ -12269,6 +12286,7 @@ public object FfiConverterTypePendingSave: FfiConverterRustBuffer<PendingSave> {
             FfiConverterBoolean.read(buf),
             FfiConverterSequenceString.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterOptionalTypeItem.read(buf),
         )
     }
 
@@ -12285,7 +12303,8 @@ public object FfiConverterTypePendingSave: FfiConverterRustBuffer<PendingSave> {
             FfiConverterSequenceString.allocationSize(value.`matches`) +
             FfiConverterBoolean.allocationSize(value.`retire`) +
             FfiConverterSequenceString.allocationSize(value.`changes`) +
-            FfiConverterString.allocationSize(value.`noteLine`)
+            FfiConverterString.allocationSize(value.`noteLine`) +
+            FfiConverterOptionalTypeItem.allocationSize(value.`item`)
     )
 
     override fun write(value: PendingSave, buf: ByteBuffer) {
@@ -12302,6 +12321,7 @@ public object FfiConverterTypePendingSave: FfiConverterRustBuffer<PendingSave> {
             FfiConverterBoolean.write(value.`retire`, buf)
             FfiConverterSequenceString.write(value.`changes`, buf)
             FfiConverterString.write(value.`noteLine`, buf)
+            FfiConverterOptionalTypeItem.write(value.`item`, buf)
     }
 }
 
@@ -16980,9 +17000,11 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
-         * The logins that go to members: every login when `state.all`, otherwise
-         * those in `state.ids`. Never a file or an item (card, ID, ...), and never
-         * an entry without a password, and never a one-time code. Sorted by id. Every platform must use this.
+         * What goes to members: every login when `state.all`, otherwise those in
+         * `state.ids`, and the secure notes in `state.ids` (shared one by one,
+         * never by `all`). Never a file or another item (card, ID, ...), never a
+         * login without a password, and never a one-time code. A note goes as its
+         * title and text only. Sorted by id. Every platform must use this.
          */ fun `sharedLogins`(`state`: SharedState, `entries`: List<Entry>): List<Entry> {
             return FfiConverterSequenceTypeEntry.lift(
     uniffiRustCall() { _status ->

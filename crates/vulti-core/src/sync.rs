@@ -207,6 +207,11 @@ pub struct PendingSave {
     /// A member's Retire of the login (an agent's, SPEC.md 6.28): Update
     /// retires the matched entry and changes nothing else.
     pub retire: bool,
+    /// A member's Edit of a shared secure note (SPEC.md 6.11): the note as
+    /// proposed (its title; its text is `notes`). `edit_of` is then the
+    /// note's entry id, `matches` that one note, and `host` and `username`
+    /// are empty.
+    pub item: Option<crate::item::Item>,
 }
 
 /// What to do with a [`PendingSave`].
@@ -434,9 +439,10 @@ fn proposable(e: &Entry) -> bool {
     }
     // A new card, ID, Wi-Fi network, secure note or SSH key: like a file, it
     // stands alone (no site, no username) and is always added as a new
-    // entry. Never an edit, and nothing of a login with it.
-    if e.item.is_some() {
-        return e.edit_of.is_none()
+    // entry. Nothing of a login with it. The one edit is a member's Edit of
+    // a shared secure note, which names the note's id (`note_edit`).
+    if let Some(item) = &e.item {
+        return (e.edit_of.is_none() || item.kind == crate::item::NOTE)
             && e.passkey.is_none()
             && e.file.is_none()
             && e.host.is_empty()
@@ -461,6 +467,8 @@ pub struct Changes {
     pub totp: bool,
     pub second_factor: bool,
     pub label: bool,
+    /// A secure note's title (a member's note Edit).
+    pub title: bool,
 }
 
 impl Changes {
@@ -474,6 +482,7 @@ impl Changes {
             (self.totp, "totp"),
             (self.second_factor, "second_factor"),
             (self.label, "label"),
+            (self.title, "title"),
         ]
         .into_iter()
         .filter(|(on, _)| *on)
@@ -506,7 +515,12 @@ pub fn edit_changes(e: &Entry) -> Changes {
             totp: has("totp") && e.totp.as_ref().is_some_and(|t| t.piece == 0),
             second_factor: has("second_factor"),
             label: has("label"),
+            title: has("title") && e.item.is_some(),
         };
+    }
+    // A note Edit always names what it changes.
+    if e.item.is_some() {
+        return Changes::default();
     }
     let label = !crate::vault::clean_label(&e.label)
         .unwrap_or_default()
@@ -520,7 +534,16 @@ pub fn edit_changes(e: &Entry) -> Changes {
         totp: false,
         second_factor: factor,
         label,
+        title: false,
     }
+}
+
+/// The note a member's note Edit is for: its entry id (`edit_of`).
+pub fn note_edit(e: &Entry) -> Option<&str> {
+    e.item
+        .as_ref()
+        .filter(|i| i.kind == crate::item::NOTE)
+        .and(e.edit_of.as_deref())
 }
 
 /// A member's Retire of a shared login: a locked edit (`edit_of`) that
@@ -757,16 +780,28 @@ impl UnlockedVault {
         // for a website can't match anything and each stand alone.
         let mut groups: BTreeMap<(String, String), Vec<Version>> = BTreeMap::new();
         for (i, p) in proposals.into_iter().enumerate() {
-            let key =
-                proposal_key(&p.entry).unwrap_or_else(|| (format!("\u{0}{i}"), String::new()));
+            // A note Edit is for the note it names; "\u{1}" is in no host.
+            let key = match note_edit(&p.entry) {
+                Some(id) => ("\u{1}note".to_owned(), id.to_owned()),
+                None => proposal_key(&p.entry)
+                    .unwrap_or_else(|| (format!("\u{0}{i}"), String::new())),
+            };
             groups.entry(key).or_default().push(p);
         }
         let mut relabel: Vec<(String, String)> = Vec::new();
         for (key, mut group) in groups {
-            let matches: Vec<&Entry> = live
-                .iter()
-                .filter(|e| login_key(e).as_ref() == Some(&key))
-                .collect();
+            let matches: Vec<&Entry> = if key.0 == "\u{1}note" {
+                live.iter()
+                    .filter(|e| {
+                        e.id == key.1
+                            && e.item.as_ref().is_some_and(|i| i.kind == crate::item::NOTE)
+                    })
+                    .collect()
+            } else {
+                live.iter()
+                    .filter(|e| login_key(e).as_ref() == Some(&key))
+                    .collect()
+            };
             if matches.is_empty() {
                 // A Retire of a login that is not there has nothing to do.
                 let (retires, rest): (Vec<Version>, Vec<Version>) =
@@ -797,8 +832,10 @@ impl UnlockedVault {
                 // The label it sets, cleaned as one typed here ("" clears it).
                 let label = crate::vault::clean_label(&p.entry.label).unwrap_or_default();
                 // Whether keeping it would change login `e` (the label aside).
+                let title = |e: &Entry| e.item.as_ref().map(|i| i.title.clone());
                 let changes = |e: &Entry| {
-                    (c.password && e.password != p.entry.password)
+                    (c.title && title(e) != title(&p.entry))
+                        || (c.password && e.password != p.entry.password)
                         || (c.username && e.username != p.entry.username)
                         || (c.notes && e.notes != p.entry.notes)
                         || (c.note_line
@@ -829,6 +866,7 @@ impl UnlockedVault {
                 if matches.iter().any(same) {
                     drop.push(p.record);
                 } else {
+                    let is_note = note_edit(&p.entry).is_some();
                     out.pending.push(PendingSave {
                         record: p.record,
                         host: p.entry.host,
@@ -847,6 +885,7 @@ impl UnlockedVault {
                         saved_at: p.entry.updated_at,
                         matches: ids.clone(),
                         retire,
+                        item: if is_note { p.entry.item } else { None },
                     });
                 }
             }
@@ -980,6 +1019,14 @@ impl UnlockedVault {
                             .unwrap_or_else(|| current.label.clone())
                     } else {
                         current.label.clone()
+                    },
+                    // A note Edit's title; the note keeps its folder.
+                    item: match (&current.item, &proposal.entry.item) {
+                        (Some(cur), Some(new)) if c.title => Some(crate::item::Item {
+                            title: new.title.clone(),
+                            ..cur.clone()
+                        }),
+                        _ => current.item.clone(),
                     },
                     updated_at: now.max(current.updated_at + 1),
                     ..current.clone()

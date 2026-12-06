@@ -1088,7 +1088,8 @@ the owner's devices together can change what is shared or with whom.
 **What a member gets.** A package: the vault's public material, the
 identity keys of the owner's devices, the owner's name, a sequence number,
 and the shared logins (site, username, password and notes; no one-time
-codes, no files). Notes give way to size: when the package would pass its
+codes, no files), and the secure notes marked shared one by one (title and
+text only; "share everything" never includes a note). Notes give way to size: when the package would pass its
 cap (384 KiB before sealing) with them, it goes without any. The shared digest counts a login's notes only
 when it has some. A login with only a code is left out: a code needs two of
 the owner's devices (6.23). A login that has a code carries only that
@@ -1107,7 +1108,9 @@ any locked device with a main vault. It can Add: it seals a login to the
 vault's entry key like any locked device. It has no key share, so it cannot
 unlock, list, read notes or files, or sign a retirement. It cannot edit or
 delete: its saves are proposals (6.6), so a new login becomes an entry and
-a change to an existing one waits for the owner.
+a change to an existing one waits for the owner. A shared note's Edit names
+the note by its id and waits for the owner the same way; the owner takes it
+in only while that note is still shared.
 
 **A member's saves.** The owner's device adds the proposal to the log and,
 unless everything is shared, adds the id the entry will have

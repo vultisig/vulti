@@ -337,7 +337,8 @@ fun FileForm(key: Screen, old: Entry?, name: String, size: Long, tooLarge: Boole
  * with the date picker), Notes (a note's Text). Fields this version does not know are kept by the engine.
  */
 @Composable
-fun ItemForm(key: Screen, old: Entry?, kindName: String, formError: String?, a: DesktopActions, locked: Boolean = false) {
+fun ItemForm(key: Screen, old: Entry?, kindName: String, formError: String?, a: DesktopActions, locked: Boolean = false,
+             sharedNote: Boolean = false) {
     val kind = Items.kind(kindName)
     val isNote = kindName == "note"
     var title by remember(key) { mutableStateOf(old?.item?.title ?: "") }
@@ -366,6 +367,8 @@ fun ItemForm(key: Screen, old: Entry?, kindName: String, formError: String?, a: 
     // [locked]: the locked home's Add; Save goes into the main vault's inbox.
     val save = {
         if (canSave) when {
+            // A shared note's Edit goes to its owner.
+            sharedNote -> a.saveSharedNote(title, notes)
             locked -> a.saveLockedItem(kindName, title, values.toMap(), notes)
             keepsPhotos -> a.saveItemPhotos(old?.id, kindName, title, values.toMap(), notes, kept.toList(), added.toList())
             else -> a.saveItem(old?.id, kindName, title, values.toMap(), notes)

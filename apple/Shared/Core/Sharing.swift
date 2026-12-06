@@ -251,12 +251,14 @@ enum MemberOps {
     }
 
     /// The sites in the last package taken, for the unlocked vault's "with
-    /// me" list: names only, one per site. Opening it is one key operation.
+    /// me" list: names only, one per site, then the shared notes by title.
+    /// Opening it is one key operation.
     static func sites(member: SharedContainer, key: DeviceKeyProvider) throws -> [String]? {
         guard let m = member.membership(), let sealed = member.package() else { return nil }
         let p = try openSharePackage(key: key, ownKey: m.key, sealed: sealed)
         let hosts = p.logins.filter { !$0.deleted && $0.file == nil && !$0.host.isEmpty }
             .map { (try? normalizeHost(host: $0.host)) ?? $0.host.lowercased() }
-        return Array(Set(hosts)).sorted()
+        let notes = p.logins.compactMap { e in e.item.flatMap { !e.deleted && $0.kind == "note" ? Items.title($0) : nil } }
+        return Array(Set(hosts)).sorted() + notes.sorted()
     }
 }

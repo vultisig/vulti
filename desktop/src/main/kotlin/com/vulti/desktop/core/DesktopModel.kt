@@ -3016,7 +3016,8 @@ class DesktopModel(
         io.execute {
             try {
                 val e = v.entry(id) ?: return@execute
-                if (e.file == null && !v.sharedState().all) v.setShared(e, on)
+                // A note is shared one by one, whatever "Share all logins" says.
+                if (e.file == null && (!v.sharedState().all || e.item?.kind == "note")) v.setShared(e, on)
             } catch (e: Exception) {
                 warn("share", e)
             }
@@ -3819,6 +3820,39 @@ class DesktopModel(
             } catch (e: Exception) {
                 warn("locked save", e)
                 onMain { if (id == flow) { show(form ?: Screen.Home()); formError = "Not saved"; publish() } }
+            }
+        }
+    }
+
+    override fun editSharedNote(note: FoundLogin) = onMain {
+        if (vault != null || !note.shared || note.id.isEmpty() || note.item?.kind != "note") return@onMain
+        stack.clear(); stack.addLast(Screen.Home())
+        show(Screen.EditSharedNote(note.id, note.site, note.notes))
+    }
+
+    override fun saveSharedNote(title: String, text: String) = onMain {
+        val form = screen as? Screen.EditSharedNote ?: return@onMain
+        val changes = listOfNotNull("title".takeIf { title.trim() != form.title.trim() }, "notes".takeIf { text != form.text })
+        if (changes.isEmpty()) { formError("Nothing changed"); return@onMain }
+        if (title.isBlank() && text.isBlank()) { formError("Nothing to save"); return@onMain }
+        val id = begin()
+        val fm = folderMember
+        approve("Save ${title.trim().ifEmpty { "note" }}", id) {
+            try {
+                quick.saveLockedNoteEdit(form.id, title, text, changes)
+                val m = try { vaults.membership() } catch (e: Exception) { null }
+                val note = when {
+                    m != null && m.owner != null -> {
+                        try { fm?.deliver() } catch (e: Exception) { warn("share deliver", e) }
+                        "Saved. ${m.from} gets it at their next unlock."
+                    }
+                    m != null -> "Saved. Scan ${m.from}'s code to send it."
+                    else -> "Saved."
+                }
+                onMain { if (id == flow) { stack.clear(); show(Screen.Home(note = note)) } }
+            } catch (e: Exception) {
+                warn("shared note", e)
+                onMain { if (id == flow) { show(form); formError = "Not saved"; publish() } }
             }
         }
     }

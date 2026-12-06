@@ -413,6 +413,8 @@ class MainActivity : FragmentActivity(), Ui {
         override fun openAddItemLocked(kind: String) = c.openAddItemLocked(kind)
         override fun saveLockedItem(kind: String, title: String, fields: Map<String, String>, notes: String, error: (String) -> Unit) =
             c.saveLockedItem(kind, title, fields, notes, error)
+        override fun editSharedNote(note: FoundLogin) = c.openEditSharedNote(note)
+        override fun saveSharedNote(title: String, text: String, error: (String) -> Unit) = c.saveSharedNote(title, text, error)
         override fun editLocked(login: FoundLogin) =
             c.openAddLocked(login.site, login.username, login.password, edit = true, totp = login.totp, notes = login.notes,
                 shared = login.shared)

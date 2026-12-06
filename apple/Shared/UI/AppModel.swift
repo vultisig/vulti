@@ -2175,6 +2175,31 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Save on a shared note's Edit (SPEC.md 6.11): the note as edited goes
+    /// to its owner, who reviews it. Only what changed is named. False: not
+    /// saved (cancelled, or nothing changed).
+    func editSharedNoteLocked(_ found: FoundLogin, title: String, text: String) async -> Bool {
+        guard let quick, !found.id.isEmpty else { return false }
+        var changes: [String] = []
+        if title.trimmingCharacters(in: .whitespaces) != found.site.trimmingCharacters(in: .whitespaces) { changes.append("title") }
+        if text != found.notes { changes.append("notes") }
+        guard !changes.isEmpty else { return true }
+        var entry = Items.new(kind: "note", title: title, fields: [:], notes: text)
+        entry.editOf = found.id
+        entry.changes = changes
+        do {
+            try await quick.lockedNoteEdit(entry, main: store.main)
+            memberSaved()
+            refreshUnsynced()
+            return true
+        } catch is AuthCancelled {
+            return false
+        } catch {
+            self.error = FailureText.describe(error)
+            return false
+        }
+    }
+
     /// "On this device" (true) or "Not on this device yet".
     func isHere(_ e: Entry) -> Bool { e.file.map { !missingBlobs.contains($0.blob) } ?? true }
 

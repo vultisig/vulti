@@ -580,6 +580,22 @@ actor QuickTier {
         activity?.recordActivity("add", site: title)
     }
 
+    /// A member's Edit of a secure note someone shared with this device
+    /// (SPEC.md 6.11): one user check, then sealed with the shared vault
+    /// into its inbox, naming the note by its id (`editOf`). The owner
+    /// reviews it; the shared quick store keeps the note as it was until
+    /// the owner's next package.
+    func lockedNoteEdit(_ entry: Entry, main: SharedContainer) async throws {
+        guard let item = entry.item, item.kind == "note", let id = entry.editOf, !id.isEmpty,
+              entry.host.isEmpty, entry.username.isEmpty, entry.password.isEmpty,
+              entry.passkey == nil, entry.file == nil, !entry.deleted else { throw SiteError() }
+        let member = main.member
+        guard member.vault() != nil else { throw StorageError(message: "No shared vault") }
+        let grant = try await auth.authenticate(reason: "Save \(Items.title(item))")
+        grant.invalidate() // no key operation: the check is the user's yes
+        try member.addProposal(entry, noteKey: noteKey)
+    }
+
     func lockedAdd(_ entry: Entry, shared: Bool = false, propose: @Sendable (Entry) throws -> Void) async throws {
         guard let host = Sites.lookupHost(entry.host) else { throw SiteError() }
         guard !entry.password.isEmpty else { throw SiteError() }

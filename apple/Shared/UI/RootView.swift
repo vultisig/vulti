@@ -570,6 +570,8 @@ struct LockedHome: View {
     @AppStorage(HelpDone.key(.unlocking)) private var unlockHelpDone = false
     /// The kind picked on +, other than Login and File: its form is up.
     @State private var addingItem: ItemKind?
+    /// A shared note's Edit from Get (SPEC.md 6.11): its form is up.
+    @State private var editingNote: FoundLogin?
     /// + File: the file picker is up; the picked file opens the locked file form.
     @State private var pickingFile = false
     /// When Get was last held (a decoy Get): the tap its release makes is not a Get too.
@@ -752,6 +754,9 @@ struct LockedHome: View {
         .sheet(item: $addingItem) { k in
             ItemForm(model: model, kind: k, editing: nil, locked: true).vultiTheme()
         }
+        .sheet(item: $editingNote, onDismiss: { clear() }) { n in
+            if let k = Items.kind("note") { ItemForm(model: model, kind: k, editing: nil, locked: true, sharedNote: n).vultiTheme() }
+        }
         // + File: the picked file opens the locked file form (as a file shared in while locked).
         .fileImporter(isPresented: $pickingFile, allowedContentTypes: [.item]) { model.pickedFile($0) }
         .onAppear { model.refreshUnsynced() }
@@ -848,6 +853,11 @@ struct LockedHome: View {
     /// Locked Edit: a new username, password or notes, saved here now and
     /// held for approval at the next unlock. The shown result is stale after it, so it clears.
     private func openEdit(_ c: FoundLogin) {
+        // A note someone shared with this device: the note form; Save goes to them.
+        if c.item?.kind == "note" {
+            editingNote = c
+            return
+        }
         Task {
             let d = AddDraft(site: c.site, username: c.username, password: c.password, totp: c.totp, editing: true,
                              notes: c.notes, shared: c.shared)
@@ -938,7 +948,9 @@ struct FoundLogins: View {
         } else if let k = c.card {
             PaymentCardView(login: c, card: k)
         } else if let item = c.item {
-            FoundItemView(login: c, item: item)
+            // A note someone shared with this device: its Edit goes to them.
+            FoundItemView(login: c, item: item,
+                          onEdit: c.shared && item.kind == "note" && !c.id.isEmpty ? { edit(c) } : nil)
         } else {
             LoginCard(login: c, onEdit: { edit(c) }, onCopy: { copied(c) })
         }
@@ -1085,9 +1097,14 @@ struct PaymentCardView: View {
 /// form's order, secret ones masked with reveal, each with Copy. A note
 /// shows its text. An SSH key shows its public key; the private key needs
 /// an unlock.
+/// A sheet for a shared note's Edit is keyed by the note's id.
+extension FoundLogin: Identifiable {}
+
 struct FoundItemView: View {
     let login: FoundLogin
     let item: FoundItem
+    /// A shared note's Edit (SPEC.md 6.11); nil: no Edit.
+    var onEdit: (() -> Void)? = nil
     @State private var revealed: Set<String> = []
     /// Wi-Fi: Show QR, Join and its result, as on the network's detail.
     @State private var showQR = false
@@ -1125,7 +1142,9 @@ struct FoundItemView: View {
                 Image(systemName: ItemLook.symbol(item.kind)).foregroundStyle(Palette.primary)
                 Text(login.site).font(.headline).foregroundStyle(Palette.primary)
                 if login.recent { RecentMark() }
+                if login.shared { DecoyLabel(text: "shared", spoken: "Shared", color: Palette.shared) }
                 Spacer()
+                if let onEdit { Button("Edit", action: onEdit).vultiAction() }
             }
             .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 2)
             ForEach(Array(rows.enumerated()), id: \.offset) { i, r in

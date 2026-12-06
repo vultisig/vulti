@@ -139,6 +139,28 @@ fun shareTest(net: LocalNet) {
         "share: the member's quick store is rebuilt from the package: its Add is there, its change is not")
     check(eventually { b.entry(shopEntry!!.id) != null && shopEntry.id in b.vault!!.sharedIds() }, "share: the other owner phone has the login, shared")
 
+    // ---- a secure note shared one by one (SPEC.md 6.11): Get finds it, an Edit waits for review ----
+    val note = a.vault!!.addItem("note", "Holiday house", emptyMap(), "Gate code 4512 (example)")
+    check(a.vault!!.setShared(a.entry(note.id)!!, true) && note.id in a.vault!!.sharedIds(),
+        "share: a secure note can be marked shared, one by one")
+    val (hNote, gNote, _) = shareWith(a, m, answer = null)
+    check(hNote is Outcome.SharedWith && gNote is Outcome.SharedBy && gNote.updated, "share: the note reaches the member with the next scan ($hNote / $gNote)")
+    m.biometrics()
+    val foundNote = m.quick.find("holiday").singleOrNull()
+    check(foundNote != null && foundNote.item?.kind == "note" && foundNote.notes == "Gate code 4512 (example)" && foundNote.shared &&
+        foundNote.id == note.id, "share: the member's Get finds the note by its title, with its text and its id")
+    m.biometrics()
+    m.quick.saveLockedNoteEdit(note.id, "Beach house", "Gate code 9000", listOf("title", "notes"))
+    shareWith(a, m, answer = null)
+    val notePending = a.vault!!.contents.pending.firstOrNull { it.item != null }
+    check(notePending != null && notePending.matches == listOf(note.id) && notePending.item?.title == "Beach house" &&
+        notePending.notes == "Gate code 9000" && a.entry(note.id)!!.notes == "Gate code 4512 (example)",
+        "share: the member's Edit of the note is a pending save naming the note; the note is unchanged")
+    a.vault!!.resolve(notePending!!, SaveResolution.Update(note.id))
+    check(eventually { a.entry(note.id)?.let { it.item?.title == "Beach house" && it.notes == "Gate code 9000" } == true },
+        "share: Update sets the note's title and text")
+    check(a.vault!!.setShared(a.entry(note.id)!!, false) && note.id !in a.vault!!.sharedIds(), "share: Stop sharing the note")
+
     // ---- a package sealed for one member does not open on another ----
     val other = Device("Pixel Q", net)
     val sealedForM = a.vault!!.sharePackage(phoneMember!!, "Owner A")

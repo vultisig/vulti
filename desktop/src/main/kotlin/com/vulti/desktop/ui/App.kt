@@ -170,12 +170,14 @@ private fun Screens(state: UiState, a: DesktopActions) {
             is Screen.Sharing -> SharingScreen(s, a)
             is Screen.AddLocked -> EntryForm(s, null, locked = true, state, a)
             is Screen.AddItemLocked -> ItemForm(s, null, s.kind, state.formError, a, locked = true)
+            is Screen.EditSharedNote -> ItemForm(s, uniffi.vulti_ffi.Entry(s.id, "", "", "", s.text, false, 0uL, 0uL, false,
+                item = uniffi.vulti_ffi.Item("note", s.title, emptyMap(), "")), "note", state.formError, a, locked = true, sharedNote = true)
             Screen.VaultList -> VaultList(state, a)
             is Screen.Detail -> {
                 val e = state.entries.firstOrNull { it.id == s.id }
                 when {
                     e?.file != null -> FileDetail(e, e.file!!.blob in state.held, s.note, a, state.usedBefore[e.id] ?: 0L)
-                    e?.item?.kind == "note" -> NoteScreen(s, e, e.id in state.decoyIds, a)
+                    e?.item?.kind == "note" -> NoteScreen(s, e, e.id in state.decoyIds, a, shared = e.id in state.sharedIds)
                     e?.item != null -> ItemDetail(e, state, a)
                     else -> EntryDetail(e, state, a)
                 }

@@ -143,6 +143,8 @@ sealed class Screen {
                          val shared: Boolean = false, val loginPage: String = "") : Screen()
     /** Locked Add of a typed item ([kind]: card, identity, wifi, note, ssh): the item form, saved into the main vault's inbox. */
     data class AddItemLocked(val kind: String) : Screen()
+    /** A member's Edit of a secure note shared with it ([id]: the note's, from Get): the note form; Save goes to the owner. */
+    class EditSharedNote(val id: String, val title: String, val text: String) : Screen()
     /**
      * The locked home's unsynced changes, after their user check: what was
      * saved here and has not joined its vault, and how it syncs. Not a data
@@ -2423,7 +2425,7 @@ class Controller private constructor(context: Context) {
         if (vault == null || sharedBy() == null) return
         io.execute {
             try {
-                val sites = quick.sharedSites()
+                val sites = quick.sharedSites(notes = true)
                 sharedSites = sites ?: emptyList()
                 sharedSitesMissing = sites == null
                 data()
@@ -3765,6 +3767,41 @@ class Controller private constructor(context: Context) {
                     onMain { stack.clear(); show(Screen.Home(note = note)); if (ask) ui?.askNotifications() }
                 } catch (e: Exception) {
                     Log.w(TAG, "locked save: ${e::class.java.simpleName}")
+                    onMain { error("Not saved") }
+                }
+            }
+        }
+    }
+
+    /** Edit on a shared note Get found (SPEC.md 6.11): the note form, locked; Save goes to the owner. */
+    fun openEditSharedNote(c: FoundLogin) {
+        if (!c.shared || c.id.isEmpty() || c.item?.kind != "note") return
+        stack.clear()
+        stack.addLast(Screen.Home())
+        show(Screen.EditSharedNote(c.id, c.site, c.notes))
+    }
+
+    /**
+     * Save on a shared note's Edit: sealed for the owner, who reviews it
+     * (SPEC.md 6.11). Only what changed is named. One approval.
+     */
+    fun saveSharedNote(title: String, text: String, error: (String) -> Unit) {
+        val form = screen as? Screen.EditSharedNote ?: return
+        val changes = listOfNotNull("title".takeIf { title.trim() != form.title.trim() }, "notes".takeIf { text != form.text })
+        if (changes.isEmpty()) { stack.clear(); show(Screen.Home()); return }
+        if (title.isBlank() && text.isBlank()) return error("Nothing to save")
+        val owner = sharedBy() ?: "the owner"
+        val u = ui ?: return
+        u.authenticate("Save ${title.trim().ifEmpty { "note" }}") { ok ->
+            if (!ok) return@authenticate
+            quick.approved()
+            io.execute {
+                try {
+                    quick.saveLockedNoteEdit(form.id, title, text, changes)
+                    updateReminder()
+                    onMain { stack.clear(); show(Screen.Home(note = "Saved. Scan $owner's code to send it.")) }
+                } catch (e: Exception) {
+                    Log.w(TAG, "shared note save: ${e::class.java.simpleName}")
                     onMain { error("Not saved") }
                 }
             }

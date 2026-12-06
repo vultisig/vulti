@@ -315,11 +315,13 @@ internal fun listView(all: List<Entry>, query: String, sort: Sort, stateKind: Ki
 /** One entry's row in the vault list, with its decoy and shared labels and its long-press menu. */
 @Composable
 private fun VaultRow(e: Entry, state: UiState, a: Actions, firstId: String?, recent: Boolean = false) {
-    // null: no label and no menu (a file). Items go in the decoy but are never shared.
+    // null: no label and no menu (a file). Items go in the decoy; of them only a
+    // secure note is shared, one by one ("Share all logins" is not for it).
     val inDecoy = if (e.file == null) e.id in state.decoyIds else null
+    val note = e.item?.kind == "note"
     EntryRow(e, inDecoy, state.openDialog == "row" && e.id == firstId,
         onToggle = { on -> a.setInDecoy(e.id, on) },
-        shared = if (e.file == null && e.item == null) e.id in state.sharedIds else null, shareAll = state.shareAll,
+        shared = if (e.file == null && (e.item == null || note)) e.id in state.sharedIds else null, shareAll = state.shareAll && !note,
         onShare = { on -> a.setShared(e.id, on) }, recent = recent,
         decoyFixed = state.decoyRetired && e.retiredAt != 0uL) { a.openDetail(e.id) }
 }
@@ -817,7 +819,9 @@ internal fun PendingList(pending: List<PendingSave>, entries: List<Entry>, a: Ac
                 // Resolved rows slide away; the rest close the gap.
                 Card(Modifier.fillMaxWidth().animateItem(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
                     Column(Modifier.padding(16.dp)) {
-                        Text(shownSite(p.host).ifEmpty { dash }, style = MaterialTheme.typography.titleMedium)
+                        // A member's Edit of a shared note is headed by the note's title now.
+                        val heading = p.item?.let { entries.firstOrNull { e -> e.id == updateTarget(p.matches) }?.item?.title ?: it.title }
+                        Text((heading ?: shownSite(p.host)).ifEmpty { dash }, style = MaterialTheme.typography.titleMedium)
                         pendingChanges(p, entries.firstOrNull { it.id == updateTarget(p.matches) }).forEach { line ->
                             Text(line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3)
                         }
@@ -859,6 +863,7 @@ private fun ReviewTinted(text: String, color: Color, onClick: () -> Unit) =
 
 /** What a held save shows: for a locked Edit, what it changes in the login it matches. */
 private fun pendingChanges(p: PendingSave, current: Entry?): List<String> {
+    p.item?.let { return pendingNoteChanges(p, it, current) }
     if (p.retire) return listOfNotNull(p.username.ifEmpty { null }, "Asked to retire: no longer used")
     if (current == null) return listOfNotNull(p.username.ifEmpty { null })
     val edit = p.editOf != null
@@ -874,6 +879,15 @@ private fun pendingChanges(p: PendingSave, current: Entry?): List<String> {
     if (edit && "second_factor" in sets && f != null && f != current.secondFactor)
         lines += "Other two-factor: " + listOf(uniffi.vulti_ffi.secondFactorLabel(f.method), f.detail).filter { it.isNotEmpty() }.joinToString(" · ")
     return lines.filter { it.isNotEmpty() }
+}
+
+/** A member's Edit of a shared secure note (SPEC.md 6.11): its new title and text, as Update sets them. */
+private fun pendingNoteChanges(p: PendingSave, item: uniffi.vulti_ffi.Item, current: Entry?): List<String> {
+    val sets = p.changes.toSet()
+    val lines = mutableListOf("Shared note edited")
+    if ("title" in sets && current?.item?.title != item.title) lines += "Title: ${item.title.ifEmpty { "(none)" }}"
+    if ("notes" in sets && current?.notes != p.notes) lines += if (p.notes.isBlank()) "Text removed" else "Text: ${p.notes}"
+    return lines
 }
 
 /** A held save's password line: "New password" only when the login never had it; null when it is the same. */

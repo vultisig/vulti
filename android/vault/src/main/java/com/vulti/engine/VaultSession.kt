@@ -672,10 +672,14 @@ class VaultSession(
         log.add(unlocked.sealEntry(vault, sharedEntry(changed.copy(updatedAt = at))))
     }
 
-    /** Share / Stop sharing, the "Shared" switch. `ids` may name entries that do not exist; it is never pruned. Not for files or items. */
+    /**
+     * Share / Stop sharing, the "Shared" switch. `ids` may name entries that do
+     * not exist; it is never pruned. A login, or a secure note (shared one by
+     * one); not for files or other items.
+     */
     fun setShared(e: Entry, on: Boolean): Boolean {
         if (e.file != null) throw ProtocolException("a file cannot be shared")
-        if (e.item != null) throw ProtocolException("an item cannot be shared")
+        if (e.item != null && e.item?.kind != "note") throw ProtocolException("an item cannot be shared")
         return mutate {
             saveShared { s ->
                 val ids = if (on) (s.ids + e.id).distinct() else s.ids - e.id

@@ -683,6 +683,10 @@ pub struct FoundLogin {
     /// passphrase.
     #[uniffi(default = None)]
     pub item: Option<FoundItem>,
+    /// A shared secure note's entry id on a member (empty otherwise): a
+    /// locked Edit of it names the note (`note_edit`).
+    #[uniffi(default = "")]
+    pub id: String,
 }
 
 /// What a locked Get shows of an item that is not a card: its kind
@@ -759,6 +763,7 @@ fn found_out(c: vulti_core::quick::Found) -> FoundLogin {
             kind: i.kind,
             fields: i.fields.into_iter().collect(),
         }),
+        id: c.id,
     }
 }
 
@@ -2601,6 +2606,15 @@ impl UnlockedVault {
         let Ok(save) = self.0.open_entry(&sealed) else {
             return false;
         };
+        // A note Edit: only of a note that is shared, one by one.
+        if let Some(id) = vulti_core::sync::note_edit(&save) {
+            return shared.ids.iter().any(|s| s == id)
+                && entries.iter().any(|e| {
+                    e.id == id
+                        && !e.deleted
+                        && e.item.as_ref().is_some_and(|i| i.kind == "note")
+                });
+        }
         if shared.all {
             return true;
         }
@@ -2830,6 +2844,7 @@ impl UnlockedVault {
                     retire: p.retire,
                     changes: p.changes.names(),
                     note_line: p.note_line,
+                    item: p.item.map(Into::into),
                 })
                 .collect(),
             accepted: got.accepted as u32,
@@ -2900,6 +2915,12 @@ pub struct PendingSave {
     /// With "note_line": the line Update adds under the notes.
     #[uniffi(default = "")]
     pub note_line: String,
+    /// A member's Edit of a shared secure note: the note as proposed (its
+    /// title; its text is `notes`). Then `edit_of` and `matches` name the
+    /// note, `host` and `username` are empty, and `changes` holds "title"
+    /// and/or "notes".
+    #[uniffi(default = None)]
+    pub item: Option<Item>,
 }
 
 /// The fields a locked Edit can name in `Entry.changes`.
@@ -3883,13 +3904,35 @@ pub fn shared_entry(state: SharedState) -> Result<Entry> {
     })
 }
 
-/// The logins that go to members: every login when `state.all`, otherwise
-/// those in `state.ids`. Never a file or an item (card, ID, ...), and never
-/// an entry without a password, and never a one-time code. Sorted by id. Every platform must use this.
+/// What goes to members: every login when `state.all`, otherwise those in
+/// `state.ids`, and the secure notes in `state.ids` (shared one by one,
+/// never by `all`). Never a file or another item (card, ID, ...), never a
+/// login without a password, and never a one-time code. A note goes as its
+/// title and text only. Sorted by id. Every platform must use this.
 #[uniffi::export]
 pub fn shared_logins(state: SharedState, entries: Vec<Entry>) -> Vec<Entry> {
     let ids: std::collections::BTreeSet<&str> = state.ids.iter().map(String::as_str).collect();
     let mut out: Vec<Entry> = entries
+        .iter()
+        .filter(|e| !e.deleted && e.retired_at == 0 && ids.contains(e.id.as_str()))
+        .filter_map(|e| {
+            let it = e.item.as_ref().filter(|i| i.kind == "note")?;
+            Some(Entry {
+                id: e.id.clone(),
+                notes: e.notes.clone(),
+                created_at: e.created_at,
+                updated_at: e.updated_at,
+                item: Some(Item {
+                    kind: "note".to_owned(),
+                    title: it.title.clone(),
+                    fields: HashMap::new(),
+                    folder: String::new(),
+                }),
+                ..Entry::default()
+            })
+        })
+        .collect();
+    out.extend(entries
         .into_iter()
         .filter(|e| !e.deleted && e.file.is_none() && e.item.is_none() && !e.password.is_empty())
         .filter(|e| state.all || ids.contains(e.id.as_str()))
@@ -3904,8 +3947,7 @@ pub fn shared_logins(state: SharedState, entries: Vec<Entry>) -> Vec<Entry> {
             owner_code: e.totp.is_some(),
             totp: None,
             ..e
-        })
-        .collect();
+        }));
     out.sort_by(|a, b| a.id.cmp(&b.id));
     out
 }
@@ -3918,6 +3960,14 @@ pub fn shared_logins(state: SharedState, entries: Vec<Entry>) -> Vec<Entry> {
 pub fn shared_digest(state: SharedState, entries: Vec<Entry>) -> String {
     let mut parts: Vec<Vec<u8>> = Vec::new();
     for e in shared_logins(state, entries) {
+        // A note: its title and text. A login never has an item.
+        if let Some(it) = e.item {
+            parts.push(e.id.into_bytes());
+            parts.push(b"note".to_vec());
+            parts.push(it.title.into_bytes());
+            parts.push(e.notes.into_bytes());
+            continue;
+        }
         parts.push(e.id.into_bytes());
         parts.push(e.host.into_bytes());
         parts.push(e.username.into_bytes());
@@ -4071,6 +4121,11 @@ struct LoginNote {
     /// The login's notes. A member from before notes ignores them.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     notes: String,
+    /// Set for a shared secure note: its title (its text is `notes`). Then
+    /// host, username and password are empty, so a member from before
+    /// notes, which keeps only logins with a password, leaves it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    title: Option<String>,
 }
 
 fn hex_of(bytes: &[u8]) -> String {
@@ -4133,15 +4188,25 @@ pub fn seal_share_package(member_key: Vec<u8>, package: SharePackage) -> Result<
                 totp: e.totp.map(Into::into),
                 owner_code: e.owner_code,
                 notes: e.notes,
+                title: e.item.filter(|i| i.kind == "note").map(|i| i.title),
             })
             .collect(),
     };
     let mut plain = to_blob(&note)?;
     // Notes go with the logins; when they would make the package too big,
-    // the logins go without them rather than not at all.
+    // the logins go without them rather than not at all. A secure note is
+    // its text, so it goes whole or not at all: then the shared notes stay
+    // behind too.
+    let mut note = note;
     if plain.len() > MAX_SHARE_PACKAGE {
-        let mut note = note;
-        note.logins.iter_mut().for_each(|l| l.notes.clear());
+        note.logins
+            .iter_mut()
+            .filter(|l| l.title.is_none())
+            .for_each(|l| l.notes.clear());
+        plain = to_blob(&note)?;
+    }
+    if plain.len() > MAX_SHARE_PACKAGE {
+        note.logins.retain(|l| l.title.is_none());
         plain = to_blob(&note)?;
     }
     if plain.len() > MAX_SHARE_PACKAGE {
@@ -4207,6 +4272,12 @@ pub fn open_share_package(
                 totp: l.totp.map(Into::into),
                 owner_code: l.owner_code,
                 notes: l.notes,
+                item: l.title.map(|title| Item {
+                    kind: "note".to_owned(),
+                    title,
+                    fields: HashMap::new(),
+                    folder: String::new(),
+                }),
                 ..Entry::default()
             })
             .collect(),
@@ -5761,6 +5832,7 @@ mod pending_password_tests {
             saved_at,
             retire: false,
             matches: vec!["a".into()],
+            item: None,
         }
     }
 

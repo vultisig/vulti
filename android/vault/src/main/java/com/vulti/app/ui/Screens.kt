@@ -183,11 +183,13 @@ fun VultiApp(
                     // Add on a device with its own vault and shared logins: where to save it.
                     saveToChoice = if (!s.edit && state.hasOwnVault) state.sharedBy else null)
                 is Screen.AddItemLocked -> ItemForm(s, null, s.kind, a, locked = true)
+                is Screen.EditSharedNote -> ItemForm(s, uniffi.vulti_ffi.Entry(s.id, "", "", "", s.text, false, 0uL, 0uL, false,
+                    item = uniffi.vulti_ffi.Item("note", s.title, emptyMap(), "")), "note", a, locked = true, sharedNote = true)
                 Screen.VaultList -> VaultList(state, a)
                 is Screen.Detail -> {
                     val e = state.entries.firstOrNull { it.id == s.id }
                     if (e?.file != null) FileDetail(e, e.file!!.blob in state.held, s.note, state.openDialog == "delete", a, state.usedBefore[e.id] ?: 0L)
-                    else if (e?.item?.kind == "note") NoteScreen(s, e, e.id in state.decoyIds, a)
+                    else if (e?.item?.kind == "note") NoteScreen(s, e, e.id in state.decoyIds, a, shared = e.id in state.sharedIds)
                     else if (e?.item != null) ItemDetail(e, e.id in state.decoyIds, state.openDialog == "delete", a, state.usedBefore[e.id] ?: 0L,
                         photos = presentPhotos(e, state.entries))
                     else EntryDetail(e, e?.let { it.id in state.decoyIds }, state.openDialog == "delete", a,
@@ -1126,6 +1128,12 @@ private fun FoundItemCard(c: FoundLogin, item: uniffi.vulti_ffi.FoundItem, a: Ac
             Text(c.site, Modifier.padding(start = 8.dp).weight(1f, fill = false),
                 style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
             if (c.recent) RecentMark(Modifier.padding(start = 6.dp))
+            // A note someone shared with this device (SPEC.md 6.11): an Edit goes to them.
+            if (c.shared) Box(Modifier.padding(start = 8.dp)) { SharedLabel() }
+            Spacer(Modifier.weight(1f))
+            if (c.shared && item.kind == "note" && c.id.isNotEmpty()) {
+                TextButton(onClick = { a.editSharedNote(c) }) { Text("Edit", style = MaterialTheme.typography.titleSmall) }
+            }
         }
         val rows = kind?.fields.orEmpty().mapNotNull { f -> item.fields[f.key]?.takeIf { it.isNotEmpty() }?.let { f to it } }
         rows.forEachIndexed { i, (f, v) ->

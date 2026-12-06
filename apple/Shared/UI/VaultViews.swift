@@ -195,13 +195,15 @@ struct VaultList: View {
     }
 
     /// Share / Stop sharing, for a login. Disabled while every login is shared.
-    /// Not for a passkey: shared logins do not carry passkeys.
-    /// Files and items are never shared.
+    /// Not for a passkey: shared logins do not carry passkeys. Of the items
+    /// only a secure note is shared, one by one ("Share all logins" is not
+    /// for it); files never are.
     @ViewBuilder private func shareButton(_ e: Entry) -> some View {
-        if e.file == nil && e.passkey == nil && e.item == nil {
+        let note = AppModel.isNote(e)
+        if e.file == nil && e.passkey == nil && (e.item == nil || note) {
             let on = model.isMarkedShared(e)
             Button(on ? "Stop sharing" : "Share") { model.setShared(e, !on) }
-                .disabled(model.sharedState.all)
+                .disabled(model.sharedState.all && !note)
         }
     }
 
@@ -1460,7 +1462,7 @@ struct PendingList: View {
             ForEach(model.contents.pending, id: \.record) { p in
                 Section {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(p.host).font(.headline)
+                        Text(heading(p)).font(.headline)
                         ForEach(changes(p), id: \.self) { line in
                             Text(line).foregroundStyle(.secondary).lineLimit(3)
                         }
@@ -1502,8 +1504,27 @@ struct PendingList: View {
     }
 
     /// What a held save would change, against the login it matches.
+    /// The site, or for a member's Edit of a shared note the note's title now.
+    private func heading(_ p: PendingSave) -> String {
+        guard let item = p.item else { return p.host }
+        let current = model.contents.entries.first { $0.id == p.matches.first }
+        return current?.item?.title ?? item.title
+    }
+
     private func changes(_ p: PendingSave) -> [String] {
         let current = model.contents.entries.first { $0.id == p.matches.first }
+        // A member's Edit of a shared secure note (SPEC.md 6.11): its new title and text.
+        if let item = p.item {
+            let sets = Set(p.changes)
+            var lines = ["Shared note edited"]
+            if sets.contains("title") && current?.item?.title != item.title {
+                lines.append("Title: \(item.title.isEmpty ? "(none)" : item.title)")
+            }
+            if sets.contains("notes") && current?.notes != p.notes {
+                lines.append(p.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Text removed" : "Text: \(p.notes)")
+            }
+            return lines
+        }
         if p.retire { return [p.username, "Asked to retire: no longer used"] }
         guard let current else { return [p.username] }
         let edit = p.editOf != nil

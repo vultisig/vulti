@@ -806,7 +806,8 @@ private fun digitsOnly(kind: String, key: String) = kind == "card" && key in set
  * memory until Save.
  */
 @Composable
-internal fun ItemForm(key: Screen, old: Entry?, kindName: String, a: Actions, locked: Boolean = false, present: List<String> = emptyList()) {
+internal fun ItemForm(key: Screen, old: Entry?, kindName: String, a: Actions, locked: Boolean = false, present: List<String> = emptyList(),
+                      sharedNote: Boolean = false) {
     val kind = Items.kind(kindName)
     val isNote = kindName == "note"
     var title by rememberSaveable(key) { mutableStateOf(old?.item?.title ?: "") }
@@ -845,7 +846,9 @@ internal fun ItemForm(key: Screen, old: Entry?, kindName: String, a: Actions, lo
             // Locked: a cancelled user check does not call back, so Save stays usable.
             saving = !locked
             val failed = { e: String -> error = e; saving = false }
-            if (locked) a.saveLockedItem(kindName, title, values.toMap(), notes, failed)
+            // A shared note's Edit ([sharedNote]) goes to its owner.
+            if (sharedNote) a.saveSharedNote(title, notes, failed)
+            else if (locked) a.saveLockedItem(kindName, title, values.toMap(), notes, failed)
             else if (keepsPhotos) {
                 val keep = old?.item?.let { itemPhotos(it) }.orEmpty().filter { it !in removed }
                 a.saveItemWithPhotos(old?.id, kindName, title, values.toMap(), notes, keep, pending.toList(), failed)

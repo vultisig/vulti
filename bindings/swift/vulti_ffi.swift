@@ -6319,6 +6319,11 @@ public struct FoundLogin: Equatable, Hashable {
      * passphrase.
      */
     public var item: FoundItem?
+    /**
+     * A shared secure note's entry id on a member (empty otherwise): a
+     * locked Edit of it names the note (`note_edit`).
+     */
+    public var id: String
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -6352,7 +6357,11 @@ public struct FoundLogin: Equatable, Hashable {
          * An ID, Wi-Fi network, secure note or SSH key (SPEC.md 6.25): `site`
          * is its title; a note's text is `notes`. Never an SSH private key or
          * passphrase.
-         */item: FoundItem? = nil) {
+         */item: FoundItem? = nil, 
+        /**
+         * A shared secure note's entry id on a member (empty otherwise): a
+         * locked Edit of it names the note (`note_edit`).
+         */id: String = "") {
         self.site = site
         self.username = username
         self.password = password
@@ -6364,6 +6373,7 @@ public struct FoundLogin: Equatable, Hashable {
         self.ownerCode = ownerCode
         self.card = card
         self.item = item
+        self.id = id
     }
 
     
@@ -6392,7 +6402,8 @@ public struct FfiConverterTypeFoundLogin: FfiConverterRustBuffer {
                 recent: FfiConverterBool.read(from: &buf), 
                 ownerCode: FfiConverterBool.read(from: &buf), 
                 card: FfiConverterOptionTypeFoundCard.read(from: &buf), 
-                item: FfiConverterOptionTypeFoundItem.read(from: &buf)
+                item: FfiConverterOptionTypeFoundItem.read(from: &buf), 
+                id: FfiConverterString.read(from: &buf)
         )
     }
 
@@ -6408,6 +6419,7 @@ public struct FfiConverterTypeFoundLogin: FfiConverterRustBuffer {
         FfiConverterBool.write(value.ownerCode, into: &buf)
         FfiConverterOptionTypeFoundCard.write(value.card, into: &buf)
         FfiConverterOptionTypeFoundItem.write(value.item, into: &buf)
+        FfiConverterString.write(value.id, into: &buf)
     }
 }
 
@@ -7977,6 +7989,13 @@ public struct PendingSave: Equatable, Hashable {
      * With "note_line": the line Update adds under the notes.
      */
     public var noteLine: String
+    /**
+     * A member's Edit of a shared secure note: the note as proposed (its
+     * title; its text is `notes`). Then `edit_of` and `matches` name the
+     * note, `host` and `username` are empty, and `changes` holds "title"
+     * and/or "notes".
+     */
+    public var item: Item?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -8015,7 +8034,13 @@ public struct PendingSave: Equatable, Hashable {
          */changes: [String] = [], 
         /**
          * With "note_line": the line Update adds under the notes.
-         */noteLine: String = "") {
+         */noteLine: String = "", 
+        /**
+         * A member's Edit of a shared secure note: the note as proposed (its
+         * title; its text is `notes`). Then `edit_of` and `matches` name the
+         * note, `host` and `username` are empty, and `changes` holds "title"
+         * and/or "notes".
+         */item: Item? = nil) {
         self.record = record
         self.host = host
         self.username = username
@@ -8029,6 +8054,7 @@ public struct PendingSave: Equatable, Hashable {
         self.retire = retire
         self.changes = changes
         self.noteLine = noteLine
+        self.item = item
     }
 
     
@@ -8059,7 +8085,8 @@ public struct FfiConverterTypePendingSave: FfiConverterRustBuffer {
                 matches: FfiConverterSequenceString.read(from: &buf), 
                 retire: FfiConverterBool.read(from: &buf), 
                 changes: FfiConverterSequenceString.read(from: &buf), 
-                noteLine: FfiConverterString.read(from: &buf)
+                noteLine: FfiConverterString.read(from: &buf), 
+                item: FfiConverterOptionTypeItem.read(from: &buf)
         )
     }
 
@@ -8077,6 +8104,7 @@ public struct FfiConverterTypePendingSave: FfiConverterRustBuffer {
         FfiConverterBool.write(value.retire, into: &buf)
         FfiConverterSequenceString.write(value.changes, into: &buf)
         FfiConverterString.write(value.noteLine, into: &buf)
+        FfiConverterOptionTypeItem.write(value.item, into: &buf)
     }
 }
 
@@ -12620,9 +12648,11 @@ public func sharedEntry(state: SharedState)throws  -> Entry  {
 })
 }
 /**
- * The logins that go to members: every login when `state.all`, otherwise
- * those in `state.ids`. Never a file or an item (card, ID, ...), and never
- * an entry without a password, and never a one-time code. Sorted by id. Every platform must use this.
+ * What goes to members: every login when `state.all`, otherwise those in
+ * `state.ids`, and the secure notes in `state.ids` (shared one by one,
+ * never by `all`). Never a file or another item (card, ID, ...), never a
+ * login without a password, and never a one-time code. A note goes as its
+ * title and text only. Sorted by id. Every platform must use this.
  */
 public func sharedLogins(state: SharedState, entries: [Entry]) -> [Entry]  {
     return try!  FfiConverterSequenceTypeEntry.lift(try! rustCall() {
@@ -13146,7 +13176,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_shared_entry() != 37330) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_func_shared_logins() != 55710) {
+    if (uniffi_vulti_ffi_checksum_func_shared_logins() != 38137) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_spare_key_id() != 37785) {

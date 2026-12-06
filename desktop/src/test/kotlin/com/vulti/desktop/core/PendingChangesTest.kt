@@ -3,6 +3,7 @@
 package com.vulti.desktop.core
 
 import uniffi.vulti_ffi.Entry
+import uniffi.vulti_ffi.Item
 import uniffi.vulti_ffi.PastPassword
 import uniffi.vulti_ffi.PendingSave
 import uniffi.vulti_ffi.SecondFactor
@@ -24,5 +25,16 @@ class PendingChangesTest {
         assertEquals(true, pendingChanges(save("four", 150u), listOf(bank))[1].startsWith("Older password, saved before the change on "))
         assertEquals(listOf("alex", "Other two-factor: Text message · +1 555 0100"),
             pendingChanges(save("three", 400u, "alex", SecondFactor("sms", "+1 555 0100")), listOf(bank)))
+    }
+
+    /** A member's Edit of a shared note (SPEC.md 6.11): only what it changes. */
+    @Test
+    fun aSharedNoteEditSaysItsNewTitleAndText() {
+        val note = Entry("n", "", "", "", "Gate code 4512", false, 1u, 1u, false, null, null, item = Item("note", "Holiday house", emptyMap(), "Home"))
+        val edit = PendingSave("p", "", "", "", "Gate code 9000", "n", null, false, 2u, listOf("n"),
+            changes = listOf("notes"), item = Item("note", "Holiday house", emptyMap(), ""))
+        assertEquals(listOf("Shared note edited", "Text: Gate code 9000"), pendingChanges(edit, listOf(note)))
+        val renamed = edit.copy(changes = listOf("title"), item = Item("note", "Beach house", emptyMap(), ""))
+        assertEquals(listOf("Shared note edited", "Title: Beach house"), pendingChanges(renamed, listOf(note)))
     }
 }

@@ -216,11 +216,18 @@ extension AppModel {
     /// Ids of what members get now (`sharedLogins`).
     var sharedIds: Set<String> { idSets.shared }
 
-    /// The "Shared" switch: marked (or everything shared).
-    func isMarkedShared(_ e: Entry) -> Bool { sharedState.all || sharedState.ids.contains(e.id) }
+    /// The "Shared" switch: marked (or every login shared). A secure note is
+    /// shared one by one, whatever "Share all logins" says (SPEC.md 6.11).
+    func isMarkedShared(_ e: Entry) -> Bool {
+        if Self.isNote(e) { return sharedState.ids.contains(e.id) }
+        return sharedState.all || sharedState.ids.contains(e.id)
+    }
+
+    /// A secure note: the one kind of item that can be shared.
+    static func isNote(_ e: Entry) -> Bool { e.item?.kind == "note" }
 
     func setShared(_ e: Entry, _ on: Bool) {
-        guard let device, e.file == nil, e.item == nil, !sharedState.all else { return }
+        guard let device, e.file == nil, e.item == nil || Self.isNote(e), Self.isNote(e) || !sharedState.all else { return }
         Task {
             do { try await device.setShared(e.id, on) } catch { self.error = FailureText.describe(error) }
         }

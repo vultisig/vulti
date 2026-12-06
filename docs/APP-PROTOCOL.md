@@ -1131,8 +1131,8 @@ a login, and needs no new message.
   (`QuickStore.rebuild` skips them), are never offered by Get, Fill or a
   locked Add, and a locked device's proposal that carries an `item` is
   dropped at reconcile.
-- **Not shared.** `sharedLogins` never returns an item, whatever `all` and
-  `ids` say; the owner's apps offer no Share control for one.
+- **Not shared**, but for a secure note marked one by one: `sharedLogins`
+  returns no other item, whatever `all` and `ids` say (see "Sharing").
 - **The decoy.** An item can be in the decoy like a login: its id goes into
   `DecoyState.ids` and `mirror` copies it, item included.
 
@@ -1218,9 +1218,22 @@ later change winning. A tie goes to not shared. For this to work:
   change) brings it back.
 
 - **What is shared** is always `sharedLogins(state, contents.entries)`: no
-  files, no items (cards, IDs, ...), and nothing without a password or a
-  one-time code. With `codes` off it carries no one-time codes, and a
-  login with a code and no password is not shared.
+  files, no items but a secure note in `ids` (never by `all`), and no login
+  without a password. A shared note carries only its id, title and text
+  (`item.kind == "note"`, no fields, no folder). Members never get one-time
+  codes, and a login with a code and no password is not shared.
+- **In the package** a note is a login note with `title` set (its text in
+  `notes`; host, username and password empty), so a member app from before
+  notes, which keeps only logins with a password, leaves it out. Over the
+  cap, logins' notes go first, then the shared notes.
+- **A member's note Edit** is a locked save with `item` (kind "note", the
+  new title), `notes` (the new text), `editOf` the note's entry id
+  (`FoundLogin.id`, which a member's Get carries for a shared note) and
+  `changes` "title" and/or "notes". `memberSaveAllowed` takes it in only
+  while that note is in `ids`; reconcile matches it to the note by id and
+  makes a `PendingSave` with `item` set and `matches` that note. Update sets
+  the title (the note keeps its folder) and text it names; Keep both adds
+  it as a new note.
 - **Marking** an entry adds its id to `ids`; unmarking removes it. `ids`
   may name entries that do not exist; never prune it.
 - A **member** is `SharedMember(id, name, kind, key, identity, uid,

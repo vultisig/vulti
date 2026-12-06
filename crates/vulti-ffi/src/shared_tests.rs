@@ -460,3 +460,159 @@ fn notes_go_to_members_unless_the_package_would_be_too_big() {
     assert_eq!(got.logins.len(), 400);
     assert!(got.logins.iter().all(|l| l.notes.is_empty()));
 }
+
+/// A secure note shared one by one (SPEC.md 6.11): it goes to the member as
+/// its title and text, never by "Share all logins"; the member's Get finds
+/// it by title with its id; changing it is a change for members.
+#[test]
+fn a_note_shared_one_by_one_reaches_the_member_and_get_finds_it() {
+    let p = Pair::new();
+    let key = vulti_core::quick::SoftwareDeviceKey::generate(&mut OsRng);
+    let public = key.public_key().unwrap().to_sec1_bytes().to_vec();
+    let member = Arc::new(MemberKey(key));
+    let note = Entry {
+        id: "0123456789abcdef0123456789abcdef".into(),
+        notes: "Gate code 4512 (example)".into(),
+        item: Some(Item {
+            kind: "note".into(),
+            title: "Holiday house".into(),
+            fields: HashMap::new(),
+            folder: "Home".into(),
+        }),
+        ..Entry::default()
+    };
+    let card = Entry {
+        id: "card".into(),
+        item: Some(Item {
+            kind: "card".into(),
+            title: "Visa".into(),
+            fields: HashMap::from([("number".to_owned(), "4111111111111111".to_owned())]),
+            folder: String::new(),
+        }),
+        ..Entry::default()
+    };
+    let state = |all: bool, ids: Vec<String>| SharedState {
+        all,
+        codes: false,
+        ids,
+        members: vec![],
+        created_at: 1,
+        updated_at: 1,
+        base: String::new(),
+    };
+    let entries = vec![note.clone(), card.clone()];
+    assert!(shared_logins(state(true, vec![]), entries.clone()).is_empty(), "never by Share all");
+    assert!(shared_logins(state(false, vec!["card".into()]), entries.clone()).is_empty(), "never a card");
+    let ids = vec![note.id.clone()];
+    let shared = shared_logins(state(false, ids.clone()), entries.clone());
+    assert_eq!(shared.len(), 1);
+    assert_eq!(shared[0].item.as_ref().unwrap().folder, "", "the folder stays with the owner");
+
+    let sealed = seal_share_package(
+        public.clone(),
+        SharePackage {
+            vault: p.vault.to_bytes().unwrap(),
+            roster: HashMap::new(),
+            from: "Mac".into(),
+            member: "m".into(),
+            seq: 1,
+            version: 1,
+            note_keys: vec![],
+            logins: shared,
+        },
+    )
+    .unwrap();
+    let got = open_share_package(member, public, sealed).unwrap();
+    assert_eq!(got.logins.len(), 1);
+    let it = got.logins[0].item.as_ref().unwrap();
+    assert_eq!((it.kind.as_str(), it.title.as_str()), ("note", "Holiday house"));
+    assert_eq!(got.logins[0].notes, "Gate code 4512 (example)");
+
+    let found = quick_find_in_entries(got.logins.clone(), "holiday".into()).unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].site, "Holiday house");
+    assert_eq!(found[0].id, note.id, "a locked Edit names the note by its id");
+    assert_eq!(found[0].notes, "Gate code 4512 (example)");
+
+    let changed = Entry { notes: "Gate code 9000".into(), ..note.clone() };
+    assert_ne!(
+        shared_digest(state(false, ids.clone()), entries.clone()),
+        shared_digest(state(false, ids.clone()), vec![changed, card.clone()])
+    );
+    assert_ne!(
+        shared_digest(state(false, ids), entries.clone()),
+        shared_digest(state(false, vec![]), entries),
+        "sharing a note is a change for members"
+    );
+}
+
+/// A member's Edit of a shared note: taken in only while that note is
+/// shared, it waits for review, and Update sets the title and text it names.
+#[test]
+fn a_members_note_edit_waits_for_review_and_update_sets_it() {
+    let p = Pair::new();
+    let note = Entry {
+        id: "0123456789abcdef0123456789abcdef".into(),
+        notes: "Old text".into(),
+        created_at: 10,
+        updated_at: 10,
+        item: Some(Item {
+            kind: "note".into(),
+            title: "Holiday house".into(),
+            fields: HashMap::new(),
+            folder: "Home".into(),
+        }),
+        ..Entry::default()
+    };
+    p.a.add(p.unlocked.seal_entry(&p.vault, note.clone()).unwrap());
+    let entries = p.unlocked.reconcile(&p.vault, &p.a, 20).unwrap().entries;
+
+    // What the member's device seals with the shared vault.
+    let edit = Entry {
+        id: "fresh".into(),
+        notes: "New text".into(),
+        edit_of: Some(note.id.clone()),
+        changes: vec!["title".into(), "notes".into()],
+        created_at: 30,
+        updated_at: 30,
+        item: Some(Item {
+            kind: "note".into(),
+            title: "Beach house".into(),
+            fields: HashMap::new(),
+            folder: String::new(),
+        }),
+        ..Entry::default()
+    };
+    let sealed = p.vault.seal_entry(edit).unwrap();
+    let shared = |ids: Vec<String>| SharedState {
+        all: true,
+        codes: false,
+        ids,
+        members: vec![],
+        created_at: 1,
+        updated_at: 1,
+        base: String::new(),
+    };
+    assert!(!p.unlocked.member_save_allowed(sealed.clone(), entries.clone(), shared(vec![])),
+        "not shared: Share all logins does not cover notes");
+    assert!(p.unlocked.member_save_allowed(sealed.clone(), entries, shared(vec![note.id.clone()])));
+
+    p.a.add(sealed);
+    let got = p.unlocked.reconcile(&p.vault, &p.a, 40).unwrap();
+    assert_eq!(got.pending.len(), 1, "{:?}", got.pending);
+    let pending = &got.pending[0];
+    assert_eq!(pending.matches, [note.id.clone()]);
+    assert_eq!(pending.item.as_ref().unwrap().title, "Beach house");
+    assert_eq!(pending.changes, ["notes", "title"]);
+    assert_eq!(got.entries[0].notes, "Old text", "nothing changes before review");
+
+    p.unlocked
+        .resolve(&p.vault, &p.a, pending.record.clone(), SaveResolution::Update { entry_id: note.id.clone() }, 50)
+        .unwrap();
+    let got = p.unlocked.reconcile(&p.vault, &p.a, 50).unwrap();
+    assert!(got.pending.is_empty());
+    let it = got.entries[0].item.as_ref().unwrap();
+    assert_eq!((it.title.as_str(), it.folder.as_str()), ("Beach house", "Home"));
+    assert_eq!(got.entries[0].notes, "New text");
+    assert_eq!(got.entries[0].id, note.id);
+}

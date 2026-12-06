@@ -202,6 +202,7 @@ fn group(
             recent: false,
             card: None,
             item: None,
+            id: String::new(),
         });
     }
     // Cards by title, and every card under "card": the number, holder and
@@ -239,6 +240,7 @@ fn group(
             recent: recent.contains(&e.id),
             card: Some(card),
             item: None,
+            id: String::new(),
         };
         let mut keys = vec![name_key(&title), "card".to_owned()];
         keys.extend(title_words(&title));
@@ -272,6 +274,11 @@ fn group(
             recent: recent.contains(&e.id),
             card: None,
             item: Some(q.clone()),
+            id: if it.kind == crate::item::NOTE {
+                e.id.clone()
+            } else {
+                String::new()
+            },
         };
         let mut keys = vec![name_key(&title), item_kind_word(&it.kind).to_owned()];
         keys.extend(title_words(&title));
@@ -358,6 +365,10 @@ struct NamedCred {
     /// what Get shows of it (`quick_item`). A note's text is `notes`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     item: Option<QuickItem>,
+    /// A secure note's entry id, when the entries it was built from have
+    /// one (a member's shared notes): a locked Edit names the note by it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    id: String,
 }
 
 /// What a quick store keeps of an item other than a card (SPEC.md 6.25):
@@ -435,6 +446,7 @@ impl NamedCred {
             recent: c.recent,
             card: None,
             item: None,
+            id: String::new(),
         }
     }
 }
@@ -495,6 +507,9 @@ pub struct Found {
     /// An ID, Wi-Fi network, secure note or SSH key: `site` is its title
     /// (a note's text is `notes`).
     pub item: Option<QuickItem>,
+    /// A secure note's entry id, when the store has it (a member's shared
+    /// notes); empty otherwise.
+    pub id: String,
 }
 
 /// The slot for a bare site name. ':' cannot appear in a host name, so a name
@@ -721,6 +736,7 @@ impl QuickStore {
                     recent: c.recent,
                     card: None,
                     item: None,
+                    id: String::new(),
                 })
                 .collect());
         }
@@ -783,6 +799,7 @@ impl QuickStore {
                     recent: c.recent,
                     card: None,
                     item: None,
+                    id: String::new(),
                 })
                 .collect());
         }
@@ -800,6 +817,7 @@ impl QuickStore {
                 recent: c.recent,
                 card: c.card.clone(),
                 item: c.item.clone(),
+                id: c.id.clone(),
             })
             .collect())
     }
@@ -818,6 +836,7 @@ impl QuickStore {
                 recent: c.recent,
                 card: c.card,
                 item: c.item,
+                id: c.id,
             })
             .collect())
     }

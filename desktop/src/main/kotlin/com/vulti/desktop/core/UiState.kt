@@ -147,6 +147,8 @@ sealed class Screen {
      * ([DesktopActions.saveLockedItem]) puts it in the main vault's inbox.
      */
     data class AddItemLocked(val kind: String) : Screen()
+    /** A member's Edit of a secure note shared with it ([id]: the note's, from Get): the note form; Save goes to the owner. */
+    data class EditSharedNote(val id: String, val title: String, val text: String) : Screen()
 
     // ---- unlocked
 
@@ -762,6 +764,10 @@ interface DesktopActions {
     fun openAddItemLocked(kind: String)
     /** Save on [Screen.AddItemLocked]: one user check, then into the main vault's inbox (an unsynced change). */
     fun saveLockedItem(kind: String, title: String, fields: Map<String, String>, notes: String)
+    /** Edit on a secure note someone shared with this computer (SPEC.md 6.11): [Screen.EditSharedNote]. */
+    fun editSharedNote(note: FoundLogin) {}
+    /** Save on [Screen.EditSharedNote]: one user check, then sealed for the owner, who reviews it. */
+    fun saveSharedNote(title: String, text: String) {}
 
     // ---- sharing, on the other person's computer
 
@@ -1165,6 +1171,15 @@ fun removeMemberLine(name: String) = "Stop sharing with $name? They keep what th
  * username.
  */
 fun pendingChanges(p: PendingSave, entries: List<Entry>): List<String> {
+    // A member's Edit of a shared secure note (SPEC.md 6.11): its new title and text.
+    p.item?.let { item ->
+        val current = entries.firstOrNull { it.id == p.matches.firstOrNull() }
+        val sets = p.changes.toSet()
+        val lines = mutableListOf("Shared note edited")
+        if ("title" in sets && current?.item?.title != item.title) lines += "Title: ${item.title.ifEmpty { "(none)" }}"
+        if ("notes" in sets && current?.notes != p.notes) lines += if (p.notes.isBlank()) "Text removed" else "Text: ${p.notes}"
+        return lines
+    }
     // A member agent's Retire (SPEC.md 6.28).
     if (p.retire) return listOf(p.username, "Asked to retire: no longer used")
     val current = entries.firstOrNull { it.id == p.matches.firstOrNull() } ?: return listOf(p.username)

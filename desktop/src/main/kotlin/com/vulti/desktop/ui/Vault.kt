@@ -738,8 +738,9 @@ internal fun EntryRow(e: Entry, state: UiState, a: DesktopActions, moveTargets: 
         }
         val movable = moveTargets != null && (f != null || FileTree.isNote(e))
         if (f == null && !movable) DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            // Items are never shared.
-            if (e.item == null) DropdownMenuItem(text = { Text(if (shared) "Stop sharing" else "Share") }, enabled = !state.shareAll,
+            // Of the items only a secure note is shared, one by one ("Share all logins" is not for it).
+            val note = e.item?.kind == "note"
+            if (e.item == null || note) DropdownMenuItem(text = { Text(if (shared) "Stop sharing" else "Share") }, enabled = note || !state.shareAll,
                 onClick = { menu = false; a.setShared(e.id, !shared) })
             // A retired login while "Use retired logins as decoy" is on: Settings decides.
             DropdownMenuItem(text = { Text(if (inDecoy) "Remove from decoy" else "Add to decoy") },
@@ -747,6 +748,9 @@ internal fun EntryRow(e: Entry, state: UiState, a: DesktopActions, moveTargets: 
                 onClick = { menu = false; a.setInDecoy(e.id, !inDecoy) })
         }
         if (movable && moveTargets != null) DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            // A note in the explorer: Share / Stop sharing above Move to.
+            if (FileTree.isNote(e)) DropdownMenuItem(text = { Text(if (shared) "Stop sharing" else "Share") },
+                onClick = { menu = false; a.setShared(e.id, !shared) }, modifier = Modifier.testTag("share-${e.id}"))
             DropdownMenuItem(text = { Text("Move to", style = MaterialTheme.typography.labelLarge) }, enabled = false, onClick = {},
                 leadingIcon = { Icon(Icons.Folder, contentDescription = null) })
             moveTargets.forEach { p ->
@@ -1188,7 +1192,9 @@ fun PendingList(state: UiState, a: DesktopActions) {
             items(state.pending, key = { it.record }) { p ->
                 VCard {
                     Column(Modifier.padding(16.dp)) {
-                        Text(shownSite(p.host).ifEmpty { DASH }, style = MaterialTheme.typography.titleMedium)
+                        // A member's Edit of a shared note is headed by the note's title now.
+                        val heading = p.item?.let { state.entries.firstOrNull { e -> e.id == p.matches.firstOrNull() }?.item?.title ?: it.title }
+                        Text((heading ?: shownSite(p.host)).ifEmpty { DASH }, style = MaterialTheme.typography.titleMedium)
                         pendingChanges(p, state.entries).filter { it.isNotEmpty() }.forEach { line ->
                             Text(line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3)
                         }
