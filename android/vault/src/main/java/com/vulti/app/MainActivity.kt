@@ -329,9 +329,10 @@ class MainActivity : FragmentActivity(), Ui {
     private fun render() {
         val s = controller.screen
         if (s != Screen.Scan) stopScanner()
-        // The screen stays on (APP-UI.md "Screen stays on"): a code showing or being scanned, devices
-        // pairing or sharing, a key being made, checked or exported, or another device waiting on this one.
-        val keepOn = s is Screen.Busy || s is Screen.ShowCode || s is Screen.ShareCode || s is Screen.ShareAsk || s == Screen.Scan ||
+        // The screen stays on (APP-UI.md "Screen stays on") from start to finish of anything where the user
+        // may be at another device: unlock, setup, Add device, sharing, emergency key, code asks. Never on
+        // the home, the list, Settings or a detail.
+        val keepOn = s == Screen.VaultName || s == Screen.AddVault || s is Screen.Busy || s is Screen.ShowCode || s is Screen.ShareCode || s is Screen.ShareAsk || s == Screen.Scan ||
             s is Screen.Sharing || s is Screen.CodeAsk || s is Screen.MemberAsk || s == Screen.ExportKey || s is Screen.EmergencyKeyCode ||
             s is Screen.KeyPicture || s is Screen.PictureMadeOn || s == Screen.SaveKey || s is Screen.CheckKey ||
             s is Screen.CheckPassphrase || s == Screen.SecondDevice

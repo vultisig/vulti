@@ -404,14 +404,15 @@ final class AppModel: ObservableObject {
     }
     @Published var memberAsk: MemberAsk?
 
-    /// The screen stays on (iPhone; docs/APP-UI.md "Screen stays on"): a
-    /// code is showing or being scanned, devices are pairing or syncing, a
-    /// key is being made, checked or exported, or another device waits on
-    /// this one. Otherwise the phone sleeps as set.
+    /// The screen stays on (iPhone; docs/APP-UI.md "Screen stays on"): from
+    /// start to finish of anything where the user may be at another device
+    /// (unlock, setup, Add device, sharing, emergency key, the two-device
+    /// and member code asks). Never on the home, the list, Settings or a
+    /// detail: there the phone sleeps as set.
     var keepsAwake: Bool {
-        if codeAsk != nil || memberAsk != nil || fetching != nil { return true }
+        if codeAsk != nil || memberAsk != nil { return true }
         switch screen {
-        case .setupQR, .showQR, .working, .scanning, .hosting, .approve, .sharing, .shareAsk,
+        case .vaultName, .setupQR, .showQR, .working, .scanning, .hosting, .approve, .sharing, .shareAsk,
              .emergencyKey, .emergencyPicture, .pictureMadeOn, .emergencyForm, .checkKey, .checkScan, .secondDevice:
             return true
         default:
