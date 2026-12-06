@@ -1642,6 +1642,26 @@ picked picture. None in it: "No code in that image".
 4. Denied or failed: a cross with one line saying why, and "Done". A name
    that is not the vault's never fails: both devices open the decoy vault.
 
+## Screen stays on (phones)
+
+While any of these is on screen, the iPhone and Android phone do not dim
+or lock by themselves (iOS: the idle timer is off; Android: keep screen
+on). Everywhere else they sleep as the phone is set.
+
+- A code showing: the unlock code (hosting, and again from the link
+  status), the setup and Add device codes, the share code, the emergency
+  key's code and its picture.
+- The camera scanning a code (unlock, setup, share, the key check).
+- Working: any spinner step (pairing, setup, making or exporting a key,
+  sharing, syncing, restoring), and on the iPhone the first fetch of the
+  vault's records after an unlock with another device.
+- Another device waiting on this one: "Unlock with <name>?", "Share with
+  <name>?", a share being taken in, a two-device code ask, a member's ask
+  for a code.
+- Key work: Make an emergency key (setup and Export), "Picture key made on
+  <device>", Check your emergency key and its passphrase, and the last
+  one-device setup step, Add a second device.
+
 ## Browser extension (Mac)
 
 Vulti.app carries the browser extension (`extension/`): wrapped for Safari

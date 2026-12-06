@@ -30,6 +30,10 @@ struct RootView: View {
             }
         }
         .animation(.smooth(duration: 0.3), value: model.screen.kind)
+        #if os(iOS)
+        // Codes, pairing and key work: the phone does not dim and lock meanwhile.
+        .onChange(of: model.keepsAwake, initial: true) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
+        #endif
         .sheet(item: Binding(get: { model.screen == .unlocked ? nil : model.draft },
                              set: { if $0 == nil { model.finishDraft(saved: false) } })) { d in
             // Locked: Site, Username, Password, Notes, Save.

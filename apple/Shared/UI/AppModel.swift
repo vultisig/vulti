@@ -403,6 +403,21 @@ final class AppModel: ObservableObject {
         var id: String { ask.id }
     }
     @Published var memberAsk: MemberAsk?
+
+    /// The screen stays on (iPhone; docs/APP-UI.md "Screen stays on"): a
+    /// code is showing or being scanned, devices are pairing or syncing, a
+    /// key is being made, checked or exported, or another device waits on
+    /// this one. Otherwise the phone sleeps as set.
+    var keepsAwake: Bool {
+        if codeAsk != nil || memberAsk != nil || fetching != nil { return true }
+        switch screen {
+        case .setupQR, .showQR, .working, .scanning, .hosting, .approve, .sharing, .shareAsk,
+             .emergencyKey, .emergencyPicture, .pictureMadeOn, .emergencyForm, .checkKey, .checkScan, .secondDevice:
+            return true
+        default:
+            return false
+        }
+    }
     /// A member's own asks changed (the Get card's Ask for code reads `CodeAsks.shared`).
     @Published var memberAsks = 0
     /// Asks closed here after this device sent its piece: not shown again.
