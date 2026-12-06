@@ -1354,6 +1354,16 @@ RustBuffer uniffi_vulti_ffi_fn_func_open_unsynced_note(uint64_t key, RustBuffer 
 RustBuffer uniffi_vulti_ffi_fn_func_own_identity(uint64_t identity, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PACK_DELTA
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PACK_DELTA
+RustBuffer uniffi_vulti_ffi_fn_func_pack_delta(RustBuffer delta, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PACK_SUMMARY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PACK_SUMMARY
+RustBuffer uniffi_vulti_ffi_fn_func_pack_summary(RustBuffer summary, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PARSE_CODE_EXPORT
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PARSE_CODE_EXPORT
 RustBuffer uniffi_vulti_ffi_fn_func_parse_code_export(RustBuffer data, RustCallStatus *_Nonnull out_status
@@ -1560,6 +1570,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_totp_from_secret(RustBuffer secret, RustBuff
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_TOTP_JOIN
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_TOTP_JOIN
 RustBuffer uniffi_vulti_ffi_fn_func_totp_join(RustBuffer mine, RustBuffer theirs, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_UNPACK_SYNC
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_UNPACK_SYNC
+RustBuffer uniffi_vulti_ffi_fn_func_unpack_sync(RustBuffer bytes, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_USAGE_LINE
@@ -2245,6 +2260,18 @@ uint16_t uniffi_vulti_ffi_checksum_func_own_identity(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PACK_DELTA
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PACK_DELTA
+uint16_t uniffi_vulti_ffi_checksum_func_pack_delta(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PACK_SUMMARY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PACK_SUMMARY
+uint16_t uniffi_vulti_ffi_checksum_func_pack_summary(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PARSE_CODE_EXPORT
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PARSE_CODE_EXPORT
 uint16_t uniffi_vulti_ffi_checksum_func_parse_code_export(void
@@ -2488,6 +2515,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_totp_from_secret(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_TOTP_JOIN
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_TOTP_JOIN
 uint16_t uniffi_vulti_ffi_checksum_func_totp_join(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_UNPACK_SYNC
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_UNPACK_SYNC
+uint16_t uniffi_vulti_ffi_checksum_func_unpack_sync(void
     
 );
 #endif

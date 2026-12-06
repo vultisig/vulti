@@ -229,11 +229,12 @@ Plain frames:
 
 | Dir | Frame |
 |---|---|
-| G→H | `{"t":"hello","sid":"<lowercase hex of OfferInfo.sessionId>","response":"<b64 SessionResponder.response()>","raw":1}` |
-| H→G | `{"t":"finish","finish":"<b64 finishMessage>","raw":1}` or `{"t":"error","reason":"..."}` then close |
+| G→H | `{"t":"hello","sid":"<lowercase hex of OfferInfo.sessionId>","response":"<b64 SessionResponder.response()>","raw":1,"pack":1}` |
+| H→G | `{"t":"finish","finish":"<b64 finishMessage>","raw":1,"pack":1}` or `{"t":"error","reason":"..."}` then close |
 
-`"raw":1` says the sender reads raw sealed frames (below). A device from
-before them sends no `raw` and ignores the other side's.
+`"raw":1` says the sender reads raw sealed frames (below), `"pack":1` that
+it reads packed summaries and deltas (below). A device from before either
+does not send it and ignores the other side's.
 
 `allowedPeers` is `null` only where a side has no roster to pin yet: a
 `pair` session, the new device's `reshare` session ("Adding a device"),
@@ -278,6 +279,30 @@ may always go in the JSON form.
   `log_summary`, and `package` of `device_package`.
 - The session's keys, nonces and order are the same: one `seal` a frame,
   in the order sent, whichever form each frame has.
+
+**Packed summaries and deltas.** `VaultLog.summary()` and a delta are JSON
+in which every id, record and signature is hex: twice its size. To a side
+that said `"pack":1` (and `"raw":1`: a packed one goes only as a raw
+frame's attachment), the `summary` of `summary` and `log_summary` and the
+`delta` of `delta` and `records` are sent packed: `packSummary(summary)`,
+`packDelta(delta)`. A receiver passes what came through `unpackSync`, which
+gives back the JSON (and leaves JSON as it is), so everything else in this
+document is as before. The first byte tells them apart: JSON starts `{`.
+
+- **Summary**: `0xb1`; the count of record ids (4 bytes, big-endian) and
+  the ids, 32 bytes each, in order; then the same for the retired ids.
+- **Delta**: `0xb2`, then three lists, each a count (4 bytes, big-endian)
+  and its items. The records: a length (4 bytes) and the record. The
+  retirements: the record's id and its batch's id, 32 bytes each. The
+  batches: its id (32 bytes), the count of its ids and the ids, then its
+  ECDSA and its ML-DSA signature, each a length (4 bytes) and the bytes.
+- Nothing may follow the last list, and a count or length beyond what is
+  there is malformed: the message fails like any that does not verify.
+- Packing loses nothing: unpacked, the summary or delta is the one that
+  was packed. One that cannot be packed so (an id that is not 32 bytes
+  of lowercase hex, a retirement that names no batch) is sent as JSON.
+- A delta's parts are still cut by their JSON size (`deltaPartsFor`), so
+  each packed part is about half a part's limit.
 
 ## Setup (`pair` sessions, any device hosts)
 

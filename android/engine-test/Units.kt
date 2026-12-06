@@ -249,6 +249,26 @@ fun rawFrameTests() {
         "raw frames: an attachment cannot replace a field")
     check(RawFrames.json(mapOf("t" to "blob", "data" to piece))["data"] == B64.encode(piece), "raw frames: the JSON form carries bytes as base64")
 
+    // Packed summaries and deltas: bytes for hex on the wire, the JSON form again on arrival.
+    val ids = (1..3).map { "%02x".format(it).repeat(32) }
+    val summary = Json.write(mapOf("records" to listOf(ids[0], ids[1]), "retired" to listOf(ids[2]))).toByteArray()
+    val sent = RawFrames.packed(mapOf("t" to "summary", "summary" to summary))
+    val onWire = sent.bytes("summary")
+    check(onWire[0] == 0xb1.toByte() && onWire.size == 1 + 4 + 64 + 4 + 32, "packed: a summary is its ids as bytes (${onWire.size})")
+    val came = Json.parseObject(String(RawFrames.unpacked(RawFrames.parse(RawFrames.plain(sent))).bytes("summary")))
+    check(came["records"] == listOf(ids[0], ids[1]) && came["retired"] == listOf(ids[2]), "packed: and arrives as the summary it was")
+    val delta = Json.write(mapOf("records" to listOf("0a0b0c"), "retired" to mapOf(ids[0] to "b:" + ids[1]),
+        "batches" to mapOf(ids[1] to mapOf("ids" to listOf(ids[0]), "ec" to "01", "pq" to "0203")))).toByteArray()
+    val sentDelta = RawFrames.packed(mapOf("t" to "delta", "delta" to delta)).bytes("delta")
+    val cameDelta = Json.parseObject(String(RawFrames.unpacked(mapOf("t" to "delta", "delta" to sentDelta)).bytes("delta")))
+    check(sentDelta[0] == 0xb2.toByte() && sentDelta.size < delta.size / 2 && cameDelta == Json.parseObject(String(delta)),
+        "packed: a delta arrives as the delta it was")
+    val odd = Json.write(mapOf("records" to listOf("xyz"), "retired" to emptyList<String>())).toByteArray()
+    check(RawFrames.packed(mapOf("t" to "summary", "summary" to odd)).bytes("summary").contentEquals(odd), "packed: what cannot be packed goes as it is")
+    check(runCatching { RawFrames.unpacked(mapOf("t" to "summary", "summary" to byteArrayOf(0xb1.toByte(), 0, 0))) }.exceptionOrNull() is ProtocolException,
+        "packed: a malformed one is refused")
+    check(RawFrames.unpacked(mapOf("t" to "summary", "summary" to summary)).bytes("summary").contentEquals(summary), "packed: the JSON form is left as it came")
+
     // Over a socket: the header's mark, and a JSON frame still read beside it.
     val server = java.net.ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress())
     val a = FrameConnection.connect(java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), server.localPort))
@@ -264,6 +284,10 @@ fun rawFrameTests() {
         val finish = a.receive()
         check(b.peerReadsRaw && RawFrames.reads(finish) && finish.bytes("finish").contentEquals(byteArrayOf(7)),
             "raw frames: hello and finish each say this side reads them")
+        check(!b.peerPacks && RawFrames.readsPacked(finish), "packed: a hello that reads raw frames only is sent nothing packed")
+        b.sendFinish(mapOf("t" to "hello", RawFrames.KEY to 1, RawFrames.PACK to 1), byteArrayOf(7))
+        a.noteFinish(a.receive())
+        check(b.peerPacks && a.peerPacks && a.peerReadsRaw, "packed: hello and finish each say this side reads them")
         b.sendFinish(mapOf("t" to "hello"), byteArrayOf(7))
         check(!b.peerReadsRaw && a.receive().type == "finish", "raw frames: a hello from before gets the JSON form")
     } finally {

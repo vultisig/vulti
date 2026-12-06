@@ -1975,7 +1975,7 @@ class AutoSync(
                 }
             }
             val responder = SessionResponder(qr, identity, pinned)
-            c.send(mapOf("t" to "hello", "sid" to hex(info.sessionId), "response" to B64.encode(responder.response()), RawFrames.KEY to 1))
+            c.send(mapOf("t" to "hello", "sid" to hex(info.sessionId), "response" to B64.encode(responder.response()), RawFrames.KEY to 1, RawFrames.PACK to 1))
             var reply: JsonObject
             do { reply = c.receive() } while (reply.type != "finish" && reply.type != "error")
             if (reply.type != "finish") {
@@ -1987,7 +1987,7 @@ class AutoSync(
                 return
             }
             val secure = try { responder.complete(reply.bytes("finish")) } catch (_: VultiException) { return }
-            c.peerReadsRaw = RawFrames.reads(reply)
+            c.noteFinish(reply)
             if (!Pins.same(secure.peerIdentity(), info.identity)) return
             c.setReadTimeout(0)
             val q = LinkedBlockingQueue<Any>()

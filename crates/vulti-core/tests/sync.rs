@@ -1097,3 +1097,82 @@ fn version_only_grows_and_is_equal_on_synced_copies() {
     assert!(a.version() > va && a.version() > vb);
     assert_eq!(a.version(), b.version());
 }
+
+#[test]
+fn a_packed_summary_and_delta_unpack_to_the_same() {
+    use vulti_core::sync::{Delta, Summary, PACKED_DELTA, PACKED_SUMMARY};
+    let (vault, unlocked) = setup();
+    let mut log = VaultLog::default();
+    for round in 0..3u64 {
+        for i in 0..5 {
+            let id = format!("id{i}");
+            save(
+                &vault,
+                &unlocked,
+                &mut log,
+                &entry(&id, "bank.com", &id, "pw", 10 + round),
+            );
+        }
+        unlocked
+            .reconcile(&vault, &mut log, NOW + round, &mut OsRng)
+            .unwrap();
+    }
+    // Records, retirements and their batches, all in one delta.
+    let summary = log.summary();
+    let delta = log.delta_for(&VaultLog::default().summary());
+    assert!(!delta.records.is_empty() && !delta.retired.is_empty() && !delta.batches.is_empty());
+
+    let packed = summary.pack().unwrap();
+    assert_eq!(packed[0], PACKED_SUMMARY);
+    let back = Summary::unpack(&packed).unwrap();
+    assert_eq!(
+        (&back.records, &back.retired),
+        (&summary.records, &summary.retired)
+    );
+    assert!(packed.len() * 2 < serde_json::to_vec(&summary).unwrap().len());
+
+    let packed = delta.pack().unwrap();
+    assert_eq!(packed[0], PACKED_DELTA);
+    let back = Delta::unpack(&packed).unwrap();
+    assert_eq!(
+        serde_json::to_vec(&back).unwrap(),
+        serde_json::to_vec(&delta).unwrap()
+    );
+    let json = serde_json::to_vec(&delta).unwrap().len();
+    assert!(packed.len() * 19 < json * 10, "{} of {json}", packed.len());
+    // What was unpacked applies as the delta itself does: the signatures hold.
+    let mut fresh = VaultLog::default();
+    fresh.apply(&vault, &back).unwrap();
+    assert_eq!(fresh, log);
+    // Every part of a split delta packs too.
+    for part in delta.clone().split(4096) {
+        let back = Delta::unpack(&part.pack().unwrap()).unwrap();
+        assert_eq!(
+            serde_json::to_vec(&back).unwrap(),
+            serde_json::to_vec(&part).unwrap()
+        );
+    }
+
+    // Cut short, with more after it, or of the other kind: malformed.
+    for n in 0..packed.len().min(200) {
+        assert!(Delta::unpack(&packed[..n]).is_err());
+    }
+    let mut more = packed.clone();
+    more.push(0);
+    assert!(Delta::unpack(&more).is_err());
+    assert!(Summary::unpack(&packed).is_err());
+    // A count far beyond what is there is refused, not allocated.
+    assert!(Summary::unpack(&[PACKED_SUMMARY, 0xff, 0xff, 0xff, 0xff]).is_err());
+
+    // What packing would change is not packed: an id that is not 32 bytes
+    // of lowercase hex, a retirement that names no batch.
+    let mut odd = summary.clone();
+    odd.records.insert("abc".into());
+    assert!(odd.pack().is_none());
+    let mut upper = Summary::default();
+    upper.retired.insert("AB".repeat(32));
+    assert!(upper.pack().is_none());
+    let mut loose = delta.clone();
+    loose.retired.insert("ab".repeat(32), "cd".repeat(32));
+    assert!(loose.pack().is_none());
+}

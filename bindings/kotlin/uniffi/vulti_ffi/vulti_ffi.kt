@@ -913,6 +913,10 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_own_identity(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_pack_delta(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_pack_summary(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_parse_code_export(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_parse_code_transfer(
@@ -994,6 +998,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_vulti_ffi_checksum_func_totp_from_secret(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_totp_join(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_unpack_sync(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_usage_line(
     ): Int
@@ -1674,6 +1680,10 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_own_identity(`identity`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_pack_delta(`delta`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_pack_summary(`summary`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_parse_code_export(`data`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_parse_code_transfer(`uri`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1755,6 +1765,8 @@ internal object UniffiLib {
     external fun uniffi_vulti_ffi_fn_func_totp_from_secret(`secret`: RustBuffer.ByValue,`issuer`: RustBuffer.ByValue,`account`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_totp_join(`mine`: RustBuffer.ByValue,`theirs`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_unpack_sync(`bytes`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_usage_line(`usage`: RustBuffer.ByValue,`devices`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -2081,6 +2093,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_own_identity() and 0xFFFF) != 65303) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_func_pack_delta() and 0xFFFF) != 64807) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_pack_summary() and 0xFFFF) != 33205) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_func_parse_code_export() and 0xFFFF) != 16908) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2202,6 +2220,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_totp_join() and 0xFFFF) != 34353) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_unpack_sync() and 0xFFFF) != 45588) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_usage_line() and 0xFFFF) != 33751) {
@@ -16415,6 +16436,38 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
+         * A delta (`VaultLog.delta_for`, or one part of `delta_parts_for`) packed
+         * for the wire, as `pack_summary`.
+         */ fun `packDelta`(`delta`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_pack_delta(
+    
+        
+        FfiConverterByteArray.lower(`delta`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * `VaultLog.summary()` packed for the wire (docs/APP-PROTOCOL.md "Packed
+         * summaries and deltas"): about half the size. Sent only to a device that
+         * said it reads packed ones. Anything that cannot be packed comes back as
+         * it is.
+         */ fun `packSummary`(`summary`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_pack_summary(
+    
+        
+        FfiConverterByteArray.lower(`summary`),_status)
+}
+    )
+    }
+    
+
+        /**
          * An authenticator app's export file: Aegis plain JSON, a 2FAS `.2fas`
          * backup, or text with one `otpauth://` link per line. An encrypted export
          * fails with a reason that says to export without a password; anything
@@ -17108,6 +17161,23 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         
         FfiConverterTypeTotp.lower(`mine`),
         FfiConverterTypeTotp.lower(`theirs`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * A received summary or delta as `VaultLog` takes it: a packed one
+         * unpacked, anything else as it is. Throws for a packed one that is
+         * malformed.
+         */
+    @Throws(VultiException::class) fun `unpackSync`(`bytes`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_unpack_sync(
+    
+        
+        FfiConverterByteArray.lower(`bytes`),_status)
 }
     )
     }

@@ -164,6 +164,8 @@ final class SecureChannel: @unchecked Sendable {
     let peerName: String
     /// The other side reads raw sealed frames: they are what is sent.
     let raw: Bool
+    /// And packed summaries and deltas, which go only in raw frames.
+    let packs: Bool
     private let sendLock = NSLock()
     private var reader: Task<Void, Never>?
     private let clock = ActivityClock()
@@ -173,11 +175,12 @@ final class SecureChannel: @unchecked Sendable {
     var lastReceived: Date { clock.received }
     var lastSent: Date { clock.sent }
 
-    init(conn: FramedConnection, session: SecureSession, peerName: String, raw: Bool = false) {
+    init(conn: FramedConnection, session: SecureSession, peerName: String, raw: Bool = false, packs: Bool = false) {
         self.conn = conn
         self.session = session
         self.peerName = peerName
         self.raw = raw
+        self.packs = raw && packs
         reader = Task.detached { [mailbox, session, conn, clock] in
             while true {
                 do {
@@ -188,7 +191,7 @@ final class SecureChannel: @unchecked Sendable {
                         // Raw (the ciphertext came as it is) or the JSON form.
                         let wasRaw = outer["c"] is Data
                         let plain = try session.open(ciphertext: try outer.bytes("c"))
-                        let inner = wasRaw ? try Wire.parseRawPlain(plain) : try Wire.parse(plain)
+                        let inner = wasRaw ? try Wire.unpacked(try Wire.parseRawPlain(plain)) : try Wire.parse(plain)
                         Log.net("<- \(inner.t), \(plain.count) bytes")
                         mailbox.push(inner)
                     case "error":
@@ -219,7 +222,7 @@ final class SecureChannel: @unchecked Sendable {
     /// Seals `inner` and queues it, raw or in the JSON form. Under `sendLock`.
     private func sealAndQueue(_ inner: JSON, tracked: Bool) throws -> (bytes: Int, done: OneShot<Void>?) {
         if raw {
-            let plain = try Wire.rawPlain(inner)
+            let plain = try Wire.rawPlain(packs ? Wire.packed(inner) : inner)
             return (plain.count, try conn.sendRaw(try session.seal(plaintext: plain), tracked: tracked))
         }
         let plain = try Wire.json(Wire.plainJSON(inner))

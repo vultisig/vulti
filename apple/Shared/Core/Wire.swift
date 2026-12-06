@@ -42,6 +42,32 @@ enum Wire {
     /// In a raw frame's inner JSON: the field its attachment is.
     static let attachedKey = "_att"
 
+    /// In `hello` and `finish`: this side reads packed summaries and deltas
+    /// (docs/APP-PROTOCOL.md "Packed summaries and deltas").
+    static let packKey = "pack"
+    static func readsPacked(_ m: JSON) -> Bool { (m[packKey] as? NSNumber)?.intValue == 1 }
+
+    /// `inner` with its `summary` or `delta` packed (half the size: its ids,
+    /// records and signatures as bytes, not hex), for a raw frame to a peer
+    /// that reads them. What cannot be packed goes as it is.
+    static func packed(_ inner: JSON) -> JSON {
+        var m = inner
+        if let s = inner["summary"] as? Data { m["summary"] = packSummary(summary: s) }
+        if let d = inner["delta"] as? Data { m["delta"] = packDelta(delta: d) }
+        return m
+    }
+
+    /// A received message with a packed `summary` or `delta` unpacked: the
+    /// rest of the app only ever sees the JSON form.
+    static func unpacked(_ inner: JSON) throws -> JSON {
+        var m = inner
+        for key in ["summary", "delta"] {
+            guard let d = inner[key] as? Data, let first = d.first, first != UInt8(ascii: "{") else { continue }
+            m[key] = try unpackSync(bytes: d)
+        }
+        return m
+    }
+
     /// A `hello` or `finish` whose sender reads raw sealed frames.
     static func readsRaw(_ m: JSON) -> Bool { (m[rawKey] as? NSNumber)?.intValue == 1 }
 

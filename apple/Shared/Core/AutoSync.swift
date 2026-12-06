@@ -65,8 +65,8 @@ enum AutoSync {
             conn.sendAndClose(["t": "error", "reason": "handshake failed"])
             return nil
         }
-        let ch = SecureChannel(conn: conn, session: done.session, peerName: "auto", raw: Wire.readsRaw(hello))
-        try conn.send(["t": "finish", "finish": Wire.b64(done.finishMessage), Wire.rawKey: 1])
+        let ch = SecureChannel(conn: conn, session: done.session, peerName: "auto", raw: Wire.readsRaw(hello), packs: Wire.readsPacked(hello))
+        try conn.send(["t": "finish", "finish": Wire.b64(done.finishMessage), Wire.rawKey: 1, Wire.packKey: 1])
         return ch
     }
 }
@@ -1888,7 +1888,7 @@ final class AutoSyncGuest: @unchecked Sendable {
             }
             let responder = try SessionResponder(qr: qr, identity: ctx.identity, allowedPeers: pinned)
             try conn.send(["t": "hello", "sid": Wire.hex(info.sessionId), "response": Wire.b64(responder.response()),
-                           Wire.rawKey: 1])
+                           Wire.rawKey: 1, Wire.packKey: 1])
             let reply = try await withTimeout(15) { try await conn.receive() }
             guard reply.t == "finish" else {
                 Log.net("auto: host refused: \(reply["reason"] as? String ?? reply.t)")
@@ -1896,7 +1896,7 @@ final class AutoSyncGuest: @unchecked Sendable {
                 return Self.retryRefused
             }
             let ch = SecureChannel(conn: conn, session: try responder.complete(finishMessage: try reply.bytes("finish")),
-                                   peerName: "auto", raw: Wire.readsRaw(reply))
+                                   peerName: "auto", raw: Wire.readsRaw(reply), packs: Wire.readsPacked(reply))
             let host = ch.session.peerIdentity()
             // Already in a session with that device by the other way: one per pair.
             if isConnected(to: host) { ch.close(); return Self.recheck }

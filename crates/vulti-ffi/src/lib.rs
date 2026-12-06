@@ -4637,6 +4637,42 @@ impl VaultLog {
     }
 }
 
+/// `VaultLog.summary()` packed for the wire (docs/APP-PROTOCOL.md "Packed
+/// summaries and deltas"): about half the size. Sent only to a device that
+/// said it reads packed ones. Anything that cannot be packed comes back as
+/// it is.
+#[uniffi::export]
+pub fn pack_summary(summary: Vec<u8>) -> Vec<u8> {
+    from_blob::<vulti_core::sync::Summary>(&summary)
+        .ok()
+        .and_then(|s| s.pack())
+        .unwrap_or(summary)
+}
+
+/// A delta (`VaultLog.delta_for`, or one part of `delta_parts_for`) packed
+/// for the wire, as `pack_summary`.
+#[uniffi::export]
+pub fn pack_delta(delta: Vec<u8>) -> Vec<u8> {
+    from_blob::<vulti_core::sync::Delta>(&delta)
+        .ok()
+        .and_then(|d| d.pack())
+        .unwrap_or(delta)
+}
+
+/// A received summary or delta as `VaultLog` takes it: a packed one
+/// unpacked, anything else as it is. Throws for a packed one that is
+/// malformed.
+#[uniffi::export]
+pub fn unpack_sync(bytes: Vec<u8>) -> Result<Vec<u8>> {
+    match bytes.first() {
+        Some(&vulti_core::sync::PACKED_SUMMARY) => {
+            to_blob(&vulti_core::sync::Summary::unpack(&bytes)?)
+        }
+        Some(&vulti_core::sync::PACKED_DELTA) => to_blob(&vulti_core::sync::Delta::unpack(&bytes)?),
+        _ => Ok(bytes),
+    }
+}
+
 // --------------------------------------------------------------- quick tier
 
 /// Implemented by the app on top of the Secure Enclave (Apple) or the

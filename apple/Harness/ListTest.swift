@@ -144,6 +144,29 @@ enum ListTest {
         var forged = Data([0, 0, 0, UInt8(named.count)]); forged.append(named)
         check((try? Wire.parseRawPlain(forged)) == nil, "an attachment cannot replace a field")
         check((Wire.plainJSON(["t": "blob", "data": piece])["data"] as? String) == Wire.b64(piece), "the JSON form carries bytes as base64")
+        // Packed summaries and deltas: bytes for hex on the wire, the JSON form again on arrival.
+        let ids = (1...3).map { String(repeating: String(format: "%02x", $0), count: 32) }
+        let summary = try Wire.json(["records": [ids[0], ids[1]], "retired": [ids[2]]])
+        let sent = Wire.packed(["t": "summary", "summary": summary])
+        let onWire = try sent.bytes("summary")
+        check(onWire.first == 0xb1 && onWire.count == 1 + 4 + 64 + 4 + 32, "a packed summary is its ids as bytes (\(onWire.count))")
+        let came = try Wire.unpacked(try Wire.parseRawPlain(try Wire.rawPlain(sent)))
+        let cameSummary = try Wire.parse(try came.bytes("summary"))
+        check((cameSummary["records"] as? [String]) == [ids[0], ids[1]] && (cameSummary["retired"] as? [String]) == [ids[2]],
+              "and arrives as the summary it was")
+        let delta = try Wire.json(["records": ["0a0b0c"], "retired": [ids[0]: "b:" + ids[1]],
+                                   "batches": [ids[1]: ["ids": [ids[0]], "ec": "01", "pq": "0203"]]])
+        let sentDelta = try Wire.packed(["t": "delta", "delta": delta]).bytes("delta")
+        let cameDelta = try Wire.parse(try Wire.unpacked(["t": "delta", "delta": sentDelta]).bytes("delta"))
+        let wasDelta = try Wire.parse(delta)
+        check(sentDelta.first == 0xb2 && sentDelta.count < delta.count / 2
+              && NSDictionary(dictionary: cameDelta) == NSDictionary(dictionary: wasDelta), "a packed delta arrives as the delta it was")
+        let odd = try Wire.json(["records": ["xyz"], "retired": [String]()])
+        let oddSent = try Wire.packed(["t": "summary", "summary": odd]).bytes("summary")
+        check(oddSent == odd, "what cannot be packed goes as it is")
+        check((try? Wire.unpacked(["t": "summary", "summary": Data([0xb1, 0, 0])])) == nil, "a malformed packed summary is refused")
+        let plainCame = try Wire.unpacked(["t": "summary", "summary": summary]).bytes("summary")
+        check(plainCame == summary, "the JSON form is left as it came")
         try await recentUses()
     }
 

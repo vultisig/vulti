@@ -783,13 +783,13 @@ class Engine(
             // A fresh responder per attempt: complete() can only run once.
             val responder = SessionResponder(qr, identity, allowedPeers)
             c.setReadTimeout(config.helloTimeoutMs)
-            c.send(mapOf("t" to "hello", "sid" to sid, "response" to B64.encode(responder.response()), RawFrames.KEY to 1))
+            c.send(mapOf("t" to "hello", "sid" to sid, "response" to B64.encode(responder.response()), RawFrames.KEY to 1, RawFrames.PACK to 1))
             while (true) {
                 val reply = c.receive()
                 when (reply.type) {
                     "finish" -> {
                         val session = responder.complete(reply.bytes("finish"))
-                        c.peerReadsRaw = RawFrames.reads(reply)
+                        c.noteFinish(reply)
                         c.setReadTimeout(0)
                         return session
                     }

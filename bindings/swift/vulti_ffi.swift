@@ -12189,6 +12189,32 @@ public func ownIdentity(identity: IdentityKeyProvider)throws  -> Data  {
 })
 }
 /**
+ * A delta (`VaultLog.delta_for`, or one part of `delta_parts_for`) packed
+ * for the wire, as `pack_summary`.
+ */
+public func packDelta(delta: Data) -> Data  {
+    return try!  FfiConverterData.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_pack_delta(
+        FfiConverterData.lower(delta),uniffiCallStatus
+    )
+})
+}
+/**
+ * `VaultLog.summary()` packed for the wire (docs/APP-PROTOCOL.md "Packed
+ * summaries and deltas"): about half the size. Sent only to a device that
+ * said it reads packed ones. Anything that cannot be packed comes back as
+ * it is.
+ */
+public func packSummary(summary: Data) -> Data  {
+    return try!  FfiConverterData.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_pack_summary(
+        FfiConverterData.lower(summary),uniffiCallStatus
+    )
+})
+}
+/**
  * An authenticator app's export file: Aegis plain JSON, a 2FAS `.2fas`
  * backup, or text with one `otpauth://` link per line. An encrypted export
  * fails with a reason that says to export without a password; anything
@@ -12738,6 +12764,19 @@ public func totpJoin(mine: Totp, theirs: Totp)throws  -> Totp  {
 })
 }
 /**
+ * A received summary or delta as `VaultLog` takes it: a packed one
+ * unpacked, anything else as it is. Throws for a packed one that is
+ * malformed.
+ */
+public func unpackSync(bytes: Data)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_unpack_sync(
+        FfiConverterData.lower(bytes),uniffiCallStatus
+    )
+})
+}
+/**
  * "Used 23 times · mostly on iPhone": the detail's line, from `entry_usage`
  * and the devices' names (`VaultContents.devices`); `None` with no uses.
  * "mostly on" only with more than one device and one that has over half.
@@ -13076,6 +13115,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_own_identity() != 65303) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_func_pack_delta() != 64807) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_pack_summary() != 33205) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_func_parse_code_export() != 16908) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -13197,6 +13242,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_totp_join() != 34353) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_unpack_sync() != 45588) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_usage_line() != 33751) {

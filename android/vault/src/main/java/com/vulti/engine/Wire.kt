@@ -3,6 +3,10 @@
 package com.vulti.engine
 
 import uniffi.vulti_ffi.SecureSession
+import uniffi.vulti_ffi.VultiException
+import uniffi.vulti_ffi.packDelta
+import uniffi.vulti_ffi.packSummary
+import uniffi.vulti_ffi.unpackSync
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.EOFException
@@ -42,6 +46,37 @@ object RawFrames {
     const val ATTACHED = "_att"
 
     fun reads(m: JsonObject): Boolean = (m[KEY] as? Number)?.toInt() == 1
+
+    /** In `hello` and `finish`: this side reads packed summaries and deltas (APP-PROTOCOL.md "Packed summaries and deltas"). */
+    const val PACK = "pack"
+
+    fun readsPacked(m: JsonObject): Boolean = (m[PACK] as? Number)?.toInt() == 1
+
+    /**
+     * [inner] with its `summary` or `delta` packed (half the size: its ids,
+     * records and signatures as bytes, not hex), for a raw frame to a peer
+     * that reads them. What cannot be packed goes as it is.
+     */
+    fun packed(inner: JsonObject): JsonObject {
+        val s = inner["summary"] as? ByteArray
+        val d = inner["delta"] as? ByteArray
+        if (s == null && d == null) return inner
+        val m = LinkedHashMap(inner)
+        if (s != null) m["summary"] = packSummary(s)
+        if (d != null) m["delta"] = packDelta(d)
+        return m
+    }
+
+    /** A received message with a packed `summary` or `delta` unpacked: the rest of the engine only ever sees the JSON form. */
+    fun unpacked(inner: JsonObject): JsonObject {
+        var m = inner
+        for (key in listOf("summary", "delta")) {
+            val d = inner[key] as? ByteArray ?: continue
+            if (d.isEmpty() || d[0] == '{'.code.toByte()) continue
+            m = m + (key to try { unpackSync(d) } catch (e: VultiException) { throw ProtocolException("bad packed $key") })
+        }
+        return m
+    }
 
     /**
      * What a raw frame seals: the inner JSON's length (4 bytes, big-endian),
@@ -119,11 +154,20 @@ class FrameConnection(private val transport: Transport) : AutoCloseable {
 
     /** The other side said it reads raw sealed frames (its `hello` or `finish`): a [Channel] on this connection sends them. */
     @Volatile var peerReadsRaw = false
+    /** And packed summaries and deltas, which go only in raw frames. */
+    @Volatile var peerPacks = false
+
+    /** Guest: what the host's `finish` says it reads. */
+    fun noteFinish(finish: JsonObject) {
+        peerReadsRaw = RawFrames.reads(finish)
+        peerPacks = RawFrames.readsPacked(finish)
+    }
 
     /** Host: `finish` after the guest's [hello], which says whether it reads raw frames. */
     fun sendFinish(hello: JsonObject, finishMessage: ByteArray) {
         peerReadsRaw = RawFrames.reads(hello)
-        send(mapOf("t" to "finish", "finish" to B64.encode(finishMessage), RawFrames.KEY to 1))
+        peerPacks = RawFrames.readsPacked(hello)
+        send(mapOf("t" to "finish", "finish" to B64.encode(finishMessage), RawFrames.KEY to 1, RawFrames.PACK to 1))
     }
 
     /** A raw sealed frame: the mark, the length in three bytes, the ciphertext. */
@@ -277,7 +321,7 @@ class Channel(
             val m = extraOnNext?.let { inner + it } ?: inner
             extraOnNext = null
             if (conn.peerReadsRaw) {
-                conn.sendRaw(session.seal(RawFrames.plain(m)))
+                conn.sendRaw(session.seal(RawFrames.plain(if (conn.peerPacks) RawFrames.packed(m) else m)))
             } else {
                 val sealed = session.seal(Json.write(RawFrames.json(m)).toByteArray(Charsets.UTF_8))
                 conn.send(mapOf("t" to "s", "c" to B64.encode(sealed)))
@@ -292,7 +336,7 @@ class Channel(
             // Raw (the ciphertext came as it is) or the JSON form: both are read, whatever is sent.
             val wasRaw = frame["c"] is ByteArray
             val plain = session.open(frame.bytes("c"))
-            val inner = if (wasRaw) RawFrames.parse(plain) else try {
+            val inner = if (wasRaw) RawFrames.unpacked(RawFrames.parse(plain)) else try {
                 Json.parseObject(String(plain, Charsets.UTF_8))
             } catch (e: JsonException) {
                 throw ProtocolException("bad inner JSON")

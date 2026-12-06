@@ -168,6 +168,176 @@ impl Delta {
     }
 }
 
+// ---------------------------------------------------------------- packed
+//
+// A summary and a delta as bytes for the wire (docs/APP-PROTOCOL.md "Packed
+// summaries and deltas"). As JSON every id, record and signature is hex:
+// twice its size. Packed, each is its bytes. Packing loses nothing:
+// `unpack(pack(x)) == x`, and what cannot be packed without loss (an id
+// that is not 32 bytes of lowercase hex, a retirement that names no batch)
+// is not packed at all, and goes as JSON.
+
+/// First byte of a packed summary. JSON starts with `{`.
+pub const PACKED_SUMMARY: u8 = 0xb1;
+/// First byte of a packed delta.
+pub const PACKED_DELTA: u8 = 0xb2;
+
+/// `hex`'s bytes, if it is lowercase hex (so encoding them gives it back).
+fn unhex(hex: &str) -> Option<Vec<u8>> {
+    if hex.bytes().any(|b| b.is_ascii_uppercase()) {
+        return None;
+    }
+    hex::decode(hex).ok()
+}
+
+/// A record or batch id: 32 bytes as 64 characters of lowercase hex.
+fn id32(id: &str) -> Option<[u8; 32]> {
+    unhex(id)?.try_into().ok()
+}
+
+fn put_len(out: &mut Vec<u8>, n: usize) -> Option<()> {
+    out.extend_from_slice(&u32::try_from(n).ok()?.to_be_bytes());
+    Some(())
+}
+
+fn put_bytes(out: &mut Vec<u8>, hex: &str) -> Option<()> {
+    let bytes = unhex(hex)?;
+    put_len(out, bytes.len())?;
+    out.extend_from_slice(&bytes);
+    Some(())
+}
+
+/// Reads packed bytes; every read is checked against what is left.
+struct Packed<'a>(&'a [u8]);
+
+impl<'a> Packed<'a> {
+    fn take(&mut self, n: usize) -> Result<&'a [u8]> {
+        if n > self.0.len() {
+            return Err(Error::Malformed);
+        }
+        let (head, rest) = self.0.split_at(n);
+        self.0 = rest;
+        Ok(head)
+    }
+
+    fn len(&mut self) -> Result<usize> {
+        let b: [u8; 4] = self.take(4)?.try_into().map_err(|_| Error::Malformed)?;
+        Ok(u32::from_be_bytes(b) as usize)
+    }
+
+    fn id(&mut self) -> Result<String> {
+        Ok(hex::encode(self.take(32)?))
+    }
+
+    fn bytes(&mut self) -> Result<String> {
+        let n = self.len()?;
+        Ok(hex::encode(self.take(n)?))
+    }
+
+    fn end(&self) -> Result<()> {
+        if self.0.is_empty() {
+            Ok(())
+        } else {
+            Err(Error::Malformed)
+        }
+    }
+}
+
+impl Summary {
+    /// `PACKED_SUMMARY`, the count of records (4 bytes, big-endian) and
+    /// their ids (32 bytes each, in order), then the same for the retired.
+    /// `None`: an id is not 32 bytes of lowercase hex.
+    pub fn pack(&self) -> Option<Vec<u8>> {
+        let mut out = Vec::with_capacity(9 + 32 * (self.records.len() + self.retired.len()));
+        out.push(PACKED_SUMMARY);
+        for ids in [&self.records, &self.retired] {
+            put_len(&mut out, ids.len())?;
+            for id in ids {
+                out.extend_from_slice(&id32(id)?);
+            }
+        }
+        Some(out)
+    }
+
+    pub fn unpack(packed: &[u8]) -> Result<Self> {
+        let mut p = Packed(packed);
+        if p.take(1)? != [PACKED_SUMMARY] {
+            return Err(Error::Malformed);
+        }
+        let mut sets = [BTreeSet::new(), BTreeSet::new()];
+        for set in &mut sets {
+            for _ in 0..p.len()? {
+                set.insert(p.id()?);
+            }
+        }
+        p.end()?;
+        let [records, retired] = sets;
+        Ok(Summary { records, retired })
+    }
+}
+
+impl Delta {
+    /// `PACKED_DELTA`, then three lists, each a count (4 bytes, big-endian)
+    /// and its items: the records (a length, 4 bytes, and the record); the
+    /// retirements (the record's id and its batch's id, 32 bytes each); the
+    /// batches (its id, the count of its ids and the ids, then its two
+    /// signatures, each a length and the bytes). `None`: something in it
+    /// is not what that can hold.
+    pub fn pack(&self) -> Option<Vec<u8>> {
+        let mut out = Vec::with_capacity(
+            13 + self.records.iter().map(|r| 4 + r.len() / 2).sum::<usize>()
+                + 64 * self.retired.len(),
+        );
+        out.push(PACKED_DELTA);
+        put_len(&mut out, self.records.len())?;
+        for record in &self.records {
+            put_bytes(&mut out, record)?;
+        }
+        put_len(&mut out, self.retired.len())?;
+        for (id, value) in &self.retired {
+            out.extend_from_slice(&id32(id)?);
+            out.extend_from_slice(&id32(value.strip_prefix(IN_BATCH)?)?);
+        }
+        put_len(&mut out, self.batches.len())?;
+        for (b, batch) in &self.batches {
+            out.extend_from_slice(&id32(b)?);
+            put_len(&mut out, batch.ids.len())?;
+            for id in &batch.ids {
+                out.extend_from_slice(&id32(id)?);
+            }
+            put_bytes(&mut out, &batch.ec)?;
+            put_bytes(&mut out, &batch.pq)?;
+        }
+        Some(out)
+    }
+
+    pub fn unpack(packed: &[u8]) -> Result<Self> {
+        let mut p = Packed(packed);
+        if p.take(1)? != [PACKED_DELTA] {
+            return Err(Error::Malformed);
+        }
+        let mut delta = Delta::default();
+        for _ in 0..p.len()? {
+            delta.records.push(p.bytes()?);
+        }
+        for _ in 0..p.len()? {
+            let id = p.id()?;
+            delta.retired.insert(id, format!("{IN_BATCH}{}", p.id()?));
+        }
+        for _ in 0..p.len()? {
+            let b = p.id()?;
+            let mut ids = Vec::new();
+            for _ in 0..p.len()? {
+                ids.push(p.id()?);
+            }
+            let (ec, pq) = (p.bytes()?, p.bytes()?);
+            delta.batches.insert(b, Batch { ids, ec, pq });
+        }
+        p.end()?;
+        Ok(delta)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Applied {
     pub records_added: usize,
