@@ -813,6 +813,10 @@ internal fun ItemForm(key: Screen, old: Entry?, kindName: String, a: Actions, lo
     val isNote = kindName == "note"
     var title by rememberSaveable(key) { mutableStateOf(old?.item?.title ?: "") }
     var notes by rememberSaveable(key) { mutableStateOf(old?.notes ?: "") }
+    // A note's Text is Markdown, styled as it is typed, with the format bar (as on its own page).
+    var noteValue by rememberSaveable(key, stateSaver = androidx.compose.ui.text.input.TextFieldValue.Saver) {
+        mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(old?.notes ?: ""))
+    }
     val values = remember(key) {
         mutableStateMapOf<String, String>().apply {
             old?.item?.fields?.let { putAll(it - Items.PHOTOS) }
@@ -951,15 +955,37 @@ internal fun ItemForm(key: Screen, old: Entry?, kindName: String, a: Actions, lo
                     )
                 }
             }
-            OutlinedTextField(
+            if (isNote) NoteText(noteValue, { noteValue = it; notes = it.text }, a)
+            else OutlinedTextField(
                 value = notes, onValueChange = { notes = it },
-                label = { Text(if (isNote) "Text" else "Notes") },
-                minLines = if (isNote) 6 else 3, maxLines = if (isNote) 20 else 8, modifier = Modifier.fillMaxWidth(),
+                label = { Text("Notes") },
+                minLines = 3, maxLines = 8, modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             )
         }
     }
     gallery?.let { start -> if (shown.isNotEmpty()) PhotoGallery(shown, start.coerceIn(0, shown.size - 1), a) { gallery = null } }
+}
+
+/**
+ * A note's Text in the item form (the locked home's Add, a shared note's
+ * Edit): the note editor and its format bar, in an outlined box. No
+ * Picture: a locked save carries no files.
+ */
+@Composable
+private fun NoteText(value: androidx.compose.ui.text.input.TextFieldValue,
+                     onChange: (androidx.compose.ui.text.input.TextFieldValue) -> Unit, a: Actions) {
+    val c = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth()) {
+        Text("Text", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant,
+            modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
+        Column(Modifier.fillMaxWidth().border(1.dp, c.outline, RoundedCornerShape(4.dp))) {
+            com.vulti.notes.NoteEditor(value, onChange, emptyMap(), { a.openSite(it) },
+                Modifier.fillMaxWidth().heightIn(min = 144.dp).padding(horizontal = 16.dp, vertical = 12.dp))
+            HorizontalDivider(color = c.outlineVariant)
+            com.vulti.notes.NoteFormatBar(value, onChange, picture = null, Modifier.padding(horizontal = 4.dp))
+        }
+    }
 }
 
 /**
