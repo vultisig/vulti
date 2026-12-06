@@ -147,23 +147,4 @@ enum VaultsTest {
               "Delete vault removes the slot and the main marker; a decoy keeps the slot count")
         check(try mac.load("main") != nil, "the other vault is still there")
     }
-
-    static func legacy() async throws {
-        print("-- a vault stored by the earlier version moves into a slot")
-        let old = Device("Old")
-        let v = try mac.load("main")!
-        try FileManager.default.createDirectory(at: old.dir, withIntermediateDirectories: true)
-        try JSONSerialization.data(withJSONObject: Wire.idMap(v.roster)).write(to: old.dir.appendingPathComponent("roster.json"))
-        try v.vault.toBytes().write(to: old.dir.appendingPathComponent("vault.json"))
-        try v.log.toBytes().write(to: old.dir.appendingPathComponent("log.json"))
-        try old.store.secrets.set("keyshare", try v.share.toBytes())
-        check(try old.load("main") == nil, "before the move there is no slot")
-        old.store.migrateLegacy(key: old.key.provider(AuthGrant(context: nil)))
-        let moved = try old.load("main")
-        check(try moved?.log.toBytes() == v.log.toBytes() && moved?.roster == v.roster && old.store.isMain(v.vault),
-              "it becomes the vault \"main\" and the main vault")
-        check(old.store.secrets.get("keyshare") == nil
-              && !FileManager.default.fileExists(atPath: old.dir.appendingPathComponent("vault.json").path),
-              "the key share and the plain files are gone")
-    }
 }

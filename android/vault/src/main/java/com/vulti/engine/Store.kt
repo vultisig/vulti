@@ -522,9 +522,6 @@ internal object HeldLog {
 /** The vault mark: the first 8 bytes of SHA-256(`Vault.toBytes()`) as 16 lowercase hex characters. */
 fun vaultMark(vault: ByteArray): String = hex(Vaults.inboxMark(vault))
 
-/** A single-vault install from before slots existed (migrated at the first approval). */
-class LegacyVault(val share: ByteArray, val roster: Map<Int, ByteArray>, val vault: ByteArray, val log: ByteArray)
-
 /** The files. Implementations only move bytes: what they mean is decided in [Vaults]. */
 interface DeviceStore {
     fun hasSlots(): Boolean
@@ -622,9 +619,6 @@ interface DeviceStore {
      */
     fun loadOwnerKeys(): ByteArray? = null
     fun saveOwnerKeys(bytes: ByteArray?) {}
-    /** Which key built the quick store ([shared]: the shared logins' one): `Vaults.keyId` of its public half, or null (before this). */
-    fun loadStoreKeyId(shared: Boolean): String? = null
-    fun saveStoreKeyId(shared: Boolean, id: String?) {}
     /** The done list beside the main vault ([Vaults.inboxDone]): hashes of saves known to be in it. Null: none. */
     fun loadInboxDone(): ByteArray? = null
     fun saveInboxDone(bytes: ByteArray?) {}
@@ -710,11 +704,6 @@ interface DeviceStore {
     fun deleteBlob(id: String)
     /** Remove every blob. */
     fun deleteAllBlobs()
-
-    /** The old single vault's public `Vault.toBytes()`, or null when there is none. */
-    fun legacyVault(): ByteArray? = null
-    fun loadLegacy(): LegacyVault? = null
-    fun deleteLegacy() {}
 }
 
 /**
@@ -1021,7 +1010,6 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
             files.saveInboxDone(null)
             files.savePeers(null)
             files.inbox().keys.forEach { files.removeInbox(it) }
-            files.deleteLegacy()
             // What someone shared is not a vault of this device's: it stays.
             files.inbox().forEach { (id, item) -> if (!isShared(item)) files.removeInbox(id) }
         }
@@ -1061,19 +1049,19 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
 
     /**
      * `Vault.toBytes()` of the vault that Get, Add, Fill and Save use while
-     * locked, or null. A vault from before slots existed counts until it is migrated.
+     * locked, or null.
      */
-    fun mainVault(): ByteArray? = files.loadMain() ?: files.legacyVault()
+    fun mainVault(): ByteArray? = files.loadMain()
 
     fun hasMain(): Boolean = mainVault() != null
 
     /**
-     * Known to hold no vault: it never had one (no slots yet, no old vault),
+     * Known to hold no vault: it never had one (no slots yet),
      * or its main vault was deleted here. The locked home then shows only Scan
      * and Add vault: there is nothing to unlock. Not a secret: a device with a
      * vault shows Get, and one with none says "No vault on this device" anyway.
      */
-    fun hasNoVault(): Boolean = files.noVaultMark() || (!files.hasSlots() && files.legacyVault() == null)
+    fun hasNoVault(): Boolean = files.noVaultMark() || !files.hasSlots()
 
     fun isMain(vault: ByteArray): Boolean = mainVault()?.contentEquals(vault) == true
 
@@ -1582,10 +1570,6 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
 
     /** The quick keys of the main vault's other devices this device has heard, oldest first. */
     fun peerKeys(): List<ByteArray> = synchronized(files) { readPeers() }
-
-    /** Which key built the quick store (QuickTier: read with that key until the next rebuild). */
-    fun storeKeyId(shared: Boolean): String? = synchronized(files) { files.loadStoreKeyId(shared) }
-    fun saveStoreKeyId(shared: Boolean, id: String) = synchronized(files) { files.saveStoreKeyId(shared, id) }
 
     private fun readPeers(): List<ByteArray> = try {
         files.loadPeers()?.let { b ->
@@ -2172,29 +2156,6 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
     fun ownSaveIds(): Set<String> = synchronized(files) {
         val meta = files.inboxMeta()
         files.inbox().keys.filterTo(HashSet()) { meta[it]?.let { m -> InboxMeta.from(m) }?.carried != true }
-    }
-
-    // ---------------------------------------------------------------- legacy
-
-    /**
-     * A vault stored before slots existed moves into the slot for the default
-     * name and becomes the main vault (its quick store stays as it is). One
-     * device-key operation, so call it right after an approval.
-     */
-    fun migrateLegacy() {
-        val old = files.loadLegacy() ?: return
-        val slot = slot(defaultVaultName())
-        try {
-            synchronized(files) {
-                // Never the case in practice: this runs before anything else can fill that slot.
-                if (slot.state?.vault?.contentEquals(old.vault) == false) return
-                if (slot.state == null) slot.save(VaultState(old.share, old.roster, old.vault, old.log))
-                files.saveMain(old.vault)
-                files.deleteLegacy()
-            }
-        } finally {
-            slot.close()
-        }
     }
 
     companion object {

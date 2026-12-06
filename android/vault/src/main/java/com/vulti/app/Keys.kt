@@ -2,8 +2,6 @@
 // - the device identity (P-256 signing key, no user authentication: the app
 //   asks before it answers a session), and the AES-256-GCM key that wraps the
 //   seed of its post-quantum half (ML-DSA-65, a software key; same policy);
-// - the AES key that wrapped the stored key share before vaults moved into
-//   slots (only read now, to migrate such a vault, then deleted);
 // - the quick-tier key (P-256 key agreement, requires biometrics or the device
 //   credential; see QuickKey for the exact guarantee).
 // All prefer StrongBox and fall back to the TEE when the phone has no
@@ -43,7 +41,6 @@ import javax.crypto.spec.GCMParameterSpec
 private const val KEYSTORE = "AndroidKeyStore"
 private const val IDENTITY_ALIAS = "vulti-identity"
 private const val IDENTITY_PQ_ALIAS = "vulti-identity-pq"
-private const val SHARE_KEY_ALIAS = "vulti-share-key"
 private const val QUICK_ALIAS = "vulti-quick"
 private const val QUICK_TEE_ALIAS = "vulti-quick-tee"
 
@@ -178,22 +175,6 @@ class KeystoreIdentity private constructor(
 }
 
 /**
- * The AES-256-GCM key that wrapped the key share of the single vault of
- * earlier versions (12-byte IV || ciphertext+tag). A key share now lives only
- * in its vault's slot blob, so this is used once, to migrate, and then deleted.
- */
-object ShareKey {
-    fun open(sealed: ByteArray): ByteArray {
-        val key = keyStore().getKey(SHARE_KEY_ALIAS, null) as? SecretKey ?: throw java.io.IOException("no share key")
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, sealed, 0, 12))
-        return cipher.doFinal(sealed, 12, sealed.size - 12)
-    }
-
-    fun delete() = keyStore().deleteEntry(SHARE_KEY_ALIAS)
-}
-
-/**
  * A P-256 key-agreement device key in the Android keystore, usable only for
  * [WINDOW_S] seconds after the user authenticates with a strong biometric or
  * the device credential
@@ -285,7 +266,7 @@ fun keyStorage(): KeyLevel = try {
     val ks = keyStore()
     QuickKey.ensure()
     SlotKey.ensure()
-    listOf(IDENTITY_ALIAS, IDENTITY_PQ_ALIAS, SHARE_KEY_ALIAS, QUICK_ALIAS, QUICK_TEE_ALIAS)
+    listOf(IDENTITY_ALIAS, IDENTITY_PQ_ALIAS, QUICK_ALIAS, QUICK_TEE_ALIAS)
         .mapNotNull { ks.getKey(it, null) }
         .map(::levelOf)
         .maxByOrNull { it.ordinal } ?: KeyLevel.SOFTWARE

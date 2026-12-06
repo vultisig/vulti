@@ -2584,7 +2584,6 @@ class Engine(
                 val store = buildShared(q, pkg.logins)
                 if (moving) vaults.leave()
                 vaults.acceptShare(pkg, sealed, store, own)
-                q.markBuilt(shared = true)
             }
             // The share code's tailcat address: automatic sync dials it from any network (vulti-agent on a server).
             Tailcat.parse(tailcat)?.let { try { vaults.rememberMemberTc(ch.session.peerIdentity(), it) } catch (_: Exception) {} }

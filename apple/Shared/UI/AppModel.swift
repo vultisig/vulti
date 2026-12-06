@@ -721,12 +721,8 @@ final class AppModel: ObservableObject {
         let store = self.store
         do {
             let found = try await Task.detached {
-                let provider = key.provider(grant)
-                store.migrateLegacy(key: provider)
-                return (grant, try store.find(name: name, key: provider))
+                (grant, try store.find(name: name, key: key.provider(grant)))
             }.value
-            // Moving an earlier vault into its slot makes it the main vault.
-            hasMain = store.hasMain; noVault = store.hasNoVault
             return found
         } catch {
             grant.invalidate()

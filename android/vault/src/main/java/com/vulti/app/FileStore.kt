@@ -24,7 +24,6 @@ import android.content.Context
 import com.vulti.engine.B64
 import com.vulti.engine.DeviceStore
 import com.vulti.engine.Json
-import com.vulti.engine.LegacyVault
 import com.vulti.engine.hex
 import com.vulti.engine.obj
 import java.io.File
@@ -66,10 +65,6 @@ class FileStore(context: Context) : DeviceStore {
     private val tailcatFile = File(dir, "tailcat.json")
 
     // The single vault of earlier versions; state.json was its commit marker.
-    private val oldState = File(dir, "state.json")
-    private val oldVault = File(dir, "vault.bin")
-    private val oldLog = File(dir, "log.bin")
-    private val oldShare = File(dir, "share.enc")
 
     /** An inbox item's unsynced note: the item's name with this after it. */
     private val NOTE = ".note"
@@ -315,9 +310,6 @@ class FileStore(context: Context) : DeviceStore {
 
     @Synchronized
     override fun saveOwnerKeys(bytes: ByteArray?) = put(ownerKeysFile, bytes)
-    private fun storeKeyFile(shared: Boolean) = File(dir, if (shared) "shared-quick.keyid" else "quick.keyid")
-    override fun loadStoreKeyId(shared: Boolean): String? = storeKeyFile(shared).takeIf { it.isFile }?.readText()?.trim()
-    override fun saveStoreKeyId(shared: Boolean, id: String?) = put(storeKeyFile(shared), id?.toByteArray())
 
     @Synchronized
     override fun inboxMeta(): Map<String, ByteArray> =
@@ -396,25 +388,5 @@ class FileStore(context: Context) : DeviceStore {
                 if (head != null && com.vulti.engine.Vaults.isUnsynced(head, main)) f.lastModified() else null
             }
         }
-    }
-
-    @Synchronized
-    override fun legacyVault(): ByteArray? = if (oldState.exists()) oldVault.readBytes() else null
-
-    @Synchronized
-    override fun loadLegacy(): LegacyVault? {
-        if (!oldState.exists()) return null
-        val s = Json.parseObject(oldState.readText())
-        val roster = s.obj("roster").map { (k, v) -> k.toInt() to B64.decode(v as String) }.toMap()
-        return LegacyVault(ShareKey.open(oldShare.readBytes()), roster, oldVault.readBytes(), oldLog.readBytes())
-    }
-
-    @Synchronized
-    override fun deleteLegacy() {
-        oldState.delete() // first: without it the rest is not a vault
-        oldShare.delete()
-        oldVault.delete()
-        oldLog.delete()
-        ShareKey.delete()
     }
 }

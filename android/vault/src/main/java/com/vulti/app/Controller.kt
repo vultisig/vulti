@@ -299,9 +299,7 @@ class Controller private constructor(context: Context) {
             save = { throttlePrefs.edit().putString("get", it).commit() },
             clock = { android.os.SystemClock.elapsedRealtime() / 1000.0 }),
         // A device package from automatic sync, and a locked save's unsynced note, are sealed to the quick key's public half.
-        publicKey = QuickKey::publicKey,
-        // Stores built before the quick key moved out of StrongBox were sealed with the slot key.
-        legacyKey = SlotKey, legacyPublic = SlotKey::publicKey)
+        publicKey = QuickKey::publicKey)
 
     @Volatile private var engine: Engine? = null
     @Volatile private var hasMainCache: Boolean? = null
@@ -1798,8 +1796,6 @@ class Controller private constructor(context: Context) {
         qrRunning(true)
         onWorker {
             val outcome = try {
-                // A vault from before slots existed moves into its slot under this same approval.
-                try { vaults.migrateLegacy() } catch (e: Exception) { Log.w(TAG, "migrate: ${e::class.java.simpleName}") }
                 val at = vaults.locate(vaultName)
                 val e = newEngine()
                 engine = e

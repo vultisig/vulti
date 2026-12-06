@@ -86,7 +86,6 @@ class MemoryStore : DeviceStore {
     @Volatile var quick: ByteArray? = null
     @Volatile var quickWrites = 0
     private val items = LinkedHashMap<String, ByteArray>()
-    @Volatile var legacy: LegacyVault? = null
     private var next = 0
 
     val slotCount: Int @Synchronized get() = slots?.size ?: 0
@@ -193,9 +192,6 @@ class MemoryStore : DeviceStore {
     @Volatile var lockedRecent: ByteArray? = null
     override fun loadLockedRecent() = lockedRecent
     override fun saveLockedRecent(bytes: ByteArray?) { lockedRecent = bytes }
-    override fun legacyVault() = legacy?.vault
-    override fun loadLegacy() = legacy
-    override fun deleteLegacy() { legacy = null }
 
     /** The blobs directory. */
     val blobs = ConcurrentHashMap<String, ByteArray>()

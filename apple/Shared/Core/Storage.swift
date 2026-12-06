@@ -881,42 +881,4 @@ final class VaultStore: @unchecked Sendable {
         try? FileManager.default.removeItem(at: main.activityURL)
         try? FileManager.default.removeItem(at: main.usesURL)
     }
-
-    // MARK: vaults stored before slots existed
-
-    private static let legacyShare = "keyshare"
-    private var legacyFiles: [URL] {
-        ["roster.json", "vault.json", "log.json", "names.json"].map { dir.appendingPathComponent($0) }
-    }
-
-    /// The single vault of an earlier version becomes the vault "main" (and
-    /// the main vault, whose quick store is already in place). One
-    /// device-key operation; call under a user check, before a lookup.
-    func migrateLegacy(key: DeviceKeyProvider) {
-        guard let shareBytes = secrets.get(Self.legacyShare),
-              let rosterData = try? Data(contentsOf: legacyFiles[0]),
-              let vaultData = try? Data(contentsOf: legacyFiles[1]) else { return }
-        do {
-            let name = defaultVaultName()
-            let slot = try slot(name: name, key: key)
-            if try load(slot, name: name) == nil {
-                let share = try KeyShare.fromBytes(bytes: shareBytes)
-                let names = (try? Data(contentsOf: legacyFiles[3]))
-                    .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] } ?? [:]
-                let v = StoredVault(
-                    name: name, slot: slot, deviceId: share.deviceId(),
-                    roster: try Wire.parseIdMap(try JSONSerialization.jsonObject(with: rosterData), field: "roster"),
-                    vault: try Vault.fromBytes(bytes: vaultData), share: share,
-                    log: (try? Data(contentsOf: legacyFiles[2])).flatMap { try? VaultLog.fromBytes(bytes: $0) } ?? VaultLog(),
-                    names: NameBook(Dictionary(uniqueKeysWithValues: names.compactMap { k, n in UInt8(k).map { ($0, n) } })))
-                try save(v)
-                if !hasMain { try main.publish(v.vault) }
-            }
-            secrets.delete(Self.legacyShare)
-            legacyFiles.forEach { try? FileManager.default.removeItem(at: $0) }
-            Log.net("storage: moved the earlier vault into a slot")
-        } catch {
-            Log.net("storage: could not move the earlier vault: \(error)")
-        }
-    }
 }

@@ -443,22 +443,6 @@ fun vaultsTest(net: LocalNet, a: Device, b: Device) {
     val hub4 = net.hub("New Mac")
     check(setupVault(hub4, b, Device("Pixel G", net), "fresh") && b.store.slotCount == slotsB + 2 &&
         b.vaults.isMain(hub4.vault.toBytes()), "delete: afterwards the phone can be set up with a new vault, which becomes its main vault")
-
-    // ---- a vault stored before slots existed ----
-    val old = Device("Old Pixel", net)
-    val st = a.stored("main")!!
-    old.store.legacy = LegacyVault(st.share, st.roster, st.vault, st.log)
-    old.store.quick = a.store.quick
-    check(old.vaults.isMain(st.vault) && old.store.main == null, "legacy: the old single vault serves Get and Add before it is migrated")
-    val before = old.store.slotCount
-    old.biometrics()
-    old.vaults.migrateLegacy()
-    val moved = old.stored("main")
-    check(moved != null && moved.vault.contentEquals(st.vault) && moved.share.contentEquals(st.share) && old.store.legacy == null &&
-        old.store.slotCount == before + 1, "legacy: the first approval moves it into the slot for \"main\" and removes the old files")
-    check(old.vaults.isMain(st.vault) && old.store.main != null && old.store.quick === a.store.quick, "legacy: it is the main vault and keeps its quick store")
-    old.vaults.migrateLegacy()
-    check(old.store.slotCount == before + 1, "legacy: nothing more to migrate afterwards")
 }
 
 // ------------------------------------------------------------- emergency key
