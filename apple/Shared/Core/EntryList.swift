@@ -67,6 +67,12 @@ enum EntryFilter: String, CaseIterable, Identifiable, Sendable {
 
 enum EntryList {
     /// A retired login's tag in the list: "retired 3 Dec 2026".
+    /// `e` as if not retired (its kind, for a pill's own set).
+    static func unretired(_ e: Entry) -> Entry {
+        guard e.retiredAt != 0 else { return e }
+        var c = e; c.retiredAt = 0; return c
+    }
+
     static func retiredTag(_ at: UInt64) -> String {
         "retired " + Date(timeIntervalSince1970: TimeInterval(at)).formatted(date: .abbreviated, time: .omitted)
     }
@@ -104,9 +110,15 @@ enum EntryList {
     /// order. Ties fall back to name order; a file's name is its label, an
     /// item's its title. Retired logins only with sort Retired, and then
     /// nothing else, whatever the filter.
-    static func visible(_ entries: [Entry], query: String, sort: EntrySort, filter: EntryFilter = .all) -> [Entry] {
+    /// `only`: a pill's own set (the decoy's ids); inside it a retired login is
+    /// listed by its kind like any other ("Use retired logins as decoy").
+    static func visible(_ entries: [Entry], query: String, sort: EntrySort, filter: EntryFilter = .all,
+                        only: Set<String>? = nil) -> [Entry] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        let kind = sort == .retired ? entries.filter { $0.retiredAt != 0 } : entries.filter(filter.matches)
+        let pool = only.map { ids in entries.filter { ids.contains($0.id) } } ?? entries
+        let kind = sort == .retired ? pool.filter { $0.retiredAt != 0 }
+            : only != nil ? pool.filter { filter.matches(EntryList.unretired($0)) }
+            : pool.filter(filter.matches)
         let matching = q.isEmpty ? kind : kind.filter {
             Sites.rootName($0.host).contains(q) || (q.contains(".") && Sites.shown($0.host).lowercased().hasPrefix(q)) || $0.username.lowercased().contains(q) || $0.notes.lowercased().contains(q)
                 || ($0.file.map { $0.label.lowercased().contains(q) || $0.name.lowercased().contains(q) } ?? false)

@@ -92,8 +92,11 @@ screen says which of the two is open.
   chosen, as ordinary logins (in its list, no retired pill; Get held finds
   them), so the decoy fills itself as logins are retired. It is saved in
   the vault and syncs; off takes out the retired logins that were not
-  chosen. While it is on, a retired login has the "decoy" pill, and its
-  **Show in decoy** (on) and Add / Remove from decoy are disabled, as
+  chosen. While it is on, the real vault's `decoy` segment lists the
+  retired logins too (by kind and search like the rest, each with its
+  "retired <date>" and "decoy" pills; the only list besides sort Retired
+  that shows them), and each has its
+  **Show in decoy** (on) and Add / Remove from decoy disabled, as
   "Shared" is under "Share all logins". The decoy vault's own Settings has
   the same switch, on its own state.
 - Inside the decoy vault all of this is present and works on what the decoy

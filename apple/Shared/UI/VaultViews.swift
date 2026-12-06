@@ -85,7 +85,10 @@ struct VaultList: View {
         case .decoy: model.decoyIds
         case .withMe: []
         }
-        return model.contents.entries.filter { FileTree.folder($0) == nil && f.matches($0) && (ids?.contains($0.id) ?? true) }.count
+        // Inside a pill's set a retired login counts by its kind (the decoy shows it).
+        return model.contents.entries.filter { e in
+            FileTree.folder(e) == nil && (ids.map { $0.contains(e.id) && f.matches(EntryList.unretired(e)) } ?? f.matches(e))
+        }.count
     }
     private var visible: [Entry] { list.visible }
 
@@ -104,7 +107,8 @@ struct VaultList: View {
             let shown: [Entry] = switch pill {
             case .all: all
             case .shared: all.filter { model.sharedIds.contains($0.id) }
-            case .decoy: all.filter { model.decoyIds.contains($0.id) }
+            // With "Use retired logins as decoy" the decoy's retired logins are listed here too.
+            case .decoy: EntryList.visible(entries, query: query, sort: sort, filter: hasFiles ? filter : .all, only: model.decoyIds)
             case .withMe: []
             }
             let sections = sectioned ? EntryList.sections(shown) : []

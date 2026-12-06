@@ -167,6 +167,12 @@ enum DecoyTest {
                   && DecoyOps.shows([picked, old], on).map(\.id) == [picked.id, old.id]
                   && DecoyOps.shows([picked, old], on).allSatisfy { $0.retiredAt == 0 },
                   "off: the chosen login; on: the retired one too, in use in the decoy")
+            let both: Set<String> = [picked.id, old.id]
+            check(Set(EntryList.visible([picked, old], query: "", sort: .name, only: both).map(\.id)) == both
+                  && Set(EntryList.visible([picked, old], query: "", sort: .name, filter: .passwords, only: both).map(\.id)) == both
+                  && EntryList.visible([picked, old], query: "shop", sort: .name, only: both).map(\.id) == [old.id]
+                  && EntryList.visible([picked, old], query: "", sort: .name).map(\.id) == [picked.id],
+                  "the list's decoy tab shows the retired login (by kind and search too); the vault's list still does not")
             let dir = tmp.appendingPathComponent("decoy-retired", isDirectory: true)
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let tier = QuickTier(url: dir.appendingPathComponent("quick.bin"), key: SoftwareQuickKey(), auth: CountingAuth())

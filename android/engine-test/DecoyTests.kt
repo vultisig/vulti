@@ -349,6 +349,12 @@ fun retiredDecoyTest(net: LocalNet) {
     check(eventually { b.vault!!.decoyRetired() && decoyShows(hub, b)?.map { it.id }?.toSet() == setOf(picked.id, old.id) },
         "retired decoy: the setting syncs, and the linked phone's decoy shows the same")
     check((a.entry(old.id)?.retiredAt ?: 0u) > 0u, "retired decoy: in the real vault it stays retired")
+    val ids = a.vault!!.decoyIds()
+    check(visibleEntries(a.entries(), "", Sort.NAME, Kind.ALL, ids).map { it.id }.toSet() == setOf(picked.id, old.id) &&
+        visibleEntries(a.entries(), "", Sort.NAME, Kind.PASSWORDS, ids).map { it.id }.toSet() == setOf(picked.id, old.id) &&
+        visibleEntries(a.entries(), "shop", Sort.NAME, Kind.ALL, ids).map { it.id } == listOf(old.id) &&
+        visibleEntries(a.entries(), "", Sort.NAME).none { it.id == old.id },
+        "retired decoy: the list's decoy tab shows the retired login (by kind and search too); the vault's list still does not")
 
     // Get held finds it; Get does not.
     a.rebuildQuick()

@@ -118,12 +118,17 @@ private val byName = compareBy<Entry>({ nameOf(it) }, { it.username.lowercase() 
  * kind, fields that are not secret and notes; case-insensitive.
  * [only]: the "decoy" segment of the filter pill, the ids that are in the
  * decoy; null shows everything. Search, sort and kind apply within either.
- * Retired logins only with [Sort.RETIRED], and then nothing else, whatever [kind].
+ * Retired logins only with [Sort.RETIRED], and then nothing else, whatever [kind];
+ * and in [only] (the decoy shows them with "Use retired logins as decoy").
  */
 fun visibleEntries(entries: List<Entry>, query: String, sort: Sort, kind: Kind = Kind.ALL, only: Set<String>? = null): List<Entry> {
     val q = query.trim().lowercase()
     val shown = if (only == null) entries else entries.filter { it.id in only }
-    val ofKind = if (sort == Sort.RETIRED) shown.filter { it.retiredAt > 0uL } else shown.filter(kind::matches)
+    // In a pill's own set (the decoy's, with "Use retired logins as decoy") a retired login
+    // is listed by its kind like any other: that is what the decoy shows.
+    val ofKind = if (sort == Sort.RETIRED) shown.filter { it.retiredAt > 0uL }
+        else if (only != null) shown.filter { kind.matches(if (it.retiredAt > 0uL) it.copy(retiredAt = 0uL) else it) }
+        else shown.filter(kind::matches)
     val matching = if (q.isEmpty()) ofKind else ofKind.filter { e ->
         val f = e.file
         val item = e.item
