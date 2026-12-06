@@ -572,7 +572,8 @@ answer once a device has a vault.
   with the name from the QR, so a wrong name opens the decoy on both.
 - **State.** `VaultContents.decoy` of the real vault is its `DecoyState`:
   the decoy `Vault` bytes, `ids` (the entries chosen for it, "Show in
-  decoy"), `retired` (Settings, "Use retired logins as decoy") and `shown`,
+  decoy"), `retired` (Settings, "Use retired logins as decoy"; on unless the record
+  says `false`) and `shown`,
   which `reconcile` fills: `ids`, then, with `retired`, every retired login
   (SPEC.md 6.28) that is not a file. Everything the decoy is made of reads
   `shown`; "Show in decoy" changes `ids` only. It is
@@ -590,7 +591,10 @@ answer once a device has a vault.
   3. `openDecoy(...).mirror(decoyVault, decoyLog, wanted, now)` with
      `wanted` = the real entries whose ids are in `contents.decoy.shown`, each
      with `retiredAt` 0 (a retired login is in use in the decoy). If it
-     returns true, save the decoy slot.
+     returns true, save the decoy slot. An entry taken out and put back
+     within a second or two (Remove, then Add to decoy; the setting off and
+     on) comes back: `mirror` writes it again with a time past its own
+     deletion marker.
   4. Its activity, and the activity box's decoy key (see "Activity").
   Files are never in the decoy (`mirror` skips them); items are, like
   logins. No password history: every decoy copy has an empty

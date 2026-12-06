@@ -5258,7 +5258,8 @@ public struct DecoyState: Equatable, Hashable {
     public var updatedAt: UInt64
     /**
      * Settings, "Use retired logins as decoy": the decoy vault also shows
-     * every retired login (SPEC.md 6.12), as a login in use there.
+     * every retired login (SPEC.md 6.12), as a login in use there. On by
+     * default.
      */
     public var retired: Bool
     /**
@@ -5281,8 +5282,9 @@ public struct DecoyState: Equatable, Hashable {
          */ids: [String], createdAt: UInt64, updatedAt: UInt64, 
         /**
          * Settings, "Use retired logins as decoy": the decoy vault also shows
-         * every retired login (SPEC.md 6.12), as a login in use there.
-         */retired: Bool = false, 
+         * every retired login (SPEC.md 6.12), as a login in use there. On by
+         * default.
+         */retired: Bool = true, 
         /**
          * What the decoy vault shows: `ids`, then, with `retired`, every
          * retired login. Read only (`reconcile` fills it; `decoy_entry`

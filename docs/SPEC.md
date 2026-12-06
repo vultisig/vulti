@@ -1174,8 +1174,9 @@ real vault; every other name opens the decoy, through the same unlock.
   the chosen entries into its decoy vault whenever the real vault is
   unlocked there. Files are not copied; items (6.16) are.
 - **Retired logins as decoy.** The record also carries `retired`
-  (Settings, "Use retired logins as decoy"; absent means off). With it on,
-  the decoy shows every retired login (6.28) besides the chosen entries
+  (Settings, "Use retired logins as decoy"; on unless the record says
+  `false`, so a new vault and a record from before the setting start on).
+  With it on, the decoy shows every retired login (6.28) besides the chosen entries
   (`DecoyState.shown`), each copied with `retired_at` 0, so in the decoy it
   is a login in use: its list, Get held and its activity marks have it.
   Turning it off takes out those that were not chosen. A login retired

@@ -2394,9 +2394,12 @@ impl UnlockedVault {
     ) -> Result<bool> {
         let mut log = log.lock();
         let mut changed = false;
-        // A second pass repairs a re-added entry that tied with its own
-        // earlier deletion marker.
-        for pass in 0..2u64 {
+        // Later passes repair a re-added entry that tied with, or lost to, its
+        // own earlier deletion marker. A marker is at most 2 seconds ahead of
+        // `now` (a copy re-added on a repair pass, then deleted in the same
+        // second: `updated_at + 1`), so the fourth pass always wins; a pass
+        // that writes nothing ends it.
+        for pass in 0..4u64 {
             let now = now + pass;
             // The decoy vault's own decoy record (what makes it look like any
             // vault) is not a copy of anything and is left alone.
@@ -2490,7 +2493,7 @@ impl UnlockedVault {
             changed = true;
         }
         if changed {
-            self.0.reconcile(&vault.0, &mut log, now + 2, &mut OsRng)?;
+            self.0.reconcile(&vault.0, &mut log, now + 4, &mut OsRng)?;
         }
         Ok(changed)
     }
@@ -3191,9 +3194,18 @@ struct DecoyNote {
     #[serde(with = "hex_bytes")]
     vault: Vec<u8>,
     ids: Vec<String>,
-    /// "Use retired logins as decoy". Absent in records from before it.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    /// "Use retired logins as decoy": on unless the record says `false`, so
+    /// a record from before the setting reads as on, as a new one starts.
+    #[serde(default = "decoy_retired_default", skip_serializing_if = "is_on")]
     retired: bool,
+}
+
+fn decoy_retired_default() -> bool {
+    true
+}
+
+fn is_on(b: &bool) -> bool {
+    *b
 }
 
 mod hex_bytes {
@@ -3220,8 +3232,9 @@ pub struct DecoyState {
     pub created_at: u64,
     pub updated_at: u64,
     /// Settings, "Use retired logins as decoy": the decoy vault also shows
-    /// every retired login (SPEC.md 6.12), as a login in use there.
-    #[uniffi(default = false)]
+    /// every retired login (SPEC.md 6.12), as a login in use there. On by
+    /// default.
+    #[uniffi(default = true)]
     pub retired: bool,
     /// What the decoy vault shows: `ids`, then, with `retired`, every
     /// retired login. Read only (`reconcile` fills it; `decoy_entry`
@@ -5908,16 +5921,18 @@ mod decoy_note_tests {
     }
 
     #[test]
-    fn use_retired_logins_as_decoy_is_kept_in_the_record_and_shown_is_not() {
+    fn use_retired_logins_as_decoy_is_on_by_default_kept_in_the_record_and_shown_is_not() {
         let on = decoy_entry(state(true)).unwrap();
         assert!(note(&on).retired);
         assert_eq!(note(&on).ids, vec!["a".to_string()]);
         assert!(!on.notes.contains("\"r\""));
-        // Off writes the record as before the setting existed.
+        // On is the default: written as before the setting existed.
+        assert!(!on.notes.contains("retired"));
+        // Off is written out, and reads back as off.
         let off = decoy_entry(state(false)).unwrap();
-        assert!(!off.notes.contains("retired"));
-        // A record from before the setting reads as off.
+        assert!(off.notes.contains("\"retired\":false") && !note(&off).retired);
+        // A record from before the setting reads as on.
         let old: DecoyNote = serde_json::from_str(r#"{"vault":"0102","ids":["a"]}"#).unwrap();
-        assert!(!old.retired);
+        assert!(old.retired);
     }
 }

@@ -161,8 +161,9 @@ enum DecoyTest {
             let picked = EntryList.new(site: "picked.com", username: "p", password: "p1")
             var old = EntryList.new(site: "old-shop.com", username: "o", password: "o1")
             old.retiredAt = 100
-            let off = DecoyState(vault: Data(), ids: [picked.id], createdAt: 1, updatedAt: 1)
-            var on = off; on.retired = true
+            let on = DecoyState(vault: Data(), ids: [picked.id], createdAt: 1, updatedAt: 1)
+            check(on.retired, "a new decoy state has it on")
+            var off = on; off.retired = false
             check(DecoyOps.shows([picked, old], off).map(\.id) == [picked.id]
                   && DecoyOps.shows([picked, old], on).map(\.id) == [picked.id, old.id]
                   && DecoyOps.shows([picked, old], on).allSatisfy { $0.retiredAt == 0 },
@@ -194,7 +195,12 @@ enum DecoyTest {
         gone.updatedAt = max(VaultOps.now(), gone.updatedAt + 1)
         try await r1.host.save(gone)
         _ = await settled(r1)
-        let offIds = await r1.host.session.contents.decoy?.shown ?? []
+        let byDefault = await r1.host.session.contents.decoy
+        check(byDefault?.retired == true && byDefault?.shown.contains(login.id) == true,
+              "on by default: a retired login is in the decoy")
+        try await r1.host.setDecoyRetired(false)
+        check(await settled(r1), "turning it off syncs")
+        let offIds = await r1.guest.session.contents.decoy?.shown ?? []
         check(!offIds.contains(login.id), "off: a retired login is not in the decoy")
         try await r1.host.setDecoyRetired(true)
         check(await settled(r1), "turning it on syncs")

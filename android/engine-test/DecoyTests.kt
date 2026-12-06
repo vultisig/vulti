@@ -337,8 +337,10 @@ fun retiredDecoyTest(net: LocalNet) {
     check(eventually { b.entry(picked.id) != null && b.entry(old.id) != null && a.vault!!.contents.decoy != null }, "retired decoy: two logins on both")
     a.vault!!.setInDecoy(a.entry(picked.id)!!, true)
     a.vault!!.setRetired(a.entry(old.id)!!, true)
-    check(!a.vault!!.decoyRetired() && eventually { decoyShows(hub, a)?.map { it.id } == listOf(picked.id) },
-        "retired decoy: off by default; a retired login is not in the decoy")
+    check(a.vault!!.decoyRetired() && eventually { decoyShows(hub, a)?.map { it.id }?.toSet() == setOf(picked.id, old.id) },
+        "retired decoy: on by default; a retired login is in the decoy")
+    check(a.vault!!.setDecoyRetired(false) && !a.vault!!.decoyRetired() && eventually { decoyShows(hub, a)?.map { it.id } == listOf(picked.id) },
+        "retired decoy: off, a retired login is not in the decoy")
 
     check(a.vault!!.setDecoyRetired(true) && !a.vault!!.setDecoyRetired(true) && a.vault!!.decoyRetired() &&
         a.vault!!.decoyIds() == setOf(picked.id, old.id) && a.vault!!.contents.decoy!!.ids == listOf(picked.id),
@@ -347,7 +349,7 @@ fun retiredDecoyTest(net: LocalNet) {
         decoyShows(hub, a)!!.all { it.retiredAt == 0uL } && decoyShows(hub, a)!!.first { it.id == old.id }.password == "0ld-shop",
         "retired decoy: the retired login is copied into the decoy as a login in use")
     check(eventually { b.vault!!.decoyRetired() && decoyShows(hub, b)?.map { it.id }?.toSet() == setOf(picked.id, old.id) },
-        "retired decoy: the setting syncs, and the linked phone's decoy shows the same")
+        "retired decoy: the setting syncs, and the linked phone's decoy shows the same (b: ${b.vault!!.decoyRetired()} ${b.vault!!.contents.decoy?.updatedAt} a: ${a.vault!!.contents.decoy?.updatedAt} shows ${decoyShows(hub, b)?.size} entries ${b.entries().size} retired ${b.entry(old.id)?.retiredAt})")
     check((a.entry(old.id)?.retiredAt ?: 0u) > 0u, "retired decoy: in the real vault it stays retired")
     val ids = a.vault!!.decoyIds()
     check(visibleEntries(a.entries(), "", Sort.NAME, Kind.ALL, ids).map { it.id }.toSet() == setOf(picked.id, old.id) &&

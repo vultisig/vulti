@@ -10193,9 +10193,10 @@ data class DecoyState (
     , 
     /**
      * Settings, "Use retired logins as decoy": the decoy vault also shows
-     * every retired login (SPEC.md 6.12), as a login in use there.
+     * every retired login (SPEC.md 6.12), as a login in use there. On by
+     * default.
      */
-    var `retired`: kotlin.Boolean = false 
+    var `retired`: kotlin.Boolean = true 
     , 
     /**
      * What the decoy vault shows: `ids`, then, with `retired`, every

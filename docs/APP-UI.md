@@ -87,7 +87,7 @@ screen says which of the two is open.
   detail. No confirmation. Cards, IDs, Wi-Fi, notes and SSH keys can be in
   the decoy like logins. Files cannot be in the decoy and offer neither.
 - **Use retired logins as decoy** (Settings, section **Decoy**; SPEC.md
-  6.12): a switch, off by default, with "The decoy vault also shows every
+  6.12): a switch, on by default, with "The decoy vault also shows every
   retired login." On, the decoy holds every retired login besides the ones
   chosen, as ordinary logins (in its list, no retired pill; Get held finds
   them), so the decoy fills itself as logins are retired. It is saved in
