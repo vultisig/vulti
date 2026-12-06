@@ -530,6 +530,7 @@ class Engine(
     private fun describe(e: Throwable): String = when (e) {
         is VultiException.UnknownDevice -> "unknown device"
         is VultiException.HandshakeFailed -> "handshake failed"
+        is VultiException.StaleShare -> STALE_SHARE
         is VultiException -> e.message ?: e::class.java.simpleName
         is ProtocolException -> e.message ?: "protocol error"
         is java.io.IOException -> "network: ${e.message ?: e::class.java.simpleName}"

@@ -60,6 +60,7 @@ private fun moveToTrash(file: Path): Boolean {
 internal fun reasonOf(e: Throwable): String = when (e) {
     is VultiException.UnknownDevice -> "unknown device"
     is VultiException.DeviceKey -> "not approved"
+    is VultiException.StaleShare -> com.vulti.engine.STALE_SHARE
     is com.vulti.engine.RemoteError -> e.reason
     is com.vulti.engine.ProtocolException -> e.message ?: "failed"
     is java.io.IOException -> "connection closed"

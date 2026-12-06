@@ -2319,6 +2319,13 @@ const val USED_LABEL = "Used on your other devices"
 /** Records came while locked and no unlocked device has said what they are: the line still says something waits. */
 const val UPDATES_LABEL = "Updates from your other devices"
 
+/**
+ * A failed run's reason when two devices' shares are from different key
+ * changes (core EpochMismatch): one missed an Export emergency key or Add
+ * device the others took part in.
+ */
+const val STALE_SHARE = "Keys out of step: a device missed the last key change. Unlock with your other devices."
+
 /** The most changes, and the most uses, an unlocked device lists for a locked one. */
 const val MAX_NEWS_CHANGES = 30
 const val MAX_NEWS_USED = 20

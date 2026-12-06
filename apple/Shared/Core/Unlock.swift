@@ -310,6 +310,8 @@ enum DeviceNames {
 
 /// One short line for a failed flow (the cross screen).
 enum FailureText {
+    static let staleShare = "Keys out of step: a device missed the last key change. Unlock with your other devices."
+
     static func describe(_ error: Error) -> String {
         switch error {
         case ProtocolError.denied: return "Denied"
@@ -319,6 +321,12 @@ enum FailureText {
         case VultiError.UnknownDevice: return "Not one of your devices"
         case UnlockError.wrongVault: return "Not your vault"
         case VultiError.HandshakeFailed: return "Could not connect securely"
+        // Shares from two different key changes (core EpochMismatch): one device missed an
+        // Export emergency key or Add device that the others took part in.
+        case VultiError.StaleShare: return staleShare
+        case VultiError.NotEnoughDevices: return "Needs another of your devices"
+        // Never the binding's own description ("Vulti.VultiError.StaleShare").
+        case is VultiError: return "Failed"
         case let e as LocalizedError: return e.errorDescription ?? "Failed"
         default:
             let ns = error as NSError
