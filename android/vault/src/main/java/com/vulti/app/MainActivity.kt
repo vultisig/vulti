@@ -152,13 +152,13 @@ class MainActivity : FragmentActivity(), Ui {
     }
 
     private val wifiWatcher = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) = runOnUiThread { render() }
-        override fun onLost(network: Network) = runOnUiThread { render() }
+        override fun onAvailable(network: Network) = runOnUiThread { networkChanged() }
+        override fun onLost(network: Network) = runOnUiThread { networkChanged() }
     }
     /** Any network that reaches the internet (mobile data too): enough over tailcat. */
     private val internetWatcher = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) = runOnUiThread { render() }
-        override fun onLost(network: Network) = runOnUiThread { render() }
+        override fun onAvailable(network: Network) = runOnUiThread { networkChanged() }
+        override fun onLost(network: Network) = runOnUiThread { networkChanged() }
     }
 
     private fun connectivity() = getSystemService(ConnectivityManager::class.java)
@@ -179,8 +179,22 @@ class MainActivity : FragmentActivity(), Ui {
             (controller.hasTailcat() && caps.any { it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) })
     }
 
+    /**
+     * [onWifi] for a render: it lists every network and interface, so a render
+     * reuses the answer for a moment. A network change clears it ([networkChanged]).
+     */
+    private var wifiAt = 0L
+    private var wifiLast = false
+    private fun onWifiNow(): Boolean {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (wifiAt == 0L || now - wifiAt > 2_000) { wifiLast = onWifi(); wifiAt = now }
+        return wifiLast
+    }
+    private fun networkChanged() { wifiAt = 0L; render() }
+
     override fun onStart() {
         super.onStart()
+        wifiAt = 0L
         controller.ui = this
         controller.onChange = { render() }
         controller.refreshUnsynced()
@@ -242,6 +256,7 @@ class MainActivity : FragmentActivity(), Ui {
 
     private fun snapshot(): UiState {
         val v = controller.vault
+        val facts = controller.facts()
         return UiState(
             screen = controller.screen,
             entries = controller.entries(),
@@ -249,7 +264,7 @@ class MainActivity : FragmentActivity(), Ui {
             ready = v?.ready == true,
             linkedTo = controller.linkedTo(),
             syncedAtMs = controller.syncedAtMs(),
-            onWifi = onWifi(),
+            onWifi = onWifiNow(),
             query = controller.query,
             sort = controller.sort,
             kind = controller.kind,
@@ -259,7 +274,7 @@ class MainActivity : FragmentActivity(), Ui {
             held = controller.held,
             preview = controller.preview,
             autoLockMinutes = controller.autoLockMinutes,
-            hasMain = controller.hasMain(),
+            hasMain = facts.hasMain,
             unsynced = controller.unsyncedCount,
             news = controller.newsCount,
             quickBuilding = controller.quickBuilding,
@@ -276,8 +291,8 @@ class MainActivity : FragmentActivity(), Ui {
             sharedSites = controller.sharedSites,
             sharedSitesMissing = controller.sharedSitesMissing,
             join = controller.join,
-            hasOwnVault = controller.hasOwnVault(),
-            noVault = controller.hasNoVault(),
+            hasOwnVault = facts.hasOwn,
+            noVault = v == null && facts.noVault,
             shareAll = controller.shareAll(),
             members = controller.members(),
             sharedDigest = controller.sharedDigest(),
@@ -306,7 +321,7 @@ class MainActivity : FragmentActivity(), Ui {
             oneDevice = controller.oneDevice,
             backupDue = controller.backupDue,
             lastBackupAt = controller.lastBackupAt,
-            mainOneDevice = v == null && controller.mainOneDevice,
+            mainOneDevice = v == null && facts.mainOneDevice,
         )
     }
 

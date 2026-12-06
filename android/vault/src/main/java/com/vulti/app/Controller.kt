@@ -278,6 +278,15 @@ class Controller private constructor(context: Context) {
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor() // protocol runs (block for a long time)
     private val io = Executors.newSingleThreadExecutor()     // vault edits, quick store, files
+
+    /**
+     * The vault's lock running on a thread of its own (it waits for a sync and
+     * writes the slot): every protocol run waits for it first, so the next
+     * unlock never opens the slot while the last lock is still writing it.
+     */
+    @Volatile private var locking: Thread? = null
+    private fun awaitLock() { try { locking?.join() } catch (_: InterruptedException) {} }
+    private fun onWorker(body: () -> Unit) = worker.execute { awaitLock(); body() }
     /** Vault slots are derived with the quick key, so always right after an approval. */
     private val vaults = Vaults(FileStore(app), SlotKey)
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -348,8 +357,9 @@ class Controller private constructor(context: Context) {
         // key ahead of the first approval (StrongBox key generation is slow).
         io.execute {
             try { vaults.ensureSlots() } catch (e: Exception) { Log.w(TAG, "slots: ${e::class.java.simpleName}") }
+            storeFacts()
             // An earlier member's files go beside a vault of its own.
-            try { vaults.moveMembershipAside(); hasMainCache = null } catch (e: Exception) { Log.w(TAG, "member: ${e::class.java.simpleName}") }
+            try { vaults.moveMembershipAside(); vaultsChanged() } catch (e: Exception) { Log.w(TAG, "member: ${e::class.java.simpleName}") }
             try { QuickKey.ensure() } catch (e: Exception) { Log.w(TAG, "quick key: ${e::class.java.simpleName}") }
             updateReminder()
             // APP-PROTOCOL.md "Over tailcat": the address is learned once (the first start of the
@@ -425,7 +435,7 @@ class Controller private constructor(context: Context) {
             data()
         }
         override fun onNoLongerShared() {
-            hasMainCache = null
+            vaultsChanged()
             sharedByCache = null
             sharedSites = null
             withMeOnly = false
@@ -550,6 +560,53 @@ class Controller private constructor(context: Context) {
     /** Get, Add, Fill and Save work while locked: a main vault, or logins someone shared with this phone. */
     fun hasMain(): Boolean = hasMainCache ?: (try { vaults.hasMain() || vaults.sharedVault() != null } catch (e: Exception) { false })
         .also { hasMainCache = it }
+
+    /**
+     * What the locked home reads about this phone's vaults (each a file read,
+     * the main vault's whole file for two of them). The screen reads these at
+     * every render, so they are kept here and read again off the main thread
+     * whenever the vaults may have changed; the logic keeps its own fresh reads.
+     */
+    class Facts(val hasMain: Boolean, val hasOwn: Boolean, val noVault: Boolean, val mainOneDevice: Boolean)
+    @Volatile private var facts: Facts? = null
+    private val factsSeq = java.util.concurrent.atomic.AtomicLong()
+    @Volatile private var factsStored = 0L
+    private val factsExec = Executors.newSingleThreadExecutor()
+
+    private fun readFacts(): Facts {
+        val own = try { vaults.hasMain() } catch (e: Exception) { false }
+        return Facts(
+            hasMain = own || try { vaults.sharedVault() != null } catch (e: Exception) { false },
+            hasOwn = own,
+            noVault = try { vaults.hasNoVault() } catch (e: Exception) { false },
+            mainOneDevice = try { vaults.mainRoster()?.roster?.size == 1 } catch (e: Exception) { false })
+    }
+
+    /** Reads them now (off the main thread) and keeps them unless a later read already landed. */
+    private fun storeFacts() {
+        val n = factsSeq.incrementAndGet()
+        val f = readFacts()
+        val changed = synchronized(factsSeq) {
+            if (n < factsStored) return
+            factsStored = n
+            val old = facts
+            facts = f
+            old == null || old.hasMain != f.hasMain || old.hasOwn != f.hasOwn || old.noVault != f.noVault || old.mainOneDevice != f.mainOneDevice
+        }
+        if (changed) data()
+    }
+
+    /** After a lock still running on its thread, so the read never waits on its writes. */
+    private fun refreshFacts() = factsExec.execute { awaitLock(); storeFacts() }
+
+    /** The vaults on this phone may have changed: the caches go, the screen's facts are read again. */
+    private fun vaultsChanged() {
+        hasMainCache = null
+        if (Looper.myLooper() == Looper.getMainLooper()) refreshFacts() else storeFacts()
+    }
+
+    /** For the screen: the last facts read; read here only the first time. */
+    fun facts(): Facts = facts ?: readFacts().also { f -> synchronized(factsSeq) { if (facts == null) facts = f } }
 
     /** A vault of this phone's own (not only shared logins). */
     fun hasOwnVault(): Boolean = hasOwnCache ?: (try { vaults.hasMain() } catch (e: Exception) { false })
@@ -873,9 +930,15 @@ class Controller private constructor(context: Context) {
     private val checking: Boolean get() = keyCheck != null || alone != null || newKeys != null || restoreRead?.head != null
 
     /** The unlocked vault is on this device alone, with a code and a key. */
-    val oneDevice: Boolean get() = try {
-        vault?.slot?.state?.let { KeyShare.fromBytes(it.share).isOneDevice() } == true
-    } catch (e: Exception) { false }
+    val oneDevice: Boolean get() {
+        val share = vault?.slot?.state?.share ?: return false
+        // Read at every render: the share is parsed once per change of the vault's state.
+        oneDeviceMemo?.let { (s, one) -> if (s === share) return one }
+        val one = try { KeyShare.fromBytes(share).isOneDevice() } catch (e: Exception) { false }
+        oneDeviceMemo = share to one
+        return one
+    }
+    @Volatile private var oneDeviceMemo: Pair<ByteArray, Boolean>? = null
     /** Setup with two devices (host and guest): the key's share, in memory until the key screens end or the vault locks. */
     private var setupKey: KeyShare? = null
     /** The check that ends the key screens of a two-device vault; null otherwise. */
@@ -1340,8 +1403,17 @@ class Controller private constructor(context: Context) {
      * the vault changed since its last backup, which is 7 days old or more, or there is none.
      */
     val backupDue: Boolean get() = !backupLater && oneDevice && !keyNotSaved && try {
-        vault?.let { com.vulti.engine.BackupMark.due(it.slot.state?.backup, it.contents.entries, System.currentTimeMillis() / 1000) } == true
+        vault?.let { v ->
+            // Read at every render: the walk over the entries is made once per change (and minute).
+            val mark = v.slot.state?.backup
+            val entries = v.contents.entries
+            val now = System.currentTimeMillis() / 1000
+            backupDueMemo?.takeIf { it.mark == mark && it.entries === entries && it.minute == now / 60 }?.due
+                ?: com.vulti.engine.BackupMark.due(mark, entries, now).also { backupDueMemo = BackupDueMemo(mark, entries, now / 60, it) }
+        } == true
     } catch (e: Exception) { false }
+    private class BackupDueMemo(val mark: com.vulti.engine.BackupMark?, val entries: List<uniffi.vulti_ffi.Entry>, val minute: Long, val due: Boolean)
+    @Volatile private var backupDueMemo: BackupDueMemo? = null
 
     /** When the open vault's last backup was saved (unix seconds); null: none. */
     val lastBackupAt: Long? get() = try { vault?.slot?.state?.backup?.at } catch (e: Exception) { null }
@@ -1717,7 +1789,7 @@ class Controller private constructor(context: Context) {
         cancelRequested = false
         join = null
         qrRunning(true)
-        worker.execute {
+        onWorker {
             val outcome = try {
                 // A vault from before slots existed moves into its slot under this same approval.
                 try { vaults.migrateLegacy() } catch (e: Exception) { Log.w(TAG, "migrate: ${e::class.java.simpleName}") }
@@ -1733,7 +1805,7 @@ class Controller private constructor(context: Context) {
                 engine = null
                 running = false
                 runningSetup = false
-                hasMainCache = null
+                vaultsChanged()
                 sharedByCache = null
                 qrRunning(false)
                 updateReminder()
@@ -1942,7 +2014,7 @@ class Controller private constructor(context: Context) {
         // A phone has one real vault, and it is the one Get and Add use.
         // Done here, before the first contents arrive, so the quick store is built from it.
         if (!uv.isDecoy) try { vaults.setMain(uv.vaultBytes) } catch (e: Exception) { Log.w(TAG, "main: ${e::class.java.simpleName}") }
-        hasMainCache = null
+        vaultsChanged()
             sharedByCache = null
         hasOwnCache = null
         derived = null
@@ -2338,7 +2410,14 @@ class Controller private constructor(context: Context) {
     private var emptyFolders: Set<String> = emptySet()
 
     /** Every folder the explorer shows: those the files sit in, their parents and the empty ones. */
-    fun fileFolders(): Set<String> = FileTree.folders(entries(), emptyFolders)
+    fun fileFolders(): Set<String> {
+        // Read at every render: walked once per change of the entries or the empty folders.
+        val entries = entries()
+        val empty = emptyFolders
+        foldersMemo?.let { (e, f, folders) -> if (e === entries && f === empty) return folders }
+        return FileTree.folders(entries, empty).also { foldersMemo = Triple(entries, empty, it) }
+    }
+    private var foldersMemo: Triple<List<Entry>, Set<String>, Set<String>>? = null
 
     /** New Folder: [path] (FileTree.named) as an empty folder. */
     fun newFolder(path: String) {
@@ -2505,7 +2584,7 @@ class Controller private constructor(context: Context) {
             }
         }
         sendProgress = null
-        worker.execute {
+        onWorker {
             val outcome = try {
                 val e = newEngine(l)
                 engine = e
@@ -2558,7 +2637,7 @@ class Controller private constructor(context: Context) {
             override fun onQr(qr: String) = onMain { if (vault === v) show(Screen.ShowCode(qr)) }
             override fun onGuestConnected() = onMain { if (vault === v) show(Screen.Busy("Approve on your other device")) }
         }
-        worker.execute {
+        onWorker {
             val outcome = try {
                 val e = newEngine(l)
                 engine = e
@@ -2621,7 +2700,7 @@ class Controller private constructor(context: Context) {
             runningSetup = false
             cancelRequested = false
             qrRunning(true)
-            worker.execute {
+            onWorker {
                 val outcome = try {
                     val e = newEngine()
                     engine = e
@@ -2637,7 +2716,7 @@ class Controller private constructor(context: Context) {
                 } finally {
                     engine = null
                     running = false
-                    hasMainCache = null
+                    vaultsChanged()
                     sharedByCache = null
                     sharedSites = null
                     qrRunning(false)
@@ -2668,7 +2747,7 @@ class Controller private constructor(context: Context) {
             prefs.edit().remove("member_updated").apply()
             auto { it.refresh() }
             updateReminder()
-            hasMainCache = null
+            vaultsChanged()
             sharedByCache = null
             sharedSites = null
             withMeOnly = false
@@ -3401,17 +3480,17 @@ class Controller private constructor(context: Context) {
             // Without the key first: only a new site needs the fingerprint.
             try { quick.rebuildIfApproved() } catch (_: Exception) {}
             onMain {
-                if (!quick.needsApproval) { lock(); return@onMain }
+                if (!quick.needsApproval) { lock(wait = false); return@onMain }
                 u.authenticate("Update quick access") { ok ->
-                    if (!ok) { lock(); return@authenticate }
+                    if (!ok) { lock(wait = false); return@authenticate }
                     quick.approved()
                     io.execute {
                         try { quick.rebuildIfApproved() } catch (_: Exception) {}
-                        onMain { lock() }
+                        onMain { lock(wait = false) }
                     }
                 }
             }
-        } else lock()
+        } else lock(wait = false)
     }
 
     /**
@@ -3425,7 +3504,7 @@ class Controller private constructor(context: Context) {
         link?.bye()
         if (vault != null) auto { it.setUnlocked(null) }
         autoLinks.clear()
-        vault?.let { v -> if (wait) v.lock() else kotlin.concurrent.thread(name = "vulti-lock") { v.lock() } }
+        vault?.let { v -> if (wait) { awaitLock(); v.lock() } else locking = kotlin.concurrent.thread(name = "vulti-lock") { v.lock() } }
         quick.locked()
         quickDeclined = false
         vault = null
@@ -3452,6 +3531,7 @@ class Controller private constructor(context: Context) {
         dropPreview()
         picked = null
         main.removeCallbacks(autoLock)
+        refreshFacts()
         home()
     }
 
@@ -3499,6 +3579,7 @@ class Controller private constructor(context: Context) {
      * saves in or delivers them.
      */
     fun refreshUnsynced() = io.execute {
+        if (vault == null) refreshFacts() // AutoFill or a share may have changed them while away
         val n = try { vaults.unsyncedCount() } catch (e: Exception) { 0 }
         // What the other devices changed since this one last had the vault (SPEC.md 6.26); none while unlocked.
         val news = if (vault != null) 0 else try { vaults.newsShown() } catch (e: Exception) { 0 }
@@ -3893,10 +3974,14 @@ class Controller private constructor(context: Context) {
     fun activity(): List<ActivityRow> {
         val v = vault ?: return emptyList()
         val names = devices().associate { it.id to it.name }
-        return v.contents.activity.map { e ->
+        val events = v.contents.activity
+        // Read at every render: the lines are made once per change of the events or the device names.
+        activityMemo?.let { (ev, n, rows) -> if (ev === events && n == names) return rows }
+        return events.map { e ->
             ActivityRow(e.id, activityLine(e), names[e.device.toInt()] ?: "Device ${e.device}", e.at.toLong() * 1000)
-        }
+        }.also { activityMemo = Triple(events, names, it) }
     }
+    private var activityMemo: Triple<List<*>, Map<Int, String>, List<ActivityRow>>? = null
 
     /**
      * Delete vault: this vault's slot on this phone only (and what belongs to
@@ -3917,7 +4002,7 @@ class Controller private constructor(context: Context) {
             try { if (wipe) vaults.wipe(slot) else vaults.delete(slot, blobs, decoySlot) } catch (e: Exception) { Log.w(TAG, "delete: ${e::class.java.simpleName}") }
             updateReminder()
             auto { it.refresh() }
-            hasMainCache = null
+            vaultsChanged()
             sharedByCache = null
             onMain { home() }
         }

@@ -46,6 +46,14 @@ android {
             // Symbol tables for the native core, so Play can read native crashes.
             ndk { debugSymbolLevel = "SYMBOL_TABLE" }
         }
+        // The release build (R8, not debuggable: Compose runs several times faster than in
+        // debug) signed with the debug key, for test phones: it installs over the debug
+        // build without an uninstall, so the phone's keystore keys and vault stay.
+        create("profile") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+        }
     }
 
     lint {

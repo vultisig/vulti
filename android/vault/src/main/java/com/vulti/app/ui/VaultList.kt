@@ -165,7 +165,7 @@ internal fun VaultList(state: UiState, a: Actions) {
                     // Sort and the filter are the Passwords side's; files are never in the filter.
                     if (!files) {
                         if (withFiles && state.sort != Sort.RETIRED) KindMenu(kind, view.kindCounts, state.openDialog == "filter", a)
-                        SortMenu(state.sort, shownSorts(state.entries, state.sort), state.openDialog == "sort", a)
+                        SortMenu(state.sort, remember(state.entries, state.sort) { shownSorts(state.entries, state.sort) }, state.openDialog == "sort", a)
                     }
                     IconButton(onClick = { a.openSettings() }) { Icon(Icons.Settings, contentDescription = "Settings") }
                 },
@@ -212,6 +212,11 @@ internal fun VaultList(state: UiState, a: Actions) {
                 else -> {
                   // Sort Label: the groups folded from their header (kept while the app runs).
                   var foldedLabels by rememberSaveable { mutableStateOf("") }
+                  // What the rows read, as one value: a row recomposes only when its own entry or these change.
+                  val menuFirst = if (state.openDialog == "row") flat.firstOrNull()?.id else null
+                  val rows = remember(state.decoyIds, state.sharedIds, state.shareAll, state.decoyRetired, menuFirst) {
+                      RowContext(state.decoyIds, state.sharedIds, state.shareAll, state.decoyRetired, menuFirst)
+                  }
                   LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
                     if (state.pending.isNotEmpty()) item(key = "pending") { PendingBanner(state.pending.size, a) }
                     // The shared filter is where sharing is run from: the share code and who gets what, above its list.
@@ -231,7 +236,7 @@ internal fun VaultList(state: UiState, a: Actions) {
                         }
                     }
                     if (showHealth) state.health?.let { h -> item(key = "health") { HealthBanner(h, a) } }
-                    val row: @Composable (Entry) -> Unit = { e -> VaultRow(e, state, a, firstId = visible.firstOrNull()?.id) }
+                    val row: @Composable (Entry) -> Unit = { e -> VaultRow(e, rows, a) }
                     if (long) longListItems(recent, secs, row) { site -> a.openSitePage(site.host) }
                     else if (view.labels != null) view.labels.forEachIndexed { i, g ->
                         // Sort Label: a group a label, headed by its name, as Recent and All are.
@@ -240,24 +245,24 @@ internal fun VaultList(state: UiState, a: Actions) {
                             GroupHeader(g.name, Modifier.padding(start = 16.dp, end = 16.dp, top = if (i == 0) 0.dp else RECENT_GROUP_GAP),
                                 count = g.entries.size, folded = folded) { foldedLabels = toggleFold(foldedLabels, g.label) }
                         }
-                        if (!folded) items(g.entries, key = { it.id }) { e -> VaultRow(e, state, a, firstId = flat.firstOrNull()?.id, recent = e.id in recentIds) }
+                        if (!folded) items(g.entries, key = { it.id }) { e -> VaultRow(e, rows, a, recent = e.id in recentIds) }
                     }
                     else if (state.sort == Sort.RETIRED) {
                         // Retired logins (SPEC.md 6.28): apart under their own header, each with its date.
                         item(key = "group:retired") { GroupHeader("Retired", Modifier.padding(horizontal = 16.dp), count = flat.size) }
-                        items(flat, key = { it.id }) { e -> VaultRow(e, state, a, firstId = flat.firstOrNull()?.id) }
+                        items(flat, key = { it.id }) { e -> VaultRow(e, rows, a) }
                         if (flat.isNotEmpty()) item(key = "retired-note") {
                             Text(RETIRED_NOTE, Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    else if (recent.isEmpty() || recent.size == flat.size) items(flat, key = { it.id }) { e -> VaultRow(e, state, a, firstId = flat.firstOrNull()?.id, recent = e.id in recentIds) }
+                    else if (recent.isEmpty() || recent.size == flat.size) items(flat, key = { it.id }) { e -> VaultRow(e, rows, a, recent = e.id in recentIds) }
                     else {
                         // Recent as a group of its own, a space, then the rest under "All".
                         item(key = "group:recent") { RecentGroupHeader(true, Modifier.padding(horizontal = 16.dp)) }
-                        items(recent, key = { it.id }) { e -> VaultRow(e, state, a, firstId = flat.firstOrNull()?.id, recent = true) }
+                        items(recent, key = { it.id }) { e -> VaultRow(e, rows, a, recent = true) }
                         item(key = "group:all") { RecentGroupHeader(false, Modifier.padding(start = 16.dp, end = 16.dp, top = RECENT_GROUP_GAP)) }
-                        items(flat.drop(recent.size), key = { it.id }) { e -> VaultRow(e, state, a, firstId = flat.firstOrNull()?.id) }
+                        items(flat.drop(recent.size), key = { it.id }) { e -> VaultRow(e, rows, a) }
                     }
                     if (visible.isEmpty()) item(key = "none") {
                         Text("None found", Modifier.fillMaxWidth().padding(top = 48.dp), textAlign = TextAlign.Center,
@@ -314,17 +319,22 @@ internal fun listView(all: List<Entry>, query: String, sort: Sort, stateKind: Ki
 
 /** One entry's row in the vault list, with its decoy and shared labels and its long-press menu. */
 @Composable
-private fun VaultRow(e: Entry, state: UiState, a: Actions, firstId: String?, recent: Boolean = false) {
+private fun VaultRow(e: Entry, rows: RowContext, a: Actions, recent: Boolean = false) {
     // null: no label and no menu (a file). Items go in the decoy; of them only a
     // secure note is shared, one by one ("Share all logins" is not for it).
-    val inDecoy = if (e.file == null) e.id in state.decoyIds else null
+    val inDecoy = if (e.file == null) e.id in rows.decoyIds else null
     val note = e.item?.kind == "note"
-    EntryRow(e, inDecoy, state.openDialog == "row" && e.id == firstId,
+    EntryRow(e, inDecoy, e.id == rows.menuFirst,
         onToggle = { on -> a.setInDecoy(e.id, on) },
-        shared = if (e.file == null && (e.item == null || note)) e.id in state.sharedIds else null, shareAll = state.shareAll && !note,
+        shared = if (e.file == null && (e.item == null || note)) e.id in rows.sharedIds else null, shareAll = rows.shareAll && !note,
         onShare = { on -> a.setShared(e.id, on) }, recent = recent,
-        decoyFixed = state.decoyRetired && e.retiredAt != 0uL) { a.openDetail(e.id) }
+        decoyFixed = rows.decoyRetired && e.retiredAt != 0uL) { a.openDetail(e.id) }
 }
+
+/** What every row of the list reads besides its entry; [menuFirst]: the row whose menu the demo opens. */
+@androidx.compose.runtime.Immutable
+private class RowContext(val decoyIds: Set<String>, val sharedIds: Set<String>, val shareAll: Boolean,
+                         val decoyRetired: Boolean, val menuFirst: String?)
 
 /**
  * The filter pill at the top of the list: `<vault name as typed>` shows

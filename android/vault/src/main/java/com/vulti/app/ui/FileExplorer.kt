@@ -136,7 +136,7 @@ internal fun FileExplorer(state: UiState, a: Actions, drag: FileDrag, onName: (F
         }
         val folders = FileTree.subfolders(folder, state.fileFolders)
         val files = FileTree.filesIn(folder, entries)
-        items(folders, key = { "folder:$it" }) { p -> FolderRow(p, FileTree.count(p, entries), a, drag, onName, onDelete) }
+        items(folders, key = { "folder:$it" }) { p -> FolderRow(p, remember(p, entries) { FileTree.count(p, entries) }, a, drag, onName, onDelete) }
         items(files, key = { it.id }) { e -> ExplorerFileRow(e, targets, a, drag) }
         if (folders.isEmpty() && files.isEmpty()) item(key = "none") {
             Empty(if (folder.isEmpty()) "No files yet" else "This folder is empty")

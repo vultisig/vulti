@@ -107,6 +107,15 @@ adb logcat -s Vulti         # engine outcomes and NSD warnings (never secrets)
 adb uninstall com.vulti.app # start over (also deletes the keystore keys)
 ```
 
+To judge speed, install the `profile` build instead: the release build (R8, not
+debuggable) signed with the debug key, so it goes over a debug install and the
+vault stays. Compose in a debug build is several times slower.
+
+```sh
+./gradlew :vault:assembleProfile
+adb install -r android/vault/build/outputs/apk/profile/vault-profile.apk
+```
+
 Demo mode (debug builds only) renders the real screens from in-memory,
 made-up data; it never creates the `Controller`, so it never touches the
 store, the keys or the network. The screen names are in `DemoActivity`:
