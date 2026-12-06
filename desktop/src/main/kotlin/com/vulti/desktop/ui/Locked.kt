@@ -774,7 +774,8 @@ fun TakePhotoScreen(s: Screen.TakePhoto, a: DesktopActions) = CenteredPage {
 
 /** A code to scan from this screen: setup's phones, an unlock, Add device, the share code. */
 @Composable
-fun ShowCodeScreen(s: Screen.ShowCode, a: DesktopActions) = CenteredPage {
+fun ShowCodeScreen(s: Screen.ShowCode, a: DesktopActions, join: com.vulti.engine.JoinProgress? = null) = CenteredPage {
+    if (join != null) JoinSteps(join)
     Guide(s.title, s.hint)
     QrCard(s.qr)
     if (s.copyable) {
@@ -796,10 +797,11 @@ fun ShareAskScreen(name: String, a: DesktopActions) = CenteredPage {
     }
 }
 
-/** Working: a spinner (a tick when done), the step, Cancel. */
+/** Working: a spinner (a tick when done), the step, Cancel. During setup or Add device, the steps instead. */
 @Composable
-fun BusyScreen(s: Screen.Busy, a: DesktopActions) = CenteredPage {
-    if (s.done) StatusIcon(Icons.CheckCircle, linkedGreen)
+fun BusyScreen(s: Screen.Busy, a: DesktopActions, join: com.vulti.engine.JoinProgress? = null) = CenteredPage {
+    if (join != null) JoinSteps(join)
+    else if (s.done) StatusIcon(Icons.CheckCircle, linkedGreen)
     else CircularProgressIndicator(Modifier.size(52.dp), strokeWidth = 5.dp)
     Guide(s.title, s.hint)
     Secondary("Cancel", { a.done() })
@@ -807,8 +809,9 @@ fun BusyScreen(s: Screen.Busy, a: DesktopActions) = CenteredPage {
 
 /** The end of a flow: a tick or a cross, one line saying what happened, Done. */
 @Composable
-fun ResultScreen(s: Screen.Result, a: DesktopActions) = CenteredPage {
-    if (s.ok) StatusIcon(Icons.CheckCircle, linkedGreen) else StatusIcon(Icons.Cancel, MaterialTheme.colorScheme.error)
+fun ResultScreen(s: Screen.Result, a: DesktopActions, join: com.vulti.engine.JoinProgress? = null) = CenteredPage {
+    if (s.ok && join != null) JoinSteps(join)
+    else if (s.ok) StatusIcon(Icons.CheckCircle, linkedGreen) else StatusIcon(Icons.Cancel, MaterialTheme.colorScheme.error)
     Guide(s.title, s.hint)
     Primary("Done", { a.done() })
 }

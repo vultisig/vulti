@@ -559,7 +559,7 @@ private fun LightSystemBars(light: Boolean) {
 
 @Composable
 private fun BusyScreen(s: Screen.Busy, a: Actions, join: JoinProgress? = null) = CenteredPage {
-    if (join != null) JoinGraph(join)
+    if (join != null) JoinSteps(join)
     else if (s.done) StatusIcon(Icons.CheckCircle, linkedGreen)
     else CircularProgressIndicator(Modifier.size(56.dp), strokeWidth = 5.dp)
     Guide(s.title, s.hint)
@@ -568,7 +568,7 @@ private fun BusyScreen(s: Screen.Busy, a: Actions, join: JoinProgress? = null) =
 
 @Composable
 private fun ShowCodeScreen(qr: String, title: String, a: Actions, join: JoinProgress? = null) = CenteredPage {
-    if (join != null) JoinGraph(join)
+    if (join != null) JoinSteps(join)
     Guide(title)
     QrCard(qr)
     CancelButton { a.cancel() }
@@ -598,7 +598,7 @@ private fun ShareAskScreen(name: String, a: Actions) = CenteredPage {
 
 @Composable
 private fun ResultScreen(s: Screen.Result, a: Actions, join: JoinProgress? = null) = CenteredPage {
-    if (s.ok && join != null) JoinGraph(join)
+    if (s.ok && join != null) JoinSteps(join)
     else if (s.ok) StatusIcon(Icons.CheckCircle, linkedGreen) else StatusIcon(Icons.Cancel, MaterialTheme.colorScheme.error)
     Guide(s.line, s.hint)
     Primary("Done", { a.home() })

@@ -1,0 +1,34 @@
+// The joining screens' steps (docs/APP-UI.md "Joining"): one per device,
+// in order, the first not joined under way. No devices, no network.
+import Foundation
+
+enum JoinStepsTest {
+    static func run() {
+        print("-- join steps")
+        typealias S = JoinProgress.Step
+        let start = JoinProgress(joined: [1: "Mac"])
+        check(start.steps == [S(title: "Mac", detail: "Joined", state: .done),
+                              S(title: "Second device", detail: "Waiting to join", state: .now),
+                              S(title: "Third device", detail: "", state: .next)] && start.stepsDone == 1,
+              "setup: this device done, the second under way, the third next")
+        let two = start.with(2, "Pixel")
+        check(two.steps.map(\.state) == [.done, .done, .now] && two.steps[1].title == "Pixel" && two.stepsDone == 2,
+              "setup: a device that joins ticks with its name; the next one is under way")
+        check(two.with(3, "iPhone").steps.allSatisfy { $0.state == .done } && two.with(3, "iPhone").stepsDone == 3,
+              "setup: all three joined, all done")
+        let pair = JoinProgress(joined: [1: "Mac"], devices: 2)
+        check(pair.steps.map(\.title) == ["Mac", "Second device"] && pair.steps.count == 2,
+              "two-device setup: two steps")
+
+        // Add device: the new device (id 2, the lost one's) is last, and goes by "New device" until it joins.
+        let add = JoinProgress(joined: [1: "Mac", 3: "Pixel"], newcomer: 2)
+        check(add.steps.map(\.title) == ["Mac", "Pixel", "New device"] && add.steps[2].state == .now
+              && add.steps[2].detail == "Waiting to join", "add device: the new device last, named only by its role")
+        let joinedNew = add.with(2, "iPhone")
+        check(joinedNew.steps[2] == S(title: "iPhone", detail: "Receiving its key pieces", state: .now) && joinedNew.stepsDone == 2,
+              "add device: joined but not yet given its key pieces is still under way")
+        check(joinedNew.completed().steps[2] == S(title: "iPhone", detail: "Added", state: .done) && joinedNew.completed().stepsDone == 3,
+              "add device: done once the key pieces are handed out")
+        print("join steps: ok")
+    }
+}

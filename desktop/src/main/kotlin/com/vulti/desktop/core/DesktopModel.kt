@@ -163,6 +163,8 @@ class DesktopModel(
     private var browsers: List<BrowserRow> = emptyList()
     private var wifi: com.vulti.desktop.platform.WifiJoin? = null
     private var joinLine: String? = null
+    /** The setup or Add device run's joins ([UiState.join]); gone with its flow. */
+    private var join: com.vulti.engine.JoinProgress? = null
     private var keyStorage: String? = null
     private var keyProblem: String? = null
     /** The reason of the user check now open (polkit cannot show it, so the window does). */
@@ -555,6 +557,7 @@ class DesktopModel(
             agentGrant = agentGrant?.let { AgentGrantLine(it.ids.size, it.until) },
             agentRelay = agentRelay,
             joinLine = joinLine,
+            join = join,
             help = help,
             importSheet = importSheet,
             codeImportSheet = codeImportSheet,
@@ -726,9 +729,13 @@ class DesktopModel(
 
     private fun stopFlow() {
         flow++
+        join = null
         cancelRun?.invoke()
         cancelRun = null
     }
+
+    /** Who has joined, for flow [id]'s screens. */
+    private fun showJoin(progress: com.vulti.engine.JoinProgress, id: Int) = onMain { if (id == flow) { join = progress; publish() } }
 
     /** Starts a new flow; returns its id. */
     private fun begin(): Int { stopFlow(); return flow }
@@ -924,6 +931,7 @@ class DesktopModel(
                         else -> "Scan with your third device"
                     }, qr), id)
                     override fun onCreating() = show(Screen.Busy("Creating vault"), id)
+                    override fun onJoin(progress: com.vulti.engine.JoinProgress) = showJoin(progress, id)
                 }
                 qrRunning(true)
                 val created = try {
@@ -1897,6 +1905,7 @@ class DesktopModel(
         override fun onGuestConnected() = show(Screen.Busy("Approve on your other device"), id)
         override fun onShareAsk(name: String) = show(Screen.ShareAsk(name), id)
         override fun onShareApproval() = shareApproval(id)
+        override fun onJoin(progress: com.vulti.engine.JoinProgress) = showJoin(progress, id)
     }
 
     /**

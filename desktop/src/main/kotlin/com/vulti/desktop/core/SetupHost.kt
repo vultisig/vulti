@@ -40,6 +40,8 @@ interface SetupListener {
     fun onSetupQr(phone: Int, qr: String) {}
     /** Every guest is paired: "Creating vault". */
     fun onCreating() {}
+    /** Who has joined so far, for the steps above the code (APP-UI.md "Joining"). */
+    fun onJoin(progress: JoinProgress) {}
 }
 
 class SetupHost(
@@ -86,7 +88,8 @@ class SetupHost(
             val key = if (twoDevices) SetupSession.twoDevices(EMERGENCY.toUByte(), setupId) else null
             // This computer's identity as the phones pin it (P-256 and ML-DSA).
             val myKey = ownIdentity(identity)
-            var join = JoinProgress().with(1, myName)
+            var join = JoinProgress(devices = if (twoDevices) 2 else 3).with(1, myName)
+            listener.onJoin(join)
             host.listen()
 
             // 1-3. The phones, in turn: two, or one with two devices.
@@ -104,6 +107,7 @@ class SetupHost(
                 }
                 g.id = id
                 join = join.with(id, confirmed["name"] as? String)
+                listener.onJoin(join)
                 Tailcat.parse(confirmed["tc"])?.let { tcs[id] = it }
                 g.send(mapOf("t" to "assigned", "device_id" to id, "setup_id" to B64.encode(setupId),
                     "names" to JoinProgress.wire(join.joined)) + (if (twoDevices) mapOf("devices" to 2) else emptyMap()) + host.tcsField(tcs, 1))

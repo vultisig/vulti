@@ -320,17 +320,20 @@ SSH keys) are never shared.
 ## Joining (setup and Add device)
 
 While a vault is set up or a device is added, every device taking part
-shows a small picture above its code or progress line: three dots in a
-triangle (device 1 at the top, 2 bottom left, 3 bottom right) and the lines
-between them; in a two-device setup, two dots side by side (1 left, 2
-right) and the one line between them. A dot is an empty grey ring until that device joins; then it
-fills gold with a small pop and its name appears beside it. A line fills
-gold when both its ends have joined. In Add device the new device's lines
-fill only once the key pieces are handed out, and the lost device's name is
-never shown. The picture replaces the spinner and the tick on these
-screens, and stays on the "Device added" result. Names come
-from the devices (APP-PROTOCOL.md, setup steps 1-4); a device that sends
-none shows as "Other device".
+shows the run as numbered steps above its code or progress line, one per
+device, under a progress bar headed "Step 2 of 3" ("All 3 devices joined"
+at the end); a two-device setup has two steps. The vault's devices come in
+id order, and in Add device the new device last. A step is done (a gold
+tick, the device's name and "Joined") once that device joins; the new
+device in Add device only once the key pieces are handed out ("Added";
+until then "Receiving its key pieces"). The first step not done is the one
+under way: its number in a gold ring, "Waiting to join" and a small
+spinner; later steps are grey. Before it joins a device goes by its place
+("Second device", "Third device") or "New device", so the lost device's
+name is never shown. The steps replace the spinner and the tick on these
+screens (iPhone, Mac, Android, Windows and Linux), and stay on the "Device
+added" result. Names come from the devices (APP-PROTOCOL.md, setup steps
+1-4); a device that sends none shows as "Other device".
 
 ## Locked home (every device)
 

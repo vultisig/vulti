@@ -119,7 +119,7 @@ struct RootView: View {
             }
         case .setupQR(let slot, let qr):
             VStack(spacing: 24) {
-                if let j = model.join { JoinGraph(join: j) }
+                if let j = model.join { JoinSteps(join: j) }
                 Guide(title: slot == 2 ? "Scan with your second device" : "Scan with your third device", hint: nil)
                 QRImage(text: qr)
                 Quiet("Cancel") { model.done() }
@@ -127,7 +127,7 @@ struct RootView: View {
             .padding(24)
         case .showQR(let title, let qr):
             VStack(spacing: 24) {
-                if let j = model.join { JoinGraph(join: j) }
+                if let j = model.join { JoinSteps(join: j) }
                 Guide(title: title, hint: nil)
                 QRImage(text: qr)
                 Quiet("Cancel") { model.done() }
@@ -136,7 +136,7 @@ struct RootView: View {
         case .working(let title, let hint, let done):
             VStack(spacing: 24) {
                 if let j = model.join {
-                    JoinGraph(join: j)
+                    JoinSteps(join: j)
                 } else if let s = model.shareSend {
                     ShareSendGraph(send: s)
                 } else if done {
@@ -238,7 +238,7 @@ struct RootView: View {
         case .finished(let title, let hint):
             VStack(spacing: 24) {
                 if let j = model.join {
-                    JoinGraph(join: j)
+                    JoinSteps(join: j)
                 } else if let s = model.shareSend {
                     ShareSendGraph(send: s)
                 } else {
@@ -424,79 +424,68 @@ extension AppModel.Screen {
     }
 }
 
-/// Setup and Add device: the three devices as dots in a triangle (1 at the
-/// top, 2 bottom left, 3 bottom right); a two-device setup, two dots side by
-/// side and one line. A dot fills, with its name, when
-/// that device joins; a line fills when both its ends have (the new
-/// device's lines in Add device once the key pieces are handed out).
-struct JoinGraph: View {
+/// Setup and Add device: the run as numbered steps, one per device, under a
+/// progress bar (docs/APP-UI.md "Joining"). A step ticks, with the device's
+/// name, when that device joins (the new device in Add device once its key
+/// pieces are handed out); the step under way shows a spinner.
+struct JoinSteps: View {
     let join: JoinProgress
-    private let size = CGSize(width: 260, height: 132)
-
-    private var ids: [UInt8] { join.devices == 2 ? [1, 2] : [1, 2, 3] }
-
-    private func point(_ id: UInt8) -> CGPoint {
-        if join.devices == 2 {
-            return CGPoint(x: id == 1 ? 56 : size.width - 56, y: size.height / 2 - 8)
-        }
-        switch id {
-        case 1: return CGPoint(x: size.width / 2, y: 30)
-        case 2: return CGPoint(x: 56, y: size.height - 30)
-        default: return CGPoint(x: size.width - 56, y: size.height - 30)
-        }
-    }
 
     var body: some View {
-        ZStack {
-            line(1, 2)
-            if join.devices != 2 {
-                line(1, 3)
-                line(2, 3)
+        let steps = join.steps
+        let done = join.stepsDone
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(done == steps.count ? "All \(steps.count) devices joined" : "Step \(done + 1) of \(steps.count)")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                ProgressView(value: Double(done), total: Double(steps.count))
+                    .tint(Palette.primary)
+                    .animation(.easeInOut(duration: 0.4), value: done)
             }
-            ForEach(ids, id: \.self) { dot($0) }
+            ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
+                row(i + 1, step, of: steps.count)
+            }
         }
-        .frame(width: size.width, height: size.height)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(join.joined.count) of \(join.devices) joined")
+        .frame(maxWidth: 300)
     }
 
-    private func line(_ a: UInt8, _ b: UInt8) -> some View {
-        let path = Path { p in
-            p.move(to: point(a))
-            p.addLine(to: point(b))
-        }
-        let on = join.edge(a, b)
-        return ZStack {
-            path.stroke(Color.secondary.opacity(0.3), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [3, 4]))
-            path.trim(from: 0, to: on ? 1 : 0)
-                .stroke(Palette.primary, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                .animation(.easeInOut(duration: 0.5), value: on)
-        }
-    }
-
-    private func dot(_ id: UInt8) -> some View {
-        let name = join.joined[id]
-        let on = name != nil
-        let p = point(id)
-        return ZStack {
-            Circle()
-                .fill(on ? Palette.primary : Color.clear)
-                .overlay(Circle().stroke(on ? Palette.primary : Color.secondary.opacity(0.5), lineWidth: 2))
-                .frame(width: 18, height: 18)
-                .scaleEffect(on ? 1 : 0.75)
-                .animation(.spring(response: 0.4, dampingFraction: 0.45), value: on)
-                .position(p)
-            if let name {
-                Text(name)
-                    .font(.caption.weight(.medium))
+    private func row(_ n: Int, _ step: JoinProgress.Step, of total: Int) -> some View {
+        HStack(spacing: 12) {
+            badge(n, step.state)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(step.title)
+                    .font(.body.weight(step.state == .next ? .regular : .medium))
+                    .foregroundStyle(step.state == .next ? .secondary : .primary)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .frame(width: 110)
-                    .position(x: p.x, y: id == 1 && join.devices != 2 ? p.y - 22 : p.y + 22)
-                    .transition(.opacity)
+                if !step.detail.isEmpty {
+                    Text(step.detail).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 0)
+            if step.state == .now { ProgressView().controlSize(.small) }
+        }
+        .animation(.smooth(duration: 0.3), value: step)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Step \(n) of \(total), \(step.title)\(step.detail.isEmpty ? "" : ", \(step.detail)")")
+    }
+
+    private func badge(_ n: Int, _ state: JoinProgress.Step.State) -> some View {
+        ZStack {
+            Circle()
+                .fill(state == .done ? Palette.primary : Color.clear)
+                .overlay(Circle().stroke(state == .next ? Color.secondary.opacity(0.4) : Palette.primary, lineWidth: 2))
+            if state == .done {
+                Image(systemName: "checkmark").font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
+                    .transition(.scale.combined(with: .opacity))
+            } else {
+                Text("\(n)").font(.subheadline.weight(.semibold))
+                    .foregroundStyle(state == .next ? Color.secondary : Palette.primary)
             }
         }
-        .animation(.smooth(duration: 0.3), value: name)
+        .frame(width: 28, height: 28)
+        .animation(.spring(response: 0.4, dampingFraction: 0.55), value: state)
     }
 }
 

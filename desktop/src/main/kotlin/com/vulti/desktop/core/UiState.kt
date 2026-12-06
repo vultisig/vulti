@@ -648,6 +648,8 @@ data class UiState(
     val canJoinWifi: Boolean = false,
     /** Join's progress: "Joining <name>…", "Joined <name>", "Couldn't join <name>: <reason>"; cleared on every screen change. */
     val joinLine: String? = null,
+    /** Setup or Add device under way: who has joined, shown as steps above its code or progress (APP-UI.md "Joining"). */
+    val join: com.vulti.engine.JoinProgress? = null,
     /** A help sheet to show, or null. */
     val help: Help? = null,
     /** The import sheet, or null. */

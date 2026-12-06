@@ -6,6 +6,7 @@
 //   VultiHarness -v         with a frame log
 //   VultiHarness --probe    find running hosts over Bonjour
 //   VultiHarness --card-scan    the Scan card parser and the scan camera's crop only
+//   VultiHarness --join-steps   the joining screens' steps only
 //   VultiHarness --wifi-scan    the Wi-Fi form's Scan only
 //   VultiHarness --id-scan      Scan ID and the photos kept with a card or an ID only
 //   VultiHarness --two-device   setup and the two-device tests only
@@ -40,6 +41,13 @@ setvbuf(stdout, nil, _IOLBF, 0)
 PasskeyList.enabled = false
 UnsyncedReminder.enabled = false
 if !CommandLine.arguments.contains("-v") { Log.enabled = false }
+
+// `--join-steps`: the joining screens' steps alone (no devices, no network).
+if CommandLine.arguments.contains("--join-steps") {
+    JoinStepsTest.run()
+    print("all checks passed")
+    exit(0)
+}
 
 // `--card-scan`: the Scan card parser and the scan camera's crop alone (no devices, no network).
 if CommandLine.arguments.contains("--card-scan") {
