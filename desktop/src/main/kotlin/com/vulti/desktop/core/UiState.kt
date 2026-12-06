@@ -1164,7 +1164,7 @@ const val NOT_SHARED_YET = "Not shared with anyone yet"
 const val LEAVE_CONFIRM = "Remove the shared logins from this device?"
 
 /** Remove's confirm. */
-fun removeMemberLine(name: String) = "Stop sharing with $name? They keep what they already have. Change those passwords if it matters."
+fun removeMemberLine(name: String) = "Stop sharing with $name? Their device deletes what you shared next time it connects to an unlocked device of yours. Anything they copied stays, so change those passwords if it matters."
 
 /**
  * What a held save would change, against the login it matches: the

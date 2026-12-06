@@ -269,7 +269,7 @@ private fun SharingSection(state: UiState, a: Actions) {
         AlertDialog(
             onDismissRequest = { removing = null },
             title = { Text("Stop sharing with ${m.name}?") },
-            text = { Text("They keep what they already have. Change those passwords if it matters.") },
+            text = { Text("Their device deletes what you shared next time it connects to an unlocked device of yours. Anything they copied stays, so change those passwords if it matters.") },
             confirmButton = {
                 TextButton(onClick = { removing = null; a.removeMember(m.id) },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Remove") }

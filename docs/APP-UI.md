@@ -163,8 +163,12 @@ one (SPEC.md 6.11): its title and text only. Files and the other items
     and **Copy**, in memory only, gone when it runs out ("Expired.", and
     Ask for code again); or "<owner> declined." / "No answer. Ask
     <owner> to open Vulti, then try again."
-  - **Remove** on each row (confirm: "Stop sharing with <name>? They
-    keep what they already have. Change those passwords if it matters.").
+  - **Remove** on each row (confirm: "Stop sharing with <name>? Their
+    device deletes what you shared next time it connects to an unlocked
+    device of yours. Anything they copied stays, so change those passwords
+    if it matters."). It leaves at that contact ("No longer shared"; see
+    `docs/APP-PROTOCOL.md` "A member"); a device that never connects again,
+    or a changed app, keeps what it had (SPEC.md decision 25).
   - **Other accounts on this computer** (Mac, Windows, Linux; Windows and
     Linux head it "Share with a Windows account" / "Share with a Linux
     account"): the other accounts that have opened Vulti, each with

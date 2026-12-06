@@ -2025,7 +2025,7 @@ struct SharingSection: View {
                             titleVisibility: .visible, presenting: removing) { m in
             Button("Remove", role: .destructive) { model.removeMember(m) }
         } message: { _ in
-            Text("They keep what they already have. Change those passwords if it matters.")
+            Text("Their device deletes what you shared next time it connects to an unlocked device of yours. Anything they copied stays, so change those passwords if it matters.")
         }
     }
 }
