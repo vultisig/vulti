@@ -36,13 +36,14 @@ enum DecoyOps {
         }
         // One-shot repair (remove once it has run): the version 3 migration
         // sealed the decoy record again as it was, so it still names the
-        // version 1 decoy vault, while the decoy slot holds the version 3
-        // one. Record the slot's, keeping the chosen entries and settings.
-        if (try? unlocked.openDecoy(decoy: Vault.fromBytes(bytes: state.vault))) == nil,
-           let slot = stored.decoySlot, let held = try? store.load(slot, name: stored.name),
-           (try? unlocked.openDecoy(decoy: held.vault)) != nil {
+        // version 1 decoy vault. Record the decoy slot's vault if this vault
+        // opens it, else a new decoy vault (its entries are made again from
+        // the chosen ones), keeping the chosen entries and settings.
+        if (try? unlocked.openDecoy(decoy: Vault.fromBytes(bytes: state.vault))) == nil {
+            let held = stored.decoySlot.flatMap { try? store.load($0, name: stored.name) }?.vault
+            let usable = held.flatMap { (try? unlocked.openDecoy(decoy: $0)) != nil ? $0 : nil }
             var fixed = state
-            fixed.vault = try held.vault.toBytes()
+            fixed.vault = try (usable ?? unlocked.createDecoy(share: stored.share)).toBytes()
             fixed.updatedAt = max(now, state.updatedAt + 1)
             return try decoyEntry(state: fixed)
         }

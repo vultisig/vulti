@@ -242,6 +242,28 @@ enum DecoyTest {
         let fixed = await r3.guest.session.contents.decoy
         check(fixed?.vault == held && fixed?.ids == good.ids && fixed?.retired == good.retired,
               "the repair syncs, with the chosen entries and setting kept")
+
+        // The same with no usable decoy vault in the slots either: a new one.
+        let name = r3.host.session.stored.name
+        for d in [mac, phone] {
+            let file = d.store.dir.appendingPathComponent("slots", isDirectory: true).appendingPathComponent(slot.tag())
+            try Data((0..<600).map { _ in UInt8.random(in: 0...255) }).write(to: file)
+        }
+        stale.updatedAt = max(VaultOps.now(), (await r3.host.session.contents.decoy?.updatedAt ?? 0) + 1)
+        try await r3.host.save(try decoyEntry(state: stale))
+        let remade = await eventually {
+            guard let v = await r3.host.session.contents.decoy?.vault, v != stale.vault, v != held else { return false }
+            return (try? mac.store.load(slot, name: name)?.vault.toBytes()) == v
+        }
+        let synced2 = await settled(r3)
+        let hostNow = await r3.host.session.contents.decoy
+        let guestNow = await r3.guest.session.contents.decoy
+        check(remade && synced2 && guestNow?.vault == hostNow?.vault && guestNow?.ids == good.ids
+              && guestNow?.retired == good.retired,
+              "with no usable decoy slot, a new decoy vault is recorded and saved, the choices kept")
         r3.lock()
+        let d3 = try await unlock(host: mac, guest: phone, vault: "a third name")
+        check(await settled(d3), "the new decoy vault opens")
+        d3.lock()
     }
 }
