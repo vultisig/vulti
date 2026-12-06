@@ -349,6 +349,11 @@ class DesktopModel(
     // ---- one-device vaults (SPEC.md 6.27; APP-UI.md "Adding a vault", One device)
     /** Which one-device key screen is up. */
     private var oneStep: OneStep? = null
+    /**
+     * Export emergency key, host: the device that did not say it saved its new key share; null:
+     * every device did. The key screens show the key as usual, with `notConfirmed` under their title.
+     */
+    private var keyUnconfirmed: String? = null
     /** One-device setup (or Restore on a new device): made, not saved until the code and the key are checked. SECRET, memory only. */
     private var alone: com.vulti.engine.AloneSetup? = null
     /** Make a new code and key: the new share and keys, in memory until both are checked. */
@@ -583,6 +588,7 @@ class DesktopModel(
             oneDevice = v != null && openOne,
             mainOneDevice = v == null && hasMain && mainOne,
             oneStep = oneStep,
+            keyUnconfirmed = keyUnconfirmed,
             backupDue = v != null && openOne && !backupLater && try {
                 com.vulti.engine.BackupMark.due(v.slot.state?.backup, entries, System.currentTimeMillis() / 1000)
             } catch (e: Exception) { false },
@@ -1298,6 +1304,7 @@ class DesktopModel(
         restoreRead?.let { r -> restoreRead = null; try { r.first.destroy() } catch (_: Exception) {} }
         restoreFile = null
         oneStep = null
+        keyUnconfirmed = null
     }
 
     /**
@@ -1570,8 +1577,9 @@ class DesktopModel(
      * three-device one.
      */
     private fun showHandedKey(qr: String?, picture: uniffi.vulti_ffi.HiddenPicture?, check: com.vulti.engine.KeyCheck? = null,
-        link: com.vulti.engine.PictureLink? = null) {
+        link: com.vulti.engine.PictureLink? = null, unconfirmed: String? = null) {
         dropKey()
+        keyUnconfirmed = unconfirmed
         if (qr != null) { keyCheck = check; val s = Screen.KeyShown(qr, null, 0, check = check != null); keyShown = s; show(s); return }
         val key = picture ?: run { check?.close(); link?.close(); return }
         // After: leaving the key screens drops them.
@@ -1880,7 +1888,11 @@ class DesktopModel(
             val at = vaults.locate(scan.vaultName)
             when {
                 // One vault per computer: a new one only when it has neither a vault nor a decoy vault.
-                (setup || joining) && !at.isEmpty -> { at.close(); show(Screen.Result(false, "Already set up"), id) }
+                // Add device on a computer that holds a vault goes to the engine, which goes on only for
+                // this very vault (a new key share, the data kept) and otherwise ends with "Already set up".
+                setup && !at.isEmpty -> { at.close(); show(Screen.Result(false, "Already set up"), id) }
+                // Never while a vault is open here: its session would save the old share back.
+                joining && !at.isEmpty && vault != null -> { at.close(); show(Screen.Result(false, "Already set up"), id) }
                 !setup && !joining && !at.hasVault -> { at.close(); show(Screen.Result(false, "No vault on this device"), id) }
                 else -> {
                     if (setup) show(Screen.Busy("Finding other device"), id)
@@ -2082,8 +2094,8 @@ class DesktopModel(
                     Outcome.EmergencyMade -> show(Screen.Result(true, "Emergency key made"))
                     // Export from another device, which handed over the key: shown here too.
                     // Hosted here: the same, and in a two-device vault the check after it.
-                    is Outcome.EmergencyKeyMade -> showHandedKey(outcome.qr, null, outcome.check)
-                    is Outcome.EmergencyPictureMade -> showHandedKey(null, outcome.picture, outcome.check, outcome.link)
+                    is Outcome.EmergencyKeyMade -> showHandedKey(outcome.qr, null, outcome.check, unconfirmed = outcome.unconfirmed)
+                    is Outcome.EmergencyPictureMade -> showHandedKey(null, outcome.picture, outcome.check, outcome.link, outcome.unconfirmed)
                     is Outcome.Recovered -> { outcome.vault.lock(); show(resting()) }
                     is Outcome.Cancelled -> show(resting())
                     is Outcome.Failed -> {
@@ -3157,7 +3169,7 @@ class DesktopModel(
     @Volatile private var sendProgress: com.vulti.engine.ShareProgress? = null
 
     private fun shareHostListener(id: Int) = object : EngineListener {
-        override fun onQr(qr: String) = show(Screen.ShowCode("Scan with their device", qr, "A device that already shares scans it again to update", copyable = true), id)
+        override fun onQr(qr: String) = show(Screen.ShowCode("Scan with their device", qr, "Only the first time. After that it updates on its own while both have Vulti open", copyable = true), id)
         override fun onShareAsk(name: String) = show(Screen.ShareAsk(name), id)
         // The other phone's progress, as the picture it shows, from this side.
         override fun onShareSending(progress: com.vulti.engine.ShareProgress) {

@@ -97,7 +97,10 @@ class MemoryStore : DeviceStore {
     @Synchronized override fun setNoVaultMark(on: Boolean) { noVault = on }
     @Synchronized override fun createSlots(files: Map<String, ByteArray>) { if (slots == null) slots = files.toMutableMap() }
     @Synchronized override fun readSlot(tag: String) = slots!![tag]
-    @Synchronized override fun writeSlot(tag: String, blob: ByteArray) { slots!![tag] = blob }
+    /** Tests: called before each slot write (one that throws: the write never happens), and after each. */
+    @Volatile var beforeSlotWrite: (() -> Unit)? = null
+    @Volatile var afterSlotWrite: (() -> Unit)? = null
+    @Synchronized override fun writeSlot(tag: String, blob: ByteArray) { beforeSlotWrite?.invoke(); slots!![tag] = blob; afterSlotWrite?.invoke() }
     @Synchronized override fun deleteSlot(tag: String) { slots!!.remove(tag) }
     @Synchronized override fun deleteAllSlots() { slots = null }
     override fun loadMain() = main

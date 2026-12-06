@@ -122,6 +122,10 @@ final class UnlockedDevice: @unchecked Sendable {
         if let outcome {
             store?.remember(name: outcome.peerName, addrs: outcome.peerAddrs, tc: outcome.peerTailcat,
                             for: outcome.peerId, in: stored)
+            // Unlocked at this device's own key change: the peer holds it too.
+            if !outcome.peerBehind {
+                store?.confirmed([outcome.peerId], epoch: stored.share.epoch(), in: stored)
+            }
             device.attachLink(channel: outcome.channel, peerId: outcome.peerId, peerName: outcome.peerName,
                               timing: linkTiming, emit: false)
             clock.lap("link attached")

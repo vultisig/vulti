@@ -210,7 +210,7 @@ struct RootView: View {
             .padding(32)
         case .sharing(let qr):
             VStack(spacing: 24) {
-                Guide(title: "Scan with their device", hint: "A device that already shares scans it again to update")
+                Guide(title: "Scan with their device", hint: "Only the first time. After that it updates on its own while both have Vulti open")
                 QRImage(text: qr)
                 // For a device that cannot scan (an agent on a server, docs/REMOTE-AGENT.md):
                 // the same code as text, answered while this stays on screen.

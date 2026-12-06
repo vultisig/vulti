@@ -328,7 +328,7 @@ class DesktopLoopbackTest : LoopbackHarness() {
     private fun showCode(d: Desk): String {
         d.model.showShareCode()
         val code = d.screen<Screen.ShowCode>("share code") { it.title == "Scan with their device" }
-        assertEquals("A device that already shares scans it again to update", code.hint)
+        assertEquals("Only the first time. After that it updates on its own while both have Vulti open", code.hint)
         return code.qr
     }
 

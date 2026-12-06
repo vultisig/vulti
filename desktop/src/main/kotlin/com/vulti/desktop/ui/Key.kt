@@ -183,13 +183,15 @@ fun OpenKeyScreen(s: Screen.OpenKey, formError: String?, a: DesktopActions) = Ce
  * dialog is Save to Files.
  */
 @Composable
-fun KeyShownScreen(s: Screen.KeyShown, a: DesktopActions, step: com.vulti.desktop.core.OneStep? = null) = CenteredPage {
+fun KeyShownScreen(s: Screen.KeyShown, a: DesktopActions, step: com.vulti.desktop.core.OneStep? = null, unconfirmed: String? = null) = CenteredPage {
     val env = LocalEnv.current
     // A one-device vault (SPEC.md 6.27): the QR code, then the picture key, each with Next.
     val one = step != null
     if (one) Guide(if (s.picture != null) "Your picture key" else "Your QR code", if (s.picture != null) com.vulti.desktop.core.ONE_PICTURE_LINE else null)
     // A picture another device made and sent here: where it was made.
     else Guide("Your emergency key", s.madeOn?.let(::madeOnLine))
+    // An export one device did not confirm: the key or code is the vault's all the same.
+    if (unconfirmed != null) Hint(com.vulti.engine.notConfirmed(unconfirmed, picture = s.picture != null), Modifier.testTag("keyUnconfirmed"))
     // Clicked, the picture or QR fills the window alone (FullScreenKey); a click closes it.
     var big by remember(s) { mutableStateOf(false) }
     if (s.picture != null) {
@@ -229,11 +231,13 @@ fun KeyShownScreen(s: Screen.KeyShown, a: DesktopActions, step: com.vulti.deskto
  * hold it is refused with a line, and another can be tried.
  */
 @Composable
-fun ChoosePictureScreen(s: Screen.ChoosePicture, a: DesktopActions, one: Boolean = false) = CenteredPage {
+fun ChoosePictureScreen(s: Screen.ChoosePicture, a: DesktopActions, one: Boolean = false, unconfirmed: String? = null) = CenteredPage {
     val env = LocalEnv.current
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Badge(Icons.Key)
         Guide(if (one) "Your picture key" else "Your emergency key", CHOOSE_PICTURE_LINE)
+        // An export one device did not confirm: the key is the vault's all the same.
+        if (unconfirmed != null) Hint(com.vulti.engine.notConfirmed(unconfirmed, picture = true), Modifier.testTag("keyUnconfirmed"))
     }
     if (s.hiding) {
         Column(Modifier.heightIn(min = 120.dp).testTag("hidingPicture"), horizontalAlignment = Alignment.CenterHorizontally,

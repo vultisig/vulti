@@ -170,7 +170,7 @@ object Fixtures {
         "16-code-setup" to UiState(screen = Screen.ShowCode("Scan with your second device", "VULTI1:EXAMPLE-ONLY-NOT-A-REAL-CODE")),
         "17-code-unlock" to UiState(screen = Screen.ShowCode("Scan with your other device", "VULTI1:EXAMPLE-ONLY-UNLOCK")),
         "18-code-add-device" to UiState(screen = Screen.ShowCode("Now scan with the new device", "VULTI1:EXAMPLE-ONLY-ADD")),
-        "19-code-share" to unlocked(screen = Screen.ShowCode("Scan with their device", "VULTI1:EXAMPLE-ONLY-SHARE", "A device that already shares scans it again to update", copyable = true)),
+        "19-code-share" to unlocked(screen = Screen.ShowCode("Scan with their device", "VULTI1:EXAMPLE-ONLY-SHARE", "Only the first time. After that it updates on its own while both have Vulti open", copyable = true)),
         "20-share-ask" to unlocked(screen = Screen.ShareAsk("Kim's phone (example)")),
         "21-busy" to UiState(screen = Screen.Busy("Finding Example-Phone")),
         "22-busy-paired" to UiState(screen = Screen.Busy("Paired", "Now scan with your third device", done = true)),

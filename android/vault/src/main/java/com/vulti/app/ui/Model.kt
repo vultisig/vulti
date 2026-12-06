@@ -123,6 +123,8 @@ data class UiState(
     val minPassphrase: Int = 8,
     /** A two-device vault's key screens: they end with Check key instead of Done. */
     val checkingKey: Boolean = false,
+    /** Export emergency key: the device that did not confirm the key change, for the key screens' line; null: none. */
+    val keyUnconfirmed: String? = null,
     /** The key being checked is a picture (else a QR). */
     val checkingPicture: Boolean = true,
     /** Setup with two devices: this device holds the picture key, so the form offers Picture (else the QR code only). */

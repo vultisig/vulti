@@ -81,6 +81,13 @@ final class Device: @unchecked Sendable {
         return v?.isDecoy == false ? v : nil
     }
     func reload() throws { stored = try load("main")! }
+    /// The slot as it was at an earlier time (a lost device as it was, a
+    /// run undone): `v` in place of whatever is there, an older key share
+    /// too, which `VaultStore.save` never writes over a newer one.
+    func putBack(_ v: StoredVault) throws {
+        try? FileManager.default.removeItem(at: dir.appendingPathComponent("slots").appendingPathComponent(v.slot.tag()))
+        try store.save(v)
+    }
     /// This device's identity as its peers pin it: P-256, then ML-DSA-65.
     var pin: Data { try! ownIdentity(identity: identity) }
     /// Files in `slots/` (vaults and decoys alike).
@@ -163,6 +170,9 @@ struct Pair {
     /// The host keeps listening while linked.
     let server: HostServer
     let port: UInt16
+    /// Each side's `UnlockOutcome.peerBehind`: it unlocked from the share it
+    /// kept from before its last key change.
+    var hostSaysBehind = false, guestSaysBehind = false
     func lock() { guest.lock(); host.lock(); server.stop() }
 }
 
@@ -220,7 +230,33 @@ func unlock(host: Device, guest: Device, vault: String = "main", approve: Bool =
                                             quick: guestMain ? guest.quick : nil, grant: AuthGrant(context: nil), linkTiming: guestTiming,
                                             onState: { gs.value = $0; onGuestState($0) })
     if guestPausesPings { gd.currentLink?.pausePings = true }
-    return Pair(host: hd, guest: gd, hostState: hs, guestState: gs, askedName: asked.value ?? "", server: server, port: p)
+    return Pair(host: hd, guest: gd, hostState: hs, guestState: gs, askedName: asked.value ?? "", server: server, port: p,
+                hostSaysBehind: ho.peerBehind, guestSaysBehind: go.peerBehind)
+}
+
+/// An unlock of `vault` that fails: the error each side ends with (nil for a
+/// side that did not fail).
+func unlockErrors(host: Device, guest: Device, vault: String) async throws -> (host: Error?, guest: Error?) {
+    let server = try HostServer(bonjourName: nil, loopbackOnly: true)
+    let p = try await server.start()
+    defer { server.stop() }
+    let loc = FixedHosts(hosts: [(host.name, ep(p))])
+    let shown = OneShot<String>()
+    guard let hostStored = try host.find(vault).vault else { throw VaultNameError.missing }
+    let h = Task {
+        try await UnlockHost.run(server: server, identity: host.identity, stored: hostStored, name: host.name,
+                                 showQR: { shown.resolve($0) })
+    }
+    let scanned = try splitQr(text: try await shown.wait())
+    guard let guestStored = try guest.find(scanned.vaultName).vault else { h.cancel(); throw VaultNameError.missing }
+    let g = Task {
+        try await UnlockGuest.run(qr: scanned.qr, identity: guest.identity, stored: guestStored,
+                                  name: guest.name, locator: loc, approve: { _ in true })
+    }
+    func failure<T: Sendable>(_ t: Task<T, Error>) async -> Error? {
+        do { _ = try await withTimeout(30) { try await t.value }; return nil } catch { return error }
+    }
+    return (await failure(h), await failure(g))
 }
 
 /// Entries as comparable tuples.
@@ -273,9 +309,28 @@ func seed() async throws {
 
 // ---------------------------------------------------------------- add device
 
-/// `host` (the Mac unless named) adds `newPhone` with `survivor`, from the
-/// vault opened as `typed`. Returns the new device's id.
-func addDevice(host hostDevice: Device = mac, typed: String, survivor: Device, newPhone: Device) async throws -> UInt8 {
+/// How an Add device run went, seen from each side.
+struct AddRun {
+    /// The new device's id, from a host that finished.
+    var id: UInt8?
+    /// What the host, the other device and the new device ended with.
+    var hostError: Error?, survivorError: Error?, newError: Error?
+    /// The new device was taken in (`assigned`), and how often it heard who joined.
+    var assigned = false
+    var heard = 0
+    /// The host got as far as "Adding the new device": the new device connected.
+    var hostWorking = false
+    /// Where the new device stopped and why, to compare two refusals.
+    var refusal: String { "assigned \(assigned), heard \(heard), host working \(hostWorking), \(newError.map { "\($0)" } ?? "none")" }
+    /// What the host saw of it.
+    var hostSaw: String { hostError.map { "\($0)" } ?? "none" }
+}
+
+/// `host` adds `newPhone` with `survivor`, from the vault opened as `typed`:
+/// every side run to its end, whatever that is.
+/// `afterPeek`: run once the host has read its decoy vault, before the run.
+func addDeviceRun(host hostDevice: Device, typed: String, survivor: Device, newPhone: Device,
+                  afterPeek: () throws -> Void = {}) async throws -> AddRun {
     let server = try HostServer(bonjourName: nil, loopbackOnly: true)
     let p = try await server.start()
     defer { server.stop() }
@@ -285,12 +340,16 @@ func addDevice(host hostDevice: Device = mac, typed: String, survivor: Device, n
     let peek = try await unlock(host: hostDevice, guest: survivor, vault: typed)
     let decoyVault = await peek.host.session.contents.decoy?.vault
     peek.lock()
+    try afterPeek()
     let qrs = [UInt8(1): OneShot<String>(), 2: OneShot<String>()]
     let seen = [hostDevice.name: Joins(), survivor.name: Joins(), newPhone.name: Joins()]
     joins.value = seen
+    let working = Box<Bool>(), assigned = Box<Bool>(), heard = Box<Int>()
+    heard.value = 0
     let host = Task { try await AddDeviceHost.run(server: server, identity: hostDevice.identity, stored: stored,
                                                   store: hostDevice.store, decoyVault: decoyVault, name: hostDevice.name,
                                                   showQR: { n, q in qrs[n]!.resolve(q) },
+                                                  working: { _ in working.value = true },
                                                   progress: { seen[hostDevice.name]!.add($0) }) }
     let s = Task {
         let scanned = try splitQr(text: try await qrs[1]!.wait())
@@ -303,30 +362,53 @@ func addDevice(host hostDevice: Device = mac, typed: String, survivor: Device, n
         guard case .added(let opened) = answer else { throw ProtocolError.unexpected("unlocked") }
         return openedView(opened)
     }
-    let n = Task {
-        let scanned = try splitQr(text: try await qrs[2]!.wait())
-        let found = try newPhone.find(scanned.vaultName)
-        guard found.vault == nil else { throw VaultNameError.alreadySetUp }
-        let opened = Box<Reopened>()
-        let v = try await AddDeviceGuest.join(qr: scanned.qr, name: scanned.vaultName, slot: found.slot,
-                                              decoySlot: found.decoySlot, store: newPhone.store,
-                                              identity: newPhone.identity, locator: loc, deviceName: newPhone.name,
-                                              hooks: .init(progress: { seen[newPhone.name]!.add($0) },
-                                                           opened: { opened.value = $0 }))
-        if !newPhone.store.hasMain { try newPhone.store.setMain(v.vault) }
-        return openedView(opened.value)
+    let n = Task { () -> OpenedView? in
+        do {
+            let scanned = try splitQr(text: try await qrs[2]!.wait())
+            let found = try newPhone.find(scanned.vaultName)
+            // As the app: whatever the name finds here goes in (the vault rejoins; the decoy is refused in the run).
+            let opened = Box<Reopened>()
+            let v = try await AddDeviceGuest.join(qr: scanned.qr, name: scanned.vaultName, slot: found.slot,
+                                                  decoySlot: found.decoySlot, store: newPhone.store,
+                                                  identity: newPhone.identity, locator: loc, deviceName: newPhone.name,
+                                                  existing: found.vault,
+                                                  hooks: .init(assigned: { _ in assigned.value = true },
+                                                               progress: { heard.value = (heard.value ?? 0) + 1; seen[newPhone.name]!.add($0) },
+                                                               opened: { opened.value = $0 }))
+            if !newPhone.store.hasMain { try newPhone.store.setMain(v.vault) }
+            return openedView(opened.value)
+        } catch {
+            // A new device that never connected leaves the host waiting: the user cancels there.
+            if assigned.value != true { host.cancel(); server.stop() }
+            throw error
+        }
     }
-    do {
-        let added = try await withTimeout(30) { try await host.value }
-        let sv = try await withTimeout(10) { try await s.value }
-        let nv = try await withTimeout(10) { try await n.value }
-        lastOpened.value = [openedView(added.opened), sv, nv]
-        return added.lost
-    } catch {
-        _ = try? await withTimeout(10) { try await s.value }
-        _ = try? await withTimeout(10) { try await n.value }
-        throw error
+    func end<T: Sendable>(_ t: Task<T, Error>, _ seconds: Double) async -> (T?, Error?) {
+        do { return (try await withTimeout(seconds) { try await t.value }, nil) } catch { return (nil, error) }
     }
+    var run = AddRun()
+    let (added, hostError) = await end(host, 30)
+    (run.id, run.hostError) = (added?.lost, hostError)
+    if run.hostError != nil { qrs.values.forEach { $0.fail(run.hostError!) } }
+    let (sv, survivorError) = await end(s, 10)
+    let (nv, newError) = await end(n, 10)
+    (run.survivorError, run.newError) = (survivorError, newError)
+    // Every side ended well: what each opened (docs/APP-PROTOCOL.md "Ending unlocked").
+    if let added, survivorError == nil, newError == nil { lastOpened.value = [openedView(added.opened), sv ?? nil, nv ?? nil] }
+    run.assigned = assigned.value == true
+    run.heard = heard.value ?? 0
+    run.hostWorking = working.value == true
+    return run
+}
+
+/// `host` (the Mac unless named) adds `newPhone` with `survivor`, from the
+/// vault opened as `typed`. Returns the new device's id.
+func addDevice(host hostDevice: Device = mac, typed: String, survivor: Device, newPhone: Device) async throws -> UInt8 {
+    let run = try await addDeviceRun(host: hostDevice, typed: typed, survivor: survivor, newPhone: newPhone)
+    // A new device that refused says why; the host only that it stopped.
+    if let refused = run.newError as? VaultNameError { throw refused }
+    if let e = run.hostError ?? run.survivorError ?? run.newError { throw e }
+    return run.id!
 }
 
 // ---------------------------------------------------------------- emergency key
@@ -404,6 +486,11 @@ func exportKeyLive(host: Device, typed: String, guests: [Device], form: Emergenc
     do {
         let made = try await withTimeout(60) { try await h.value }
         var theirs: [EmergencyMade?] = []
+        // A guest that did not confirm ended with an error: only the others have the key.
+        if made.notConfirmed != nil {
+            for s in scans { if let m = try? await withTimeout(10, { try await s.value }) { theirs.append(m) } }
+            return (made, theirs.compactMap { $0 })
+        }
         for s in scans { theirs.append(try await withTimeout(10) { try await s.value }) }
         lastOpened.value = [openedView(made.opened)] + theirs.map { openedView($0?.opened) }
         check(shown.value == Array(1 ... UInt8(guests.count)), "the export showed \(guests.count) QR(s), one per other device")

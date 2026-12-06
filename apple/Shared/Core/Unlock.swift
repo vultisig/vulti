@@ -14,6 +14,10 @@ struct UnlockOutcome: @unchecked Sendable {
     var peerAddrs: [String] = []
     /// The peer's tailcat address (docs/APP-PROTOCOL.md "Over tailcat").
     var peerTailcat: String? = nil
+    /// This unlock was made with the share this device kept from before its
+    /// last key change (`PrevShare`): the peer (`peerId`) is a key change
+    /// behind, and stays so until it takes part in one (Add device).
+    var peerBehind = false
 }
 
 enum UnlockHost {
@@ -34,7 +38,10 @@ enum UnlockHost {
                   peerId != stored.deviceId else { throw VultiError.UnknownDevice }
             // 1. Challenge and name.
             let challenge = try stored.vault.unlockChallenge()
-            var request: JSON = ["t": "unlock_request", "challenge": Wire.b64(challenge), "name": name]
+            // `epoch`: this device's key change, so a guest that kept the
+            // share of that one answers with it.
+            var request: JSON = ["t": "unlock_request", "challenge": Wire.b64(challenge), "name": name,
+                                 "epoch": Int(stored.share.epoch())]
             let mine0 = Tailnet.addresses()
             if !mine0.isEmpty { request["addrs"] = mine0 }
             if let tc = server.tailcat?.address { request["tc"] = tc }
@@ -49,16 +56,28 @@ enum UnlockHost {
             let peerName = DeviceNames.clean(answer["name"] as? String) ?? DeviceNames.fallback
             // 5 first: the guest's partial must unlock our vault before we
             // hand over ours.
-            let mine = try stored.share.partialUnlock(challenge: challenge)
-            let unlocked = try stored.vault.unlock(publicShares: try stored.share.publicShares(), partials: [mine, theirs])
+            var mine = try stored.share.partialUnlock(challenge: challenge)
+            var behind = false
+            let unlocked: UnlockedVault
+            do {
+                unlocked = try UnlockError.combine(stored.vault, stored.share, mine, theirs, peer: peerName)
+            } catch UnlockError.outOfStep {
+                // The guest may be on the share this device kept from before
+                // its last key change. Only if that fails too are they out of step.
+                guard let prev = stored.prev.kept?.share else { throw UnlockError.outOfStep(peerName) }
+                mine = try prev.partialUnlock(challenge: challenge)
+                unlocked = try UnlockError.combine(stored.vault, prev, mine, theirs, peer: peerName)
+                behind = true
+            }
             // 4. Our own partial (no `name`: the guest has it from
             // `unlock_request`), so the guest unlocks too.
             try ch.send(["t": "partial", "partial": Wire.b64(mine)])
             return UnlockOutcome(unlocked: unlocked, channel: ch, peerId: peerId, peerName: peerName,
-                                 peerAddrs: Tailnet.parse(answer["addrs"]), peerTailcat: Tailcat.address(answer["tc"]))
+                                 peerAddrs: Tailnet.parse(answer["addrs"]), peerTailcat: Tailcat.address(answer["tc"]),
+                                 peerBehind: behind)
         } catch {
             if case ProtocolError.denied = error { throw error }
-            ch.fail(error.reason)
+            if case UnlockError.outOfStep = error { ch.fail(UnlockError.outOfStepWire) } else { ch.fail(error.reason) }
             throw error
         }
     }
@@ -175,19 +194,34 @@ enum UnlockGuest {
                 ch.closeSoon()
                 throw ProtocolError.denied
             }
-            // 3. Only now: the step that lets the host decrypt.
-            let mine = try stored.share.partialUnlock(challenge: challenge)
+            // 3. Only now: the step that lets the host decrypt. A host that
+            // names the key change of the share this device kept from before
+            // its last one gets that share's partial; any other, the current.
+            var share = stored.share
+            var behind = false
+            if let theirEpoch = (request["epoch"] as? NSNumber)?.uint32Value, let prev = stored.prev.kept?.share,
+               prev.epoch() == theirEpoch, theirEpoch != share.epoch() {
+                share = prev
+                behind = true
+            }
+            let mine = try share.partialUnlock(challenge: challenge)
             var partial: JSON = ["t": "partial", "partial": Wire.b64(mine), "name": name]
             let addrs = Tailnet.addresses()
             if !addrs.isEmpty { partial["addrs"] = addrs }
             if let tc = locator.tailcat?.node.address { partial["tc"] = tc }
             try ch.send(partial)
-            // 4-5. The host's partial; unlock here too.
-            let theirs = try await ch.next("partial").bytes("partial")
-            let unlocked = try stored.vault.unlock(publicShares: try stored.share.publicShares(), partials: [mine, theirs])
+            // 4-5. The host's partial; unlock here too. A host that found the
+            // shares out of step says so instead.
+            let unlocked: UnlockedVault
+            do {
+                let theirs = try await ch.next("partial").bytes("partial")
+                unlocked = try UnlockError.combine(stored.vault, share, mine, theirs, peer: hostName)
+            } catch ProtocolError.remote(let why) where why == UnlockError.outOfStepWire {
+                throw UnlockError.outOfStep(hostName)
+            }
             return .unlocked(UnlockOutcome(unlocked: unlocked, channel: ch, peerId: hostId, peerName: hostName,
                                            peerAddrs: Tailnet.parse(request["addrs"]),
-                                           peerTailcat: Tailcat.address(request["tc"])))
+                                           peerTailcat: Tailcat.address(request["tc"]), peerBehind: behind))
         } catch {
             if case ProtocolError.denied = error { throw error }
             ch.fail(error.reason)
@@ -287,7 +321,34 @@ enum RenameHost {
 
 enum UnlockError: Error, LocalizedError, Equatable {
     case wrongVault
-    var errorDescription: String? { "Not your vault" }
+    /// The two devices' shares are from different key changes (core
+    /// EpochMismatch): one of them missed an Export emergency key or Add
+    /// device the other took part in, and the other no longer holds (or
+    /// never kept) the share from before it (`PrevShare`). Names the other
+    /// device.
+    case outOfStep(String)
+
+    /// The reason the host fails with, so the guest says the same.
+    static let outOfStepWire = "keys out of step"
+
+    var errorDescription: String? {
+        switch self {
+        case .wrongVault: "Not your vault"
+        case .outOfStep(let peer):
+            "\(peer) and this device are out of step: one missed the last key change. Unlock with another of your devices, then bring the one left out back with Add device"
+        }
+    }
+
+    /// Step 5: the vault unlocked from both partials, `mine` made from
+    /// `share` (the current one, or the one kept from before the last key
+    /// change); shares of two key changes say which device this is with.
+    static func combine(_ vault: Vault, _ share: KeyShare, _ mine: Data, _ theirs: Data, peer: String) throws -> UnlockedVault {
+        do {
+            return try vault.unlock(publicShares: try share.publicShares(), partials: [mine, theirs])
+        } catch VultiError.StaleShare {
+            throw outOfStep(peer)
+        }
+    }
 }
 
 enum VaultNameError: Error, LocalizedError {

@@ -93,7 +93,7 @@ sealed class Screen {
     /**
      * A QR code to scan from this screen ([QrCodes.matrix] of [qr]), [title]
      * above it, [hint] under it if any, Cancel. Show share code: "Scan with
-     * their device", hint "A device that already shares scans it again to update".
+     * their device", hint "Only the first time. After that it updates on its own while both have Vulti open".
      */
     data class ShowCode(val title: String, val qr: String, val hint: String? = null,
                         /** The share code: also **Copy code**, for a device that cannot scan (docs/REMOTE-AGENT.md). */
@@ -700,6 +700,8 @@ data class UiState(
     val mainOneDevice: Boolean = false,
     /** The one-device key screen that is up, or null (any other key screen, or none). */
     val oneStep: OneStep? = null,
+    /** Export emergency key: the device that did not confirm the key change, for the key screens' line; null: none. */
+    val keyUnconfirmed: String? = null,
     /** A one-device vault changed since its last backup, 7 days old or more (or none): the list's top line. */
     val backupDue: Boolean = false,
     /** When the open vault's last backup was saved (unix seconds); null: none. */

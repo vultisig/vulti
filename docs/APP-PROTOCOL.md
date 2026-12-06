@@ -64,7 +64,14 @@ that a file is trusted only by who owns it.
   slot for the name in the QR under that approval, and reads its vault from
   it, or failing that its decoy vault. For `unlock` a device with neither
   says "No vault on this device"; for `pair` the device must have neither
-  ("Already set up").
+  ("Already set up"). For `reshare` (the new device of Add device) it must
+  have neither, or hold a vault whose roster has the code's host
+  ("Adding a device", **Rejoin**); otherwise "Already set up".
+- **With a vault open.** Apple: a `pair`, `unlock` or `reshare` code
+  scanned while a vault is open is ignored, back to the list with no
+  approval (the open copy would still hold the key share from before
+  whatever the run changes). Android, Windows and Linux: a `reshare` code
+  scanned then is refused with "Already set up".
 
 ### Over Tailscale
 
@@ -216,7 +223,8 @@ tailcat.
   already linked to a peer does not open a second link to it by the other
   path: one link per pair of devices, the first to open. It is the guest
   that holds back; a host does not refuse a device that connects again
-  (its earlier connection may be closing). Members do not use tailcat.
+  (its earlier connection may be closing). A member dials its owner
+  devices' addresses too ("A member, while locked", **Any network**).
 - **What the relay sees.** Through a relay, its operator (Tailscale, for
   the default map) sees the two devices' tailcat keys and network
   addresses and how much they send, never a frame: tailcat encrypts end to
@@ -458,21 +466,40 @@ device passcode (every host, the Mac too: finding the vault needs the device
 key). An unlocked device can host it too (a tap on its link status): it
 shows the code for the vault it has open, sends the same `unlock_request`
 and partial, and, already unlocked, keeps its session; the link is added to
-it beside any other. The device unlocks the vault found for that name: the real one, or
+it beside any other (and step 5 removes the guest from `pending` as at
+any unlock). The device unlocks the vault found for that name: the real one, or
 the decoy for any other name (see "The decoy vault"). The guest scans, approves (see "After a scan") and opens a session
 with the pinned peers of that vault. Then:
 
-1. H→G `{"t":"unlock_request","challenge":"<b64 Vault.unlockChallenge()>","name":"<host device name>","addrs":[...]}`
-   (`addrs` and the guest's in step 3 are optional; see "Over Tailscale").
+1. H→G `{"t":"unlock_request","challenge":"<b64 Vault.unlockChallenge()>","epoch":<the epoch of the host's share>,"name":"<host device name>","addrs":[...]}`
+   (`addrs` and the guest's in step 3 are optional; see "Over Tailscale".
+   A host from before this sends no `epoch`, and a guest from before this
+   ignores it).
 2. The guest MUST check that `challenge` equals the `unlockChallenge()` of
    the vault it opened for the QR's name. It has already been approved by
    its user for this scan and does not ask again; it shows "Unlocking with
    <name>".
 3. G→H `{"t":"partial","partial":"<b64 KeyShare.partialUnlock(challenge)>","name":"<guest device name>","addrs":[...]}`
    or `{"t":"denied"}` (then both close; a host must still accept it).
+   The guest's partial is from its previous share ("Vaults on a device",
+   **Previous share**) when it holds one and `epoch` equals that share's
+   epoch; otherwise from its current share.
 4. H→G `{"t":"partial","partial":"<b64 host's own partialUnlock(challenge)>"}`.
-5. Each side calls `Vault.unlock(publicShares, [own partial, peer's partial])`.
-   **Both devices are now unlocked.**
+   When the guest's partial is from another epoch than the host's share
+   and the host holds a previous share, the host's partial is from its
+   previous share instead. When neither of its shares combines with the
+   guest's partial, the host sends `{"t":"error","reason":"keys out of step"}`
+   instead and closes: one of the two devices missed a key change (an
+   export or Add device) the other took part in. Each side then shows
+   "<the other device> and this device are out of step: one missed the
+   last key change. Unlock with another of your devices, then bring the
+   one left out back with Add device".
+5. Each side calls `Vault.unlock(publicShares, [own partial, peer's partial])`,
+   `publicShares` being those of the share its own partial came from.
+   **Both devices are now unlocked.** A side whose two partials were both
+   from current shares removes the other device from its previous share's
+   `pending`, if it is there; an unlock that used a previous share on
+   either side removes nothing.
 6. Initial sync, both directions at once: each sends
    `{"t":"summary","summary":"<b64 VaultLog.summary()>"}` and answers the
    other's with `{"t":"delta","delta":"<b64 part>"}` once for each part
@@ -573,6 +600,17 @@ records come over a link: the host sends it the vault's records first, in
 one-device vault opens it again too, with the new code's share once it is
 saved (the decoy vault: the key it was opened with).
 
+With a **previous share** kept beside the new one ("Vaults on a device"):
+the partial is always made from the slot's current share, the new one,
+read after `reshared`, never from `prev`. The opening at a run's end is a
+plain `Vault.unlock` with two such partials; it sends no `unlock_request`,
+compares no `epoch`, and confirms nothing: `prev` and `pending` change
+only by `saved` / `done` as each run says. A device that did not say
+`saved` in an export gets no `done` and no partial, and stays locked. A
+device that **rejoins** through Add device opens with what its slot held
+(the host's `log` parts are not applied there; a link brings what it
+lacks).
+
 ## Vaults on a device
 
 A device stores each vault as one encrypted blob, found only by the vault's
@@ -587,6 +625,32 @@ name. Nothing on the device lists the vaults or their names.
   The key share lives here and nowhere else. The blob is written again after
   every change to the log, so a device keeps the `VaultSlot` in memory while
   that vault is unlocked and drops it on lock.
+- **Previous share.** A key change (Add device, an export) does not
+  always overwrite the old share at once. The blob may also carry
+  `"prev":{"share":"<b64 KeyShare.toBytes() of the share before the key change>","pending":[<device id>,...]}`;
+  `v` stays 1. `pending` lists the devices not yet known to hold their
+  new share. Which devices start in it, and which message removes one, is
+  said with each key change ("Adding a device", "Exporting"); an unlock
+  with a pending device in which both partials are from current shares
+  removes it too ("Unlock and link", step 5). When `pending` is empty,
+  `prev` is dropped. Only one previous share is kept: the next key change
+  replaces it. It is written in the vault's slot and in the decoy vault's
+  slot alike. It is used only to answer an unlock with a device that is a
+  key change behind or ahead ("Unlock and link", steps 3 and 4): never in
+  a recovery with the emergency key and never to deal in a reshare. While
+  it is kept, the old key shares still combine with it: the replaced
+  emergency key, a replaced device's share (SPEC.md 6.8, 6.18). If a
+  pending device never comes back, it is kept until the next key change.
+- **Never an older share over a newer one.** An unlocked device holds a
+  copy of its blob and writes it again with every change. A copy from
+  before a key change (the vault was open during the run, or the run
+  failed after this device had saved) would put the old share back. So
+  when the slot holds a share of the same vault at a later epoch than
+  the copy being saved, the save keeps the slot's `share`, `roster` and
+  `prev` and writes only the rest of the copy (the log; Apple also keeps
+  the slot's `names`, `addrs`, `tcs` and "key not checked" flags, Android,
+  Windows and Linux write the copy's). Epochs only count up, so the older
+  share is never wanted back.
 - **Filler slots.** When the `slots` directory is first created the app writes
   between 5 and 11 `decoyVaultSlot()` files into it. Deleting a vault removes
   its file and writes one new filler. The app can never tell a filler from
@@ -650,8 +714,8 @@ answer once a device has a vault.
   unlocked session can also open it alone (`realUnlocked.openDecoy(vault)`)
   to write what it holds. The decoy's key does not open the real vault.
 - **Where it is.** In the slot `VaultSlot.decoy(deviceKey)`, with the same
-  blob format as any vault (the same `share`, `roster` and `names`; the
-  decoy's `vault` and its own `log`).
+  blob format as any vault (the same `share`, `prev` if any, `roster` and
+  `names`; the decoy's `vault` and its own `log`).
 - **Finding a vault for a name** (one approval, up to two key operations):
   derive the slot for the name; if it holds a vault, that is the real
   vault. If not, open the decoy slot; if it holds a vault, continue with
@@ -676,7 +740,7 @@ answer once a device has a vault.
      this feature gets its decoy this way at its first unlock.)
   2. If the decoy slot is empty, or its `vault` differs from
      `contents.decoy.vault`, replace it: that vault, an empty log, the real
-     vault's share, roster and names.
+     vault's share, `prev` if any, roster and names.
   3. `openDecoy(...).mirror(decoyVault, decoyLog, wanted, now)` with
      `wanted` = the real entries whose ids are in `contents.decoy.shown`, each
      with `retiredAt` 0 (a retired login is in use in the decoy). If it
@@ -780,7 +844,9 @@ device takes the lost device's id `l`, the third of 1, 2 and 3 (`l = 6 - h -
 s`). The host and the survivor reshare their key shares (SPEC 6.8) to ids 1,
 2 and 3, so the lost device's share no longer combines with anything. `P`,
 the entry key and every record stay as they are. Any device can be any of
-the three; a computer scans with its camera.
+the three; a computer scans with its camera. The host locks its vault as
+the run starts, as for an export (its share and roster are about to
+change), and finds it again under its name.
 
 The survivor's connection is an ordinary `unlock` session, as for a rename:
 
@@ -792,7 +858,8 @@ The survivor's connection is an ordinary `unlock` session, as for a rename:
 
 The new device's connection is a session of purpose **reshare**, unpinned,
 like setup; its QR carries the vault name, and the new device must have no
-vault (as for setup):
+vault (as for setup) or hold this vault already (**Rejoin**, below, where
+the new device pins the session):
 
 2. N→H `{"t":"confirmed","name":"<device name>"}`; the host refuses an identity that is its own or
    the survivor's. H→N `{"t":"assigned","device_id":l}`.
@@ -822,22 +889,84 @@ vault (as for setup):
    vault with that log (and its decoy vault), and answers
    `{"t":"saved","partial":"<b64>"}`.
 9. The host saves its new share and roster, in the vault's slot and in the
-   decoy vault's slot (which keeps a copy of both), overwriting the old
-   share. Then H→S `{"t":"add_commit"}`; S saves the same way and answers
-   `{"t":"saved","partial":"<b64>"}`.
+   decoy vault's slot (which keeps a copy of both), keeping the old share
+   as `prev` with `pending` `[s]` ("Vaults on a device", **Previous
+   share**). Then H→S `{"t":"add_commit"}`; S saves the same way,
+   overwriting its old share (no `prev`), and answers
+   `{"t":"saved","partial":"<b64>"}`, at which the host drops its `prev`.
+   The new device keeps no `prev` either. Without the survivor's `saved`,
+   see "A survivor that does not confirm" below.
 10. H→S,N `{"t":"done","partial":"<b64>"}`. Connections close. All three
-    open the vault ("Ending unlocked"), the new device with its passwords
-    from step 8. A device left locked shows that the device was added; a new
-    device left so gets the entries at its first unlock.
+    open the vault ("Ending unlocked"; the host locked before the run), the
+    new device with its passwords from step 8. A device left locked shows
+    that the device was added; a new device left so gets the entries at its
+    first unlock.
 
 Rules:
 
 - The order of saving keeps the vault usable: until the host saves, nothing
   that works has changed (a new device that saved without a `done` holds a
-  vault nobody else can unlock with; delete it there and add it again). After
-  the host has saved, the host and the new device unlock together even if
-  the survivor never got `add_commit`; that device is then replaced the same
-  way.
+  share nobody else can unlock with; it is added again, as a rejoin, with
+  nothing deleted). After the host has saved, the host and the new device
+  unlock together even if the survivor never got `add_commit`. The
+  survivor then still holds its old share and unlocks with the host by
+  the host's previous share ("Unlock and link", step 4), but not with the
+  new device; it rejoins the same way.
+- **A survivor that does not confirm.** After `add_commit` the host has
+  saved, so the run is no longer undone. Android, Windows and Linux: the
+  host waits 15 s for the survivor's `saved` (`savedTimeoutMs`; Cancel is
+  ignored, and a connection that is open but silent counts as one that
+  closed). Without it the host still sends the new device its `done`
+  (with the host's `partial`, so the new device opens the vault; the host
+  itself stays locked), keeps its `prev`, and ends with "<device> did not confirm the key
+  change. Bring it back with Add device" (the survivor's name, or "Other
+  device"). Apple: the host waits with no time limit, until the `saved`,
+  an `error`, the end of the connection or Cancel. Without the `saved` it
+  keeps its `prev`, sends both guests an `error` (the new device gets no
+  `done`, though it has saved and unlocks with the host) and ends with
+  the plain line for what went wrong ("Connection lost", "The other
+  device stopped"; nothing after Cancel). On either, the survivor is then
+  as in the rule above. The host's wait for the new device's `saved`
+  (step 8, before it saves) has no time limit on any platform.
+- **A guest's wait for `done`.** A survivor or new device that has sent
+  `saved` has saved, and Cancel no longer ends its run. An `error` or a
+  lost connection instead of `done` ends it as a failed run on every
+  platform; Android, Windows and Linux also end it after 30 s without
+  `done` (twice `savedTimeoutMs`), with "No answer"; Apple sets no time
+  limit. Nothing saved is undone.
+- **Rejoin.** The new device may already hold this vault: a device that
+  missed a key change comes back with Add device, and nothing is deleted
+  there. A device that holds anything under the QR's name (its vault, or
+  its decoy vault, whose slot keeps a copy of the roster) pins the
+  session to the identity keys of its stored roster other than its own.
+  A code whose host is not one of them is refused before any connection,
+  with "Already set up", the same for the vault and the decoy; so a
+  device that missed a roster change must be hosted by a device it still
+  knows. With a host in the roster it runs the same messages and decides
+  at step 7, after `reshareFinalize` and before `ready`. It goes on only
+  if all of this holds: the name found its real vault and not the decoy;
+  the new share has that vault's public key; its epoch is greater than
+  that of the share the device holds; `l` is the device's own id, with
+  its own identity key there in `roster`; the host is at the id the
+  stored roster has for it; the host's vault is no one-device vault and
+  (Android, Windows and Linux only) the host is not adding with the
+  emergency key. Otherwise it fails there with "Already set up" (an
+  `error` to the host) and saves nothing. Every refusal is made at that
+  step and in those words, so the decoy vault and a different vault of
+  that name send the same messages and cannot be told apart. (Apple
+  still fails at step 3, as a new device does, when `roster` does not
+  have its key at `l`.) At step 8 the `vault` must be the one it holds,
+  or it fails the same way; it keeps its slot (its records and log) and
+  replaces only the share and the roster, in the vault's slot and the
+  decoy vault's slot, with no `prev`, and writes the decoy vault's slot
+  again from `decoy` if it no longer has one. Its identity key is
+  unchanged, so it comes back under its own device id: `l` is the id it
+  had, and the `roster` changes no key.
+- While the host keeps its previous share (until the survivor's `saved`,
+  or an unlock with the survivor at the new epoch; with no end if the
+  survivor never comes back, until the next key change), the lost
+  device's share and the emergency key this run revokes still combine
+  with it.
 - **In the decoy vault** the host runs steps 1-7 the same, then fails with
   "Could not add the device", and nothing is saved on any device. A survivor
   in its decoy vault never saves.
@@ -917,13 +1046,43 @@ When both guests are ready (ids `a` and `b`; all three deal, participants
    `HiddenPicture()` and `sealed_key` is `picture.seal(emergency share)`
    (docs/SPEC.md 6.18, "The hidden picture key"). Each guest, for a
    picture, takes `share.withSealedKey(sealed_key)`; it saves its new share
-   in its vault's slot and its decoy vault's slot (as `add_commit` does,
-   roster unchanged) and answers `{"t":"saved","partial":"<b64>"}`.
-5. The host saves its new share the same way (with the sealed key for a
-   picture), then H→both `{"t":"done","key":{"qr":"<the QR text>"},"partial":"<b64>"}`, or
-   for a picture `{"t":"done","picture_key":"<b64 HiddenPicture.bytes()>","partial":"<b64>"}`.
-   For a QR, connections close. Every device opens the vault ("Ending
-   unlocked") and the host shows `sealEmergencyKey(emergency share, passphrase, vault name)` as a
+   in its vault's slot and its decoy vault's slot (roster unchanged),
+   keeping its old share as `prev` with every other device in `pending`
+   ("Vaults on a device", **Previous share**), and answers
+   `{"t":"saved","partial":"<b64>"}`. The host saves its own new share the
+   same way (with the sealed key for a picture) as soon as it has sent
+   `emergency_commit`, without waiting, with both guests in `pending`.
+   Each `saved` removes that guest from the host's `pending`; after both
+   the host's `prev` is dropped. If `emergency_commit` could be sent to
+   no guest, the run ends as cancelled with nothing saved. A guest whose
+   `saved` does not come (an `error`, a lost connection; on Android also
+   15 s without it, `savedTimeoutMs`, counted once for all guests, with
+   Cancel ignored; Apple sets no time limit) has not confirmed. That no
+   longer ends the run: the guest stays in the host's `pending`, and the
+   host ends its connection with `{"t":"error","reason":"not confirmed"}`.
+5. H→each guest that said `saved`: `{"t":"done","key":{"qr":"<the QR text>"},"partial":"<b64>"}`, or
+   for a picture `{"t":"done","picture_key":"<b64 HiddenPicture.bytes()>","partial":"<b64>"}`,
+   with `"all":false` added when a guest did not confirm (absent: every
+   device saved). A guest that gets `done` without `"all":false` drops its
+   `prev`. One that gets `"all":false` shows the key as ever and keeps its
+   `prev` and `pending` as they are (the message does not say who did not
+   confirm); one that never gets `done` keeps them too (Android, Windows
+   and Linux stop waiting after 30 s, twice `savedTimeoutMs`, with "No
+   answer"; Apple sets no time limit). A guest from before `all` drops
+   its `prev` on any `done`.
+   The host returns the key whoever confirmed. When a guest did not, its
+   key screen shows one line more, on the host only: "<device> did not
+   confirm the new code. Bring it back with Add device" (QR) or "<device>
+   did not confirm the new key. Bring it back with Add device" (picture);
+   <device> is the guest's name as the host knows it, or "Other device".
+   When neither guest confirmed, Android names both ("<a> and <b>") and
+   Apple the first.
+   For a QR, connections close. The host (which locked as the run began,
+   its share changing) and every guest that said `saved` open the vault
+   ("Ending unlocked"): the host with the partial of a guest that saved,
+   each such guest with the host's. A guest that did not confirm gets no
+   `done`, so no partial, and stays locked. The host
+   shows `sealEmergencyKey(emergency share, passphrase, vault name)` as a
    QR, or for a picture the picture choice ("The picture" below). Each
    guest shows the QR text as it came, or for a picture the same picture
    choice with `HiddenPicture.fromBytes(picture_key)`; for a picture the
@@ -945,13 +1104,24 @@ Rules:
 - Nothing is written before `emergency_commit`. Cancel, an `error` or a
   lost connection before it leaves every device as it was; the old
   emergency key, if any, still works.
-- The host saves only after both `saved`. A guest that saved but whose
-  `saved` never arrived holds a share the others do not: it cannot unlock
-  with them, and is replaced with Add device.
+- The host saves at the commit, not after the `saved`: it and every guest
+  that got `emergency_commit` hold shares of the new set, whatever is lost
+  after that. A guest that never got the commit still holds its old
+  share: it unlocks with each of the others by their previous share
+  ("Unlock and link", steps 3 and 4; `"all":false` made the other guest
+  keep its own), and rejoins with Add device ("Adding a device",
+  **Rejoin**), nothing deleted.
 - Every export moves the shares to the next epoch with a new polynomial,
-  so the previous emergency key stops working with every device. So does
-  Add device. Nothing else changes: `P`, the entry key, the roster and
-  every record stay.
+  so the previous emergency key stops working with every device that no
+  longer keeps its previous share. So does Add device. Nothing else
+  changes: `P`, the entry key, the roster and every record stay.
+- While a device keeps its previous share, the previous emergency key
+  still combines with it, and for a picture the previous share still
+  carries the old sealed key. The host keeps it until every guest's
+  `saved` (or an unlock with that guest at the new epoch), a guest until
+  a `done` without `"all":false` (or such an unlock with every other
+  device). If a pending device
+  never comes back, it is kept until the next key change replaces it.
 - **In the decoy vault** the same screens and messages run (the guests are
   in their decoy too, having found it for the QR's name). Guests do not
   save but still answer `saved`; the host saves nothing, computes no
@@ -1076,7 +1246,7 @@ vault name on one screen, for a picture only the vault name, then:
    "No vault on this device".
 3. `key.shareFor(stored.share)`; `StaleShare` is "This key no longer opens
    the vault" (it was replaced, or is another vault's). The same answer for
-   any name.
+   any name. A previous share ("Vaults on a device") is never tried.
 4. Unlock with the two shares on this device alone:
    `Vault.unlock(publicShares, [share.partialUnlock(challenge),
    emergency.partialUnlock(challenge)])`. The device is unlocked with no
@@ -1099,8 +1269,9 @@ in memory until lock.
   show a new code and key and check each as at setup; only then save share 1
   (`reshared`), which makes the old code and key stale, and open the vault
   again with share 1 and the new code's share (the vault locked when this
-  began). Leaving before that saves nothing. The decoy vault shows keys at
-  its epoch + 1, saves nothing, and opens again with the key it was opened with.
+  began); no previous share is kept. Leaving before that saves nothing. The
+  decoy vault shows keys at its epoch + 1, saves nothing, and opens again
+  with the key it was opened with.
 - **Add device**: "Add device with the emergency key" below, with
   participants `[1, k]`; the new device takes 2. When `k` is 5 (opened with
   the picture key) the `roster` carries `"key_id":5`, and the new device
@@ -1142,9 +1313,9 @@ step 2:
   `ReshareSession(share, [h, 4])` and `ReshareSession(emergency, [h, 4])`.
 - Step 6: H→N `{"t":"share","from":h,...}` and `{"t":"share","from":4,...}`.
 - Step 7: N calls `reshareFinalize(l, public_shares, [h, 4], dealings,
-  shares)`. Steps 8 to 10 are as usual (there is no survivor to commit):
-  the host opens the vault with the new device's partial, the new device
-  with the host's.
+  shares)`. Steps 8 to 10 are as usual (there is no survivor to commit,
+  and the host keeps no previous share): the host opens the vault with the
+  new device's partial, the new device with the host's.
 
 The new set is ids 1, 2 and 3 (a one-device vault: 1, 2 and a new key,
 above), so the emergency key is spent and the third id's old share is dead. Add the third device with the normal Add
@@ -1523,9 +1694,9 @@ on the local network only. Transport, `hello` and `finish` are as for every sess
    "Shared with <name>". Without `share_done` neither value changes.
 
 A phone member also gets changes, and delivers its saves, automatically
-whenever it and an unlocked device of the owner have the app open on the
-same network (see "Automatic sync"); scanning the share QR again still
-works.
+whenever it and an unlocked device of the owner have the app open, on the
+same network or on any other over tailcat (see "Automatic sync" and its
+**Any network**); scanning the share QR again still works.
 
 ### Mac accounts: the shared folder
 

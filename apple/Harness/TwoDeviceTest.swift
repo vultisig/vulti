@@ -123,7 +123,7 @@ enum TwoDeviceTest {
               && n1.load(vault)!.roster == after.roster, "recovery: the new device took id 1; the roster still has two")
         check(after.isTwoDevice && [UInt8](after.share.members()) == [1, 2, 3], "the vault has two devices and no key")
         check(EmergencyTest.replaced { try EmergencyTest.recover(p, key1, typed: vault, passphrase: pass) }, "the key is used up")
-        try m.store.save(lostMac)
+        try m.putBack(lostMac)
         check(await thrown { _ = try await unlock(host: p, guest: m, vault: vault) } != nil, "the lost device can no longer unlock")
         let back = try await unlock(host: n1, guest: p, vault: vault)
         check(await settled(back), "the phone and the new device unlock together")

@@ -758,7 +758,7 @@ internal fun loginLine(e: Entry): String? = when {
     else -> e.username
 }
 
-/** Getting the vault from the linked device: "Getting your vault from Mac", a bar, "340 of 1,234 records". */
+/** Getting the vault from the linked device: "Getting your vault from Mac", a bar, "340 of 1,234 changes". */
 @Composable
 private fun FetchLine(f: com.vulti.engine.Fetching) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).semantics(mergeDescendants = true) {}) {

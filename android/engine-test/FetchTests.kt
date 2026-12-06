@@ -16,6 +16,9 @@ fun fetchTest(net: LocalNet) {
     // A saves 120 logins with long notes (more than one delta part) while B is away.
     val notes = "n".repeat(6000)
     repeat(120) { a.vault!!.add("site$it.example", "u$it", "p$it", notes) }
+    // And changes each once: 120 retirements, a signed batch each, which go first in the delta (more than one part of them alone).
+    a.entries().filter { it.host.startsWith("site") }.forEach { a.vault!!.edit(it, it.host, it.username, "q", it.notes, it.quick) }
+    check(Link.retiredIds(a.vault!!.summary()).size >= 120, "fetch: each change retired a record")
 
     a.qrs.clear()
     val h = a.async { it.hostLink(a.vault!!) }
@@ -29,8 +32,12 @@ fun fetchTest(net: LocalNet) {
     val movedB = CopyOnWriteArrayList<Boolean>()
     val movedA = CopyOnWriteArrayList<Boolean>()
     b.vault = u.vault; b.link = u.link
+    var early = false
     u.link.listeners.add(object : LinkListener {
-        override fun onFetch(peerName: String, fetch: Link.Fetch?) { seen.add(fetch) }
+        override fun onFetch(peerName: String, fetch: Link.Fetch?) {
+            seen.add(fetch)
+            if ((fetch?.have ?: 0) > 0 && b.entries().none { it.host.startsWith("site") }) early = true
+        }
         override fun onMoving(peerName: String, moving: Boolean) { movedB.add(moving) }
     })
     linked.link.listeners.add(object : LinkListener {
@@ -43,7 +50,8 @@ fun fetchTest(net: LocalNet) {
     check(eventually { seen.lastOrNull() == null && seen.isNotEmpty() && u.link.fetch == null }, "fetch: and the progress goes once all have come")
     val steps = seen.filterNotNull()
     println("      progress: ${steps.joinToString(" ") { "${it.have}/${it.total}" }}")
-    check(steps.firstOrNull()?.let { it.have == 0 && it.total >= 120 } == true, "fetch: first the count of records to come, none yet")
+    check(steps.firstOrNull()?.let { it.have == 0 && it.total >= 240 } == true, "fetch: first the count of changes to come (records and retirements), none yet")
+    check(early, "fetch: it moves while the retirements come, before the first record")
     check(steps.size >= 2 && steps.zipWithNext().all { (x, y) -> x.have < y.have && x.total == y.total }, "fetch: then it counts up, part by part")
     check(linked.link.fetch == null, "fetch: A, with everything, shows none")
     check(movedB.firstOrNull() == true && movedA.firstOrNull() == true, "fetch: both sides are told data is moving")

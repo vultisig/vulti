@@ -154,30 +154,37 @@ class Link internal constructor(
     /** How the link goes, for the status line: "tailcat", or "Wi-Fi" for anything on the local network. */
     val way: String get() = if (channel.conn.viaTailcat) "tailcat" else "Wi-Fi"
 
-    /** Getting the vault's records from the other side: [have] of [total]. */
+    /** Getting the vault from the other side: [have] of [total] changes to its log (records, and the retirements that come before them). */
     data class Fetch(val have: Int, val total: Int)
 
     // ---- the first sync's progress; link thread only ----
-    /** Records the other side's summary listed that this log lacked. */
+    /** What the other side's summary listed (records and retirements) that this log lacked. */
     private var expected: Set<String> = emptySet()
     private var expectedTotal = 0
 
-    /** The other side's summary: when it holds many records this log lacks, the progress starts at 0 of them. */
+    /**
+     * The other side's summary: when it holds many records this log lacks, the
+     * progress starts at 0. What it counts is every change to come, retirements
+     * too: they come first, each with its signed batch, so a vault long in use
+     * sends many parts of them before its first record.
+     */
     private fun noteIncoming(summary: ByteArray) {
-        val ids = recordIds(summary)
-        val lacking = vault.lacking(ids)
-        if (lacking < FETCH_SHOWN) return
-        expected = ids; expectedTotal = lacking
-        fetch = Fetch(0, lacking)
+        val records = recordIds(summary)
+        if (vault.lacking(records) < FETCH_SHOWN) return
+        val ids = records + retiredIds(summary)
+        val total = vault.lacking(ids)
+        expected = ids; expectedTotal = total
+        fetch = Fetch(0, total)
         listeners.forEach { it.onFetch(peerName, fetch) }
     }
 
-    /** After a delta: how many of the expected records are here now; null (and nothing more to count) once all are. */
+    /** The log changed: how many of the expected changes are here now; null (and nothing more to count) once all are. */
     private fun fetchProgress() {
         if (expectedTotal == 0) return
         val lacking = vault.lacking(expected)
         val f = if (lacking == 0) null else Fetch(maxOf(0, expectedTotal - lacking), expectedTotal)
         if (lacking == 0) { expected = emptySet(); expectedTotal = 0 }
+        if (f == fetch) return
         fetch = f
         listeners.forEach { it.onFetch(peerName, f) }
     }
@@ -203,7 +210,8 @@ class Link internal constructor(
                         channel.unwrap(ev.frame)?.let { handle(it) }
                     }
                     is Channel.Closed -> { end(if (isEof(ev.error)) "closed" else "error: ${ev.error.message}"); return }
-                    LocalChanged -> pushChanges()
+                    // Records that came another way (a locked device's `records`) count too.
+                    LocalChanged -> { fetchProgress(); pushChanges() }
                     SendPiece -> { pieceQueued = false; sendPiece() }
                     AskMissing -> askForMissing()
                     is CodePieceOut -> send(ev.m)
@@ -358,6 +366,11 @@ class Link internal constructor(
         fun recordIds(summary: ByteArray): Set<String> =
             ((Json.parse(String(summary, Charsets.UTF_8)) as? Map<*, *>)?.get("records") as? List<*>).orEmpty()
                 .filterIsInstance<String>().toHashSet()
+
+        /** The ids a summary lists as retired (its `retired`). */
+        fun retiredIds(summary: ByteArray): Set<String> =
+            ((Json.parse(String(summary, Charsets.UTF_8)) as? Map<*, *>)?.get("retired") as? List<*>).orEmpty()
+                .filterIsInstance<String>().toHashSet()
     }
 
     @Synchronized
@@ -381,5 +394,5 @@ class Link internal constructor(
 
 /** Getting the vault's records from [from], a linked device: [have] of [total] ("340 of 1,234 records"). */
 data class Fetching(val have: Int, val total: Int, val from: String) {
-    val line: String get() = "%,d of %,d records".format(have, total)
+    val line: String get() = "%,d of %,d changes".format(have, total)
 }

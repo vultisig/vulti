@@ -80,7 +80,7 @@ enum AddDeviceTest {
         check(decoyRun.host.session.stored.isDecoy && decoyRun.guest.session.stored.isDecoy,
               "the decoy vault opens with the new phone too")
         decoyRun.lock()
-        try android.store.save(lostCopy)
+        try android.putBack(lostCopy)
         check(try android.load("main")?.share.epoch() == epoch, "the lost phone still holds its old share")
         check(await thrown { _ = try await unlock(host: mac, guest: android) } != nil,
               "the lost phone can no longer unlock with the Mac")
@@ -102,7 +102,7 @@ enum AddDeviceTest {
         let mt = try await unlock(host: mac, guest: third)
         check(await settled(mt), "the Mac and the newest phone unlock together")
         mt.lock()
-        try phone.store.save(phoneCopy)
+        try phone.putBack(phoneCopy)
         check(await thrown { _ = try await unlock(host: mac, guest: phone) } != nil, "the replaced phone can no longer unlock")
 
         print("-- add device: two phones replace a lost Mac; the new Mac scans in")
@@ -121,7 +121,7 @@ enum AddDeviceTest {
         check(await settled(nm), "the new Mac unlocks with a phone, and gets the entries")
         check(await !nm.host.session.contents.entries.isEmpty, "the new Mac has the vault's entries")
         nm.lock()
-        try mac.store.save(macCopy)
+        try mac.putBack(macCopy)
         check(await thrown { _ = try await unlock(host: third, guest: mac) } != nil, "the lost Mac can no longer unlock")
     }
 }

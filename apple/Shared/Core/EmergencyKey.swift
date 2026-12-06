@@ -23,7 +23,6 @@ enum EmergencyError: Error, LocalizedError, Equatable {
     /// The picture chosen for the key can't hold it through a print (too
     /// dark, or fine repeating lines): pick another, or one from the gallery.
     case pictureCantHold
-
     var errorDescription: String? {
         switch self {
         case .pictureCantHold: return "This picture can't hold the key. Try another, or pick one below"
@@ -191,6 +190,22 @@ struct EmergencyMade: @unchecked Sendable {
     /// The vault, opened here at the run's end (docs/APP-PROTOCOL.md
     /// "Ending unlocked"): Done goes to it. Nil: left locked.
     var opened: Reopened? = nil
+    /// The host's: a device that did not say it saved its new share after
+    /// the commit (the first, by name). The key stands, and this device
+    /// holds its new share; that one may still hold the old one.
+    var notConfirmed: String? = nil
+
+    /// The line the key's screen adds for `notConfirmed`. A picture is a
+    /// key, a QR a code.
+    static func notConfirmedLine(_ device: String, picture: Bool) -> String {
+        "\(device) did not confirm the new \(picture ? "key" : "code"). Bring it back with Add device"
+    }
+    var notConfirmedLine: String? {
+        notConfirmed.map { device in
+            if case .picture = key { return Self.notConfirmedLine(device, picture: true) }
+            return Self.notConfirmedLine(device, picture: false)
+        }
+    }
 }
 
 /// A finished picture key another device made and sent (`picture`), whole
@@ -687,33 +702,72 @@ enum EmergencyHost {
                 made = .picture(p)
             }
 
-            // 4-5. The guests save, then this device. Two devices: the key is
-            // not checked yet.
+            // 4-5. The guests save on the commit, and this device saves at
+            // once, with nothing awaited in between: a cancel (Lock, the
+            // screen closed) can no longer leave the guests on the new key
+            // and this device on the old one. Two devices: the key is not
+            // checked yet. The share from before stays beside the new one
+            // until each guest says it saved: with one that did not, this
+            // device still unlocks from it.
             let two = ids.count == 2
-            for g in guests { try g.ch.send(commit) }
+            // From the commit on each guest answers for itself: one that
+            // drops no longer fails the wait for another's "saved".
+            guests.forEach { $0.ch.mailbox.onFail = nil }
+            // A guest the commit reached may save: this device too, if any.
+            let sent = guests.filter { (try? $0.ch.send(commit)) != nil }
+            if sent.isEmpty { throw ProtocolError.cancelled }
+            if let mine {
+                try store.reshared(stored, share: mine, roster: stored.roster, keyUnchecked: two,
+                                   pending: Set(guests.map(\.id)))
+            }
+            // Every guest is heard out, so each that saved is known to hold
+            // the new key; the first that did not is named. Each `saved`
+            // carries that guest's partial: this device opens the vault
+            // with one at the end.
+            var saved: [(id: UInt8, ch: SecureChannel)] = []
             var partials: [Data?] = []
-            for g in guests { partials.append(EndUnlocked.partial(of: try await g.ch.next("saved"))) }
-            if let mine { try store.reshared(stored, share: mine, roster: stored.roster, keyUnchecked: two) }
-            // With this device's partial, so each opens the vault at the end.
-            let saved = EndUnlocked.reloaded(stored, store: store)
-            // Every device that took part shows the key too: the QR code, or
-            // the picture choice with the same picture key (the decoy vault's
-            // in the decoy vault), over connections that stay open.
-            var done: JSON = ["t": "done"].merging(EndUnlocked.field(saved)) { $1 }
+            var silent: UInt8?
+            for g in guests {
+                do {
+                    guard sent.contains(where: { $0.id == g.id }) else { throw ProtocolError.cancelled }
+                    partials.append(EndUnlocked.partial(of: try await g.ch.next("saved")))
+                    if let mine { store.confirmed([g.id], epoch: mine.epoch(), in: stored) }
+                    saved.append(g)
+                } catch {
+                    if silent == nil { silent = g.id }
+                    g.ch.fail("not confirmed")
+                }
+            }
+            // The key was made and this device is on it, whoever confirmed:
+            // from here nothing throws, and the run returns the key.
+            // The vault as the slot holds it now, after this device's save
+            // and every confirmation: its share is the new one (the one from
+            // before, if kept, is beside it and is not used here).
+            let here = EndUnlocked.reloaded(stored, store: store)
+            // Every device that saved shows the key too: the QR code, or the
+            // picture choice with the same picture key (the decoy vault's in
+            // the decoy vault), over connections that stay open. `all:
+            // false`: not every device saved, so each keeps its previous
+            // share (absent: all saved, and it goes). With this device's
+            // partial, so each that saved opens the vault at the end; one
+            // that did not gets no partial and stays locked.
+            var done: JSON = ["t": "done"].merging(EndUnlocked.field(here)) { $1 }
             if let wire = made.wire { done["key"] = wire }
             if let picture { done["picture_key"] = Wire.b64(picture.bytes()) }
-            for g in guests { try g.ch.send(done) }
+            if silent != nil { done["all"] = false }
+            for g in saved { try? g.ch.send(done) }
             var link: PictureKeyLink?
             if let picture {
-                let l = PictureKeyLink(host: guests.map(\.ch), key: picture, name: name)
+                let l = PictureKeyLink(host: saved.map(\.ch), key: picture, name: name)
                 if two, mine != nil { l.clearFlag = PictureKeyLink.flagClearer(store: store, vault: stored) }
                 link = l
             } else {
-                guests.forEach { $0.ch.closeSoon() }
+                saved.forEach { $0.ch.closeSoon() }
             }
             return EmergencyMade(key: made, check: two ? EmergencyCheck(share: mine, decoyEpoch: stored.share.epoch() + 1,
                                                                        decoyPicture: decoyPicture) : nil,
-                                 link: link, opened: EndUnlocked.open(saved, withAny: partials))
+                                 link: link, opened: EndUnlocked.open(here, withAny: partials),
+                                 notConfirmed: silent.map { stored.names[$0] ?? DeviceNames.fallback })
         } catch {
             if let offer { server.withdraw(offer) }
             let reason = error.reason
@@ -788,13 +842,20 @@ enum EmergencyGuest {
         // picture key: the key's share sealed under it, kept with this one.
         let commit = try await ch.next("emergency_commit")
         if commit["sealed_key"] != nil { share = share.withSealedKey(sealed: try commit.bytes("sealed_key")) }
-        if !stored.isDecoy { try hooks.store.reshared(stored, share: share, roster: stored.roster) }
-        // With its partial: the host opens the vault with it at the end.
-        let saved = EndUnlocked.reloaded(stored, store: hooks.store)
-        try ch.send(["t": "saved"].merging(EndUnlocked.field(saved)) { $1 })
+        // The share from before stays until the host's `done`: that comes
+        // once every device has saved. Without it, some may be on the old one.
+        if !stored.isDecoy {
+            try hooks.store.reshared(stored, share: share, roster: stored.roster, pending: Set(ids).subtracting([me]))
+        }
+        // With its partial, from the share just saved: the host opens the vault with it at the end.
+        try ch.send(["t": "saved"].merging(EndUnlocked.savedField(stored, store: hooks.store)) { $1 })
         let done = try await ch.next("done")
-        // The host's partial: the vault opens here too (none from an older host: left locked).
-        let opened = EndUnlocked.open(saved, with: EndUnlocked.partial(of: done))
+        // `all: false`: a device did not say it saved. The key is shown here
+        // as ever, and the share from before stays.
+        if !stored.isDecoy, done["all"] as? Bool != false { hooks.store.confirmed(nil, epoch: share.epoch(), in: stored) }
+        // The host's partial: the vault opens here too (none from an older host: left locked),
+        // as the slot holds it after that.
+        let opened = EndUnlocked.open(EndUnlocked.reloaded(stored, store: hooks.store), with: EndUnlocked.partial(of: done))
         // A picture key: the same picture choice as the host's, while the
         // connection stays open ("The picture on every device").
         if done["picture_key"] != nil, let picture = try? HiddenPicture.fromBytes(bytes: try done.bytes("picture_key")) {
@@ -915,7 +976,7 @@ extension AddDeviceHost {
             let newSaved = try await chN.next("saved")
             // A one-device vault: the new key goes to the new device too,
             // which shows it as well; neither has checked it yet.
-            try store.reshared(stored, share: share, roster: roster, keyUnchecked: one)
+            try store.reshared(stored, share: share, roster: roster, keyUnchecked: one, pending: [])
             let saved = EndUnlocked.reloaded(stored, store: store)
             var doneMsg: JSON = ["t": "done"].merging(EndUnlocked.field(saved)) { $1 }
             if let made { doneMsg["key"] = Wire.b64(try made.toBytes()) }
@@ -976,7 +1037,7 @@ enum OneDeviceKeys {
     /// Both new keys are checked: this device's new share replaces the old
     /// one (in the vault's slot and its decoy's), and the old code and key stop working.
     static func commit(_ stored: StoredVault, share: KeyShare, store: VaultStore) throws {
-        try store.reshared(stored, share: share, roster: stored.roster)
+        try store.reshared(stored, share: share, roster: stored.roster, pending: [])
     }
 }
 

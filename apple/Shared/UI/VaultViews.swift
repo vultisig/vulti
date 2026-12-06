@@ -2275,7 +2275,8 @@ struct SitePage: View {
 
 
 /// Getting the vault from the linked device: "Getting your vault from Mac",
-/// a bar, and how many records have come of how many.
+/// a bar, and how many changes to its log have come of how many (records,
+/// and the retirements that come before them).
 struct FetchProgress: View {
     let fetching: UnlockedDevice.Fetching
 
@@ -2289,8 +2290,8 @@ struct FetchProgress: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// "340 of 1,234 records".
+    /// "340 of 1,234 changes".
     static func count(_ f: UnlockedDevice.Fetching) -> String {
-        "\(f.have.formatted()) of \(f.total.formatted()) records"
+        "\(f.have.formatted()) of \(f.total.formatted()) changes"
     }
 }

@@ -32,6 +32,36 @@ object Pins {
     fun deviceOf(k: ByteArray): String = hex(k.copyOf(minOf(k.size, EC_LEN)))
 }
 
+/**
+ * The key share a key change (Export emergency key, Add device) replaced on
+ * this device, kept until every device in [pending] is known to hold the new
+ * one: a device left on the old key still unlocks with this one (APP-PROTOCOL.md
+ * "Unlock"). Only ever the one before the current share. In the slot:
+ * `"prev": {"share": <base64, as the blob's "share">, "pending": [ids]}`.
+ */
+class PrevShare(
+    /** SECRET: `KeyShare.toBytes()` of the share before the current one. */
+    val share: ByteArray,
+    /** Ids of the devices that have not yet shown they hold the current share. Never empty. */
+    val pending: Set<Int>,
+) {
+    fun json(): Map<String, Any> = mapOf("share" to B64.encode(share), "pending" to pending.sorted())
+
+    /** Without [id] in the pending set; null when it was the last one. */
+    fun without(id: Int): PrevShare? = (pending - id).let { if (it.isEmpty()) null else PrevShare(share, it) }
+
+    companion object {
+        /** A stored "prev" (absent in most blobs); one that does not read, or waits for no device, is none. */
+        fun parse(v: Any?): PrevShare? {
+            val m = v as? Map<*, *> ?: return null
+            val share = try { B64.decode(m["share"] as? String ?: return null) } catch (e: Exception) { return null }
+            val pending = (m["pending"] as? List<*>).orEmpty()
+                .mapNotNull { n -> (n as? Number)?.takeIf { it !is Double }?.toInt()?.takeIf { it in 1..3 } }.toSet()
+            return if (share.isEmpty() || pending.isEmpty()) null else PrevShare(share, pending)
+        }
+    }
+}
+
 /** One vault's whole state on this device: the contents of its slot blob. */
 class VaultState(
     /** SECRET: `KeyShare.toBytes()`. It lives in the blob and nowhere else. */
@@ -66,6 +96,11 @@ class VaultState(
     val tcs: Map<Int, String> = emptyMap(),
     /** One-device vaults (SPEC.md 6.27, "Reminders"): the last backup; null: none yet. The decoy slot keeps its own. */
     val backup: BackupMark? = null,
+    /**
+     * The share before the last key change, while a device may still be on it
+     * ([PrevShare]); null: none. The decoy slot keeps a copy, as of the share.
+     */
+    val prev: PrevShare? = null,
 ) {
     /** The emergency key made at [keyUnchecked] has not been checked, and the share has not moved on since. */
     fun keyNotChecked(): Boolean = keyUnchecked != null && try {
@@ -90,19 +125,35 @@ class VaultState(
 
     fun with(log: ByteArray = this.log, names: Map<Int, String> = this.names, addrs: Map<Int, List<String>> = this.addrs,
              keyUnchecked: UInt? = this.keyUnchecked, tcs: Map<Int, String> = this.tcs, backup: BackupMark? = this.backup) =
-        VaultState(share, roster, vault, log, names, deviceId, addrs, keyUnchecked, recent, tcs, backup)
+        VaultState(share, roster, vault, log, names, deviceId, addrs, keyUnchecked, recent, tcs, backup, prev)
 
-    fun withRecent(recent: Map<String, Long>) = VaultState(share, roster, vault, log, names, deviceId, addrs, keyUnchecked, recent, tcs, backup)
+    fun withRecent(recent: Map<String, Long>) = VaultState(share, roster, vault, log, names, deviceId, addrs, keyUnchecked, recent, tcs, backup, prev)
+
+    /**
+     * This state with the key share, roster and previous share of [newer]: what a copy read
+     * before a key change saves, so that it never puts the share from before back ([Slot.save]).
+     */
+    fun withKeyOf(newer: VaultState) =
+        VaultState(newer.share, newer.roster, vault, log, names, newer.deviceId, addrs, keyUnchecked, recent, tcs, backup, newer.prev)
+
+    /** The same state with [prev] as the previous share (null: none kept). */
+    fun withPrev(prev: PrevShare?) = VaultState(share, roster, vault, log, names, deviceId, addrs, keyUnchecked, recent, tcs, backup, prev)
 
     /**
      * Add device: the new key share and roster. The name of a device whose
      * key changed (the lost phone) is dropped; the new phone gives its own at
-     * its first unlock.
+     * its first unlock. [pending]: the devices that have yet to show they
+     * hold their new share; while there are any, the share this one replaces
+     * is kept ([prev]). With none, no previous share is kept: never more than
+     * one, and never one older than the share replaced here.
      */
-    fun reshared(share: ByteArray, roster: Map<Int, ByteArray>, keyUnchecked: UInt? = null) =
-        VaultState(share, roster, vault, log, names.filterKeys { id -> sameAt(id, roster) }, deviceId,
+    fun reshared(share: ByteArray, roster: Map<Int, ByteArray>, keyUnchecked: UInt? = null, pending: Set<Int> = emptySet()): VaultState {
+        val waiting = pending.filter { it != deviceId && it in 1..3 }.toSet()
+        return VaultState(share, roster, vault, log, names.filterKeys { id -> sameAt(id, roster) }, deviceId,
             addrs.filterKeys { id -> sameAt(id, roster) }, keyUnchecked, recent,
-            tcs.filterKeys { id -> sameAt(id, roster) }, backup)
+            tcs.filterKeys { id -> sameAt(id, roster) }, backup,
+            if (waiting.isEmpty()) null else PrevShare(this.share, waiting))
+    }
 
     private fun sameAt(id: Int, other: Map<Int, ByteArray>): Boolean {
         val a = roster[id] ?: return false
@@ -125,7 +176,8 @@ class VaultState(
         ) + (keyUnchecked?.let { mapOf("key_unchecked" to it.toLong()) } ?: emptyMap())
             + (if (tcs.isEmpty()) emptyMap() else mapOf("tcs" to Tailcat.wire(tcs)))
             + (if (recent.isEmpty()) emptyMap() else mapOf("recent" to recent.toSortedMap()))
-            + (backup?.let { mapOf("backup" to it.json()) } ?: emptyMap())).toByteArray(Charsets.UTF_8)
+            + (backup?.let { mapOf("backup" to it.json()) } ?: emptyMap())
+            + (prev?.let { mapOf("prev" to it.json()) } ?: emptyMap())).toByteArray(Charsets.UTF_8)
         // {"share":"…","vault":"…","log":"…",  then the rest without its "{".
         val heads = big.map { (k, _) -> "\"$k\":\"".toByteArray(Charsets.UTF_8) }
         val out = ByteArray(1 + big.indices.sumOf { heads[it].size + big[it].second.size + 2 } + rest.size - 1)
@@ -157,6 +209,7 @@ class VaultState(
                 recent = recentOf(j["recent"]),
                 tcs = Tailcat.parseAll(j["tcs"]),
                 backup = BackupMark.parse(j["backup"]),
+                prev = PrevShare.parse(j["prev"]),
             )
         }
 
@@ -716,6 +769,13 @@ interface DeviceStore {
  * older ones back. Memory only; gone with the slot's file.
  */
 internal object Recents {
+    /** The highest key share epoch read from or saved to each slot in this process ([Slot.save]). Not secret. */
+    private val epochs = java.util.WeakHashMap<DeviceStore, HashMap<String, UInt>>()
+
+    @Synchronized fun epoch(files: DeviceStore, tag: String): UInt? = epochs[files]?.get(tag)
+
+    @Synchronized fun setEpoch(files: DeviceStore, tag: String, epoch: UInt) { epochs.getOrPut(files) { HashMap() }[tag] = epoch }
+
     private val byStore = java.util.WeakHashMap<DeviceStore, HashMap<String, Map<String, Long>>>()
 
     @Synchronized fun get(files: DeviceStore, tag: String): Map<String, Long>? = byStore[files]?.get(tag)
@@ -754,9 +814,41 @@ class Slot internal constructor(
         ?.also { Recents.load(files, tag, it.recent) }
         private set
 
+    /** The epoch of [state]'s share as last read or saved here, by the share it was read from. */
+    private var epochMemo: Pair<ByteArray, UInt>? = null
+
+    private fun epochOf(share: ByteArray): UInt? {
+        epochMemo?.let { (of, e) -> if (of === share) return e }
+        return try { KeyShare.fromBytes(share).epoch().also { epochMemo = share to it } } catch (e: Exception) { null }
+    }
+
+    init {
+        // The newest key change any copy of this slot in the process knows of.
+        state?.let { st -> epochOf(st.share)?.let { e -> if ((Recents.epoch(files, tag) ?: 0u) < e) Recents.setEpoch(files, tag, e) } }
+    }
+
+    /**
+     * [s] as it may be written: a copy of this slot read before a key change (another copy of
+     * the slot saved a share of a later epoch since) keeps what the slot holds of the key (its
+     * share, roster and previous share) and writes only the rest. Never an older share over a
+     * newer one of the same vault. Another vault in the slot, or none, is written as it is.
+     */
+    private fun current(s: VaultState): VaultState {
+        val mine = epochOf(s.share) ?: return s
+        val newest = Recents.epoch(files, tag)
+        if (newest != null && mine < newest) {
+            val disk = try { files.readSlot(tag)?.let { VaultState.fromBlob(handle.open(it)) } } catch (e: Exception) { null }
+            val held = disk?.takeIf { it.vault.contentEquals(s.vault) }?.let { d -> epochOf(d.share)?.takeIf { it > mine }?.let { d } }
+            if (held != null) return s.withKeyOf(held)
+        }
+        Recents.setEpoch(files, tag, mine)
+        return s
+    }
+
     @Synchronized
-    fun save(s: VaultState) {
+    fun save(s0: VaultState) {
         if (closed) throw LockedException()
+        val s = current(s0)
         // Recent as it is now, not as [s] had it: a save from an older copy never puts back older ones.
         val out = (Recents.get(files, tag) ?: s.recent).let { r -> if (r == s.recent) s else s.withRecent(r) }
         files.writeSlot(tag, handle.seal(out.toBlob()))
@@ -796,6 +888,27 @@ class Slot internal constructor(
         val a = if (addrs.isEmpty()) s.addrs else s.addrs + (deviceId to addrs)
         val t = if (tc == null || deviceId == s.deviceId) s.tcs else s.tcs + (deviceId to tc)
         if (s.names[deviceId] != n || a != s.addrs || t != s.tcs) save(s.with(names = s.names + (deviceId to n), addrs = a, tcs = t))
+    }
+
+    /**
+     * Device [deviceId] holds the current key share (it unlocked with this
+     * one at the current epoch, or said it saved): it is no longer waited
+     * for, and with nobody left the previous share is dropped.
+     */
+    @Synchronized
+    fun confirmed(deviceId: Int) {
+        if (closed) return
+        val s = state ?: return
+        val p = s.prev ?: return
+        if (deviceId in p.pending) save(s.withPrev(p.without(deviceId)))
+    }
+
+    /** Every device holds the current key share: the previous one goes. */
+    @Synchronized
+    fun dropPrev() {
+        if (closed) return
+        val s = state ?: return
+        if (s.prev != null) save(s.withPrev(null))
     }
 
     /** A peer's tailcat address, learned in any session; none (null) keeps the known one. */
@@ -1086,17 +1199,39 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
 
     /**
      * Add device: the vault's new key share and roster, in its slot and in the
-     * decoy slot (whose decoy vault keeps a copy of both). The old share is
-     * overwritten, so it is gone from this device. Nothing happens when [at]
-     * is the decoy vault.
+     * decoy slot (whose decoy vault keeps a copy of both). Also every other
+     * key change (Export emergency key, new keys). [pending]: the devices
+     * that have yet to confirm their own new share. While there are any, the
+     * share replaced here stays in both slots as the previous share
+     * ([PrevShare]), so a device the key change did not reach still unlocks
+     * with this one; it goes at [confirmed] or [dropPrev]. With none, the old
+     * share is overwritten and gone from this device at once. A previous share
+     * from an earlier key change never survives this one. Nothing happens
+     * when [at] is the decoy vault.
      */
-    fun reshared(at: Located, share: ByteArray, roster: Map<Int, ByteArray>, keyUnchecked: UInt? = null) {
+    fun reshared(at: Located, share: ByteArray, roster: Map<Int, ByteArray>, keyUnchecked: UInt? = null, pending: Set<Int> = emptySet()) {
         if (at.isDecoy) return
         val real = at.slot.state ?: throw ProtocolException("no vault")
         // The "key not checked" flag is the real vault's only; the decoy slot's copy never has it.
-        at.slot.save(real.reshared(share, roster, keyUnchecked))
-        at.decoy?.let { d -> d.state?.let { d.save(it.reshared(share, roster)) } }
+        at.slot.save(real.reshared(share, roster, keyUnchecked, pending))
+        at.decoy?.let { d -> d.state?.let { d.save(it.reshared(share, roster, pending = pending)) } }
         if (isMain(real.vault)) recordActivity("device_added")
+    }
+
+    /**
+     * Device [deviceId] holds the vault's current key share: see [Slot.confirmed].
+     * In the slot the name found and, for the real vault, in the decoy slot's copy.
+     */
+    fun confirmed(at: Located, deviceId: Int) {
+        at.slot.confirmed(deviceId)
+        at.decoy?.confirmed(deviceId)
+    }
+
+    /** Every device confirmed the key change: the previous share goes from the vault's slot and the decoy slot's copy. */
+    fun dropPrev(at: Located) {
+        if (at.isDecoy) return
+        at.slot.dropPrev()
+        at.decoy?.dropPrev()
     }
 
     // ------------------------------------------------------------ main vault
@@ -2371,6 +2506,33 @@ const val USED_LABEL = "Used on your other devices"
  * changes (core EpochMismatch): one missed an Export emergency key or Add
  * device the others took part in.
  */
+/** An unlock with [peer], whose share is from another key change than this device's: who, and what to do. */
+fun outOfStep(peer: String) =
+    "$peer and this device are out of step: one missed the last key change. Unlock with another of your devices, then bring the one left out back with Add device"
+
+/**
+ * Add device on a device that holds a vault under the code's name, when that is not the vault
+ * of the code (another vault, or the decoy vault): the reason, the same on every platform.
+ */
+const val ALREADY_SET_UP = "Already set up"
+
+/** The reason a host fails an out-of-step unlock with, so the guest says the same with the host's name. */
+const val OUT_OF_STEP_WIRE = "keys out of step"
+
+/**
+ * Export emergency key, host: this device saved its new key share, but [device] did not say it
+ * did; it may hold the share from before. The one line on the key screens, under the key that
+ * was made all the same: a picture ([picture]) is a key, a QR a code.
+ */
+fun notConfirmed(device: String, picture: Boolean) =
+    "$device did not confirm the new ${if (picture) "key" else "code"}. Bring it back with Add device"
+
+/** Add device, host: the same of the other device that has the vault; the reason the run ends with. */
+fun survivorNotConfirmed(device: String) = "$device did not confirm the key change. Bring it back with Add device"
+
+/** The reason an export's host ends the connection of a guest that did not say `saved` with. */
+const val NOT_CONFIRMED_WIRE = "not confirmed"
+
 const val STALE_SHARE = "Keys out of step: a device missed the last key change. Unlock with your other devices."
 
 /** The most changes, and the most uses, an unlocked device lists for a locked one. */

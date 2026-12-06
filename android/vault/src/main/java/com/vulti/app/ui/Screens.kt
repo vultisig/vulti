@@ -225,14 +225,14 @@ fun VultiApp(
                 Screen.RenameVault -> RenameVaultScreen(state.twoDevices, a, state.oneDevice)
                 is Screen.CheckKey -> CheckKeyScreen(s.error, state.checkingPicture, a, state.oneStep)
                 is Screen.CheckPassphrase -> CheckPassphraseScreen(s.text, a, state.oneStep)
-                is Screen.EmergencyKeyCode -> EmergencyKeyScreen(s.qr, state.checkingKey, a, state.oneStep)
+                is Screen.EmergencyKeyCode -> EmergencyKeyScreen(s.qr, state.checkingKey, a, state.oneStep, state.keyUnconfirmed)
                 is Screen.OpenKey -> OpenKeyScreen(s.text, a)
                 Screen.ActivityPage -> ActivityScreen(state, a)
                 Screen.BackupPage -> BackupScreen(state, a)
                 is Screen.HelpPage -> HelpScreen(s.kind, s.topic, a)
                 Screen.ImportPage -> ImportScreen(state.importSheet, a)
                 Screen.CodeImportPage -> CodeImportScreen(state.codeImport, state.entries, a)
-                is Screen.KeyPicture -> KeyPictureScreen(s, state.checkingKey, a, state.oneStep)
+                is Screen.KeyPicture -> KeyPictureScreen(s, state.checkingKey, a, state.oneStep, state.keyUnconfirmed)
                 is Screen.PictureMadeOn -> PictureMadeOnScreen(s.by, s.receiving, state.checkingKey, a)
                 is Screen.NoPictureHere -> NoPictureHereScreen(s.hint, a)
                 is Screen.OpenPicture -> OpenPictureScreen(a)
@@ -579,7 +579,7 @@ private fun ShowCodeScreen(qr: String, title: String, a: Actions, join: JoinProg
 /** Owner: the share QR (APP-UI.md "Sharing", "Share with a phone"). */
 @Composable
 private fun ShareCodeScreen(qr: String, a: Actions) = CenteredPage {
-    Guide("Scan with their device", "A device that already shares scans it again to update")
+    Guide("Scan with their device", "Only the first time. After that it updates on its own while both have Vulti open")
     QrCard(qr)
     // For a device that cannot scan (an agent on a server, docs/REMOTE-AGENT.md): the same code as text.
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1612,8 +1612,10 @@ private fun KeySaveRow(a: Actions) = Row(horizontalArrangement = Arrangement.spa
 
 /** The emergency key: shown once, after the device locked. */
 @Composable
-private fun EmergencyKeyScreen(qr: String, checking: Boolean, a: Actions, one: Controller.OneStep? = null) = CenteredPage {
+private fun EmergencyKeyScreen(qr: String, checking: Boolean, a: Actions, one: Controller.OneStep? = null, unconfirmed: String? = null) = CenteredPage {
     Guide(if (one != null) "Your QR code" else "Your emergency key")
+    // An export one device did not confirm: the code is the vault's all the same.
+    if (unconfirmed != null) Hint(com.vulti.engine.notConfirmed(unconfirmed, picture = false))
     var big by remember { mutableStateOf(false) }
     Box(Modifier.size(KeyArt).clickable(onClickLabel = "Show full screen") { big = true }) { QrCard(qr, max = KeyArt) }
     if (big) FullScreenKey({ big = false }) {
@@ -1633,11 +1635,14 @@ private fun EmergencyKeyScreen(qr: String, checking: Boolean, a: Actions, one: C
  * Choose another picture.
  */
 @Composable
-private fun KeyPictureScreen(s: Screen.KeyPicture, checking: Boolean, a: Actions, one: Controller.OneStep? = null) = CenteredPage {
+private fun KeyPictureScreen(s: Screen.KeyPicture, checking: Boolean, a: Actions, one: Controller.OneStep? = null,
+                             unconfirmed: String? = null) = CenteredPage {
     val image = s.image
     val choose = "Choose a picture to hide it in"
     if (one != null) Guide("Your picture key", if (image == null) choose else "Your spare, for when the QR code is lost")
     else Guide("Your emergency key", if (image == null) choose else s.madeOn?.let { "Made on $it" })
+    // An export one device did not confirm: the key is the vault's all the same.
+    if (unconfirmed != null) Hint(com.vulti.engine.notConfirmed(unconfirmed, picture = true))
     if (image == null) { PictureChoice(s, checking, a, one); return@CenteredPage }
     var big by remember { mutableStateOf(false) }
     // Any shape: the picture the user chose, at most KeyArt high.

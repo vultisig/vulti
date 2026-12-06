@@ -47,10 +47,14 @@ final class Link: @unchecked Sendable {
     private var onSynced: (@Sendable (Date) -> Void)?
     /// The first sync's progress (`Fetch`), nil once caught up.
     private var onFetch: (@Sendable (Fetch?) -> Void)?
-    /// Records the other side's summary listed that this log lacked, and
-    /// how many: what the progress counts down.
+    /// What the other side's summary listed (records and retirements) that
+    /// this log lacked, and how many: what the progress counts down.
     private var expected: Set<String> = []
     private var expectedTotal = 0
+    /// The progress last told, and the telling now going on: one at a time,
+    /// in order, whether a delta of this link or another path moved the log.
+    private var told: Fetch?
+    private var telling: Task<Void, Never>?
     private var onEnd: (@Sendable (End) -> Void)?
     /// Blob ids asked for on this link (each at most once).
     private var asked: Set<String> = []
@@ -92,7 +96,8 @@ final class Link: @unchecked Sendable {
         self.timing = timing
     }
 
-    /// Getting a vault's records from the other side: `have` of `total`.
+    /// Getting a vault from the other side: `have` of `total` changes to
+    /// its log (records, and the retirements that come before them).
     struct Fetch: Equatable, Sendable {
         var have: Int
         var total: Int
@@ -134,6 +139,8 @@ final class Link: @unchecked Sendable {
             guard let self else { return }
             await self.session.setOnLogChanged(self.hook) { [weak self] in
                 self?.changed()
+                // Records that came another way (a locked device's `records`, another link) count too.
+                self?.tellProgress()
                 Task.detached { [weak self] in await self?.wantMissing() }
             }
             // Step 6: each side sends its summary straight away.
@@ -202,7 +209,7 @@ final class Link: @unchecked Sendable {
                     try await session.receive(delta: try m.bytes("delta"), from: hook)
                     let cb = lock.withLock { onSynced }
                     cb?(Date())
-                    await fetchProgress()
+                    await tellProgress().value
                     await wantMissing()
                 case "blob_want":
                     wanted(m)
@@ -239,28 +246,56 @@ final class Link: @unchecked Sendable {
     // MARK: first sync's progress
 
     /// The other side's summary: when it holds many records this log lacks
-    /// (a new device, a long time away), the progress starts at 0 of them.
+    /// (a new device, a long time away), the progress starts at 0. What it
+    /// counts is every change to come, retirements too: they come first,
+    /// each with its signed batch, so a vault long in use sends many parts
+    /// of them before its first record.
     private func noteIncoming(_ summary: Data) async {
-        let ids = VaultSession.recordIds(summary)
-        guard let lacking = try? await session.lacking(ids), lacking >= Self.fetchShown else { return }
+        let records = VaultSession.recordIds(summary)
+        guard let lacking = try? await session.lacking(records), lacking >= Self.fetchShown else { return }
+        let ids = records.union(Self.retiredIds(summary))
+        guard let total = try? await session.lacking(ids) else { return }
+        let first = Fetch(have: 0, total: total)
         let cb: (@Sendable (Fetch?) -> Void)? = lock.withLock {
             expected = ids
-            expectedTotal = lacking
+            expectedTotal = total
+            told = first
             return onFetch
         }
-        cb?(Fetch(have: 0, total: lacking))
+        cb?(first)
     }
 
-    /// After a delta: how many of the expected records are here now; nil
+    /// The ids a `summary` lists as retired (its `retired`).
+    static func retiredIds(_ summary: Data) -> Set<String> {
+        Set(((try? Wire.parse(summary))?["retired"] as? [Any] ?? []).compactMap { $0 as? String })
+    }
+
+    /// `fetchProgress()` after the one before it, so none is told out of order.
+    @discardableResult private func tellProgress() -> Task<Void, Never> {
+        lock.withLock {
+            let before = telling
+            let t = Task.detached { [weak self] in
+                await before?.value
+                await self?.fetchProgress()
+            }
+            telling = t
+            return t
+        }
+    }
+
+    /// The log changed: how many of the expected changes are here now; nil
     /// (and nothing more to count) once all are.
     private func fetchProgress() async {
         let (ids, total) = lock.withLock { (expected, expectedTotal) }
         guard total > 0, let lacking = try? await session.lacking(ids) else { return }
+        let now: Fetch? = lacking == 0 ? nil : Fetch(have: max(0, total - lacking), total: total)
         let cb: (@Sendable (Fetch?) -> Void)? = lock.withLock {
+            guard expectedTotal == total, told != now else { return nil }
             if lacking == 0 { expected = []; expectedTotal = 0 }
+            told = now
             return onFetch
         }
-        cb?(lacking == 0 ? nil : Fetch(have: max(0, total - lacking), total: total))
+        cb?(now)
     }
 
     // MARK: blobs
@@ -407,6 +442,8 @@ final class Link: @unchecked Sendable {
         onFetch = nil
         expected = []
         expectedTotal = 0
+        told = nil
+        telling = nil
         // A partly received blob is thrown away; it is asked for again on
         // the next link.
         incoming = nil

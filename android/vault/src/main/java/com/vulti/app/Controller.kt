@@ -560,6 +560,8 @@ class Controller private constructor(context: Context) {
             dropKeyImage(); inSystemDialog = false
         }
         (screen as? Screen.OpenPicture)?.let { if (s !is Screen.OpenPicture && s !is Screen.Busy) it.key.destroy() }
+        // An export a device did not confirm: its line lasts as long as the key screens.
+        if (keyUnconfirmed != null && !inKeyFlow(s)) keyUnconfirmed = null
         // The key screens of a two-device vault: the key's share and the check last as long as they do;
         // so do a picture key's connections.
         if ((keyCheck != null || setupKey != null || alone != null || newKeys != null || restoreRead != null ||
@@ -836,7 +838,13 @@ class Controller private constructor(context: Context) {
             run(setup || joining, scan.vaultName) { e, at ->
                 when {
                     // One vault per phone: a new one only when it has neither a vault nor a decoy vault.
-                    (setup || joining) && !at.isEmpty -> refuse(at, Screen.Result(false, "Already set up"))
+                    setup && !at.isEmpty -> refuse(at, Screen.Result(false, "Already set up"))
+                    // Add device on a phone that holds a vault: the engine goes on only if the code is this
+                    // very vault's (the phone takes a new key share and keeps its data), which it knows once
+                    // the host has sent the vault's key. Any other vault, or the decoy vault, ends there
+                    // with the same "Already set up".
+                    // Never while a vault is open here: its session would save the old share back.
+                    joining && !at.isEmpty && vault != null -> refuse(at, Screen.Result(false, "Already set up"))
                     !setup && !joining && !at.hasVault -> refuse(at, Screen.NoVault())
                     else -> {
                         if (setup) show(Screen.Busy("Finding other device"))
@@ -1011,6 +1019,13 @@ class Controller private constructor(context: Context) {
     private var keyCheck: com.vulti.engine.KeyCheck? = null
     /** The key screen the check came from (its kind: picture or QR). */
     private var keyScreen: Screen? = null
+    /**
+     * Export emergency key, host: the device that did not say it saved its new key share
+     * ([Outcome.EmergencyKeyMade.unconfirmed]); null: every device did. The key screens show
+     * the key as usual, with [com.vulti.engine.notConfirmed] under their title.
+     */
+    var keyUnconfirmed: String? = null
+        private set
 
     // The picture on every device (APP-PROTOCOL.md): the picture key lives
     // only while the run's connections are open and the key screens are up.
@@ -2067,6 +2082,7 @@ class Controller private constructor(context: Context) {
                         stack.clear()
                         outcome.vault?.let { adopt(it, null) }
                         keyCheck = outcome.check
+                        keyUnconfirmed = outcome.unconfirmed
                         if (foreground) show(Screen.EmergencyKeyCode(outcome.qr)) else if (vault != null) lock() else home()
                     }
                     is Outcome.EmergencyPictureMade -> {
@@ -2076,6 +2092,7 @@ class Controller private constructor(context: Context) {
                         outcome.vault?.let { adopt(it, null) }
                         val link = outcome.link
                         if (link == null || link.isHost) keyCheck = outcome.check else guestCheck = outcome.check
+                        keyUnconfirmed = outcome.unconfirmed
                         if (foreground) {
                             startPictureLink(link)
                             show(Screen.KeyPicture(outcome.picture))

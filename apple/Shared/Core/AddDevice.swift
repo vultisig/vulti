@@ -157,8 +157,10 @@ enum AddDeviceHost {
             let newSaved = try await chN.next("saved")
 
             // 9. The host, then the other device. From here the host and the
-            // new device can unlock together whatever happens next.
-            try store.reshared(stored, share: share, roster: roster)
+            // new device can unlock together whatever happens next. The share
+            // from before stays until the other device says it saved: if it
+            // never does, the host still unlocks with it from that one.
+            try store.reshared(stored, share: share, roster: roster, pending: [s])
             if let n = join.heard(except: h)[lost] { store.saveName(n, for: lost, in: (try? store.load(stored.slot, name: stored.name)) ?? stored) }
             if let newTC, var v = try? store.load(stored.slot, name: stored.name) {
                 v.decoySlot = stored.decoySlot
@@ -168,6 +170,7 @@ enum AddDeviceHost {
             store.main.recordActivity("device_added")
             try chS.send(["t": "add_commit"])
             let survivorSaved = try await chS.next("saved")
+            store.confirmed([s], epoch: share.epoch(), in: stored)
 
             // 10. Done, with this device's partial: both open the vault, and
             // so does this one with either of theirs.
@@ -254,7 +257,7 @@ enum AddDeviceGuest {
         // 9. Save when the host has.
         _ = try await ch.next("add_commit")
         if !stored.isDecoy {
-            try s.store.reshared(stored, share: share, roster: roster)
+            try s.store.reshared(stored, share: share, roster: roster, pending: [])
             s.store.main.recordActivity("device_added")
             if let n = join.heard(except: me)[lost], let v = try? s.store.load(stored.slot, name: stored.name) {
                 s.store.saveName(n, for: lost, in: v)
@@ -290,12 +293,43 @@ enum AddDeviceGuest {
     /// The new device: answers the host's second QR (`qr` and `name` from
     /// `splitQr`; `slot` is this device's empty slot for `name`) and saves
     /// the vault when the host sends it. Returns what it saved.
+    ///
+    /// `existing` is what this device already holds under that name
+    /// (`VaultStore.Found.vault`): its vault, or its decoy vault (its vault
+    /// has another name). Then only a device it knows may host: the session
+    /// is pinned to the identity keys in the stored roster other than its
+    /// own (the decoy vault's slot holds a copy of that roster). A code from
+    /// anyone else is refused before any connection, `alreadySetUp`, the
+    /// same for the vault and the decoy. A device that missed a roster
+    /// change pins the roster it still has: its host must be a device whose
+    /// key did not change.
+    ///
+    /// Rejoin: a device a key change left behind takes a fresh share this
+    /// way, under its own id (the host finds its identity key in the lost
+    /// device's place). It runs the same steps and keeps its slot as it is
+    /// (records, log, Recent), taking only the new share and roster, in the
+    /// vault's slot and its decoy's, with no previous share kept. Only if
+    /// all of this holds, checked together at step 7, after its new share
+    /// is made and before `ready`: the name found the vault and not the
+    /// decoy; the host's vault is this one (the same vault key); the new
+    /// share is of a later key change than the one held; the host's roster
+    /// keeps this device at its own id and the host at its id; the host's
+    /// vault is no one-device vault. Otherwise `alreadySetUp` there, and
+    /// nothing changes: the decoy vault and another vault of that name
+    /// send the same messages up to the same step and fail the same way.
     static func join(qr: String, name: String, slot: VaultSlot, decoySlot: VaultSlot?, store: VaultStore,
                      identity: IdentityKeyProvider, locator: HostLocator, deviceName: String? = nil,
+                     existing: StoredVault? = nil,
                      hooks: NewPhoneHooks = NewPhoneHooks()) async throws -> StoredVault {
         let info = try readOffer(qr: qr)
         guard info.purpose == .reshare else { throw ProtocolError.unexpected("not an add-device QR") }
-        let responder = try SessionResponder(qr: qr, identity: identity, allowedPeers: nil)
+        // A device that holds something under this name: only a device in
+        // its stored roster may host. A new device: unpinned, like setup.
+        let known = existing.map { $0.peers(except: $0.deviceId) }
+        if let known, !known.contains(where: { Pin.same($0, info.identity) }) { throw VaultNameError.alreadySetUp }
+        // Why this is no rejoin, told at step 7 only.
+        var refused = existing?.isDecoy == true
+        let responder = try SessionResponder(qr: qr, identity: identity, allowedPeers: known)
         let ch = try await HostConnector.connect(locator: locator, sid: info.sessionId,
                                                  response: responder.response(),
                                                  complete: { try responder.complete(finishMessage: $0) })
@@ -310,6 +344,8 @@ enum AddDeviceGuest {
             // 2. The lost device's id.
             let me = try await ch.next("assigned").deviceId("device_id")
             guard (1...3).contains(me) else { throw ProtocolError.malformed("device id \(me)") }
+            // A device that has the vault comes back as itself or not at all.
+            if let existing, existing.deviceId != me { refused = true }
             hooks.assigned(me)
             var join = JoinProgress(newcomer: me).with(me, deviceName)
             hooks.progress(join)
@@ -335,6 +371,10 @@ enum AddDeviceGuest {
             // key), in this one step.
             let one = rosterMsg["one_device"] as? Bool == true
             guard !one || (withKey && h == 1 && me == 2 && roster.count == 2) else { throw ProtocolError.mismatch("roster") }
+            // Rejoin is no step from a one-device vault, and the roster
+            // keeps this device's key and the host's where they were.
+            if let existing, one || !Pin.same(roster[existing.deviceId], myIdentity)
+                || existing.roster.id(of: ch.session.peerIdentity()) != h { refused = true }
             let other = withKey ? keyId : thirdId(h, me)
             join = join.merging(JoinProgress.parse(rosterMsg["names"]).filter { $0.key != me }).with(h, nil).with(other, nil)
             hooks.progress(join)
@@ -373,12 +413,48 @@ enum AddDeviceGuest {
                                         dealings: ordered(dealings), sharesForMe: mine)
                 : try reshareFinalize(deviceId: me, oldPublicShares: oldPublic, participants: pair(h, other),
                                       dealings: ordered(dealings), sharesForMe: mine)
+            // Rejoin: only the vault this device holds, and only a later
+            // key change than its own. Anything else under this name (the
+            // decoy vault too) is refused here, before anyone saves.
+            if let existing {
+                if share.vaultPublicKey() != existing.vaultPublicKey || share.epoch() <= existing.share.epoch() { refused = true }
+                if refused { throw VaultNameError.alreadySetUp }
+            }
             try ch.send(["t": "ready", "vault_key": Wire.b64(share.vaultPublicKey())])
 
             // 8. The vault: save it, then say so.
             let vaultMsg = try await ch.next("vault")
             let vault = try Vault.fromBytes(bytes: try vaultMsg.bytes("vault"))
             let decoy = vaultMsg["decoy"] == nil ? nil : try Vault.fromBytes(bytes: try vaultMsg.bytes("decoy"))
+            if let existing {
+                // Rejoin: this device's own vault and everything in its slot
+                // stay; the share and the roster are replaced, as on a
+                // device that took part, and no previous share is kept. The
+                // host's `log` parts are not needed: this device has its own
+                // log, and the next link brings what it is missing.
+                guard try vault.unlockChallenge() == (try existing.vault.unlockChallenge()) else {
+                    throw VaultNameError.alreadySetUp
+                }
+                _ = ch.drain("log")
+                try store.reshared(existing, share: share, roster: roster, pending: [])
+                guard var now = try store.load(existing.slot, name: existing.name) else { throw VaultNameError.missing }
+                now.decoySlot = existing.decoySlot
+                // A device that lost its decoy vault's slot gets it again.
+                if let decoy, let slot = now.decoySlot, !store.holds(slot), let d = store.newDecoy(of: now, vault: decoy) {
+                    try store.save(d)
+                }
+                for (id, n) in join.heard(except: me) where roster[id] != nil { store.saveName(n, for: id, in: now) }
+                store.remember(tcs: Tailcat.addresses(rosterMsg["tcs"]), in: now)
+                hooks.progress(join.completed())
+                // With its partial, from the share just saved: the host opens the vault with it at the end.
+                let saved = EndUnlocked.reloaded(now, store: store)
+                try ch.send(["t": "saved"].merging(EndUnlocked.field(saved)) { $1 })
+                let done = try await ch.next("done")
+                ch.close()
+                // The host's partial: the vault opens here too, with everything this device held.
+                if let opened = EndUnlocked.open(saved, with: EndUnlocked.partial(of: done)) { hooks.opened(opened) }
+                return now
+            }
             // The vault's records from the host, sent before `vault`: the vault opens here with its
             // passwords. Parts that do not apply are left out: the next link brings what is missing.
             let log = VaultLog()

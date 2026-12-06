@@ -62,6 +62,8 @@ fun main(args: Array<String>) {
         else if (args.firstOrNull() == "two") twoDeviceTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `emergency`: only the emergency key (export, recover, Add device with the key).
         else if (args.firstOrNull() == "emergency") emergencyTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
+        // `prev`: only the previous key share (kept until confirmed, the unlock fallback) and rejoining through Add device.
+        else if (args.firstOrNull() == "prev") prevShareTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `picture`: only the picture sent to every device (picture key, export).
         else if (args.firstOrNull() == "picture") pictureSentTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `one`: only one-device vaults (setup alone, its two keys, Add device with a key).
@@ -467,6 +469,7 @@ fun runAll() {
     linkAgainTest(net)
     backupTest(net)
     emergencyTest(net)
+    prevShareTest(net)
     pictureSentTest(net)
     twoDeviceTest(net)
     oneDeviceTest(net)

@@ -150,7 +150,7 @@ class VaultSession(
             var held = d.state
             if (held == null || !held.vault.contentEquals(state.vault)) {
                 held = VaultState(real.share, real.roster, state.vault, VaultLog().toBytes(), real.names, addrs = real.addrs, tcs = real.tcs,
-                    backup = held?.backup)
+                    backup = held?.backup, prev = real.prev)
                 d.save(held)
                 decoyLog = null
             } else if (held.names != real.names || held.tcs != real.tcs) {

@@ -345,6 +345,54 @@ final class BackupMark: @unchecked Sendable {
     }
 }
 
+/// The key share a key change (Export emergency key, Add device) replaced,
+/// kept until every device in `pending` is known to hold the new one: a run
+/// cut short can leave this device a key change ahead of them, and it then
+/// unlocks with them from this share (`Unlock.swift`). One only: a new key
+/// change replaces it. Shared by every copy of a `StoredVault`, like
+/// `KeyCheckFlag`, so a copy saved later neither brings it back nor drops it.
+/// Kept in the vault's slot and its decoy vault's (which holds the same share).
+final class PrevShare: @unchecked Sendable {
+    struct Kept: @unchecked Sendable {
+        var share: KeyShare
+        /// The devices not yet known to hold the share that replaced it.
+        var pending: Set<UInt8>
+    }
+    private let lock = NSLock()
+    private var _kept: Kept?
+    init(_ kept: Kept? = nil) { _kept = kept }
+    var kept: Kept? {
+        get { lock.withLock { _kept } }
+        set { lock.withLock { _kept = newValue } }
+    }
+
+    /// `ids` hold the new share (nil: every device does). With none left
+    /// pending the share goes. True if anything changed.
+    func confirm(_ ids: Set<UInt8>?) -> Bool {
+        lock.withLock {
+            guard var k = _kept else { return false }
+            guard let ids else { _kept = nil; return true }
+            guard !k.pending.isDisjoint(with: ids) else { return false }
+            k.pending.subtract(ids)
+            _kept = k.pending.isEmpty ? nil : k
+            return true
+        }
+    }
+
+    /// The slot's `prev`. One that does not read is no previous share.
+    static func parse(_ j: Any?) -> Kept? {
+        guard let j = j as? JSON, let bytes = try? j.bytes("share"),
+              let share = try? KeyShare.fromBytes(bytes: bytes), let ids = j["pending"] as? [NSNumber] else { return nil }
+        let pending = Set(ids.map(\.uint8Value))
+        return pending.isEmpty ? nil : Kept(share: share, pending: pending)
+    }
+
+    func json() throws -> [String: Any]? {
+        guard let k = kept else { return nil }
+        return ["share": Wire.b64(try k.share.toBytes()), "pending": k.pending.sorted().map { Int($0) }]
+    }
+}
+
 /// Everything a device keeps for one vault. It all lives in the vault's
 /// slot (`VaultStore`), found only by the vault's name.
 struct StoredVault: @unchecked Sendable {
@@ -375,6 +423,9 @@ struct StoredVault: @unchecked Sendable {
     var spareCheck = KeyCheckFlag()
     /// One-device vaults: the last backup (docs/SPEC.md 6.27, "Reminders").
     var backup = BackupMark()
+    /// The share the last key change replaced, while a device may still be
+    /// on it (`PrevShare`).
+    var prev = PrevShare()
 
     /// The flag holds: set at this share's epoch, and not the decoy vault.
     var keyNotChecked: Bool { !isDecoy && keyCheck.epoch == share.epoch() }
@@ -538,7 +589,8 @@ final class VaultStore: @unchecked Sendable {
             tcs: TailcatBook.parse(j["tcs"]),
             keyCheck: KeyCheckFlag((j["key_unchecked"] as? NSNumber).map { $0.uint32Value }),
             spareCheck: KeyCheckFlag((j["spare_unchecked"] as? NSNumber).map { $0.uint32Value }),
-            backup: BackupMark(BackupMark.parse(j["backup"])))
+            backup: BackupMark(BackupMark.parse(j["backup"])),
+            prev: PrevShare(PrevShare.parse(j["prev"])))
     }
 
     /// What a typed name opens on this device (docs/APP-PROTOCOL.md "The
@@ -579,7 +631,8 @@ final class VaultStore: @unchecked Sendable {
     func newDecoy(of real: StoredVault, vault: Vault) -> StoredVault? {
         guard let slot = real.decoySlot else { return nil }
         return StoredVault(name: real.name, slot: slot, deviceId: real.deviceId, roster: real.roster, vault: vault,
-                           share: real.share, log: VaultLog(), names: real.names, addrs: real.addrs, tcs: real.tcs, isDecoy: true)
+                           share: real.share, log: VaultLog(), names: real.names, addrs: real.addrs, tcs: real.tcs, isDecoy: true,
+                           prev: PrevShare(real.prev.kept))
     }
 
     /// After setup: the vault, and its decoy vault with an empty log.
@@ -589,23 +642,44 @@ final class VaultStore: @unchecked Sendable {
     }
 
     /// Writes the whole vault into its slot.
+    ///
+    /// Never an older key share over a newer one: a copy of the vault from
+    /// before a key change (an open vault holds one, and saves it with every
+    /// edit and sync) keeps the share and roster the slot holds, with its
+    /// previous share, its "key not checked" flags and its books of names
+    /// and addresses; the rest of the copy (the log) is written as ever.
+    /// A key change only counts up, so nothing ever needs the older share
+    /// back in the slot.
     func save(_ v: StoredVault) throws {
         try prepare()
-        var j: JSON = [
-            "v": 1,
-            "share": Wire.b64(try v.share.toBytes()),
-            "vault": Wire.b64(try v.vault.toBytes()),
-            "log": Wire.b64(try v.log.toBytes()),
-            "roster": Wire.idMap(v.roster),
-            "names": Dictionary(uniqueKeysWithValues: v.names.all.map { (String($0.key), $0.value) }),
-            "addrs": v.addrs.json(),
-            "tcs": v.tcs.json(),
-        ]
-        // Only at the share's own epoch: a later export or reshare clears it.
-        if !v.isDecoy, let e = v.keyCheck.epoch, e == v.share.epoch() { j["key_unchecked"] = Int(e) }
-        if !v.isDecoy, let e = v.spareCheck.epoch, e == v.share.epoch() { j["spare_unchecked"] = Int(e) }
-        if let b = v.backup.json() { j["backup"] = b }
         try io.withLock {
+            var v = v
+            let newer = newerInSlot(than: v)
+            if let newer {
+                v.share = newer.share
+                v.roster = newer.roster
+            }
+            var j: JSON = [
+                "v": 1,
+                "share": Wire.b64(try v.share.toBytes()),
+                "vault": Wire.b64(try v.vault.toBytes()),
+                "log": Wire.b64(try v.log.toBytes()),
+                "roster": Wire.idMap(v.roster),
+                "names": Dictionary(uniqueKeysWithValues: v.names.all.map { (String($0.key), $0.value) }),
+                "addrs": v.addrs.json(),
+                "tcs": v.tcs.json(),
+            ]
+            if let b = v.backup.json() { j["backup"] = b }
+            if let newer {
+                // What goes with the share: as the key change wrote it.
+                for k in ["names", "addrs", "tcs", "key_unchecked", "spare_unchecked", "prev"] { j[k] = newer.slot[k] }
+            } else {
+                // Only at the share's own epoch: a later export or reshare clears it.
+                if !v.isDecoy, let e = v.keyCheck.epoch, e == v.share.epoch() { j["key_unchecked"] = Int(e) }
+                if !v.isDecoy, let e = v.spareCheck.epoch, e == v.share.epoch() { j["spare_unchecked"] = Int(e) }
+                // Only an older share than the slot's own: never beside a copy of itself.
+                if let k = v.prev.kept, k.share.epoch() < v.share.epoch(), let p = try v.prev.json() { j["prev"] = p }
+            }
             if let used = recents[v.slot.tag()], !used.isEmpty { j["recent"] = used.mapValues { Int($0) } }
             let sealed = try v.slot.seal(plaintext: try Wire.json(j))
             try sealed.write(to: url(v.slot), options: .atomic)
@@ -614,6 +688,16 @@ final class VaultStore: @unchecked Sendable {
             levelLocked()
         }
         markNoVault(false)
+    }
+
+    /// What `v`'s slot holds, if that is this vault at a later key change
+    /// than `v`'s share: `v` is a copy from before it. Under `io`.
+    private func newerInSlot(than v: StoredVault) -> (share: KeyShare, roster: [UInt8: Data], slot: JSON)? {
+        guard let blob = try? Data(contentsOf: url(v.slot)), let j = try? Wire.parse(try v.slot.open(blob: blob)),
+              let share = try? KeyShare.fromBytes(bytes: try j.bytes("share")),
+              share.epoch() > v.share.epoch(), share.vaultPublicKey() == v.vaultPublicKey,
+              let roster = try? Wire.parseIdMap(j["roster"], field: "roster") else { return nil }
+        return (share, roster, j)
     }
 
     /// Recent of `v`'s slot: entry id to when it was opened here.
@@ -730,14 +814,23 @@ final class VaultStore: @unchecked Sendable {
         }
     }
 
-    /// Add device: the vault's new key share and roster, in its slot and
-    /// its decoy vault's slot (which keeps a copy of both). The old share is
-    /// overwritten, so it is gone from this device.
+    /// A key change (Add device, Export emergency key): the vault's new key
+    /// share and roster, in its slot and its decoy vault's slot (which keeps
+    /// a copy of both).
+    /// `pending`: the devices not yet known to have saved their new share.
+    /// With any, the share replaced here is kept beside the new one (`prev`,
+    /// in both slots) until each has confirmed (`confirmed`), so this device
+    /// still unlocks with one the run left on the old share. With none the
+    /// old share is overwritten and gone from this device, with any earlier
+    /// previous share: only one is ever kept.
     /// `keyUnchecked`: a two-device export; the new key is not checked yet
     /// (docs/APP-PROTOCOL.md "Exporting"). Otherwise any flag lapses with
     /// the old epoch.
-    func reshared(_ v: StoredVault, share: KeyShare, roster: [UInt8: Data], keyUnchecked: Bool = false) throws {
+    func reshared(_ v: StoredVault, share: KeyShare, roster: [UInt8: Data], keyUnchecked: Bool = false,
+                  pending: Set<UInt8>) throws {
         guard !v.isDecoy else { return }
+        let waiting = pending.subtracting([v.deviceId])
+        let kept = waiting.isEmpty || share.epoch() <= v.share.epoch() ? nil : PrevShare.Kept(share: v.share, pending: waiting)
         // The replaced device's name goes with its key.
         let names = NameBook(v.names.all.filter { Pin.same(roster[$0.key], v.roster[$0.key]) })
         let addrs = AddressBook(v.addrs.all.filter { Pin.same(roster[$0.key], v.roster[$0.key]) })
@@ -750,8 +843,12 @@ final class VaultStore: @unchecked Sendable {
         real.tcs = tcs
         real.keyCheck = KeyCheckFlag(keyUnchecked ? share.epoch() : nil)
         real.spareCheck = KeyCheckFlag()
+        // Every copy of `v` follows (the box is shared).
+        real.prev.kept = kept
         try save(real)
         if let slot = v.decoySlot, var decoy = try? load(slot, name: v.name) {
+            decoy.isDecoy = true
+            decoy.prev.kept = kept
             decoy.share = share
             decoy.roster = roster
             decoy.names = names
@@ -759,6 +856,33 @@ final class VaultStore: @unchecked Sendable {
             decoy.tcs = tcs
             try save(decoy)
         }
+    }
+
+    /// Devices `ids` (nil: every device) hold the share of `epoch`: they
+    /// saved it in the key change that made it, or just unlocked with this
+    /// device at it. They leave the previous share's `pending`; with none
+    /// left it is deleted, in the vault's slot and its decoy vault's.
+    /// Nothing happens unless the slot's own share is of `epoch`. `v` may
+    /// be the copy from before the key change (its slot is read again); in
+    /// the decoy vault only the decoy's slot can be found.
+    func confirmed(_ ids: Set<UInt8>?, epoch: UInt32, in v: StoredVault) {
+        guard v.prev.kept != nil || v.share.epoch() != epoch else { return }
+        var target = v
+        if v.share.epoch() != epoch {
+            guard let fresh = try? load(v.slot, name: v.name) else { return }
+            target = fresh
+            target.decoySlot = v.decoySlot
+            target.isDecoy = v.isDecoy
+        }
+        guard target.share.epoch() == epoch else { return }
+        let changed = target.prev.confirm(ids)
+        // Copies of `v` still in memory follow.
+        if target.prev !== v.prev { v.prev.kept = target.prev.kept }
+        if changed { do { try save(target) } catch { Log.net("storage: previous share: \(error)") } }
+        guard !v.isDecoy, let slot = v.decoySlot, var decoy = try? load(slot, name: v.name),
+              decoy.share.epoch() == epoch, decoy.prev.confirm(ids) else { return }
+        decoy.isDecoy = true
+        do { try save(decoy) } catch { Log.net("storage: previous share: \(error)") }
     }
 
     /// Sets (at the share's epoch) or clears the "key not checked" flag.

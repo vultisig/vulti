@@ -217,6 +217,7 @@ struct EmergencyPictureScreen: View {
                           hint: model.keyPicture == nil ? "Choose a picture to hide it in"
                               : model.pictureFrom.map(PictureKeyLink.Copy.shownFrom))
                 }
+                if let line = model.keyNotConfirmed { Hint(line) }
                 if let picture = model.keyPicture {
                     Image(decorative: picture.image, scale: 1)
                         .resizable()
@@ -502,6 +503,7 @@ struct EmergencyKeyScreen: View {
         ScrollView {
             VStack(spacing: 16) {
                 Guide(title: model.oneStep == .qr ? "Your QR code" : "Your emergency key")
+                if let line = model.keyNotConfirmed { Hint(line) }
                 let image = EmergencyImage.render(qr)
                 let png = image.flatMap(EmergencyImage.png)
                 QRImage(text: qr)

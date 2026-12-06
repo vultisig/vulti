@@ -226,10 +226,17 @@ enum EmergencyTest {
         check(await both.guest.session.contents.entries.map(\.host) == ["bank.example", "mail.example"],
               "and the logins reach the new device")
         both.lock()
-        try m.store.save(lostMac)
-        try a.store.save(lostAndroid)
+        try m.putBack(lostMac)
+        try a.putBack(lostAndroid)
         check(await thrown { _ = try await unlock(host: p, guest: a, vault: "family vault") } != nil,
               "the lost devices can no longer unlock")
+        // Shares of two key changes: each side names the other, not a raw error.
+        let (hostError, guestError) = try await unlockErrors(host: p, guest: a, vault: "family vault")
+        let hostLine = hostError.map(FailureText.describe) ?? "", guestLine = guestError.map(FailureText.describe) ?? ""
+        print("      host: \(hostLine)\n      guest: \(guestLine)")
+        check(hostError as? UnlockError == .outOfStep(a.name) && guestError as? UnlockError == .outOfStep(p.name)
+              && hostLine.hasPrefix("\(a.name) and this device are out of step") && hostLine.contains("Add device"),
+              "an unlock with a device of another key change names it on both sides")
         // The third device comes in with the normal Add device.
         let n3 = Device("Em Third")
         let id3 = try await addDevice(host: p, typed: "family vault", survivor: n1, newPhone: n3)
@@ -456,5 +463,274 @@ enum EmergencyTest {
             _ = try? await withTimeout(10) { try await join.value }
             throw error
         }
+    }
+}
+
+/// A key change cut short (docs/APP-PROTOCOL.md "Exporting", "Adding a
+/// device"): the share from before it is kept until the others confirm,
+/// unlocks fall back to it, and a device left behind rejoins with Add
+/// device. Its own devices and vault. In the same file as EmergencyTest:
+/// it runs on its exports.
+enum KeyChangeTest {
+    static let typed = "step vault", other = "not the name"
+
+    /// A device's vault and decoy vault as stored, to put back later.
+    struct Snap {
+        let real: StoredVault
+        let decoy: StoredVault?
+    }
+    static func snap(_ d: Device) throws -> Snap { Snap(real: try d.load(typed)!, decoy: try d.find(other).vault) }
+    static func put(_ d: Device, _ s: Snap) throws {
+        try d.putBack(s.real)
+        if let decoy = s.decoy { try d.putBack(decoy) }
+    }
+
+    /// Who `d` still waits for, by its previous share: nil with none kept.
+    /// [255] if the decoy vault's slot does not hold the same.
+    static func pending(_ d: Device) throws -> [UInt8]? {
+        let real = try d.load(typed)!, decoy = try d.find(other).vault
+        let (r, c) = (real.prev.kept, decoy?.prev.kept)
+        guard r?.pending == c?.pending, r?.share.epoch() == c?.share.epoch(), decoy?.share.epoch() == real.share.epoch(),
+              r.map({ $0.share.epoch() + 1 == real.share.epoch() }) ?? true else { return [255] }
+        return r?.pending.sorted()
+    }
+    static func epochs(_ ds: [Device]) throws -> [UInt32] { try EmergencyTest.epochs(ds, typed) }
+
+    /// What the commit of a key change writes on `d`: from `before` to the
+    /// share in `after`, still waiting for `waiting`. As `EmergencyHost` and
+    /// `EmergencyGuest` save it; nothing after the commit has happened.
+    static func commit(_ d: Device, from before: Snap, to after: Snap, waiting: Set<UInt8>) throws {
+        try put(d, before)
+        try d.store.reshared(try d.load(typed)!, share: after.real.share, roster: after.real.roster, pending: waiting)
+    }
+
+    /// `h` shows the code, `g` scans: both open the vault and agree. What
+    /// each side said of the other being a key change behind.
+    static func opens(_ h: Device, _ g: Device, vault: String = typed) async throws -> (ok: Bool, host: Bool, guest: Bool) {
+        let pair = try await unlock(host: h, guest: g, vault: vault)
+        let ok = await settled(pair)
+        pair.lock()
+        return (ok, pair.hostSaysBehind, pair.guestSaysBehind)
+    }
+
+    static func run() async throws {
+        print("-- key change: the previous share, unlocks with a device left behind, rejoining")
+        let m = Device("Kc Mac"), p = Device("Kc Phone"), a = Device("Kc Android")
+        try await EmergencyTest.setUp(m, p, a, typed)
+        let all = [m, p, a]
+        let e = try epochs(all)[0]
+        check(try all.allSatisfy { try pending($0) == nil }, "after setup no device keeps a previous share")
+        let s0 = try all.map(snap)
+
+        // A clean export: nothing is kept afterwards.
+        _ = try await EmergencyTest.export(host: m, typed: typed, guests: [p, a])
+        check(try epochs(all) == [e + 1, e + 1, e + 1] && all.allSatisfy { try pending($0) == nil },
+              "a clean export: no previous share on the host (both guests said saved) or on the guests (the host said done)")
+        let s1 = try all.map(snap)
+
+        // The host cancelled right after the commit: every device saved,
+        // nobody heard of the others.
+        try commit(m, from: s0[0], to: s1[0], waiting: [2, 3])
+        try commit(p, from: s0[1], to: s1[1], waiting: [1, 3])
+        try commit(a, from: s0[2], to: s1[2], waiting: [1, 2])
+        check(try pending(m) == [2, 3] && pending(p) == [1, 3] && pending(a) == [1, 2] && epochs(all) == [e + 1, e + 1, e + 1],
+              "an export cut off at the commit: each device keeps its previous share, waiting for the other two, in its vault's slot and its decoy's")
+        var r = try await opens(m, p)
+        check(try r.ok && !r.host && !r.guest && (pending(m) == [3] && pending(p) == [3] && pending(a) == [1, 2]),
+              "two of them unlock at the new key: each stops waiting for the other, and still keeps the share for the third")
+        // The open vault's own saves (its copy from before the unlock) change nothing in that.
+        let pair = try await unlock(host: a, guest: m, vault: typed)
+        var ok = await settled(pair)
+        try await pair.host.save(EntryList.new(site: "late.example", username: "ann", password: "pw-late", notes: ""))
+        ok = await settled(pair) && ok
+        pair.lock()
+        check(try ok && (pending(m) == nil && pending(a) == [2]),
+              "the third with the host: the host waits for nobody and its previous share is gone; a login saved meanwhile keeps the third's as it is")
+        // The last device confirmed, with a copy of the vault from before still around (as an open vault holds one).
+        let held = try a.load(typed)!
+        let copy = held
+        a.store.confirmed([2], epoch: e + 1, in: held)
+        let gone = try pending(a) == nil
+        try a.store.save(copy)
+        check(try gone && (pending(a) == nil && a.load(typed)!.share.epoch() == e + 1),
+              "with nobody left to wait for the previous share goes, and a copy of the vault from before, saved later, does not bring it back")
+        r = try await opens(p, a)
+        check(try r.ok && (all.allSatisfy { try pending($0) == nil }),
+              "every pair unlocked: the previous share is gone from all three")
+
+        // A real run that one guest cannot save in (its slots are read-only):
+        // it stays a key change behind and holds no previous share; the
+        // host hears "saved" from the other guest only, and that guest no "done".
+        let slots = a.dir.appendingPathComponent("slots").path
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: slots)
+        let cut = try await exportKeyLive(host: m, typed: typed, guests: [p, a], form: .qr(passphrase: EmergencyTest.pass))
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: slots)
+        var cutText = ""
+        if case .qr(let t) = cut.made.key { cutText = t }
+        check(try cut.made.notConfirmed == a.name && epochs(all) == [e + 2, e + 2, e + 1]
+              && cut.made.notConfirmedLine == "\(a.name) did not confirm the new code. Bring it back with Add device"
+              && EmergencyMade.notConfirmedLine("X", picture: true) == "X did not confirm the new key. Bring it back with Add device",
+              "an export one guest could not save: the host names the device that did not confirm; the other two hold the new key")
+        let cutOpens = (try? EmergencyTest.recover(m, cutText, typed: typed).hosts.sorted()) ?? []
+        check(cutOpens == ["bank.example", "late.example", "mail.example"] && cut.guests.count == 1 && {
+                  if case .qr(let t) = cut.guests[0].key { return t == cutText }
+                  return false
+              }(),
+              "the run still gives the code it made: it opens the vault with the host's new share, and the guest that saved shows it too")
+        check(try pending(m) == [3] && pending(p) == [1, 3] && pending(a) == nil,
+              "the host keeps its previous share for that device alone, the guest that saved for both others, the one left behind none")
+        r = try await opens(m, a)
+        check(r.ok && r.host && !r.guest, "the host shows its code to the device left behind: it unlocks from its previous share, and knows that device is behind")
+        r = try await opens(a, m)
+        check(r.ok && !r.host && r.guest, "the device left behind shows its code: the other answers from its previous share")
+        r = try await opens(p, a)
+        let r2 = try await opens(a, p)
+        check(r.ok && r.host && r2.ok && r2.guest, "the same with the guest that saved, in both roles")
+        r = try await opens(m, a, vault: other)
+        check(r.ok && r.host, "and in the decoy vault")
+        check(try pending(m) == [3] && pending(p) == [1, 3], "an unlock from the previous share confirms nothing")
+        r = try await opens(p, m)
+        check(try r.ok && !r.host && !r.guest && (pending(m) == [3] && pending(p) == [3]),
+              "the two at the new key unlock as ever, and keep the share for the device left behind")
+        r = try await opens(a, p)
+        check(try r.ok && r.guest && (pending(p) == [3]), "which every pair still does: all three pairs unlock")
+
+        // Rejoin: the two no longer hold the previous share, so the third
+        // cannot unlock; Add device brings it back with its own data.
+        for d in [m, p] { d.store.confirmed(nil, epoch: e + 2, in: try d.load(typed)!) }
+        check(try pending(m) == nil && pending(p) == nil, "(the two drop their previous share)")
+        let (hostError, guestError) = try await unlockErrors(host: m, guest: a, vault: typed)
+        check(hostError as? UnlockError == .outOfStep(a.name) && guestError as? UnlockError == .outOfStep(m.name),
+              "with no previous share kept, the device left behind cannot unlock: out of step, on both sides")
+        let before = try a.load(typed)!
+        let sBehind = try [m, p].map(snap)
+        let id = try await addDevice(host: m, typed: typed, survivor: p, newPhone: a)
+        let after = try a.load(typed)!
+        check(try id == 3 && after.deviceId == before.deviceId && after.roster == m.load(typed)!.roster && after.roster[3] == a.pin,
+              "Add device, hosted by the other two, takes it back under its own id")
+        check(try epochs(all) == [e + 3, e + 3, e + 3] && all.allSatisfy { try pending($0) == nil }
+              && after.vaultPublicKey == before.vaultPublicKey,
+              "all three hold the next key and no previous share (the host's went when the other device said saved)")
+        check(try after.log.toBytes() == before.log.toBytes() && !(try after.log.toBytes()).isEmpty
+              && after.vault.toBytes() == before.vault.toBytes() && a.store.isMain(after.vault)
+              && a.find(other).vault?.share.epoch() == e + 3,
+              "it kept its records and log, and its decoy vault took the new share too")
+        r = try await opens(a, m)
+        let withP = try await unlock(host: p, guest: a, vault: typed)
+        let settledP = await settled(withP)
+        let sites = await withP.guest.session.contents.entries.map(\.host).sorted()
+        withP.lock()
+        check(r.ok && !r.host && !r.guest && settledP && sites == ["bank.example", "late.example", "mail.example"],
+              "and unlocks with each of them again, its logins there")
+
+        // A copy of the vault from before that key change (an open vault
+        // holds one), saved now: the older share never comes back.
+        try a.store.save(before)
+        try m.store.save(sBehind[0].real)
+        if let d = sBehind[0].decoy { try m.store.save(d) }
+        check(try epochs(all) == [e + 3, e + 3, e + 3] && a.load(typed)!.roster == after.roster
+              && all.allSatisfy { try pending($0) == nil },
+              "a copy of the vault holding an older share, saved later, leaves the slot's newer share and roster, in the vault's slot and its decoy's")
+
+        // Another vault under the same name, and a name that finds the
+        // decoy vault: this host is in neither's roster, so neither
+        // connects, and nothing changed. z is its vault's device 3.
+        let x = Device("Kc Other Mac"), y = Device("Kc Other Phone"), z = Device("Kc Other Android")
+        try await setUp(typed, host: x, guests: [y, z])
+        let theirs = try snap(z)
+        func unchanged(_ d: Device, _ was: Snap) throws -> Bool {
+            let now = try snap(d)
+            return try now.real.share.toBytes() == was.real.share.toBytes() && now.real.roster == was.real.roster
+                && now.decoy?.share.toBytes() == was.decoy?.share.toBytes() && now.decoy?.roster == was.decoy?.roster
+                && now.real.prev.kept == nil
+        }
+        let refused = await thrown { _ = try await addDevice(host: m, typed: typed, survivor: p, newPhone: z) }
+        check(try refused as? VaultNameError == .alreadySetUp && unchanged(z, theirs)
+              && (epochs(all) == [e + 3, e + 3, e + 3] && pending(m) == nil),
+              "a device with a different vault of that name is still refused: \"Already set up\", and no device changed")
+        let strange = try await addDeviceRun(host: m, typed: typed, survivor: p, newPhone: z)
+        let strangeDecoy = try await addDeviceRun(host: m, typed: other, survivor: p, newPhone: z)
+        check(try strange.newError as? VaultNameError == .alreadySetUp && !strange.assigned && !strange.hostWorking
+              && strange.refusal == strangeDecoy.refusal && strange.hostSaw == strangeDecoy.hostSaw && unchanged(z, theirs),
+              "a host that is not in the stored roster is refused before any connection, the same whether the name finds the vault or the decoy")
+
+        // The same two with a host they know: both run to step 7 (the new
+        // share made, no `ready` sent) and end the same way, nothing saved.
+        // The decoy vault: this vault's own host shows the code from its
+        // decoy vault. Another vault: z's slot is given this vault's roster,
+        // so only the vault key tells the two apart.
+        let mine = try snap(a)
+        let known = try await addDeviceRun(host: m, typed: other, survivor: p, newPhone: a)
+        var forged = theirs.real
+        forged.roster[1] = m.pin
+        forged.roster[2] = p.pin
+        try z.store.save(forged)
+        let forgedSnap = try snap(z)
+        let different = try await addDeviceRun(host: m, typed: typed, survivor: p, newPhone: z)
+        check(try known.newError as? VaultNameError == .alreadySetUp && known.assigned && known.hostWorking && known.id == nil
+              && known.refusal == different.refusal && known.hostSaw == different.hostSaw
+              && unchanged(a, mine) && z.load(typed)!.share.toBytes() == forgedSnap.real.share.toBytes()
+              && z.load(typed)!.roster == forged.roster && (epochs(all) == [e + 3, e + 3, e + 3] && pending(m) == nil),
+              "with a host in the stored roster, the decoy vault and a different vault of that name stop at the same step with the same \"Already set up\", and the host sees the same; nothing is saved")
+        try put(z, theirs)
+
+        // A host offering a key change that is not later than the one held
+        // (the other two as they were before the rejoin): refused, unchanged.
+        let s3 = try all.map(snap)
+        try put(m, sBehind[0]); try put(p, sBehind[1])
+        let old = try await addDeviceRun(host: m, typed: typed, survivor: p, newPhone: a)
+        check(try old.newError as? VaultNameError == .alreadySetUp && old.assigned && old.id == nil && unchanged(a, s3[2])
+              && epochs(all) == [e + 2, e + 2, e + 3],
+              "a rejoin whose new share would not be of a later key change than the one held is refused, the slot unchanged")
+        try put(m, s3[0]); try put(p, s3[1])
+
+        // Add device that the other device never confirms (its slots are
+        // read-only): the host and the new device hold the next key, the
+        // host keeps its previous share for that device. The host's vault
+        // was open before the run (the app locks first; the slot does not
+        // depend on that): a login it saves later brings nothing back.
+        let open = try await unlock(host: m, guest: p, vault: typed)
+        _ = await settled(open)
+        open.guest.lock()
+        let n = Device("Kc New")
+        let pSlots = p.dir.appendingPathComponent("slots").path
+        let silent = try await addDeviceRun(host: m, typed: typed, survivor: p, newPhone: n, afterPeek: {
+            try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: pSlots)
+        })
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: pSlots)
+        if !n.store.hasMain { try n.store.setMain(try n.load(typed)!.vault) }
+        check(try silent.id == nil && silent.hostError != nil
+              && m.load(typed)!.share.epoch() == e + 4 && n.load(typed)!.share.epoch() == e + 4
+              && p.load(typed)!.share.epoch() == e + 3 && pending(m) == [2] && m.load(typed)!.roster[3] == n.pin,
+              "Add device the other device never confirmed: the run fails on the host, which holds the new share and roster with the new device, and its previous share for the one that did not confirm")
+        try await open.host.save(EntryList.new(site: "after.example", username: "ann", password: "pw-after", notes: ""))
+        let kept = try m.load(typed)!
+        let afterSave = await open.host.session.contents.entries.map(\.host).sorted()
+        open.host.lock(); open.server.stop()
+        check(try kept.share.epoch() == e + 4 && kept.roster[3] == n.pin && pending(m) == [2]
+              && m.find(other).vault?.share.epoch() == e + 4 && afterSave.contains("after.example")
+              && kept.log.toBytes() != s3[0].real.log.toBytes(),
+              "a login saved by what was the host's open vault is kept, and does not bring the old share or roster back, or drop the previous share")
+        r = try await opens(m, p)
+        let r3 = try await opens(p, m)
+        check(try r.ok && r.host && !r.guest && r3.ok && r3.guest && pending(m) == [2],
+              "the host still unlocks with the device that did not confirm, from its previous share, in both roles")
+        r = try await opens(m, n)
+        check(r.ok && !r.host && !r.guest, "and with the new device at the new key")
+
+        // That device missed the roster change (device 3 is another now).
+        // It rejoins only from a host it still knows: the new device's code
+        // is refused before any connection; the old host's brings it back.
+        let pBehind = try snap(p)
+        let unknownHost = try await addDeviceRun(host: n, typed: typed, survivor: m, newPhone: p)
+        check(try unknownHost.newError as? VaultNameError == .alreadySetUp && !unknownHost.assigned && unchanged(p, pBehind),
+              "a device that missed a roster change is not brought back by a host it does not know")
+        let back = try await addDeviceRun(host: m, typed: typed, survivor: n, newPhone: p)
+        check(try back.id == 2 && back.hostError == nil && back.newError == nil
+              && p.load(typed)!.roster == m.load(typed)!.roster && p.load(typed)!.roster[3] == n.pin
+              && epochs([m, p, n]) == [e + 5, e + 5, e + 5] && pending(m) == nil && pending(p) == nil,
+              "the host it knows takes it back under its own id, with the roster as it is now")
+        r = try await opens(p, n)
+        check(r.ok && !r.host && !r.guest, "and it unlocks with the device it had missed")
     }
 }

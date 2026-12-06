@@ -19,14 +19,22 @@ enum FetchTest {
         for i in 0..<120 {
             try await o.save(EntryList.new(site: "site\(i).example", username: "u\(i)", password: "p\(i)", notes: notes))
         }
+        // And changes each once: 120 retirements, a signed batch each, which
+        // go first in the delta (more than one part of them alone).
+        for e in await o.session.contents.entries where e.host.hasPrefix("site") {
+            try await o.save(EntryList.edited(e, site: e.host, username: e.username, password: "q", notes: e.notes, quick: e.quick))
+        }
         let macCount = try await o.session.summary()
         _ = await settled(away)
         away.lock()
-        let lacking = VaultSession.recordIds(macCount).count
+        check(Link.retiredIds(macCount).count >= 120, "each change retired a record")
+        let lacking = VaultSession.recordIds(macCount).count + Link.retiredIds(macCount).count
 
         let seen = Box<[UnlockedDevice.Fetching?]>()
         seen.value = []
+        let early = Box<Bool>()
         let r = try await unlock(host: mac, guest: phone, onGuestState: { s in
+            if (s.fetching?.have ?? 0) > 0, !s.contents.entries.contains(where: { $0.host.hasPrefix("site") }) { early.value = true }
             if seen.value?.last ?? nil != s.fetching { seen.value?.append(s.fetching) }
         })
         check(await settled(r), "the phone catches up")
@@ -35,8 +43,9 @@ enum FetchTest {
         let gone = await eventually { r.guest.state.fetching == nil }
         let steps = (seen.value ?? []).compactMap { $0 }
         print("      progress: \(steps.map { "\($0.have)/\($0.total)" }.joined(separator: " "))")
-        check(steps.first.map { $0.have == 0 && $0.total >= 120 && $0.total <= lacking && $0.from == mac.name } ?? false,
-              "first the count of records to come, none yet, from the Mac")
+        check(steps.first.map { $0.have == 0 && $0.total >= 240 && $0.total <= lacking && $0.from == mac.name } ?? false,
+              "first the count of changes to come (records and retirements), none yet, from the Mac")
+        check(early.value == true, "it moves while the retirements come, before the first record")
         check(steps.count >= 2 && zip(steps, steps.dropFirst()).allSatisfy { $0.have < $1.have && $0.total == $1.total },
               "then it counts up, part by part")
         let lastNone = seen.value?.last.map { $0 == nil } ?? false

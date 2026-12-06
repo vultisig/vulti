@@ -95,6 +95,8 @@ extension AppModel {
                     made.link?.end()
                     return
                 }
+                // A device that did not confirm: the key as usual, and a line.
+                self.keyNotConfirmed = made.notConfirmedLine
                 // A two-device vault: the key screens end with the check.
                 if let check = made.check {
                     self.keyCheck = check
@@ -413,6 +415,17 @@ extension AppModel {
                                             : two ? "Your vault has two devices again. Export a new emergency key with both of them"
                                                   : "Add your third device the same way, then export a new emergency key")
             } catch {
+                // A run that failed after this device saved its new share
+                // (the last message did not reach the new device): the open
+                // vault and the key in memory are from before it. Lock.
+                let changed = await Task.detached {
+                    (try? store.load(stored.slot, name: stored.name))?.share.epoch() != stored.share.epoch()
+                }.value
+                if changed, id == self.flow, self.stored?.slot.tag() == stored.slot.tag() {
+                    self.lock()
+                    self.screen = .failed(FailureText.describe(error))
+                    return
+                }
                 if id == self.flow {
                     self.stopFlow()
                     self.screen = self.resting

@@ -86,6 +86,9 @@ These words are used with one meaning throughout.
 - **Vault secret**: `m`, 32 random bytes from which every vault key is
   derived (5).
 - **Epoch**: a counter on the key shares, 0 after setup, +1 per reshare.
+  A device may keep its share of the epoch before, its **previous
+  share**, beside the current one until the other devices are known to
+  hold theirs (6.8).
 - **Entry key**: the P-384 scalar `e` and an ML-KEM-768 key, both derived
   from `m`; its public half is `(E, ek)`. Entries are sealed to it.
 - **Retire key**: an ECDSA P-384 and ML-DSA-65 key pair derived from `m`.
@@ -199,6 +202,8 @@ Notes on the table:
   (`tests/flow.rs` `quick_store_is_blind_and_device_bound`). A reshare by the
   other two devices makes the stolen share useless against the new shares
   (`tests/flow.rs` `reshare_keeps_the_vault_and_kills_the_lost_share`).
+  It still combines with a previous share for as long as a device keeps
+  one (6.8).
 - **A copy of any stored or synced file.** The vault log and the public
   material contain no plaintext. The quick store contains no host names; a
   host can only be tested by running the device key on it.
@@ -552,9 +557,26 @@ one side.
    on either device is synced and reconciled the same way, until one device
    locks (button, idle timeout, or a phone app going to the background).
 
+**Shares one key change apart.** A device may hold a previous share
+beside its current one (6.8). The requesting device sends the epoch of
+its current share with the request (`unlock_request`, `epoch`; a build
+from before this sends none and ignores it). The companion answers with a
+partial from its previous share when that epoch is its previous share's,
+otherwise from its current share. The requesting device, when the
+companion's partial is from another epoch and it holds a previous share,
+combines with a partial from its previous share instead, under that
+share's public shares. So two devices unlock together when one of them
+missed the last key change and the other still keeps its previous share.
+If neither share matches, the run fails with the reason
+`keys out of step`, and each device shows a message naming the other
+("<device> and this device are out of step: …", `docs/APP-UI.md` "Unlock"). The
+previous share is used nowhere else: not in a recovery with the emergency key
+(6.18) and not to deal in a reshare.
+
 The unlock challenge `R` is the same for every unlock for the life of the
 vault, and a partial is not bound to a session or a time. A partial captured
-once can be reused until the next reshare (issue 3).
+once can be reused until the next reshare, and after it for as long as
+the device that captured it keeps its previous share (issue 3).
 
 ### 6.5 Adding while locked, and sync
 
@@ -819,7 +841,8 @@ The apps run it as Add device (`docs/APP-PROTOCOL.md` "Adding a device"):
 the two devices that still have the vault are the participants (either
 one hosts), and the new device takes the lost device's id, whichever it is.
 With the emergency key, one device and the key are the participants (6.18).
-Each device overwrites its old share when it saves the new one. The new set
+Each device overwrites its old share when it saves the new one, except
+where it keeps it for a time as its previous share (below). The new set
 is always ids 1, 2 and 3.
 
 Example: device 3 is lost; devices 1 and 2 are the participants; the
@@ -861,10 +884,67 @@ After the reshare:
   epoch, and if it lies about its epoch, by its DLEQ proof (tested).
 - Old shares still combine with each other under the old public shares. The
   core does not delete the survivors' old shares; the apps overwrite them
-  in the vault's slot and the decoy slot when they save the new ones
-  (issue 7).
+  in the vault's slot and the decoy slot when they save the new ones, or
+  when the previous share is dropped (below; issue 7).
 - The lost device keeps its quick store and its device key. Those cannot be
   revoked remotely (section 10.3).
+
+**The previous share.** A device that saves a new share cannot know that
+the others saved theirs: a message may be lost after the commit. A device
+that overwrote its old share would then be unable to unlock with one that
+did not save. So a device may keep the share it had before the key
+change, with the ids of the devices not yet known to hold their new share
+(`pending`), in the vault's slot and the decoy slot (6.9; the format is in
+`docs/APP-PROTOCOL.md` "Vaults on a device"). Only one previous share is
+kept; the next key change replaces it.
+
+- **Add device.** The host keeps its previous share, pending the
+  survivor; the survivor's `saved` drops it. The survivor and the new
+  device keep none.
+- **Export** (6.18). The host saves at the commit and keeps its previous
+  share, pending the guests; each `saved` removes one. A guest keeps its
+  previous share, pending every other device. The host's `done` goes
+  only to the guests that said `saved`, and drops it unless it says that
+  a device did not confirm (`"all": false`); then, and if `done` never
+  comes, it stays.
+- **None** in Add device with the emergency key (6.18) and when a
+  one-device vault makes a new code and key (6.27).
+- **An unlock clears it too.** An unlock with a pending device in which
+  both partials are from current shares removes that device from
+  `pending`. An unlock that used the previous share (6.4) removes
+  nothing. When `pending` is empty the previous share is dropped.
+
+What it costs: while a device keeps its previous share, the reshare has
+not revoked anything against that device. The lost device's share, or
+the emergency key the reshare replaced, still combines with the previous
+share; for a picture key, the previous share still carries the old sealed
+share (6.18). This ends when the previous share is dropped, as above. If a
+pending device never comes back, it does not end until the next key
+change replaces the previous share.
+
+**No older share over a newer one.** An unlocked device writes its copy
+of the slot again with every change. When the slot already holds a share
+of the same vault at a later epoch (the copy is from before a key
+change), the save keeps the slot's share, roster and previous share and
+writes only the rest. Epochs only count up, so the older share is never
+wanted back.
+
+**Rejoin.** A device that missed a key change is brought back with Add
+device, as the new device; nothing is deleted on it. A device that holds
+anything under the code's name (its vault, or its decoy, whose slot has
+a copy of the roster) accepts as host only a device in its stored
+roster, and refuses any other code before it connects ("Already set
+up"); one that missed a roster change must therefore be hosted by a
+device it still knows. It then runs the same reshare, and once its new
+share is made, before it says `ready`, goes on only if the name found
+its real vault, the new share has that vault's public key and a greater
+epoch than the share it holds, and the host's roster keeps this device
+and the host at the ids they had; never from a one-device vault. Every
+other case ends at that one step with the same "Already set up" and
+nothing saved, so the decoy and a different vault of that name cannot be
+told apart. A device that goes on keeps its slot (records, log) and
+replaces only the share and the roster. Its identity key is unchanged,
+so it returns under the id it had.
 
 ### 6.9 Several vaults on one device, none listed
 
@@ -890,7 +970,8 @@ vault name:
 **Slot contents.** `nonce (24) || XChaCha20-Poly1305(key, pad(state), AAD =
 tag as hex)`. Padding: 4-byte big-endian length, then zeros to a multiple of
 4096 bytes. The state is everything the device keeps for that vault: key
-share, roster, public vault material, vault log, peer device names. The key
+share, a previous key share while one is kept (6.8), roster, public vault
+material, vault log, peer device names. The key
 share is therefore at rest only under a key that needs the device key and an
 approval.
 
@@ -1125,7 +1206,8 @@ device key, hands over its saves and gets a fresh package with no question.
 A member pins the identity keys of the owner's devices from the package and
 refuses any other host. Updates reach it when it scans again, and by
 automatic sync whenever it and an unlocked device of the owner have the app
-open on the same network (APP-PROTOCOL.md "Automatic sync").
+open, on the same network or over tailcat (APP-PROTOCOL.md "Automatic
+sync").
 
 **Reaching another account on the same computer.** Through a folder every
 account can write: `/Users/Shared/Vulti` on the Mac, `C:\Users\Public\Vulti`
@@ -1167,7 +1249,8 @@ real vault; every other name opens the decoy, through the same unlock.
   for the decoy's challenge does not open the real vault.
 - **Storage.** The decoy's slot is derived from a fixed input that no vault
   name normalises to, so it needs the device key and an approval but no
-  name. It holds the same key share as the real slot.
+  name. It holds the same key share as the real slot, and the same
+  previous share while one is kept (6.8).
 - **Contents.** The real vault's log carries one record (id `vulti-decoy`)
   with the decoy's public material and the ids chosen for it; `reconcile`
   returns it as `VaultContents.decoy`, never as an entry. Each device copies
@@ -1638,7 +1721,14 @@ devices open it as before.
 themselves and 4 (`export_members`), as in 6.8 with one more member. The
 epoch moves on; `P`, `E`, `e`, the roster and every record are unchanged.
 Every device must be present because any reshare changes every share: a
-device left out would hold a stale share. Why not
+device left out would hold a stale share. The host sends the commit and
+saves its own new share at once, then waits for each guest's `saved`. A
+guest that does not confirm does not end the run: the host is on the new
+key, tells the guests that saved that not every device did (`done` with
+`"all": false`, so they keep their previous shares), ends that guest's
+connection (`not confirmed`), and shows the key with one line naming
+that device. Such a guest still unlocks with the others by their
+previous shares (6.4, 6.8) and rejoins with Add device (6.8). Why not
 the simpler designs:
 
 - Two devices compute `f(4)` from their current shares with no reshare.
@@ -1675,7 +1765,10 @@ on, so the previous key's scalar no longer matches verification share 4 of
 any device and fails with `EpochMismatch` ("This key no longer opens the
 vault"). Add device reshares to `[1, 2, 3]` only, which removes id 4 from
 the verification shares, so it revokes the key too. A recovery is
-followed by Add device, so a key is used once.
+followed by Add device, so a key is used once. A recovery checks the key
+against the device's current share only, never its previous share; but
+a previous share, while a device keeps one (6.8), is still a share the
+previous key combines with (Limits, below).
 
 **Recovery.** On the locked home, Scan reads text for which
 `is_emergency_key` holds; one screen asks for the passphrase and the vault
@@ -1736,7 +1829,8 @@ stays with whatever the key is used with: a device, or the code.
   P-384) || k_s (32)`, 84 bytes, so 113 bytes in all. It goes to every member device in the
   export's last message, inside the session's encryption, and each keeps it
   with its own share (`KeyShare.sealed_key`, in the same keychain item,
-  6.9). Any reshare makes shares without it. A one-device vault's device
+  6.9). Any reshare makes shares without it; a previous share kept
+  after it (6.8) still carries the one it had. A one-device vault's device
   keeps the sealed share for 5, and its code carries it too (below). `K`
   itself is kept only in the picture.
 - **Any device makes the picture, live only.** The export's host (any
@@ -1882,7 +1976,13 @@ Limits:
   combines with any device share of its own epoch. After a device is lost,
   Add device revokes the key for the devices you have, but the lost
   device's share and the key it was exported with still open the vault
-  together. Keep the key where a thief of a device would not also find it.
+  together. A device that keeps its previous share (6.8) holds such a
+  share itself: the replaced key, or a replaced device's share, still
+  combines with it, and the previous share still carries the old sealed
+  share of a picture key. That ends when the device drops it (every
+  pending device confirmed, or unlocked with at the new epoch); if a
+  pending device never returns, only at the next key change.
+  Keep the key where a thief of a device would not also find it.
 - **The host sees every share** of the new set while it computes the
   emergency share (it holds two in any case, since it shows the key).
 - **Every device that took part shows the key.** The host hands it over in
@@ -2709,7 +2809,7 @@ All serialised objects are JSON via serde unless stated.
 
 | Object | Contents | Secret | Where it lives | May be synced |
 |---|---|---|---|---|
-| `KeyShare` | id, share scalar, share of `k`, public shares | Yes | Inside the vault's slot (6.9) on each device; the emergency share offline (6.18) | No |
+| `KeyShare` | id, share scalar, share of `k`, public shares | Yes | Inside the vault's slot (6.9) on each device, the previous share beside it while one is kept (6.8); the emergency share offline (6.18) | No |
 | Emergency key (QR) | `VULTIK1:` + hex of version, iterations, salt, nonce, sealed (epoch, share 4 scalar, share of `k`), tag (6.18) | Yes, under its passphrase | Offline: a printout or a picture, never on a device by design | No |
 | Emergency key (picture) | A picture with a 16-byte key `K` and a check hidden in its luminance; the share it opens is sealed under `K` on the devices (6.18) | Yes, and in the clear to anyone who reads it | Offline, never on a vault device | No |
 | `PublicShares` | epoch, threshold, `P`, verification shares | No | Any | Yes |
@@ -3290,8 +3390,10 @@ the author's judgement. Numbers are referred to elsewhere as "issue N".
 - **7. A reshare does not retire old shares or rotate the entry key.**
    (`sharing.rs`, `vault.rs`.) `P`, `k`, `m` and the wrapped `m` are unchanged, and
    old-epoch shares still combine with each other under the old public shares.
-   Add device overwrites each survivor's slot with the new share. If any old share survives anywhere
-   (an un-deleted keychain item, a backup, a synced keychain), it combines with
+   Add device overwrites each survivor's slot with the new share, the host's once the
+   survivor has saved; until then, and after an export until every device has
+   confirmed, a device keeps its old share as its previous share (6.8). If any old share survives anywhere
+   (a previous share, an un-deleted keychain item, a backup, a synced keychain), it combines with
    the lost device's share. Anyone who ever obtained `m` keeps access, and
    there is no operation to change `m`.
 - **8. The key share is a software secret.** (`sharing.rs` `KeyShare` derives

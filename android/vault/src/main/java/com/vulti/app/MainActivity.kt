@@ -313,6 +313,7 @@ class MainActivity : FragmentActivity(), Ui {
             openedWithKey = controller.openedWithKey,
             minPassphrase = controller.minPassphrase,
             checkingKey = controller.checkingKey,
+            keyUnconfirmed = controller.keyUnconfirmed,
             checkingPicture = controller.checkingPicture,
             pictureOffered = controller.pictureOffered,
             keyNotSaved = controller.keyNotSaved,

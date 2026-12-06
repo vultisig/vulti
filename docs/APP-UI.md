@@ -125,7 +125,7 @@ one (SPEC.md 6.11): its title and text only. Files and the other items
 - **The `shared` filter** (the middle segment of the pill) is where
   sharing is run from. Above its list:
   - the button **Show share code**: a QR with "Scan with their device" and
-    the hint "A device that already shares scans it again to update". Under
+    the hint "Only the first time. After that it updates on its own while both have Vulti open". Under
     the QR, **Copy code** and **Send code…** (the share sheet; on Windows and
     Linux, a new email with the code) give the same code as text, for a device that cannot scan,
     such as an AI agent on its own server (REMOTE-AGENT.md), with "Keep this
@@ -791,11 +791,13 @@ Unlock: Add vault takes its place (Apple devices and Android).
   entries, and the Android, Windows and Linux apps leave out **+** (and a
   device that holds nothing yet shows a spinner).
 - **Getting your vault from <name>**, a progress bar and "340 of 1,234
-  records", above the list on every platform, while a link brings 50 or more
+  changes", above the list on every platform, while a link brings 50 or more
   records this device lacks (a new device's first unlock, or one long
-  away). The count comes first, from the other device's `summary` (its
-  record ids this device neither holds nor knows retired), before any
-  `delta`; it rises as each delta part is applied and goes once all have
+  away). The count comes first, from the other device's `summary`, before
+  any `delta`: every record and every retirement it lists that this
+  device's log lacks (retirements come first, so counting records alone
+  would stand at 0 for a long time). It rises whenever the log grows, by
+  a delta part of this link or any other path, and goes once all have
   come, or when the link ends (the rest comes at the next link). Meanwhile
   "Nothing here yet" is not shown. Nothing new is sent: any version of the
   other device works.
@@ -1375,20 +1377,36 @@ title is its first line with words, without the marks. A note from before
   now, and your keys no longer open it. Export an emergency key with both
   of them"). Then
   biometrics / device passcode, the QR with "Scan with your other device",
-  then "Now scan with the new device", then "Adding the new device" (Android
-  locks as soon as the codes show). The other device that has the vault
-  scans as for an unlock (Scan on its locked home); after its approval it
-  shows "Adding a device / Now scan <host> with the new device". The new
-  device (with no vault) scans from its home screen (Scan on the locked
-  home, or "Scan instead" under "No vault on this device"), is asked "Add
-  this device to <name>?" and shows "Adding this device". Then all three go
-  to their vault list, unlocked, the new device with every password
-  (APP-PROTOCOL.md "Ending unlocked"). A device left locked (an older
-  version on the other end) shows a tick instead: "Device added / Your lost
-  device can no longer unlock the vault" on the host and the other device,
-  "Device added / Unlock with one of your devices to bring your passwords
-  over" on the new one. In the decoy vault the same screens end with "Could
-  not add the device".
+  then "Now scan with the new device", then "Adding the new device".
+  This device locks as Add device starts (its key share is about to
+  change; Apple before biometrics, Android right after them). The other
+  device that has the vault scans as for an unlock (Scan on its locked
+  home); after its approval it shows "Adding a device / Now scan <host>
+  with the new device". The new device (with no vault) scans from its home
+  screen (Scan on the locked home, or "Scan instead" under "No vault on
+  this device"), is asked "Add this device to <name>?" and shows "Adding
+  this device". Then all three go to their vault list, unlocked, the new
+  device with every password (APP-PROTOCOL.md "Ending unlocked"). A device
+  left locked (an older version on the other end) shows a tick instead:
+  "Device added / Your lost device can no longer unlock the vault" on the
+  host and the other device, "Device added / Unlock with one of your
+  devices to bring your passwords over" on the new one. In the decoy vault
+  the same screens end with "Could not add the device".
+  - **A device a key change left out** comes back the same way, as the
+    new device, from its locked home; it keeps everything it holds and
+    ends as the new device does (its list, unlocked; left locked, the
+    same tick). A device that already holds a vault and
+    scans any other Add device code (another vault's, one that finds its
+    decoy vault, or one shown by a device it does not know) gets a cross,
+    "Already set up".
+  - **The other device did not confirm**: this device and the new one
+    hold the new key, the other one may not. Android, Windows and Linux:
+    a cross on this device, "<device> did not confirm the key change.
+    Bring it back with Add device", and the new device still ends as
+    usual (its list, unlocked). Apple: a cross with the plain reason
+    ("Connection lost", "The other device stopped") on this device, and a
+    cross on the new device too, which was sent an error in place of the
+    last message.
 - **Backup and export** (`docs/SPEC.md` 6.17): one row
   in Settings, "Encrypted backup, CSV, emergency key", opening a page of
   that name with the rows below and then **Export emergency key** (its own
@@ -1463,6 +1481,12 @@ title is its first line with words, without the marks. A note from before
     emergency key again". A host from before this does not hand it over:
     then a tick "Emergency key made". Cancelling before the commit changes
     nothing anywhere.
+  - **A device that did not confirm**: the key is the vault's all the
+    same and is shown as usual. The host's key screen (not the other
+    devices') adds one line under its title: "<device> did not confirm the
+    new code. Bring it back with Add device" (QR), or "<device> did not
+    confirm the new key. Bring it back with Add device" (picture, on the
+    picture choice and on the picture). It stays while the key screens do.
   - **The emergency key screen** (QR): "Your emergency key", the key's QR,
     its warning (as in "Adding a vault"), **Save image** (Apple: the share sheet, with Save Image and
     Print; Android: straight into the gallery's Pictures, "Saved to your
@@ -1661,6 +1685,10 @@ emergency key or a saved Vulti QR. The one-time-code camera has the same
 icon: the system photo picker (no library access), then the QR in the
 picked picture. None in it: "No code in that image".
 
+A vault's code (setup, unlock, Add device) scanned while a vault is open:
+Apple ignores it and shows the list again; Android, Windows and Linux
+answer an Add device code with a cross, "Already set up".
+
 ## Unlock
 
 1. Host: Unlock, the vault name, biometrics / passcode, then the QR.
@@ -1669,6 +1697,11 @@ picked picture. None in it: "No code in that image".
 3. Both devices open the vault list and show "Linked to <name>".
 4. Denied or failed: a cross with one line saying why, and "Done". A name
    that is not the vault's never fails: both devices open the decoy vault.
+   Two devices whose key shares are a key change apart, with neither
+   still holding the one from before: "<the other device> and this device
+   are out of step: one missed the last key change. Unlock with another of
+   your devices, then bring the one left out back with Add device", on
+   both.
 
 ## Screen stays on (phones)
 

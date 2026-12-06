@@ -153,16 +153,22 @@ sealed class Outcome {
     ) : Outcome() {
         override fun toString() = "SetupHosted(${if (emergency != null) 2 else 3} devices)"
     }
-    /** Both devices are unlocked. The link is not started: add listeners, then call link.start(). */
-    class Unlocked(val vault: VaultSession, val link: Link) : Outcome() {
+    /**
+     * Both devices are unlocked. The link is not started: add listeners, then call link.start().
+     * [behind]: null, or the other device's name when this unlock was made with this device's
+     * previous key share (APP-PROTOCOL.md "Unlock"): that device (link.peerId) missed the last
+     * key change and still holds the key from before it.
+     */
+    class Unlocked(val vault: VaultSession, val link: Link, val behind: String? = null) : Outcome() {
         override fun toString() = "Unlocked(linked to ${link.peerName}, ${vault.contents.entries.size} entries)"
     }
     /**
      * The open vault showed its unlock code again ([Engine.hostLink]): the
      * other device opened and this one, still unlocked, has a new link with
-     * it. Not started: add listeners, then call link.start().
+     * it. Not started: add listeners, then call link.start(). [behind]: as
+     * [Unlocked.behind].
      */
-    class Linked(val link: Link) : Outcome() {
+    class Linked(val link: Link, val behind: String? = null) : Outcome() {
         override fun toString() = "Linked(to ${link.peerName})"
     }
     /**
@@ -210,8 +216,11 @@ sealed class Outcome {
     /**
      * Export emergency key, host: the key to show as a QR. The host is left
      * locked (its key share changed). Not a data class: the text is secret.
+     * [unconfirmed]: null, or on the host the name of a device that did not
+     * say it saved its new key share (two: "<a> and <b>"). The key is the
+     * vault's all the same: shown as usual, with [notConfirmed] under it.
      */
-    class EmergencyKeyMade(val qr: String, val check: KeyCheck? = null) : Outcome() {
+    class EmergencyKeyMade(val qr: String, val check: KeyCheck? = null, val unconfirmed: String? = null) : Outcome() {
         /** The vault, opened here at the run's end (APP-PROTOCOL.md "Ending unlocked"); Done goes to it. Null: left locked. */
         var vault: VaultSession? = null
         override fun toString() = "EmergencyKeyMade(unlocked=${vault != null})"
@@ -225,8 +234,10 @@ sealed class Outcome {
      * kept open through the key screens ("The picture on every device");
      * close it when they end. On a guest of a two-device vault [check] is
      * the check its run ends with if the picture is made there.
+     * [unconfirmed]: as [EmergencyKeyMade.unconfirmed].
      */
-    class EmergencyPictureMade(val picture: HiddenPicture, val check: KeyCheck? = null, val link: PictureLink? = null) : Outcome() {
+    class EmergencyPictureMade(val picture: HiddenPicture, val check: KeyCheck? = null, val link: PictureLink? = null,
+                               val unconfirmed: String? = null) : Outcome() {
         /** As [EmergencyKeyMade.vault]. */
         var vault: VaultSession? = null
         override fun toString() = "EmergencyPictureMade(host=${link?.isHost ?: true}, unlocked=${vault != null})"
@@ -271,6 +282,13 @@ class EngineConfig(
     val deadMs: Long = 50_000,
     /** Share host: how long to wait for `share_done` after the package (the guest asks for its approval meanwhile). */
     val shareDoneTimeoutMs: Long = 120_000,
+    /**
+     * A key change past its commit (Export emergency key, Add device), where Cancel no longer
+     * ends the run: how long the host waits for the guests' `saved`, as long as any answer
+     * that needs no user is given (the `hello`). A guest waits twice this for the host's
+     * `done`. A connection that is open but silent then counts as one that closed.
+     */
+    val savedTimeoutMs: Long = 15_000,
     /** Share guest: how long to keep looking for the device showing the share code. */
     val shareFindMs: Long = 30_000,
     /** Host: interface to listen on; null = all (the app). Tests use loopback. */
@@ -359,6 +377,41 @@ const val UPDATE_OTHER_DEVICE = "Update Vulti on the other device"
 private class CancelledException : ProtocolException("cancelled")
 private class DeniedException : ProtocolException("denied")
 
+/**
+ * The two devices' shares are from different key changes (core EpochMismatch): one of them missed an
+ * Export emergency key or Add device the other took part in. [peer]: the other device's name.
+ */
+class OutOfStepException(val peer: String) : ProtocolException(outOfStep(peer))
+
+/** Step 5 of an unlock: the vault unlocked from both partials; shares of two key changes say which device this is with. */
+private fun combine(vault: Vault, share: KeyShare, mine: ByteArray, theirs: ByteArray, peer: String): UnlockedVault =
+    try { vault.unlock(share.publicShares(), listOf(mine, theirs)) } catch (e: VultiException.StaleShare) { throw OutOfStepException(peer) }
+
+/** A slot's previous key share ([PrevShare]), if it holds one that reads. */
+private fun prevShare(state: VaultState): KeyShare? =
+    state.prev?.let { p -> try { KeyShare.fromBytes(p.share) } catch (e: Exception) { null } }
+
+/** An unlock's host side, combined: the vault, this device's partial to send, and whether it is the previous share's. */
+private class HostOpened(val unlocked: UnlockedVault, val mine: ByteArray, val usedPrev: Boolean)
+
+/**
+ * The host of an unlock, with the guest's partial [theirs]: its current share
+ * first; if the guest's is from another key change and this device still holds
+ * its previous share, that one. Only when neither fits are the two out of step.
+ * Verifies the guest's partial before this device's leaves it.
+ */
+private fun hostCombine(vault: Vault, state: VaultState, challenge: ByteArray, theirs: ByteArray, peer: String): HostOpened {
+    val share = KeyShare.fromBytes(state.share)
+    val mine = share.partialUnlock(challenge)
+    try {
+        return HostOpened(vault.unlock(share.publicShares(), listOf(mine, theirs)), mine, false)
+    } catch (e: VultiException.StaleShare) {
+        val prev = prevShare(state) ?: throw OutOfStepException(peer)
+        val old = prev.partialUnlock(challenge)
+        return HostOpened(combine(vault, prev, old, theirs, peer), old, true)
+    }
+}
+
 class Engine(
     private val identity: IdentityKeyProvider,
     private val vaults: Vaults,
@@ -394,6 +447,9 @@ class Engine(
     /** This device's tailcat address as a `tc` field, or nothing. */
     private fun tcField(): Map<String, Any?> = tc?.address()?.let { mapOf("tc" to it) } ?: emptyMap()
 
+    /** `epoch` of an `unlock_request`: the epoch of this device's current key share. */
+    private fun epochOf(state: VaultState): Long = KeyShare.fromBytes(state.share).epoch().toLong()
+
     /** Abort whatever is running; the other side gets an `error`. */
     fun cancel() { run?.cancel() }
 
@@ -421,8 +477,9 @@ class Engine(
 
     /**
      * The new device in Add device: [qr] is the offer part of the host's
-     * second code (purpose reshare), [at] what its name found here, which must
-     * be nothing, as for setup.
+     * second code (purpose reshare), [at] what its name found here: nothing,
+     * as for setup, or this very vault (a device a key change left behind
+     * takes a new share and keeps its data). Any other vault is refused.
      */
     private fun addAsNewPhone(qr: String, at: Located, tailcat: String = ""): Outcome = exec(at) { it.addAsNewPhone(qr, at, tailcat) }
 
@@ -533,6 +590,10 @@ class Engine(
             Outcome.Denied
         } catch (e: RemoteError) {
             Outcome.Failed(e.reason)
+        } catch (e: OutOfStepException) {
+            // The other side says the same, with this device's name.
+            r.fail(OUT_OF_STEP_WIRE)
+            Outcome.Failed(e.message ?: STALE_SHARE)
         } catch (e: Throwable) {
             val reason = describe(e)
             r.fail(reason)
@@ -819,10 +880,17 @@ class Engine(
         /** Next inner message, in order. */
         fun next(): JsonObject = next(cancellable = true)
 
-        /** [cancellable] false: past the point where the user can still cancel (a rename after `rename_commit`). */
-        fun next(cancellable: Boolean): JsonObject {
+        /**
+         * [cancellable] false: past the point where the user can still cancel (a rename after `rename_commit`).
+         * [until]: a time (ms) after which a host that sent nothing has not answered; 0: wait without end.
+         */
+        fun next(cancellable: Boolean, until: Long = 0): JsonObject {
             while (true) {
-                when (val e = events.take()) {
+                val e = if (until == 0L) events.take() else {
+                    val left = until - System.currentTimeMillis()
+                    (if (left > 0) events.poll(left, TimeUnit.MILLISECONDS) else null) ?: throw ProtocolException("hub did not answer")
+                }
+                when (e) {
                     is Channel.Frame -> channel!!.unwrap(e.frame)?.let { return it }
                     is Channel.Closed -> if (cancellable) closed(e.error) else throw if (isEof(e.error)) ProtocolException("connection closed") else e.error
                     Cancel -> if (cancellable) throw CancelledException()
@@ -1286,9 +1354,12 @@ class Engine(
             }
         }
 
-        private fun pump(s: SetupState, cancellable: Boolean = true, until: () -> Boolean) {
-            while (!until()) s.handle(next(cancellable))
+        private fun pump(s: SetupState, cancellable: Boolean = true, by: Long = 0, until: () -> Boolean) {
+            while (!until()) s.handle(next(cancellable, by))
         }
+
+        /** The time by which a host that has this device's `saved` sends its `done` ([EngineConfig.savedTimeoutMs]). */
+        private fun doneBy(): Long = System.currentTimeMillis() + 2 * config.savedTimeoutMs
 
         private fun takePeer(s: SetupState, type: String): JsonObject {
             while (true) {
@@ -1349,15 +1420,25 @@ class Engine(
 
             // v3: the user approved this unlock right after the scan; no second question.
             listener.onUnlocking(peerName)
-            val share = KeyShare.fromBytes(state.share)
+            // A host still on the key before the last key change says so (`epoch`): this device
+            // answers with its previous share while it holds it. Any other host: the current one.
+            val hostEpoch = (request["epoch"] as? Number)?.takeIf { it !is Double }?.toLong()
+            val prev = if (hostEpoch == null) null else prevShare(state)?.takeIf { it.epoch().toLong() == hostEpoch }
+            val share = prev ?: KeyShare.fromBytes(state.share)
             val mine = share.partialUnlock(challenge)
             send(mapOf("t" to "partial", "partial" to B64.encode(mine), "name" to myName) + addrsField() + tcField())
 
             var reply: JsonObject
-            do { reply = next() } while (reply.type != "partial" && reply.type != "denied")
+            // A host that found the shares out of step says so instead of its partial.
+            try {
+                do { reply = next() } while (reply.type != "partial" && reply.type != "denied")
+            } catch (e: RemoteError) {
+                if (e.reason == OUT_OF_STEP_WIRE) throw OutOfStepException(peerName) else throw e
+            }
             if (reply.type == "denied") throw DeniedException()
-            val unlocked = vault.unlock(share.publicShares(), listOf(mine, reply.bytes("partial")))
-            return finishUnlock(at, peerId, vault, unlocked, ch, peerName, Tailnet.parse(request["addrs"]), Tailcat.parse(request["tc"])) {}
+            val unlocked = combine(vault, share, mine, reply.bytes("partial"), peerName)
+            return finishUnlock(at, peerId, vault, unlocked, ch, peerName, Tailnet.parse(request["addrs"]), Tailcat.parse(request["tc"]),
+                usedPrev = prev != null) {}
         }
 
         // ------------------------------------------------------------ rename: guest
@@ -1550,7 +1631,7 @@ class Engine(
             listener.onJoin(join.completed())
             // With its partial: the host opens the vault with it at the end.
             send(mapOf("t" to "saved") + partialField(at))
-            pump(s, cancellable = false) { s.done }
+            pump(s, cancellable = false, by = doneBy()) { s.done }
             conn?.close()
             return Outcome.Added().also { it.vault = openHere(at, s.donePartial) }
         }
@@ -1562,12 +1643,27 @@ class Engine(
          * sends it.
          */
         fun addAsNewPhone(qr: String, at: Located, tailcat: String = ""): Outcome {
-            // A phone with no vault, as for setup.
+            // A phone with no vault, as for setup. Or one that holds a vault under this name
+            // ([held]): if that is this very vault (the same vault key, known at step 7), the
+            // device takes a new share in place of its own and keeps everything else (it was left
+            // behind by a key change). Any other vault there, and the decoy vault, is refused at
+            // that same step, so neither run tells which of the two the name found.
             val decoySlot = at.decoy
-            if (!at.isEmpty || decoySlot == null) throw ProtocolException("already set up")
             val slot = at.slot
+            val held = slot.state
+            if (held == null && (!at.isEmpty || decoySlot == null)) throw ProtocolException(ALREADY_SET_UP)
             val offer = offerOf(qr)
-            val hub = open(qr, SessionPurpose.RESHARE, null, tailcat = tailcat)
+            // A device that holds a vault takes a share only from a device of that vault: the
+            // session is pinned to the identity keys of the roster it has stored, without its own
+            // (the decoy slot holds a copy of the roster, so the pin is the same whichever of the
+            // two the name found). Nothing a host sends says it holds the vault: whoever knows the
+            // vault's public key can deal a share that passes reshareFinalize. A device that missed
+            // a roster change is taken back only by a device it still knows. A code from any
+            // other host is refused here, before any connection, in the words of every other
+            // refusal of a device that holds a vault.
+            val known = held?.roster?.values?.filter { !Pins.same(it, identity.publicKey()) }
+            if (known != null && known.none { Pins.same(it, offer.identity) }) throw ProtocolException(ALREADY_SET_UP)
+            val hub = open(qr, SessionPurpose.RESHARE, known, tailcat = tailcat)
             val hubSession = hub.session
             if (!Pins.same(hubSession.peerIdentity(), offer.identity)) throw ProtocolException("unknown device")
             send(confirmed())
@@ -1584,7 +1680,8 @@ class Engine(
             val roster = s.roster!!
             val h = s.hostId
             val other = s.otherDealer
-            if (!Pins.same(roster.getValue(me), identity.publicKey())) throw ProtocolException("roster has the wrong key for this device")
+            // A device that holds a vault refuses only at step 7, whatever is wrong (below).
+            if (held == null && !Pins.same(roster.getValue(me), identity.publicKey())) throw ProtocolException("roster has the wrong key for this device")
             // Two keys after a recovery in a two-device vault (the third id has no device).
             if (roster.values.map { Pins.deviceOf(it) }.toSet().size != roster.size) throw ProtocolException("roster keys are not distinct")
             val oldPublic = s.publicShares!!
@@ -1593,7 +1690,7 @@ class Engine(
 
             // A one-device vault becomes a two-device vault (1, 2 and a new key), in this one step.
             val one = s.oneDevice
-            if (one && !(s.emergency && h == 1 && me == 2 && roster.size == 2)) throw ProtocolException("roster mismatch")
+            if (held == null && one && !(s.emergency && h == 1 && me == 2 && roster.size == 2)) throw ProtocolException("roster mismatch")
 
             // 4. Peer link to the other device that has the vault; none with the emergency key,
             // whose share comes from the host.
@@ -1609,6 +1706,26 @@ class Engine(
             val share = (if (one) ::addDeviceFinalize else ::reshareFinalize)(me.toUByte(), oldPublic, byteArrayOf(pair[0].toByte(), pair[1].toByte()),
                 pair.map { dealings.getValue(it) }, mine)
             if (share.deviceId().toInt() != me) throw ProtocolException("key share has the wrong id")
+            // A device that holds a vault: only this vault, only under its own id with its own
+            // identity key there, only from a host that is still at the id it has stored for it,
+            // and only a share from a later key change than the one it holds (never an old or a
+            // repeated one in place of its own). Every such refusal is made here and nowhere
+            // earlier, in the same words, whichever it is: the decoy vault, another vault, a roster
+            // that moves this device or the host, a one-device host, an epoch that is not greater. That the new share has the same
+            // vault key proves nothing about the host: reshareFinalize checks the dealings against
+            // public shares the host itself sent. What says the host holds this vault is the pin
+            // above. Never with the key (that host refuses a device it knows).
+            if (held != null) {
+                val same = !at.isDecoy && decoySlot != null && !s.emergency && !one && held.deviceId == me &&
+                    held.roster[me]?.let { Pins.same(it, identity.publicKey()) } == true &&
+                    roster[me]?.let { Pins.same(it, identity.publicKey()) } == true &&
+                    held.roster[h]?.let { Pins.same(it, hubSession.peerIdentity()) } == true &&
+                    try {
+                        val mineNow = KeyShare.fromBytes(held.share)
+                        mineNow.vaultPublicKey().contentEquals(share.vaultPublicKey()) && share.epoch() > mineNow.epoch()
+                    } catch (e: Exception) { false }
+                if (!same) throw ProtocolException(ALREADY_SET_UP)
+            }
             sendVaultKey(share)
 
             // 8. The vault: save it, then say so.
@@ -1617,22 +1734,36 @@ class Engine(
             Vault.fromBytes(vaultBytes).unlockChallenge() // parses and is usable
             val decoyBytes = s.decoy
             if (decoyBytes != null) Vault.fromBytes(decoyBytes).unlockChallenge()
-            // The vault's records from the host, so the vault opens here with its passwords. Parts that do not
-            // apply are left out: the next link brings what is missing.
-            val log = VaultLog().also { l ->
-                val v = Vault.fromBytes(vaultBytes)
-                for (part in s.logParts) try { l.apply(v, part) } catch (_: Exception) {}
-            }.toBytes()
-            s.logParts.clear()
-            slot.save(VaultState(share.toBytes(), roster, vaultBytes, log, join.heard(me), tcs = s.heardTcs(me),
-                keyUnchecked = if (one) share.epoch() else null))
+            if (held != null) {
+                // Rejoin: the slot stays as it is (records, log, Recent, backup mark); only the share and
+                // the roster change, in the decoy slot's copy too, and no previous share is kept. The
+                // host's `log` parts are not needed: this device has its own log, and the next link
+                // brings what it is missing.
+                if (!vaultBytes.contentEquals(held.vault)) throw ProtocolException(ALREADY_SET_UP)
+                s.logParts.clear()
+                vaults.reshared(at, share.toBytes(), roster)
+                join.heard(me).forEach { (id, n) -> slot.setName(id, n) }
+                slot.setTcs(s.heardTcs(me))
+                // A decoy vault this device never had: as on a new device.
+                if (decoyBytes != null && decoySlot!!.state == null) decoySlot.save(VaultState(share.toBytes(), roster, decoyBytes, VaultLog().toBytes()))
+            } else {
+                // The vault's records from the host, so the vault opens here with its passwords. Parts that do not
+                // apply are left out: the next link brings what is missing.
+                val log = VaultLog().also { l ->
+                    val v = Vault.fromBytes(vaultBytes)
+                    for (part in s.logParts) try { l.apply(v, part) } catch (_: Exception) {}
+                }.toBytes()
+                s.logParts.clear()
+                slot.save(VaultState(share.toBytes(), roster, vaultBytes, log, join.heard(me), tcs = s.heardTcs(me),
+                    keyUnchecked = if (one) share.epoch() else null))
+                if (decoyBytes != null) decoySlot!!.save(VaultState(share.toBytes(), roster, decoyBytes, VaultLog().toBytes()))
+            }
             listener.onJoin(join.completed())
-            if (decoyBytes != null) decoySlot.save(VaultState(share.toBytes(), roster, decoyBytes, VaultLog().toBytes()))
             vaults.setMainIfNone(vaultBytes, roster)
             send(mapOf("t" to "saved") + partialField(at))
 
             // 10.
-            pump(s, cancellable = false) { s.done }
+            pump(s, cancellable = false, by = doneBy()) { s.done }
             conn?.close()
             val added = Outcome.AddedHere(me)
             added.vault = openHere(at, s.donePartial)
@@ -1786,6 +1917,41 @@ class Engine(
             }
         }
 
+        /**
+         * A key change after its commit (Export emergency key, Add device): `saved` from every
+         * guest in [sent], in any order, [onSaved] for each as it comes (its id and its message,
+         * which carries its partial). A guest that fails is
+         * not waited for, and does not end the wait for the others (nor does a guest not in
+         * [byId]). Cancel is ignored: this device has saved. The wait ends after
+         * [EngineConfig.savedTimeoutMs] in any case: a guest whose connection is open but
+         * silent has not confirmed. Returns the guests that did not confirm, in id order.
+         */
+        private fun awaitSaved(byId: Map<Int, Guest>, sent: Set<Int>, onSaved: (Int, JsonObject) -> Unit): List<Int> {
+            val waiting = sent.toMutableSet()
+            val saved = mutableSetOf<Int>()
+            fun idOf(g: Any) = byId.entries.firstOrNull { it.value === g }?.key
+            fun got(id: Int, m: JsonObject) { waiting -= id; saved += id; onSaved(id, m) }
+            for (id in sent) {
+                val i = held.indexOfFirst { it.guest === byId[id] && it.m.type == "saved" }
+                if (i >= 0) got(id, held.removeAt(i).m)
+            }
+            val end = System.currentTimeMillis() + config.savedTimeoutMs
+            while (waiting.isNotEmpty()) {
+                val left = end - System.currentTimeMillis()
+                if (left <= 0) break
+                when (val e = events.poll(left, TimeUnit.MILLISECONDS)) {
+                    is GuestMsg -> {
+                        val id = idOf(e.guest)
+                        if (id != null && id in waiting && e.m.type == "saved") got(id, e.m) else held.addLast(e)
+                    }
+                    is GuestFailed -> idOf(e.guest)?.let { waiting -= it }
+                    else -> {}
+                }
+            }
+            // Only a guest whose `saved` came is confirmed.
+            return byId.keys.filter { it !in saved }
+        }
+
         private fun idJson(m: Map<Int, ByteArray>) = m.entries.associate { it.key.toString() to B64.encode(it.value) }
 
         /**
@@ -1880,19 +2046,30 @@ class Engine(
             val newSaved = expect(gN, "saved")
 
             // 9. The host, then the other device. From here the host and the new device unlock together.
-            vaults.reshared(at, share.toBytes(), roster)
+            // The share replaced here is kept as the previous one until the other device says it
+            // saved: one the commit never reached still unlocks with this device.
+            vaults.reshared(at, share.toBytes(), roster, pending = setOf(s))
             join.heard(h)[lost]?.let { at.slot.setName(lost, it) }
             at.slot.setTc(lost, newTc)
             listener.onJoin(join.completed())
-            gS.send(mapOf("t" to "add_commit"))
-            val survivorSaved = expect(gS, "saved", cancellable = false)
+            // Not cancellable, and not without end: a survivor that does not answer (its connection
+            // lost, or open and silent) has not confirmed. This device and the new one have saved
+            // and unlock together, so the new device still gets its `done` (with this device's
+            // partial, from the share just saved: it opens the vault there); this device keeps its
+            // previous share, with which the survivor still unlocks, and says who to bring back.
+            val sent = try { gS.send(mapOf("t" to "add_commit")); true } catch (_: Exception) { false }
+            var survivorSaved: JsonObject? = null
+            if (awaitSaved(mapOf(s to gS), if (sent) setOf(s) else emptySet()) { id, m -> survivorSaved = m; vaults.confirmed(at, id) }.isNotEmpty()) {
+                try { gN.send(mapOf("t" to "done") + partialField(at)) } catch (_: Exception) {}
+                throw ProtocolException(survivorNotConfirmed(state.names[s] ?: roleName(s)))
+            }
 
             // 10. With this device's partial: both open the vault, and so does this one with either of theirs.
             val done = mapOf("t" to "done") + partialField(at)
             for (g in listOf(gS, gN)) { try { g.send(done) } catch (_: Exception) {} }
             Thread.sleep(200) // let `done` leave before the connections close
             return Outcome.AddedDevice(lost).also { a ->
-                a.vault = openHere(at, partialOf(survivorSaved)) ?: openHere(at, partialOf(newSaved))
+                a.vault = openHere(at, survivorSaved?.let { partialOf(it) }) ?: openHere(at, partialOf(newSaved))
             }
         }
 
@@ -2078,29 +2255,52 @@ class Engine(
                 made = Outcome.EmergencyPictureMade(picture)
             }
 
-            // 4-5. The guests save, then this device; with two devices with the flag at the new epoch.
-            for (g in byId.values) g.send(commit)
-            val partials = byId.values.map { partialOf(expect(it, "saved", cancellable = false)) }
-            newShare?.let { vaults.reshared(at, it.toBytes(), state.roster, if (two) it.epoch() else null) }
+            // 4-5. The guests save on the commit, and this device saves at once (with two devices with the
+            // flag at the new epoch), before waiting for their answers: a cancel can no longer leave the
+            // guests on the new key and this device on the old one. A guest the commit reached may save:
+            // this device too, if any.
+            val sent = byId.filter { (_, g) -> try { g.send(commit); true } catch (_: Exception) { false } }
+            if (sent.isEmpty()) throw ProtocolException("cancelled")
+            // The share replaced here is kept as the previous one until every guest says it saved:
+            // a guest the commit never reached still unlocks with this device.
+            newShare?.let { vaults.reshared(at, it.toBytes(), state.roster, if (two) it.epoch() else null, pending = byId.keys.toSet()) }
+            // Only a share that was made has a previous one to stop keeping: the decoy vault saved
+            // nothing, and its slot's copy of the real vault's previous share stays as it is.
+            // Each `saved` carries that guest's partial: this device opens the vault with one at the end.
+            val partials = mutableListOf<ByteArray?>()
+            val unconfirmed = awaitSaved(byId, sent.keys) { id, m -> partials += partialOf(m); if (newShare != null) vaults.confirmed(at, id) }
+            // A guest that did not confirm does not end the run: this device and every guest that
+            // saved hold the new key, so the key that was made is the vault's and is shown all the
+            // same, with who did not confirm ([notConfirmed]). Those that saved are told that not
+            // every device did (`"all": false`): they keep their previous share, as this device does.
+            // `done` goes only to the guests that said `saved`; the others' connections end with "not confirmed".
+            val silent = unconfirmed.takeIf { it.isNotEmpty() }?.joinToString(" and ") { id -> state.names[id] ?: roleName(id) }
+            val confirmed = byId.filterKeys { it !in unconfirmed }.values
+            for (id in unconfirmed) byId.getValue(id).let { g ->
+                try { g.send(mapOf("t" to "error", "reason" to NOT_CONFIRMED_WIRE)) } catch (_: Exception) {}
+                g.conn.close()
+            }
             // Every device that took part shows the key too: the QR code, or
             // the picture key, whose connections then stay open ("The picture
             // on every device"); in the decoy vault, its decoy picture key.
-            // With this device's partial, so each opens the vault at the end.
+            // With this device's partial (from the share saved above, never the previous one), so
+            // each guest that saved opens the vault at the end; a guest that did not stays locked.
             val done = mutableMapOf<String, Any?>("t" to "done").apply { putAll(partialField(at)) }
+            if (silent != null) done["all"] = false
             if (made is Outcome.EmergencyKeyMade) done["key"] = mapOf("qr" to made.qr)
             if (made is Outcome.EmergencyPictureMade) done["picture_key"] = B64.encode(made.picture.bytes())
-            for (g in byId.values) { try { g.send(done) } catch (_: Exception) {} }
+            for (g in confirmed) { try { g.send(done) } catch (_: Exception) {} }
             Thread.sleep(200)
-            val link = if (made is Outcome.EmergencyPictureMade) hostPictureLink(byId.values, made.picture, setup = false) else null
-            // The vault, opened here with a guest's partial; its session then holds the slots.
+            val link = if (made is Outcome.EmergencyPictureMade) hostPictureLink(confirmed, made.picture, setup = false) else null
+            // The vault, opened here with the partial of a guest that saved; its session then holds the slots.
             var opened: VaultSession? = null
             for (p in partials) { opened = openHere(at, p); if (opened != null) break }
             // Two devices: the key screens end with the check, which keeps the slots open until it is closed.
             val check = if (two) KeyCheck(at.slot, if (at.isDecoy) current.epoch() + 1u else null, if (opened != null) null else at, decoyPicture)
                 .also { keepSlots = true } else null
             return when (made) {
-                is Outcome.EmergencyKeyMade -> Outcome.EmergencyKeyMade(made.qr, check)
-                is Outcome.EmergencyPictureMade -> Outcome.EmergencyPictureMade(made.picture, check, link)
+                is Outcome.EmergencyKeyMade -> Outcome.EmergencyKeyMade(made.qr, check, silent)
+                is Outcome.EmergencyPictureMade -> Outcome.EmergencyPictureMade(made.picture, check, link, silent)
                 else -> made
             }.also { if (it is Outcome.EmergencyKeyMade) it.vault = opened else if (it is Outcome.EmergencyPictureMade) it.vault = opened }
         }
@@ -2143,10 +2343,16 @@ class Engine(
             do { m = next() } while (m.type != "emergency_commit")
             // A picture key: the key's share sealed under it, kept with this one.
             val kept = if (m["sealed_key"] != null) share.withSealedKey(m.bytes("sealed_key")) else share
-            if (!at.isDecoy) vaults.reshared(at, kept.toBytes(), state.roster)
-            // With its partial: the host opens the vault with it at the end.
+            // The share replaced here is kept as the previous one until the host's `done` says
+            // every device saved: until then any other device may still be on the old key.
+            if (!at.isDecoy) vaults.reshared(at, kept.toBytes(), state.roster, pending = state.devices().toSet() - me)
+            // With its partial (from the share just saved): the host opens the vault with it at the end.
             send(mapOf("t" to "saved") + partialField(at))
-            do { m = next(cancellable = false) } while (m.type != "done")
+            val by = doneBy()
+            do { m = next(cancellable = false, until = by) } while (m.type != "done")
+            // `"all": false`: a device did not confirm. The previous share and its pending set stay
+            // as they are (who it was is not said); the key in `done` is shown all the same.
+            if (m["all"] != false) vaults.dropPrev(at)
             // The host's partial: the vault opens here too (none from an older host: left locked).
             val opened = openHere(at, partialOf(m))
             // The picture key the host made: the same picture choice here, the
@@ -2336,17 +2542,16 @@ class Engine(
 
             val vault = Vault.fromBytes(state.vault)
             val challenge = vault.unlockChallenge()
-            send(mapOf("t" to "unlock_request", "challenge" to B64.encode(challenge), "name" to myName) + addrsField() + tcField())
+            send(mapOf("t" to "unlock_request", "challenge" to B64.encode(challenge), "name" to myName, "epoch" to epochOf(state)) + addrsField() + tcField())
             var answer: JsonObject
             do { answer = next() } while (answer.type != "partial" && answer.type != "denied")
             if (answer.type == "denied") throw DeniedException()
             val peerName = (answer["name"] as? String)?.takeIf { it.isNotBlank() } ?: roleName(peerId)
-            val share = KeyShare.fromBytes(state.share)
-            val mine = share.partialUnlock(challenge)
-            // Verifies the guest's partial before ours leaves this device.
-            val unlocked = vault.unlock(share.publicShares(), listOf(mine, answer.bytes("partial")))
-            send(mapOf("t" to "partial", "partial" to B64.encode(mine)))
-            return finishUnlock(at, peerId, vault, unlocked, ch, peerName, Tailnet.parse(answer["addrs"]), Tailcat.parse(answer["tc"])) { stopHosting() }
+            // Verifies the guest's partial before ours leaves this device; with the previous share for a guest left behind.
+            val opened = hostCombine(vault, state, challenge, answer.bytes("partial"), peerName)
+            send(mapOf("t" to "partial", "partial" to B64.encode(opened.mine)))
+            return finishUnlock(at, peerId, vault, opened.unlocked, ch, peerName, Tailnet.parse(answer["addrs"]), Tailcat.parse(answer["tc"]),
+                usedPrev = opened.usedPrev) { stopHosting() }
         }
 
         /**
@@ -2367,19 +2572,20 @@ class Engine(
 
             val vault = Vault.fromBytes(state.vault)
             val challenge = vault.unlockChallenge()
-            send(mapOf("t" to "unlock_request", "challenge" to B64.encode(challenge), "name" to myName) + addrsField() + tcField())
+            send(mapOf("t" to "unlock_request", "challenge" to B64.encode(challenge), "name" to myName, "epoch" to epochOf(state)) + addrsField() + tcField())
             var answer: JsonObject
             do { answer = next() } while (answer.type != "partial" && answer.type != "denied")
             if (answer.type == "denied") throw DeniedException()
             val peerName = (answer["name"] as? String)?.takeIf { it.isNotBlank() } ?: roleName(peerId)
-            val share = KeyShare.fromBytes(state.share)
-            val mine = share.partialUnlock(challenge)
-            // Verifies the guest's partial before ours leaves this device.
-            vault.unlock(share.publicShares(), listOf(mine, answer.bytes("partial")))
-            send(mapOf("t" to "partial", "partial" to B64.encode(mine)))
+            // Verifies the guest's partial before ours leaves this device; with the previous share for a guest left behind.
+            val opened = hostCombine(vault, state, challenge, answer.bytes("partial"), peerName)
+            send(mapOf("t" to "partial", "partial" to B64.encode(opened.mine)))
             slot.remember(peerId, peerName, Tailnet.parse(answer["addrs"]), Tailcat.parse(answer["tc"]))
+            // The guest holds the current key: it is no longer waited for (here and in the decoy slot's copy).
+            if (!opened.usedPrev) { slot.confirmed(peerId); session.decoySlot?.confirmed(peerId) }
             session.note("unlock", peerName)
-            return Outcome.Linked(Link(ch, events, peerName, session, config.pingMs, config.deadMs, { stopHosting() }, peerId = peerId))
+            return Outcome.Linked(Link(ch, events, peerName, session, config.pingMs, config.deadMs, { stopHosting() }, peerId = peerId),
+                behind = if (opened.usedPrev) peerName else null)
         }
 
         /**
@@ -2726,10 +2932,13 @@ class Engine(
 
         private fun finishUnlock(
             at: Located, peerId: Int, vault: Vault, unlocked: UnlockedVault, ch: Channel, peerName: String,
-            peerAddrs: List<String>, peerTc: String?, onEnd: () -> Unit,
+            peerAddrs: List<String>, peerTc: String?, usedPrev: Boolean = false, onEnd: () -> Unit,
         ): Outcome {
             val slot = at.slot
             slot.remember(peerId, peerName, peerAddrs, peerTc)
+            // An unlock at the current key: the peer holds it, so it is no longer waited for, and
+            // with nobody left the previous share goes. One made with the previous share says nothing.
+            if (!usedPrev) vaults.confirmed(at, peerId)
             val log = VaultLog.fromBytes(slot.state!!.log)
             // Locked saves join the log before the first reconcile, which waits for the peer's delta.
             // They belong to the main vault, which the decoy vault never is.
@@ -2745,7 +2954,7 @@ class Engine(
             // The activity list: who this unlock was with; written at the first reconcile, with what the box holds.
             session.note("unlock", peerName)
             val link = Link(ch, events, peerName, session, config.pingMs, config.deadMs, onEnd, peerId = peerId)
-            return Outcome.Unlocked(session, link)
+            return Outcome.Unlocked(session, link, behind = if (usedPrev) peerName else null)
         }
     }
 }

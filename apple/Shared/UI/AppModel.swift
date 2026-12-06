@@ -296,6 +296,9 @@ final class AppModel: ObservableObject {
     var checkStored: StoredVault?
     /// The QR code on screen, for Show key again.
     var shownKeyQR: String?
+    /// An export a device did not confirm (`EmergencyMade.notConfirmedLine`):
+    /// the line under the key's title, while its screens last.
+    @Published var keyNotConfirmed: String?
     /// Why the last check failed, on the check screen.
     @Published var checkError: String?
     /// The unlocked vault's emergency key is not checked yet (the list's
@@ -788,6 +791,7 @@ final class AppModel: ObservableObject {
         keyPicture = nil
         pictureToHide = nil
         pictureKey = nil
+        keyNotConfirmed = nil
         endKeyCheck()
         shareAnswer?.fail(ProtocolError.cancelled)
         shareAnswer = nil
@@ -1004,6 +1008,10 @@ final class AppModel: ObservableObject {
         }
         guard let parts = try? splitQr(text: text), let info = try? readOffer(qr: parts.qr),
               [.pair, .unlock, .reshare].contains(info.purpose) else { screen = .failed("Not a Vulti code"); return }
+        // Another device's code is answered only while locked: an unlock,
+        // a rename, Add device or an export answered beside an open vault
+        // would leave that vault holding the key share from before.
+        guard device == nil else { screen = resting; return }
         let name = parts.vaultName
         let adding = info.purpose == .pair
         let joining = info.purpose == .reshare
@@ -1016,7 +1024,8 @@ final class AppModel: ObservableObject {
                 grant = g
                 try Task.checkCancellation()
                 if joining {
-                    guard found.vault == nil else { throw VaultNameError.alreadySetUp }
+                    // A device that holds this vault may rejoin it (a key
+                    // change left it behind): `joinAsNewPhone`.
                     // Kept: Add device opens the vault here at the end; joinAsNewPhone lets it go otherwise.
                     grant = nil
                     try await self.joinAsNewPhone(parts.qr, name, parts.tailcat, found, identity, g, id)
@@ -1119,13 +1128,18 @@ final class AppModel: ObservableObject {
         // The vault, opened here with the host's partial (docs/APP-PROTOCOL.md "Ending unlocked").
         let opened = OneShot<Reopened>()
         hooks.opened = { opened.resolve($0) }
+        // Rejoin: the vault this device already holds under that name keeps
+        // its data and takes a fresh share. The decoy vault, or another
+        // vault of that name: "Already set up", at the same step.
         let stored: StoredVault
         do {
             stored = try await AddDeviceGuest.join(qr: qr, name: name, slot: found.slot, decoySlot: found.decoySlot,
                                                    store: store, identity: identity,
                                                    locator: BonjourHosts(tailcat: tailcatTarget(tailcat)),
-                                                   deviceName: platform.deviceName, hooks: hooks)
+                                                   deviceName: platform.deviceName,
+                                                   existing: found.vault, hooks: hooks)
         } catch { grant.invalidate(); throw error }
+        // A device that rejoined has its main vault already: nothing to adopt.
         adoptFirstVault(stored)
         // Opened: straight to the list, with its passwords; a one-device vault's new key first.
         if let o = opened.value, id == flow {
@@ -1495,6 +1509,13 @@ final class AppModel: ObservableObject {
                 guard id == self.flow, self.device === device else {
                     outcome.channel.close()
                     return
+                }
+                // Unlocked at this device's own key change: the peer holds
+                // it too, and leaves the previous share's waiting list.
+                if !outcome.peerBehind {
+                    let store = self.store
+                    let (peer, epoch) = (outcome.peerId, stored.share.epoch())
+                    await Task.detached { store.confirmed([peer], epoch: epoch, in: stored) }.value
                 }
                 device.attachLink(channel: outcome.channel, peerId: outcome.peerId, peerName: outcome.peerName)
                 // The listener lives as long as the link.
@@ -2525,17 +2546,21 @@ final class AppModel: ObservableObject {
 
     /// Unlocked, on any device: Add device. A new device takes the place of
     /// a lost one: the other device that still has the vault scans, then
-    /// the new device. This device locks when it is done.
+    /// the new device. This device locks first, as for Export emergency
+    /// key: its open vault holds the key share and roster from before, and
+    /// would save them over the new ones with its next edit or sync, also
+    /// after a run that failed once this device had saved.
     func addDevice() {
         if emergencyShare != nil { addDeviceWithEmergencyKey(); return }
         guard let identity, let stored, device != nil else { return }
-        let id = begin()
         let store = self.store
         let deviceName = platform.deviceName
         let auth = self.auth
         let decoyVault = contents.decoy?.vault
         // A two-device vault gets its third device.
         let two = stored.isTwoDevice
+        lock()
+        let id = begin()
         screen = .working(title: "", hint: nil, done: false)
         task = Task {
             do {
@@ -2556,8 +2581,9 @@ final class AppModel: ObservableObject {
                     },
                     progress: self.joinHook(id))
                 guard id == self.flow else { return }
-                // This device's key share changed: lock, then open it again with another device's
-                // partial (docs/APP-PROTOCOL.md "Ending unlocked"); left locked, say so.
+                // This device's key share changed (it locked before the run, so this lock only ends
+                // the run: its task, its server). Then open it again with another device's partial
+                // (docs/APP-PROTOCOL.md "Ending unlocked"); left locked, say so.
                 let join = self.join
                 self.lock()
                 if let opened = added.opened {
@@ -2570,13 +2596,7 @@ final class AppModel: ObservableObject {
                                         hint: two ? "The vault has three devices now. Any two open it; an emergency key is optional"
                                                   : "Your lost device can no longer unlock the vault")
             } catch {
-                if id == self.flow {
-                    self.stopFlow()
-                    self.screen = self.resting
-                    if !(error is AuthCancelled || error is CancellationError || (error as? ProtocolError) == .cancelled) {
-                        self.error = FailureText.describe(error)
-                    }
-                }
+                self.fail(error, id)
             }
         }
     }
