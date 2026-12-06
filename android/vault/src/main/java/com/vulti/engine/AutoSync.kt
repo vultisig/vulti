@@ -403,6 +403,7 @@ class AutoSync(
             instances[inst.name] = inst
             connecting.add(inst.name)
         }
+        SyncTrace.say { "auto: trying ${inst.name.take(4)}" }
         thread(name = "vulti-auto-guest", isDaemon = true) {
             val run = GuestRun()
             val began = System.nanoTime()
@@ -413,6 +414,7 @@ class AutoSync(
             } catch (t: Throwable) { note("guest: ${t::class.java.simpleName}") }
             finally {
                 connecting.remove(inst.name)
+                SyncTrace.say { "auto: ${inst.name.take(4)} ended after ${(System.nanoTime() - began) / 1_000_000} ms (connected=${run.connected}, ours=${run.ours}, retry set=${run.retried})" }
                 // The connection failed, or a session with one of ours ended (a network blip, a sleep, an
                 // error): the host still advertises the same name, so nothing would find it again. Try
                 // again while it is there, sooner after a session that held, never faster than the retry
@@ -455,7 +457,7 @@ class AutoSync(
         again.forEach { found(it) }
     }
 
-    private fun lost(name: String) { synchronized(lock) { seen.remove(name); instances.remove(name); again.remove(name) } }
+    private fun lost(name: String) { SyncTrace.say { "auto: lost ${name.take(4)}" }; synchronized(lock) { seen.remove(name); instances.remove(name); again.remove(name) } }
 
     /**
      * The tailcat addresses to dial, by session key: the vault's other
@@ -501,7 +503,10 @@ class AutoSync(
                     if (linked.containsKey(id) || sessions.containsKey(id) || !dialingIds.add(id)) continue
                     thread(name = "vulti-auto-tailcat", isDaemon = true) {
                         try {
-                            guest(gen, retry = null) { node.dial(address, Tailcat.SYNC_PORT) }
+                            guest(gen, retry = null) {
+                                val t0 = System.currentTimeMillis()
+                                node.dial(address, Tailcat.SYNC_PORT).also { SyncTrace.say { "auto: tailcat dial of device $id ${if (it == null) "failed" else "connected"} in ${System.currentTimeMillis() - t0} ms" } }
+                            }
                         } catch (t: Throwable) { note("tailcat guest: ${t::class.java.simpleName}") }
                         finally { dialingIds.remove(id) }
                     }
@@ -514,6 +519,7 @@ class AutoSync(
 
     /** Sees [inst] again after [delayMs], unless it went away or the role changed meanwhile. */
     private fun retryLater(inst: SyncInstance, gen: Int, delayMs: Long = config.autoRetryMs) {
+        SyncTrace.say { "auto: ${inst.name.take(4)} again in $delayMs ms" }
         thread(name = "vulti-auto-retry", isDaemon = true) {
             Thread.sleep(delayMs)
             synchronized(lock) {
@@ -1958,8 +1964,9 @@ class AutoSync(
             val asOwner = hostId != 0 && hostId != myId
             if (asOwner && unlocked != null) {
                 // Two unlocked devices: the lower id connects; the higher one only if the lower one has not.
-                if (linked.containsKey(hostId)) return
+                if (linked.containsKey(hostId)) { SyncTrace.say { "auto: device $hostId is linked already" }; return }
                 if (myId!! > hostId) {
+                    SyncTrace.say { "auto: device $hostId connects first; waiting ${config.autoYieldMs} ms" }
                     Thread.sleep(config.autoYieldMs)
                     if (linked.containsKey(hostId) || gen != generation) return
                 }

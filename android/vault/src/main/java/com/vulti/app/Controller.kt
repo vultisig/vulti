@@ -460,7 +460,10 @@ class Controller private constructor(context: Context) {
 
     private val autoSync: AutoSync by lazy {
         AutoSync(KeystoreIdentity.getOrCreate(app), vaults, NsdSyncAdvertiser(app), NsdSyncBrowser(app), deviceName, autoListener,
-            deviceKey = QuickKey::publicKey).also { a -> a.log = { Log.i(TAG, "auto: $it") } }
+            deviceKey = QuickKey::publicKey).also { a ->
+                a.log = { Log.i(TAG, "auto: $it") }
+                com.vulti.engine.SyncTrace.sink = { Log.i(TAG, "sync: $it") }
+            }
     }
 
     private fun auto(body: (AutoSync) -> Unit) = autoExec.execute {
@@ -2172,12 +2175,14 @@ class Controller private constructor(context: Context) {
             // Both run on the thread that made the change (io or the link), never on main.
             override fun onContents(contents: VaultContents) {
                 if (vault !== uv) return
+                val t0 = System.currentTimeMillis()
                 // What every render reads, worked out here and not on the main thread.
                 derived(uv)
                 refreshQuick(contents)
                 held = uv.heldBlobs()
                 refreshHealth(uv, contents.entries)
                 data()
+                com.vulti.engine.SyncTrace.say { "app: contents (${contents.entries.size} entries) taken in ${System.currentTimeMillis() - t0} ms" }
             }
             /** A file arrived over the link: its row and detail say "On this device" now. */
             override fun onBlobStored(id: String) {
@@ -2225,8 +2230,10 @@ class Controller private constructor(context: Context) {
             // A rebuild still running after a second shows a spinner (the first after an import is long).
             val show = Runnable { if (quick.building) { quickBuilding = true; data() } }
             main.postDelayed(show, 1_000L)
+            val t0 = System.currentTimeMillis()
             try { quick.rebuildIfApproved() } catch (e: Exception) { Log.w(TAG, "quick rebuild: ${e::class.java.simpleName}") }
             finally {
+                com.vulti.engine.SyncTrace.say { "app: quick access rebuild pass took ${System.currentTimeMillis() - t0} ms" }
                 main.removeCallbacks(show)
                 if (quickBuilding) { quickBuilding = false; data() }
             }

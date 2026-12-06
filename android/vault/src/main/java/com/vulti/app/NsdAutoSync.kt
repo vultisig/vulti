@@ -75,12 +75,21 @@ class NsdSyncBrowser(context: Context) : SyncBrowser {
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) { Log.w(TAG, "auto: discovery failed: $errorCode") }
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {}
             override fun onServiceLost(service: NsdServiceInfo) { lost(service.serviceName) }
+            private val queued = java.util.concurrent.atomic.AtomicInteger()
             override fun onServiceFound(service: NsdServiceInfo) {
                 // The instance name is 16 hex characters; anything else is a QR host.
                 if (!service.serviceName.matches(Regex("[0-9a-f]{16}"))) return
+                val seenAt = System.currentTimeMillis()
+                val ahead = queued.getAndIncrement()
                 try {
-                    r.execute { resolve(service)?.let { found(SyncInstance(service.serviceName, it)) } }
-                } catch (_: Exception) {}
+                    r.execute {
+                        val t0 = System.currentTimeMillis()
+                        val address = resolve(service)
+                        queued.decrementAndGet()
+                        com.vulti.engine.SyncTrace.say { "nsd: ${service.serviceName.take(4)} ${if (address == null) "not resolved" else "resolved"} in ${System.currentTimeMillis() - t0} ms, after ${t0 - seenAt} ms behind $ahead other(s)" }
+                        address?.let { found(SyncInstance(service.serviceName, it)) }
+                    }
+                } catch (_: Exception) { queued.decrementAndGet() }
             }
         }
         discovery = listener

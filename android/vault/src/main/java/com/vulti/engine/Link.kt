@@ -42,6 +42,15 @@ interface LinkListener {
     fun onMoving(peerName: String, moving: Boolean) {}
 }
 
+/**
+ * Where a sync's time goes, for the app's log: timings and counts only,
+ * never a name, a site or anything from the vault. Nothing is kept.
+ */
+object SyncTrace {
+    @Volatile var sink: ((String) -> Unit)? = null
+    fun say(what: () -> String) { val s = sink ?: return; try { s(what()) } catch (_: Exception) {} }
+}
+
 class Link internal constructor(
     private val channel: Channel,
     /** The queue the channel's reader thread already feeds. */
@@ -122,7 +131,10 @@ class Link internal constructor(
 
     private var lastReceived = System.currentTimeMillis()
 
+    private val startedAt = System.currentTimeMillis()
+
     fun start() {
+        SyncTrace.say { "link up: device $peerId by $way" }
         vault.listeners.add(vaultListener)
         thread(name = "vulti-link", isDaemon = true) { loop() }
         thread(name = "vulti-link-tick", isDaemon = true) {
@@ -247,6 +259,7 @@ class Link internal constructor(
         val parts = vault.pushParts(this)
         if (parts == null) send(mapOf("t" to "changed"))
         else parts.forEach { send(mapOf("t" to "delta", "delta" to it)) }
+        SyncTrace.say { if (parts == null) "link: said changed" else "link: sent ${parts.size} delta(s), ${parts.sumOf { it.size }} bytes" }
     }
 
     private fun handle(m: JsonObject) {
@@ -255,11 +268,17 @@ class Link internal constructor(
             // A big vault's delta does not fit one frame: in parts, each a delta of its own.
             "summary" -> {
                 val theirs = m.bytes("summary")
+                val t0 = System.currentTimeMillis()
                 noteIncoming(theirs)
-                vault.answerSummary(theirs, this).forEach { send(mapOf("t" to "delta", "delta" to it)) }
+                val out = vault.answerSummary(theirs, this)
+                out.forEach { send(mapOf("t" to "delta", "delta" to it)) }
+                SyncTrace.say { "link: summary in (${theirs.size} bytes), answered with ${out.size} delta(s), ${out.sumOf { it.size }} bytes, in ${System.currentTimeMillis() - t0} ms" }
             }
             "delta" -> {
-                val reconcileChanged = vault.applyDelta(m.bytes("delta"), this)
+                val bytes = m.bytes("delta")
+                val t0 = System.currentTimeMillis()
+                val reconcileChanged = vault.applyDelta(bytes, this)
+                SyncTrace.say { "link: delta in (${bytes.size} bytes), applied in ${System.currentTimeMillis() - t0} ms, ${events.size} waiting" }
                 syncedAtMs = System.currentTimeMillis()
                 notifyState()
                 fetchProgress()
@@ -378,6 +397,7 @@ class Link internal constructor(
         if (!linked) return
         linked = false
         endReason = reason
+        SyncTrace.say { "link down: device $peerId after ${(System.currentTimeMillis() - startedAt) / 1000} s: ${reason.take(60)}" }
         vault.listeners.remove(vaultListener)
         vault.endPush(this)
         // Partly received blobs are thrown away; they are asked for again on the next link.
