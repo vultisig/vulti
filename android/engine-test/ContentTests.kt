@@ -189,8 +189,8 @@ fun itemsTest(hub: TestHub, a: Device, b: Device) {
     check(eventually { made.all { e -> a.entry(e.id)?.let { it.item == e.item && it.notes == e.notes } == true } },
         "items: every kind (${made.joinToString { Items.subtitle(it.item!!) }}) arrives on the other phone unchanged")
     val all = a.entries()
-    check(titleOf(card) == "Visa" && titleOf(passport) == "Passport" && titleOf(wifi) == "Home;5G" && titleOf(note) == "Safe",
-        "items: an item is called by its title, else its first field (an ID's kind, a network's name)")
+    check(titleOf(card) == "Visa" && titleOf(passport) == "Alice Passport New Zealand" && titleOf(wifi) == "Home;5G" && titleOf(note) == "Safe",
+        "items: an item is called by its title, else by its own fields (an ID's first name, kind and issuer; a network's name)")
     val byKind = mapOf(Kind.CARDS to card.id, Kind.IDS to passport.id, Kind.WIFI to wifi.id, Kind.NOTES to note.id, Kind.SSH to ssh.id)
     check(byKind.all { (k, id) -> visibleEntries(all, "", Sort.NAME, k).map { it.id } == listOf(id) },
         "items: each item filter shows exactly its kind")
@@ -206,7 +206,7 @@ fun itemsTest(hub: TestHub, a: Device, b: Device) {
     check(visibleEntries(all, "4111", Sort.NAME).isEmpty() && visibleEntries(all, "hunter2", Sort.NAME).isEmpty() &&
         visibleEntries(all, "correct horse", Sort.NAME).isEmpty(), "items: search never looks in a secret")
     val names = visibleEntries(made, "", Sort.NAME).map(::titleOf)
-    check(names == listOf("github", "Home;5G", "Passport", "Safe", "Visa"), "items: items sort by their title ($names)")
+    check(names == listOf("Alice Passport New Zealand", "github", "Home;5G", "Safe", "Visa"), "items: items sort by their title ($names)")
     check(wifiQr(wifi.item!!) == "WIFI:T:WPA;S:Home\\;5G;P:correct horse;;" && wifiQr(card.item!!) == null,
         "items: Show QR gives the standard Wi-Fi join code, escaped")
 
