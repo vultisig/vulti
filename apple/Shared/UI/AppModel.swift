@@ -187,6 +187,11 @@ final class AppModel: ObservableObject {
     /// Records or files are going over a link (`UnlockedDevice.syncing`): looked at on every
     /// change of the device's state and every 10 s; holds the screen on and auto-lock off.
     @Published private(set) var syncing = false
+    /// Share with a phone is running, from its code to its end: going to another
+    /// app (to paste the code there) neither locks nor cancels it.
+    var hostingShare = false
+    /// Went to the background while `hostingShare`: lock when the share ends, if still away.
+    var awayWhileSharing = false
     @Published private(set) var lastSync: Date?
     @Published private(set) var keyStorage: KeyStorage = .secureEnclave
     @Published private(set) var deviceId: UInt8 = 0
@@ -767,6 +772,7 @@ final class AppModel: ObservableObject {
 
     func stopFlow() {
         flow += 1
+        hostingShare = false
         join = nil
         shareSend = nil
         keyPicture = nil
@@ -1520,6 +1526,11 @@ final class AppModel: ObservableObject {
     func backgrounded() {
         unsyncedList = nil
         newsList = nil
+        if device != nil, hostingShare {
+            awayWhileSharing = true
+            stopAutoSync()
+            return
+        }
         if device != nil { lock() }
         stopAutoSync()
         switch screen {

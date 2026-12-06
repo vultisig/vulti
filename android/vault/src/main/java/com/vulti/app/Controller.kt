@@ -1868,10 +1868,16 @@ class Controller private constructor(context: Context) {
         private set
     @Volatile private var cancelRequested = false
     /** Set by VultiApp: some Vulti activity is started. */
+    /** Share with a phone is running, from its code to its end: leaving the app does not lock or cancel it. */
+    @Volatile private var hostingShare = false
+    /** The app went to the background while [hostingShare]: lock when the share ends, if still away. */
+    @Volatile private var awayWhileSharing = false
+
     @Volatile var foreground = false
         set(v) {
             val was = field
             field = v
+            if (v) awayWhileSharing = false
             if (v != was) auto { if (v) it.start() else it.stop() }
         }
 
@@ -2688,6 +2694,7 @@ class Controller private constructor(context: Context) {
         val v = vault ?: return
         if (running) return
         running = true
+        hostingShare = true
         runningSetup = false
         cancelRequested = false
         push(Screen.Busy())
@@ -2713,10 +2720,15 @@ class Controller private constructor(context: Context) {
             } finally {
                 engine = null
                 running = false
+                hostingShare = false
                 qrRunning(false)
             }
             Log.i(TAG, "outcome: $outcome")
             onMain {
+                // Ended while the phone was in another app (the code pasted there): it locks now, as it would have on leaving.
+                val away = awayWhileSharing && !foreground
+                awayWhileSharing = false
+                if (away) { if (vault === v) lock(wait = false); return@onMain }
                 if (vault !== v) return@onMain
                 when (outcome) {
                     // The picture ends where it was: ticked, or red at its step.
@@ -3675,6 +3687,9 @@ class Controller private constructor(context: Context) {
 
     /** The app went to the background: phones lock, unlock attempts stop, Get results clear. */
     fun onBackground() {
+        // Share with a phone: the user may copy the code and paste it in another app, so the share (and the
+        // open vault under it) waits for them; it locks when they come back to nothing, or when it ends away.
+        if (vault != null && hostingShare) { awayWhileSharing = true; return }
         if (vault != null) { if (!inSystemDialog) lock(wait = false); return }
         when (screen) {
             Screen.Scan, Screen.KeyOpen, is Screen.ShowCode, is Screen.ShareCode, is Screen.ShareAsk -> cancel()

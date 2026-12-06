@@ -47,7 +47,15 @@ enum PhonePlatform {
         let task = BackgroundTask()
         task.begin()
         model.backgrounded()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { task.end() }
+        endWhenNotSharing(model, task)
+    }
+
+    /// Share with a phone waits while the user pastes its code in another app:
+    /// the background time iOS allows (about 30 s) goes to it.
+    @MainActor private static func endWhenNotSharing(_ model: AppModel, _ task: BackgroundTask) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            if model.awayWhileSharing { endWhenNotSharing(model, task) } else { task.end() }
+        }
     }
 }
 

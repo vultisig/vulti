@@ -774,7 +774,12 @@ Unlock: Add vault takes its place (Apple devices and Android).
   no longer used" with **Retire** (update) and **Keep it** (reject) only.
 - **Lock** button. Auto-lock after the idle time in Settings; phones also
   lock when the app goes to the background, and the Mac when its screen
-  locks, it sleeps, or another account is switched to.
+  locks, it sleeps, or another account is switched to. One exception on
+  phones: while Share with a phone runs (its code, "Share with <name>?",
+  the sending), leaving the app neither locks nor cancels it, so the code
+  can be copied and pasted in another app. A share that ends while the
+  app is away locks the phone then. iPhone gets about 30 s in the
+  background; after that iOS suspends the app until it comes back.
 - An empty vault shows "Nothing here yet" on the Passwords side, and the
   floating **+**.
 - After an unlock with another device the list shows at once what this
