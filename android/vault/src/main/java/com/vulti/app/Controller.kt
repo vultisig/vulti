@@ -272,6 +272,20 @@ interface Ui {
     fun shareImage(png: ByteArray, name: String): Boolean = false
     /** The system photo picker (one image); the answer comes back in [Controller.picturePicked]. */
     fun pickPicture(): Boolean = false
+    /** A haptic the user feels ([Feel]). */
+    fun feel(f: Feel) {}
+}
+
+/** What the phone lets the user feel: unlocked, paired, found, saved, a code arriving, a copy. */
+enum class Feel {
+    /** Done: unlocked, paired, found, saved, a code shown. */
+    CONFIRM,
+    /** Did not work. */
+    REJECT,
+    /** Needs a look: nothing found, a device asks to join, a code to show. */
+    ATTENTION,
+    /** A small step: copied, locked, one device joined. */
+    TAP,
 }
 
 class Controller private constructor(context: Context) {
@@ -547,12 +561,45 @@ class Controller private constructor(context: Context) {
         if (s is Screen.Detail && (screen as? Screen.Detail)?.id != s.id) try {
             vault?.let { v -> v.notePreviousUse(s.id); io.execute { try { v.noteUsed(s.id); v.shareRecent() } catch (e: Exception) {}; recentToQuick(v) } }
         } catch (e: Exception) {}
+        felt(screen, s)
         screen = s
         // The join picture lasts to the end of its run's screens.
         if (s is Screen.Home || s == Screen.VaultList || (s is Screen.Result && !s.ok)) join = null
         // Whatever led back to the home screen may have saved, taken in or delivered something.
         if (s is Screen.Home) refreshUnsynced()
         onChange?.invoke(true)
+    }
+
+    /** Whether the last screen shown was with the vault open: an unlock and a lock are felt once. */
+    private var feltOpen = false
+
+    /** What a change of screen feels like ([Feel]). */
+    private fun felt(old: Screen, s: Screen) {
+        val open = vault != null
+        val f = when {
+            open && !feltOpen -> Feel.CONFIRM
+            !open && feltOpen -> Feel.TAP
+            s == old -> null
+            s is Screen.Result -> if (s.ok) Feel.CONFIRM else Feel.REJECT
+            s is Screen.Busy && s.done && !(old is Screen.Busy && old.done) -> Feel.CONFIRM
+            s is Screen.ShareAsk && old !is Screen.ShareAsk -> Feel.ATTENTION
+            s is Screen.MemberAsk && (old as? Screen.MemberAsk)?.ask?.id != s.ask.id -> Feel.ATTENTION
+            s is Screen.CodeAsk -> {
+                val was = old as? Screen.CodeAsk
+                when {
+                    was == null || was.host != s.host || was.username != s.username -> Feel.ATTENTION
+                    s.code != null && was.code == null -> Feel.CONFIRM
+                    s.failed && !was.failed -> Feel.REJECT
+                    else -> null
+                }
+            }
+            s is Screen.Home && s.found != null && (old as? Screen.Home)?.found == null -> Feel.CONFIRM
+            s is Screen.Home && s.notFound != null && (old as? Screen.Home)?.notFound == null -> Feel.ATTENTION
+            s is Screen.Home && s.note?.startsWith("Saved") == true && (old as? Screen.Home)?.note != s.note -> Feel.CONFIRM
+            else -> null
+        }
+        feltOpen = open
+        f?.let { ui?.feel(it) }
     }
 
     private fun dropPreview() {
@@ -701,7 +748,13 @@ class Controller private constructor(context: Context) {
                 else -> "Now scan with the new device"
             }))
         override fun onAddWorking() = show(Screen.Busy("Adding the new device"))
-        override fun onJoin(progress: com.vulti.engine.JoinProgress) = onMain { join = progress; data() }
+        override fun onJoin(progress: com.vulti.engine.JoinProgress) = onMain {
+            val was = join
+            join = progress
+            if (progress.complete && was?.complete != true) ui?.feel(Feel.CONFIRM)
+            else if (progress.joined.size > (was?.joined?.size ?: 0)) ui?.feel(Feel.TAP)
+            data()
+        }
         override fun onQr(qr: String) = show(Screen.ShowCode(qr))
         override fun onEmergencyQr(step: Int, qr: String) =
             show(Screen.ShowCode(qr, if (step == 1) "Scan with your other device" else "Now scan with your third device"))
@@ -2229,7 +2282,7 @@ class Controller private constructor(context: Context) {
                 val old = id?.let { v.entry(it) }
                 val saved = if (old != null) v.edit(old, host, username, password, notes, quickAccess, totp, page, secondFactor, label ?: old.label)
                 else v.add(host, username, password, notes, quickAccess, totp, page, secondFactor, label ?: "")
-                onMain { stack.clear(); stack.addLast(Screen.VaultList); show(Screen.Detail(saved.id)) }
+                onMain { ui?.feel(Feel.CONFIRM); stack.clear(); stack.addLast(Screen.VaultList); show(Screen.Detail(saved.id)) }
             } catch (e: Exception) {
                 onMain { error(e.message ?: "Not saved") }
             }
@@ -2253,7 +2306,7 @@ class Controller private constructor(context: Context) {
                     }
                     v.saveItem(old, kind, title, fields, notes, keep, clean)
                 } else if (old != null) v.editItem(old, title, fields, notes) else v.addItem(kind, title, fields, notes)
-                onMain { if (vault === v) { stack.clear(); stack.addLast(Screen.VaultList); show(Screen.Detail(saved.id)) } }
+                onMain { if (vault === v) { ui?.feel(Feel.CONFIRM); stack.clear(); stack.addLast(Screen.VaultList); show(Screen.Detail(saved.id)) } }
             } catch (e: Exception) {
                 Log.w(TAG, "save item: ${e::class.java.simpleName}")
                 onMain { error("Not saved") }
@@ -3083,7 +3136,7 @@ class Controller private constructor(context: Context) {
                 val saved = if (id != null) v.editFile(v.entry(id) ?: throw IllegalStateException("gone"), label, notes)
                 else v.addFile(label, p!!.name, p.mime, p.bytes, notes, folder)
                 // The list has it at once (onContents); its detail opens.
-                onMain { if (vault === v) { stack.clear(); stack.addLast(Screen.VaultList); show(Screen.Detail(saved.id)) } }
+                onMain { if (vault === v) { ui?.feel(Feel.CONFIRM); stack.clear(); stack.addLast(Screen.VaultList); show(Screen.Detail(saved.id)) } }
             } catch (e: Exception) {
                 Log.w(TAG, "save file: ${e::class.java.simpleName}")
                 onMain { error("Not saved") }

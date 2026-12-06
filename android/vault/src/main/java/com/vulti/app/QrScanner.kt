@@ -79,7 +79,10 @@ class QrScanner(
                 reader.reset()
             }
             if (text != null && accept(text) && delivered.compareAndSet(false, true)) {
-                ContextCompat.getMainExecutor(context).execute { onCode(text) }
+                ContextCompat.getMainExecutor(context).execute {
+                    preview.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+                    onCode(text)
+                }
             }
         } catch (_: Exception) {
         } finally {

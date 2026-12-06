@@ -132,10 +132,20 @@ final class AppModel: ObservableObject {
     }
 
     @Published var screen: Screen = .loading {
-        didSet { if screen == .locked || screen == .unlocked { join = nil; shareSend = nil } }
+        didSet {
+            if screen == .locked || screen == .unlocked { join = nil; shareSend = nil }
+            screenFelt(from: oldValue)
+        }
     }
     /// Setup and Add device: who has joined, for the three-dot picture.
-    @Published var join: JoinProgress?
+    /// Each device that joins is felt; the run complete, more so.
+    @Published var join: JoinProgress? {
+        didSet {
+            guard let join else { return }
+            if join.complete && oldValue?.complete != true { Haptics.success() }
+            else if join.joined.count > (oldValue?.joined.count ?? 0) { Haptics.tap() }
+        }
+    }
     /// Share with a phone: where that phone has got to, for the share picture.
     @Published var shareSend: ShareSending?
     @Published private(set) var contents = VaultContents(entries: [], pending: [], accepted: 0, dropped: 0) {
@@ -207,7 +217,9 @@ final class AppModel: ObservableObject {
     @Published var unsyncedList: UnsyncedList?
     /// An Add form to show (prefilled).
     @Published var draft: AddDraft?
-    @Published var error: String?
+    @Published var error: String? {
+        didSet { if error != nil && error != oldValue { Haptics.error() } }
+    }
     // Sharing (SharingModel.swift).
     /// This device is a member: whose shared logins it holds.
     @Published var membership: Membership?
@@ -384,6 +396,10 @@ final class AppModel: ObservableObject {
     @Published var codeAsk: CodeAsk? {
         didSet {
             guard let old = oldValue else { return }
+            if old.id == codeAsk?.id {
+                if codeAsk?.code != nil && old.code == nil { Haptics.success() }
+                if codeAsk?.failed == true && !old.failed { Haptics.error() }
+            }
             let sameLogin = codeAsk.map { $0.host == old.host && $0.username == old.username } ?? false
             if !sameLogin || (codeAsk?.code != nil && old.code == nil) {
                 CodePieces.shared.shown(host: old.host, username: old.username)
@@ -426,6 +442,7 @@ final class AppModel: ObservableObject {
 
     /// Over any screen. A new ask for another login replaces the one open.
     private func codeArrived(_ p: CodePieces.Piece) {
+        if codeAsk.map({ $0.host != p.host || $0.username != p.username }) ?? true { Haptics.warning() }
         codeAsk = CodeAsk(id: p.id, host: p.host, username: p.username, theirs: p.totp, at: p.at)
     }
 
@@ -1253,6 +1270,7 @@ final class AppModel: ObservableObject {
         lastActivity = Date()
         refresh()
         screen = .unlocked
+        Haptics.success()
         if let t = pendingExchange { fetchExchange(t) }
         if let t = pendingCode { pendingCode = nil; codeDraft = CodeDraft(totp: t) }
         if !pendingFiles.isEmpty { let f = pendingFiles; pendingFiles = []; Task { await offerFiles(f) } }
@@ -1461,6 +1479,21 @@ final class AppModel: ObservableObject {
 
     // MARK: quick tier (locked home)
 
+    /// What a change of screen feels like on the phone (`Haptics`):
+    /// a run finished, success (the vault opening is felt in
+    /// `enterUnlocked`); a device asking to join or to be shared with, a
+    /// warning; failed, an error; locked, a tap.
+    private func screenFelt(from old: Screen) {
+        guard screen != old else { return }
+        switch screen {
+        case .finished: Haptics.success()
+        case .failed: Haptics.error()
+        case .approve, .shareAsk: Haptics.warning()
+        case .locked: if old == .unlocked { Haptics.tap() }
+        default: break
+        }
+    }
+
     /// Get: biometrics, then one quick-store lookup. `decoy`: Get held,
     /// which searches what the decoy vault shows (`QuickTier.findDecoy`).
     func get(_ site: String, decoy: Bool = false) async -> GetOutcome? {
@@ -1471,8 +1504,10 @@ final class AppModel: ObservableObject {
         do {
             let got = decoy ? try await quick.findDecoy(site: site) : try await quick.findWithFiles(site: site, refresh: refresh)
             guard let found = got, !found.isEmpty else {
+                Haptics.warning()
                 return GetOutcome.none
             }
+            Haptics.success()
             // Its piece of the code to the vault's devices that are here,
             // which show "site · username · 2FA" (SPEC.md 6.23): one login's
             // now; with several, the one opened from the list (FoundLogins).
@@ -1550,7 +1585,7 @@ final class AppModel: ObservableObject {
                                   loginPage: loginPage, label: label)
         entry.secondFactor = secondFactor
         if let device {
-            do { try await device.save(entry); noteSaved(entry.id); return true } catch {
+            do { try await device.save(entry); noteSaved(entry.id); Haptics.success(); return true } catch {
                 self.error = FailureText.describe(error)
                 return false
             }
@@ -1569,6 +1604,7 @@ final class AppModel: ObservableObject {
             notice = editOf != nil ? "Saved. Approve it at next unlock." : "Saved. Joins the vault at next unlock."
             if shared { memberSaved() }
             refreshUnsynced()
+            Haptics.success()
             return true
         } catch is AuthCancelled {
             return false
@@ -2136,6 +2172,7 @@ final class AppModel: ObservableObject {
         do {
             try await device.save(entry)
             noteSaved(entry.id)
+            Haptics.success()
             return entry.id
         } catch {
             self.error = FailureText.describe(error)
@@ -2153,6 +2190,7 @@ final class AppModel: ObservableObject {
         do {
             let saved = try await device.saveItem(entry, photos: cleaned.compactMap { $0 }, removing: removing)
             noteSaved(saved.id)
+            Haptics.success()
         } catch {
             self.error = FailureText.describe(error)
             return false

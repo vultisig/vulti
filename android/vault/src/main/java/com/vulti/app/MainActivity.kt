@@ -14,6 +14,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Bundle
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.WindowManager
 import androidx.activity.OnBackPressedCallback
@@ -70,6 +71,15 @@ class MainActivity : FragmentActivity(), Ui {
     // "+", File: the system picker, one file of any type.
     /** The daily reminder: whatever the answer, nothing else changes. */
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    override fun feel(f: Feel) {
+        window.decorView.performHapticFeedback(when (f) {
+            Feel.CONFIRM -> HapticFeedbackConstants.CONFIRM
+            Feel.REJECT -> HapticFeedbackConstants.REJECT
+            Feel.ATTENTION -> HapticFeedbackConstants.LONG_PRESS
+            Feel.TAP -> HapticFeedbackConstants.CLOCK_TICK
+        })
+    }
 
     override fun askNotifications() {
         if (android.os.Build.VERSION.SDK_INT >= 33) try { notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS) } catch (_: Exception) {}
@@ -553,7 +563,7 @@ class MainActivity : FragmentActivity(), Ui {
         override fun checkScan() = c.checkScan()
         override fun checkChoosePicture() = c.checkChoosePicture()
         override fun checkPassphrase(text: String, passphrase: String) = c.checkPassphrase(text, passphrase)
-        override fun copy(text: String, secret: Boolean) = Clip.copy(this@MainActivity, text, secret)
+        override fun copy(text: String, secret: Boolean) { Clip.copy(this@MainActivity, text, secret); feel(Feel.TAP) }
         override fun sendText(text: String) {
             try { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null)) }
             catch (_: ActivityNotFoundException) {}

@@ -10,6 +10,7 @@ enum Clipboard {
     /// Copies `text`. Secrets leave the clipboard after 60 s where the
     /// platform allows it.
     @MainActor static func copy(_ text: String, secret: Bool) {
+        Haptics.tap()
         #if os(macOS)
         let pb = NSPasteboard.general
         pb.clearContents()
