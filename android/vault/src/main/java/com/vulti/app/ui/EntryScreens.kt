@@ -25,7 +25,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -95,6 +97,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -1245,6 +1248,7 @@ internal fun FileDetail(e: Entry, here: Boolean, note: String?, confirmOpen: Boo
                 Spacer(Modifier.width(16.dp))
                 Text(f.label.ifEmpty { dash }, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
             }
+            if (here) FilePeekCard(e, a)
             RowCard {
                 InfoRow("File", f.name)
                 RowDivider()
@@ -1308,6 +1312,44 @@ internal fun FileDetail(e: Entry, here: Boolean, note: String?, confirmOpen: Boo
         )
     }
 }
+
+/**
+ * A file's preview on its detail: an image, a PDF's first page or a text's
+ * first lines, with "Tap to open" under it. A tap opens it, as Open does.
+ * Nothing shows for a file it can't preview, or while it is read.
+ */
+@Composable
+private fun FilePeekCard(e: Entry, a: Actions) {
+    val f = e.file ?: return
+    val px = with(LocalDensity.current) { PEEK_WIDTH.roundToPx() }
+    val peek by produceState<FilePeek?>(null, e.id, f.blob) { value = withContext(Dispatchers.IO) { a.filePeek(e.id, px) } }
+    val p = peek ?: return
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(shape).clickable(onClickLabel = "Open") { a.openFile(e.id) }
+            .semantics(mergeDescendants = true) { contentDescription = "Preview of ${f.label.ifEmpty { f.name }}" },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        when (p) {
+            is FilePeek.Picture -> {
+                val ratio = p.bitmap.width.toFloat() / p.bitmap.height.coerceAtLeast(1)
+                Image(p.bitmap, contentDescription = null,
+                    Modifier.heightIn(max = PEEK_HEIGHT).aspectRatio(ratio, matchHeightConstraintsFirst = ratio < 1f).clip(shape)
+                        .then(if (p.page) Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape) else Modifier),
+                    contentScale = ContentScale.Fit)
+            }
+            is FilePeek.Text -> Text(p.text,
+                Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(12.dp),
+                style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace,
+                maxLines = com.vulti.engine.PEEK_TEXT_LINES + 1, overflow = TextOverflow.Ellipsis)
+        }
+        Text("Tap to open", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+private val PEEK_WIDTH = 360.dp
+private val PEEK_HEIGHT = 280.dp
 
 /** Open: an image, a text or a PDF inside Vulti. Back closes it, and the decrypted copy with it. */
 @Composable

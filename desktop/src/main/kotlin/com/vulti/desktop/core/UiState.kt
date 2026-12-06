@@ -818,7 +818,7 @@ interface DesktopActions {
      */
     fun saveItemPhotos(id: String?, kind: String, title: String, fields: Map<String, String>, notes: String,
                        kept: List<String>, added: List<ByteArray>) = saveItem(id, kind, title, fields, notes)
-    /** A photo file entry's bytes, for its thumbnail; [done] gets null when it is not on this computer. */
+    /** A file entry's bytes, for a photo's thumbnail or a file's preview; [done] gets null when it is not on this computer. */
     fun photoBytes(id: String, done: (ByteArray?) -> Unit) { done(null) }
     /** Open site, Change password on site: [url] (`openSiteUrl`) in the default browser. */
     fun openSite(url: String)

@@ -48,6 +48,11 @@ fun readPicture(file: java.nio.file.Path): BufferedImage? = try {
 /** A photo's thumbnail, [side] pixels on its longest side; null when [bytes] is not a picture. */
 fun photoThumb(bytes: ByteArray, side: Int): BufferedImage? {
     val img = try { ImageIO.read(java.io.ByteArrayInputStream(bytes)) } catch (e: Exception) { null } ?: return null
+    return photoThumbOf(img, side)
+}
+
+/** [img] made smaller, [side] pixels on its longest side; never larger than it is. */
+fun photoThumbOf(img: BufferedImage, side: Int): BufferedImage {
     val scale = minOf(1.0, side.toDouble() / maxOf(img.width, img.height))
     val w = maxOf(1, Math.round(img.width * scale).toInt())
     val h = maxOf(1, Math.round(img.height * scale).toInt())

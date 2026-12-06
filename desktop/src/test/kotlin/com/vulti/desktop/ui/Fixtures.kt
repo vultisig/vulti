@@ -265,6 +265,9 @@ class FakeActions(initial: UiState) : DesktopActions {
     var state by mutableStateOf(initial)
     val calls = mutableListOf<String>()
     private fun note(s: String) { calls += s }
+    /** The decrypted bytes [photoBytes] hands out, by entry id: a photo's thumbnail, a file's preview. */
+    var fileBytes: Map<String, ByteArray> = emptyMap()
+    override fun photoBytes(id: String, done: (ByteArray?) -> Unit) = done(fileBytes[id])
     private fun relist(query: String = state.query, pill: Pill = state.pill, kind: Kind = state.kind) {
         val only = when (pill) { Pill.ALL -> null; Pill.SHARED -> state.sharedIds; Pill.DECOY -> state.decoyIds }
         state = state.copy(query = query, pill = pill, kind = kind,

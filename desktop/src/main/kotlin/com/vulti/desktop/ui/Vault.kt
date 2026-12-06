@@ -7,6 +7,7 @@ package com.vulti.desktop.ui
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -60,6 +62,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
@@ -113,6 +116,10 @@ import uniffi.vulti_ffi.SaveResolution
 import uniffi.vulti_ffi.Totp
 import java.text.DateFormat
 import java.util.Date
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
 
 // ------------------------------------------------------------------- list
 
@@ -1052,6 +1059,7 @@ fun FileDetail(e: Entry, here: Boolean, note: String?, a: DesktopActions, usedBe
                 Spacer(Modifier.width(16.dp))
                 Text(f.label.ifEmpty { DASH }, style = MaterialTheme.typography.headlineSmall)
             }
+            if (here) FilePeekCard(e, a)
             VCard {
                 InfoRow("File", f.name)
                 CardDivider()
@@ -1086,6 +1094,48 @@ fun FileDetail(e: Entry, here: Boolean, note: String?, a: DesktopActions, usedBe
     if (confirm) Confirm("Delete ${f.label}?", DELETES_EVERYWHERE, "Delete",
         onConfirm = { confirm = false; a.delete(e.id) }, onDismiss = { confirm = false })
 }
+
+/**
+ * A file's preview on its detail: an image, a PDF's first page or a text's
+ * first lines, with "Click to open" under it. A click opens it, as Open does.
+ * Nothing shows for a file it can't preview, or while it is read.
+ */
+@Composable
+private fun FilePeekCard(e: Entry, a: DesktopActions) {
+    val f = e.file ?: return
+    val peek by produceState<com.vulti.desktop.core.FilePeek?>(null, e.id, f.blob) {
+        val bytes = suspendCoroutine<ByteArray?> { c -> a.photoBytes(e.id) { c.resume(it) } }
+        value = bytes?.let { withContext(Dispatchers.Default) { com.vulti.desktop.core.filePeek(f, it, PEEK_PX) } }
+    }
+    val p = peek ?: return
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(shape).clickable(onClickLabel = "Open") { a.openFile(e.id) }.testTag("filePeek")
+            .semantics(mergeDescendants = true) { contentDescription = "Preview of ${f.label.ifEmpty { f.name }}" },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        when (p) {
+            is com.vulti.desktop.core.FilePeek.Picture -> {
+                val bitmap = remember(p) { p.image.toComposeImageBitmap() }
+                val ratio = bitmap.width.toFloat() / bitmap.height.coerceAtLeast(1)
+                Image(bitmap, contentDescription = null,
+                    Modifier.heightIn(max = PEEK_HEIGHT.dp).aspectRatio(ratio, matchHeightConstraintsFirst = ratio < 1f).clip(shape)
+                        .then(if (p.page) Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape) else Modifier),
+                    contentScale = ContentScale.Fit, filterQuality = FilterQuality.Medium)
+            }
+            is com.vulti.desktop.core.FilePeek.Text -> Text(p.text,
+                Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(12.dp),
+                style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace,
+                maxLines = com.vulti.engine.PEEK_TEXT_LINES + 1, overflow = TextOverflow.Ellipsis)
+        }
+        Text("Click to open", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+private const val PEEK_HEIGHT = 280
+/** The preview's longest side in pixels: twice its height on screen. */
+private const val PEEK_PX = 2 * PEEK_HEIGHT
 
 /** Open: an image, a text or a PDF inside Vulti, from memory. Closing it drops the decrypted bytes. */
 @Composable

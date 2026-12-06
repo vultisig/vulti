@@ -234,6 +234,8 @@ interface Actions {
     fun openPhoto(id: String) {}
     /** Photo entry [id], [px] on its longest side; null when not on this device. Call off the main thread. */
     fun photoThumb(id: String, px: Int): android.graphics.Bitmap? = null
+    /** A file's preview for its detail, [px] wide at most; null when it is not on this device or has none. Off the main thread. */
+    fun filePeek(id: String, px: Int): FilePeek? = null
     /** "+", File: the system file picker; then the Add form (or "Too large. 16 MB at most"). */
     fun pickFile()
     /** "+", Take Photo: the camera inside Vulti; then the file form for the photo. */
@@ -410,6 +412,14 @@ sealed class FilePreview {
     abstract class Pdf(val pageCount: Int) : FilePreview() {
         abstract fun render(page: Int, widthPx: Int): Bitmap?
     }
+}
+
+/** A file's preview on its detail (APP-UI.md "Files"); a tap opens it. */
+sealed class FilePeek {
+    /** An image, or a PDF's first page ([page]: drawn on white, with an edge). */
+    class Picture(val bitmap: ImageBitmap, val page: Boolean = false) : FilePeek()
+    /** A text file's first lines. */
+    class Text(val text: String) : FilePeek()
 }
 
 /** Shown under a file that is too large, instead of the form. */

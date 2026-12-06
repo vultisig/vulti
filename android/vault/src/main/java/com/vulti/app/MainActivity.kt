@@ -448,6 +448,7 @@ class MainActivity : FragmentActivity(), Ui {
             c.saveItem(id, kind, title, fields, notes, keep, photos, error)
         override fun openPhoto(id: String) = c.openPhoto(id)
         override fun photoThumb(id: String, px: Int) = c.photoThumb(id, px)
+        override fun filePeek(id: String, px: Int) = c.filePeek(id, px)
         override fun pickFile() = c.pickFile()
         override fun takePhoto() = c.takePhoto()
         override fun pickPhotos() = c.pickPhotos()

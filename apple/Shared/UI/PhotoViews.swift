@@ -604,33 +604,3 @@ private struct GalleryPage: View {
         #endif
     }
 }
-
-/// A photo entry's picture in its detail, decrypted into memory.
-struct PhotoImage: View {
-    @ObservedObject var model: AppModel
-    let entry: Entry
-    @State private var image: Image?
-
-    var body: some View {
-        Group {
-            if let image {
-                image.resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: 360)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .accessibilityLabel(entry.file?.label ?? "Photo")
-            }
-        }
-        .task(id: entry.file?.blob) {
-            guard let data = await model.imageData(entry) else { image = nil; return }
-            image = Self.decode(data)
-        }
-        // Locking leaves the vault screens, and the picture goes with them.
-    }
-
-    private static func decode(_ data: Data) -> Image? {
-        #if os(macOS)
-        NSImage(data: data).map { Image(nsImage: $0) }
-        #else
-        UIImage(data: data).map { Image(uiImage: $0) }
-        #endif
-    }
-}

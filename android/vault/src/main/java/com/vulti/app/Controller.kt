@@ -3053,6 +3053,15 @@ class Controller private constructor(context: Context) {
         return try { v.readFile(e)?.let { thumbnail(it, px) } } catch (t: Exception) { null }
     }
 
+    /** A file's preview for its detail ([peek]); null when it is not on this device or has none. Off the main thread. */
+    fun filePeek(id: String, px: Int): com.vulti.app.ui.FilePeek? {
+        val v = vault ?: return null
+        val e = v.entry(id) ?: return null
+        val f = e.file ?: return null
+        if (previewOf(f) == Preview.NONE) return null
+        return try { v.readFile(e)?.let { peek(f, it, px) } } catch (t: Exception) { null }
+    }
+
     /** Export: the system "save as" dialog, prefilled with the file's name. */
     fun exportFile(id: String) {
         val u = ui ?: return

@@ -944,10 +944,14 @@ dropping one onto the locked app (below, "Files from other apps").
 - A decrypted copy made for a preview lives only in the app's own
   temporary directory and is removed when the preview closes, when the
   vault locks and at app start.
-- **A photo's detail** (an image file: `mime` image/*, or an image
-  extension) shows the picture above its label, decrypted into memory, when
-  the blob is on this device (Apple). Android shows it with **Open**, also
-  from memory.
+- **Preview**: when the blob is on this device, the detail shows a preview
+  under the label: an image (`mime` image/*, or an image extension) small
+  enough to fit, a PDF's first page with an edge, or a text file's first
+  12 lines (from its first 4 KB, "…" when there is more). "Tap to open"
+  under it ("Click to open" on the Mac, Windows and Linux); a tap does
+  what **Open** does. It is decoded in memory, with no decrypted copy
+  written, and goes when the detail closes. A file of any other type, or
+  one that can't be read as its type (a PDF with a password), shows none.
 
 ### Photos (unlocked only)
 

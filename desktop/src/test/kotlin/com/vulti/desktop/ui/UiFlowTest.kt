@@ -888,6 +888,30 @@ class UiFlowTest {
     }
 
     @Test
+    fun aFilesDetailShowsAPreviewAndAClickOpensIt() = uiTest(Fixtures.unlocked(), height = 1200) { fake ->
+        val pdf = org.apache.pdfbox.pdmodel.PDDocument().use { d ->
+            d.addPage(org.apache.pdfbox.pdmodel.PDPage())
+            java.io.ByteArrayOutputStream().also { d.save(it) }.toByteArray()
+        }
+        fake.fileBytes = mapOf("f1" to pdf)
+        fake.state = Fixtures.unlocked(screen = Screen.Detail("f1"))
+        val end = System.currentTimeMillis() + 10_000
+        while (onAllNodesWithTag("filePeek").fetchSemanticsNodes().isEmpty()) {
+            check(System.currentTimeMillis() < end) { "no preview" }
+            mainClock.advanceTimeBy(100)
+            Thread.sleep(20)
+        }
+        onNodeWithText("Click to open", useUnmergedTree = true).assertExists()
+        onNodeWithTag("filePeek").performClick()
+        mainClock.advanceTimeBy(300)
+        assertTrue("openFile" in fake.calls, "${fake.calls}")
+        // Not on this computer (f2): no preview.
+        fake.state = Fixtures.unlocked(screen = Screen.Detail("f2"))
+        mainClock.advanceTimeBy(600)
+        onAllNodesWithTag("filePeek").assertCountEquals(0)
+    }
+
+    @Test
     fun filesSideOpensAFolderAndGoesBack() = uiTest(Fixtures.unlocked()) { fake ->
         // Files are not on the Passwords side.
         onNodeWithTag("row-f1").assertDoesNotExist()

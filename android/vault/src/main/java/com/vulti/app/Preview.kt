@@ -14,8 +14,10 @@ import android.os.ParcelFileDescriptor
 import android.system.Os
 import android.system.OsConstants
 import androidx.compose.ui.graphics.asImageBitmap
+import com.vulti.app.ui.FilePeek
 import com.vulti.app.ui.FilePreview
 import com.vulti.engine.Preview
+import com.vulti.engine.peekText
 import com.vulti.engine.previewOf
 import uniffi.vulti_ffi.FileRef
 
@@ -34,6 +36,24 @@ fun buildPreview(file: FileRef, bytes: ByteArray): FilePreview? = try {
     }
 } catch (e: Exception) {
     null // not an image / PDF after all
+}
+
+/**
+ * The detail's preview of [bytes] (the decrypted [file]): an image or a PDF's
+ * first page [px] wide at most, or a text's first lines; null when there is
+ * nothing to show. In memory only, like Open.
+ */
+fun peek(file: FileRef, bytes: ByteArray, px: Int): FilePeek? = try {
+    when (previewOf(file)) {
+        Preview.IMAGE -> thumbnail(bytes, px)?.let { FilePeek.Picture(it.asImageBitmap()) }
+        Preview.PDF -> (pdf(bytes) as? PdfPreview)?.let { p ->
+            try { p.render(0, px)?.let { FilePeek.Picture(it.asImageBitmap(), page = true) } } finally { p.close() }
+        }
+        Preview.TEXT -> peekText(bytes)?.let { FilePeek.Text(it) }
+        Preview.NONE -> null
+    }
+} catch (e: Exception) {
+    null
 }
 
 private fun image(bytes: ByteArray): FilePreview? {

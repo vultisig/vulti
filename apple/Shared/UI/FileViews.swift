@@ -1,5 +1,6 @@
 // Files in the unlocked vault (docs/APP-UI.md "Files"): the add / edit
 // form and the detail with Open (Quick Look), Export, Edit and Delete.
+import PDFKit
 import QuickLook
 import SwiftUI
 import UniformTypeIdentifiers
@@ -103,7 +104,7 @@ struct FileDetail: View {
     var body: some View {
         Form { Group {
             Section {
-                if Photos.isImage(file) && here { PhotoImage(model: model, entry: entry) }
+                if here { FilePeek(model: model, entry: entry, file: file, open: open).disabled(busy) }
                 Text(file.label).font(.headline)
                 LabeledContent("File", value: file.name)
                 LabeledContent("Size", value: EntryList.fileSize(file.size))
@@ -187,6 +188,125 @@ struct FileDetail: View {
             }
             busy = false
         }
+    }
+}
+
+/// A file's preview on its detail: an image, a PDF's first page or a
+/// text's first lines, with "Tap to open" under it. A tap opens it, as
+/// Open does. Nothing shows for a file it can't preview, or while it is
+/// read. Decoded in memory: no decrypted copy is written for it.
+struct FilePeek: View {
+    @ObservedObject var model: AppModel
+    let entry: Entry
+    let file: FileRef
+    let open: () -> Void
+    @State private var peek: Peek?
+
+    enum Peek {
+        /// An image, or a PDF's first page (`page`: drawn with an edge).
+        case picture(Image, page: Bool)
+        case text(String)
+    }
+
+    enum Kind { case image, pdf, text }
+
+    /// What the preview can show for `f`, as Open sorts them on Android and desktop.
+    static func kind(_ f: FileRef) -> Kind? {
+        let ext = (f.name as NSString).pathExtension.lowercased()
+        let mime = f.mime.lowercased()
+        if ext == "pdf" || mime == "application/pdf" { return .pdf }
+        if Photos.isImage(f) { return .image }
+        if textTypes.contains(ext) || (ext.isEmpty && mime.hasPrefix("text/")) { return .text }
+        return nil
+    }
+
+    static let textTypes: Set<String> = ["txt", "md", "csv", "log", "json", "xml", "yaml", "yml", "ini", "conf", "pem", "asc"]
+    /// Same cut as the engine's `peekText`.
+    static let textBytes = 4096
+    static let textLines = 12
+    /// The preview's longest side in points on screen.
+    static let height: CGFloat = 280
+
+    var body: some View {
+        Group {
+            if let peek {
+                Button(action: open) {
+                    VStack(spacing: 6) {
+                        content(peek)
+                        Text(Self.hint).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Preview of \(file.label.isEmpty ? file.name : file.label)")
+                .accessibilityHint("Opens it")
+            }
+        }
+        .task(id: file.blob) {
+            guard let kind = Self.kind(file), let data = await model.peekData(entry) else { peek = nil; return }
+            peek = await Task.detached(priority: .userInitiated) { Self.make(kind, data) }.value
+        }
+        // Locking leaves the vault screens, and the preview goes with them.
+    }
+
+    #if os(macOS)
+    static let hint = "Click to open"
+    #else
+    static let hint = "Tap to open"
+    #endif
+
+    @ViewBuilder private func content(_ p: Peek) -> some View {
+        switch p {
+        case .picture(let image, let page):
+            image.resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: Self.height)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .overlay { if page { RoundedRectangle(cornerRadius: 8).strokeBorder(.separator) } }
+                .fixedSize(horizontal: false, vertical: true)
+        case .text(let text):
+            Text(text).font(.caption.monospaced()).lineLimit(Self.textLines + 1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Palette.surfaceContainer))
+        }
+    }
+
+    private nonisolated static func make(_ kind: Kind, _ data: Data) -> Peek? {
+        switch kind {
+        case .image:
+            return image(data).map { .picture($0, page: false) }
+        case .pdf:
+            guard let doc = PDFDocument(data: data), !doc.isLocked, let page = doc.page(at: 0) else { return nil }
+            let box = page.bounds(for: .cropBox).size
+            guard box.width > 0, box.height > 0 else { return nil }
+            let side = 2 * height
+            let scale = side / max(box.width, box.height)
+            let thumb = page.thumbnail(of: CGSize(width: box.width * scale, height: box.height * scale), for: .cropBox)
+            #if os(macOS)
+            return .picture(Image(nsImage: thumb), page: true)
+            #else
+            return .picture(Image(uiImage: thumb), page: true)
+            #endif
+        case .text:
+            let head = String(decoding: data.prefix(textBytes), as: UTF8.self)
+            let lines = head.components(separatedBy: .newlines)
+            var shown = lines.prefix(textLines).joined(separator: "\n")
+            while shown.last?.isWhitespace == true { shown.removeLast() }
+            guard !shown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            return .text(lines.count > textLines || data.count > textBytes ? shown + "\n…" : shown)
+        }
+    }
+
+    private nonisolated static func image(_ data: Data) -> Image? {
+        // A thumbnail, not the whole picture: ImageIO scales it as it decodes.
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let opts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: Int(3 * height),
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
+        return Image(decorative: cg, scale: 1)
     }
 }
 

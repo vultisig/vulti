@@ -2187,6 +2187,13 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// A file's bytes for its detail's preview; nil, with no error shown,
+    /// when it is not on this device.
+    func peekData(_ e: Entry) async -> Data? {
+        guard let device, e.file != nil, isHere(e) else { return nil }
+        return try? await device.fileData(e)
+    }
+
     private nonisolated static var previewDir: URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("vulti-preview", isDirectory: true)
     }
