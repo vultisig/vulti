@@ -1746,20 +1746,8 @@ struct SettingsView: View {
                         Spacer()
                         HelpButton(topic: .autofill)
                     }
-                    if model.isMac {
-                        HStack {
-                            Label {
-                                SettingText(title: "Chrome, Edge, Brave, Arc and Firefox",
-                                            detail: "Add the Vulti extension. Each fill asks for \(Bio.name).")
-                            } icon: { Image(systemName: "puzzlepiece.extension") }
-                            Spacer()
-                            // Opens the browser's extensions page, for each one installed.
-                            ForEach(ExtensionBrowser.installed) { b in
-                                Button(b.name) { b.openExtensions() }.vultiLink()
-                            }
-                            HelpButton(topic: .chrome)
-                        }
-                    }
+                    // The browser extension, from inside the app (BrowserExtensionViews.swift).
+                    if model.isMac { BrowserExtensionRows() }
                 }
                 BreachCheckSection(health: model.health)
                 SharingSection(model: model) {
@@ -1991,40 +1979,6 @@ struct SettingText: View {
             Text(title)
             Text(detail).font(.caption).foregroundStyle(.secondary)
         }
-    }
-}
-
-/// A browser that runs the Vulti extension (Mac). Its extensions page opens
-/// only when handed to that browser, not as a web link.
-struct ExtensionBrowser: Identifiable {
-    let name: String
-    let bundleId: String
-    let page: String
-    var id: String { bundleId }
-
-    static let all = [
-        ExtensionBrowser(name: "Chrome", bundleId: "com.google.Chrome", page: "chrome://extensions"),
-        ExtensionBrowser(name: "Brave", bundleId: "com.brave.Browser", page: "brave://extensions"),
-        ExtensionBrowser(name: "Edge", bundleId: "com.microsoft.edgemac", page: "edge://extensions"),
-        ExtensionBrowser(name: "Arc", bundleId: "company.thebrowser.Browser", page: "arc://extensions"),
-        ExtensionBrowser(name: "Vivaldi", bundleId: "com.vivaldi.Vivaldi", page: "vivaldi://extensions"),
-        ExtensionBrowser(name: "Chromium", bundleId: "org.chromium.Chromium", page: "chrome://extensions"),
-    ]
-
-    static var installed: [ExtensionBrowser] {
-        #if os(macOS)
-        all.filter { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0.bundleId) != nil }
-        #else
-        []
-        #endif
-    }
-
-    func openExtensions() {
-        #if os(macOS)
-        guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId),
-              let url = URL(string: page) else { return }
-        NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
-        #endif
     }
 }
 

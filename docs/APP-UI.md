@@ -1289,6 +1289,9 @@ title is its first line with words, without the marks. A note from before
 ## Settings (from the list; a gear)
 
 - Auto-lock: 1 / 5 (default) / 15 minutes.
+- **AutoFill**: **Safari and apps** (turn on Vulti in AutoFill & Passwords).
+  On the Mac also the browser extension, from inside the app with nothing to
+  download (see "Browser extension (Mac)" below).
 - Password health: **Check for breached passwords** (see "Password health").
 - **Decoy**: a switch **Use retired logins as decoy** (see "Decoy vault").
 - **Reminder**: a switch **Remind me about unsynced passwords**, on by
@@ -1586,7 +1589,7 @@ in code in the app's gold, with the same words on every platform.
 | Unlocking | Beside the hint under Unlock. |
 | While locked | Beside Get. |
 | Filling in browsers | Settings, AutoFill. Opens by itself after the first unlock on each device. |
-| Vulti in Chrome, Edge, Brave, Arc and Firefox | Settings, AutoFill, beside the browser extension row (Mac). |
+| Vulti in Chrome, Edge, Brave, Arc and Firefox | Settings, AutoFill, beside the browser extension row (Mac). Its first panel: "In Settings, AutoFill, click your browser for its steps: nothing to download." |
 | Bringing passwords in | + menu, "How to import" (where import exists: not Android). |
 | Your vault | Beside the `name` / `shared` / `decoy` pill, while the name is chosen. |
 | The decoy vault | The same (?), while `decoy` is chosen. |
@@ -1622,6 +1625,40 @@ picked picture. None in it: "No code in that image".
 3. Both devices open the vault list and show "Linked to <name>".
 4. Denied or failed: a cross with one line saying why, and "Done". A name
    that is not the vault's never fails: both devices open the decoy vault.
+
+## Browser extension (Mac)
+
+Vulti.app carries the browser extension (`extension/`): wrapped for Safari
+as an extension in the app, and as a folder the app writes at each launch
+for the other browsers, `~/Library/Application Support/Vulti/Vulti
+Extension` (Firefox: `Vulti Extension (Firefox)`, its own manifest). The
+folder is written again when the app's copy changed.
+
+Settings, AutoFill has two rows:
+- **Safari extension**: "Get, Search and Save from Safari's toolbar.
+  Nothing to download." (once on: "On. Click Vulti in Safari's toolbar on a
+  login page.") with **Add** (**Settings** once on).
+- **Chrome, Edge, Brave, Arc and Firefox**: "Add the Vulti extension from
+  this Mac, nothing to download. Each fill asks for Touch ID." with one
+  word per browser installed on the Mac (Chrome, Brave, Edge, Arc, Vivaldi,
+  Chromium, Firefox) and the (?).
+
+Each opens a sheet, **Add Vulti to <browser>**, with numbered steps:
+- Safari: 1. Open Safari's settings, Extensions (**Open Safari Settings**);
+  2. Tick Vulti; 3. Allow it on every website; 4. optionally place it with
+  Customize Toolbar.
+- Chrome and the others: 1. Open the extensions page (**Open Extensions**);
+  2. Turn on Developer mode; 3. Drag the Vulti Extension folder onto the
+  page, or Load unpacked (**Show Folder** selects it in Finder); 4. Pin
+  Vulti.
+- Firefox: 1. Open This Firefox (**Open in Firefox**); 2. Load Temporary
+  Add-on, choosing manifest.json in the Firefox folder (**Show File**); 3.
+  Firefox removes it when it quits: load it again after a restart.
+
+Under the steps, **Using it**: on a login page click Vulti or press ⌘⇧L,
+then Touch ID; Search finds any login; a new sign-in offers Save. When the
+app's copy changed since the sheet last showed, it first says to click the
+extension's reload arrow (or restart the browser). **Done** closes it.
 
 ## Open in app (browser to Vulti)
 

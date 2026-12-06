@@ -2900,7 +2900,7 @@ against each browser. **[unverified]**
 | Browser and OS | Extension possible | Route for fill/save |
 |---|---|---|
 | Chrome, Brave, Edge, Chromium, Vivaldi, Arc on macOS | Yes | This extension + native messaging to the Mac app (a manifest in each browser's `NativeMessagingHosts`, written when its profile folder exists; Chrome's always) |
-| Safari on macOS | Yes | This extension, wrapped as a Safari web extension by Xcode, talking to the containing app |
+| Safari on macOS | Yes | This extension, wrapped as a Safari web extension in Vulti.app (`VultiSafari.appex`, `apple/SafariExtension/`); its handler relays each native message to the app over `safari.sock` in the App Group container, which the app answers only for that extension's signature |
 | Safari on iOS | Yes | Same, wrapped by Xcode, talking to the iPhone app |
 | Chrome on iOS | No extensions | iOS system AutoFill credential provider in the iPhone app |
 | Chrome on Android | No extensions | Android autofill service in the Android app |
@@ -2913,11 +2913,20 @@ Windows and Linux (8.6, compiled and tested on macOS only), the Firefox route
 on all three (not run in a real Firefox; the browser checks the add-on
 id, the relay ignores its arguments, as with Chrome's origin), the iOS and
 macOS AutoFill credential providers (system AutoFill, which Safari uses) and
-the Android autofill service. The Safari web extension routes in the two
-Safari rows are not built: there is no Safari web extension target. Whether `background.js` runs
-unchanged in Safari (it uses the `chrome.*` namespace,
-`chrome.storage.session` and `sendNativeMessage` with a host name) has not
-been checked. **[unverified]**
+the Android autofill service, and the Safari web extension on macOS (built
+and signed; not yet run in Safari). Whether `background.js` runs unchanged
+in Safari (it uses the `chrome.*` namespace, `chrome.storage.session` and
+`sendNativeMessage` with a host name, which Safari routes to the containing
+app's handler whatever the name) has not been checked. An agent's fill is
+never answered through Safari: its handler is not a process a browser
+started. The Safari row on iOS is not built. **[unverified]**
+
+The Mac app carries the extension for the other browsers too, so nothing
+is downloaded: it writes it at each launch to
+`~/Library/Application Support/Vulti/Vulti Extension` (Chromium browsers
+load it with Developer mode, Load unpacked; the manifest `key` keeps the
+id the host manifests allow) and `Vulti Extension (Firefox)` (a temporary
+add-on in Firefox until a signed build exists).
 
 **iOS AutoFill** (`apple/AutoFill/`). Fill is Face ID, then one exact lookup
 for the site the system reports. Save needs iOS 26.2 or later and is a locked

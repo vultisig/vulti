@@ -1,6 +1,9 @@
-// Open in app (Mac + Chrome, Brave, Edge, Chromium, Vivaldi, Arc or Firefox): installs the browsers'
-// native-messaging manifests for the Vulti extension and serves the bundled
-// helper's socket.
+// Open in app (Mac + Chrome, Brave, Edge, Chromium, Vivaldi, Arc, Firefox or
+// Safari): puts the bundled extension where the browsers load it
+// (ExtensionInstall), installs the browsers' native-messaging manifests for
+// it, and serves two sockets: the bundled helper's (Chrome and the others)
+// and the Safari extension's, in the App Group container where its sandbox
+// reaches.
 import AppKit
 import Foundation
 
@@ -16,15 +19,31 @@ final class BrowserService {
     static let firefoxExtensionId = "vulti@vulti.app"
     static let helperName = "vulti-native-host"
     static let helperIdentifier = "com.vulti.native-host"
+    /// The Safari web extension (VultiSafari.appex in PlugIns).
+    static let safariIdentifier = "com.vulti.mac.safari"
 
     private let model: AppModel
     private var bridge: BrowserBridge?
+    private var safariBridge: BrowserBridge?
+
+    /// <App Group container>/safari.sock; the extension's handler computes the same.
+    static func safariSocketPath() -> String? {
+        guard let id = MacShared.appGroup,
+              let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id) else { return nil }
+        return dir.appendingPathComponent("safari.sock").path
+    }
+
+    private var safariExtension: URL? {
+        Bundle.main.builtInPlugInsURL?.appendingPathComponent("VultiSafari.appex/Contents/MacOS/VultiSafari")
+    }
 
     init(model: AppModel) { self.model = model }
 
     private var helper: URL { Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/\(Self.helperName)") }
 
     func start() {
+        ExtensionInstall.install()
+        startSafari()
         guard FileManager.default.isExecutableFile(atPath: helper.path) else {
             Log.net("browser: helper missing from the app bundle")
             return
@@ -44,6 +63,24 @@ final class BrowserService {
     func stop() {
         bridge?.stop()
         bridge = nil
+        safariBridge?.stop()
+        safariBridge = nil
+    }
+
+    /// The Safari extension's socket: only that extension, by its signature.
+    /// It is never "started by a browser" (its parent is launchd), so an
+    /// agent's fill is not answered there.
+    private func startSafari() {
+        guard let exe = safariExtension, FileManager.default.isExecutableFile(atPath: exe.path),
+              let path = Self.safariSocketPath() else { return }
+        let b = BrowserBridge(path: path, check: .forBundledHelper(exe, identifier: Self.safariIdentifier),
+                              actions: ModelActions(model: model))
+        do {
+            try b.start()
+            safariBridge = b
+        } catch {
+            Log.net("browser: safari: \(error.localizedDescription)")
+        }
     }
 
     /// Where each supported browser looks for native-messaging hosts, under

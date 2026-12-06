@@ -45,7 +45,7 @@ enum HelpTopic: String, Identifiable {
             HelpPanel("In a login field, pick Vulti. One match fills; similar sites ask first.", Draw.fillField),
         ]
         case .chrome: [
-            HelpPanel("Add the Vulti extension in Chrome, Edge, Brave, Arc or Firefox. Its button sits in the toolbar.", Draw.chromeAdd),
+            HelpPanel("In Settings, AutoFill, click your browser for its steps: nothing to download. Its button sits in the toolbar.", Draw.chromeAdd),
             HelpPanel("On a login page, click it or press ⌘⇧L, then \(Bio.name). That site only.", Draw.chromeFill),
             HelpPanel("After you sign in, it offers to save the login to Vulti.", Draw.chromeSave),
         ]
