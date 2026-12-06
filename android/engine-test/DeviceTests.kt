@@ -407,11 +407,32 @@ fun openedBy(o: Outcome): VaultSession? = when (o) {
 /** The last run's [Opened], in the order of its outcomes (host first); null where it was left locked. */
 var lastOpened: List<Opened?> = emptyList()
 
-/** Records what each outcome opened, then locks it, so the next steps find the vault as before. */
+/** Vaults left open by [settle] because a key check uses their slots: locked at the next [settle]. */
+private val heldByCheck = mutableListOf<VaultSession>()
+
+/** The key check an outcome ends with, if any. */
+private fun checkOf(o: Outcome): KeyCheck? = when (o) {
+    is Outcome.AddedDevice -> o.check
+    is Outcome.AddedHere -> o.check
+    is Outcome.EmergencyKeyMade -> o.check
+    is Outcome.EmergencyPictureMade -> o.check
+    else -> null
+}
+
+/**
+ * Records what each outcome opened, then locks it, so the next steps find the
+ * vault as before. A vault whose run ends with a key check stays open, as in
+ * the app (the check saves through its slots): the test closes the check, and
+ * the next [settle] locks it.
+ */
 fun <T : List<Outcome>> settle(outs: T): T {
+    heldByCheck.forEach { it.lock() }
+    heldByCheck.clear()
     lastOpened = outs.map { o ->
         openedBy(o)?.let { v ->
-            try { Opened(v.slot.name, v.isDecoy, v.contents.entries.filter { !it.deleted }.map { it.id }.toSet()) } finally { v.lock() }
+            val seen = Opened(v.slot.name, v.isDecoy, v.contents.entries.filter { !it.deleted }.map { it.id }.toSet())
+            if (checkOf(o) != null) heldByCheck += v else v.lock()
+            seen
         }
     }
     return outs
