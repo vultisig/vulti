@@ -127,7 +127,7 @@ struct BrowserCard: Equatable, Sendable {
             guard !e.deleted, let i = e.item, i.kind == "card" else { return nil }
             let number = (i.fields["number"] ?? "").filter(\.isNumber)
             guard !number.isEmpty else { return nil }
-            return BrowserCard(title: i.title, holder: i.fields["cardholder"] ?? "", number: number,
+            return BrowserCard(title: Items.title(i), holder: i.fields["cardholder"] ?? "", number: number,
                                expiry: i.fields["expiry"] ?? "", cvv: i.fields["cvv"] ?? "")
         }
     }

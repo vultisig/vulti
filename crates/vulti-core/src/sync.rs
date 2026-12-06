@@ -783,8 +783,9 @@ impl UnlockedVault {
             // A note Edit is for the note it names; "\u{1}" is in no host.
             let key = match note_edit(&p.entry) {
                 Some(id) => ("\u{1}note".to_owned(), id.to_owned()),
-                None => proposal_key(&p.entry)
-                    .unwrap_or_else(|| (format!("\u{0}{i}"), String::new())),
+                None => {
+                    proposal_key(&p.entry).unwrap_or_else(|| (format!("\u{0}{i}"), String::new()))
+                }
             };
             groups.entry(key).or_default().push(p);
         }

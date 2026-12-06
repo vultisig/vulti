@@ -727,12 +727,12 @@ class UiFlowTest {
     @Test
     fun lockedCardIsSavedIntoTheInbox() = uiTest(Fixtures.locked.copy(hasOwnVault = true, screen = Screen.AddItemLocked("card")), height = 1200) { fake ->
         onNodeWithText("Card").assertExists()
-        onNodeWithTag("title").performTextInput("Example card")
+        onNodeWithTag("title").assertDoesNotExist()
         onNodeWithTag("field-cvv").performTextInput("123")
         mainClock.advanceTimeBy(300)
         onNodeWithTag("save").assertIsEnabled().performClick()
         mainClock.advanceTimeBy(300)
-        assertTrue("saveLockedItem:card:Example card:{cvv=123}" in fake.calls, "${fake.calls}")
+        assertTrue("saveLockedItem:card::{cvv=123}" in fake.calls, "${fake.calls}")
         assertTrue(fake.calls.none { it.startsWith("saveItem:") }, "${fake.calls}")
     }
 
@@ -740,14 +740,17 @@ class UiFlowTest {
     fun newCardIsSaved() = uiTest(Fixtures.withItems(Screen.Edit(null, kind = "card")), height = 1200) { fake ->
         onNodeWithText("Card").assertExists()
         onNodeWithTag("save").assertIsNotEnabled()
-        onNodeWithTag("title").performTextInput("Example card")
+        // No name to type: the row is named from the bank, network and number.
+        onNodeWithTag("title").assertDoesNotExist()
+        onNodeWithText("Bank or issuer").assertExists()
+        onNodeWithText("Network").assertExists()
         onNodeWithTag("field-number").performTextInput("4111")
         mainClock.advanceTimeBy(300)
         // The number is a secret: dots until revealed.
         onNodeWithTag("field-number").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
         onNodeWithTag("save").assertIsEnabled().performClick()
         mainClock.advanceTimeBy(300)
-        assertTrue("saveItem:null:card:Example card:{number=4111}" in fake.calls, "${fake.calls}")
+        assertTrue("saveItem:null:card::{number=4111}" in fake.calls, "${fake.calls}")
     }
 
     @Test
@@ -756,7 +759,7 @@ class UiFlowTest {
         onNodeWithText("Security").assertDoesNotExist()
         onNodeWithTag("save").performClick()
         mainClock.advanceTimeBy(300)
-        assertTrue(fake.calls.any { it.startsWith("saveItem:i2:wifi:Home:") && "security" !in it && "ssid=Example-Home-5G" in it }, "${fake.calls}")
+        assertTrue(fake.calls.any { it.startsWith("saveItem:i2:wifi::") && "security" !in it && "ssid=Example-Home-5G" in it }, "${fake.calls}")
     }
 
     @Test

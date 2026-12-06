@@ -797,7 +797,8 @@ internal fun ItemIcon(kind: String) {
 private fun digitsOnly(kind: String, key: String) = kind == "card" && key in setOf("number", "cvv", "pin")
 
 /**
- * Add (from "+" with a kind) or Edit an item: Name (a note's Title), the
+ * Add (from "+" with a kind) or Edit an item: a note's Title (other kinds
+ * have no name: the row is named from their fields, "ANZ Visa •• 4242"), the
  * kind's fields in order (secrets hidden until revealed; a choice as a
  * menu), Notes (a note's Text). Unknown fields are kept by the engine.
  * [locked]: the locked home's Add; Save goes into the main vault's inbox.
@@ -815,7 +816,6 @@ internal fun ItemForm(key: Screen, old: Entry?, kindName: String, a: Actions, lo
     val values = remember(key) {
         mutableStateMapOf<String, String>().apply {
             old?.item?.fields?.let { putAll(it - Items.PHOTOS) }
-            kind?.fields?.forEach { f -> if (f.choices.isNotEmpty() && this[f.key] == null) this[f.key] = f.choices.first() }
         }
     }
     val revealed = remember(key) { mutableStateMapOf<String, Boolean>() }
@@ -839,7 +839,9 @@ internal fun ItemForm(key: Screen, old: Entry?, kindName: String, a: Actions, lo
         if (title.isBlank()) title = name
         if (fields["password"].isNullOrEmpty()) focusPassword = true
     }
-    val canSave = kind != null && !saving && Items.canSave(title, values, notes)
+    // Only a note keeps a title; saving an older item drops the name it was given.
+    val savedTitle = if (isNote) title else ""
+    val canSave = kind != null && !saving && Items.canSave(savedTitle, values, notes)
     val save = {
         if (canSave) {
             error = null
@@ -848,12 +850,12 @@ internal fun ItemForm(key: Screen, old: Entry?, kindName: String, a: Actions, lo
             val failed = { e: String -> error = e; saving = false }
             // A shared note's Edit ([sharedNote]) goes to its owner.
             if (sharedNote) a.saveSharedNote(title, notes, failed)
-            else if (locked) a.saveLockedItem(kindName, title, values.toMap(), notes, failed)
+            else if (locked) a.saveLockedItem(kindName, savedTitle, values.toMap(), notes, failed)
             else if (keepsPhotos) {
                 val keep = old?.item?.let { itemPhotos(it) }.orEmpty().filter { it !in removed }
-                a.saveItemWithPhotos(old?.id, kindName, title, values.toMap(), notes, keep, pending.toList(), failed)
+                a.saveItemWithPhotos(old?.id, kindName, savedTitle, values.toMap(), notes, keep, pending.toList(), failed)
             }
-            else a.saveItem(old?.id, kindName, title, values.toMap(), notes, failed)
+            else a.saveItem(old?.id, kindName, savedTitle, values.toMap(), notes, failed)
         }
     }
     Scaffold(
@@ -877,8 +879,6 @@ internal fun ItemForm(key: Screen, old: Entry?, kindName: String, a: Actions, lo
             Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
                 ScanCardCamera(scan, onFound = { found ->
                     values.putAll(found.fields)
-                    // An empty Name gets the scan's: "JP Passport AUS".
-                    if (title.isBlank() && found.title.isNotBlank()) title = found.title
                     if (found.revealNumber) revealed["number"] = true
                 }, onPhoto = { photo ->
                     if (keepsPhotos && shown.size + pending.size < Items.MAX_PHOTOS) pending += photo
@@ -909,12 +909,13 @@ internal fun ItemForm(key: Screen, old: Entry?, kindName: String, a: Actions, lo
                 }
             }
             if (kindName == "wifi") WifiFormButtons(wifi, adding = old == null) { ssid -> fill(mapOf("ssid" to ssid), ssid) }
-            OutlinedTextField(
+            if (isNote) OutlinedTextField(
                 value = title, onValueChange = { title = it; error = null },
-                label = { Text(if (isNote) "Title" else "Name") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 isError = error != null, supportingText = error?.let { { Text(it) } },
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
             )
+            else error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             kind?.fields?.forEach { f ->
                 val value = values[f.key] ?: ""
                 if (f.choices.isNotEmpty()) {

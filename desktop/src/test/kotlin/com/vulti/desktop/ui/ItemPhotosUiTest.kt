@@ -198,7 +198,7 @@ class ItemPhotosUiTest {
         onNodeWithTag("save").performClick()
         mainClock.advanceTimeBy(300)
         // p9 (gone) was kept too, so the remove of p1 leaves only it.
-        assertTrue(fake.calls.any { it.startsWith("saveItem:id1:identity:Example licence:") && "photos" !in it }, "${fake.calls}")
+        assertTrue(fake.calls.any { it.startsWith("saveItem:id1:identity::") && "photos" !in it }, "${fake.calls}")
         assertTrue("photos:[p9]:0" in fake.calls, "${fake.calls}")
     }
 
@@ -214,7 +214,8 @@ class ItemPhotosUiTest {
             override fun openFile(title: String, csv: Boolean, picture: Boolean): Path? = file
         }
         uiTest(Fixtures.withItems(Screen.Edit(null, kind = "identity")), env = env, height = 1400) { fake ->
-            onNodeWithTag("title").assertExists()
+            // No name: the row is named from the ID's own fields.
+            onNodeWithTag("title").assertDoesNotExist()
             onNodeWithTag("scan-id").performClick()
             until("read") { onAllNodesWithText(ID_READ).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithText("D1234562").assertExists()
@@ -222,7 +223,7 @@ class ItemPhotosUiTest {
             onNodeWithTag("photo-new-0").assertExists()
             onNodeWithTag("save").performClick()
             mainClock.advanceTimeBy(300)
-            assertTrue(fake.calls.any { it.startsWith("saveItem:null:identity:John Driver's licence CA:") && "number=D1234562" in it && "issuer=CA, USA" in it }, "${fake.calls}")
+            assertTrue(fake.calls.any { it.startsWith("saveItem:null:identity::") && "number=D1234562" in it && "issuer=CA, USA" in it }, "${fake.calls}")
             assertTrue("photos:[]:1" in fake.calls, "${fake.calls}")
         }
     }

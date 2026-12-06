@@ -87,7 +87,7 @@ pub fn quick_view(entries: &[Entry]) -> Vec<Entry> {
             }
             if let Some(item) = card_of(e) {
                 let mut fields = std::collections::BTreeMap::new();
-                for k in ["cardholder", "number", "expiry"] {
+                for k in ["issuer", "network", "cardholder", "number", "expiry"] {
                     if let Some(v) = item.fields.get(k) {
                         fields.insert(k.to_owned(), v.clone());
                     }

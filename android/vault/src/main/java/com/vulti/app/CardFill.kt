@@ -12,6 +12,7 @@ import android.view.View
 import android.view.autofill.AutofillId
 import android.view.autofill.AutofillValue
 import uniffi.vulti_ffi.Entry
+import uniffi.vulti_ffi.itemTitle
 import java.util.Calendar
 
 /** A card form's fields; each list is empty when the form has none of that kind. */
@@ -110,11 +111,11 @@ object CardForm {
         }
     }
 
-    /** "Visa ending 1234"-style label: the title, else "Card", and the last four digits. */
+    /** The card's name: its own ("ANZ Visa •• 1234"), or an older given title and the last four digits. */
     fun label(e: Entry): String {
         val i = e.item!!
         val last = digits(i.fields["number"]).takeLast(4)
-        return "${i.title.trim().ifEmpty { "Card" }} ending $last"
+        return if (i.title.isBlank()) itemTitle(i) else "${i.title.trim()} ending $last"
     }
 
     /** One dataset per card: number, expiry (whole, month, year), CVV and cardholder. */

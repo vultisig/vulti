@@ -1029,11 +1029,16 @@ device, and the home's "not yet in your vault" reminder counts it (by its
 title). It is in a locked Get from the next unlock on. A locked device can
 only add an item, never change or delete one.
 
-- **Add**: **+**, then the kind. A form with **Name**, the kind's fields
-  in order, and **Notes**. A secure note opens its own page instead
+- **Add**: **+**, then the kind. A form with the kind's fields in order
+  and **Notes**; no name to type: the row is named from the fields (core
+  `itemTitle`: "ANZ Visa •• 4242", "JP Passport AUS", "me@laptop"), and
+  saving an older item drops the name it was given. A secure note opens its own page instead
   ("Notes" below), except from the locked home's **+**, where it is this
   form (**Title** and **Text**):
-  - Card: Cardholder, Number, Expiry (MM/YY), CVV, PIN (optional).
+  - Card: Bank or issuer, Network (a menu: Visa, Mastercard, Amex,
+    Discover, UnionPay, JCB, Diners Club; left at "—" the name reads it
+    from the number), Cardholder, Number, Expiry (MM/YY), CVV, PIN
+    (optional).
   - ID: Kind (Passport, driver's licence...), Name, Date of birth,
     Number, Issuer or country, Issued, Expires. The three dates are picked
     from a date picker (shown as "8 Jul 2031", kept as YYYY-MM-DD), each
@@ -1101,8 +1106,8 @@ only add an item, never change or delete one.
     as core `itemPhotoLabel` says in the folder "Scans": an ID's own name
     from its fields, "<first name> <document> <issuer>" ("JP Driver's
     licence NT photo"), so two IDs' photos never share a label; a card's
-    "<item's name> photo". A scanned ID with no Name yet is given that
-    name too ("JP Driver's licence NT"). The item's `photos`
+    "<item's name> photo". A scanned ID is named the same way ("JP
+    Driver's licence NT"), from its fields. The item's `photos`
     field lists their entry ids (core `itemWithPhotos`). A photo removed
     on the form is deleted at Save. Photos are kept only while unlocked:
     on a locked device's Add form, Scan fills the fields and the photo is

@@ -225,10 +225,8 @@ fn group(
         if card.number.is_empty() {
             continue;
         }
-        let title = match item.title.trim() {
-            "" => "Card".to_owned(),
-            t => t.to_owned(),
-        };
+        // "ANZ Visa •• 4242" when the user gave it no name.
+        let title = item.display_title();
         let cvv = e.totp.as_ref().filter(|t| t.fixed && t.piece != 0).cloned();
         let named = NamedCred {
             host: title.clone(),

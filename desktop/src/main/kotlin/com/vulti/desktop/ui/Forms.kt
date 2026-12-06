@@ -332,7 +332,8 @@ fun FileForm(key: Screen, old: Entry?, name: String, size: Long, tooLarge: Boole
 }
 
 /**
- * Add ("+" with a kind) or Edit an item: Name (a note's Title), the kind's
+ * Add ("+" with a kind) or Edit an item: a note's Title (other kinds have no
+ * name: the row is named from their fields, "ANZ Visa •• 4242"), the kind's
  * fields in order (secrets hidden until revealed; a choice as a menu; a date
  * with the date picker), Notes (a note's Text). Fields this version does not know are kept by the engine.
  */
@@ -347,7 +348,6 @@ fun ItemForm(key: Screen, old: Entry?, kindName: String, formError: String?, a: 
         mutableStateMapOf<String, String>().apply {
             old?.item?.fields?.let { putAll(it) }
             remove(PHOTOS) // kept apart, below
-            kind?.fields?.forEach { f -> if (f.choices.isNotEmpty() && this[f.key] == null) this[f.key] = f.choices.first() }
         }
     }
     val revealed = remember(key) { mutableStateMapOf<String, Boolean>() }
@@ -363,15 +363,17 @@ fun ItemForm(key: Screen, old: Entry?, kindName: String, formError: String?, a: 
     // The photo the gallery shows (kept first, then those taken here); null when closed.
     var gallery by remember(key) { mutableStateOf<Int?>(null) }
     val scope = rememberCoroutineScope()
-    val canSave = kind != null && Items.canSave(title, values, notes) && !reading
+    // Only a note keeps a title; saving an older item drops the name it was given.
+    val savedTitle = if (isNote) title else ""
+    val canSave = kind != null && Items.canSave(savedTitle, values, notes) && !reading
     // [locked]: the locked home's Add; Save goes into the main vault's inbox.
     val save = {
         if (canSave) when {
             // A shared note's Edit goes to its owner.
             sharedNote -> a.saveSharedNote(title, notes)
-            locked -> a.saveLockedItem(kindName, title, values.toMap(), notes)
-            keepsPhotos -> a.saveItemPhotos(old?.id, kindName, title, values.toMap(), notes, kept.toList(), added.toList())
-            else -> a.saveItem(old?.id, kindName, title, values.toMap(), notes)
+            locked -> a.saveLockedItem(kindName, savedTitle, values.toMap(), notes)
+            keepsPhotos -> a.saveItemPhotos(old?.id, kindName, savedTitle, values.toMap(), notes, kept.toList(), added.toList())
+            else -> a.saveItem(old?.id, kindName, savedTitle, values.toMap(), notes)
         }
     }
     BarPage(
@@ -395,8 +397,6 @@ fun ItemForm(key: Screen, old: Entry?, kindName: String, formError: String?, a: 
                                 reading = false
                                 scan.id?.let {
                                     values.putAll(it.fields)
-                                    // An empty Name gets the scan's: "John Driver's licence CA".
-                                    if (title.isBlank() && it.title.isNotBlank()) title = it.title
                                 }
                                 scan.photo?.let { if (kept.size + added.size < MAX_ITEM_PHOTOS) added += it }
                                 scanNote = when {
@@ -445,9 +445,10 @@ fun ItemForm(key: Screen, old: Entry?, kindName: String, formError: String?, a: 
                 }
                 scanNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
-            OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text(if (isNote) "Title" else "Name") },
+            if (isNote) OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") },
                 singleLine = true, modifier = Modifier.fillMaxWidth().testTag("title"),
                 isError = formError != null, supportingText = formError?.let { { Text(it) } })
+            else formError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             kind?.fields?.forEach { f ->
                 val value = values[f.key] ?: ""
                 if (f.choices.isNotEmpty()) {

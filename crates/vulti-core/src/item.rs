@@ -113,12 +113,59 @@ const fn date(key: &'static str, label: &'static str) -> Field {
     }
 }
 
+/// A card's network field's choices ([`card_network`] picks one from the
+/// number).
+pub const CARD_NETWORKS: &[&str] = &[
+    "Visa",
+    "Mastercard",
+    "Amex",
+    "Discover",
+    "UnionPay",
+    "JCB",
+    "Diners Club",
+];
+
+/// The network a card number belongs to, from its first digits; None when
+/// they match none of [`CARD_NETWORKS`]. Spaces and dashes are ignored.
+pub fn card_network(number: &str) -> Option<&'static str> {
+    let d: String = number.chars().filter(char::is_ascii_digit).collect();
+    let n = |len: usize| d.get(..len).and_then(|p| p.parse::<u32>().ok());
+    let within = |len: usize, lo: u32, hi: u32| n(len).is_some_and(|v| (lo..=hi).contains(&v));
+    if d.starts_with('4') {
+        Some("Visa")
+    } else if within(2, 51, 55) || within(4, 2221, 2720) {
+        Some("Mastercard")
+    } else if within(2, 34, 34) || within(2, 37, 37) {
+        Some("Amex")
+    } else if d.starts_with("6011") || within(2, 65, 65) || within(3, 644, 649) {
+        Some("Discover")
+    } else if within(2, 62, 62) {
+        Some("UnionPay")
+    } else if within(4, 3528, 3589) {
+        Some("JCB")
+    } else if within(2, 36, 36) || within(3, 300, 305) || within(2, 38, 39) {
+        Some("Diners Club")
+    } else {
+        None
+    }
+}
+
 const KINDS: &[Kind] = &[
     Kind {
         kind: CARD,
         name: "Card",
         plural: "Cards",
         fields: &[
+            field("issuer", "Bank or issuer", "ANZ, Chase…"),
+            Field {
+                key: "network",
+                label: "Network",
+                secret: false,
+                multiline: false,
+                hint: "",
+                choices: CARD_NETWORKS,
+                date: false,
+            },
             field("cardholder", "Cardholder", "Name on card"),
             secret("number", "Number", "Card number"),
             field("expiry", "Expiry", "MM/YY"),
@@ -261,13 +308,36 @@ impl Item {
         )
     }
 
-    /// What a row is called: the title; without one the first non-secret
-    /// field that has a value (a Wi-Fi network's name, an ID's kind); then
-    /// the kind's name.
+    /// What a row is called: the title; without one a name from the
+    /// item's own fields ([`Item::auto_title`]).
     pub fn display_title(&self) -> String {
         let title = self.title.trim();
         if !title.is_empty() {
             return title.to_owned();
+        }
+        self.auto_title()
+    }
+
+    /// The name an item gets when its title is empty, so the user rarely
+    /// needs to type one:
+    /// - a card: bank, network and last four digits ("ANZ Visa •• 4242"),
+    ///   the network read from the number when not picked;
+    /// - an ID: its [`Item::id_name`] ("JP Passport AUS");
+    /// - an SSH key: the comment at the end of its public key
+    ///   ("me@laptop"), else its type ("ed25519 key");
+    /// - otherwise the first non-secret field that has a value (a Wi-Fi
+    ///   network's name);
+    ///
+    /// then the kind's name.
+    pub fn auto_title(&self) -> String {
+        let own = match self.kind.as_str() {
+            CARD => self.card_name(),
+            IDENTITY => self.id_name(),
+            SSH => self.ssh_name(),
+            _ => String::new(),
+        };
+        if !own.is_empty() {
+            return own;
         }
         let known = kind(&self.kind);
         known
@@ -280,6 +350,41 @@ impl Item {
             })
             .map(str::to_owned)
             .unwrap_or_else(|| known.map_or("Item", |k| k.name).to_owned())
+    }
+
+    fn card_name(&self) -> String {
+        let number = self.field("number");
+        let network = match self.field("network").trim() {
+            "" => card_network(number).unwrap_or(""),
+            n => n,
+        };
+        let digits: String = number.chars().filter(char::is_ascii_digit).collect();
+        let last = if digits.len() >= 4 {
+            format!("•• {}", &digits[digits.len() - 4..])
+        } else {
+            String::new()
+        };
+        [self.field("issuer").trim(), network, last.as_str()]
+            .into_iter()
+            .filter(|p| !p.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    fn ssh_name(&self) -> String {
+        let mut parts = self.field("public_key").split_whitespace();
+        let kind = parts.next().unwrap_or("");
+        let comment = parts.skip(1).collect::<Vec<_>>().join(" ");
+        if !comment.is_empty() {
+            return comment;
+        }
+        match kind
+            .strip_prefix("ssh-")
+            .or_else(|| kind.split('-').next().filter(|k| k.starts_with("ecdsa")))
+        {
+            Some(k) if !k.is_empty() => format!("{k} key"),
+            _ => String::new(),
+        }
     }
 
     /// What search looks in, lowercased: the title, the kind's name and
@@ -414,6 +519,80 @@ mod tests {
     }
 
     #[test]
+    fn an_item_without_a_title_is_named_from_its_own_fields() {
+        let named = |kind: &str, fields: &[(&str, &str)]| item(kind, "", fields).display_title();
+        assert_eq!(
+            named(
+                CARD,
+                &[
+                    ("issuer", "ANZ"),
+                    ("number", "4111 1111 1111 4242"),
+                    ("cardholder", "JO")
+                ]
+            ),
+            "ANZ Visa •• 4242",
+            "the network from the number"
+        );
+        assert_eq!(
+            named(
+                CARD,
+                &[
+                    ("issuer", "Chase"),
+                    ("network", "Mastercard"),
+                    ("number", "4111")
+                ]
+            ),
+            "Chase Mastercard •• 4111",
+            "a picked network wins"
+        );
+        assert_eq!(named(CARD, &[("cardholder", "JO SMITH")]), "JO SMITH");
+        assert_eq!(named(CARD, &[]), "Card");
+        assert_eq!(
+            named(
+                IDENTITY,
+                &[
+                    ("document", "Passport"),
+                    ("name", "Jo Smith"),
+                    ("issuer", "AUS")
+                ]
+            ),
+            "Jo Passport AUS"
+        );
+        assert_eq!(
+            named(SSH, &[("public_key", "ssh-ed25519 AAAAC3 me@laptop")]),
+            "me@laptop"
+        );
+        assert_eq!(
+            named(SSH, &[("public_key", "ssh-ed25519 AAAAC3")]),
+            "ed25519 key"
+        );
+        assert_eq!(named(SSH, &[]), "SSH key");
+        assert_eq!(named(WIFI, &[("ssid", "Home")]), "Home");
+        assert_eq!(
+            item(CARD, "Visa Gold", &[("issuer", "ANZ")]).display_title(),
+            "Visa Gold"
+        );
+    }
+
+    #[test]
+    fn a_card_number_names_its_network() {
+        for (number, network) in [
+            ("4111 1111 1111 1111", Some("Visa")),
+            ("5500 0000 0000 0004", Some("Mastercard")),
+            ("2221 0000 0000 0009", Some("Mastercard")),
+            ("3782 822463 10005", Some("Amex")),
+            ("6011 0000 0000 0004", Some("Discover")),
+            ("6200 0000 0000 0005", Some("UnionPay")),
+            ("3530 1113 3330 0000", Some("JCB")),
+            ("3056 9309 0259 04", Some("Diners Club")),
+            ("9999", None),
+            ("", None),
+        ] {
+            assert_eq!(card_network(number), network, "{number}");
+        }
+    }
+
+    #[test]
     fn a_wifi_qr_reads_back_into_an_item() {
         let home = item(
             WIFI,
@@ -489,7 +668,11 @@ mod tests {
                 ("cvv", "123"),
             ],
         );
-        assert_eq!(card.display_title(), "A Smith");
+        assert_eq!(
+            card.display_title(),
+            "Visa •• 1111",
+            "only the last four of the number"
+        );
         let text = card.search_text();
         assert!(text.contains("a smith") && text.contains("card"));
         assert!(!text.contains("4111") && !text.contains("123"));

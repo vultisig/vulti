@@ -1415,7 +1415,9 @@ item, and an app keeps fields it does not know when it edits. The kinds and
 their fields are defined once, in the core (`item::kinds`), and the apps
 build their screens from `item_kinds()`.
 
-**Kinds.** `card` (cardholder, number, expiry, CVV, PIN), `identity` (kind
+**Kinds.** `card` (bank or issuer, network, cardholder, number, expiry,
+CVV, PIN; the network is one of `item::CARD_NETWORKS`, picked or read from
+the number), `identity` (kind
 of document, name, date of birth, number, issuer or country, issued,
 expires; the dates are YYYY-MM-DD and marked `date`, so forms offer a date
 picker), `wifi`
@@ -1425,6 +1427,14 @@ entry's `notes`), `ssh` (private key, public key, passphrase). The secret
 fields are the card number, CVV and PIN, the Wi-Fi password, the private
 key and the passphrase: masked until revealed, copied as secrets, never
 searched (`Item::search_text`).
+
+**Names.** Only a note has a title the user types. Every other kind is
+named from its own fields (`Item::auto_title`), so the forms ask for no
+name: a card "<bank> <network> •• <last four>" ("ANZ Visa •• 4242"), an
+ID its `id_name` ("JP Passport AUS"), an SSH key its public key's comment
+("me@laptop") else its type ("ed25519 key"), a Wi-Fi network its name.
+An older item's title still names it until it is next saved, which drops
+it.
 
 **Scanning and photos.** A card or ID is scanned from a photo, never a
 live feed. The platform finds the text or barcode; the core reads an ID
@@ -2295,12 +2305,13 @@ fills; it is a choice to trade the second factor for convenience.
 
 ### 6.24 Payment cards
 
-A card is an item (`kind` "card": title, cardholder, number, expiry, CVV,
-PIN). **Scan** in the card form reads the cardholder, number and expiry
+A card is an item (`kind` "card": bank or issuer, network, cardholder,
+number, expiry, CVV, PIN; named "ANZ Visa •• 4242", 6.11). **Scan** in the card form reads the cardholder, number and expiry
 from the camera (or a photo on the Mac), on the device; never the CVV.
 
 **Get, locked.** The quick store and the device package carry each card's
-title, cardholder, number and expiry, found by its title or "card". The
+name, bank, network, cardholder, number and expiry, found by a word of its
+name ("anz", "visa") or "card". The
 CVV is split like a one-time code (6.23): a `fixed` Totp whose secret is
 the CVV, so its "code" is the value itself, and each device keeps only
 its piece. The Get sends the piece on; the other device shows **Show

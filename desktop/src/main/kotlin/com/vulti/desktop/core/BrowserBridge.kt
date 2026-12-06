@@ -88,7 +88,7 @@ data class BrowserCard(val title: String, val holder: String, val number: String
             if (e.deleted || i == null || i.kind != "card") return@mapNotNull null
             val number = i.fields["number"].orEmpty().filter(Char::isDigit)
             if (number.isEmpty()) null
-            else BrowserCard(i.title, i.fields["cardholder"].orEmpty(), number, i.fields["expiry"].orEmpty(), i.fields["cvv"].orEmpty())
+            else BrowserCard(uniffi.vulti_ffi.itemTitle(i), i.fields["cardholder"].orEmpty(), number, i.fields["expiry"].orEmpty(), i.fields["cvv"].orEmpty())
         }
     }
 }

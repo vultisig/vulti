@@ -1095,15 +1095,19 @@ a login, and needs no new message.
 
   | kind | name | fields (key: label; **secret**) |
   |---|---|---|
-  | `card` | Card | `cardholder`, **`number`**, `expiry` (MM/YY), **`cvv`**, **`pin`** |
+  | `card` | Card | `issuer` (bank or issuer), `network` (a choice: Visa, Mastercard, Amex, Discover, UnionPay, JCB, Diners Club), `cardholder`, **`number`**, `expiry` (MM/YY), **`cvv`**, **`pin`** |
   | `identity` | ID | `document` (Passport, driver's licence...), `name`, `birth`, `number`, `issuer` (issuer or country), `issued`, `expires` (dates YYYY-MM-DD, `ItemField.date`: a date picker) |
   | `wifi` | Wi-Fi | `ssid` (network name), **`password`** (none: an open network) |
   | `note` | Secure note | none: the text is the entry's `notes` |
   | `ssh` | SSH key | **`private_key`** (several lines), `public_key` (several lines), **`passphrase`** |
 
-  `title` is what the user calls it and may be empty; a row shows
-  `itemTitle(item)` (the title, else the first non-secret field with a
-  value, else the kind's name). Every kind also has the entry's `notes`.
+  `title` is a note's title; the forms ask no other kind for one and save
+  it empty, so an older item's title goes at its next save. A row shows
+  `itemTitle(item)`: the title, else a name from the item's own fields (a
+  card "ANZ Visa •• 4242", the network read from the number when none is
+  picked; an ID "JP Passport AUS"; an SSH key its public key's comment or
+  "ed25519 key"; else the first non-secret field with a value), else the
+  kind's name. Every kind also has the entry's `notes`.
 - **Writing one** (unlocked only): `host`, `username` and `password` empty,
   `quick = false`, no `file`, no `totp`; `createdAt = updatedAt = now`. Leave
   out empty fields.
@@ -1998,7 +2002,7 @@ was picked, so it sends for each it offered, at most 3):
 `{"t":"code_piece","id":"<UUID>","host":"<site>","username":"<username>","totp":{"secret":"<base32 piece>","piece":<1-255>,"issuer":"...","account":"...","digits":<6-8>,"period":<seconds>,"algorithm":"SHA1"|"SHA256"|"SHA512"}}`
 
 A card's CVV (SPEC.md 6.24) uses the same message with `"fixed":true` in
-`totp` and the card's title (or "Card") as `host`, its cardholder as
+`totp` and the card's `itemTitle` ("ANZ Visa •• 4242") as `host`, its cardholder as
 `username`; the joined secret is the CVV itself, not a TOTP key.
 Never on a member's session, and never a whole code (a member gets one code, never a piece: "A member asking for a code"). The receiver drops
 anything malformed (no site, a piece out of 1 to 255, digits out of 6 to

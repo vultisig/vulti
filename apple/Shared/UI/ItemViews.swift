@@ -110,7 +110,8 @@ struct ItemForm: View {
                         Text(scanNote ?? "The code another phone shows to share its Wi-Fi, or the one on a router.")
                     }
                 }
-                TextField(isNote ? "Title" : "Name", text: $title)
+                // Only a note has a title; other items are named from their fields.
+                if isNote { TextField("Title", text: $title) }
                 if !kind.fields.isEmpty {
                     Section { ForEach(kind.fields, id: \.key) { fieldRow($0) } }
                 }
@@ -129,7 +130,7 @@ struct ItemForm: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.vultiAction() }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", action: save)
-                        .disabled(saving || !Items.canSave(title: title, fields: values, notes: notes))
+                        .disabled(saving || !Items.canSave(title: savedTitle, fields: values, notes: notes))
                         .vultiAction()
                 }
             }
@@ -171,6 +172,11 @@ struct ItemForm: View {
         }
     }
 
+    /// What Save stores as the title: a note's; nothing for any other kind,
+    /// which is named from its own fields ("ANZ Visa •• 4242"), so saving
+    /// an older item drops the name it was given.
+    private var savedTitle: String { isNote ? title : "" }
+
     private func binding(_ key: String) -> Binding<String> {
         Binding(get: { values[key] ?? "" }, set: { values[key] = $0 })
     }
@@ -184,7 +190,6 @@ struct ItemForm: View {
                 Text("—").tag("")
                 ForEach(f.choices, id: \.self) { Text($0).tag($0) }
             }
-            .onAppear { if values[f.key] == nil, let first = f.choices.first { values[f.key] = first } }
         } else if f.multiline {
             if shown || (values[f.key] ?? "").isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
@@ -358,8 +363,6 @@ struct ItemForm: View {
             return
         }
         for (key, value) in found.fields { values[key] = value }
-        // An empty Name gets the scan's: "JP Passport AUS".
-        if title.trimmingCharacters(in: .whitespaces).isEmpty { title = found.title }
         scanNote = "Check the details"
     }
 
@@ -391,7 +394,7 @@ struct ItemForm: View {
             return
         }
         if let e = editing {
-            let edited = Items.edited(e, title: title, fields: values, notes: notes)
+            let edited = Items.edited(e, title: savedTitle, fields: values, notes: notes)
             guard ScanPhotos.kept(kind.kind) else {
                 model.save(edited)
                 dismiss()
@@ -408,7 +411,7 @@ struct ItemForm: View {
         }
         saving = true
         if keepsPhotos && !newPhotos.isEmpty {
-            let entry = Items.new(kind: kind.kind, title: title, fields: values, notes: notes)
+            let entry = Items.new(kind: kind.kind, title: savedTitle, fields: values, notes: notes)
             Task {
                 let ok = await model.saveItem(entry, photos: newPhotos.map(\.data), removing: [])
                 saving = false
@@ -421,14 +424,14 @@ struct ItemForm: View {
         }
         if locked {
             Task {
-                let ok = await model.addItemLocked(kind: kind.kind, title: title, fields: values, notes: notes)
+                let ok = await model.addItemLocked(kind: kind.kind, title: savedTitle, fields: values, notes: notes)
                 saving = false
                 if ok { dismiss() }
             }
             return
         }
         Task {
-            let id = await model.addItem(kind: kind.kind, title: title, fields: values, notes: notes)
+            let id = await model.addItem(kind: kind.kind, title: savedTitle, fields: values, notes: notes)
             saving = false
             if let id {
                 dismiss()
