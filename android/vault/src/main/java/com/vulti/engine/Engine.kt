@@ -766,12 +766,13 @@ class Engine(
             // A fresh responder per attempt: complete() can only run once.
             val responder = SessionResponder(qr, identity, allowedPeers)
             c.setReadTimeout(config.helloTimeoutMs)
-            c.send(mapOf("t" to "hello", "sid" to sid, "response" to B64.encode(responder.response())))
+            c.send(mapOf("t" to "hello", "sid" to sid, "response" to B64.encode(responder.response()), RawFrames.KEY to 1))
             while (true) {
                 val reply = c.receive()
                 when (reply.type) {
                     "finish" -> {
                         val session = responder.complete(reply.bytes("finish"))
+                        c.peerReadsRaw = RawFrames.reads(reply)
                         c.setReadTimeout(0)
                         return session
                     }
@@ -1646,7 +1647,7 @@ class Engine(
                     events.put(HostFailed(if (e is VultiException.UnknownDevice) "unknown device" else describe(e)))
                     return@acceptOn
                 }
-                c.send(mapOf("t" to "finish", "finish" to B64.encode(result.finishMessage)))
+                c.sendFinish(hello, result.finishMessage)
                 c.setReadTimeout(0)
                 events.put(Accepted(c, result.session))
             } catch (_: Exception) {
@@ -2305,7 +2306,7 @@ class Engine(
                         events.put(HostFailed(if (e is VultiException.UnknownDevice) "unknown device" else describe(e)))
                         return@acceptOn
                     }
-                    c.send(mapOf("t" to "finish", "finish" to B64.encode(result.finishMessage)))
+                    c.sendFinish(hello, result.finishMessage)
                     c.setReadTimeout(0)
                     events.put(Accepted(c, result.session))
                 } catch (_: Exception) {

@@ -82,7 +82,7 @@ enum HostConnector {
     static func connect(locator: HostLocator, sid: Data, response: Data,
                         complete: @escaping (Data) throws -> SecureSession,
                         timeout: Double = 30) async throws -> SecureChannel {
-        let hello: JSON = ["t": "hello", "sid": Wire.hex(sid), "response": Wire.b64(response)]
+        let hello: JSON = ["t": "hello", "sid": Wire.hex(sid), "response": Wire.b64(response), Wire.rawKey: 1]
         let race = Race(complete: complete)
         let started = Date()
         let searchEnded = OneShot<Void>()
@@ -109,7 +109,7 @@ enum HostConnector {
                             throw ProtocolError.remote(reply["reason"] as? String ?? "error")
                         }
                         Log.net("connected over tailcat, \(ms(started)) ms")
-                        race.won(conn, finish: try reply.bytes("finish"), name: "tailcat")
+                        race.won(conn, finish: try reply.bytes("finish"), name: "tailcat", raw: Wire.readsRaw(reply))
                     } catch {
                         conn.close()
                         throw error
@@ -156,7 +156,7 @@ enum HostConnector {
         }
 
         /// A connection got `finish`: the session, unless the other got there first.
-        func won(_ conn: FramedConnection, finish: Data, name: String) {
+        func won(_ conn: FramedConnection, finish: Data, name: String, raw: Bool) {
             let first = lock.withLock { () -> Bool in
                 if over { return false }
                 over = true
@@ -165,7 +165,7 @@ enum HostConnector {
             guard first else { conn.close(); return }
             do {
                 let session = try complete(finish)
-                result.resolve(SecureChannel(conn: conn, session: session, peerName: name))
+                result.resolve(SecureChannel(conn: conn, session: session, peerName: name, raw: raw))
             } catch {
                 conn.close()
                 result.fail(error)
@@ -240,7 +240,7 @@ enum HostConnector {
                         let finish = try reply.bytes("finish")
                         Log.net("connected to \(host.name), \(ms(started)) ms")
                         attempts.ended(conn)
-                        race.won(conn, finish: finish, name: host.name)
+                        race.won(conn, finish: finish, name: host.name, raw: Wire.readsRaw(reply))
                     } catch {
                         if !race.isOver { Log.net("\(host.name): \(error)") }
                         attempts.ended(conn, error)

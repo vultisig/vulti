@@ -127,7 +127,23 @@ enum ListTest {
 
         // Framing limits.
         check((try? Wire.bodyLength(Data([0x00, 0x10, 0x00, 0x01]))) == nil, "frames over 1 MiB are rejected")
-        check(try Wire.bodyLength(Data([0x00, 0x10, 0x00, 0x00])) == 1 << 20, "a 1 MiB frame is accepted")
+        check(try Wire.bodyLength(Data([0x00, 0x10, 0x00, 0x00])).n == 1 << 20, "a 1 MiB frame is accepted")
+        // Raw sealed frames: the mark in the first byte, the length in the other three.
+        let rawHeader = try Wire.bodyLength(Data([Wire.rawMark, 0x10, 0x00, 0x00]))
+        check(rawHeader.raw && rawHeader.n == 1 << 20, "a raw frame's header says its length")
+        check((try? Wire.bodyLength(Data([Wire.rawMark, 0x10, 0x00, 0x01]))) == nil, "raw frames over 1 MiB are rejected")
+        check((try? Wire.bodyLength(Data([0x02, 0x00, 0x00, 0x01]))) == nil, "no other first byte is a frame")
+        let piece = Data((0..<1000).map { UInt8($0 % 251) })
+        let back = try Wire.parseRawPlain(try Wire.rawPlain(["t": "blob", "seq": 3, "data": piece, "small": Data([1, 2])]))
+        let (backData, backSmall, backSeq) = (try back.bytes("data"), try back.bytes("small"), try back.int("seq"))
+        check(back.t == "blob" && backData == piece && backSmall == Data([1, 2]) && backSeq == 3 && back[Wire.attachedKey] == nil,
+              "a raw frame carries its bytes beside the JSON")
+        check((try Wire.parseRawPlain(try Wire.rawPlain(["t": "ping"]))).t == "ping", "a raw frame with no bytes")
+        check((try? Wire.parseRawPlain(Data([0, 0, 0, 9, 0x7b, 0x7d]))) == nil, "a raw frame shorter than it says is rejected")
+        let named = try Wire.json(["t": "x", Wire.attachedKey: "t"])
+        var forged = Data([0, 0, 0, UInt8(named.count)]); forged.append(named)
+        check((try? Wire.parseRawPlain(forged)) == nil, "an attachment cannot replace a field")
+        check((Wire.plainJSON(["t": "blob", "data": piece])["data"] as? String) == Wire.b64(piece), "the JSON form carries bytes as base64")
         try await recentUses()
     }
 

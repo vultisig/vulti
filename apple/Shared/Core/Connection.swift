@@ -113,17 +113,31 @@ final class FramedConnection: @unchecked Sendable {
         return done
     }
 
+    /// Queues a raw sealed frame (`Wire.rawFrame`), in order with `send`.
+    /// `tracked`: resolves once it has been handed to the network.
+    @discardableResult
+    func sendRaw(_ sealed: Data, tracked: Bool = false) throws -> OneShot<Void>? {
+        let frame = try Wire.rawFrame(sealed)
+        let done: OneShot<Void>? = tracked ? OneShot<Void>() : nil
+        stream.write(frame, final: false) { [weak self] error in
+            if let error { Log.net("send failed: \(error)"); self?.close(); done?.fail(error) } else { done?.resolve(()) }
+        }
+        return done
+    }
+
     /// Sends, then closes once the bytes have been handed to the network.
     func sendAndClose(_ object: JSON) {
         guard let frame = try? Wire.frame(object) else { close(); return }
         stream.write(frame, final: true) { _ in }
     }
 
-    /// Reads one frame. Only one reader at a time.
+    /// Reads one frame. Only one reader at a time. A raw sealed frame comes
+    /// back as `{"t":"s","c":<its ciphertext, as Data>}`.
     func receive() async throws -> JSON {
         let header = try await stream.read(4)
-        let n = try Wire.bodyLength(header)
+        let (n, raw) = try Wire.bodyLength(header)
         let body = n == 0 ? Data() : try await stream.read(n)
+        if raw { return ["t": "s", "c": body] }
         return try Wire.parse(body)
     }
 
@@ -137,14 +151,19 @@ final class FramedConnection: @unchecked Sendable {
 }
 
 /// A connection after the plain `hello` / `finish` exchange: every frame is
-/// `{"t":"s","c":"<b64 seal(inner JSON)>"}`. A reader task decrypts frames in
-/// order into `mailbox`.
+/// `{"t":"s","c":"<b64 seal(inner JSON)>"}`, or, to a peer that said it reads
+/// them (`raw`), a raw sealed frame: the ciphertext with no base64 or JSON
+/// around it, and a message's bytes beside its JSON, not in it
+/// (docs/APP-PROTOCOL.md "Raw sealed frames"). Both are read whatever is
+/// sent. A reader task decrypts frames in order into `mailbox`.
 final class SecureChannel: @unchecked Sendable {
     let conn: FramedConnection
     let session: SecureSession
     let mailbox = Mailbox()
     /// Bonjour name (or address) of the other end, for display.
     let peerName: String
+    /// The other side reads raw sealed frames: they are what is sent.
+    let raw: Bool
     private let sendLock = NSLock()
     private var reader: Task<Void, Never>?
     private let clock = ActivityClock()
@@ -154,10 +173,11 @@ final class SecureChannel: @unchecked Sendable {
     var lastReceived: Date { clock.received }
     var lastSent: Date { clock.sent }
 
-    init(conn: FramedConnection, session: SecureSession, peerName: String) {
+    init(conn: FramedConnection, session: SecureSession, peerName: String, raw: Bool = false) {
         self.conn = conn
         self.session = session
         self.peerName = peerName
+        self.raw = raw
         reader = Task.detached { [mailbox, session, conn, clock] in
             while true {
                 do {
@@ -165,8 +185,10 @@ final class SecureChannel: @unchecked Sendable {
                     clock.markReceived()
                     switch outer.t {
                     case "s":
+                        // Raw (the ciphertext came as it is) or the JSON form.
+                        let wasRaw = outer["c"] is Data
                         let plain = try session.open(ciphertext: try outer.bytes("c"))
-                        let inner = try Wire.parse(plain)
+                        let inner = wasRaw ? try Wire.parseRawPlain(plain) : try Wire.parse(plain)
                         Log.net("<- \(inner.t), \(plain.count) bytes")
                         mailbox.push(inner)
                     case "error":
@@ -189,24 +211,34 @@ final class SecureChannel: @unchecked Sendable {
     func send(_ inner: JSON) throws {
         sendLock.lock()
         defer { sendLock.unlock() }
-        let plain = try Wire.json(inner)
-        let c = try session.seal(plaintext: plain)
-        try conn.send(["t": "s", "c": Wire.b64(c)])
+        let plain = try sealAndQueue(inner, tracked: false).bytes
         clock.markSent()
-        Log.net("-> \(inner.t), \(plain.count) bytes")
+        Log.net("-> \(inner.t), \(plain) bytes")
+    }
+
+    /// Seals `inner` and queues it, raw or in the JSON form. Under `sendLock`.
+    private func sealAndQueue(_ inner: JSON, tracked: Bool) throws -> (bytes: Int, done: OneShot<Void>?) {
+        if raw {
+            let plain = try Wire.rawPlain(inner)
+            return (plain.count, try conn.sendRaw(try session.seal(plaintext: plain), tracked: tracked))
+        }
+        let plain = try Wire.json(Wire.plainJSON(inner))
+        let outer: JSON = ["t": "s", "c": Wire.b64(try session.seal(plaintext: plain))]
+        if tracked { return (plain.count, try conn.sendTracked(outer)) }
+        try conn.send(outer)
+        return (plain.count, nil)
     }
 
     /// Like `send`, but returns only once the frame has left for the
     /// network. Other sends may go out meanwhile.
     func sendFlushed(_ inner: JSON) async throws {
-        let done: OneShot<Void> = try sendLock.withLock {
-            let c = try session.seal(plaintext: try Wire.json(inner))
-            let d = try conn.sendTracked(["t": "s", "c": Wire.b64(c)])
+        let done: OneShot<Void>? = try sendLock.withLock {
+            let d = try sealAndQueue(inner, tracked: true).done
             clock.markSent()
             return d
         }
         Log.net("-> \(inner.t)")
-        try await done.wait()
+        try await done?.wait()
     }
 
     func next(_ type: String) async throws -> JSON { try await mailbox.next(type) }

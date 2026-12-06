@@ -149,7 +149,7 @@ class GuestHost(
                 events.put(HostFailed(if (e is VultiException.UnknownDevice) "unknown device" else "handshake failed"))
                 return
             }
-            c.send(mapOf("t" to "finish", "finish" to B64.encode(result.finishMessage)))
+            c.sendFinish(hello, result.finishMessage)
             c.setReadTimeout(0)
             events.put(Accepted(c, result.session))
         } catch (_: Exception) {

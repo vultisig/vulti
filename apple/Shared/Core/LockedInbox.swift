@@ -704,7 +704,7 @@ final class BlobPieces: @unchecked Sendable {
                     guard !Task.isCancelled, !lock.withLock({ stopped }) else { return }
                     let end = min(offset + VaultFiles.pieceSize, blob.count)
                     try await channel.sendFlushed(["t": "blob", "id": id, "seq": seq, "last": end == blob.count,
-                                                   "data": Wire.b64(blob.subdata(in: offset..<end))])
+                                                   "data": blob.subdata(in: offset..<end)])
                     offset = end
                     seq += 1
                     if pieceGap > 0 { try await Task.sleep(nanoseconds: UInt64(pieceGap * 1_000_000_000)) }

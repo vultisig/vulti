@@ -231,3 +231,42 @@ fun photoTests() {
         previewOf(FileRef("x", PhotoClean.name(0), PhotoClean.MIME, 1u, "0".repeat(64), "k")) == Preview.IMAGE,
         "photo: named \"Photo <date time>.jpg\" (\"-2\", \"-3\" for later ones of a pick) and shown as an image")
 }
+
+/**
+ * Raw sealed frames (docs/APP-PROTOCOL.md "Raw sealed frames"): what a frame
+ * seals, and two connected ends, one that reads them and one from before.
+ */
+fun rawFrameTests() {
+    val piece = ByteArray(1000) { (it % 251).toByte() }
+    val back = RawFrames.parse(RawFrames.plain(mapOf("t" to "blob", "seq" to 3, "data" to piece, "small" to byteArrayOf(1, 2))))
+    check(back.type == "blob" && back.bytes("data").contentEquals(piece) && back.bytes("small").contentEquals(byteArrayOf(1, 2)) &&
+        back.int("seq") == 3 && !back.containsKey(RawFrames.ATTACHED), "raw frames: the bytes go beside the JSON")
+    check(RawFrames.parse(RawFrames.plain(mapOf("t" to "ping"))).type == "ping", "raw frames: a message with no bytes")
+    check(runCatching { RawFrames.parse(byteArrayOf(0, 0, 0, 9, 0x7b, 0x7d)) }.exceptionOrNull() is ProtocolException,
+        "raw frames: one shorter than it says is rejected")
+    val named = Json.write(mapOf("t" to "x", RawFrames.ATTACHED to "t")).toByteArray()
+    check(runCatching { RawFrames.parse(byteArrayOf(0, 0, 0, named.size.toByte()) + named) }.exceptionOrNull() is ProtocolException,
+        "raw frames: an attachment cannot replace a field")
+    check(RawFrames.json(mapOf("t" to "blob", "data" to piece))["data"] == B64.encode(piece), "raw frames: the JSON form carries bytes as base64")
+
+    // Over a socket: the header's mark, and a JSON frame still read beside it.
+    val server = java.net.ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress())
+    val a = FrameConnection.connect(java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), server.localPort))
+    val b = FrameConnection(server.accept())
+    try {
+        a.sendRaw(piece)
+        a.send(mapOf("t" to "ping"))
+        val raw = b.receive()
+        check(raw.type == "s" && (raw["c"] as? ByteArray)?.contentEquals(piece) == true, "raw frames: a raw frame arrives as its ciphertext")
+        check(b.receive().type == "ping", "raw frames: a JSON frame after a raw one")
+        check(!b.peerReadsRaw, "raw frames: none are sent to a peer that did not say it reads them")
+        b.sendFinish(mapOf("t" to "hello", RawFrames.KEY to 1), byteArrayOf(7))
+        val finish = a.receive()
+        check(b.peerReadsRaw && RawFrames.reads(finish) && finish.bytes("finish").contentEquals(byteArrayOf(7)),
+            "raw frames: hello and finish each say this side reads them")
+        b.sendFinish(mapOf("t" to "hello"), byteArrayOf(7))
+        check(!b.peerReadsRaw && a.receive().type == "finish", "raw frames: a hello from before gets the JSON form")
+    } finally {
+        a.close(); b.close(); server.close()
+    }
+}

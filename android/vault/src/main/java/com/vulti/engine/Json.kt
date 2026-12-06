@@ -236,5 +236,6 @@ fun JsonObject.obj(key: String): JsonObject {
     @Suppress("UNCHECKED_CAST")
     return this[key] as? JsonObject ?: throw ProtocolException("missing \"$key\"")
 }
-fun JsonObject.bytes(key: String): ByteArray = B64.decode(str(key))
+/** Base64 in JSON, or the bytes themselves: a raw frame's attachment ([RawFrames]). */
+fun JsonObject.bytes(key: String): ByteArray = this[key] as? ByteArray ?: B64.decode(str(key))
 val JsonObject.type: String? get() = this["t"] as? String

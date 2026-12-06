@@ -138,7 +138,7 @@ final class Link: @unchecked Sendable {
             }
             // Step 6: each side sends its summary straight away.
             do {
-                var first: JSON = ["t": "summary", "summary": Wire.b64(try await self.session.summary())]
+                var first: JSON = ["t": "summary", "summary": try await self.session.summary()]
                 first.merge(self.firstExtra) { a, _ in a }
                 try self.channel.send(first)
                 // Then the code pieces this device has not had acknowledged.
@@ -159,7 +159,7 @@ final class Link: @unchecked Sendable {
                 // Only before its first summary has come is it asked to
                 // send one (`changed`), as a device from before this does.
                 if let parts = try await self.session.push(to: self.hook) {
-                    for d in parts { self.moved(); try self.channel.send(["t": "delta", "delta": Wire.b64(d)]) }
+                    for d in parts { self.moved(); try self.channel.send(["t": "delta", "delta": d]) }
                 } else {
                     try self.channel.send(["t": "changed"])
                 }
@@ -196,7 +196,7 @@ final class Link: @unchecked Sendable {
                     await noteIncoming(theirs)
                     // A big vault's delta does not fit one frame: in parts, each a delta of its own.
                     for d in try await session.answer(summary: theirs, link: hook) {
-                        moved(); try channel.send(["t": "delta", "delta": Wire.b64(d)])
+                        moved(); try channel.send(["t": "delta", "delta": d])
                     }
                 case "delta":
                     try await session.receive(delta: try m.bytes("delta"), from: hook)
@@ -216,7 +216,7 @@ final class Link: @unchecked Sendable {
                         }
                     }
                 case "changed":
-                    try channel.send(["t": "summary", "summary": Wire.b64(try await session.summary())])
+                    try channel.send(["t": "summary", "summary": try await session.summary()])
                 case "code_piece", "code_piece_ack", "code_ask_done":
                     // Another device's piece of a code, after its Get (SPEC.md 6.23),
                     // or for a member's ask; a member's ask answered on another device.
@@ -324,7 +324,7 @@ final class Link: @unchecked Sendable {
                     // left, and the reader and the timers run meanwhile.
                     moved()
                     try await channel.sendFlushed(["t": "blob", "id": id, "seq": seq, "last": end == blob.count,
-                                                   "data": Wire.b64(blob.subdata(in: offset..<end))])
+                                                   "data": blob.subdata(in: offset..<end)])
                     offset = end
                     seq += 1
                     if timing.pieceGap > 0 { try await Task.sleep(nanoseconds: UInt64(timing.pieceGap * 1_000_000_000)) }

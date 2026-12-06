@@ -192,7 +192,7 @@ class Link internal constructor(
     private fun loop() {
         try {
             // Step 6: initial sync, both directions at once.
-            send(mapOf("t" to "summary", "summary" to B64.encode(vault.summary())))
+            send(mapOf("t" to "summary", "summary" to vault.summary()))
             lastReceived = System.currentTimeMillis()
             pending.forEach { handle(it) }
             while (linked) {
@@ -238,7 +238,7 @@ class Link internal constructor(
     private fun pushChanges() {
         val parts = vault.pushParts(this)
         if (parts == null) send(mapOf("t" to "changed"))
-        else parts.forEach { send(mapOf("t" to "delta", "delta" to B64.encode(it))) }
+        else parts.forEach { send(mapOf("t" to "delta", "delta" to it)) }
     }
 
     private fun handle(m: JsonObject) {
@@ -248,7 +248,7 @@ class Link internal constructor(
             "summary" -> {
                 val theirs = m.bytes("summary")
                 noteIncoming(theirs)
-                vault.answerSummary(theirs, this).forEach { send(mapOf("t" to "delta", "delta" to B64.encode(it))) }
+                vault.answerSummary(theirs, this).forEach { send(mapOf("t" to "delta", "delta" to it)) }
             }
             "delta" -> {
                 val reconcileChanged = vault.applyDelta(m.bytes("delta"), this)
@@ -264,7 +264,7 @@ class Link internal constructor(
             }
             "blob" -> receivePiece(m)
             "blob_none" -> (m["id"] as? String)?.let { dropIncoming(it) }
-            "changed" -> send(mapOf("t" to "summary", "summary" to B64.encode(vault.summary())))
+            "changed" -> send(mapOf("t" to "summary", "summary" to vault.summary()))
             "bye" -> end("bye received")
             "code_piece" -> onCodePiece?.invoke(m) { send(it) }
             "code_piece_ack" -> onCodeAck?.invoke(m)
@@ -301,7 +301,7 @@ class Link internal constructor(
         val end = minOf(outOffset + PIECE, outBytes.size)
         val last = end == outBytes.size
         send(mapOf("t" to "blob", "id" to outId, "seq" to outSeq, "last" to last,
-            "data" to B64.encode(outBytes.copyOfRange(outOffset, end))))
+            "data" to outBytes.copyOfRange(outOffset, end)))
         outOffset = end
         outSeq++
         if (last) { outId = null; outBytes = ByteArray(0) }
@@ -323,7 +323,7 @@ class Link internal constructor(
         val id = m["id"] as? String ?: return
         if (id !in awaiting) return // not asked for, already answered, or dropped
         val seq = (m["seq"] as? Number)?.takeIf { it !is Double }?.toLong()
-        val data = try { (m["data"] as? String)?.let { B64.decode(it) } } catch (_: ProtocolException) { null }
+        val data = m["data"] as? ByteArray ?: try { (m["data"] as? String)?.let { B64.decode(it) } } catch (_: ProtocolException) { null }
         if (seq == null || data == null) return dropIncoming(id)
         if (inId != id) {
             // Another blob started before this one's last piece: the unfinished one is lost.

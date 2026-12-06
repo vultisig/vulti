@@ -65,8 +65,8 @@ enum AutoSync {
             conn.sendAndClose(["t": "error", "reason": "handshake failed"])
             return nil
         }
-        let ch = SecureChannel(conn: conn, session: done.session, peerName: "auto")
-        try conn.send(["t": "finish", "finish": Wire.b64(done.finishMessage)])
+        let ch = SecureChannel(conn: conn, session: done.session, peerName: "auto", raw: Wire.readsRaw(hello))
+        try conn.send(["t": "finish", "finish": Wire.b64(done.finishMessage), Wire.rawKey: 1])
         return ch
     }
 }
@@ -990,7 +990,7 @@ final class RecordsExchange: @unchecked Sendable {
             announced = now
             return true
         }
-        if fresh { send(["t": "log_summary", "summary": Wire.b64(now)]) }
+        if fresh { send(["t": "log_summary", "summary": now]) }
     }
 
     /// `log_summary` or `records`: handled here (true), else false.
@@ -998,7 +998,7 @@ final class RecordsExchange: @unchecked Sendable {
         switch m.t {
         case "log_summary":
             if let theirs = try? m.bytes("summary") {
-                for part in await partsFor(theirs) { send(["t": "records", "delta": Wire.b64(part)]) }
+                for part in await partsFor(theirs) { send(["t": "records", "delta": part]) }
             }
         case "records":
             // An empty part (nothing lacking) changes nothing: not even a reconcile.
@@ -1525,7 +1525,7 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
                 sent.value = now
                 self.lock.withLock { self.lastSent[id] = (seq, now) }
                 lastNews.value = NSDictionary(dictionary: news)
-                send(["t": "device_package", "package": Wire.b64(sealed)].merging(wire()) { a, _ in a })
+                send(["t": "device_package", "package": sealed].merging(wire()) { a, _ in a })
             } catch {
                 Log.net("auto: device package: \(error)")
                 session.close()
@@ -1887,7 +1887,8 @@ final class AutoSyncGuest: @unchecked Sendable {
                 return nil
             }
             let responder = try SessionResponder(qr: qr, identity: ctx.identity, allowedPeers: pinned)
-            try conn.send(["t": "hello", "sid": Wire.hex(info.sessionId), "response": Wire.b64(responder.response())])
+            try conn.send(["t": "hello", "sid": Wire.hex(info.sessionId), "response": Wire.b64(responder.response()),
+                           Wire.rawKey: 1])
             let reply = try await withTimeout(15) { try await conn.receive() }
             guard reply.t == "finish" else {
                 Log.net("auto: host refused: \(reply["reason"] as? String ?? reply.t)")
@@ -1895,7 +1896,7 @@ final class AutoSyncGuest: @unchecked Sendable {
                 return Self.retryRefused
             }
             let ch = SecureChannel(conn: conn, session: try responder.complete(finishMessage: try reply.bytes("finish")),
-                                   peerName: "auto")
+                                   peerName: "auto", raw: Wire.readsRaw(reply))
             let host = ch.session.peerIdentity()
             // Already in a session with that device by the other way: one per pair.
             if isConnected(to: host) { ch.close(); return Self.recheck }

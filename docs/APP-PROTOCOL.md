@@ -54,7 +54,8 @@ that a file is trusted only by who owns it.
   (or, on Windows and Linux without one, a picture or the clipboard).
 - **Frame**: 4-byte big-endian length, then that many bytes of UTF-8 JSON
   (one object). Maximum 1 MiB. Binary values are standard padded base64
-  strings. Unknown `t` values are ignored.
+  strings. Unknown `t` values are ignored. Inside an open session a frame
+  may instead be raw (see "Raw sealed frames").
 - A QR code contains `qrWithVault(SessionInitiator.qr(), name)`. The scanner
   calls `splitQr` to get the offer and the vault name. The session id and
   everything else in this document use the offer part only.
@@ -228,8 +229,11 @@ Plain frames:
 
 | Dir | Frame |
 |---|---|
-| G→H | `{"t":"hello","sid":"<lowercase hex of OfferInfo.sessionId>","response":"<b64 SessionResponder.response()>"}` |
-| H→G | `{"t":"finish","finish":"<b64 finishMessage>"}` or `{"t":"error","reason":"..."}` then close |
+| G→H | `{"t":"hello","sid":"<lowercase hex of OfferInfo.sessionId>","response":"<b64 SessionResponder.response()>","raw":1}` |
+| H→G | `{"t":"finish","finish":"<b64 finishMessage>","raw":1}` or `{"t":"error","reason":"..."}` then close |
+
+`"raw":1` says the sender reads raw sealed frames (below). A device from
+before them sends no `raw` and ignores the other side's.
 
 `allowedPeers` is `null` only where a side has no roster to pin yet: a
 `pair` session, the new device's `reshare` session ("Adding a device"),
@@ -245,6 +249,35 @@ After `finish`, every frame in both directions is
 Inner messages are listed below. Each side sends strictly in order. An
 `error` may be sent plain before the session is open and sealed after; a
 receiver accepts both.
+
+**Raw sealed frames.** To a side that said `"raw":1`, the other sends each
+sealed frame raw instead: no base64 and no JSON around the ciphertext, and
+a message's bytes beside its JSON, not in it. A megabyte of file then
+costs a megabyte on the wire (the JSON form costs 1.78, base64 twice
+over), and neither end spends its time on base64 and JSON. Each direction
+is decided on its own, by what its receiver said; a device that reads raw
+frames reads the JSON form too, whatever it is sent, so a sealed `error`
+may always go in the JSON form.
+
+- **Frame**: the byte `0x01`, the length of the ciphertext in 3 bytes
+  (big-endian, at most 1 MiB), then the ciphertext,
+  `SecureSession.seal(plain)`. A JSON frame's length is at most 1 MiB, so
+  its first byte is always `0x00`: the first byte tells the two apart. Any
+  other first byte is an error and the connection is closed.
+- **Plain**: the length of the inner JSON in 4 bytes (big-endian), the
+  inner JSON (UTF-8, one object), then the **attachment**, which may be
+  empty. With an attachment the inner JSON has `"_att":"<field>"`: the
+  message is the inner JSON without `_att` and with that field set to the
+  attachment's bytes. `<field>` MUST NOT be `t` or a field the JSON
+  already has (the frame is then malformed). A message has at most one
+  attachment; any other bytes in it are base64 as before.
+- Everywhere below, a field written `"<b64 ...>"` is those bytes: base64
+  in the JSON form, and in a raw frame either base64 or the attachment. A
+  receiver takes both. The apps attach the fields that are big: `data` of
+  `blob`, `delta` of `delta` and `records`, `summary` of `summary` and
+  `log_summary`, and `package` of `device_package`.
+- The session's keys, nonces and order are the same: one `seal` a frame,
+  in the order sent, whichever form each frame has.
 
 ## Setup (`pair` sessions, any device hosts)
 

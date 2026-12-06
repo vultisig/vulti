@@ -60,7 +60,7 @@ internal class BlobPipe(
         val end = minOf(outOffset + Link.PIECE, outBytes.size)
         val last = end == outBytes.size
         send(mapOf("t" to "blob", "id" to outId, "seq" to outSeq, "last" to last,
-            "data" to B64.encode(outBytes.copyOfRange(outOffset, end))))
+            "data" to outBytes.copyOfRange(outOffset, end)))
         outOffset = end
         outSeq++
         if (last) { outId = null; outBytes = ByteArray(0) }
@@ -76,7 +76,7 @@ internal class BlobPipe(
         val id = m["id"] as? String ?: return
         if (id !in awaiting) return
         val seq = (m["seq"] as? Number)?.takeIf { it !is Double }?.toLong()
-        val data = try { (m["data"] as? String)?.let { B64.decode(it) } } catch (_: ProtocolException) { null }
+        val data = m["data"] as? ByteArray ?: try { (m["data"] as? String)?.let { B64.decode(it) } } catch (_: ProtocolException) { null }
         if (seq == null || data == null) return drop(id)
         if (inId != id) {
             inId?.let { drop(it) }

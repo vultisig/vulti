@@ -598,7 +598,7 @@ class AutoSync(
                 note("host: refused an unpinned device")
                 c.send(mapOf("t" to "error", "reason" to "unknown device")); c.close(); return
             }
-            c.send(mapOf("t" to "finish", "finish" to B64.encode(result.finishMessage)))
+            c.sendFinish(hello, result.finishMessage)
             c.setReadTimeout(0)
             val q = LinkedBlockingQueue<Any>()
             val ch = Channel(c, result.session, q)
@@ -672,7 +672,7 @@ class AutoSync(
         } catch (e: VultiException) {
             c.send(mapOf("t" to "error", "reason" to "unknown device")); c.close(); return
         }
-        c.send(mapOf("t" to "finish", "finish" to B64.encode(result.finishMessage)))
+        c.sendFinish(hello, result.finishMessage)
         c.setReadTimeout(0)
         val q = LinkedBlockingQueue<Any>()
         val ch = Channel(c, result.session, q)
@@ -988,7 +988,7 @@ class AutoSync(
             val now = try { mine() } catch (_: Exception) { null } ?: return
             if (announced?.contentEquals(now) == true) return
             announced = now
-            send(mapOf("t" to "log_summary", "summary" to B64.encode(now)))
+            send(mapOf("t" to "log_summary", "summary" to now))
         }
 
         /** True when [m] was one of these messages. */
@@ -996,7 +996,7 @@ class AutoSync(
             "log_summary" -> {
                 val theirs = try { m.bytes("summary") } catch (_: Exception) { null }
                 if (theirs != null) (try { partsFor(theirs) } catch (_: Exception) { emptyList() })
-                    .forEach { send(mapOf("t" to "records", "delta" to B64.encode(it))) }
+                    .forEach { send(mapOf("t" to "records", "delta" to it)) }
                 true
             }
             "records" -> {
@@ -1821,7 +1821,7 @@ class AutoSync(
             val seq = maxOf(nowSeconds(), guestSeq + 1, (last?.first ?: 0L) + 1)
             // The guest's piece of each code, never a whole one (SPEC.md 6.23).
             val sealed = sealDevicePackage(k, DevicePackage(vaultMark(session.vaultBytes), seq.toULong(), session.codePieces(entries, gid), recent))
-            send(mapOf("t" to "device_package", "package" to B64.encode(sealed)) + wire())
+            send(mapOf("t" to "device_package", "package" to sealed) + wire())
             lastNews = news
             sent[id] = seq to now
         }
@@ -1975,7 +1975,7 @@ class AutoSync(
                 }
             }
             val responder = SessionResponder(qr, identity, pinned)
-            c.send(mapOf("t" to "hello", "sid" to hex(info.sessionId), "response" to B64.encode(responder.response())))
+            c.send(mapOf("t" to "hello", "sid" to hex(info.sessionId), "response" to B64.encode(responder.response()), RawFrames.KEY to 1))
             var reply: JsonObject
             do { reply = c.receive() } while (reply.type != "finish" && reply.type != "error")
             if (reply.type != "finish") {
@@ -1987,6 +1987,7 @@ class AutoSync(
                 return
             }
             val secure = try { responder.complete(reply.bytes("finish")) } catch (_: VultiException) { return }
+            c.peerReadsRaw = RawFrames.reads(reply)
             if (!Pins.same(secure.peerIdentity(), info.identity)) return
             c.setReadTimeout(0)
             val q = LinkedBlockingQueue<Any>()

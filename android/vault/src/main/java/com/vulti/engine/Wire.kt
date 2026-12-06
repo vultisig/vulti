@@ -27,6 +27,57 @@ object B64 {
     }
 }
 
+/**
+ * Raw sealed frames (APP-PROTOCOL.md "Raw sealed frames"): to a peer that
+ * said it reads them (`"raw":1` in its `hello` or `finish`), a sealed frame
+ * is its ciphertext with no base64 or JSON around it, and a message's bytes
+ * go beside its JSON, not in it.
+ */
+object RawFrames {
+    /** A JSON frame is at most 1 MiB, so the first byte of its length is always 0: this there marks a raw frame. */
+    const val MARK = 1
+    /** In `hello` and `finish`: this side reads raw sealed frames. */
+    const val KEY = "raw"
+    /** In a raw frame's inner JSON: the field its attachment is. */
+    const val ATTACHED = "_att"
+
+    fun reads(m: JsonObject): Boolean = (m[KEY] as? Number)?.toInt() == 1
+
+    /**
+     * What a raw frame seals: the inner JSON's length (4 bytes, big-endian),
+     * the inner JSON, then the attachment. The biggest ByteArray field of
+     * [inner] goes as the attachment, as it is; any other goes as base64.
+     */
+    fun plain(inner: JsonObject): ByteArray {
+        val attached = inner.entries.filter { it.value is ByteArray }.maxByOrNull { (it.value as ByteArray).size }
+        val m = LinkedHashMap<String, Any?>()
+        for ((k, v) in inner) if (k != attached?.key) m[k] = if (v is ByteArray) B64.encode(v) else v
+        if (attached != null) m[ATTACHED] = attached.key
+        val json = Json.write(m).toByteArray(Charsets.UTF_8)
+        val bytes = attached?.value as? ByteArray ?: ByteArray(0)
+        return java.nio.ByteBuffer.allocate(4 + json.size + bytes.size).putInt(json.size).put(json).put(bytes).array()
+    }
+
+    /** The inner message of a raw frame, its attachment under the field it names. */
+    fun parse(plain: ByteArray): JsonObject {
+        if (plain.size < 4) throw ProtocolException("short raw frame")
+        val n = java.nio.ByteBuffer.wrap(plain).int
+        if (n < 0 || n > plain.size - 4) throw ProtocolException("bad raw frame")
+        val m = try {
+            Json.parseObject(String(plain, 4, n, Charsets.UTF_8))
+        } catch (e: JsonException) {
+            throw ProtocolException("bad inner JSON")
+        }
+        if (!m.containsKey(ATTACHED)) return m
+        val key = m[ATTACHED] as? String
+        if (key == null || key == "t" || key == ATTACHED || m.containsKey(key)) throw ProtocolException("bad attachment")
+        return (m - ATTACHED) + (key to plain.copyOfRange(4 + n, plain.size))
+    }
+
+    /** [inner] for a peer that reads no raw frames: every ByteArray field as base64. */
+    fun json(inner: JsonObject): JsonObject = inner.mapValues { (_, v) -> if (v is ByteArray) B64.encode(v) else v }
+}
+
 fun hex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
 /**
@@ -66,6 +117,25 @@ class FrameConnection(private val transport: Transport) : AutoCloseable {
     private val output = DataOutputStream(transport.output.buffered())
     private val writeLock = Any()
 
+    /** The other side said it reads raw sealed frames (its `hello` or `finish`): a [Channel] on this connection sends them. */
+    @Volatile var peerReadsRaw = false
+
+    /** Host: `finish` after the guest's [hello], which says whether it reads raw frames. */
+    fun sendFinish(hello: JsonObject, finishMessage: ByteArray) {
+        peerReadsRaw = RawFrames.reads(hello)
+        send(mapOf("t" to "finish", "finish" to B64.encode(finishMessage), RawFrames.KEY to 1))
+    }
+
+    /** A raw sealed frame: the mark, the length in three bytes, the ciphertext. */
+    fun sendRaw(sealed: ByteArray) {
+        require(sealed.size <= MAX_FRAME) { "frame too large" }
+        synchronized(writeLock) {
+            output.writeInt((RawFrames.MARK shl 24) or sealed.size)
+            output.write(sealed)
+            output.flush()
+        }
+    }
+
     fun send(frame: JsonObject) {
         val bytes = Json.write(frame).toByteArray(Charsets.UTF_8)
         require(bytes.size <= MAX_FRAME) { "frame too large" }
@@ -76,12 +146,18 @@ class FrameConnection(private val transport: Transport) : AutoCloseable {
         }
     }
 
-    /** Blocks for the next frame; throws EOFException when the other side closes. */
+    /**
+     * Blocks for the next frame; throws EOFException when the other side closes.
+     * A raw sealed frame comes back as `{"t":"s","c":<its ciphertext, a ByteArray>}`.
+     */
     fun receive(): JsonObject {
-        val length = input.readInt()
+        val header = input.readInt()
+        val raw = header ushr 24 == RawFrames.MARK
+        val length = if (raw) header and 0xffffff else header
         if (length < 0 || length > MAX_FRAME) throw ProtocolException("frame length $length out of range")
         val bytes = ByteArray(length)
         input.readFully(bytes)
+        if (raw) return mapOf("t" to "s", "c" to bytes)
         return try {
             Json.parseObject(String(bytes, Charsets.UTF_8))
         } catch (e: JsonException) {
@@ -200,8 +276,12 @@ class Channel(
         synchronized(sendLock) {
             val m = extraOnNext?.let { inner + it } ?: inner
             extraOnNext = null
-            val sealed = session.seal(Json.write(m).toByteArray(Charsets.UTF_8))
-            conn.send(mapOf("t" to "s", "c" to B64.encode(sealed)))
+            if (conn.peerReadsRaw) {
+                conn.sendRaw(session.seal(RawFrames.plain(m)))
+            } else {
+                val sealed = session.seal(Json.write(RawFrames.json(m)).toByteArray(Charsets.UTF_8))
+                conn.send(mapOf("t" to "s", "c" to B64.encode(sealed)))
+            }
             lastSent = System.currentTimeMillis()
         }
     }
@@ -209,8 +289,10 @@ class Channel(
     /** Decrypt one outer frame. Null for frames to ignore; throws RemoteError for `error`. */
     fun unwrap(frame: JsonObject): JsonObject? = when (frame.type) {
         "s" -> {
+            // Raw (the ciphertext came as it is) or the JSON form: both are read, whatever is sent.
+            val wasRaw = frame["c"] is ByteArray
             val plain = session.open(frame.bytes("c"))
-            val inner = try {
+            val inner = if (wasRaw) RawFrames.parse(plain) else try {
                 Json.parseObject(String(plain, Charsets.UTF_8))
             } catch (e: JsonException) {
                 throw ProtocolException("bad inner JSON")

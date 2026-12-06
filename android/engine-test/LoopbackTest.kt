@@ -24,6 +24,7 @@ fun main(args: Array<String>) {
     val rounds = args.firstOrNull()?.toIntOrNull() ?: 1
     try {
         listTests()
+        rawFrameTests()
         // `list`: only the list model checks above.
         if (args.firstOrNull() == "list") Unit
         // `auto`: only the automatic-sync checks (quicker while working on them).

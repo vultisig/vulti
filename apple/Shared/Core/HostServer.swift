@@ -218,8 +218,8 @@ final class HostServer: @unchecked Sendable {
                 }
                 do {
                     let done = try offer.initiator.finish(response: response, allowedPeers: offer.allowedPeers)
-                    let channel = SecureChannel(conn: conn, session: done.session, peerName: name)
-                    try conn.send(["t": "finish", "finish": Wire.b64(done.finishMessage)])
+                    let channel = SecureChannel(conn: conn, session: done.session, peerName: name, raw: Wire.readsRaw(hello))
+                    try conn.send(["t": "finish", "finish": Wire.b64(done.finishMessage), Wire.rawKey: 1])
                     offer.result.resolve(channel)
                 } catch {
                     Log.net("handshake failed: \(error)")

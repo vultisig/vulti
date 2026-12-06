@@ -21,12 +21,80 @@ enum Wire {
     }
 
     /// Parses the 4-byte header; throws if the announced body is too large.
-    static func bodyLength(_ header: Data) throws -> Int {
+    /// `raw`: a raw sealed frame (the header's first byte is `rawMark`),
+    /// whose body is the ciphertext itself and not JSON.
+    static func bodyLength(_ header: Data) throws -> (n: Int, raw: Bool) {
         guard header.count == 4 else { throw ProtocolError.malformed("short header") }
         let b = [UInt8](header)
-        let n = Int(b[0]) << 24 | Int(b[1]) << 16 | Int(b[2]) << 8 | Int(b[3])
+        let raw = b[0] == rawMark
+        let n = (raw ? 0 : Int(b[0]) << 24) | Int(b[1]) << 16 | Int(b[2]) << 8 | Int(b[3])
         guard n <= maxFrame else { throw ProtocolError.frameTooLarge(n) }
-        return n
+        return (n, raw)
+    }
+
+    // MARK: raw sealed frames (docs/APP-PROTOCOL.md "Raw sealed frames")
+
+    /// A JSON frame is at most 1 MiB, so the first byte of its length is
+    /// always 0. This value there marks a raw sealed frame.
+    static let rawMark: UInt8 = 1
+    /// In `hello` and `finish`: this side reads raw sealed frames.
+    static let rawKey = "raw"
+    /// In a raw frame's inner JSON: the field its attachment is.
+    static let attachedKey = "_att"
+
+    /// A `hello` or `finish` whose sender reads raw sealed frames.
+    static func readsRaw(_ m: JSON) -> Bool { (m[rawKey] as? NSNumber)?.intValue == 1 }
+
+    /// Header + ciphertext.
+    static func rawFrame(_ sealed: Data) throws -> Data {
+        guard sealed.count <= maxFrame else { throw ProtocolError.frameTooLarge(sealed.count) }
+        let n = sealed.count
+        var out = Data([rawMark, UInt8(n >> 16 & 0xff), UInt8(n >> 8 & 0xff), UInt8(n & 0xff)])
+        out.append(sealed)
+        return out
+    }
+
+    /// What a raw frame seals: the inner JSON's length (4 bytes, big-endian),
+    /// the inner JSON, then the attachment. The biggest `Data` field of
+    /// `inner` goes as the attachment, as it is; any other goes as base64.
+    static func rawPlain(_ inner: JSON) throws -> Data {
+        var m = inner
+        var attached: (key: String, data: Data)?
+        for (k, v) in inner {
+            guard let d = v as? Data else { continue }
+            if let a = attached {
+                if d.count > a.data.count { m[a.key] = b64(a.data); attached = (k, d) } else { m[k] = b64(d) }
+            } else {
+                attached = (k, d)
+            }
+        }
+        if let a = attached { m[a.key] = nil; m[attachedKey] = a.key }
+        let body = try json(m)
+        var length = UInt32(body.count).bigEndian
+        var out = Data(capacity: 4 + body.count + (attached?.data.count ?? 0))
+        withUnsafeBytes(of: &length) { out.append(contentsOf: $0) }
+        out.append(body)
+        if let a = attached { out.append(a.data) }
+        return out
+    }
+
+    /// The inner message of a raw frame, its attachment under the field it names.
+    static func parseRawPlain(_ plain: Data) throws -> JSON {
+        guard plain.count >= 4 else { throw ProtocolError.malformed("short raw frame") }
+        let p = plain.startIndex
+        let n = Int(plain[p]) << 24 | Int(plain[p + 1]) << 16 | Int(plain[p + 2]) << 8 | Int(plain[p + 3])
+        guard n <= plain.count - 4 else { throw ProtocolError.malformed("bad raw frame") }
+        var m = try parse(plain.subdata(in: p + 4 ..< p + 4 + n))
+        if let key = m.removeValue(forKey: attachedKey) {
+            guard let key = key as? String, key != "t", m[key] == nil else { throw ProtocolError.malformed("bad attachment") }
+            m[key] = plain.subdata(in: p + 4 + n ..< plain.endIndex)
+        }
+        return m
+    }
+
+    /// `inner` for a peer that reads no raw frames: every `Data` field as base64.
+    static func plainJSON(_ inner: JSON) -> JSON {
+        inner.mapValues { ($0 as? Data).map(b64) ?? $0 }
     }
 
     static func parse(_ body: Data) throws -> JSON {
@@ -106,6 +174,8 @@ extension Dictionary where Key == String, Value == Any {
     }
 
     func bytes(_ key: String) throws -> Data {
+        // A raw frame's attachment is the bytes themselves.
+        if let d = self[key] as? Data { return d }
         guard let d = Data(base64Encoded: try string(key)) else {
             throw ProtocolError.malformed("bad base64 \(key) in \(t)")
         }
