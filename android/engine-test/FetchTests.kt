@@ -25,9 +25,16 @@ fun fetchTest(net: LocalNet) {
     check(linked != null && u != null, "fetch: B scans A's code and opens")
     if (linked == null || u == null) return
     val seen = CopyOnWriteArrayList<Link.Fetch?>()
+    // Data moving (the phones keep the screen on meanwhile): told on each side, either way.
+    val movedB = CopyOnWriteArrayList<Boolean>()
+    val movedA = CopyOnWriteArrayList<Boolean>()
     b.vault = u.vault; b.link = u.link
     u.link.listeners.add(object : LinkListener {
         override fun onFetch(peerName: String, fetch: Link.Fetch?) { seen.add(fetch) }
+        override fun onMoving(peerName: String, moving: Boolean) { movedB.add(moving) }
+    })
+    linked.link.listeners.add(object : LinkListener {
+        override fun onMoving(peerName: String, moving: Boolean) { movedA.add(moving) }
     })
     a.link = linked.link
     linked.link.start()
@@ -39,6 +46,9 @@ fun fetchTest(net: LocalNet) {
     check(steps.firstOrNull()?.let { it.have == 0 && it.total >= 120 } == true, "fetch: first the count of records to come, none yet")
     check(steps.size >= 2 && steps.zipWithNext().all { (x, y) -> x.have < y.have && x.total == y.total }, "fetch: then it counts up, part by part")
     check(linked.link.fetch == null, "fetch: A, with everything, shows none")
+    check(movedB.firstOrNull() == true && movedA.firstOrNull() == true, "fetch: both sides are told data is moving")
+    check(eventually { !u.link.moving && !linked.link.moving && movedB.last() == false && movedA.last() == false },
+        "fetch: and that it stopped, once quiet")
 
     // An ordinary sync, a few records behind: no progress.
     seen.clear()

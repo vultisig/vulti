@@ -61,6 +61,23 @@ final class Link: @unchecked Sendable {
     /// Ids the other side asked for, in the order to answer them.
     private var toSend: [String] = []
     private var sending = false
+    /// When a delta, a blob piece or a `blob_want` last went or came.
+    private var movedAt = Date.distantPast
+
+    /// Nothing has gone or come for this long: the sync has gone quiet.
+    static let quiet: TimeInterval = 5
+
+    /// Data is going over the link in either direction: a first sync still
+    /// counting, a blob part way in or out, more blobs to answer, or a
+    /// delta or piece within the last `quiet` seconds. An open link that
+    /// only pings is not. The phone keeps its screen on meanwhile.
+    var isMoving: Bool {
+        lock.withLock {
+            !ended && (expectedTotal > 0 || sending || incoming != nil || Date().timeIntervalSince(movedAt) < Self.quiet)
+        }
+    }
+
+    private func moved() { lock.withLock { movedAt = Date() } }
 
     /// Set before `start()`. Stops this side's pings (tests only).
     var pausePings = false
@@ -142,7 +159,7 @@ final class Link: @unchecked Sendable {
                 // Only before its first summary has come is it asked to
                 // send one (`changed`), as a device from before this does.
                 if let parts = try await self.session.push(to: self.hook) {
-                    for d in parts { try self.channel.send(["t": "delta", "delta": Wire.b64(d)]) }
+                    for d in parts { self.moved(); try self.channel.send(["t": "delta", "delta": Wire.b64(d)]) }
                 } else {
                     try self.channel.send(["t": "changed"])
                 }
@@ -171,6 +188,7 @@ final class Link: @unchecked Sendable {
                 }
                 return
             }
+            if ["delta", "blob", "blob_want", "blob_none"].contains(m.t) { moved() }
             do {
                 switch m.t {
                 case "summary":
@@ -178,7 +196,7 @@ final class Link: @unchecked Sendable {
                     await noteIncoming(theirs)
                     // A big vault's delta does not fit one frame: in parts, each a delta of its own.
                     for d in try await session.answer(summary: theirs, link: hook) {
-                        try channel.send(["t": "delta", "delta": Wire.b64(d)])
+                        moved(); try channel.send(["t": "delta", "delta": Wire.b64(d)])
                     }
                 case "delta":
                     try await session.receive(delta: try m.bytes("delta"), from: hook)
@@ -262,6 +280,7 @@ final class Link: @unchecked Sendable {
         while !rest.isEmpty {
             let batch = Array(rest.prefix(VaultFiles.wantLimit))
             rest = rest.dropFirst(batch.count)
+            moved()
             do { try channel.send(["t": "blob_want", "ids": batch]) } catch { finish(.lost); return }
         }
     }
@@ -303,6 +322,7 @@ final class Link: @unchecked Sendable {
                     let end = min(offset + VaultFiles.pieceSize, blob.count)
                     // One piece at a time: this returns when the piece has
                     // left, and the reader and the timers run meanwhile.
+                    moved()
                     try await channel.sendFlushed(["t": "blob", "id": id, "seq": seq, "last": end == blob.count,
                                                    "data": Wire.b64(blob.subdata(in: offset..<end))])
                     offset = end

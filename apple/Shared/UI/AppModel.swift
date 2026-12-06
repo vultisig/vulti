@@ -184,6 +184,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var loadingVault = false
     /// Getting the vault's records from the linked device: the progress bar.
     @Published private(set) var fetching: UnlockedDevice.Fetching?
+    /// Records or files are going over a link (`UnlockedDevice.syncing`): looked at on every
+    /// change of the device's state and every 10 s; holds the screen on and auto-lock off.
+    @Published private(set) var syncing = false
     @Published private(set) var lastSync: Date?
     @Published private(set) var keyStorage: KeyStorage = .secureEnclave
     @Published private(set) var deviceId: UInt8 = 0
@@ -426,6 +429,9 @@ final class AppModel: ObservableObject {
     /// detail: there the phone sleeps as set.
     var keepsAwake: Bool {
         if codeAsk != nil || memberAsk != nil { return true }
+        // A sync moving data, either way (a new device's first download, or this phone serving it):
+        // the app going to the background locks, and the lock ends the sync.
+        if syncing || fetching != nil { return true }
         switch screen {
         case .vaultName, .setupQR, .showQR, .working, .scanning, .hosting, .approve, .sharing, .shareAsk,
              .emergencyKey, .emergencyPicture, .pictureMadeOn, .emergencyForm, .checkKey, .checkScan, .secondDevice:
@@ -1296,6 +1302,7 @@ final class AppModel: ObservableObject {
         linkedTo = s.linkedLine
         if loadingVault != s.loading { loadingVault = s.loading }
         if fetching != s.fetching { fetching = s.fetching }
+        noteSyncing()
         lastSync = s.lastSync
         if s.linkedTo == nil { stopLinkServer() }
         showQuickBuilding(s.quickBuilding)
@@ -1352,6 +1359,7 @@ final class AppModel: ObservableObject {
         linkedTo = nil
         loadingVault = false
         fetching = nil
+        syncing = false
         lastSync = nil
         cancelDraft()
         emergencyShare = nil
@@ -1458,7 +1466,15 @@ final class AppModel: ObservableObject {
 
     func activity() { lastActivity = Date() }
 
+    private func noteSyncing() {
+        let now = device?.syncing == true
+        if syncing != now { syncing = now }
+        // Idle time counts from when the sync went quiet.
+        if now { lastActivity = Date() }
+    }
+
     private func checkIdle() {
+        noteSyncing()
         if device != nil, Date().timeIntervalSince(lastActivity) > Double(autoLockMinutes * 60) { lock() }
     }
 

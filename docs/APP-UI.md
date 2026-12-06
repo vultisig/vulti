@@ -1672,6 +1672,15 @@ phone is set. Kept on:
   (camera and passphrase).
 - Another device waiting on this one: a two-device code ask, a member's
   ask for a code.
+- A sync moving data, on any screen of an unlocked vault: records or files
+  going over a link either way, such as a new device's first download
+  ("Getting your vault from <name>") and the phone serving it. It counts
+  as moving until 5 s pass with no delta, file piece or file request, a
+  first download is still counting, or a file is part way. A link that
+  only pings does not count. Auto-lock waits too: the idle time counts
+  from when the sync went quiet. This matters because a phone locks when
+  it goes to the background (the screen going off too), and locking ends
+  the link, so a sync cut off there finishes only at the next link.
 
 ## Browser extension (Mac)
 

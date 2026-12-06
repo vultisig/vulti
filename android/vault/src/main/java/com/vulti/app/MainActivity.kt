@@ -341,11 +341,14 @@ class MainActivity : FragmentActivity(), Ui {
         if (s != Screen.Scan) stopScanner()
         // The screen stays on (APP-UI.md "Screen stays on") from start to finish of anything where the user
         // may be at another device: unlock, setup, Add device, sharing, emergency key, code asks. Never on
-        // the home, the list, Settings or a detail.
+        // the home, the list, Settings or a detail, unless a sync is moving data.
         val keepOn = s == Screen.VaultName || s == Screen.AddVault || s is Screen.Busy || s is Screen.ShowCode || s is Screen.ShareCode || s is Screen.ShareAsk || s == Screen.Scan ||
             s is Screen.Sharing || s is Screen.CodeAsk || s is Screen.MemberAsk || s == Screen.ExportKey || s is Screen.EmergencyKeyCode ||
             s is Screen.KeyPicture || s is Screen.PictureMadeOn || s == Screen.SaveKey || s is Screen.CheckKey ||
-            s is Screen.CheckPassphrase || s == Screen.SecondDevice
+            s is Screen.CheckPassphrase || s == Screen.SecondDevice ||
+            // And while records or files go over a link, either way (a new device's first download, or this
+            // phone serving it): the screen going off locks the phone, and the lock ends the sync.
+            controller.syncing()
         if (keepOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // Screens that show passwords, a QR secret or a vault's name are kept out of

@@ -404,6 +404,7 @@ class Controller private constructor(context: Context) {
             val v = vault ?: return
             link.listeners.add(object : LinkListener {
                 override fun onFetch(peerName: String, fetch: Link.Fetch?) = data()
+                override fun onMoving(peerName: String, moving: Boolean) = syncMoved()
                 override fun onLinkState(linked: Boolean, peerName: String, syncedAtMs: Long) {
                     data()
                     val me = deviceId
@@ -478,6 +479,15 @@ class Controller private constructor(context: Context) {
     fun fetching(): Fetching? = (listOfNotNull(link) + autoLinks).firstNotNullOfOrNull { l ->
         l.fetch?.takeIf { l.linked }?.let { Fetching(it.have, it.total, l.peerName) }
     }
+
+    /**
+     * Records or files are going over a link, either way (`Link.moving`): the
+     * screen stays on (APP-UI.md "Screen stays on") and auto-lock waits.
+     */
+    fun syncing(): Boolean = vault != null && (listOfNotNull(link) + autoLinks).any { it.moving }
+
+    /** A link's data started or stopped moving: draw again; once it stops, the idle time counts from then. */
+    private fun syncMoved() = onMain { if (!syncing()) touch(); onChange?.invoke(false) }
 
     /** When the last delta came over any link (ms, 0 = never): "Synced <time>". */
     fun syncedAtMs(): Long = (listOfNotNull(link) + autoLinks).maxOfOrNull { it.syncedAtMs } ?: 0L
@@ -2110,6 +2120,7 @@ class Controller private constructor(context: Context) {
     private fun startLink(uv: VaultSession, l: Link) {
         l.listeners.add(object : LinkListener {
             override fun onFetch(peerName: String, fetch: Link.Fetch?) = data()
+            override fun onMoving(peerName: String, moving: Boolean) = syncMoved()
             override fun onLinkState(linked: Boolean, peerName: String, syncedAtMs: Long) {
                 data()
                 // Synced: record it in the vault for the other devices' Settings.
@@ -3598,7 +3609,13 @@ class Controller private constructor(context: Context) {
         get() = prefs.getInt("auto_lock", 5)
         set(v) { prefs.edit().putInt("auto_lock", v).apply(); touch() }
 
-    private val autoLock = Runnable { if (vault != null) lock(wait = false) }
+    /** Idle that long: locks, unless a sync is moving data (then it looks again in 30 s). */
+    private val autoLock = object : Runnable {
+        override fun run() {
+            if (vault == null) return
+            if (syncing()) main.postDelayed(this, 30_000L) else lock(wait = false)
+        }
+    }
 
     /** Any user interaction restarts the idle timer. */
     fun touch() {

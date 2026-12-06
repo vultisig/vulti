@@ -172,6 +172,10 @@ final class UnlockedDevice: @unchecked Sendable {
     /// The open link (tests): the first by device id.
     var currentLink: Link? { lock.withLock { links.sorted { $0.key < $1.key }.first?.value } }
 
+    /// Records or files are going over a link, either way (`Link.isMoving`):
+    /// the phone keeps its screen on and auto-lock waits.
+    var syncing: Bool { lock.withLock { Array(links.values) }.contains { $0.isMoving } }
+
     /// A link with device `id` is open.
     func isLinked(to id: UInt8) -> Bool { lock.withLock { links[id]?.isOpen == true } }
 

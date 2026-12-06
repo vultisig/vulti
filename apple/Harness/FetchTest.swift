@@ -30,6 +30,8 @@ enum FetchTest {
             if seen.value?.last ?? nil != s.fetching { seen.value?.append(s.fetching) }
         })
         check(await settled(r), "the phone catches up")
+        // Within the quiet time after the last delta: both still count as moving data (screen on).
+        check(r.guest.syncing && r.host.syncing, "both sides count as syncing while data moves")
         let gone = await eventually { r.guest.state.fetching == nil }
         let steps = (seen.value ?? []).compactMap { $0 }
         print("      progress: \(steps.map { "\($0.have)/\($0.total)" }.joined(separator: " "))")
@@ -41,6 +43,7 @@ enum FetchTest {
         check(gone && lastNone, "and goes once all have come")
         let mine = await r.host.state.fetching
         check(mine == nil, "the Mac, with everything, shows none")
+        check(await eventually { !r.guest.syncing && !r.host.syncing }, "and neither once the link goes quiet")
         r.lock()
 
         // An ordinary sync, a few records behind: no progress.

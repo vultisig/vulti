@@ -35,6 +35,11 @@ interface LinkListener {
      * when the link ends part way.
      */
     fun onFetch(peerName: String, fetch: Link.Fetch?) {}
+    /**
+     * Records or files started or stopped going over the link, either way
+     * ([Link.moving]): the screen stays on and auto-lock waits meanwhile.
+     */
+    fun onMoving(peerName: String, moving: Boolean) {}
 }
 
 class Link internal constructor(
@@ -87,6 +92,25 @@ class Link internal constructor(
     /** Getting many records from the other side: how many have come of how many; null when caught up. */
     @Volatile var fetch: Fetch? = null
         private set
+
+    /** When a delta, a blob piece or a `blob_want` last went or came (ms). */
+    @Volatile private var movedAtMs = 0L
+    /** [moving] as listeners were last told; link thread only. */
+    private var toldMoving = false
+
+    /**
+     * Data is going over the link in either direction: a first sync still
+     * counting, a blob part way out or in, more blobs to answer, or a delta
+     * or piece within the last [QUIET_MS]. An open link that only pings is not.
+     */
+    val moving: Boolean
+        get() = linked && (fetch != null || outId != null || inId != null || toAnswer.isNotEmpty() ||
+            System.currentTimeMillis() - movedAtMs < QUIET_MS)
+
+    private fun noteMoving() {
+        val now = moving
+        if (now != toldMoving) { toldMoving = now; listeners.forEach { it.onMoving(peerName, now) } }
+    }
     /** Why the link ended, for logs and tests. */
     @Volatile var endReason: String? = null
         private set
@@ -160,7 +184,10 @@ class Link internal constructor(
 
     private fun notifyState() = listeners.forEach { it.onLinkState(linked, peerName, syncedAtMs) }
 
-    private fun send(m: JsonObject) = channel.send(m)
+    private fun send(m: JsonObject) {
+        if (m.type in DATA) movedAtMs = System.currentTimeMillis()
+        channel.send(m)
+    }
 
     private fun loop() {
         try {
@@ -187,6 +214,7 @@ class Link internal constructor(
                     else -> {} // Tick or timeout: fall through to the timers
                 }
                 if (!linked) return
+                noteMoving()
                 val now = System.currentTimeMillis()
                 // By arrival, not handling: frames queued behind a long reconcile are not silence.
                 if (now - maxOf(lastReceived, channel.lastReceived) >= deadMs) { end("timeout"); return }
@@ -214,6 +242,7 @@ class Link internal constructor(
     }
 
     private fun handle(m: JsonObject) {
+        if (m.type in DATA) movedAtMs = System.currentTimeMillis()
         when (m.type) {
             // A big vault's delta does not fit one frame: in parts, each a delta of its own.
             "summary" -> {
@@ -316,6 +345,10 @@ class Link internal constructor(
     companion object {
         /** Largest piece of a blob in one `blob` message, in bytes. */
         const val PIECE = 262_144
+        /** Messages that carry the vault's data: what [moving] counts. */
+        private val DATA = setOf("delta", "blob", "blob_want", "blob_none")
+        /** Nothing has gone or come for this long: the sync has gone quiet. */
+        const val QUIET_MS = 5_000L
         /** Most ids in one `blob_want`. */
         const val MAX_WANT = 64
         /** Fewer records than this to come: no progress is shown (an ordinary sync is over before it would be read). */
@@ -341,6 +374,7 @@ class Link internal constructor(
         try { onEnd() } catch (_: Exception) {}
         // Cut off part way: what came stays; the rest comes at the next link.
         if (expectedTotal > 0) { expected = emptySet(); expectedTotal = 0; fetch = null; listeners.forEach { it.onFetch(peerName, null) } }
+        if (toldMoving) { toldMoving = false; listeners.forEach { it.onMoving(peerName, false) } }
         notifyState()
     }
 }
