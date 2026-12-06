@@ -1883,11 +1883,18 @@ main vault, outside the slot:
   main vault it is merged into the slot's log (`apply` of its delta for
   the slot's summary) before the first reconcile, with the locked saves,
   and then deleted: only once the slot is saved, and only if it is still
-  the log that was merged. When the merge fails, or records came between
-  the merge and the save (a session still open during the unlock), it
-  stays for the next unlock, which merges it again; what the vault has is
-  skipped there, and the devices that sent the records send them again
-  meanwhile. One that cannot be read at all holds nothing and is deleted.
+  the log that was merged. Records that come in the locked role once the
+  main vault is open (a session still open during the unlock, or ended
+  just after it) do not wait for the next unlock: the open vault takes
+  the inbox log in the same way (`apply` of its delta for the vault's
+  summary, a reconcile, the links told) as each part arrives and after
+  each of its changes, and deletes it under the same two conditions.
+  Otherwise the vault would show saves the other devices had already
+  settled until it was locked and unlocked again. When a merge fails the
+  inbox log stays for the next change or unlock, which merges it again;
+  what the vault has is skipped there, and the devices that sent the
+  records send them again meanwhile. One that cannot be read at all
+  holds nothing and is deleted.
 
 What a device **holds** is the log copy with the inbox log merged in
 (unlocked: the session's log). On every session between two of the

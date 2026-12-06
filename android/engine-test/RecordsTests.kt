@@ -38,6 +38,12 @@ fun recordsTest(net: LocalNet) {
         "records: locked C took what it lacked of the log into its inbox log (${inboxRecords(c)} records)")
     check(eventually { c.vaults.news() == 1 }, "records: and the host counts the new login for C's locked home (${c.vaults.news()})")
 
+    // ---- a change made while locked C is connected reaches it at once, with no new session ----
+    val inboxBefore = inboxRecords(c)
+    a.vault!!.add("pushed.example", "p", "pu5hed", "")
+    check(eventually { inboxRecords(c) > inboxBefore && lacking(a.store.mainLog, c.vaults.heldSummary()) == 0 },
+        "records: a change on A while locked C is connected reaches C's inbox log on the same session")
+
     // ---- A and B lock: A still sends what it holds, from its copy, to locked C ----
     c.auto.stop()
     Thread.sleep(300)
@@ -187,4 +193,19 @@ fun recordsTest(net: LocalNet) {
     val withTc = Membership(ms.member, ms.from, ms.seq, ms.key, ms.roster, ms.mark, ms.owner, ms.version, mapOf(2 to "tc1example"))
     check(Membership.fromBytes(withTc.toBytes()).tcs == mapOf(2 to "tc1example"), "member: a membership keeps the owner's tailcat addresses")
     listOf(a, b, c, m).forEach { it.auto.stop() }
+
+    // ---- records that come in the locked role while the vault is open join it, not the next unlock ----
+    c.lock()
+    val late = a.vault!!.add("late.example", "l", "l4te", "")
+    val parts = a.vault!!.deltaPartsFor(c.vaults.heldSummary()!!)
+    check(unlockBoth(c, b, "records") && eventually { c.vault!!.ready && b.vault!!.ready } && c.entry(late.id) == null,
+        "late: C unlocks with B; neither has A's newest login")
+    // As a session C opened while locked would hand them over, still open after the unlock.
+    parts.forEach { c.vaults.takeRecords(it) }
+    check(inboxRecords(c) > 0, "late: A's records reach C in the locked role, after its unlock read the inbox log")
+    c.vault!!.add("nudge.example", "n", "nudg3", "")
+    check(eventually { c.entry(late.id) != null && c.store.inboxLog == null },
+        "late: they join the open vault at its next change, and the inbox log goes")
+    check(eventually { b.entry(late.id) != null }, "late: and go on to the device C is linked with")
+    listOf(a, b, c).forEach { it.lock() }
 }

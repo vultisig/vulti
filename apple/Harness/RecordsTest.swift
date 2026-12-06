@@ -60,6 +60,14 @@ enum RecordsTest {
         }, "the locked Android took what it lacked of the log into its inbox log (\(android.store.main.inboxLogCount) records)")
         check(await eventually { android.store.main.news >= 1 },
               "and the host counts the new login for its locked home (\(android.store.main.news))")
+
+        // ---- a change made while the locked Android is connected reaches it at once, with no new session ----
+        let inboxBefore = android.store.main.inboxLogCount
+        try await a.host.save(EntryList.new(site: "records-pushed.example", username: "p", password: "pu5hed"))
+        check(await eventually {
+            let lack = await lacking(a.host, android.store.main.heldSummary())
+            return android.store.main.inboxLogCount > inboxBefore && lack == 0
+        }, "a change on the Mac while the locked Android is connected reaches its inbox log on the same session")
         ag.closeAll()
 
         // ---- the Mac and the phone lock: the Mac still sends what it holds, from its copy ----
@@ -99,6 +107,26 @@ enum RecordsTest {
             .map { (try? FileManager.default.attributesOfItem(atPath: $0.path))?[.modificationDate] as? Date }
         check(times[0] != nil && times[0] == times[1], "the copy of the log is levelled with the other files beside the main vault")
         try phone.reload(); try android.reload()
+
+        // ---- records that come in the locked role while the vault is open join it, not the next unlock ----
+        let c = try await unlock(host: mac, guest: phone)
+        check(await settled(c), "late: the Mac and the phone unlock")
+        try await c.host.save(EntryList.new(site: "records-late.example", username: "l", password: "l4te"))
+        check(await settled(c), "late: the phone has the Mac's newest login")
+        let parts = (try? await c.host.session.deltaParts(for: android.store.main.heldSummary() ?? Data())) ?? []
+        // The Android's vault open with no link, as just after an unlock with a device that lacks it.
+        let solo = try await UnlockedDevice.start(stored: android.stored, unlocked: c.host.session.unlocked, store: android.store,
+                                                  outcome: nil, quick: nil, grant: nil, onState: { _ in })
+        let early = await has(solo, "records-late.example")
+        check(!early && !parts.isEmpty, "late: the Android's open vault lacks it")
+        // As a session the Android opened while locked does, still open after the unlock.
+        for p in parts where android.store.main.takeRecords(p) > 0 { await OpenVault.drain(android.store.main.dir) }
+        check(await eventually { await has(solo, "records-late.example") } && !AutoSyncTest.exists(android.store.main.inboxLogURL),
+              "late: records that reach it in the locked role join the open vault at once, and the inbox log goes")
+        solo.lock()
+        c.lock()
+        try await Task.sleep(nanoseconds: 300_000_000)
+        try mac.reload(); try phone.reload(); try android.reload()
 
         try await activity(x)
         try await members(x)

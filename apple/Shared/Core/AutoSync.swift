@@ -452,6 +452,27 @@ extension SharedContainer {
         }
     }
 
+    /// While the main vault is unlocked here (records came in the locked
+    /// role meanwhile, from a session still open during the unlock): what
+    /// the inbox log holds that `summary`, the open vault's, lacks, and the
+    /// inbox log as read, for `dropInboxLog(merged:)` once the vault has it.
+    func inboxLogDelta(lacking summary: Data) -> (delta: Data, merged: Data)? {
+        HeldLog.lock.withLock {
+            guard let bytes = try? Data(contentsOf: inboxLogURL) else { return nil }
+            guard let inbox = try? VaultLog.fromBytes(bytes: bytes) else {
+                Log.net("auto: inbox log unreadable, dropped")
+                try? FileManager.default.removeItem(at: inboxLogURL)
+                HeldLog.forget(dir)
+                return nil
+            }
+            guard let delta = try? inbox.deltaFor(theirSummary: summary) else { return nil }
+            return (delta, bytes)
+        }
+    }
+
+    /// An inbox log is there (no key needed).
+    var inboxLogExists: Bool { FileManager.default.fileExists(atPath: inboxLogURL.path) }
+
     /// How many records the inbox log holds (tests).
     var inboxLogCount: Int {
         (try? Data(contentsOf: inboxLogURL)).flatMap { try? VaultLog.fromBytes(bytes: $0) }.map { Int($0.count()) } ?? 0
@@ -908,6 +929,31 @@ private final class Coalescer: @unchecked Sendable {
     }
 }
 
+/// The main vault open on this device, by its container: records that come
+/// in the locked role meanwhile (a session still open during the unlock)
+/// go into it at once (`UnlockedDevice.drainInboxLog`).
+enum OpenVault {
+    private static let lock = NSLock()
+    private static var open: [String: (owner: ObjectIdentifier, drain: @Sendable () async -> Void)] = [:]
+
+    static func set(_ dir: URL, owner: AnyObject, drain: @escaping @Sendable () async -> Void) {
+        lock.withLock { open[dir.standardizedFileURL.path] = (ObjectIdentifier(owner), drain) }
+    }
+
+    /// At lock; a later unlock's entry stays.
+    static func clear(_ dir: URL, owner: AnyObject) {
+        lock.withLock {
+            let k = dir.standardizedFileURL.path
+            if open[k]?.owner == ObjectIdentifier(owner) { open[k] = nil }
+        }
+    }
+
+    static func drain(_ dir: URL) async {
+        let drain = lock.withLock { open[dir.standardizedFileURL.path]?.drain }
+        await drain?()
+    }
+}
+
 /// "Records while locked" (docs/APP-PROTOCOL.md): on every session between
 /// two devices of the vault that is not a link, each side says what it
 /// holds of the main vault's log (`log_summary`) at the start and whenever
@@ -936,7 +982,11 @@ final class RecordsExchange: @unchecked Sendable {
     /// merges it).
     static func locked(_ main: SharedContainer, send: @escaping @Sendable (JSON) -> Void) -> RecordsExchange {
         RecordsExchange(send: send, mine: { main.heldSummary() }, partsFor: { main.heldParts($0) },
-                        take: { main.takeRecords($0) })
+                        take: {
+                            // The vault was unlocked here meanwhile (this session began before):
+                            // it has them now, not at the next unlock.
+                            if main.takeRecords($0) > 0 { await OpenVault.drain(main.dir) }
+                        })
     }
 
     /// `log_summary`, when this side's summary changed since it last said it.

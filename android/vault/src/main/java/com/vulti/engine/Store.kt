@@ -1468,6 +1468,34 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         }
     }
 
+    /** The inbox log holds something (no key needed). */
+    fun hasInboxLog(): Boolean = try { synchronized(files) { files.loadInboxLog() } != null } catch (_: Exception) { false }
+
+    /**
+     * While the main vault is unlocked here (records came in the locked
+     * role meanwhile, from a session still open during the unlock): what
+     * the inbox log holds that [summary], the open vault's, lacks, and the
+     * inbox log as read, for [dropInboxLog] once the vault has it. Null:
+     * no inbox log, or [vaultBytes] is not the main vault.
+     */
+    fun inboxLogFor(vaultBytes: ByteArray, summary: ByteArray): Pair<ByteArray, ByteArray>? = synchronized(files) {
+        if (!isMain(vaultBytes)) return@synchronized null
+        val bytes = files.loadInboxLog() ?: return@synchronized null
+        val inbox = try { VaultLog.fromBytes(bytes) } catch (_: Exception) {
+            files.saveInboxLog(null); HeldLog.forget(files)
+            return@synchronized null
+        }
+        try { inbox.deltaFor(summary) to bytes } catch (_: Exception) { null }
+    }
+
+    /** The inbox log is in the open vault: it goes, unless it changed since [merged] was read. True when none is left. */
+    fun dropInboxLog(merged: ByteArray): Boolean = synchronized(files) {
+        val now = files.loadInboxLog() ?: return@synchronized true
+        if (!now.contentEquals(merged)) return@synchronized false
+        files.saveInboxLog(null); HeldLog.forget(files)
+        true
+    }
+
     /**
      * "2 changes from your other devices" (SPEC.md 6.26): what an unlocked
      * device last counted for this one, new and edited entries and pending

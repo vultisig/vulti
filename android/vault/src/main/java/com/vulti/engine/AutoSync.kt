@@ -321,6 +321,8 @@ class AutoSync(
 
     private fun keepUp() {
         val s = session ?: return
+        // Records that came in the locked role around the unlock: into the open vault.
+        drainInboxLog()
         if (s.isLocked || s.isDecoy || !s.ready || !keepingUp.compareAndSet(false, true)) return
         try {
             if (!vaults.isMain(s.vaultBytes)) return
@@ -1079,7 +1081,38 @@ class AutoSync(
 
     /** [Records] for this device while locked: the main vault's records it holds, and the inbox log for what comes. */
     private fun lockedRecords(send: (JsonObject) -> Unit) = Records(send, { vaults.heldSummary() }, { vaults.heldParts(it) }) { delta ->
-        if (vaults.takeRecords(delta) > 0) listener.onDeviceSynced(System.currentTimeMillis())
+        if (vaults.takeRecords(delta) > 0) {
+            // The vault was unlocked here meanwhile (this session began before): it has them now, not at the next unlock.
+            drainInboxLog()
+            listener.onDeviceSynced(System.currentTimeMillis())
+        }
+    }
+
+    private val draining = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * The main vault is open here and its inbox log holds records (they came
+     * in the locked role, on a session still open during the unlock or just
+     * after it): into the open vault now, and the inbox log goes. Without
+     * this they would wait for the next unlock, and the vault would show
+     * what the other devices already settled.
+     */
+    private fun drainInboxLog() {
+        val s = session ?: return
+        if (s.isLocked || s.isDecoy || !s.ready || !vaults.hasInboxLog()) return
+        if (!draining.compareAndSet(false, true)) return
+        try {
+            // Again when more came while these were applied.
+            repeat(3) {
+                val (delta, merged) = vaults.inboxLogFor(s.vaultBytes, s.summary()) ?: return
+                s.applyRecords(delta)
+                if (vaults.dropInboxLog(merged)) return
+            }
+        } catch (e: Exception) {
+            note("inbox log: ${e::class.java.simpleName}")
+        } finally {
+            draining.set(false)
+        }
     }
 
     // ------------------------------------------- codes need two devices

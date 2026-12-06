@@ -124,6 +124,11 @@ final class UnlockedDevice: @unchecked Sendable {
             await session.keepActivity()
         }
         device.emit()
+        // Records that come in the locked role from now on (a session still open) join this vault at once.
+        if let store, !stored.isDecoy, store.isMain(stored.vault) {
+            OpenVault.set(store.main.dir, owner: device) { [weak device] in await device?.drainInboxLog() }
+            Task.detached { [weak device] in await device?.drainInboxLog() }
+        }
         // With a link, the first rebuild follows the first reconcile.
         if outcome == nil {
             device.scheduleRebuild()
@@ -247,6 +252,7 @@ final class UnlockedDevice: @unchecked Sendable {
     func lock(sendBye: Bool = true) {
         // What the other devices have not seen, as it is at this moment: handed over while locked.
         keepListsNow()
+        if let store { OpenVault.clear(store.main.dir, owner: self) }
         session.closed.set()
         let all: [Link] = lock.withLock {
             locked = true
@@ -334,6 +340,8 @@ final class UnlockedDevice: @unchecked Sendable {
         guard start else { return }
         store.main.keepMembers(KeptMember.of(c))
         store.main.keepCodeLogins(CodeAsks.codeLogins(c))
+        // Records that came in the locked role around the unlock: into the open vault.
+        if store.main.inboxLogExists { Task.detached { [weak self] in await self?.drainInboxLog() } }
         let boxes = store.main.peerBoxes()
         let carried = store.main.memberSaves()
         guard !carried.isEmpty || !boxes.isEmpty else { lock.withLock { keepingUp = false }; return }
@@ -349,6 +357,38 @@ final class UnlockedDevice: @unchecked Sendable {
                 return
             }
             store.main.settle(carried.map(\.entry))
+        }
+    }
+
+    /// A `drainInboxLog` is running.
+    private var draining = false
+
+    /// The main vault is open here and its inbox log holds records (they
+    /// came in the locked role, on a session still open during the unlock
+    /// or just after it): into the open vault now, and the inbox log goes.
+    /// Without this they would wait for the next unlock, and the vault
+    /// would show what the other devices already settled.
+    func drainInboxLog() async {
+        guard let store, !session.stored.isDecoy, store.isMain(session.stored.vault) else { return }
+        let start: Bool = lock.withLock {
+            if draining || locked { return false }
+            draining = true
+            return true
+        }
+        guard start else { return }
+        defer { lock.withLock { draining = false } }
+        // Again when more came while these were applied.
+        for _ in 0..<3 {
+            guard await session.reconciled, let summary = try? await session.summary(),
+                  let found = store.main.inboxLogDelta(lacking: summary) else { return }
+            if !RecordsExchange.isEmpty(found.delta) {
+                do { try await session.receive(delta: found.delta) } catch {
+                    Log.net("auto: inbox log not merged, kept: \(error)")
+                    return
+                }
+            }
+            store.main.dropInboxLog(merged: found.merged)
+            if !store.main.inboxLogExists { return }
         }
     }
 
