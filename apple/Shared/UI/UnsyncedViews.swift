@@ -9,20 +9,28 @@ struct UnsyncedLabel: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
+        // Two fixed places (with a vault of its own), so neither line moves when
+        // the other comes or goes.
         VStack(spacing: 2) {
-            label
-            // What the other devices changed since this one last had the vault, or used (SPEC.md 6.26); a tap lists it.
-            if model.hasMain, model.newsCount > 0 || model.newsNotes > 0 || model.newsWaiting {
-                Button { model.showNews() } label: {
-                    Text(model.newsCount > 0 ? SharedContainer.newsLabel(model.newsCount)
-                         : model.newsNotes > 0 ? SharedContainer.usedLabel : SharedContainer.updatesLabel)
-                        .font(.callout)
-                        .foregroundStyle(Palette.onSurfaceVariant)
-                        .frame(minHeight: 28)
-                        .contentShape(Rectangle())
+            ZStack {
+                if model.hasMain { Color.clear.frame(height: 32) }
+                label
+            }
+            ZStack {
+                if model.hasMain { Color.clear.frame(height: 32) }
+                // What the other devices changed since this one last had the vault, or used (SPEC.md 6.26); a tap lists it.
+                if model.hasMain, model.newsCount > 0 || model.newsNotes > 0 || model.newsWaiting {
+                    Button { model.showNews() } label: {
+                        Text(model.newsCount > 0 ? SharedContainer.newsLabel(model.newsCount)
+                             : model.newsNotes > 0 ? SharedContainer.usedLabel : SharedContainer.updatesLabel)
+                            .font(.callout.weight(.medium))
+                            .foregroundStyle(Palette.review)
+                            .frame(minHeight: 32)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.press)
+                    .transition(.opacity)
                 }
-                .buttonStyle(.press)
-                .transition(.opacity)
             }
         }
     }

@@ -492,9 +492,11 @@ Unlock: Add vault takes its place (Apple devices and Android).
 - **Changes from the other devices**: under the unsynced label, while
   locked, when an automatic sync has said how many entries the other
   devices added or changed since this device last saved its vault, and how
-  many saves wait for review there (a member's edit, SPEC.md 6.26): a quiet
-  grey "1 change from your other devices" / "2 changes from your other
-  devices". Its own locked saves are not counted. The changes themselves
+  many saves wait for review there (a member's edit, SPEC.md 6.26): in the
+  unsynced label's amber, "1 change from your other devices" / "2 changes
+  from your other devices". The two lines keep fixed places above Get
+  (on a device with a vault of its own), so neither moves when the other
+  comes or goes. Its own locked saves are not counted. The changes themselves
   are already on this device (its inbox log), so the unlock needs no other
   device to have them. With nothing changed and logins used there, the
   line reads "Used on your other devices". A device that only met another

@@ -160,10 +160,17 @@ fun LockedHome(s: Screen.Home, state: UiState, a: DesktopActions) {
                     // This computer cannot keep a device key: say why, in place of Get.
                     problem != null -> Box(Modifier.widthIn(max = 480.dp)) { Warning(problem) }
                     state.hasMain -> {
-                        // Saves made while locked that have not joined the vault yet; a click lists them.
-                        if (state.unsynced > 0 && !usingGet) UnsyncedLabel(state.unsynced, a)
-                        // What the other devices changed since this computer last had the vault; a click unlocks.
-                        if (state.news != 0 && !usingGet) NewsLabel(state.news, a)
+                        // Two fixed places above Get, so neither line moves when the other comes or goes:
+                        // saves made while locked that have not joined the vault yet (a click lists them), then
+                        // what the other devices changed since this computer last had the vault (a click unlocks).
+                        if (!usingGet) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(Modifier.heightIn(min = 40.dp), contentAlignment = Alignment.Center) {
+                                if (state.unsynced > 0) UnsyncedLabel(state.unsynced, a)
+                            }
+                            Box(Modifier.heightIn(min = 40.dp), contentAlignment = Alignment.Center) {
+                                if (state.news != 0) NewsLabel(state.news, a)
+                            }
+                        }
                         GetRow(site, { site = it }, get, getClicked, getPress, showingResult, usingGet, a, state.getting, state.hasOwnVault)
                     }
                 }
@@ -234,7 +241,7 @@ fun LockedHome(s: Screen.Home, state: UiState, a: DesktopActions) {
 /** "2 changes from your other devices" (SPEC.md 6.26): quiet, under the unsynced label; a click lists them. */
 @Composable
 private fun NewsLabel(count: Int, a: DesktopActions) {
-    Small(newsLabel(count), { a.openNews() }, Modifier.testTag("news"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Small(newsLabel(count), { a.openNews() }, Modifier.testTag("news"), color = reviewAmber)
 }
 
 /** "3 unsynced changes" above the Get field, only while there are some. A click asks for the user check and opens the list. */

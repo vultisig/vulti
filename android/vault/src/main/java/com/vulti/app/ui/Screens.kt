@@ -796,10 +796,21 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, a: Actions,
                     exit = fadeOut(tween(200)) + shrinkVertically(tween(320))) {
                     Brand(Modifier.padding(bottom = 56.dp))
                 }
-                // Saves made while locked that have not joined the vault yet; a tap lists them.
-                AnimatedVisibility(unsynced > 0 && !usingGet, enter = fadeIn(tween(250)), exit = fadeOut(tween(200))) { UnsyncedLabel(unsynced, a) }
-                // What the other devices changed since this phone last had the vault; a tap unlocks to see it.
-                AnimatedVisibility(news != 0 && !usingGet, enter = fadeIn(tween(250)), exit = fadeOut(tween(200))) { NewsLabel(news, a) }
+                // Two fixed places above Get, so neither line moves when the other comes or goes:
+                // saves made while locked that have not joined the vault yet (a tap lists them), then
+                // what the other devices changed since this phone last had the vault (a tap unlocks to see it).
+                AnimatedVisibility(!usingGet,
+                    enter = fadeIn(tween(320)) + expandVertically(tween(320)),
+                    exit = fadeOut(tween(200)) + shrinkVertically(tween(320))) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.heightIn(min = 40.dp), contentAlignment = Alignment.Center) {
+                            androidx.compose.animation.AnimatedVisibility(unsynced > 0, enter = fadeIn(tween(250)), exit = fadeOut(tween(200))) { UnsyncedLabel(unsynced, a) }
+                        }
+                        Box(Modifier.heightIn(min = 40.dp), contentAlignment = Alignment.Center) {
+                            androidx.compose.animation.AnimatedVisibility(news != 0, enter = fadeIn(tween(250)), exit = fadeOut(tween(200))) { NewsLabel(news, a) }
+                        }
+                    }
+                }
                 Row(verticalAlignment = Alignment.Top) {
                     OutlinedTextField(
                         value = site,
@@ -1329,11 +1340,11 @@ private fun UnlockButtons(note: String?, a: Actions, addVault: Boolean = false, 
 
 // -------------------------------------------------------- unsynced changes
 
-/** "2 changes from your other devices" (SPEC.md 6.26): quiet, under the unsynced label; a tap lists them. */
+/** "2 changes from your other devices" (SPEC.md 6.26): under the unsynced label, in its gold; a tap lists them. */
 @Composable
 private fun NewsLabel(count: Int, a: Actions) {
-    TextButton(onClick = { a.openNews() }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)) {
-        Text(newsLabel(count), style = MaterialTheme.typography.bodyMedium)
+    TextButton(onClick = { a.openNews() }, colors = ButtonDefaults.textButtonColors(contentColor = reviewAmber)) {
+        Text(newsLabel(count), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
     }
 }
 
