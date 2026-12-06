@@ -775,11 +775,13 @@ Unlock: Add vault takes its place (Apple devices and Android).
 - **Lock** button. Auto-lock after the idle time in Settings; phones also
   lock when the app goes to the background, and the Mac when its screen
   locks, it sleeps, or another account is switched to. One exception on
-  phones: while Share with a phone runs (its code, "Share with <name>?",
-  the sending), leaving the app neither locks nor cancels it, so the code
-  can be copied and pasted in another app. A share that ends while the
-  app is away locks the phone then. iPhone gets about 30 s in the
-  background; after that iOS suspends the app until it comes back.
+  phones: in the middle of a pair, a share or a sync (unlock or setup
+  code, Add device, a second device, Share with a phone and "Share with
+  <name>?", a code ask, a sync moving data), leaving the app neither
+  locks nor cancels it, so a code can be copied and pasted in another
+  app. Auto-lock waits too, and locks only once it is over and the idle
+  time has passed. iPhone gets about 30 s in the background; after that
+  iOS suspends the app until it comes back.
 - An empty vault shows "Nothing here yet" on the Passwords side, and the
   floating **+**.
 - After an unlock with another device the list shows at once what this

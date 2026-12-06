@@ -187,11 +187,21 @@ final class AppModel: ObservableObject {
     /// Records or files are going over a link (`UnlockedDevice.syncing`): looked at on every
     /// change of the device's state and every 10 s; holds the screen on and auto-lock off.
     @Published private(set) var syncing = false
-    /// Share with a phone is running, from its code to its end: going to another
-    /// app (to paste the code there) neither locks nor cancels it.
+    /// Share with a phone is running, from its code to its end.
     var hostingShare = false
-    /// Went to the background while `hostingShare`: lock when the share ends, if still away.
-    var awayWhileSharing = false
+
+    /// In the middle of something another device may be part of: a pair
+    /// (unlock or setup code, Add device, a second device), a share, a code
+    /// ask, or a sync moving data. Leaving the app (to paste a code in
+    /// another one, say) neither locks nor cancels it, and auto-lock waits
+    /// until it is over.
+    var midFlow: Bool {
+        if hostingShare || syncing || codeAsk != nil || memberAsk != nil { return true }
+        switch screen {
+        case .setupQR, .showQR, .working, .hosting, .approve, .sharing, .shareAsk, .secondDevice: return true
+        default: return false
+        }
+    }
     @Published private(set) var lastSync: Date?
     @Published private(set) var keyStorage: KeyStorage = .secureEnclave
     @Published private(set) var deviceId: UInt8 = 0
@@ -1518,7 +1528,7 @@ final class AppModel: ObservableObject {
 
     private func checkIdle() {
         noteSyncing()
-        if device != nil, Date().timeIntervalSince(lastActivity) > Double(autoLockMinutes * 60) { lock() }
+        if device != nil, !midFlow, Date().timeIntervalSince(lastActivity) > Double(autoLockMinutes * 60) { lock() }
     }
 
     /// Phone: the app went to the background. Locks, and stops any flow
@@ -1526,16 +1536,12 @@ final class AppModel: ObservableObject {
     func backgrounded() {
         unsyncedList = nil
         newsList = nil
-        if device != nil, hostingShare {
-            awayWhileSharing = true
-            stopAutoSync()
-            return
-        }
-        if device != nil { lock() }
         stopAutoSync()
+        if midFlow { return }
+        if device != nil { lock() }
         switch screen {
-        case .scanning, .keyOpen, .hosting, .approve, .working, .setupQR, .showQR, .failed, .finished, .vaultName, .noSuchVault,
-             .sharing, .shareAsk, .emergencyOpen, .emergencyForm, .checkKey, .checkScan: done()
+        case .scanning, .keyOpen, .failed, .finished, .vaultName, .noSuchVault,
+             .emergencyOpen, .emergencyForm, .checkKey, .checkScan: done()
         default: break
         }
     }

@@ -12,7 +12,7 @@ struct VultiPhoneApp: App {
                 .background(ActivityWatcher { model.activity() })
         }
         .onChange(of: phase) { _, p in
-            // Phones lock when the app goes to the background.
+            // Phones lock when the app goes to the background, unless mid pair, share or sync (`AppModel.midFlow`).
             if p == .background { PhonePlatform.lockInBackground(model) }
             // Automatic sync runs only while the app is in the foreground.
             if p == .active { model.cameToForeground() }
@@ -50,11 +50,11 @@ enum PhonePlatform {
         endWhenNotSharing(model, task)
     }
 
-    /// Share with a phone waits while the user pastes its code in another app:
-    /// the background time iOS allows (about 30 s) goes to it.
+    /// A pair, share or sync waits while the user is in another app (pasting
+    /// a code there): the background time iOS allows (about 30 s) goes to it.
     @MainActor private static func endWhenNotSharing(_ model: AppModel, _ task: BackgroundTask) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-            if model.awayWhileSharing { endWhenNotSharing(model, task) } else { task.end() }
+            if model.midFlow { endWhenNotSharing(model, task) } else { task.end() }
         }
     }
 }

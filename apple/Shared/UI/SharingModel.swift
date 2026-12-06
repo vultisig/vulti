@@ -323,16 +323,11 @@ extension AppModel {
         }
     }
 
-    /// The share ended (shared, failed, Don't or Cancel). Ended while the phone
-    /// was in another app: it locks now, as it would have on leaving.
+    /// The share ended (shared, failed, Don't or Cancel).
     private func shareHostEnded(_ id: Int) {
         // Cancel, or another flow, already cleared it (`stopFlow`).
         guard id == flow else { return }
         hostingShare = false
-        guard awayWhileSharing else { return }
-        awayWhileSharing = false
-        if device != nil { lock() }
-        done()
     }
 
     private func askShare(_ name: String, _ id: Int) async throws -> Bool {

@@ -1868,16 +1868,26 @@ class Controller private constructor(context: Context) {
         private set
     @Volatile private var cancelRequested = false
     /** Set by VultiApp: some Vulti activity is started. */
-    /** Share with a phone is running, from its code to its end: leaving the app does not lock or cancel it. */
+    /** Share with a phone is running, from its code to its end. */
     @Volatile private var hostingShare = false
-    /** The app went to the background while [hostingShare]: lock when the share ends, if still away. */
-    @Volatile private var awayWhileSharing = false
+
+    /**
+     * In the middle of something another device may be part of: a pair (unlock or setup code, Add device,
+     * a second device), a share, a code ask, or a sync moving data. The screen stays on, leaving the app
+     * neither locks nor cancels it, and auto-lock waits until it is over.
+     */
+    fun midFlow(): Boolean {
+        if (running || hostingShare || syncing()) return true
+        val s = screen
+        return s is Screen.Busy || s is Screen.ShowCode || s is Screen.ShareCode || s is Screen.ShareAsk ||
+            (s is Screen.Sharing && s.end == com.vulti.app.ui.ShareEnd.RUNNING) ||
+            s is Screen.CodeAsk || s is Screen.MemberAsk || s == Screen.SecondDevice
+    }
 
     @Volatile var foreground = false
         set(v) {
             val was = field
             field = v
-            if (v) awayWhileSharing = false
             if (v != was) auto { if (v) it.start() else it.stop() }
         }
 
@@ -2725,10 +2735,6 @@ class Controller private constructor(context: Context) {
             }
             Log.i(TAG, "outcome: $outcome")
             onMain {
-                // Ended while the phone was in another app (the code pasted there): it locks now, as it would have on leaving.
-                val away = awayWhileSharing && !foreground
-                awayWhileSharing = false
-                if (away) { if (vault === v) lock(wait = false); return@onMain }
                 if (vault !== v) return@onMain
                 when (outcome) {
                     // The picture ends where it was: ticked, or red at its step.
@@ -3671,11 +3677,11 @@ class Controller private constructor(context: Context) {
         get() = prefs.getInt("auto_lock", 5)
         set(v) { prefs.edit().putInt("auto_lock", v).apply(); touch() }
 
-    /** Idle that long: locks, unless a sync is moving data (then it looks again in 30 s). */
+    /** Idle that long: locks, unless in the middle of a pair, share or sync ([midFlow]; then it looks again in 30 s). */
     private val autoLock = object : Runnable {
         override fun run() {
             if (vault == null) return
-            if (syncing()) main.postDelayed(this, 30_000L) else lock(wait = false)
+            if (midFlow()) main.postDelayed(this, 30_000L) else lock(wait = false)
         }
     }
 
@@ -3687,13 +3693,12 @@ class Controller private constructor(context: Context) {
 
     /** The app went to the background: phones lock, unlock attempts stop, Get results clear. */
     fun onBackground() {
-        // Share with a phone: the user may copy the code and paste it in another app, so the share (and the
-        // open vault under it) waits for them; it locks when they come back to nothing, or when it ends away.
-        if (vault != null && hostingShare) { awayWhileSharing = true; return }
+        // In the middle of a pair, a share or a sync (APP-UI.md "Screen stays on"): leaving the app, to paste
+        // a code in another one say, neither locks nor cancels it. Only auto-lock does, once it is over.
+        if (midFlow()) return
         if (vault != null) { if (!inSystemDialog) lock(wait = false); return }
         when (screen) {
-            Screen.Scan, Screen.KeyOpen, is Screen.ShowCode, is Screen.ShareCode, is Screen.ShareAsk -> cancel()
-            is Screen.Busy -> if (!runningSetup) cancel() // setup keeps running: the Mac waits for the other phone
+            Screen.Scan, Screen.KeyOpen -> cancel()
             Screen.VaultName, is Screen.NoVault, is Screen.Result, is Screen.OpenKey, is Screen.OpenPicture -> home() // nothing with a vault name or a key stays up
             // The key goes with the screen, except while Save to Files' "save as" dialog is in front.
             is Screen.EmergencyKeyCode, is Screen.KeyPicture, is Screen.CheckKey, is Screen.CheckPassphrase, Screen.AddVault ->
