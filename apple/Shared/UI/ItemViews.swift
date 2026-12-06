@@ -35,6 +35,35 @@ enum ItemLook {
 }
 
 /// Add (from + with a kind) and Edit (from the detail).
+/// A note's Text in the item form (the locked home's Add, a shared note's
+/// Edit): Markdown styled as it is typed, with the formatting bar, as on
+/// its own page ("Notes" in docs/APP-UI.md): under the text on iPhone,
+/// along the top on the Mac. No Picture: a locked save carries no files.
+private struct NoteTextBox: View {
+    let initial: String
+    @Binding var text: String
+    @StateObject private var editor = NoteEditorController()
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        VStack(spacing: 0) {
+            #if os(macOS)
+            NoteFormatBar(editor: editor).padding(.horizontal, 8).padding(.vertical, 4)
+            Divider()
+            #endif
+            NoteTextView(initial: initial, controller: editor).frame(height: 220)
+            #if os(iOS)
+            Divider()
+            NoteFormatBar(editor: editor).padding(.horizontal, 8).padding(.vertical, 4)
+            #endif
+        }
+        .onAppear {
+            editor.changed = { text = $0 }
+            editor.open = { openURL($0) }
+        }
+    }
+}
+
 struct ItemForm: View {
     @ObservedObject var model: AppModel
     let kind: ItemKind
@@ -116,7 +145,10 @@ struct ItemForm: View {
                     Section { ForEach(kind.fields, id: \.key) { fieldRow($0) } }
                 }
                 if isNote {
-                    TextField("Text", text: $notes, axis: .vertical).lineLimit(6...20)
+                    Section("Text") {
+                        NoteTextBox(initial: sharedNote?.notes ?? editing?.notes ?? "", text: $notes)
+                            .listRowInsets(EdgeInsets())
+                    }
                 } else {
                     TextField("Notes", text: $notes, axis: .vertical).lineLimit(3...6)
                 }

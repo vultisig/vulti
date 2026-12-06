@@ -1344,7 +1344,8 @@ extension NotePage {
 /// The formatting buttons: over the keyboard on iPhone, along the top on the Mac.
 struct NoteFormatBar: View {
     @ObservedObject var editor: NoteEditorController
-    var picture: () -> Void = {}
+    /// Nil: no Picture (the item form's note, whose locked save carries no files).
+    var picture: (() -> Void)? = nil
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -1360,7 +1361,7 @@ struct NoteFormatBar: View {
                 tool("Code", "chevron.left.forwardslash.chevron.right") { editor.code() }
                 tool("Link", "link", key: "k") { editor.link() }
                 tool("Table", "tablecells") { editor.table() }
-                tool("Picture", "photo") { picture() }
+                if let picture { tool("Picture", "photo") { picture() } }
             }
         }
     }

@@ -308,7 +308,7 @@ class FakeActions(initial: UiState) : DesktopActions {
     override fun openAddItem(kind: String) = note("openAddItem:$kind")
     override fun openAddItemLocked(kind: String) = note("openAddItemLocked:$kind")
     override fun saveLockedItem(kind: String, title: String, fields: Map<String, String>, notes: String) =
-        note("saveLockedItem:$kind:$title:${fields.toSortedMap()}")
+        note("saveLockedItem:$kind:$title:${fields.toSortedMap()}" + if (notes.isEmpty()) "" else ":$notes")
     override fun saveItem(id: String?, kind: String, title: String, fields: Map<String, String>, notes: String) =
         note("saveItem:$id:$kind:$title:${fields.toSortedMap()}")
     override fun saveItemPhotos(id: String?, kind: String, title: String, fields: Map<String, String>, notes: String,

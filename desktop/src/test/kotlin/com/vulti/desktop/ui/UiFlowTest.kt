@@ -5,6 +5,8 @@
 package com.vulti.desktop.ui
 
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -734,6 +736,21 @@ class UiFlowTest {
         mainClock.advanceTimeBy(300)
         assertTrue("saveLockedItem:card::{cvv=123}" in fake.calls, "${fake.calls}")
         assertTrue(fake.calls.none { it.startsWith("saveItem:") }, "${fake.calls}")
+    }
+
+    @Test
+    fun lockedNoteHasTheFormattingBar() = uiTest(Fixtures.locked.copy(hasOwnVault = true, screen = Screen.AddItemLocked("note")), height = 1200) { fake ->
+        onNodeWithTag("title").performTextInput("Gate")
+        // The note's own formatting bar, without Picture (a locked save carries no files).
+        onNodeWithTag("noteBar").assertExists()
+        onNodeWithText("Picture").assertDoesNotExist()
+        onNode(hasText("B") and hasAnyAncestor(hasTestTag("noteBar"))).performClick()
+        mainClock.advanceTimeBy(300)
+        onNodeWithTag("notes").performTextInput("code")
+        mainClock.advanceTimeBy(300)
+        onNodeWithTag("save").assertIsEnabled().performClick()
+        mainClock.advanceTimeBy(300)
+        assertTrue("saveLockedItem:note:Gate:{}:**code**" in fake.calls, "${fake.calls}")
     }
 
     @Test

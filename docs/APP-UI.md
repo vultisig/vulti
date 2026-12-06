@@ -1045,8 +1045,9 @@ only add an item, never change or delete one.
   `itemTitle`: "ANZ Visa •• 4242", "JP Passport AUS", "me@laptop"), and
   saving an older item drops the name it was given. A secure note opens its own page instead
   ("Notes" below), except from the locked home's **+**, where it is this
-  form (**Title** and **Text**; on Android, Text is the note editor with
-  its formatting bar under it, without Picture):
+  form (**Title** and **Text**; Text is the note editor with its
+  formatting bar, under it on iPhone and Android, along its top on the Mac
+  and the desktop, without Picture):
   - Card: Bank or issuer, Network (a menu: Visa, Mastercard, Amex,
     Discover, UnionPay, JCB, Diners Club; left at "—" the name reads it
     from the number), Cardholder, Number, Expiry (MM/YY), CVV, PIN
