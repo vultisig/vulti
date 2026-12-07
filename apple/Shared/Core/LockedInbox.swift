@@ -1112,6 +1112,7 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
                 return
             }
             main.rememberTailcat(hello["tc"] as? String, for: id)
+            main.fillTailcats(hello["tcs"])
             let dh = try await withTimeout(15) { try await ch.next("device_hello") }
             let session = KeptSession(channel: ch, timing: timing)
             let ok: Bool = lock.withLock {
@@ -1131,6 +1132,7 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
             let wanted = sync.take(dh)
             var first = sync.next(always: true) ?? [:]
             if let tc = tailcat?.address { first["tc"] = tc }
+            if let tcs = Tailcat.others(main.mainRoster()?.tcs ?? [:], me: r.device, peer: id) { first["tcs"] = tcs }
             let codes = CodePieces.shared.register(session)
             session.start(handle: { m in
                 if CodePieces.shared.handle(m, reply: { session.send($0) }) { return true }

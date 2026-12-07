@@ -596,6 +596,16 @@ final class UnlockedDevice: @unchecked Sendable {
         store.remember(tcs: [id: tc!], in: session.stored)
     }
 
+    /// Other devices' tailcat addresses another own device passed on
+    /// (`tcs`): only the ones not known here yet.
+    func fillTailcats(_ any: Any?) {
+        guard let store else { return }
+        let known = session.stored.tcs
+        let add = Tailcat.addresses(any).filter { known[$0.key] == nil }
+        guard !add.isEmpty else { return }
+        store.remember(tcs: add, in: session.stored)
+    }
+
     /// A device's name as this vault knows it.
     func name(of id: UInt8) -> String {
         lock.withLock { _state.contents.devices.first { $0.id == id }?.name }

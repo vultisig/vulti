@@ -192,6 +192,12 @@ tailcat.
   receiver takes a `tc` from any message of a session whose peer it has
   pinned, and ignores one that is not a string of 1 to 600 characters
   starting `tc`.
+  Beside its `tc`, each side also sends the vault's other devices'
+  addresses it knows, without its own and the peer's, as
+  `"tcs":{"<id>":"<address>"}`; the receiver keeps only the ones it has
+  none for (one from the device itself always wins). So every device
+  learns every address, not only those of the devices it reached itself,
+  and passes all of them on to members.
 - **Kept.** Each device keeps the others' addresses in the vault's slot
   as `"tcs":{"<id>":"<address>"}` beside `names` and `addrs`, and a copy
   beside the roster a locked device keeps for automatic sync. A newer

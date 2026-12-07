@@ -1464,16 +1464,20 @@ struct MemberAskSheet: View {
         let cur = model.memberAsk?.id == ask.id ? model.memberAsk! : ask
         let a = cur.ask
         VStack(alignment: .leading, spacing: 16) {
-            Text(a.theirs != nil && a.memberId.isEmpty ? "Send \(a.member) the 2FA code?"
-                 : a.agent != nil ? "\(a.member)'s agent asks for the 2FA code" : "\(a.member) asks for the 2FA code")
-                .font(.title2.weight(.semibold)).foregroundStyle(Palette.onSurface)
-            Text(a.host).font(.headline).foregroundStyle(Palette.primary)
-            Text("\(a.username.isEmpty ? "—" : a.username) · 2FA").font(.body).foregroundStyle(Palette.onSurfaceVariant)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(cur.phase == .sent ? "Sent to \(a.member)"
+                     : a.theirs != nil && a.memberId.isEmpty ? "Send \(a.member) the 2FA code?"
+                     : a.agent != nil ? "\(a.member)'s agent asks for the 2FA code" : "\(a.member) asks for the 2FA code")
+                    .font(.title3.weight(.semibold)).foregroundStyle(Palette.onSurface)
+                (Text(a.host).foregroundStyle(Palette.primary)
+                 + Text(a.username.isEmpty ? "" : " · \(a.username)").foregroundStyle(Palette.onSurfaceVariant))
+                    .font(.callout)
+            }
             switch cur.phase {
             case .sent:
-                Text("Code sent to \(a.member).").font(.callout).foregroundStyle(Palette.onSurface)
                 if let g = cur.given { SentCodes(given: g) }
-                Button("Done") { model.closeMemberAsk() }.frame(maxWidth: .infinity)
+                Button { model.closeMemberAsk() } label: { Text("Done").frame(maxWidth: .infinity) }
+                    .buttonStyle(.borderedProminent).controlSize(.large)
             case .otherDevice:
                 Text("Approve on your other device too.").font(.callout).foregroundStyle(Palette.onSurface)
                 Button("Done") { model.closeMemberAsk() }.frame(maxWidth: .infinity)
@@ -1507,16 +1511,14 @@ struct SentCodes: View {
     private func spaced(_ c: String) -> String { c.count == 6 ? "\(c.prefix(3)) \(c.suffix(3))" : c }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             Text(spaced(given.code))
-                .font(.largeTitle.monospaced().weight(.medium)).monospacedDigit()
+                .font(.system(size: 40, weight: .medium, design: .monospaced)).monospacedDigit()
                 .foregroundStyle(Palette.onSurface).textSelection(.enabled)
-            Text("\(given.left) s left").font(.callout).foregroundStyle(Palette.onSurfaceVariant)
-            if let next = given.next {
-                Text("Next: \(spaced(next))").font(.title3.monospaced()).monospacedDigit()
-                    .foregroundStyle(Palette.onSurfaceVariant).textSelection(.enabled)
-            }
+            Text(given.next.map { "\(given.left) s left · then \(spaced($0))" } ?? "\(given.left) s left")
+                .font(.footnote).monospacedDigit().foregroundStyle(Palette.onSurfaceVariant)
         }
+        .frame(maxWidth: .infinity, alignment: .center)
     }
 }
 

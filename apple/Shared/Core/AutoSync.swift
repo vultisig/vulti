@@ -251,6 +251,15 @@ extension SharedContainer {
         do { try saveRoster(device: r.device, roster: r.roster, tcs: all) } catch { Log.net("auto: tcs: \(error)") }
     }
 
+    /// A locked device: other devices' addresses another own device passed
+    /// on (`tcs`), only the ones not known here yet.
+    func fillTailcats(_ any: Any?) {
+        guard let r = mainRoster() else { return }
+        let add = Tailcat.addresses(any).filter { $0.key != r.device && r.roster[$0.key] != nil && r.tcs[$0.key] == nil }
+        guard !add.isEmpty else { return }
+        do { try saveRoster(device: r.device, roster: r.roster, tcs: r.tcs.merging(add) { old, _ in old }) } catch { Log.net("auto: tcs: \(error)") }
+    }
+
     /// The main vault's mark, or nil without a main vault.
     var mainMark: String? { vaultBytes().map(ShareOps.mark) }
 
@@ -1347,8 +1356,10 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
                 guard (try? hello.int("device")) == Int(id) else { ch.close(); return }
                 // Its tailcat address; ours goes in the first message we send after.
                 device.rememberTailcat(hello["tc"] as? String, for: id)
+                device.fillTailcats(hello["tcs"])
                 var mine: JSON = [:]
                 if let tc = tailcat?.address { mine["tc"] = tc }
+                if let tcs = Tailcat.others(stored.tcs.all, me: stored.deviceId, peer: id) { mine["tcs"] = tcs }
                 if hello["unlocked"] as? Bool == true {
                     // Already linked (an unlock, or the other side connected first).
                     guard !device.isLinked(to: id) else { ch.closeSoon(); return }
@@ -1950,10 +1961,12 @@ final class AutoSyncGuest: @unchecked Sendable {
             }
             var hello: JSON = ["t": "sync_hello", "mark": mark, "device": Int(me), "unlocked": true, "member": ""]
             if let tc = ctx.tailcat { hello["tc"] = tc }
+            if let tcs = Tailcat.others(unlocked.session.stored.tcs.all, me: me, peer: host) { hello["tcs"] = tcs }
             try ch.send(hello)
             let first = try await withTimeout(15) { try await ch.next { _ in true } }
             if first.t == "sync_none" { ch.closeSoon(); events(.synced); return }
             unlocked.rememberTailcat(first["tc"] as? String, for: host)
+            unlocked.fillTailcats(first["tcs"])
             ch.mailbox.putBack(first)
             unlocked.attachLink(channel: ch, peerId: host, peerName: unlocked.name(of: host), timing: timing)
             events(.linked)
@@ -1980,6 +1993,7 @@ final class AutoSyncGuest: @unchecked Sendable {
         sync.sent(items, done: done)
         var hello: JSON = ["t": "sync_hello", "mark": mark, "device": Int(me), "unlocked": false, "member": ""]
         if let tc = ctx.tailcat { hello["tc"] = tc }
+        if let tcs = Tailcat.others(main.mainRoster()?.tcs ?? [:], me: me, peer: host) { hello["tcs"] = tcs }
         var dh = main.inboxFields(items, done: done, ownKey: ctx.ownKey)
         dh["t"] = "device_hello"
         dh["key"] = Wire.b64(ctx.ownKey)
@@ -2034,6 +2048,7 @@ final class AutoSyncGuest: @unchecked Sendable {
                 if polling.value != true {
                     polling.value = true
                     main.rememberTailcat(m["tc"] as? String, for: host)
+                    main.fillTailcats(m["tcs"])
                     sync.poll(every: poll)
                 }
                 _ = await sync.handle(m)
@@ -2046,6 +2061,7 @@ final class AutoSyncGuest: @unchecked Sendable {
             case "device_package", "device_same":
                 // The host's tailcat address comes with its first answer.
                 main.rememberTailcat(m["tc"] as? String, for: host)
+                main.fillTailcats(m["tcs"])
                 // H took the saves before it answered (its own and the
                 // copies carried here): they are in the vault now.
                 let batch: [InboxEntry]? = moreLock.withLock {

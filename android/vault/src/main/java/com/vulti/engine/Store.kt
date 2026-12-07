@@ -929,6 +929,13 @@ class Slot internal constructor(
         if (t != s.tcs) save(s.with(tcs = t))
     }
 
+    /** Other devices' tailcat addresses another own device passed on (`tcs`): only the ones not known here yet. */
+    @Synchronized
+    fun fillTcs(tcs: Map<Int, String>) {
+        val s = state ?: return
+        setTcs(tcs.filterKeys { it !in s.tcs.keys })
+    }
+
     /** Recent of this slot's vault (APP-UI.md "Long lists"): entry id to when it was opened here. */
     fun recent(): Map<String, Long> = Recents.get(files, tag) ?: state?.recent ?: emptyMap()
 
@@ -2281,6 +2288,13 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         val r = files.loadMainRoster()?.let { MainRoster.fromBytes(it) } ?: return@synchronized
         if (deviceId !in r.roster.keys || r.tcs[deviceId] == tc) return@synchronized
         files.saveMainRoster(r.copy(tcs = r.tcs + (deviceId to tc)).toBytes())
+    }
+
+    /** A locked device: other devices' tailcat addresses another own device passed on (`tcs`), only the ones not known yet. */
+    fun fillMainTcs(tcs: Map<Int, String>) = synchronized(files) {
+        val r = files.loadMainRoster()?.let { MainRoster.fromBytes(it) } ?: return@synchronized
+        val add = tcs.filterKeys { it in r.roster.keys && it !in r.tcs.keys }
+        if (add.isNotEmpty()) files.saveMainRoster(r.copy(tcs = r.tcs + add).toBytes())
     }
 
     /** This device on tailcat, or null when the library is not there (APP-PROTOCOL.md "Over tailcat"). */

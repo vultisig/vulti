@@ -84,12 +84,17 @@ fun tailcatTest() {
     // ---- automatic sync over tailcat: the QR link ends, the two unlocked devices link by themselves ----
     a.link!!.bye()
     check(eventually { !a.link!!.linked && !b.link!!.linked }, "tailcat: (the QR link ended; both stay unlocked)")
+    // A forgets C's address: B, which knows it, passes it on when the two link.
+    a.vault!!.slot.let { s -> s.save(s.state!!.with(tcs = s.state!!.tcs - 3)) }
+    check(a.vault!!.slot.state!!.tcs[3] == null, "tailcat: (A's kept address for C removed)")
     val t3 = System.currentTimeMillis()
     a.auto.start(); b.auto.start()
     check(eventually(30_000) { a.liveAutoLinks().size == 1 && b.liveAutoLinks().size == 1 },
         "tailcat: automatic sync dials the kept address on port 47824 and the two link (${System.currentTimeMillis() - t3} ms)")
     check(a.liveAutoLinks().singleOrNull()?.peerId == 2 && b.liveAutoLinks().singleOrNull()?.peerId == 1,
         "tailcat: one link per pair of devices (A: ${a.liveAutoLinks().map { it.peerId }}, B: ${b.liveAutoLinks().map { it.peerId }})")
+    check(eventually(20_000) { a.vault!!.slot.state!!.tcs[3] == tcC },
+        "tailcat: own devices pass on the other devices' addresses they know: A learned C's from B, never having reached C")
     val e2 = b.vault!!.add("auto.example", "u", "aut0", "")
     check(eventually(20_000) { a.entry(e2.id)?.password == "aut0" }, "tailcat: the automatic link syncs")
     Thread.sleep(cfg.autoDialMs + 1_000)
@@ -97,12 +102,15 @@ fun tailcatTest() {
 
     // ---- a locked device: its inbox goes over the tunnel, a device package comes back ----
     c.biometrics()
+    c.store.mainRoster = MainRoster.fromBytes(c.store.mainRoster!!)!!.let { it.copy(tcs = it.tcs - 2) }.toBytes()
+    check(c.vaults.mainRoster()!!.tcs[2] == null, "tailcat: (locked C's kept address for B removed)")
     c.quick.saveLocked("locked.example", "c", "l0cked")
     c.auto.start()
     check(eventually(30_000) { c.store.devicePackage != null && c.store.inboxCount == 0 },
         "tailcat: the locked device dials the addresses it keeps beside its roster: package in, inbox out")
     check(eventually(20_000) { a.entries().any { it.host == "locked.example" } && b.entries().any { it.host == "locked.example" } },
         "tailcat: its locked save reached the unlocked devices")
+    check(c.vaults.mainRoster()!!.tcs[2] == tcB, "tailcat: a locked device learns an address it lacked from the device it reached")
     listOf(a, b, c).forEach { it.auto.stop() }
 
     // ---- sharing with a phone on another network: the share code carries the owner's address ----

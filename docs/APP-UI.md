@@ -443,12 +443,12 @@ Unlock: Add vault takes its place (Apple devices and Android).
   device is reachable.
 - **A member's ask** (every owner device, locked or unlocked; SPEC.md
   6.30): first and over any screen, like the 2FA ask, "<member> asks for
-  the 2FA code" (an agent: "<member>'s agent asks for the 2FA code"), the
-  site, "<username> · 2FA", and **Send code** and **Decline**. Send code:
-  the user check; unlocked, the code goes and the sheet says "Code sent
-  to <member>." with what went under it until **Done**: the current code,
-  the seconds it had left, and "Next: <code>" (the member gets both and
-  uses whichever is still good when typed in); locked, "Approve on your other device too." and the
+  the 2FA code" (an agent: "<member>'s agent asks for the 2FA code"),
+  "<site> · <username>" on one line, and **Send code** and **Decline**.
+  Send code: the user check; unlocked, the code goes and the title becomes
+  "Sent to <member>", with what went under it until **Done**: the current
+  code large, and one quiet line "<n> s left · then <next code>" (the
+  member gets both and uses whichever is still good when typed in); locked, "Approve on your other device too." and the
   vault's other devices on hand show "Send <member> the 2FA code?" with
   the same buttons, whose Send code sends it (and shows the code there).
   Answered on any device, the ask closes on every other one, including

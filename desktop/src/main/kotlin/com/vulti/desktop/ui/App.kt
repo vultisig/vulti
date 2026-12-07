@@ -340,24 +340,24 @@ private fun MemberAskOverlay(s: com.vulti.desktop.core.MemberAskState, a: Deskto
     Overlay({ if (s.status != null) a.dismissMemberAsk() }, width = 400.dp) {
     val ask = s.ask
     val who = if (ask.agent.isEmpty()) ask.member else "${ask.member}'s agent"
+    val sent = s.code
     Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 8.dp)) {
-        Text(if (s.second) "Send ${ask.member} the 2FA code?" else "$who asks for the 2FA code", style = MaterialTheme.typography.titleMedium)
-        Text(ask.host, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
-        Text("${ask.username.ifEmpty { DASH }} · 2FA", style = MaterialTheme.typography.titleMedium)
+        Text(when { sent != null -> "Sent to ${ask.member}"; s.second -> "Send ${ask.member} the 2FA code?"; else -> "$who asks for the 2FA code" },
+            style = MaterialTheme.typography.titleMedium)
+        Text(listOf(ask.host, ask.username).filter { it.isNotEmpty() }.joinToString(" · "),
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    s.status?.let {
+    if (sent != null) {
+        // What was sent: the current code, with the seconds it had left and the next one on one quiet line.
+        fun spaced(c: String) = if (c.length == 6) "${c.take(3)} ${c.drop(3)}" else c
+        Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) {
+            Text(spaced(sent.code), style = MaterialTheme.typography.headlineMedium, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+            Text(if (sent.next.isEmpty()) "${sent.left} s left" else "${sent.left} s left · then ${spaced(sent.next)}",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    } else s.status?.let {
         Text(it, Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-    // What was sent: the current code with the seconds it had left, and the next one.
-    s.code?.let { g ->
-        fun spaced(c: String) = if (c.length == 6) "${c.take(3)} ${c.drop(3)}" else c
-        Column(Modifier.padding(horizontal = 24.dp, vertical = 4.dp)) {
-            Text(spaced(g.code), style = MaterialTheme.typography.headlineMedium, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
-            Text("${g.left} s left", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("Next: ${spaced(g.next)}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
-        }
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.End) {
         if (s.status != null) Small("Done", { a.dismissMemberAsk() })

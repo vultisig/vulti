@@ -638,7 +638,8 @@ class AutoSync(
             if (gid != null && gid != state.deviceId) {
                 // An owner device: keep its tailcat address, and send ours with the first message after its sync_hello.
                 try { session.slot.setTc(gid, Tailcat.parse(sh["tc"])) } catch (_: Exception) {}
-                tc?.address()?.let { ch.addToNext(mapOf("tc" to it)) }
+                try { session.slot.fillTcs(Tailcat.parseAll(sh["tcs"])) } catch (_: Exception) {}
+                (tcField() + tcsField(state.tcs, state.deviceId, gid)).takeIf { it.isNotEmpty() }?.let { ch.addToNext(it) }
                 if (sh["unlocked"] == true) {
                     val token = Any()
                     if (!claim(gid, token)) { c.close(); return }
@@ -717,7 +718,8 @@ class AutoSync(
             lastWord(ch, q, mapOf("t" to "sync_none")); return
         }
         Tailcat.parse(sh["tc"])?.let { try { vaults.rememberMainTc(gid, it) } catch (_: Exception) {} }
-        tc?.address()?.let { ch.addToNext(mapOf("tc" to it)) }
+        try { vaults.fillMainTcs(Tailcat.parseAll(sh["tcs"]).filterKeys { it != myId }) } catch (_: Exception) {}
+        (tcField() + tcsField(mainTcs(), myId, gid)).takeIf { it.isNotEmpty() }?.let { ch.addToNext(it) }
         val token = Any()
         val mine = sessions.putIfAbsent(gid, token) == null
         try {
@@ -2041,10 +2043,12 @@ class AutoSync(
             if (gen != generation) return
 
             if (asOwner && unlocked != null) {
-                ch.send(mapOf("t" to "sync_hello", "mark" to vaultMark(ownVault!!), "device" to myId, "unlocked" to true, "member" to "") + tcField())
+                ch.send(mapOf("t" to "sync_hello", "mark" to vaultMark(ownVault!!), "device" to myId, "unlocked" to true, "member" to "") + tcField() +
+                    tcsField(unlocked.slot.state?.tcs ?: emptyMap(), myId!!, hostId))
                 val first = firstInner(ch, q) ?: return
                 if (first.type == "sync_none") return
                 try { unlocked.slot.setTc(hostId, Tailcat.parse(first["tc"])) } catch (_: Exception) {}
+                try { unlocked.slot.fillTcs(Tailcat.parseAll(first["tcs"])) } catch (_: Exception) {}
                 val t = token!!
                 val hid = hostId
                 lateinit var l: Link
@@ -2112,6 +2116,20 @@ class AutoSync(
     private fun tcField(): Map<String, Any?> = tc?.address()?.let { mapOf("tc" to it) } ?: emptyMap()
 
     /**
+     * To another own device: the vault's other devices' tailcat addresses this
+     * device knows (`tcs`, without [me] and [peer]), so each device learns
+     * every one, not only of the devices it reached itself, and passes all of
+     * them on to members.
+     */
+    private fun tcsField(known: Map<Int, String>, me: Int, peer: Int): Map<String, Any?> {
+        val others = known.filterKeys { it != me && it != peer }
+        return if (others.isEmpty()) emptyMap() else mapOf("tcs" to Tailcat.wire(others))
+    }
+
+    /** A locked device: the copy of the other devices' tailcat addresses, beside the main vault's roster. */
+    private fun mainTcs(): Map<Int, String> = vaults.mainRoster()?.let { r -> r.tcs.filterKeys { it in r.roster.keys } } ?: emptyMap()
+
+    /**
      * To a member, on the first message after its `sync_hello`: this
      * device's tailcat address (`tc`) and the vault's other devices' as this
      * device knows them ([known], by roster id: `tcs`), so a member on
@@ -2136,7 +2154,7 @@ class AutoSync(
         private var ticks = 0
 
         override fun begin() {
-            send(mapOf("t" to "sync_hello", "mark" to vaultMark(main), "device" to myId, "unlocked" to false, "member" to "") + tcField())
+            send(mapOf("t" to "sync_hello", "mark" to vaultMark(main), "device" to myId, "unlocked" to false, "member" to "") + tcField() + tcsField(mainTcs(), myId, hostId))
             // The same as this side's first `inbox`, so the carrier knows what the host now has.
             val (ids, first) = carrier.first()
             sentIds = ids
@@ -2207,6 +2225,7 @@ class AutoSync(
         override fun handle(m: JsonObject) {
             // The host's tailcat address comes on its first message: kept beside the main vault's roster.
             Tailcat.parse(m["tc"])?.let { try { vaults.rememberMainTc(hostId, it) } catch (_: Exception) {} }
+            if (m["tcs"] != null) try { vaults.fillMainTcs(Tailcat.parseAll(m["tcs"]).filterKeys { it != myId }) } catch (_: Exception) {}
             if (records.handle(m) || boxes.handle(m)) return
             when (m.type) {
                 "inbox" -> {

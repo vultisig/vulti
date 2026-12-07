@@ -141,6 +141,15 @@ enum Tailcat {
     static func wire(_ m: [UInt8: String]) -> [String: String] {
         Dictionary(uniqueKeysWithValues: m.map { (String($0.key), $0.value) })
     }
+
+    /// To another own device: the vault's other devices' addresses this
+    /// device knows (`tcs`, without `me` and `peer`), so each device learns
+    /// every one, not only of the devices it reached itself, and passes all
+    /// of them on to members. Nil when there is none.
+    static func others(_ known: [UInt8: String], me: UInt8, peer: UInt8) -> [String: String]? {
+        let o = known.filter { $0.key != me && $0.key != peer }
+        return o.isEmpty ? nil : wire(o)
+    }
 }
 
 /// The other devices' tailcat addresses, by id. Kept inside the vault's

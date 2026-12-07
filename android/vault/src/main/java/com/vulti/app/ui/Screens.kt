@@ -1012,23 +1012,23 @@ private fun CodeAskScreen(s: Screen.CodeAsk, a: Actions) = CenteredPage {
 private fun MemberAskScreen(s: Screen.MemberAsk, a: Actions) = CenteredPage {
     val ask = s.ask
     val who = if (ask.agent.isEmpty()) ask.member else "${ask.member}'s agent"
-    Text(if (s.second) "Send ${ask.member} the 2FA code?" else "$who asks for the 2FA code",
+    val sent = s.code
+    Text(when { sent != null -> "Sent to ${ask.member}"; s.second -> "Send ${ask.member} the 2FA code?"; else -> "$who asks for the 2FA code" },
         style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-    Spacer(Modifier.height(12.dp))
-    Text(ask.host, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
-    Text(listOf(ask.username, "2FA").filter { it.isNotEmpty() }.joinToString(" · "),
-        style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Spacer(Modifier.height(4.dp))
+    Text(listOf(ask.host, ask.username).filter { it.isNotEmpty() }.joinToString(" · "),
+        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
     Spacer(Modifier.height(24.dp))
     val status = s.status
-    if (status != null) {
+    if (sent != null) {
+        // What was sent: the current code, with the seconds it had left and the next one on one quiet line.
+        Text(spacedCode(sent.code), style = MaterialTheme.typography.displaySmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+        Text(if (sent.next.isEmpty()) "${sent.left} s left" else "${sent.left} s left · then ${spacedCode(sent.next)}",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(24.dp))
+        Primary("Done", { a.home() })
+    } else if (status != null) {
         Hint(status)
-        // What was sent: the current code with the seconds it had left, and the next one.
-        s.code?.let { g ->
-            Text(spacedCode(g.code), style = MaterialTheme.typography.displaySmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
-            Text("${g.left} s left", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("Next: ${spacedCode(g.next)}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
-        }
         Spacer(Modifier.height(16.dp))
         Secondary("Done", { a.home() })
     } else {
