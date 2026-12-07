@@ -674,6 +674,8 @@ fun autoSyncTest(net: LocalNet) {
 
     // ---- a member asks for a code (SPEC.md 6.30) ----
     val askTotp = parseOtpauth("otpauth://totp/Asked:ask?secret=JBSWY3DPEHPK3PXP&issuer=Asked")
+    check(codeToSend(askTotp, 1_000_000_047L) == GivenCode(totpCode(askTotp, 1_000_000_047uL).code, totpCode(askTotp, 1_000_000_050uL).code,
+        1_000_000_050L, 30L, 3L), "ask: Send code gives the current code, the next one and the seconds left")
     val asked = a.vault!!.add("asked.example", "ask", "4sked", "", totp = askTotp)
     val unshared = a.vault!!.add("private.example", "p", "pr1v", "", totp = askTotp)
     a.vault!!.setShared(asked, true)
@@ -697,8 +699,13 @@ fun autoSyncTest(net: LocalNet) {
 
     val ask2 = m.auto.askCode("asked.example", "ask")!!
     check(ask2 != ask1 && eventually { listOf(a, b).all { d -> d.codeAsks.any { it.id == ask2 } } }, "ask: a new ask after the answer, on both phones")
+    a.auto.stop() // A is away (in the background) when B answers
     check(b.auto.declineAsk(ask2) && eventually { m.auto.myAsk(ask2)?.state == MyAsk.State.DECLINED }, "ask: B's Decline reaches M")
-    check(eventually { ask2 in a.asksDone }, "ask: and the ask leaves A")
+    Thread.sleep(500)
+    check(ask2 !in a.asksDone, "ask: A, away, has not heard yet")
+    a.auto.start()
+    check(eventually { ask2 in a.asksDone } && a.auto.memberAsks().none { it.id == ask2 },
+        "ask: back, A gets code_ask_done again and the ask leaves A")
 
     val stray = m.auto.askCode("private.example", "p")!!
     Thread.sleep(1_000)

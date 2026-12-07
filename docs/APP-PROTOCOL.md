@@ -2382,17 +2382,23 @@ for one from vulti-agent), **Send code** and **Decline**.
   same: the first Send code there sends the piece, the second makes the
   code. So a locked owner always needs two of their devices.
 
-The device that made the code sends `{"t":"code_give","id":"<id>","code":"<digits>","until":<Unix seconds>,"period":<seconds>,"next":"<digits>"}`
-(`next`, the following period's code, good until `until + period`, only
-with under 5 seconds left) on
+The device that made the code sends `{"t":"code_give","id":"<id>","code":"<digits>","until":<Unix seconds>,"period":<seconds>,"next":"<digits>"}`:
+the current code, the end of its period, and always `next`, the
+following period's code, good until `until + period`. The member shows
+both and uses the one still good when it is typed in. (An older device
+sent `next` only with under 5 seconds left.) It goes on
 the member session that holds the ask, and records `code_given` (site,
 the member's name) in the activity log. It also sends
 `{"t":"code_ask_done","id":"<id>","code","until","period","next"}` on every session
-and link with the vault's own devices; a device that gets it and holds a
+and link with the vault's own devices, and again on each such session or
+link that opens within 2 minutes (the ask's lifetime), so a device that
+was in the background drops it too; a device that gets it and holds a
 session with that member for the ask sends the member the same
-`code_give`, and every device drops the ask and its prompt. **Decline**
+`code_give`, and every device drops the ask and its prompt (taking the
+same `code_ask_done` again changes nothing). **Decline**
 sends `{"t":"code_declined","id":"<id>"}` to the member, and
-`code_ask_done` with `"declined":true` to the vault's devices.
+`code_ask_done` with `"declined":true` to the vault's devices, sent again
+the same way.
 
 **The member** takes the first `code_give` or `code_declined` for an open
 ask and ignores the rest; it sends `{"t":"code_ask_end","id"}` on its other

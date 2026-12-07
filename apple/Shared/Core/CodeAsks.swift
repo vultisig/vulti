@@ -32,8 +32,6 @@ final class CodeAsks: @unchecked Sendable {
     static let lifetime: TimeInterval = 120
     /// Asks taken per member in an hour.
     static let perHour = 10
-    /// `next` goes with a code only with under this many seconds left.
-    static let nextUnder: UInt64 = 5
     /// How long a login found with `ownerCode` may be asked for from the browser.
     static let askableFor: TimeInterval = 600
 
@@ -87,13 +85,15 @@ final class CodeAsks: @unchecked Sendable {
         case expired
     }
 
-    /// An ask's state now, with the code and its whole seconds left once given.
+    /// An ask's state now, with the code and its whole seconds left once
+    /// given, and while that is the current one, the next period's code.
     struct Status: Equatable, Sendable {
         let state: State
         let code: String?
         let remaining: Int?
         let host: String
         let username: String
+        var next: String? = nil
     }
 
     private struct Mine {
@@ -193,12 +193,12 @@ final class CodeAsks: @unchecked Sendable {
 
     func status(_ id: String, now: Date = Date()) -> Status? {
         guard let m = lock.withLock({ mine[id] }) else { return nil }
-        func s(_ st: State, _ code: String? = nil, _ left: Int? = nil) -> Status {
-            Status(state: st, code: code, remaining: left, host: m.host, username: m.username)
+        func s(_ st: State, _ code: String? = nil, _ left: Int? = nil, next: String? = nil) -> Status {
+            Status(state: st, code: code, remaining: left, host: m.host, username: m.username, next: next)
         }
         if m.declined { return s(.declined) }
         if let code = m.code, let until = m.until {
-            if now < until { return s(.given, code, max(1, Int(until.timeIntervalSince(now).rounded(.up)))) }
+            if now < until { return s(.given, code, max(1, Int(until.timeIntervalSince(now).rounded(.up))), next: m.next) }
             if let next = m.next, now < until.addingTimeInterval(m.period) {
                 return s(.given, next, max(1, Int(until.addingTimeInterval(m.period).timeIntervalSince(now).rounded(.up))))
             }
@@ -458,15 +458,24 @@ final class CodeAsks: @unchecked Sendable {
         lock.withLock { (holders[id] ?? []).compactMap { ownerSessions[$0]?.peer }.filter { $0.isOpen() } }
     }
 
-    /// The code for `t` now: the current code, the end of its period, and
-    /// the next one with under 5 seconds left.
+    /// What Send code gives for `t` now: the current code, the end of its
+    /// period, and always the next period's code, so the member (or its
+    /// agent) picks the one that will still be good when it is typed in.
     static func answer(_ t: Totp, now: Date = Date()) -> JSON? {
         let secs = UInt64(max(0, now.timeIntervalSince1970))
         guard !t.isPiece, !t.secret.isEmpty, let c = try? totpCode(totp: t, unixSeconds: secs) else { return nil }
         let until = secs + UInt64(c.secondsRemaining)
         var j: JSON = ["code": c.code, "until": Int(until), "period": Int(t.period)]
-        if UInt64(c.secondsRemaining) < nextUnder, let n = try? totpCode(totp: t, unixSeconds: until) { j["next"] = n.code }
+        if let n = try? totpCode(totp: t, unixSeconds: until) { j["next"] = n.code }
         return j
+    }
+
+    /// What Send code gave: the current code, the next, and the seconds the
+    /// current one had left (the owner's sheet shows them).
+    struct Given: Equatable, Sendable {
+        let code: String
+        let next: String?
+        let left: Int
     }
 
     /// Send code with the whole code `t` (an unlocked device's, one kept on
@@ -474,9 +483,14 @@ final class CodeAsks: @unchecked Sendable {
     /// session holding the ask, `code_ask_done` to the vault's own devices,
     /// and `code_given` in the activity log. False: the ask is gone, or no code.
     @discardableResult func give(_ id: String, totp t: Totp, now: Date = Date()) -> Bool {
-        guard let a = Self.answer(t, now: now) else { return false }
+        giveCode(id, totp: t, now: now) != nil
+    }
+
+    /// `give`, returning what was sent (nil: nothing went).
+    @discardableResult func giveCode(_ id: String, totp t: Totp, now: Date = Date()) -> Given? {
+        guard let a = Self.answer(t, now: now) else { return nil }
         let p: Pending? = lock.withLock { prune(now); return pending[id] }
-        guard let p else { return false }
+        guard let p else { return nil }
         let to = holderPeers(id)
         var give = a
         give["t"] = "code_give"
@@ -486,12 +500,13 @@ final class CodeAsks: @unchecked Sendable {
         var done = a
         done["t"] = "code_ask_done"
         done["id"] = id
-        pieces.broadcast(done)
+        pieces.broadcastDone(done, id: id)
         _ = lock.withLock { drop(id) }
         settle(p)
         lock.withLock { recorder }?(p.host, p.member)
         changed()
-        return true
+        guard let code = a["code"] as? String, let until = a["until"] as? Int else { return nil }
+        return Given(code: code, next: a["next"] as? String, left: max(0, until - Int(now.timeIntervalSince1970)))
     }
 
     /// A locked device's Send code: its own piece goes to the vault's other
@@ -514,7 +529,7 @@ final class CodeAsks: @unchecked Sendable {
         guard let p else { return }
         for s in holderPeers(id) { s.send(["t": "code_declined", "id": id]) }
         lock.withLock { keepAnswer(p, ["t": "code_declined", "id": id]) }
-        pieces.broadcast(["t": "code_ask_done", "id": id, "declined": true])
+        pieces.broadcastDone(["t": "code_ask_done", "id": id, "declined": true], id: id)
         _ = lock.withLock { drop(id) }
         settle(p)
         changed()

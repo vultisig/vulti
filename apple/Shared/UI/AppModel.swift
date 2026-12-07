@@ -440,6 +440,8 @@ final class AppModel: ObservableObject {
         enum Phase: Equatable { case waiting, sending, sent, otherDevice, noCode }
         var ask: CodeAsks.Pending
         var phase: Phase = .waiting
+        /// What was sent from here (`.sent`): the sheet shows it under "Code sent".
+        var given: CodeAsks.Given?
         var id: String { ask.id }
     }
     @Published var memberAsk: MemberAsk?
@@ -554,8 +556,8 @@ final class AppModel: ObservableObject {
                 let e = device.state.contents.entries.first {
                     $0.isLive && $0.username == ask.username && $0.host == ask.host && $0.totp != nil
                 }
-                if let t = e?.totp, !t.isPiece, CodeAsks.shared.give(ask.id, totp: t) {
-                    if memberAsk?.id == ask.id { memberAsk?.phase = .sent }
+                if let t = e?.totp, !t.isPiece, let sent = CodeAsks.shared.giveCode(ask.id, totp: t) {
+                    if memberAsk?.id == ask.id { memberAsk?.phase = .sent; memberAsk?.given = sent }
                 } else if memberAsk?.id == ask.id { memberAsk?.phase = .noCode }
                 return
             }
@@ -566,8 +568,8 @@ final class AppModel: ObservableObject {
             if t.isPiece {
                 CodeAsks.shared.sendPiece(ask.id, piece: t)
                 if memberAsk?.id == ask.id { memberAsk?.phase = .otherDevice }
-            } else if CodeAsks.shared.give(ask.id, totp: t) {
-                if memberAsk?.id == ask.id { memberAsk?.phase = .sent }
+            } else if let sent = CodeAsks.shared.giveCode(ask.id, totp: t) {
+                if memberAsk?.id == ask.id { memberAsk?.phase = .sent; memberAsk?.given = sent }
             } else {
                 memberAsk?.phase = .noCode
             }

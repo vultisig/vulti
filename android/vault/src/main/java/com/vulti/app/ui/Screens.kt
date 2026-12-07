@@ -1022,6 +1022,13 @@ private fun MemberAskScreen(s: Screen.MemberAsk, a: Actions) = CenteredPage {
     val status = s.status
     if (status != null) {
         Hint(status)
+        // What was sent: the current code with the seconds it had left, and the next one.
+        s.code?.let { g ->
+            Text(spacedCode(g.code), style = MaterialTheme.typography.displaySmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+            Text("${g.left} s left", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Next: ${spacedCode(g.next)}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+        }
         Spacer(Modifier.height(16.dp))
         Secondary("Done", { a.home() })
     } else {
@@ -1030,6 +1037,9 @@ private fun MemberAskScreen(s: Screen.MemberAsk, a: Actions) = CenteredPage {
         Secondary("Decline", { a.declineAsk(ask.id) })
     }
 }
+
+/** A six-digit code as "123 456"; others as they are. */
+private fun spacedCode(c: String) = if (c.length == 6) "${c.take(3)} ${c.drop(3)}" else c
 
 /** A file found by Get while locked: its name only. Opening it needs a full unlock. */
 /** A login Get found, as a card: its site, then username, password, notes and 2FA code with Copy. */
@@ -1195,12 +1205,17 @@ private fun OwnerCodeRow(c: FoundLogin, a: Actions) {
         Spacer(Modifier.height(2.dp))
         val state = ask?.state
         when {
-            current != null -> Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(current.first.chunked(3).joinToString(" "), style = MaterialTheme.typography.headlineMedium)
-                Spacer(Modifier.width(12.dp))
-                Text("${current.second}s", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.weight(1f))
-                TextButton({ a.copy(current.first, true) }) { Text("Copy") }
+            current != null -> Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(current.first.chunked(3).joinToString(" "), style = MaterialTheme.typography.headlineMedium)
+                    Spacer(Modifier.width(12.dp))
+                    Text("${current.second}s", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.weight(1f))
+                    TextButton({ a.copy(current.first, true) }) { Text("Copy") }
+                }
+                // Sent with it: the one after, for when this one runs out before it is typed.
+                ask?.following(nowSec)?.let { Text("Next: ${it.chunked(3).joinToString(" ")}", style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             askId != null && state == com.vulti.engine.MyAsk.State.ASKING -> Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)

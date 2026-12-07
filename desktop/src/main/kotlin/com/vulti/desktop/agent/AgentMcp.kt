@@ -53,8 +53,13 @@ class AgentMcp(private val agent: RemoteAgent, private val version: String = age
         val now = System.currentTimeMillis() / 1000
         return when (a.state) {
             MyAsk.State.GIVEN -> a.current(now)?.let { (code, left) ->
-                Json.write(mapOf("code" to code, "remaining" to left, "username" to a.username,
-                    "note" to "Type it now: it expires in $left seconds. If it expires first, call vulti_need_code again."))
+                val next = a.following(now)
+                Json.write(mapOf("code" to code, "remaining" to left, "username" to a.username) +
+                    (if (next != null) mapOf("next" to next, "next_valid_for" to left + a.period) else emptyMap()) +
+                    mapOf("note" to if (next != null)
+                        "code is good for $left more seconds; next takes over after that and is good for ${a.period} seconds more. " +
+                            "Type code if you can enter it in time, otherwise type next once code has expired. If both expire, call vulti_need_code again."
+                        else "Type it now: it expires in $left seconds. If it expires first, call vulti_need_code again."))
             } ?: "The owner sent the code, but it expired before you read it. Call vulti_need_code again when the site's code field is showing."
             MyAsk.State.DECLINED -> "The owner declined to send the code for $site. Do not ask again unless they tell you to."
             else -> "No answer from the owner's devices (Vulti may not be open on any of them). $inChat"

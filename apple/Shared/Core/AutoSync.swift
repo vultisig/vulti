@@ -2443,6 +2443,19 @@ final class CodePieces: @unchecked Sendable {
         return !open.isEmpty
     }
 
+    /// `code_ask_done` for a member's ask `id`: on every session open now,
+    /// and again on each that opens while the ask could still be waiting
+    /// somewhere (`CodeAsks.lifetime`), so a device that was in the
+    /// background or away closes the ask when Vulti opens there.
+    func broadcastDone(_ m: JSON, id: String) {
+        lock.withLock { askDone[id] = (m, Date()) }
+        broadcast(m)
+    }
+
+    /// `code_ask_done` messages sent from here, by ask id, sent again on
+    /// each session that opens (`broadcastDone`).
+    private var askDone: [String: (m: JSON, at: Date)] = [:]
+
     /// Where this device's roster id and the other devices' come from (the
     /// main vault's roster, kept beside it). Without it, a piece sent waits
     /// for any one acknowledgement, and an acknowledgement names no device.
@@ -2471,7 +2484,8 @@ final class CodePieces: @unchecked Sendable {
     func opened(_ id: UUID) {
         let (peer, waiting): (Peer?, [JSON]) = lock.withLock {
             dropOld(Date())
-            return (sessions[id], pending.values.sorted { $0.at < $1.at }.map(\.m))
+            let done = askDone.values.sorted { $0.at < $1.at }.map(\.m)
+            return (sessions[id], pending.values.sorted { $0.at < $1.at }.map(\.m) + done)
         }
         guard let peer, peer.isOpen() else { return }
         for m in waiting { peer.send(m) }
@@ -2480,6 +2494,7 @@ final class CodePieces: @unchecked Sendable {
     /// Under `lock`.
     private func dropOld(_ now: Date) {
         pending = pending.filter { now.timeIntervalSince($0.value.at) < Self.keepFor }
+        askDone = askDone.filter { now.timeIntervalSince($0.value.at) < CodeAsks.lifetime }
     }
 
     /// How many sent pieces some device has not yet shown (the harness).

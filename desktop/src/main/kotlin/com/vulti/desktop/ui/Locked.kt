@@ -846,12 +846,17 @@ private fun OwnerCodeAsk(c: FoundLogin, a: DesktopActions) {
     Column(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 10.dp)) {
         Text("One-time code", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         when {
-            current != null -> Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(current.first.chunked(3).joinToString(" "), style = MaterialTheme.typography.headlineMedium)
-                Spacer(Modifier.width(12.dp))
-                Text("${current.second}s", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.weight(1f))
-                Small("Copy", { a.copy(current.first, true) })
+            current != null -> Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(current.first.chunked(3).joinToString(" "), style = MaterialTheme.typography.headlineMedium)
+                    Spacer(Modifier.width(12.dp))
+                    Text("${current.second}s", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.weight(1f))
+                    Small("Copy", { a.copy(current.first, true) })
+                }
+                // Sent with it: the one after, for when this one runs out before it is typed.
+                ask?.following(nowSec)?.let { Text("Next: ${it.chunked(3).joinToString(" ")}", style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             askId != null && state == com.vulti.engine.MyAsk.State.ASKING -> Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)

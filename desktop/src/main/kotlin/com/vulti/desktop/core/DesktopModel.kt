@@ -2268,7 +2268,9 @@ class DesktopModel(
         override fun onCodeAskPiece(ask: com.vulti.engine.MemberAsk, piece: Totp) = onMain { asksHere[ask.id] = ask; nextAsk() }
         override fun onCodeAskDone(id: String) = onMain {
             asksHere.remove(id); askSent.remove(id)
-            if (memberAsk?.ask?.id == id && memberAsk?.status == null) { memberAsk = null; nextAsk() }
+            // Answered on another device: it closes here, also after this device sent its piece.
+            // Only the device that sent the code keeps it on screen until Done.
+            if (memberAsk?.ask?.id == id && memberAsk?.code == null) { memberAsk = null; nextAsk() }
         }
         override fun onCodeAnswer(ask: com.vulti.engine.MyAsk) = onMain { publish() }
         /** A member: "Updated <time>", whether or not anything changed. */
@@ -4356,9 +4358,9 @@ class DesktopModel(
         val shown = memberAsk ?: return@onMain
         val ask = shown.ask
         val id = ask.id
-        fun done(status: String, answered: Boolean) = onMain {
+        fun done(status: String, answered: Boolean, code: com.vulti.engine.GivenCode? = null) = onMain {
             if (answered) asksHere.remove(id)
-            if (memberAsk?.ask?.id == id) { memberAsk = MemberAskState(ask, shown.second, status); publish() }
+            if (memberAsk?.ask?.id == id) { memberAsk = MemberAskState(ask, shown.second, status, code); publish() }
         }
         val v = vault
         approve("Send ${ask.member} the code for ${ask.host}", null) {
@@ -4366,22 +4368,22 @@ class DesktopModel(
                 val t = v.contents.entries.firstOrNull {
                     !it.deleted && it.username == ask.username && it.totp != null && siteToHost(it.host) == ask.host
                 }?.totp
-                val ok = t != null && autoSync.giveCodeOf(id, t)
-                done(if (ok) "Code sent to ${ask.member}." else "No code here for this login.", ok)
+                val sent = t?.let { autoSync.giveCodeOf(id, it) }
+                done(if (sent != null) "Code sent to ${ask.member}." else "No code here for this login.", sent != null, sent)
                 return@approve
             }
             val theirs = autoSync.askPiece(id)
             if (theirs != null) {
                 val t = try { quick.codeWith(ask.host, ask.username, theirs) } catch (e: Exception) { warn("ask code", e); null }
-                val ok = t != null && autoSync.giveCodeOf(id, t)
-                done(if (ok) "Code sent to ${ask.member}." else "No code here for this login.", ok)
+                val sent = t?.let { autoSync.giveCodeOf(id, it) }
+                done(if (sent != null) "Code sent to ${ask.member}." else "No code here for this login.", sent != null, sent)
                 return@approve
             }
             val mine = try { quick.lookup(ask.host).firstOrNull { it.username == ask.username && it.totp?.secret?.isNotEmpty() == true }?.totp }
                 catch (e: Exception) { warn("ask code", e); null }
             when {
                 mine == null -> done("No code here for this login.", false)
-                mine.piece.toInt() == 0 -> { val ok = autoSync.giveCodeOf(id, mine); done(if (ok) "Code sent to ${ask.member}." else "No code here for this login.", ok) }
+                mine.piece.toInt() == 0 -> { val sent = autoSync.giveCodeOf(id, mine); done(if (sent != null) "Code sent to ${ask.member}." else "No code here for this login.", sent != null, sent) }
                 else -> {
                     val sent = autoSync.sendAskPiece(id, mine)
                     onMain { if (sent) askSent.add(id) }

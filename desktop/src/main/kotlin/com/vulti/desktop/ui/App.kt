@@ -349,6 +349,16 @@ private fun MemberAskOverlay(s: com.vulti.desktop.core.MemberAskState, a: Deskto
         Text(it, Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+    // What was sent: the current code with the seconds it had left, and the next one.
+    s.code?.let { g ->
+        fun spaced(c: String) = if (c.length == 6) "${c.take(3)} ${c.drop(3)}" else c
+        Column(Modifier.padding(horizontal = 24.dp, vertical = 4.dp)) {
+            Text(spaced(g.code), style = MaterialTheme.typography.headlineMedium, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+            Text("${g.left} s left", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Next: ${spaced(g.next)}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+        }
+    }
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.End) {
         if (s.status != null) Small("Done", { a.dismissMemberAsk() })
         else { Small("Decline", { a.declineAsk() }); Small("Send code", { a.sendAskCode() }) }

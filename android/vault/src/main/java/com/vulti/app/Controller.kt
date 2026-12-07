@@ -131,7 +131,9 @@ sealed class Screen {
      * Decline. [second]: another device of the vault approved first and sent
      * its piece. [status]: what Send code did ("Code sent to …").
      */
-    data class MemberAsk(val ask: com.vulti.engine.MemberAsk, val second: Boolean = false, val status: String? = null) : Screen()
+    /** [code]: the code sent from here, shown under "Code sent to <member>." */
+    data class MemberAsk(val ask: com.vulti.engine.MemberAsk, val second: Boolean = false, val status: String? = null,
+                         val code: com.vulti.engine.GivenCode? = null) : Screen()
     /** Locked home: Scan and Unlock; Get and Add when this phone has a main vault. */
     data class Home(val found: Found? = null, val notFound: String? = null, val note: String? = null) : Screen()
     /**
@@ -431,7 +433,9 @@ class Controller private constructor(context: Context) {
         override fun onCodeAskPiece(ask: MemberAsk, piece: Totp) { asksHere[ask.id] = ask; askFirst(ask) }
         override fun onCodeAskDone(id: String) {
             asksHere.remove(id); askSent.remove(id)
-            onMain { val now = screen; if (now is Screen.MemberAsk && now.ask.id == id && now.status == null) home() }
+            // Answered on another device: the ask closes here, also after this device sent its piece.
+            // Only the device that sent the code keeps it on screen until Done.
+            onMain { val now = screen; if (now is Screen.MemberAsk && now.ask.id == id && now.code == null) home() }
         }
         override fun onCodeAnswer(ask: MyAsk) { onMain { data() } }
         override fun onDeviceSynced(atMs: Long) {
@@ -3895,7 +3899,7 @@ class Controller private constructor(context: Context) {
                 val t = v.contents.entries.firstOrNull {
                     !it.deleted && it.username == ask.username && it.totp != null && siteKey(it.host) == siteKey(ask.host)
                 }?.totp
-                io.execute { answered(ask, t != null && autoSync.giveCodeOf(id, t)) }
+                io.execute { answered(ask, t?.let { autoSync.giveCodeOf(id, it) }) }
                 return@authenticate
             }
             quick.approved()
@@ -3903,12 +3907,12 @@ class Controller private constructor(context: Context) {
                 val theirs = autoSync.askPiece(id)
                 if (theirs != null) {
                     val t = try { quick.codeWith(ask.host, ask.username, theirs) } catch (e: Exception) { null }
-                    answered(ask, t != null && autoSync.giveCodeOf(id, t))
+                    answered(ask, t?.let { autoSync.giveCodeOf(id, it) })
                     return@execute
                 }
                 val mine = try { quick.lookup(ask.host).firstOrNull { it.username == ask.username && it.totp?.secret?.isNotEmpty() == true }?.totp } catch (e: Exception) { null }
                 when {
-                    mine == null -> answered(ask, false)
+                    mine == null -> answered(ask, null)
                     mine.piece.toInt() == 0 -> answered(ask, autoSync.giveCodeOf(id, mine)) // kept on one device: whole here
                     else -> {
                         val sent = autoSync.sendAskPiece(id, mine)
@@ -3921,9 +3925,10 @@ class Controller private constructor(context: Context) {
         }
     }
 
-    private fun answered(ask: MemberAsk, ok: Boolean) {
-        if (ok) asksHere.remove(ask.id)
-        onMain { show(Screen.MemberAsk(ask, status = if (ok) "Code sent to ${ask.member}." else "No code here for this login.")) }
+    /** [sent]: the code given to the member, shown with "Code sent"; null: none here. */
+    private fun answered(ask: MemberAsk, sent: com.vulti.engine.GivenCode?) {
+        if (sent != null) asksHere.remove(ask.id)
+        onMain { show(Screen.MemberAsk(ask, status = if (sent != null) "Code sent to ${ask.member}." else "No code here for this login.", code = sent)) }
     }
 
     fun declineAsk(id: String) {

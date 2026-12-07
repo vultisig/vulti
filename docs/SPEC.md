@@ -2804,9 +2804,11 @@ which shows it first: "<member> asks for the 2FA code · site · username",
 **Send code** or **Decline**. Send code takes one user check; a locked
 device then needs a second of the owner's devices to approve too (it sends
 its piece there, as for Show code), so the rule of 6.23 holds: a code
-needs two of the owner's devices, or one unlocked one. The member gets the
-current six-to-eight-digit code (and the next one near the end of a
-period), never the secret or a piece, kept in memory until it expires.
+needs two of the owner's devices, or one unlocked one. The member gets, at once,
+the current six-to-eight-digit code with the seconds it has left and the
+next period's code, and picks the one still good when it is typed in
+(an agent is told both); never the secret or a piece, kept in memory
+until they expire.
 Each code sent is in the activity log ("2FA code for site sent to
 <member>"). Only shared logins with a code, only from current members; one
 open ask per member and login, 10 an hour, 2 minutes each. Over the wire:

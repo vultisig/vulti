@@ -1413,6 +1413,11 @@ struct OwnerCodeRow: View {
                     case .given?:
                         Text(status?.code ?? "").font(.title.monospacedDigit().weight(.semibold)).foregroundStyle(Palette.onSurface)
                         Text("\(status?.remaining ?? 0) s left").font(.caption).foregroundStyle(Palette.onSurfaceVariant)
+                        if let next = status?.next {
+                            // Sent with the code: the one after it, for when this one runs out before it is typed.
+                            Text("Next: \(next)").font(.callout.monospacedDigit()).foregroundStyle(Palette.onSurfaceVariant)
+                                .textSelection(.enabled)
+                        }
                     case .declined?:
                         Text("\(owner.isEmpty ? "The owner" : owner) declined.").font(.body).foregroundStyle(Palette.onSurface)
                     case .noAnswer?:
@@ -1467,6 +1472,7 @@ struct MemberAskSheet: View {
             switch cur.phase {
             case .sent:
                 Text("Code sent to \(a.member).").font(.callout).foregroundStyle(Palette.onSurface)
+                if let g = cur.given { SentCodes(given: g) }
                 Button("Done") { model.closeMemberAsk() }.frame(maxWidth: .infinity)
             case .otherDevice:
                 Text("Approve on your other device too.").font(.callout).foregroundStyle(Palette.onSurface)
@@ -1490,6 +1496,27 @@ struct MemberAskSheet: View {
         #else
         .presentationDetents([.medium])
         #endif
+    }
+}
+
+/// What Send code gave a member, as sent: the current code with the seconds
+/// it had left, and the next one.
+struct SentCodes: View {
+    let given: CodeAsks.Given
+
+    private func spaced(_ c: String) -> String { c.count == 6 ? "\(c.prefix(3)) \(c.suffix(3))" : c }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(spaced(given.code))
+                .font(.largeTitle.monospaced().weight(.medium)).monospacedDigit()
+                .foregroundStyle(Palette.onSurface).textSelection(.enabled)
+            Text("\(given.left) s left").font(.callout).foregroundStyle(Palette.onSurfaceVariant)
+            if let next = given.next {
+                Text("Next: \(spaced(next))").font(.title3.monospaced()).monospacedDigit()
+                    .foregroundStyle(Palette.onSurfaceVariant).textSelection(.enabled)
+            }
+        }
     }
 }
 

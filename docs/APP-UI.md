@@ -160,7 +160,8 @@ one (SPEC.md 6.11): its title and text only. Files and the other items
     "Needs a 2FA code from the owner" under it. Ask for code (SPEC.md
     6.30) reads "Asking <owner>'s devices. Open Vulti on one of them."
     with a spinner; then the code in large digits with its seconds left
-    and **Copy**, in memory only, gone when it runs out ("Expired.", and
+    and **Copy**, and under it "Next: <code>", the one that takes over
+    when it runs out; in memory only, gone when both run out ("Expired.", and
     Ask for code again); or "<owner> declined." / "No answer. Ask
     <owner> to open Vulti, then try again."
   - **Remove** on each row (confirm: "Stop sharing with <name>? Their
@@ -445,10 +446,15 @@ Unlock: Add vault takes its place (Apple devices and Android).
   the 2FA code" (an agent: "<member>'s agent asks for the 2FA code"), the
   site, "<username> · 2FA", and **Send code** and **Decline**. Send code:
   the user check; unlocked, the code goes and the sheet says "Code sent
-  to <member>."; locked, "Approve on your other device too." and the
+  to <member>." with what went under it until **Done**: the current code,
+  the seconds it had left, and "Next: <code>" (the member gets both and
+  uses whichever is still good when typed in); locked, "Approve on your other device too." and the
   vault's other devices on hand show "Send <member> the 2FA code?" with
-  the same buttons, whose Send code sends it. Answered on any device, the
-  ask leaves the others. Gone after 2 minutes unanswered.
+  the same buttons, whose Send code sends it (and shows the code there).
+  Answered on any device, the ask closes on every other one, including
+  one still saying "Approve on your other device too.", and on one that
+  was in the background as soon as Vulti opens there. Gone after 2
+  minutes unanswered.
 - **Add**: the (+) under Get lists every kind first: Login, Card, ID,
   Wi-Fi, Secure note, SSH key, File (the vault list's icons). Only a login
   can be saved while locked: any other kind asks for the unlock, then

@@ -533,7 +533,9 @@ data class CodeAskState(val host: String, val username: String, val code: uniffi
  * Decline. [second]: another device of the vault approved first and sent its
  * piece. [status]: what Send code did.
  */
-data class MemberAskState(val ask: com.vulti.engine.MemberAsk, val second: Boolean = false, val status: String? = null)
+/** [code]: the code sent from here, shown under "Code sent to <member>." */
+data class MemberAskState(val ask: com.vulti.engine.MemberAsk, val second: Boolean = false, val status: String? = null,
+                          val code: com.vulti.engine.GivenCode? = null)
 
 data class UiState(
     val screen: Screen = Screen.Loading,

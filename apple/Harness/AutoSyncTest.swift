@@ -223,19 +223,24 @@ enum AutoSyncTest {
               "the member: no answer in 2 minutes")
         rate.close()
 
-        // `next` only with under 5 seconds left; the member keeps it to the next period's end.
-        let early = CodeAsks.answer(code, now: Date(timeIntervalSince1970: 1_000_000_040))!
+        // Send code always gives the current code, the end of its period, and the next period's code.
+        let current = try totpCode(totp: code, unixSeconds: 1_000_000_031).code
+        let following = try totpCode(totp: code, unixSeconds: 1_000_000_050).code
+        let early = CodeAsks.answer(code, now: Date(timeIntervalSince1970: 1_000_000_031))!
         let late = CodeAsks.answer(code, now: Date(timeIntervalSince1970: 1_000_000_047))!
-        check(early["next"] == nil && (early["until"] as? Int) == 1_000_000_050, "next: none with 10 s left")
-        check(late["next"] as? String == (try totpCode(totp: code, unixSeconds: 1_000_000_050)).code && late["until"] as? Int == 1_000_000_050,
-              "next: the following period's code with under 5 s left")
+        check(early["code"] as? String == current && (early["until"] as? Int) == 1_000_000_050 && early["next"] as? String == following,
+              "send: the current code, its period's end and the next code, with 19 s left")
+        check(late["code"] as? String == current && late["until"] as? Int == 1_000_000_050 && late["next"] as? String == following,
+              "send: the same with 3 s left")
         let id3 = member.ask(host: "ask.example", username: "otto")
         _ = to1.hello()
         let at = Date(timeIntervalSince1970: 1_000_000_047)
-        check(member.memberReceived(["t": "code_give", "id": id3, "code": late["code"]!, "until": late["until"]!,
-                                     "next": late["next"]!, "period": 30], now: at), "next: taken")
-        check(member.status(id3, now: Date(timeIntervalSince1970: 1_000_000_049))?.code == late["code"] as? String
-              && member.status(id3, now: Date(timeIntervalSince1970: 1_000_000_055))?.code == late["next"] as? String
+        check(member.memberReceived(["t": "code_give", "id": id3, "code": current, "until": 1_000_000_050,
+                                     "next": following, "period": 30], now: at), "next: taken")
+        check(member.status(id3, now: Date(timeIntervalSince1970: 1_000_000_049))?.code == current
+              && member.status(id3, now: Date(timeIntervalSince1970: 1_000_000_049))?.next == following
+              && member.status(id3, now: Date(timeIntervalSince1970: 1_000_000_055))?.code == following
+              && member.status(id3, now: Date(timeIntervalSince1970: 1_000_000_055))?.next == nil
               && member.status(id3, now: Date(timeIntervalSince1970: 1_000_000_081))?.state == .expired,
               "next: shown until the next period's end, then expired")
         check(!member.memberReceived(["t": "code_piece"]) && member.memberReceived(["t": "code_give", "id": "nope", "code": "12"]),

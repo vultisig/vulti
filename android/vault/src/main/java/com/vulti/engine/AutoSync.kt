@@ -91,6 +91,21 @@ interface AutoSyncListener {
 /** How long a member's ask for a code stays open (SPEC.md 6.30). */
 const val ASK_MS = 120_000L
 
+/**
+ * What Send code gives a member: the current [code], the end of its period
+ * ([untilSec]), the [period], and always the [next] period's code, so the
+ * member (or its agent) picks the one still good when it is typed in.
+ * [left]: the seconds the current code had left when sent.
+ */
+data class GivenCode(val code: String, val next: String, val untilSec: Long, val period: Long, val left: Long)
+
+/** [GivenCode] for [t] at [nowSec]; null: no code (a bad secret). */
+fun codeToSend(t: Totp, nowSec: Long): GivenCode? = try {
+    val c = totpCode(t, nowSec.toULong())
+    val left = c.secondsRemaining.toLong()
+    GivenCode(c.code, totpCode(t, (nowSec + left).toULong()).code, nowSec + left, c.period.toLong(), left)
+} catch (_: Exception) { null }
+
 /** A session that lasted this long held: the next try after it ends comes at the shortest wait. */
 internal const val SESSION_HELD_MS = 30_000L
 
@@ -129,6 +144,10 @@ data class MyAsk(
         val end = untilSec + period
         return if (nowSec < end) next to (end - nowSec) else null
     }
+
+    /** While [current] is the first code: the next period's, sent with it (null once it is the one current, or none came). */
+    fun following(nowSec: Long = System.currentTimeMillis() / 1000): String? =
+        next.takeIf { state == State.GIVEN && it.isNotEmpty() && nowSec < untilSec }
 }
 
 /** The six-to-eight-digit code of a `code_give`, else null. */
@@ -632,7 +651,7 @@ class AutoSync(
                     links.add(l)
                     try { listener.onLink(l) } catch (_: Exception) {}
                     l.start()
-                    codesWaiting().forEach { l.sendCodePiece(it) }
+                    resendsWaiting().forEach { l.sendCodePiece(it) }
                     if (stopped) l.bye()
                 } else {
                     // Recorded so this device does not also dial it (a locked host would answer sync_none).
@@ -777,7 +796,7 @@ class AutoSync(
             try {
                 begin()
                 // The pieces not yet acknowledged, after this session's first message.
-                if (ownDevices) codesWaiting().forEach { send(it) }
+                if (ownDevices) resendsWaiting().forEach { send(it) }
                 while (open) {
                     // One blob piece per turn, so messages keep being read while a blob goes out.
                     val busy = pipe?.busy == true
@@ -1178,6 +1197,27 @@ class AutoSync(
     /** The pieces still waiting for an acknowledgement, oldest first. */
     private fun codesWaiting(): List<JsonObject> = synchronized(codesSent) { dropOldSent(); codesSent.values.map { it.message } }
 
+    /**
+     * `code_ask_done` sent from here, by ask id: sent again on each session
+     * with another device of the vault that starts within [ASK_MS], so a
+     * device that was in the background or away closes the ask when Vulti
+     * opens there. In memory only.
+     */
+    private val askDoneSent = LinkedHashMap<String, Pair<Long, JsonObject>>()
+
+    /** What goes again on a new session with another device of the vault: pieces, then answered asks. */
+    private fun resendsWaiting(): List<JsonObject> = codesWaiting() + synchronized(askDoneSent) {
+        val now = System.currentTimeMillis()
+        askDoneSent.values.removeIf { now - it.first >= ASK_MS }
+        askDoneSent.values.map { it.second }
+    }
+
+    /** `code_ask_done` for ask [id]: to the vault's other devices now, and again on each new session ([askDoneSent]). */
+    private fun askDoneToOwnDevices(id: String, m: JsonObject) {
+        synchronized(askDoneSent) { askDoneSent[id] = System.currentTimeMillis() to m }
+        toOwnDevices(m)
+    }
+
     /** Under codesSent's lock. */
     private fun dropOldSent() { val now = System.currentTimeMillis(); codesSent.values.removeIf { now - it.atMs >= CODE_KEEP_MS } }
 
@@ -1420,7 +1460,7 @@ class AutoSync(
         } ?: return false
         held.conn?.sendCode(CodePiece(msg))
         dropAskPieces(id)
-        toOwnDevices(mapOf("t" to "code_ask_done", "id" to id, "code" to code, "until" to untilSec, "period" to period) +
+        askDoneToOwnDevices(id, mapOf("t" to "code_ask_done", "id" to id, "code" to code, "until" to untilSec, "period" to period) +
             (if (next.isNullOrEmpty()) emptyMap() else mapOf("next" to next)))
         recordGiven(held.ask)
         return true
@@ -1428,14 +1468,12 @@ class AutoSync(
 
     /**
      * Send code from a whole code [t] (the unlocked vault's, one kept on one
-     * device, or two pieces joined): its current code, with the next one when
-     * it has under 5 seconds left.
+     * device, or two pieces joined): [codeToSend]. Returns what was sent,
+     * or null if nothing went.
      */
-    fun giveCodeOf(id: String, t: Totp, nowSec: Long = System.currentTimeMillis() / 1000): Boolean {
-        val c = try { totpCode(t, nowSec.toULong()) } catch (_: Exception) { return false }
-        val left = c.secondsRemaining.toLong()
-        val next = if (left < 5) totpCode(t, (nowSec + left).toULong()).code else null
-        return giveCode(id, c.code, nowSec + left, c.period.toLong(), next)
+    fun giveCodeOf(id: String, t: Totp, nowSec: Long = System.currentTimeMillis() / 1000): GivenCode? {
+        val g = codeToSend(t, nowSec) ?: return null
+        return g.takeIf { giveCode(id, g.code, g.untilSec, g.period, g.next) }
     }
 
     /** Decline: the member hears so, and the vault's other devices drop the ask. */
@@ -1446,7 +1484,7 @@ class AutoSync(
         } ?: return false
         held.conn?.sendCode(CodePiece(msg))
         dropAskPieces(id)
-        toOwnDevices(mapOf("t" to "code_ask_done", "id" to id, "declined" to true))
+        askDoneToOwnDevices(id, mapOf("t" to "code_ask_done", "id" to id, "declined" to true))
         return true
     }
 
@@ -2020,7 +2058,7 @@ class AutoSync(
                 links.add(l)
                 try { listener.onLink(l) } catch (_: Exception) {}
                 l.start()
-                codesWaiting().forEach { l.sendCodePiece(it) }
+                resendsWaiting().forEach { l.sendCodePiece(it) }
                 if (gen != generation || session !== unlocked) l.bye()
                 return
             }
