@@ -491,6 +491,7 @@ class UiFlowTest {
         onNodeWithText("Your emergency key").assertExists()
         onNodeWithText("Made on Pixel").assertExists()
         onNodeWithTag("keyPicture").assertExists()
+        onNodeWithText(com.vulti.desktop.core.SAME_KEY_WARNING).assertExists()
         onNodeWithText("Receiving the picture").assertDoesNotExist()
         onNodeWithText("Save to Files").assertExists()
         onNodeWithText("Choose another picture").assertDoesNotExist()

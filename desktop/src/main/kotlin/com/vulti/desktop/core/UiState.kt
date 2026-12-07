@@ -1077,6 +1077,8 @@ fun checkTitle(step: OneStep?) = when (step) {
 fun lastBackupLine(at: Long?) = if (at == null) "No backup yet"
     else "Last backup " + java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(at * 1000))
 const val THREE_DEVICES_LINE = "Recommended. Any two of them open the vault"
+/** Under the picture when more than one device took part: one picture, the same everywhere. */
+const val SAME_KEY_WARNING = "Do not proceed unless all devices have the same key displayed here"
 const val KEY_PICTURE_WARNING = "With one of your devices, this picture opens the vault. Keep it off your devices."
 const val KEY_PASSPHRASE_WARNING = "You'll need this passphrase to use the key. It can't be recovered."
 const val KEY_QR_WARNING = "With its passphrase and one of your devices, this opens the vault. Keep it off your devices."

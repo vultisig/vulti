@@ -1477,7 +1477,10 @@ title is its first line with words, without the marks. A note from before
     screen with "Made on <device>", **Save image**, **Save to Files** (and
     Print where the share sheet has it) and **Done** (**Check key** where
     the run ends with the check), without **Choose another picture**. If
-    the maker chooses another picture, the others show the new one. The picture key lives only while the devices are connected: a
+    the maker chooses another picture, the others show the new one. On
+    every device that took part, the key screen's picture has a second
+    warning under the first: "Do not proceed unless all devices have the
+    same key displayed here" (not on a one-device vault). The picture key lives only while the devices are connected: a
     device whose connection to the host closes before any picture was made
     shows "No picture was made here" / "Make it on <host>, or export the
     emergency key again". A host from before this does not hand it over:

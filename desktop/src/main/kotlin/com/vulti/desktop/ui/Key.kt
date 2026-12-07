@@ -204,6 +204,7 @@ fun KeyShownScreen(s: Screen.KeyShown, a: DesktopActions, step: com.vulti.deskto
             Image(bitmap, contentDescription = "Emergency key picture", Modifier.fillMaxSize(), filterQuality = FilterQuality.High)
         }
         Warning(if (one) com.vulti.desktop.core.ONE_PICTURE_WARNING else KEY_PICTURE_WARNING)
+        if (!one) Warning(com.vulti.desktop.core.SAME_KEY_WARNING, Modifier.testTag("sameKey"))
     } else {
         Box(Modifier.widthIn(max = 320.dp).clickable(onClickLabel = "Show full screen") { big = true }.testTag("keyQr")) { QrCard(s.qr ?: "") }
         if (big) FullScreenKey({ big = false }) { QrCard(s.qr ?: "", side = 4000.dp) }

@@ -117,6 +117,8 @@ enum EmergencyCopy {
         "With its passphrase and this device, this opens the vault. Print it, or keep it on another screen. Not on this device."
     static let onePictureWarning =
         "With this device, this picture opens the vault, with no passphrase. Keep it off this device, somewhere other than the QR code."
+    /// Under the picture when more than one device took part: one picture, the same everywhere.
+    static let sameKey = "Do not proceed unless all devices have the same key displayed here"
 }
 
 /// A line that must be read: a warning sign and the text, tinted.
@@ -242,6 +244,9 @@ struct EmergencyPictureScreen: View {
                         }
                     Warning(model.oneStep == .picture ? EmergencyCopy.onePictureWarning : EmergencyCopy.pictureWarning)
                         .frame(maxWidth: 400)
+                    if model.oneStep != .picture {
+                        Warning(EmergencyCopy.sameKey).frame(maxWidth: 400)
+                    }
                     HStack(spacing: 4) {
                         ShareLink(item: PicturePNG(data: picture.png),
                                   preview: SharePreview("Picture", image: Image(decorative: picture.image, scale: 1))) {

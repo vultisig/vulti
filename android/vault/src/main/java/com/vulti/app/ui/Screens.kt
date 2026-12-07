@@ -1542,6 +1542,8 @@ private fun SecretField(value: String, onChange: (String) -> Unit, placeholder: 
 const val PICTURE_WARNING = "With one of your devices, this picture opens the vault. Keep it off your devices."
 const val QR_WARNING = "With its passphrase and one of your devices, this opens the vault. Keep it off your devices."
 const val ONE_QR_WARNING = "With its passphrase and this device, this opens the vault. Print it, or keep it on another screen. Not on this device."
+/** Under the picture when more than one device took part: one picture, the same everywhere. */
+const val SAME_KEY_WARNING = "Do not proceed unless all devices have the same key displayed here"
 const val ONE_PICTURE_WARNING = "With this device, this picture opens the vault, with no passphrase. Keep it off this device, somewhere other than the QR code."
 
 /**
@@ -1663,6 +1665,7 @@ private fun KeyPictureScreen(s: Screen.KeyPicture, checking: Boolean, a: Actions
             filterQuality = FilterQuality.High)
     }
     KeyWarning(if (one != null) ONE_PICTURE_WARNING else PICTURE_WARNING)
+    if (one == null) KeyWarning(SAME_KEY_WARNING)
     KeySaveRow(a)
     if (one != null) Primary("Check both", { a.checkKey() }) else KeyDone(checking, a)
 }
