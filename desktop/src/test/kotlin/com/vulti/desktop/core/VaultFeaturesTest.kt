@@ -335,9 +335,16 @@ class VaultFeaturesTest : LoopbackHarness() {
         val qb = b.scan(second.qr)
         val shown = d.screen<Screen.KeyShown>("the key") { it.qr != null }
         assertFalse(shown.check, "a three-device vault's key is not checked")
-        listOf(qa.next(), qb.next()).forEach { assertFalse(it is com.vulti.engine.Outcome.Failed, "a phone took part: $it") }
+        // Every device ends unlocked (APP-PROTOCOL.md "Ending unlocked"); the phones are locked
+        // here so the test goes on from locked phones as before.
+        listOf(qa.next(), qb.next()).forEach {
+            assertFalse(it is com.vulti.engine.Outcome.Failed, "a phone took part: $it")
+            assertTrue(lockOpened(it), "a phone ended open: $it")
+        }
         d.model.done()
-        d.await("locked after the export") { !it.unlocked && it.screen is Screen.Home }
+        // Done goes to the list: the vault stayed open; then locked for the unlock below.
+        d.await("the list after the export") { it.unlocked && it.screen == Screen.VaultList }
+        d.lock()
 
         // The QR and its passphrase, with a phone's share.
         val key = com.vulti.engine.Emergency.open(shown.qr!!, "a long example passphrase")
