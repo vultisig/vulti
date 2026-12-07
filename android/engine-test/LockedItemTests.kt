@@ -1,5 +1,6 @@
 // Locked Add of a typed item (card, Wi-Fi, ...): into the main vault's inbox
-// like a locked login Add, and an item entry at the next unlock.
+// like a locked login Add, and an item entry at the next unlock. A locked
+// card's photos: sealed with it, and listed by the card once it joins.
 // Then, unlocked, a scanned ID's photos: kept, edited and deleted with it.
 // `run.sh item` runs only this.
 import com.vulti.engine.*
@@ -29,6 +30,17 @@ fun lockedItemTest(net: LocalNet) {
     a.biometrics()
     val rows = a.quick.unsynced().changes.take(2).map { "${it.title}|${it.username}|${it.what}" }
     check(rows == listOf("Home||Added", "Visa||Added"), "locked item: listed by its title as Added: $rows")
+    // A locked scan keeps its photos: each a file save in Scans, before the card that lists them.
+    val lockedFront = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 11); val lockedBack = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 12)
+    check(throws<ProtocolException> { a.biometrics(); a.quick.saveLockedItem("wifi", "Cafe", mapOf("ssid" to "cafe"), "", listOf(lockedFront)) },
+        "locked item: only a card or ID keeps photos")
+    a.quick.locked()
+    a.biometrics()
+    val amex = a.quick.saveLockedItem("card", "", mapOf("cardholder" to "Sam Rivera", "number" to "378282246310005", Items.PHOTOS to "forged"),
+        "", listOf(lockedFront, lockedBack))
+    val amexShots = itemPhotos(amex.item!!)
+    check(amexShots.size == 2 && a.vaults.unsyncedCount() == before + 5,
+        "locked item: a locked card with two photos is three saves, the card listing two photos: $amexShots")
 
     check(unlockBoth(a, b, "items"), "locked item: the next unlock")
     check(a.vaults.unsyncedCount() == 0, "locked item: the unlock took the items in: nothing unsynced")
@@ -39,6 +51,11 @@ fun lockedItemTest(net: LocalNet) {
         "locked item: an item entry with its fields (the CVV too) and notes")
     check(a.entries().any { it.item?.kind == "wifi" && it.item?.fields?.get("ssid") == "home-net" }, "locked item: the Wi-Fi too")
     check(eventually { b.entries().any { it.item?.title == "Visa" } }, "locked item: the other device gets it over the link")
+    val amexIn = a.entries().firstOrNull { it.item?.fields?.get("number") == "378282246310005" }
+    val amexFiles = amexIn?.item?.let { itemPhotos(it) }.orEmpty().map { a.entry(it) }
+    check(amexIn != null && amexFiles.size == 2 && amexFiles.all { it?.file?.folder == folderPath(Items.SCANS) && it.file?.label?.endsWith(" photo") == true } &&
+        amexFiles.map { a.vault!!.readFile(it!!)!!.toList() } == listOf(lockedFront.toList(), lockedBack.toList()),
+        "locked item: at unlock the card lists its two photos, file entries in Scans that open to the photos taken")
 
     // ---- a scanned ID keeps its photos (APP-PROTOCOL.md "Items", Photos) ----
     val front = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 1, 2, 3); val back = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 4, 5, 6)

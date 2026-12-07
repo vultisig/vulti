@@ -456,14 +456,49 @@ class QuickTier(
      * taken here; the quick store is not touched. A card's CVV stays an item
      * field. Joins the vault as a new entry at the next unlock or automatic
      * sync. Own vault only: the shared logins hold logins.
+     * [photos] (a card's or an ID's, already cleaned JPEGs, PhotoPrep): each
+     * is sealed into the blob store and queued first as a photo file entry in
+     * "Scans", like a dropped file, and the item lists them by the ids they
+     * will have in the vault (`acceptedEntryId`), so they join together.
      */
-    fun saveLockedItem(kind: String, title: String, fields: Map<String, String>, notes: String = ""): Entry {
+    fun saveLockedItem(kind: String, title: String, fields: Map<String, String>, notes: String = "",
+                       photos: List<ByteArray> = emptyList()): Entry {
         if (Items.kind(kind) == null) throw ProtocolException("not a kind")
         if (!Items.canSave(title, fields, notes)) throw ProtocolException("empty item")
+        if (photos.isNotEmpty() && !Items.scans(kind)) throw ProtocolException("no photos for this kind")
         val main = vaults.mainVault() ?: throw ProtocolException("no vault")
         synchronized(this) { takeApproval() }
         val t = clockS().toULong()
-        val entry = Items.newEntry(kind, title, fields, notes, t)
+        val clean = fields - Items.PHOTOS
+        var entry = Items.newEntry(kind, title, clean, notes, t)
+        if (photos.isNotEmpty()) {
+            val v = Vault.fromBytes(main)
+            val label = uniffi.vulti_ffi.itemPhotoLabel(Item(kind, title.trim(), clean.filterValues { it.isNotEmpty() }))
+            val at = t.toLong() * 1000
+            // Sealed first, so a photo too large or not stored queues nothing.
+            val blobs = mutableListOf<String>()
+            val files = try {
+                photos.take(Items.MAX_PHOTOS).mapIndexed { i, jpeg ->
+                    if (jpeg.size.toULong() > maxFileSize()) throw ProtocolException("too large")
+                    val sealed = sealFile(jpeg)
+                    if (!vaults.blobs.write(sealed.blobId, sealed.blob)) throw ProtocolException("blob not stored")
+                    blobs += sealed.blobId
+                    val name = PhotoClean.name(at, i)
+                    val file = FileRef(label.trim().ifEmpty { defaultLabel(name) }, name, PhotoClean.MIME, jpeg.size.toULong(),
+                        sealed.blobId, sealed.key, folderPath(Items.SCANS))
+                    Entry(newEntryId(), "", "", "", "", false, t, t, false, file)
+                }
+            } catch (e: Throwable) {
+                blobs.forEach { vaults.blobs.delete(it) } // no entry names them: nothing would ever remove them
+                throw e
+            }
+            val ids = files.map { f ->
+                val sealed = v.sealEntry(f)
+                queue(main, sealed, UnsyncedNote(f.file!!.label, f.file!!.name, "file", t), f.file!!.blob)
+                acceptedEntryId(sealed)
+            }
+            entry = entry.copy(item = itemWithPhotos(entry.item!!, ids))
+        }
         queue(main, Vault.fromBytes(main).sealEntry(entry), UnsyncedNote(Items.title(entry.item!!), "", "add", t))
         return entry
     }

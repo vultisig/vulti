@@ -3,7 +3,7 @@
 // removed on the form; the detail shows those whose entry is there, opens
 // the gallery (arrows and keys move, Esc closes), and Delete says the photos
 // go too. An ID's dates: readable, picked, cleared. Add photo is the card's; a locked
-// Add keeps no photo.
+// Add keeps the photo too, saved with the item into the inbox.
 @file:OptIn(ExperimentalTestApi::class)
 
 package com.vulti.desktop.ui
@@ -229,13 +229,36 @@ class ItemPhotosUiTest {
     }
 
     @Test
-    fun addPhotoIsTheCardsAndNotWhileLocked() {
+    fun lockedScanIdKeepsThePhoto() {
+        val text = "@\n\u001e\rANSI 636014090102DL00410288ZC03290024DLDAQD1234562\nDCSSAMPLE\nDACJOHN\nDBA08312026\nDBD08312019\nDAJCA\nDCGUSA\r"
+        val m = PDF417Writer().encode(text, BarcodeFormat.PDF_417, 0, 0, mapOf(EncodeHintType.MARGIN to 10))
+        val img = BufferedImage(m.width * 3, m.height * 3, BufferedImage.TYPE_INT_RGB)
+        for (y in 0 until img.height) for (x in 0 until img.width) img.setRGB(x, y, if (m.get(x / 3, y / 3)) 0 else 0xffffff)
+        val file = Files.createTempFile("licence", ".png").also { it.toFile().deleteOnExit() }
+        ImageIO.write(img, "png", file.toFile())
+        val env = object : UiEnv {
+            override fun openFile(title: String, csv: Boolean, picture: Boolean): Path? = file
+        }
+        uiTest(Fixtures.locked.copy(hasOwnVault = true, screen = Screen.AddItemLocked("identity")), env = env, height = 1400) { fake ->
+            onNodeWithTag("scan-id").performClick()
+            until("read") { onAllNodesWithText(ID_READ).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag("photo-new-0").assertExists()
+            onNodeWithTag("save").performClick()
+            mainClock.advanceTimeBy(300)
+            assertTrue(fake.calls.any { it.startsWith("saveLockedItem:identity::") && "number=D1234562" in it && it.endsWith(":photos=1") },
+                "${fake.calls}")
+            assertTrue(fake.calls.none { it.startsWith("saveItem:") }, "${fake.calls}")
+        }
+    }
+
+    @Test
+    fun addPhotoIsTheCardsLockedOrNot() {
         uiTest(Fixtures.withItems(Screen.Edit(null, kind = "card")), height = 1200) {
             onNodeWithText("Add photo").assertExists()
             onNodeWithText("Scan ID").assertDoesNotExist()
         }
         uiTest(Fixtures.locked.copy(hasOwnVault = true, screen = Screen.AddItemLocked("card")), height = 1200) {
-            onNodeWithText("Add photo").assertDoesNotExist()
+            onNodeWithText("Add photo").assertExists()
         }
         uiTest(Fixtures.withItems(Screen.Edit(null, kind = "wifi")), height = 1200) {
             onNodeWithText("Add photo").assertDoesNotExist()

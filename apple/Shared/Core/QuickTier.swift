@@ -567,13 +567,39 @@ actor QuickTier {
     /// joins the vault (and, after that unlock's rebuild, a locked Get)
     /// at the next unlock or automatic sync. Only a new item: no site,
     /// username, password, passkey or file, not an edit or a delete.
-    func lockedAddItem(_ entry: Entry, main: SharedContainer) async throws {
-        guard let item = entry.item, entry.host.isEmpty, entry.username.isEmpty, entry.password.isEmpty,
+    /// `photos` (a card's or an ID's, already cleaned by `Photos.clean`):
+    /// under the same check, each is sealed into the blob store and queued
+    /// first as a photo file entry in "Scans", like a dropped file, and the
+    /// item lists them by the ids they will have in the vault
+    /// (`addProposal`), so the card and its photos join together.
+    func lockedAddItem(_ entry: Entry, photos: [Data] = [], main: SharedContainer, blobs: BlobStore? = nil) async throws {
+        guard var item = entry.item, entry.host.isEmpty, entry.username.isEmpty, entry.password.isEmpty,
               entry.passkey == nil, entry.file == nil, entry.editOf == nil, !entry.deleted else { throw SiteError() }
+        guard photos.isEmpty || (ScanPhotos.kept(item.kind) && blobs != nil) else { throw SiteError() }
         guard main.vault() != nil else { throw StorageError(message: "No vault") }
         let title = Items.title(item)
         let grant = try await auth.authenticate(reason: "Add \(title)")
         grant.invalidate() // no key operation: the check is the user's yes
+        var entry = entry
+        if let blobs, !photos.isEmpty {
+            // Sealed first, so a photo too large or not stored queues nothing.
+            let label = ScanPhotos.label(item)
+            let when = Date()
+            var files: [Entry] = []
+            do {
+                for (i, data) in photos.prefix(ScanPhotos.limit).enumerated() {
+                    files.append(try VaultFiles.seal(data, name: Photos.name(at: when, index: i), mime: Photos.mime, label: label,
+                                                     notes: "", folder: ScanPhotos.folder, into: blobs))
+                }
+            } catch {
+                // No entry names them: nothing would ever remove them.
+                files.compactMap { $0.file?.blob }.forEach { blobs.delete($0) }
+                throw error
+            }
+            let ids = try files.map { try main.addProposal($0, noteKey: noteKey) }
+            item = itemWithPhotos(item: item, ids: ids)
+            entry.item = item
+        }
         try main.addProposal(entry, noteKey: noteKey)
         UnsyncedReminder.saved(main)
         // In the activity log as a locked login Add is, by its title.

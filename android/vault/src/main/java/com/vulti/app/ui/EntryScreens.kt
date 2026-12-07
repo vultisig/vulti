@@ -826,8 +826,8 @@ internal fun ItemForm(key: Screen, old: Entry?, kindName: String, a: Actions, lo
     var error by remember(key) { mutableStateOf<String?>(null) }
     var saving by remember(key) { mutableStateOf(false) }
     val scan = rememberScanCard(key, kindName)
-    val keepsPhotos = Items.scans(kindName) && !locked
-    // Photos: removed ones go at Save; new ones are saved then. A locked Add keeps none.
+    val keepsPhotos = Items.scans(kindName)
+    // Photos: removed ones go at Save; new ones are saved then (a locked Add's join the vault with the item).
     val removed = remember(key) { mutableStateListOf<String>() }
     val pending = remember(key) { mutableStateListOf<ScanPhoto>() }
     val shown = present.filter { it !in removed }
@@ -854,7 +854,7 @@ internal fun ItemForm(key: Screen, old: Entry?, kindName: String, a: Actions, lo
             val failed = { e: String -> error = e; saving = false }
             // A shared note's Edit ([sharedNote]) goes to its owner.
             if (sharedNote) a.saveSharedNote(title, notes, failed)
-            else if (locked) a.saveLockedItem(kindName, savedTitle, values.toMap(), notes, failed)
+            else if (locked) a.saveLockedItem(kindName, savedTitle, values.toMap(), notes, failed, if (keepsPhotos) pending.toList() else emptyList())
             else if (keepsPhotos) {
                 val keep = old?.item?.let { itemPhotos(it) }.orEmpty().filter { it !in removed }
                 a.saveItemWithPhotos(old?.id, kindName, savedTitle, values.toMap(), notes, keep, pending.toList(), failed)

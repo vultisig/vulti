@@ -4073,9 +4073,11 @@ class Controller private constructor(context: Context) {
     /**
      * Locked Add of an item: into the main vault's inbox, as a new entry at
      * the next unlock or automatic sync. One approval, as for a locked login
-     * Add; the quick store is not touched.
+     * Add; the quick store is not touched. A card's or ID's [photos] are
+     * cleaned as an unlocked save's are and join the vault with it.
      */
-    fun saveLockedItem(kind: String, title: String, fields: Map<String, String>, notes: String, error: (String) -> Unit) {
+    fun saveLockedItem(kind: String, title: String, fields: Map<String, String>, notes: String, error: (String) -> Unit,
+                       photos: List<com.vulti.app.ui.ScanPhoto> = emptyList()) {
         if (!com.vulti.engine.Items.canSave(title, fields, notes)) return error("Nothing to save")
         val name = title.trim().ifEmpty { com.vulti.engine.Items.kind(kind)?.name ?: "item" }
         val u = ui ?: return
@@ -4084,7 +4086,10 @@ class Controller private constructor(context: Context) {
             quick.approved()
             io.execute {
                 try {
-                    quick.saveLockedItem(kind, title, fields, notes)
+                    val clean = photos.mapNotNull { p ->
+                        try { PhotoPrep.clean(p.jpeg, p.rotation, exif = false) } catch (e: Exception) { Log.w(TAG, "photo: ${e::class.java.simpleName}"); null }
+                    }
+                    quick.saveLockedItem(kind, title, fields, notes, clean)
                     updateReminder()
                     val ask = sharedBy() == null && Reminder.shouldAsk(app)
                     onMain { stack.clear(); show(Screen.Home(note = "Saved. Joins the vault at next unlock.")); if (ask) ui?.askNotifications() }

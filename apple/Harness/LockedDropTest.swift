@@ -90,6 +90,16 @@ enum LockedDropTest {
         let itemRow = try await phone.quick.unsynced(main: main).changes.first
         check(itemRow?.site == "Farm Visa" && itemRow?.username == "" && itemRow?.what == "Added",
               "listed by its title, with no username: \(String(describing: itemRow))")
+        // A locked scan keeps its photos: each a file save in Scans, before the card that lists them.
+        let front = Data([0xFF, 0xD8, 11]), back = Data([0xFF, 0xD8, 12])
+        let wifi = Items.new(kind: "wifi", title: "", fields: ["ssid": "cafe"], notes: "")
+        do { try await phone.quick.lockedAddItem(wifi, photos: [front], main: main, blobs: phone.store.blobs); check(false, "a Wi-Fi with photos must be refused") }
+        catch { check(error is SiteError, "only a card or ID keeps photos") }
+        let amex = Items.new(kind: "card", title: "", fields: ["cardholder": "Sam Farmer", "number": "378282246310005"], notes: "")
+        let amexAsked = phone.auth.count
+        try await phone.quick.lockedAddItem(amex, photos: [front, back], main: main, blobs: phone.store.blobs)
+        check(phone.auth.count == amexAsked + 1 && phone.store.unsyncedCount() == before + 8,
+              "a locked card with two photos: one user check, three saves")
 
         // The next unlock takes them in; the file opens there and reaches the Mac.
         let u = try await unlock(host: mac, guest: phone)
@@ -111,6 +121,12 @@ enum LockedDropTest {
               "the locked card is an item entry in the vault, CVV and all")
         check(await eventually { await u.guest.session.contents.activity.map { activityLine(event: $0) }.contains("Locked Add for Farm Visa") },
               "the locked item add is in the activity log, as a locked login Add is")
+        let entries = await u.guest.session.contents.entries
+        let amexIn = entries.first { !$0.deleted && $0.item?.fields["number"] == "378282246310005" }
+        let shots = amexIn.map { ScanPhotos.entries(of: $0, in: entries) } ?? []
+        check(shots.count == 2 && shots.allSatisfy { $0.file?.folder == ScanPhotos.folder }
+              && shots.compactMap { try? VaultFiles.open($0, from: phone.store.blobs) } == [front, back],
+              "at unlock the locked card lists its two photos, file entries in Scans that open to the photos taken")
         let blob = tax?.file?.blob ?? ""
         check(await eventually { mac.store.blobs.has(blob) }, "the Mac gets the file over the link")
         u.lock()

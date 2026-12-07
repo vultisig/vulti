@@ -1061,8 +1061,11 @@ asks for the same check as a locked login Add and puts the new item in the
 main vault's inbox, like a login saved while locked: it is in the vault at
 the next unlock, or sooner when automatic sync hands it to an unlocked
 device, and the home's "not yet in your vault" reminder counts it (by its
-title). It is in a locked Get from the next unlock on. A locked device can
-only add an item, never change or delete one.
+title). It is in a locked Get from the next unlock on. A card's or ID's
+scan photos are kept too (see "Scan card and Scan ID"): each is sealed as
+its own file save in "Scans", before the item that lists it, so they join
+the vault together and each is a "File added" row in the reminder. A locked
+device can only add an item, never change or delete one.
 
 - **Add**: **+**, then the kind. A form with the kind's fields in order
   and **Notes**; no name to type: the row is named from the fields (core
@@ -1146,9 +1149,12 @@ only add an item, never change or delete one.
     "<item's name> photo". A scanned ID is named the same way ("JP
     Driver's licence NT"), from its fields. The item's `photos`
     field lists their entry ids (core `itemWithPhotos`). A photo removed
-    on the form is deleted at Save. Photos are kept only while unlocked:
-    on a locked device's Add form, Scan fills the fields and the photo is
-    dropped. Tapping a photo (detail or form) opens a full-screen gallery
+    on the form is deleted at Save. A locked device's Add form keeps them
+    too: at Save, under the one check, each photo is encrypted into the
+    blob store and queued as a file save in "Scans", like a file dropped on
+    the locked app, and the item lists them by the ids they will have in
+    the vault (core `acceptedEntryId`), so card and photos join together
+    at the next unlock. Tapping a photo (detail or form) opens a full-screen gallery
     of the item's photos: swipe (phones) or arrows and the arrow keys
     (Mac, Windows, Linux) between them, "1 of 2" with "Front" / "Back"
     when there are two, pinch to zoom on phones; Done, Back or Esc closes

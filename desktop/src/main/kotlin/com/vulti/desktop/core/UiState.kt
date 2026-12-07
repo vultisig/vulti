@@ -768,8 +768,11 @@ interface DesktopActions {
     fun saveLocked(site: String, username: String, password: String, notes: String = "", toShared: Boolean? = null, loginPage: String = "")
     /** The locked home's "+", Card / ID / Wi-Fi / Secure note / SSH key: the item form, locked ([Screen.AddItemLocked]). */
     fun openAddItemLocked(kind: String)
-    /** Save on [Screen.AddItemLocked]: one user check, then into the main vault's inbox (an unsynced change). */
-    fun saveLockedItem(kind: String, title: String, fields: Map<String, String>, notes: String)
+    /**
+     * Save on [Screen.AddItemLocked]: one user check, then into the main vault's inbox (an unsynced change).
+     * [photos]: a card's or ID's (cleaned JPEGs), each a photo file entry in "Scans" that joins the vault with it.
+     */
+    fun saveLockedItem(kind: String, title: String, fields: Map<String, String>, notes: String, photos: List<ByteArray> = emptyList())
     /** Edit on a secure note someone shared with this computer (SPEC.md 6.11): [Screen.EditSharedNote]. */
     fun editSharedNote(note: FoundLogin) {}
     /** Save on [Screen.EditSharedNote]: one user check, then sealed for the owner, who reviews it. */

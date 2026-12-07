@@ -133,7 +133,8 @@ class DemoActivity : ComponentActivity(), Detached {
         override fun openUnsynced() = push(Screen.Unsynced(fakeUnsynced()))
         override fun openAddLocked(site: String) { stack.clear(); stack.addLast(Screen.Home()); show(Screen.AddLocked(site)) }
         override fun openAddItemLocked(kind: String) { stack.clear(); stack.addLast(Screen.Home()); show(Screen.AddItemLocked(kind)) }
-        override fun saveLockedItem(kind: String, title: String, fields: Map<String, String>, notes: String, error: (String) -> Unit) {
+        override fun saveLockedItem(kind: String, title: String, fields: Map<String, String>, notes: String, error: (String) -> Unit,
+                                    photos: List<com.vulti.app.ui.ScanPhoto>) {
             stack.clear(); show(Screen.Home(note = "Saved. Joins the vault at next unlock."))
         }
         override fun editLocked(login: FoundLogin) {

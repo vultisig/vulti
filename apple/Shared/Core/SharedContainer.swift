@@ -118,15 +118,17 @@ struct SharedContainer: Sendable {
     /// main vault. It joins the vault's log at that vault's next unlock.
     /// `noteKey`: this device's quick key (public half); with it a note
     /// saying what was saved is kept beside the item, for the locked home's
-    /// list of unsynced changes.
-    func addProposal(_ entry: Entry, noteKey: Data? = nil) throws {
+    /// list of unsynced changes. Returns the id its entry will have in the
+    /// vault (`acceptedEntryId`): a locked card lists its photos by these.
+    @discardableResult func addProposal(_ entry: Entry, noteKey: Data? = nil) throws -> String {
         guard let bytes = vaultBytes() else { throw StorageError(message: "No vault") }
         let sealed = try Vault.fromBytes(bytes: bytes).sealEntry(entry: entry)
         try FileManager.default.createDirectory(at: inboxURL, withIntermediateDirectories: true)
         let item = inboxURL.appendingPathComponent("\(UUID().uuidString).bin")
         try (Self.inboxMark(bytes) + sealed).write(to: item, options: [.atomic, .completeFileProtectionUnlessOpen])
         // Its future entry id and its record id, so it does not count as a change from the other devices (SPEC.md 6.26).
-        noteMine([acceptedEntryId(sealed: sealed), Self.recordId(sealed)])
+        let accepted = acceptedEntryId(sealed: sealed)
+        noteMine([accepted, Self.recordId(sealed)])
         // The save stands without its note.
         if let noteKey {
             let note = Self.note(entry)
@@ -141,6 +143,7 @@ struct SharedContainer: Sendable {
         // A file save: its blob id beside it, for another device to ask for
         // (docs/APP-PROTOCOL.md "Two locked devices").
         if let blob = entry.file?.blob { writeMeta(InboxMeta(blob: blob, carried: false), for: item) }
+        return accepted
     }
 
     /// At unlock: moves the proposals queued for this vault into its log

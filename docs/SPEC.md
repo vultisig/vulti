@@ -1559,7 +1559,11 @@ field from the decoy's copy, since files never go there.
   proposal with the item and nothing of a login (empty host, username and
   password; no passkey, file or `edit_of`). Like a file it stands alone and
   is accepted as a new entry with a derived id, kept whole (its notes, a
-  card's CVV as a field). Any other proposal carrying an item (an edit, a
+  card's CVV as a field). A locked card's or ID's scan photos go first,
+  each a file proposal (folder "Scans"), and the item's `photos` field
+  lists the ids those proposals will be accepted as (`accepted_entry_id`,
+  derived from each sealed record), so any device that accepts them ends
+  with the item and its photos linked. Any other proposal carrying an item (an edit, a
   delete, one with a host or password) is dropped and retired, so a locked
   device or a member can add an item but never change or remove one.
 - Card AutoFill is not built. The iOS 27.2 SDK's credential provider

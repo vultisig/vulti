@@ -2303,12 +2303,20 @@ final class AppModel: ObservableObject {
     /// Add, then the new item goes into this device's own vault's inbox with
     /// its unsynced note. It joins the vault at the next unlock or automatic
     /// sync. False: not saved (cancelled, or no vault of its own here).
-    func addItemLocked(kind: String, title: String, fields: [String: String], notes: String) async -> Bool {
-        guard device == nil else { return await addItem(kind: kind, title: title, fields: fields, notes: notes) != nil }
+    func addItemLocked(kind: String, title: String, fields: [String: String], notes: String, photos: [Data] = []) async -> Bool {
+        guard device == nil else {
+            let entry = Items.new(kind: kind, title: title, fields: fields, notes: notes)
+            return photos.isEmpty ? await addItem(kind: kind, title: title, fields: fields, notes: notes) != nil
+                : await saveItem(entry, photos: photos, removing: [])
+        }
         guard let quick, hasMain else { return false }
         let entry = Items.new(kind: kind, title: title, fields: fields, notes: notes)
+        // Cleaned as an unlocked save's are; one that does not read is left out, and said so.
+        let cleaned: [Data?] = await Task.detached { photos.map { try? Photos.clean($0) } }.value
+        let failed = cleaned.filter { $0 == nil }.count
         do {
-            try await quick.lockedAddItem(entry, main: store.main)
+            try await quick.lockedAddItem(entry, photos: cleaned.compactMap { $0 }, main: store.main, blobs: store.blobs)
+            if failed > 0 { error = failed == 1 ? "1 photo could not be read" : "\(failed) photos could not be read" }
             notice = "Saved. Joins the vault at next unlock."
             refreshUnsynced()
             return true

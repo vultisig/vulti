@@ -3942,16 +3942,16 @@ class DesktopModel(
     /**
      * Locked Add of an item: one user check, then into the main vault's inbox
      * (a new entry at the next unlock or automatic sync). The quick store is
-     * not touched.
+     * not touched. A card's or ID's [photos] join the vault with it.
      */
-    override fun saveLockedItem(kind: String, title: String, fields: Map<String, String>, notes: String) = onMain {
+    override fun saveLockedItem(kind: String, title: String, fields: Map<String, String>, notes: String, photos: List<ByteArray>) = onMain {
         val form = screen as? Screen.AddItemLocked ?: return@onMain
         if (!com.vulti.engine.Items.canSave(title, fields, notes)) { formError("Nothing to save"); return@onMain }
         val name = title.trim().ifEmpty { com.vulti.engine.Items.kind(kind)?.name ?: "item" }
         val id = begin()
         approve("Save $name", id) {
             try {
-                quick.saveLockedItem(kind, title, fields, notes)
+                quick.saveLockedItem(kind, title, fields, notes, photos)
                 io.execute { checkReminder() }
                 refreshUnsynced()
                 onMain { if (id == flow) { stack.clear(); show(Screen.Home(note = "Saved. Joins the vault at next unlock.")) } }

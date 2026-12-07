@@ -432,8 +432,9 @@ class MainActivity : FragmentActivity(), Ui {
         override fun sharedByName() = c.sharedBy() ?: ""
         override fun openAddLocked(site: String) = c.openAddLocked(site)
         override fun openAddItemLocked(kind: String) = c.openAddItemLocked(kind)
-        override fun saveLockedItem(kind: String, title: String, fields: Map<String, String>, notes: String, error: (String) -> Unit) =
-            c.saveLockedItem(kind, title, fields, notes, error)
+        override fun saveLockedItem(kind: String, title: String, fields: Map<String, String>, notes: String, error: (String) -> Unit,
+                                    photos: List<com.vulti.app.ui.ScanPhoto>) =
+            c.saveLockedItem(kind, title, fields, notes, error, photos)
         override fun editSharedNote(note: FoundLogin) = c.openEditSharedNote(note)
         override fun saveSharedNote(title: String, text: String, error: (String) -> Unit) = c.saveSharedNote(title, text, error)
         override fun editLocked(login: FoundLogin) =

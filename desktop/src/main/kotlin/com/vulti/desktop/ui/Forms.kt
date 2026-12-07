@@ -357,9 +357,9 @@ fun ItemForm(key: Screen, old: Entry?, kindName: String, formError: String?, a: 
     val revealed = remember(key) { mutableStateMapOf<String, Boolean>() }
     var scanNote by remember(key) { mutableStateOf<String?>(null) }
     val env = LocalEnv.current
-    // A card's or ID's photos (unlocked only; the locked Add drops them): those it
+    // A card's or ID's photos (a locked Add's join the vault with it): those it
     // has (entry ids) and those taken here (cleaned JPEGs, in memory until Save).
-    val keepsPhotos = (kindName == "card" || kindName == "identity") && !locked
+    val keepsPhotos = kindName == "card" || kindName == "identity"
     val kept = remember(key) { mutableStateListOf<String>().apply { if (keepsPhotos) old?.item?.let { addAll(itemPhotos(it)) } } }
     val added = remember(key) { mutableStateListOf<ByteArray>() }
     val room = kept.size + added.size < MAX_ITEM_PHOTOS
@@ -375,7 +375,7 @@ fun ItemForm(key: Screen, old: Entry?, kindName: String, formError: String?, a: 
         if (canSave) when {
             // A shared note's Edit goes to its owner.
             sharedNote -> a.saveSharedNote(title, notes)
-            locked -> a.saveLockedItem(kindName, savedTitle, values.toMap(), notes)
+            locked -> a.saveLockedItem(kindName, savedTitle, values.toMap(), notes, if (keepsPhotos) added.toList() else emptyList())
             keepsPhotos -> a.saveItemPhotos(old?.id, kindName, savedTitle, values.toMap(), notes, kept.toList(), added.toList())
             else -> a.saveItem(old?.id, kindName, savedTitle, values.toMap(), notes)
         }

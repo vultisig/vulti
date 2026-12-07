@@ -103,8 +103,8 @@ struct ItemForm: View {
     private var isID: Bool { kind.kind == "identity" }
     /// Cards and IDs are scanned from a photo.
     private var scans: Bool { kind.kind == "card" || isID }
-    /// The photo is kept only while unlocked: a locked Add drops it.
-    private var keepsPhotos: Bool { ScanPhotos.kept(kind.kind) && !locked && model.device != nil }
+    /// The photos are kept on any Add or Edit; a locked Add seals them with the item, joining the vault with it.
+    private var keepsPhotos: Bool { ScanPhotos.kept(kind.kind) && (locked ? model.hasMain : model.device != nil) }
     private var photoCount: Int { keptPhotos.count + newPhotos.count }
 
     struct NewPhoto: Identifiable {
@@ -356,7 +356,7 @@ struct ItemForm: View {
 
     /// The photo read on the device (Vision; an ID's barcode, then its
     /// machine-readable lines), its values into the form; the photo is kept
-    /// on the form (up to 4) while unlocked, read or not. Nothing is saved.
+    /// on the form (up to 4), read or not; nothing is saved until Save, locked or not.
     private func read(_ data: Data) { read(front: data, back: nil) }
 
     /// Scan ID's ID card: both sides read (`IdScan.read(front:back:)`) and
@@ -442,6 +442,15 @@ struct ItemForm: View {
             return
         }
         saving = true
+        if locked {
+            Task {
+                let ok = await model.addItemLocked(kind: kind.kind, title: savedTitle, fields: values, notes: notes,
+                                                   photos: keepsPhotos ? newPhotos.map(\.data) : [])
+                saving = false
+                if ok { dismiss() }
+            }
+            return
+        }
         if keepsPhotos && !newPhotos.isEmpty {
             let entry = Items.new(kind: kind.kind, title: savedTitle, fields: values, notes: notes)
             Task {
@@ -451,14 +460,6 @@ struct ItemForm: View {
                     dismiss()
                     saved(entry.id)
                 }
-            }
-            return
-        }
-        if locked {
-            Task {
-                let ok = await model.addItemLocked(kind: kind.kind, title: savedTitle, fields: values, notes: notes)
-                saving = false
-                if ok { dismiss() }
             }
             return
         }
