@@ -135,6 +135,8 @@ struct Membership: Equatable, Sendable {
     /// them (the share code's, and each one's first message): a member dials
     /// them from any network (docs/APP-PROTOCOL.md "A member, while locked").
     var tcs: [UInt8: String] = [:]
+    /// When each of `tcs` was first used by its device (`tcs_at`).
+    var tcsAt: [UInt8: Int64] = [:]
 
     /// A package of `version` and `seq` holds newer content than this one:
     /// version first, then seq.
@@ -147,7 +149,7 @@ struct Membership: Equatable, Sendable {
                        "roster": Wire.idMap(roster), "mark": mark]
         if let owner { j["owner"] = owner }
         if version > 0 { j["version"] = version }
-        if !tcs.isEmpty { j["tcs"] = Tailcat.wire(tcs) }
+        for (k, v) in Tailcat.fields(tcs, at: tcsAt) { j[k] = v }
         return try Wire.json(j)
     }
 
@@ -160,7 +162,8 @@ struct Membership: Equatable, Sendable {
         return Membership(member: member, from: from, seq: seq, key: key, roster: roster,
                           owner: (j["owner"] as? NSNumber)?.uint32Value, mark: mark,
                           version: (j["version"] as? NSNumber)?.uint64Value ?? 0,
-                          tcs: Tailcat.addresses(j["tcs"]).filter { roster[$0.key] != nil })
+                          tcs: Tailcat.addresses(j["tcs"]).filter { roster[$0.key] != nil },
+                          tcsAt: Tailcat.stamps(j["tcs_at"]))
     }
 }
 
@@ -182,22 +185,25 @@ extension SharedContainer {
 
     /// An owner device's tailcat address, as it sent it to this member
     /// (automatic sync, or the share code). Only for a device in the roster.
-    func rememberMemberTc(_ tc: String?, identity: Data) {
-        guard let tc = Tailcat.address(tc), var m = membership(),
-              let id = m.roster.id(of: identity), m.tcs[id] != tc else { return }
-        m.tcs[id] = tc
+    func rememberMemberTc(_ tc: String?, at: Int64 = 0, identity: Data) {
+        guard var m = membership(), let id = m.roster.id(of: identity) else { return }
+        let book = TailcatBook(m.tcs, at: m.tcsAt)
+        guard book.set(tc, for: id, at: at) else { return }
+        m.tcs = book.all
+        m.tcsAt = book.stamps
         do { try saveMembership(m) } catch { Log.net("share: tcs: \(error)") }
     }
 
     /// Owner devices' tailcat addresses as another owner device sent them
-    /// (its `tcs`): kept for the roster's devices this member has none for
-    /// yet, so it dials them from any network. The address a device sends
-    /// itself (`rememberMemberTc`) is never replaced.
-    func learnMemberTcs(_ tcs: [UInt8: String]) {
+    /// (its `tcs` and `tcs_at`), so this member dials each from any
+    /// network: one replaces a known address only when newer.
+    func learnMemberTcs(_ tcs: [UInt8: String], at: [UInt8: Int64] = [:]) {
         guard var m = membership() else { return }
-        let add = tcs.filter { m.roster[$0.key] != nil && m.tcs[$0.key] == nil }
-        guard !add.isEmpty else { return }
-        m.tcs.merge(add) { old, _ in old }
+        let book = TailcatBook(m.tcs, at: m.tcsAt)
+        let roster = m.roster
+        guard book.hear(tcs, at: at, keep: { roster[$0] != nil }) else { return }
+        m.tcs = book.all
+        m.tcsAt = book.stamps
         do { try saveMembership(m) } catch { Log.net("share: tcs: \(error)") }
     }
 
@@ -241,7 +247,8 @@ enum MemberOps {
         // The addresses already learned stay, for owner devices whose key did not change.
         let tcs = (current?.tcs ?? [:]).filter { Pin.same(current?.roster[$0.key], p.roster[$0.key]) }
         let m = Membership(member: p.member, from: p.from, seq: p.seq, key: ownKey, roster: p.roster,
-                           owner: owner ?? current?.owner, mark: ShareOps.mark(p.vault), version: p.version, tcs: tcs)
+                           owner: owner ?? current?.owner, mark: ShareOps.mark(p.vault), version: p.version, tcs: tcs,
+                           tcsAt: (current?.tcsAt ?? [:]).filter { tcs[$0.key] != nil })
         return Accepted(entries: p.logins, membership: m, vault: vault, sealed: sealed, noteKeys: p.noteKeys)
     }
 

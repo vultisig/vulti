@@ -142,45 +142,132 @@ enum Tailcat {
         Dictionary(uniqueKeysWithValues: m.map { (String($0.key), $0.value) })
     }
 
-    /// To another own device: the vault's other devices' addresses this
-    /// device knows (`tcs`, without `me` and `peer`), so each device learns
-    /// every one, not only of the devices it reached itself, and passes all
-    /// of them on to members. Nil when there is none.
-    static func others(_ known: [UInt8: String], me: UInt8, peer: UInt8) -> [String: String]? {
-        let o = known.filter { $0.key != me && $0.key != peer }
-        return o.isEmpty ? nil : wire(o)
+    /// A received `tcs_at`: ids 1 to 3 to when that device started using
+    /// the address beside it (Unix seconds, by its own clock).
+    static func stamps(_ any: Any?) -> [UInt8: Int64] {
+        guard let d = any as? [String: Any] else { return [:] }
+        var out: [UInt8: Int64] = [:]
+        for (k, v) in d {
+            guard let id = UInt8(k), (1...3).contains(id), let n = v as? NSNumber,
+                  CFNumberIsFloatType(n) == false, n.int64Value > 0 else { continue }
+            out[id] = n.int64Value
+        }
+        return out
+    }
+
+    /// As a `tcs_at` field: the stamps of `tcs`'s addresses that have one; nil with none.
+    static func wireAt(_ at: [UInt8: Int64], for tcs: [UInt8: String]) -> [String: Int]? {
+        let w = Dictionary(uniqueKeysWithValues: at.filter { tcs[$0.key] != nil && $0.value > 0 }.map { (String($0.key), Int($0.value)) })
+        return w.isEmpty ? nil : w
+    }
+
+    /// `tcs` and `tcs_at` for `tcs` (none: nothing).
+    static func fields(_ tcs: [UInt8: String], at: [UInt8: Int64]) -> JSON {
+        guard !tcs.isEmpty else { return [:] }
+        var j: JSON = ["tcs": wire(tcs)]
+        if let a = wireAt(at, for: tcs) { j["tcs_at"] = a }
+        return j
+    }
+
+    /// A peer's `tc_at`: when it started using the `tc` beside it; 0: not said.
+    static func stamp(_ m: JSON) -> Int64 {
+        guard let n = m["tc_at"] as? NSNumber, CFNumberIsFloatType(n) == false, n.int64Value > 0 else { return 0 }
+        return n.int64Value
     }
 }
 
-/// The other devices' tailcat addresses, by id. Kept inside the vault's
-/// slot beside `names` and `addrs`, and copied beside the main vault's
-/// roster for automatic sync while locked.
+/// The other devices' tailcat addresses, by id, each with when its device
+/// started using it (`tcs_at`, Unix seconds by that device's clock; none:
+/// not said, as from an app before stamps). Kept inside the vault's slot
+/// beside `names` and `addrs`, and copied beside the main vault's roster
+/// for automatic sync while locked.
 final class TailcatBook: @unchecked Sendable {
     private let lock = NSLock()
     private var tcs: [UInt8: String]
-    init(_ tcs: [UInt8: String] = [:]) { self.tcs = tcs }
+    private var at: [UInt8: Int64]
+    init(_ tcs: [UInt8: String] = [:], at: [UInt8: Int64] = [:]) {
+        self.tcs = tcs
+        self.at = at.filter { tcs[$0.key] != nil && $0.value > 0 }
+    }
     var all: [UInt8: String] { lock.withLock { tcs } }
+    var stamps: [UInt8: Int64] { lock.withLock { at } }
     subscript(id: UInt8) -> String? { lock.withLock { tcs[id] } }
-    /// True if it changed. None (or an invalid one) keeps what was known;
-    /// a newer address replaces the old one.
+
+    /// Device `id`'s own address, as it sent it (`stamp`: its `tc_at`; 0:
+    /// an older app, so now): the current one, whatever is known. True if
+    /// it changed. None (or an invalid one) keeps what was known.
     @discardableResult
-    func set(_ tc: String?, for id: UInt8) -> Bool {
+    func set(_ tc: String?, for id: UInt8, at stamp: Int64 = 0) -> Bool {
         guard let tc = Tailcat.address(tc) else { return false }
         return lock.withLock {
-            guard tcs[id] != tc else { return false }
+            if tcs[id] == tc && (stamp <= 0 || at[id] == stamp) { return false }
             tcs[id] = tc
+            at[id] = stamp > 0 ? stamp : max(Int64(Date().timeIntervalSince1970), (at[id] ?? 0) + 1)
             return true
         }
     }
-    /// Takes every address in `m`; true if any changed.
+
+    /// Takes every address in `m` as current (setup, Add device: unstamped,
+    /// so a stamped newer one still wins later); true if any changed.
     @discardableResult
     func merge(_ m: [UInt8: String]) -> Bool {
-        var changed = false
-        for (id, tc) in m where set(tc, for: id) { changed = true }
-        return changed
+        lock.withLock {
+            var changed = false
+            for (id, v) in m {
+                guard let tc = Tailcat.address(v), tcs[id] != tc else { continue }
+                tcs[id] = tc
+                at[id] = nil
+                changed = true
+            }
+            return changed
+        }
     }
+
+    /// The other devices' addresses as a peer knows them (its `tcs` and
+    /// `tcs_at`), for the ids `keep` allows: one replaces a known address
+    /// only when stamped later (an unstamped one only fills a gap), so a
+    /// stale copy never undoes a newer one. True if any changed.
+    @discardableResult
+    func hear(_ m: [UInt8: String], at heard: [UInt8: Int64], keep: (UInt8) -> Bool) -> Bool {
+        lock.withLock {
+            var changed = false
+            for (id, v) in m where keep(id) {
+                guard let tc = Tailcat.address(v) else { continue }
+                let h = heard[id] ?? 0
+                if tcs[id] != nil && h <= (at[id] ?? 0) { continue }
+                if tcs[id] == tc && at[id] == (h > 0 ? h : nil) { continue }
+                tcs[id] = tc
+                at[id] = h > 0 ? h : nil
+                changed = true
+            }
+            return changed
+        }
+    }
+
+    /// The same addresses and stamps as `other` (the decoy vault's copy); true if any changed.
+    @discardableResult
+    func copy(from other: TailcatBook) -> Bool {
+        let (t, a) = (other.all, other.stamps)
+        return lock.withLock {
+            guard tcs != t || at != a else { return false }
+            tcs = t
+            at = a
+            return true
+        }
+    }
+
+    /// The addresses (with their stamps) of the ids `keep` allows.
+    func filtered(_ keep: (UInt8) -> Bool) -> TailcatBook {
+        let (t, a) = lock.withLock { (tcs, at) }
+        return TailcatBook(t.filter { keep($0.key) }, at: a.filter { keep($0.key) })
+    }
+
     func json() -> [String: String] { Tailcat.wire(all) }
-    static func parse(_ any: Any?) -> TailcatBook { TailcatBook(Tailcat.addresses(any)) }
+    /// The `tcs_at` field, or nil with no stamp.
+    func jsonAt() -> [String: Int]? { Tailcat.wireAt(stamps, for: all) }
+    /// `tcs` and `tcs_at` for the ids `keep` allows (none: nothing), as gossip sends them.
+    func fields(_ keep: (UInt8) -> Bool) -> JSON { Tailcat.fields(all.filter { keep($0.key) }, at: stamps) }
+    static func parse(_ any: Any?, at: Any? = nil) -> TailcatBook { TailcatBook(Tailcat.addresses(any), at: Tailcat.stamps(at)) }
 }
 
 /// Where a guest dials over tailcat: the host's address, through this
@@ -203,6 +290,7 @@ final class TailcatNode: @unchecked Sendable {
     private let lock = NSLock()
     private var server: UInt64 = 0
     private var _address: String?
+    private var _addressAt: Int64 = 0
     private var starting: Task<String?, Never>?
     private var qrHosts: [ObjectIdentifier: Weak<HostServer>] = [:]
     private var syncHosts: [ObjectIdentifier: WeakSyncHost] = [:]
@@ -218,6 +306,23 @@ final class TailcatNode: @unchecked Sendable {
     /// This device's address once its server has started, else nil.
     /// A secret from other people: never logged or shown.
     var address: String? { lock.withLock { disabled ? nil : _address } }
+
+    /// When this device started using `address` (Unix seconds), its
+    /// `tc_at`; 0 with no address.
+    var addressAt: Int64 { lock.withLock { disabled || _address == nil ? 0 : _addressAt } }
+
+    /// The stamp for `address`: kept beside the identity, and now for a new
+    /// one (another relay region), so the newer address wins wherever the
+    /// other devices pass it on.
+    private func stamp(_ address: String) -> Int64 {
+        guard var j = identity() else { return 0 }
+        if j["address"] as? String == address, let t = (j["address_at"] as? NSNumber)?.int64Value, t > 0 { return t }
+        let now = Int64(Date().timeIntervalSince1970)
+        j["address"] = address
+        j["address_at"] = Int(now)
+        if let d = try? Wire.json(j) { try? secrets.set(account, d) }
+        return now
+    }
 
     // MARK: identity
 
@@ -346,9 +451,11 @@ final class TailcatNode: @unchecked Sendable {
         } else if keep, let region {
             keepRegion(region)
         }
+        let at = stamp(address)
         lock.withLock {
             server = handle
             _address = address
+            _addressAt = at
             listeners = ls
         }
         Log.net("tailcat: server started")

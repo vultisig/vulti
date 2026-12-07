@@ -150,12 +150,12 @@ class VaultSession(
             var held = d.state
             if (held == null || !held.vault.contentEquals(state.vault)) {
                 held = VaultState(real.share, real.roster, state.vault, VaultLog().toBytes(), real.names, addrs = real.addrs, tcs = real.tcs,
-                    backup = held?.backup, prev = real.prev)
+                    backup = held?.backup, prev = real.prev, tcsAt = real.tcsAt)
                 d.save(held)
                 decoyLog = null
-            } else if (held.names != real.names || held.tcs != real.tcs) {
+            } else if (held.names != real.names || held.tcs != real.tcs || held.tcsAt != real.tcsAt) {
                 // The same device names, so "Finding <device>" reads the same for either vault; the same tailcat addresses.
-                held = held.with(names = real.names, tcs = real.tcs)
+                held = held.with(names = real.names, tcs = real.tcs, tcsAt = real.tcsAt)
                 d.save(held)
             }
             val dlog = decoyLog ?: VaultLog.fromBytes(held.log).also { decoyLog = it }

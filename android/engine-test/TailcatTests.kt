@@ -31,8 +31,8 @@ fun tailcatTest() {
     val (tcA, tcB, tcC) = addrs
     check(addrs.all { it != null && it.startsWith("tc") } && addrs.toSet().size == 3,
         "tailcat: each device's server starts and has an address of its own (${System.currentTimeMillis() - t0} ms)")
-    check(listOf(a, b, c).all { d -> d.store.tailcat?.let { Json.parseObject(String(it)).keys } == setOf("v", "private_key", "preshared_key", "address") },
-        "tailcat: the identity (private and pre-shared key) and the address are kept in the device's own files")
+    check(listOf(a, b, c).all { d -> d.store.tailcat?.let { Json.parseObject(String(it)).keys } == setOf("v", "private_key", "preshared_key", "address", "at") },
+        "tailcat: the identity (private and pre-shared key), the address and when it was first used are kept in the device's own files")
 
     // ---- setup over tailcat: the address in the pair QR, then the dial ----
     a.setupQrs.clear()
@@ -136,6 +136,14 @@ fun tailcatTest() {
     check(eventually(30_000) { m.vaults.membership()!!.tcs == mapOf(1 to tcA, 2 to tcB, 3 to tcC) },
         "tailcat: a member learns the vault's other devices' addresses from the device it reached, to dial each from any network " +
             "(${m.vaults.membership()!!.tcs.keys})")
+    // B's address changes (another relay region) and only A hears of it: the member, never in touch with B, gets it from A.
+    val bLater = (m.vaults.membership()!!.tcsAt[2] ?: 0L) + 60
+    a.vault!!.slot.hearTcs(mapOf(2 to "tcMovedB"), mapOf(2 to bLater))
+    m.auto.stop(); m.auto.start()
+    check(eventually(30_000) { m.vaults.membership()!!.tcs[2] == "tcMovedB" && m.vaults.membership()!!.tcsAt[2] == bLater },
+        "tailcat: a device's newer address reaches a member through another device (gossip, newest stamp wins)")
+    a.vault!!.slot.hearTcs(mapOf(2 to tcB!!), mapOf(2 to bLater - 30))
+    check(a.vault!!.slot.state!!.tcs[2] == "tcMovedB", "tailcat: a stale copy of an address never undoes the newer one")
     listOf(a, m).forEach { it.auto.stop() }
     a.lock(); b.lock()
 

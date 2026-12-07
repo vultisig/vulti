@@ -590,7 +590,7 @@ final class VaultStore: @unchecked Sendable {
             log: try VaultLog.fromBytes(bytes: try j.bytes("log")),
             names: NameBook(Dictionary(uniqueKeysWithValues: names.compactMap { k, v in UInt8(k).map { ($0, v) } })),
             addrs: AddressBook.parse(j["addrs"]),
-            tcs: TailcatBook.parse(j["tcs"]),
+            tcs: TailcatBook.parse(j["tcs"], at: j["tcs_at"]),
             keyCheck: KeyCheckFlag((j["key_unchecked"] as? NSNumber).map { $0.uint32Value }),
             spareCheck: KeyCheckFlag((j["spare_unchecked"] as? NSNumber).map { $0.uint32Value }),
             backup: BackupMark(BackupMark.parse(j["backup"])),
@@ -674,10 +674,11 @@ final class VaultStore: @unchecked Sendable {
                 "addrs": v.addrs.json(),
                 "tcs": v.tcs.json(),
             ]
+            if let a = v.tcs.jsonAt() { j["tcs_at"] = a }
             if let b = v.backup.json() { j["backup"] = b }
             if let newer {
                 // What goes with the share: as the key change wrote it.
-                for k in ["names", "addrs", "tcs", "key_unchecked", "spare_unchecked", "prev"] { j[k] = newer.slot[k] }
+                for k in ["names", "addrs", "tcs", "tcs_at", "key_unchecked", "spare_unchecked", "prev"] { j[k] = newer.slot[k] }
             } else {
                 // Only at the share's own epoch: a later export or reshare clears it.
                 if !v.isDecoy, let e = v.keyCheck.epoch, e == v.share.epoch() { j["key_unchecked"] = Int(e) }
@@ -758,7 +759,7 @@ final class VaultStore: @unchecked Sendable {
     /// devices what they lack ("Records while locked").
     func noteMain(_ v: StoredVault) {
         guard !v.isDecoy, isMain(v.vault) else { return }
-        do { try main.saveRoster(device: v.deviceId, roster: v.roster, tcs: v.tcs.all, seen: true) } catch { Log.net("storage: roster: \(error)") }
+        do { try main.saveRoster(device: v.deviceId, roster: v.roster, tcs: v.tcs.all, tcsAt: v.tcs.stamps, seen: true) } catch { Log.net("storage: roster: \(error)") }
         do { main.keepLogCopy(try v.log.toBytes()) } catch { Log.net("storage: log copy: \(error)") }
     }
 
@@ -787,17 +788,35 @@ final class VaultStore: @unchecked Sendable {
         rememberInDecoy(v)
     }
 
+    /// Device `id`'s own address in automatic sync (`at`: its `tc_at`; 0:
+    /// an older app): the current one, whatever is known.
+    func remember(tc: String?, at: Int64, for id: UInt8, in v: StoredVault) {
+        guard id != v.deviceId, v.roster[id] != nil, v.tcs.set(tc, for: id, at: at) else { return }
+        try? save(v)
+        rememberInDecoy(v)
+    }
+
+    /// The other devices' addresses as a peer knows them (its `tcs` and
+    /// `tcs_at` in automatic sync): each replaces the known one only when
+    /// newer. This device's own is never kept.
+    func hear(tcs: [UInt8: String], at: [UInt8: Int64], in v: StoredVault) {
+        let mine = v.deviceId
+        guard v.tcs.hear(tcs, at: at, keep: { $0 != mine && v.roster[$0] != nil }) else { return }
+        try? save(v)
+        rememberInDecoy(v)
+    }
+
     /// At an unlock of the main vault: addresses learned while locked
-    /// (kept beside the roster) are newer than the slot's.
+    /// (kept beside the roster), where they are newer than the slot's.
     func takeLockedTailcats(_ v: StoredVault) {
         guard !v.isDecoy, isMain(v.vault), let r = main.mainRoster(), r.device == v.deviceId,
               r.roster.sameDevices(v.roster), !r.tcs.isEmpty else { return }
-        remember(tcs: r.tcs, in: v)
+        hear(tcs: r.tcs, at: r.tcsAt, in: v)
     }
 
     private func rememberInDecoy(_ v: StoredVault) {
         guard !v.isDecoy, let slot = v.decoySlot, let decoy = try? load(slot, name: v.name),
-              decoy.tcs.merge(v.tcs.all) else { return }
+              decoy.tcs.copy(from: v.tcs) else { return }
         try? save(decoy)
     }
 
@@ -839,7 +858,7 @@ final class VaultStore: @unchecked Sendable {
         // The replaced device's name goes with its key.
         let names = NameBook(v.names.all.filter { Pin.same(roster[$0.key], v.roster[$0.key]) })
         let addrs = AddressBook(v.addrs.all.filter { Pin.same(roster[$0.key], v.roster[$0.key]) })
-        let tcs = TailcatBook(v.tcs.all.filter { Pin.same(roster[$0.key], v.roster[$0.key]) })
+        let tcs = v.tcs.filtered { Pin.same(roster[$0], v.roster[$0]) }
         var real = v
         real.share = share
         real.roster = roster

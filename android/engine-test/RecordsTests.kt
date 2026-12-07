@@ -192,6 +192,25 @@ fun recordsTest(net: LocalNet) {
     val ms = m.vaults.membership()!!
     val withTc = Membership(ms.member, ms.from, ms.seq, ms.key, ms.roster, ms.mark, ms.owner, ms.version, mapOf(2 to "tc1example"))
     check(Membership.fromBytes(withTc.toBytes()).tcs == mapOf(2 to "tc1example"), "member: a membership keeps the owner's tailcat addresses")
+    val stamped = Membership(ms.member, ms.from, ms.seq, ms.key, ms.roster, ms.mark, ms.owner, ms.version, mapOf(2 to "tc1example"), mapOf(2 to 500L))
+    check(Membership.fromBytes(stamped.toBytes()).tcsAt == mapOf(2 to 500L), "member: and when each was first used (tcs_at)")
+
+    // ---- address gossip: the newest address for each device wins (APP-PROTOCOL.md "Over tailcat") ----
+    val known = mapOf(2 to "tcOld2", 3 to "tcOld3"); val knownAt = mapOf(2 to 100L, 3 to 100L)
+    check(Tailcat.merge(known, knownAt, mapOf(2 to "tcNew2"), mapOf(2 to 200L)) { true } == (mapOf(2 to "tcNew2", 3 to "tcOld3") to mapOf(2 to 200L, 3 to 100L)),
+        "tcs: a heard address stamped later replaces the known one")
+    check(Tailcat.merge(known, knownAt, mapOf(2 to "tcStale2"), mapOf(2 to 50L)) { true } == null &&
+        Tailcat.merge(known, knownAt, mapOf(2 to "tcSame2"), mapOf(2 to 100L)) { true } == null,
+        "tcs: an older or equally old one never undoes it")
+    check(Tailcat.merge(known, knownAt, mapOf(2 to "tcBare2", 1 to "tcBare1"), emptyMap()) { true } == (known + (1 to "tcBare1") to knownAt),
+        "tcs: an unstamped one (an older app) only fills a gap")
+    check(Tailcat.merge(known, knownAt, mapOf(1 to "tcMine"), mapOf(1 to 900L)) { it != 1 } == null, "tcs: an id not allowed (this device's own) is never kept")
+    check(Tailcat.direct(known, knownAt, 2, "tcSelf2", 0)?.let { (t, at) -> t[2] == "tcSelf2" && at[2]!! > 100L } == true &&
+        Tailcat.direct(known, knownAt, 2, "tcSelf2", 150L)?.second?.get(2) == 150L,
+        "tcs: a device's own address is taken as sent, stamped with its tc_at (or now)")
+    check(Tailcat.fields(mapOf(2 to "tcA"), mapOf(2 to 7L, 3 to 9L)) == mapOf("tcs" to mapOf("2" to "tcA"), "tcs_at" to mapOf("2" to 7L)) &&
+        Tailcat.parseAt(mapOf("2" to 7L, "3" to 1.5, "4" to 9L, "1" to -1L)) == mapOf(2 to 7L),
+        "tcs: tcs_at carries a whole positive number per device id, 1 to 3")
     listOf(a, b, c, m).forEach { it.auto.stop() }
 
     // ---- records that come in the locked role while the vault is open join it, not the next unlock ----

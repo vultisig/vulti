@@ -1091,7 +1091,7 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
         }
     }
 
-    private func serve(_ ch: SecureChannel, _ r: (device: UInt8, roster: [UInt8: Data], tcs: [UInt8: String])) async {
+    private func serve(_ ch: SecureChannel, _ r: (device: UInt8, roster: [UInt8: Data], tcs: [UInt8: String], tcsAt: [UInt8: Int64])) async {
         do {
             let hello = try await withTimeout(15) { try await ch.next("sync_hello") }
             let peer = ch.session.peerIdentity()
@@ -1111,8 +1111,8 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
                 ch.closeSoon()
                 return
             }
-            main.rememberTailcat(hello["tc"] as? String, for: id)
-            main.fillTailcats(hello["tcs"])
+            main.rememberTailcat(hello["tc"] as? String, at: Tailcat.stamp(hello), for: id)
+            main.hearTailcats(hello)
             let dh = try await withTimeout(15) { try await ch.next("device_hello") }
             let session = KeptSession(channel: ch, timing: timing)
             let ok: Bool = lock.withLock {
@@ -1131,8 +1131,7 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
             // 2. What G holds and has done, then ours (with `tc`, our first message).
             let wanted = sync.take(dh)
             var first = sync.next(always: true) ?? [:]
-            if let tc = tailcat?.address { first["tc"] = tc }
-            if let tcs = Tailcat.others(main.mainRoster()?.tcs ?? [:], me: r.device, peer: id) { first["tcs"] = tcs }
+            for (k, v) in main.tailcatFields(own: tailcat?.address, at: tailcat?.addressAt ?? 0, to: id) { first[k] = v }
             let codes = CodePieces.shared.register(session)
             session.start(handle: { m in
                 if CodePieces.shared.handle(m, reply: { session.send($0) }) { return true }
@@ -1189,12 +1188,8 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
         if main.keepMemberSaves(saves, notes: notes, member: member.id, name: name, noteKey: noteKey) > 0 { changed() }
         // Our tailcat address: the member dials it from any network.
         var held: JSON = ["t": "share_held"]
-        if let tc = tailcat?.address { held["tc"] = tc }
-        // The vault's other devices' addresses, as this one keeps them: the member reaches each from any network.
-        if let r = main.mainRoster() {
-            let others = r.tcs.filter { $0.key != r.device && r.roster[$0.key] != nil }
-            if !others.isEmpty { held["tcs"] = Tailcat.wire(others) }
-        }
+        // Ours and the vault's other devices' addresses, as this one keeps them: the member reaches each from any network.
+        for (k, v) in main.tailcatFields(own: tailcat?.address, at: tailcat?.addressAt ?? 0, to: nil) { held[k] = v }
         lock.withLock { served += 1 }
         // Its asks for a code, for a login the unlocked vault listed as
         // shared with one ("codeLogins"): the session stays open until each

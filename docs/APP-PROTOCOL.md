@@ -192,15 +192,29 @@ tailcat.
   receiver takes a `tc` from any message of a session whose peer it has
   pinned, and ignores one that is not a string of 1 to 600 characters
   starting `tc`.
-  Beside its `tc`, each side also sends the vault's other devices'
-  addresses it knows, without its own and the peer's, as
-  `"tcs":{"<id>":"<address>"}`; the receiver keeps only the ones it has
-  none for (one from the device itself always wins). So every device
-  learns every address, not only those of the devices it reached itself,
-  and passes all of them on to members.
+- **Gossip, newest first.** An address changes when a device's server
+  starts on another relay region (it moved, or its region stopped
+  answering), so automatic sync passes on every address it knows: the
+  `sync_hello` of an owner device and the host's first message after it
+  (to an owner device or a member) carry, beside `tc`, the vault's other
+  devices' addresses as the sender keeps them (`tcs`, never the sender's
+  or the receiver's own). Each address goes with when its device started
+  using it, by that device's clock: `"tc_at":<unix seconds>` beside `tc`,
+  and `"tcs_at":{"<id>":<unix seconds>}` beside `tcs`. A device stamps
+  its own address when it first starts with it (an address kept from
+  before stamps is stamped at the first start after). A receiver takes a
+  device's own `tc` as it is (stamped with its `tc_at`, or now when it
+  has none), and an address in `tcs` only when its stamp is later than
+  the one it keeps for that device; one without a stamp (an older app)
+  only fills a gap. So a stale copy never undoes a newer address, and
+  every device and member ends up with each device's newest one, even
+  for a device it has not reached since it moved. `tcs` in setup and Add
+  device carry no stamps; what they bring replaces the known address, as
+  before, unstamped.
 - **Kept.** Each device keeps the others' addresses in the vault's slot
-  as `"tcs":{"<id>":"<address>"}` beside `names` and `addrs`, and a copy
-  beside the roster a locked device keeps for automatic sync. A newer
+  as `"tcs":{"<id>":"<address>"}` beside `names` and `addrs`, with their
+  stamps as `"tcs_at"`, and a copy of both beside the roster a locked
+  device keeps for automatic sync (a member: in its membership). A newer
   address for a device replaces the old one; none sent keeps the old one;
   Add device drops the replaced device's with its name. The decoy vault's
   slot keeps the same ones (the Kotlin engine does not write them there
@@ -2269,10 +2283,9 @@ unlocked one:
   its membership (`"tcs"`, by device id): the share code's, and the `tc` an
   owner device sends on its first message (every host does, to a member
   too). Beside that `tc` the host sends the vault's other devices'
-  addresses it knows, as `"tcs":{"<id>":"<address>"}` (unlocked: the
-  slot's; locked: the copy beside the roster; never its own). The member
-  keeps one only for a device in its roster that it has no address for:
-  the address a device sends of itself is never replaced by another's. It
+  addresses it knows (`tcs`, unlocked: the slot's; locked: the copy
+  beside the roster), stamped as in "Gossip, newest first", and the
+  member keeps the newest for each device in its roster. It
   dials them like an owner device dials its peers (`autoDialMs`), one
   session per owner device. So vulti-agent, always on, reaches every owner
   device, not only the one whose share code it took, whenever that device

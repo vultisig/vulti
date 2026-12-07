@@ -590,20 +590,27 @@ final class UnlockedDevice: @unchecked Sendable {
     func takeIn(_ saves: [Data], from member: String = "") async throws { try await session.takeIn(saves, from: member) }
     /// A locked device's inbox (automatic sync).
     @discardableResult func takeInInbox(_ items: [Data]) async throws -> Int { try await session.takeInInbox(items) }
-    /// Device `id` sent its tailcat address (automatic sync).
-    func rememberTailcat(_ tc: String?, for id: UInt8) {
-        guard let store, Tailcat.address(tc) != nil, session.stored.tcs[id] != tc else { return }
-        store.remember(tcs: [id: tc!], in: session.stored)
+    /// Device `id` sent its own tailcat address (automatic sync; `at`: its `tc_at`).
+    func rememberTailcat(_ tc: String?, at: Int64 = 0, for id: UInt8) {
+        store?.remember(tc: tc, at: at, for: id, in: session.stored)
     }
 
-    /// Other devices' tailcat addresses another own device passed on
-    /// (`tcs`): only the ones not known here yet.
-    func fillTailcats(_ any: Any?) {
-        guard let store else { return }
-        let known = session.stored.tcs
-        let add = Tailcat.addresses(any).filter { known[$0.key] == nil }
-        guard !add.isEmpty else { return }
-        store.remember(tcs: add, in: session.stored)
+    /// A peer's `tcs` and `tcs_at`: the other devices' addresses as it knows them, newer ones kept.
+    func hearTailcats(_ m: JSON) {
+        let heard = Tailcat.addresses(m["tcs"])
+        guard let store, !heard.isEmpty else { return }
+        store.hear(tcs: heard, at: Tailcat.stamps(m["tcs_at"]), in: session.stored)
+    }
+
+    /// What this device gossips on an automatic session's first message:
+    /// its own `tc`/`tc_at` and the other devices' addresses it knows, not
+    /// the receiver's (`to`).
+    func tailcatFields(own tc: String?, at: Int64, to: UInt8?) -> JSON {
+        let v = session.stored
+        var j: JSON = [:]
+        if let tc { j["tc"] = tc; if at > 0 { j["tc_at"] = Int(at) } }
+        for (k, x) in v.tcs.fields({ $0 != to && $0 != v.deviceId && v.roster[$0] != nil }) { j[k] = x }
+        return j
     }
 
     /// A device's name as this vault knows it.

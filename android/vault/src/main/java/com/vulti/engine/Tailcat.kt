@@ -168,6 +168,54 @@ object Tailcat {
     /** As a `tcs` field. */
     fun wire(tcs: Map<Int, String>): Map<String, String> = tcs.toSortedMap().mapKeys { it.key.toString() }
 
+    /**
+     * Received stamps (`tcs_at`): by device id (1 to 3), when that device
+     * started using the address beside it (Unix seconds, by its own clock).
+     */
+    fun parseAt(any: Any?): Map<Int, Long> = (any as? Map<*, *>).orEmpty().mapNotNull { (k, v) ->
+        (k as? String)?.toIntOrNull()?.takeIf { it in 1..3 }?.let { id ->
+            (v as? Number)?.takeIf { it !is Double }?.toLong()?.takeIf { it > 0 }?.let { id to it }
+        }
+    }.toMap()
+
+    /** As a `tcs_at` field: the stamps of [tcs]'s addresses that have one. */
+    fun wireAt(tcs: Map<Int, String>, at: Map<Int, Long>): Map<String, Long> =
+        at.filter { (id, t) -> id in tcs.keys && t > 0 }.toSortedMap().mapKeys { it.key.toString() }
+
+    /** `tcs` and `tcs_at` for [tcs] (none: nothing). */
+    fun fields(tcs: Map<Int, String>, at: Map<Int, Long>): Map<String, Any?> =
+        if (tcs.isEmpty()) emptyMap()
+        else mapOf("tcs" to wire(tcs)) + wireAt(tcs, at).let { if (it.isEmpty()) emptyMap() else mapOf("tcs_at" to it) }
+
+    /**
+     * [heard] addresses (stamped [heardAt]) into [known] ([knownAt]), for
+     * the ids [keep] allows: one replaces a known address only when stamped
+     * later (an unstamped one, from an older app, only fills a gap), so a
+     * stale copy never undoes a newer one. Null when nothing changed.
+     */
+    fun merge(known: Map<Int, String>, knownAt: Map<Int, Long>, heard: Map<Int, String>, heardAt: Map<Int, Long>,
+              keep: (Int) -> Boolean): Pair<Map<Int, String>, Map<Int, Long>>? {
+        val tcs = known.toMutableMap(); val at = knownAt.toMutableMap()
+        for ((id, tc) in heard) {
+            if (!keep(id)) continue
+            val h = heardAt[id] ?: 0L
+            if (id in tcs && h <= (at[id] ?: 0L)) continue
+            tcs[id] = tc
+            if (h > 0) at[id] = h else at.remove(id)
+        }
+        return if (tcs == known && at == knownAt) null else tcs to at
+    }
+
+    /**
+     * Device [id]'s own address [tc] as it sent it ([at]: its `tc_at`; 0:
+     * an older app, so now): it is the current one, whatever is known.
+     */
+    fun direct(known: Map<Int, String>, knownAt: Map<Int, Long>, id: Int, tc: String, at: Long): Pair<Map<Int, String>, Map<Int, Long>>? {
+        if (known[id] == tc && (at <= 0 || knownAt[id] == at)) return null
+        val stamp = if (at > 0) at else maxOf(nowSeconds(), (knownAt[id] ?: 0L) + 1)
+        return known + (id to tc) to knownAt + (id to stamp)
+    }
+
     /** Runs [f] with an error slot; returns the status and the error text (released with tc_free). */
     internal inline fun call(f: (PointerByReference) -> Int): Pair<Int, String?> {
         val err = PointerByReference()
@@ -319,17 +367,19 @@ internal class TailcatConnection(
  * "...","preshared_key":"...","address":"tc..."}`; the address is the one the
  * server last started with, so a device has it before its server is up.
  */
-internal class TailcatIdentity(val privateKey: String, val presharedKey: String, val address: String?) {
+internal class TailcatIdentity(val privateKey: String, val presharedKey: String, val address: String?, val at: Long = 0) {
     fun toBytes(): ByteArray = Json.write(LinkedHashMap<String, Any?>().apply {
         put("v", 1); put("private_key", privateKey); put("preshared_key", presharedKey)
         if (address != null) put("address", address)
+        if (at > 0) put("at", at)
     }).toByteArray(Charsets.UTF_8)
 
     companion object {
         fun fromBytes(bytes: ByteArray?): TailcatIdentity? = try {
             val j = Json.parseObject(String(bytes ?: return null, Charsets.UTF_8))
             if ((j["v"] as? Number)?.toInt() != 1) null
-            else TailcatIdentity(j["private_key"] as String, j["preshared_key"] as String, Tailcat.parse(j["address"]))
+            else TailcatIdentity(j["private_key"] as String, j["preshared_key"] as String, Tailcat.parse(j["address"]),
+                (j["at"] as? Number)?.toLong()?.takeIf { it > 0 } ?: 0L)
         } catch (e: Exception) { null }
 
         fun generate(): TailcatIdentity {
@@ -364,11 +414,16 @@ class TailcatNode private constructor(private val files: DeviceStore, private va
 
     private fun identity(): TailcatIdentity = synchronized(lock) {
         identity ?: (TailcatIdentity.fromBytes(files.loadTailcat()) ?: TailcatIdentity.generate().also { files.saveTailcat(it.toBytes()) })
+            // An address kept from before stamps: stamped now, once.
+            .let { if (it.address != null && it.at == 0L) TailcatIdentity(it.privateKey, it.presharedKey, it.address, nowSeconds()).also { u -> try { files.saveTailcat(u.toBytes()) } catch (_: Exception) {} } else it }
             .also { identity = it }
     }
 
     /** This device's address, as last learned; null before its server has ever started. Never logged or shown. */
     fun address(): String? = try { identity().address } catch (e: Exception) { null }
+
+    /** When this device started using [address] (Unix seconds), its `tc_at`; 0 with no address. */
+    fun addressAt(): Long = try { identity().let { if (it.address == null) 0L else it.at } } catch (e: Exception) { 0L }
 
     /** [address], waiting up to [waitMs] for a first start when there is none yet. */
     fun address(waitMs: Long): String? {
@@ -412,7 +467,8 @@ class TailcatNode private constructor(private val files: DeviceStore, private va
             synchronized(lock) {
                 server = h
                 if (address != null && address != id.address) {
-                    val updated = TailcatIdentity(id.privateKey, id.presharedKey, address)
+                    // A new address (another relay region, as the device moved): stamped, so the newer one wins wherever it is passed on.
+                    val updated = TailcatIdentity(id.privateKey, id.presharedKey, address, nowSeconds())
                     identity = updated
                     try { files.saveTailcat(updated.toBytes()) } catch (_: Exception) {}
                 }

@@ -98,16 +98,16 @@ extension SharedContainer {
     /// `seen`: the main vault was just saved, so this device has seen it all
     /// (SPEC.md 6.26): the time moves on, and its own saves and the count
     /// from another device are done with. Otherwise those stay as they were.
-    func saveRoster(device: UInt8, roster: [UInt8: Data], tcs: [UInt8: String] = [:], seen: Bool = false) throws {
-        // Addresses learned while locked (`rememberTailcat`) that the vault
-        // has not heard of stay, while the device keeps its key.
-        var kept: [UInt8: String] = [:]
+    func saveRoster(device: UInt8, roster: [UInt8: Data], tcs: [UInt8: String] = [:], tcsAt: [UInt8: Int64] = [:], seen: Bool = false) throws {
+        // Addresses learned while locked (`rememberTailcat`) stay, while the
+        // device keeps its key, unless the vault's are newer.
+        let book = TailcatBook()
         if let old = mainRoster(), old.device == device {
-            kept = old.tcs.filter { Pin.same(old.roster[$0.key], roster[$0.key]) }
+            book.hear(old.tcs, at: old.tcsAt) { Pin.same(old.roster[$0], roster[$0]) }
         }
-        let all = kept.merging(tcs.filter { $0.key != device && roster[$0.key] != nil }) { _, new in new }
+        book.hear(tcs, at: tcsAt) { $0 != device && roster[$0] != nil }
         var j: JSON = ["v": 1, "device": Int(device), "roster": Wire.idMap(roster)]
-        if !all.isEmpty { j["tcs"] = Tailcat.wire(all) }
+        for (k, v) in Tailcat.fields(book.all, at: book.stamps) { j[k] = v }
         let old = rosterJSON()
         if seen {
             j["seen"] = Int(VaultOps.now())
@@ -235,29 +235,42 @@ extension SharedContainer {
 
     /// The main vault's device id, roster and the other devices' tailcat
     /// addresses, as last saved.
-    func mainRoster() -> (device: UInt8, roster: [UInt8: Data], tcs: [UInt8: String])? {
+    func mainRoster() -> (device: UInt8, roster: [UInt8: Data], tcs: [UInt8: String], tcsAt: [UInt8: Int64])? {
         guard let d = try? Data(contentsOf: rosterURL), let j = try? Wire.parse(d),
               (j["v"] as? NSNumber)?.intValue == 1, let device = try? j.deviceId("device"),
               let roster = try? Wire.parseIdMap(j["roster"], field: "roster"), roster[device] != nil else { return nil }
-        return (device, roster, Tailcat.addresses(j["tcs"]).filter { $0.key != device && roster[$0.key] != nil })
+        let tcs = Tailcat.addresses(j["tcs"]).filter { $0.key != device && roster[$0.key] != nil }
+        return (device, roster, tcs, Tailcat.stamps(j["tcs_at"]).filter { tcs[$0.key] != nil })
     }
 
-    /// A locked device learned device `id`'s tailcat address (automatic
-    /// sync): kept beside the roster, for the next dial and the next unlock.
-    func rememberTailcat(_ tc: String?, for id: UInt8) {
-        guard let tc = Tailcat.address(tc), let r = mainRoster(), id != r.device, r.roster[id] != nil, r.tcs[id] != tc else { return }
-        var all = r.tcs
-        all[id] = tc
-        do { try saveRoster(device: r.device, roster: r.roster, tcs: all) } catch { Log.net("auto: tcs: \(error)") }
+    /// A locked device learned device `id`'s own tailcat address (automatic
+    /// sync; `at`: its `tc_at`): kept beside the roster, for the next dial
+    /// and the next unlock.
+    func rememberTailcat(_ tc: String?, at: Int64 = 0, for id: UInt8) {
+        guard let r = mainRoster(), id != r.device, r.roster[id] != nil else { return }
+        let book = TailcatBook(r.tcs, at: r.tcsAt)
+        guard book.set(tc, for: id, at: at) else { return }
+        do { try saveRoster(device: r.device, roster: r.roster, tcs: book.all, tcsAt: book.stamps) } catch { Log.net("auto: tcs: \(error)") }
     }
 
-    /// A locked device: other devices' addresses another own device passed
-    /// on (`tcs`), only the ones not known here yet.
-    func fillTailcats(_ any: Any?) {
-        guard let r = mainRoster() else { return }
-        let add = Tailcat.addresses(any).filter { $0.key != r.device && r.roster[$0.key] != nil && r.tcs[$0.key] == nil }
-        guard !add.isEmpty else { return }
-        do { try saveRoster(device: r.device, roster: r.roster, tcs: r.tcs.merging(add) { old, _ in old }) } catch { Log.net("auto: tcs: \(error)") }
+    /// The other devices' addresses as a peer knows them, while locked
+    /// (its `tcs` and `tcs_at`): each replaces the kept one only when newer.
+    func hearTailcats(_ m: JSON) {
+        let heard = Tailcat.addresses(m["tcs"])
+        guard !heard.isEmpty, let r = mainRoster() else { return }
+        let book = TailcatBook(r.tcs, at: r.tcsAt)
+        guard book.hear(heard, at: Tailcat.stamps(m["tcs_at"]), keep: { $0 != r.device && r.roster[$0] != nil }) else { return }
+        do { try saveRoster(device: r.device, roster: r.roster, tcs: book.all, tcsAt: book.stamps) } catch { Log.net("auto: tcs: \(error)") }
+    }
+
+    /// What a locked device gossips on an automatic session's first
+    /// message: its own `tc`/`tc_at` and the other devices' addresses it
+    /// keeps, not the receiver's (`to`).
+    func tailcatFields(own tc: String?, at: Int64, to: UInt8?) -> JSON {
+        var j: JSON = [:]
+        if let tc { j["tc"] = tc; if at > 0 { j["tc_at"] = Int(at) } }
+        if let r = mainRoster() { for (k, v) in Tailcat.fields(r.tcs.filter { $0.key != to }, at: r.tcsAt) { j[k] = v } }
+        return j
     }
 
     /// The main vault's mark, or nil without a main vault.
@@ -1355,11 +1368,10 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
             if let id = stored.roster.id(of: peer), id != stored.deviceId {
                 guard (try? hello.int("device")) == Int(id) else { ch.close(); return }
                 // Its tailcat address; ours goes in the first message we send after.
-                device.rememberTailcat(hello["tc"] as? String, for: id)
-                device.fillTailcats(hello["tcs"])
-                var mine: JSON = [:]
-                if let tc = tailcat?.address { mine["tc"] = tc }
-                if let tcs = Tailcat.others(stored.tcs.all, me: stored.deviceId, peer: id) { mine["tcs"] = tcs }
+                device.rememberTailcat(hello["tc"] as? String, at: Tailcat.stamp(hello), for: id)
+                // And the other devices' as it knows them, newer ones kept; ours go back the same way.
+                device.hearTailcats(hello)
+                let mine = device.tailcatFields(own: tailcat?.address, at: tailcat?.addressAt ?? 0, to: id)
                 if hello["unlocked"] as? Bool == true {
                     // Already linked (an unlock, or the other side connected first).
                     guard !device.isLinked(to: id) else { ch.closeSoon(); return }
@@ -1369,9 +1381,8 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
                 }
             } else if ShareOps.state(device.state.contents).members.contains(where: { $0.kind == "phone" && Pin.same($0.identity, peer) }) {
                 // A member keeps our tailcat address too, to reach this device from any network,
-                // and the other devices' it does not know yet.
-                let others = stored.tcs.all.filter { $0.key != stored.deviceId && stored.roster[$0.key] != nil }
-                try await serveMember(ch, peer, tc: tailcat?.address, tcs: others)
+                // and the other devices' as this one knows them.
+                try await serveMember(ch, peer, first: device.tailcatFields(own: tailcat?.address, at: tailcat?.addressAt ?? 0, to: nil))
             } else {
                 ch.close()
             }
@@ -1663,10 +1674,11 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
 
     // MARK: a phone member
 
-    /// `tc`: this host's tailcat address; `tcs`: the vault's other devices'
-    /// as this one knows them, so a member on another network (vulti-agent
-    /// on a server) reaches every owner device, not only the one it joined.
-    private func serveMember(_ ch: SecureChannel, _ peer: Data, tc: String? = nil, tcs: [UInt8: String] = [:]) async throws {
+    /// `first`: this host's tailcat address and the vault's other devices'
+    /// as this one knows them (`tc`, `tcs`, with their stamps), on the first
+    /// message, so a member on another network (vulti-agent on a server)
+    /// reaches every owner device, not only the one it joined.
+    private func serveMember(_ ch: SecureChannel, _ peer: Data, first: JSON = [:]) async throws {
         let sh = try await withTimeout(15) { try await ch.next("share_hello") }
         let memberId = sh["member"] as? String ?? ""
         let key = (try? sh.bytes("key")) ?? Data()
@@ -1686,15 +1698,14 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         let session = KeptSession(channel: ch, timing: timing)
         guard let token = keep(session) else { ch.close(); return }
         let device = self.device, from = self.from
-        /// This host's `tc` and the other devices' `tcs`, on the first message.
+        /// `first`'s addresses, on the first message.
         let tcFirst = Box<Bool>()
         tcFirst.value = true
         let send: @Sendable (JSON) -> Void = { m in
             var m = m
             if tcFirst.value == true {
                 tcFirst.value = false
-                if let tc { m["tc"] = tc }
-                if !tcs.isEmpty { m["tcs"] = Tailcat.wire(tcs) }
+                for (k, v) in first { m[k] = v }
             }
             session.send(m)
         }
@@ -1782,6 +1793,8 @@ struct AutoSyncContext: @unchecked Sendable {
     let unlocked: UnlockedDevice?
     /// This device's tailcat address, sent in `sync_hello`.
     var tailcat: String? = nil
+    /// When this device started using `tailcat` (its `tc_at`); 0: not known.
+    var tailcatAt: Int64 = 0
     /// The device's blob store: a locked device answers `blob_want` from it
     /// and keeps the blobs of the copies it carries there.
     var blobs: BlobStore? = nil
@@ -1960,13 +1973,12 @@ final class AutoSyncGuest: @unchecked Sendable {
                 guard !unlocked.isLinked(to: host) else { ch.close(); return }
             }
             var hello: JSON = ["t": "sync_hello", "mark": mark, "device": Int(me), "unlocked": true, "member": ""]
-            if let tc = ctx.tailcat { hello["tc"] = tc }
-            if let tcs = Tailcat.others(unlocked.session.stored.tcs.all, me: me, peer: host) { hello["tcs"] = tcs }
+            for (k, v) in unlocked.tailcatFields(own: ctx.tailcat, at: ctx.tailcatAt, to: host) { hello[k] = v }
             try ch.send(hello)
             let first = try await withTimeout(15) { try await ch.next { _ in true } }
             if first.t == "sync_none" { ch.closeSoon(); events(.synced); return }
-            unlocked.rememberTailcat(first["tc"] as? String, for: host)
-            unlocked.fillTailcats(first["tcs"])
+            unlocked.rememberTailcat(first["tc"] as? String, at: Tailcat.stamp(first), for: host)
+            unlocked.hearTailcats(first)
             ch.mailbox.putBack(first)
             unlocked.attachLink(channel: ch, peerId: host, peerName: unlocked.name(of: host), timing: timing)
             events(.linked)
@@ -1992,8 +2004,7 @@ final class AutoSyncGuest: @unchecked Sendable {
                                    timing: timing, changed: { events(.inbox) })
         sync.sent(items, done: done)
         var hello: JSON = ["t": "sync_hello", "mark": mark, "device": Int(me), "unlocked": false, "member": ""]
-        if let tc = ctx.tailcat { hello["tc"] = tc }
-        if let tcs = Tailcat.others(main.mainRoster()?.tcs ?? [:], me: me, peer: host) { hello["tcs"] = tcs }
+        for (k, v) in main.tailcatFields(own: ctx.tailcat, at: ctx.tailcatAt, to: host) { hello[k] = v }
         var dh = main.inboxFields(items, done: done, ownKey: ctx.ownKey)
         dh["t"] = "device_hello"
         dh["key"] = Wire.b64(ctx.ownKey)
@@ -2047,8 +2058,8 @@ final class AutoSyncGuest: @unchecked Sendable {
                 // A locked host: its tailcat address comes with its inbox.
                 if polling.value != true {
                     polling.value = true
-                    main.rememberTailcat(m["tc"] as? String, for: host)
-                    main.fillTailcats(m["tcs"])
+                    main.rememberTailcat(m["tc"] as? String, at: Tailcat.stamp(m), for: host)
+                    main.hearTailcats(m)
                     sync.poll(every: poll)
                 }
                 _ = await sync.handle(m)
@@ -2060,8 +2071,8 @@ final class AutoSyncGuest: @unchecked Sendable {
                 return await sync.handle(m)
             case "device_package", "device_same":
                 // The host's tailcat address comes with its first answer.
-                main.rememberTailcat(m["tc"] as? String, for: host)
-                main.fillTailcats(m["tcs"])
+                main.rememberTailcat(m["tc"] as? String, at: Tailcat.stamp(m), for: host)
+                main.hearTailcats(m)
                 // H took the saves before it answered (its own and the
                 // copies carried here): they are in the vault now.
                 let batch: [InboxEntry]? = moreLock.withLock {
@@ -2163,9 +2174,9 @@ final class AutoSyncGuest: @unchecked Sendable {
         session.start(handle: { msg in
             // The owner device's tailcat address comes on its first message:
             // dialed from any network from then on ("A member, while locked").
-            if let tc = msg["tc"] as? String { member.rememberMemberTc(tc, identity: host) }
+            if let tc = msg["tc"] as? String { member.rememberMemberTc(tc, at: Tailcat.stamp(msg), identity: host) }
             // And the other owner devices' addresses, as this one knows them.
-            if let tcs = msg["tcs"] { member.learnMemberTcs(Tailcat.addresses(tcs)) }
+            if let tcs = msg["tcs"] { member.learnMemberTcs(Tailcat.addresses(tcs), at: Tailcat.stamps(msg["tcs_at"])) }
             if asks.memberReceived(msg, from: asking) { return true }
             switch msg.t {
             case "sync_none":

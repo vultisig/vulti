@@ -110,7 +110,7 @@ extension AppModel {
             guard !state.qrShowing else { return nil }
             let locked = state.unlocked == nil ? state.lockedHost : nil
             return AutoSyncContext(identity: identity, name: name, main: main, ownKey: ownKey, unlocked: state.unlocked,
-                                   tailcat: node?.address, blobs: blobs,
+                                   tailcat: node?.address, tailcatAt: node?.addressAt ?? 0, blobs: blobs,
                                    lockedSession: locked.map { lh in { id in lh.hasSession(with: id) } })
         }, events: { [weak self] e in
             Task { @MainActor in self?.autoSynced(e) }

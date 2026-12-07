@@ -101,6 +101,8 @@ class VaultState(
      * ([PrevShare]); null: none. The decoy slot keeps a copy, as of the share.
      */
     val prev: PrevShare? = null,
+    /** When each of [tcs] was first used by its device (Unix seconds, `tcs_at`); none: not said. */
+    val tcsAt: Map<Int, Long> = emptyMap(),
 ) {
     /** The emergency key made at [keyUnchecked] has not been checked, and the share has not moved on since. */
     fun keyNotChecked(): Boolean = keyUnchecked != null && try {
@@ -124,10 +126,11 @@ class VaultState(
     fun idOf(key: ByteArray): Int? = roster.entries.firstOrNull { Pins.same(it.value, key) }?.key
 
     fun with(log: ByteArray = this.log, names: Map<Int, String> = this.names, addrs: Map<Int, List<String>> = this.addrs,
-             keyUnchecked: UInt? = this.keyUnchecked, tcs: Map<Int, String> = this.tcs, backup: BackupMark? = this.backup) =
-        VaultState(share, roster, vault, log, names, deviceId, addrs, keyUnchecked, recent, tcs, backup, prev)
+             keyUnchecked: UInt? = this.keyUnchecked, tcs: Map<Int, String> = this.tcs, backup: BackupMark? = this.backup,
+             tcsAt: Map<Int, Long> = this.tcsAt) =
+        VaultState(share, roster, vault, log, names, deviceId, addrs, keyUnchecked, recent, tcs, backup, prev, tcsAt.filterKeys { it in tcs.keys })
 
-    fun withRecent(recent: Map<String, Long>) = VaultState(share, roster, vault, log, names, deviceId, addrs, keyUnchecked, recent, tcs, backup, prev)
+    fun withRecent(recent: Map<String, Long>) = VaultState(share, roster, vault, log, names, deviceId, addrs, keyUnchecked, recent, tcs, backup, prev, tcsAt)
 
     /**
      * This state with what goes with the key share of [newer], as the key change wrote it: its
@@ -138,10 +141,10 @@ class VaultState(
      * mark) is this copy's. The same set on every platform (APP-PROTOCOL.md "Vaults on a device").
      */
     fun withKeyOf(newer: VaultState) =
-        VaultState(newer.share, newer.roster, vault, log, newer.names, newer.deviceId, newer.addrs, newer.keyUnchecked, recent, newer.tcs, backup, newer.prev)
+        VaultState(newer.share, newer.roster, vault, log, newer.names, newer.deviceId, newer.addrs, newer.keyUnchecked, recent, newer.tcs, backup, newer.prev, newer.tcsAt)
 
     /** The same state with [prev] as the previous share (null: none kept). */
-    fun withPrev(prev: PrevShare?) = VaultState(share, roster, vault, log, names, deviceId, addrs, keyUnchecked, recent, tcs, backup, prev)
+    fun withPrev(prev: PrevShare?) = VaultState(share, roster, vault, log, names, deviceId, addrs, keyUnchecked, recent, tcs, backup, prev, tcsAt)
 
     /**
      * Add device: the new key share and roster. The name of a device whose
@@ -156,7 +159,7 @@ class VaultState(
         return VaultState(share, roster, vault, log, names.filterKeys { id -> sameAt(id, roster) }, deviceId,
             addrs.filterKeys { id -> sameAt(id, roster) }, keyUnchecked, recent,
             tcs.filterKeys { id -> sameAt(id, roster) }, backup,
-            if (waiting.isEmpty()) null else PrevShare(this.share, waiting))
+            if (waiting.isEmpty()) null else PrevShare(this.share, waiting), tcsAt.filterKeys { id -> sameAt(id, roster) })
     }
 
     private fun sameAt(id: Int, other: Map<Int, ByteArray>): Boolean {
@@ -178,7 +181,7 @@ class VaultState(
             "names" to names.toSortedMap().mapKeys { it.key.toString() },
             "addrs" to addrs.toSortedMap().mapKeys { it.key.toString() },
         ) + (keyUnchecked?.let { mapOf("key_unchecked" to it.toLong()) } ?: emptyMap())
-            + (if (tcs.isEmpty()) emptyMap() else mapOf("tcs" to Tailcat.wire(tcs)))
+            + Tailcat.fields(tcs, tcsAt)
             + (if (recent.isEmpty()) emptyMap() else mapOf("recent" to recent.toSortedMap()))
             + (backup?.let { mapOf("backup" to it.json()) } ?: emptyMap())
             + (prev?.let { mapOf("prev" to it.json()) } ?: emptyMap())).toByteArray(Charsets.UTF_8)
@@ -214,6 +217,7 @@ class VaultState(
                 tcs = Tailcat.parseAll(j["tcs"]),
                 backup = BackupMark.parse(j["backup"]),
                 prev = PrevShare.parse(j["prev"]),
+                tcsAt = Tailcat.parseAt(j["tcs_at"]),
             )
         }
 
@@ -286,6 +290,8 @@ class Membership(
     val version: Long = 0,
     /** The owner's devices' tailcat addresses, by device id, as they sent them: a member dials them from any network. */
     val tcs: Map<Int, String> = emptyMap(),
+    /** When each of [tcs] was first used by its device (`tcs_at`). */
+    val tcsAt: Map<Int, Long> = emptyMap(),
 ) {
     /** A package of [version] and [seq] holds newer content than this one: version first, then seq. */
     fun older(version: Long, seq: Long): Boolean = version > this.version || (version == this.version && seq > this.seq)
@@ -305,7 +311,7 @@ class Membership(
         put("roster", roster.toSortedMap().mapKeys { it.key.toString() }.mapValues { B64.encode(it.value) })
         if (owner != null) put("owner", owner)
         if (version > 0) put("version", version)
-        if (tcs.isNotEmpty()) put("tcs", Tailcat.wire(tcs))
+        putAll(Tailcat.fields(tcs, tcsAt))
         put("mark", mark)
     }).toByteArray(Charsets.UTF_8)
 
@@ -317,7 +323,7 @@ class Membership(
                 j.str("member"), j.str("from"), (j["seq"] as? Number)?.toLong() ?: 0L, j.bytes("key"),
                 j.obj("roster").map { (k, v) -> (k.toIntOrNull() ?: throw ProtocolException("bad roster")) to B64.decode(v as? String ?: "") }.toMap(),
                 j.str("mark"), (j["owner"] as? Number)?.toLong(), (j["version"] as? Number)?.toLong() ?: 0L,
-                Tailcat.parseAll(j["tcs"]),
+                Tailcat.parseAll(j["tcs"]), Tailcat.parseAt(j["tcs_at"]),
             )
         }
     }
@@ -364,12 +370,14 @@ data class MainRoster(
     val newsNotes: List<String> = emptyList(),
     /** When the unlocked device made [news] and [newsNotes], by its clock: one passed on by a locked device is taken only when newer. */
     val newsAt: Long = 0,
+    /** When each of [tcs] was first used by its device (`tcs_at`). */
+    val tcsAt: Map<Int, Long> = emptyMap(),
 ) {
     fun toBytes(): ByteArray = Json.write(mapOf(
         "v" to 1,
         "roster" to roster.toSortedMap().mapKeys { it.key.toString() }.mapValues { B64.encode(it.value) },
         "seq" to seq,
-    ) + (if (tcs.isEmpty()) emptyMap() else mapOf("tcs" to Tailcat.wire(tcs))) +
+    ) + Tailcat.fields(tcs, tcsAt) +
         (if (members.isEmpty()) emptyMap() else mapOf("members" to members.map { it.toJson() })) +
         (if (seen > 0) mapOf("seen" to seen) else emptyMap()) +
         (if (mine.isEmpty()) emptyMap() else mapOf("mine" to mine)) +
@@ -396,21 +404,25 @@ data class MainRoster(
                 (j["news"] as? Number)?.toInt() ?: -1,
                 (j["codeLogins"] as? List<*>).orEmpty().filterIsInstance<String>().filter { it.length == 64 }.take(MAX_CODE_LOGINS),
                 (j["changes"] as? List<*>).orEmpty().filterIsInstance<String>().filter { it.length <= MAX_NEWS_NOTE }.take(NEWS_NOTES_KEPT),
-                (j["newsAt"] as? Number)?.toLong() ?: 0L)
+                (j["newsAt"] as? Number)?.toLong() ?: 0L,
+                Tailcat.parseAt(j["tcs_at"]))
         } catch (e: Exception) { null }
 
         /** Write [roster] beside the main vault if [vault] is the main vault and it changed. */
-        internal fun keep(files: DeviceStore, vault: ByteArray, roster: Map<Int, ByteArray>, tcs: Map<Int, String> = emptyMap()) {
+        internal fun keep(files: DeviceStore, vault: ByteArray, roster: Map<Int, ByteArray>, tcs: Map<Int, String> = emptyMap(),
+                          tcsAt: Map<Int, Long> = emptyMap()) {
             synchronized(files) {
                 if (files.loadMain()?.contentEquals(vault) != true) return
                 val old = files.loadMainRoster()?.let { fromBytes(it) }
                 fun same(id: Int): Boolean { val a = old?.roster?.get(id) ?: return false; val b = roster[id] ?: return false; return Pins.same(a, b) }
-                // Addresses learned while locked stay, for devices whose key did not change; the slot's are newer.
-                val merged = old?.tcs.orEmpty().filterKeys { id -> same(id) } + tcs
+                // Addresses learned while locked stay, for devices whose key did not change, unless the slot's are newer.
+                val oldTcs = old?.tcs.orEmpty().filterKeys { id -> same(id) }
+                val oldAt = old?.tcsAt.orEmpty().filterKeys { it in oldTcs.keys }
+                val (merged, mergedAt) = Tailcat.merge(oldTcs, oldAt, tcs, tcsAt) { true } ?: (oldTcs to oldAt)
                 // The main vault was saved: this device has seen it all now (SPEC.md 6.26), so the
                 // time moves on and its own saves and the count from another device are done with.
                 files.saveMainRoster(MainRoster(roster, old?.seq ?: 0, merged, old?.members.orEmpty(), seen = nowSeconds(),
-                    codeLogins = old?.codeLogins.orEmpty()).toBytes())
+                    codeLogins = old?.codeLogins.orEmpty(), tcsAt = mergedAt).toBytes())
             }
         }
     }
@@ -861,7 +873,7 @@ class Slot internal constructor(
         state = out
         files.setNoVaultMark(false)
         // Automatic sync: a locked device pins its main vault's roster, kept beside it (and the tailcat addresses).
-        try { MainRoster.keep(files, s.vault, s.roster, s.tcs) } catch (e: Exception) {}
+        try { MainRoster.keep(files, s.vault, s.roster, s.tcs, s.tcsAt) } catch (e: Exception) {}
         // And sends the other devices what they lack of its log, from a plain copy ("Records while locked").
         try { HeldLog.keep(files, s.vault, s.log) } catch (e: Exception) {}
     }
@@ -891,8 +903,9 @@ class Slot internal constructor(
         val s = state ?: return
         val n = deviceName.take(64)
         val a = if (addrs.isEmpty()) s.addrs else s.addrs + (deviceId to addrs)
-        val t = if (tc == null || deviceId == s.deviceId) s.tcs else s.tcs + (deviceId to tc)
-        if (s.names[deviceId] != n || a != s.addrs || t != s.tcs) save(s.with(names = s.names + (deviceId to n), addrs = a, tcs = t))
+        val t = if (tc == null || deviceId == s.deviceId || deviceId !in s.roster.keys) null else Tailcat.direct(s.tcs, s.tcsAt, deviceId, tc, 0)
+        if (s.names[deviceId] != n || a != s.addrs || t != null)
+            save(s.with(names = s.names + (deviceId to n), addrs = a, tcs = t?.first ?: s.tcs, tcsAt = t?.second ?: s.tcsAt))
     }
 
     /**
@@ -916,24 +929,38 @@ class Slot internal constructor(
         if (s.prev != null) save(s.withPrev(null))
     }
 
-    /** A peer's tailcat address, learned in any session; none (null) keeps the known one. */
+    /**
+     * A peer's own tailcat address, learned in any session ([at]: its
+     * `tc_at`, 0 if it sent none); none (null) keeps the known one.
+     */
     @Synchronized
-    fun setTc(deviceId: Int, tc: String?) = setTcs(if (tc == null) emptyMap() else mapOf(deviceId to tc))
+    fun setTc(deviceId: Int, tc: String?, at: Long = 0) {
+        val s = state ?: return
+        if (closed || tc == null || deviceId == s.deviceId || deviceId !in s.roster.keys) return
+        Tailcat.direct(s.tcs, s.tcsAt, deviceId, tc, at)?.let { (t, a) -> save(s.with(tcs = t, tcsAt = a)) }
+    }
+
+    /**
+     * The other devices' addresses as a peer knows them (its `tcs` and
+     * `tcs_at` in automatic sync): each replaces the known one only when
+     * newer ([Tailcat.merge]). This device's own is never kept.
+     */
+    @Synchronized
+    fun hearTcs(tcs: Map<Int, String>, at: Map<Int, Long>) {
+        val s = state ?: return
+        if (closed) return
+        Tailcat.merge(s.tcs, s.tcsAt, tcs, at) { it != s.deviceId && it in s.roster.keys }?.let { (t, a) -> save(s.with(tcs = t, tcsAt = a)) }
+    }
 
     /** Several peers' tailcat addresses (a `tcs` field); this device's own is never kept. */
     @Synchronized
     fun setTcs(tcs: Map<Int, String>) {
         val s = state ?: return
         if (closed) return
-        val t = s.tcs + tcs.filterKeys { it != s.deviceId && it in s.roster.keys }
-        if (t != s.tcs) save(s.with(tcs = t))
-    }
-
-    /** Other devices' tailcat addresses another own device passed on (`tcs`): only the ones not known here yet. */
-    @Synchronized
-    fun fillTcs(tcs: Map<Int, String>) {
-        val s = state ?: return
-        setTcs(tcs.filterKeys { it !in s.tcs.keys })
+        val add = tcs.filterKeys { it != s.deviceId && it in s.roster.keys }
+        val t = s.tcs + add
+        // A changed one comes unstamped (setup, Add device): it is current, and a stamped newer one still wins later.
+        if (t != s.tcs) save(s.with(tcs = t, tcsAt = s.tcsAt.filterKeys { id -> add[id] == null || add[id] == s.tcs[id] }))
     }
 
     /** Recent of this slot's vault (APP-UI.md "Long lists"): entry id to when it was opened here. */
@@ -2173,33 +2200,33 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         files.saveSharedQuick(quick)
         files.savePackage(sealed)
         saveOwnerKeys(pkg.noteKeys)
+        // The addresses already learned stay, for owner devices whose key did not change.
+        val old = membership()
+        val keptTcs = old?.let { o -> o.tcs.filterKeys { id -> o.roster[id]?.let { a -> pkg.roster[id.toUByte()]?.let { Pins.same(a, it) } } == true } }.orEmpty()
         files.saveMembership(Membership(pkg.member, pkg.from, pkg.seq.toLong(), ownKey,
             // [owner]: a desktop account's owner, pinned at Use and kept from then on.
             pkg.roster.mapKeys { it.key.toInt() },
-            vaultMark(pkg.vault), owner ?: membership()?.owner, pkg.version.toLong(),
-            // The addresses already learned stay, for owner devices whose key did not change.
-            membership()?.let { old -> old.tcs.filterKeys { id -> old.roster[id]?.let { a -> pkg.roster[id.toUByte()]?.let { Pins.same(a, it) } } == true } }.orEmpty()).toBytes())
+            vaultMark(pkg.vault), owner ?: old?.owner, pkg.version.toLong(),
+            keptTcs, old?.tcsAt.orEmpty().filterKeys { it in keptTcs.keys }).toBytes())
     }
 
     /** An owner device's tailcat address, as it sent it to this member (automatic sync, or the share code). */
-    fun rememberMemberTc(identity: ByteArray, tc: String) = synchronized(files) {
+    fun rememberMemberTc(identity: ByteArray, tc: String, at: Long = 0) = synchronized(files) {
         val m = membership() ?: return@synchronized
         val id = m.idOf(identity) ?: return@synchronized
-        if (m.tcs[id] == tc) return@synchronized
-        files.saveMembership(Membership(m.member, m.from, m.seq, m.key, m.roster, m.mark, m.owner, m.version, m.tcs + (id to tc)).toBytes())
+        val (t, a) = Tailcat.direct(m.tcs, m.tcsAt, id, tc, at) ?: return@synchronized
+        files.saveMembership(Membership(m.member, m.from, m.seq, m.key, m.roster, m.mark, m.owner, m.version, t, a).toBytes())
     }
 
     /**
      * Owner devices' tailcat addresses as another owner device sent them
-     * (its `tcs`): kept for the roster's devices this member has none for
-     * yet, so it dials them from any network. The address a device sends
-     * itself ([rememberMemberTc]) is never replaced.
+     * (its `tcs` and `tcs_at`), so this member dials each from any network:
+     * one replaces a known address only when newer ([Tailcat.merge]).
      */
-    fun learnMemberTcs(tcs: Map<Int, String>) = synchronized(files) {
+    fun learnMemberTcs(tcs: Map<Int, String>, at: Map<Int, Long> = emptyMap()) = synchronized(files) {
         val m = membership() ?: return@synchronized
-        val add = tcs.filterKeys { it in m.roster.keys && it !in m.tcs.keys }
-        if (add.isEmpty()) return@synchronized
-        files.saveMembership(Membership(m.member, m.from, m.seq, m.key, m.roster, m.mark, m.owner, m.version, m.tcs + add).toBytes())
+        val (t, a) = Tailcat.merge(m.tcs, m.tcsAt, tcs, at) { it in m.roster.keys } ?: return@synchronized
+        files.saveMembership(Membership(m.member, m.from, m.seq, m.key, m.roster, m.mark, m.owner, m.version, t, a).toBytes())
     }
 
     /** Leaving: the membership, the shared vault, its quick store, package and saves go. */
@@ -2284,17 +2311,18 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
      * A locked device learned a peer's tailcat address during automatic sync:
      * kept in the copy beside the main vault's roster ([MainRoster.tcs]).
      */
-    fun rememberMainTc(deviceId: Int, tc: String) = synchronized(files) {
+    fun rememberMainTc(deviceId: Int, tc: String, at: Long = 0) = synchronized(files) {
         val r = files.loadMainRoster()?.let { MainRoster.fromBytes(it) } ?: return@synchronized
-        if (deviceId !in r.roster.keys || r.tcs[deviceId] == tc) return@synchronized
-        files.saveMainRoster(r.copy(tcs = r.tcs + (deviceId to tc)).toBytes())
+        if (deviceId !in r.roster.keys) return@synchronized
+        val (t, a) = Tailcat.direct(r.tcs, r.tcsAt, deviceId, tc, at) ?: return@synchronized
+        files.saveMainRoster(r.copy(tcs = t, tcsAt = a).toBytes())
     }
 
-    /** A locked device: other devices' tailcat addresses another own device passed on (`tcs`), only the ones not known yet. */
-    fun fillMainTcs(tcs: Map<Int, String>) = synchronized(files) {
+    /** The other devices' addresses as a peer knows them, while locked: each replaces the kept one only when newer ([Tailcat.merge]); never this device's ([me]). */
+    fun hearMainTcs(tcs: Map<Int, String>, at: Map<Int, Long>, me: Int) = synchronized(files) {
         val r = files.loadMainRoster()?.let { MainRoster.fromBytes(it) } ?: return@synchronized
-        val add = tcs.filterKeys { it in r.roster.keys && it !in r.tcs.keys }
-        if (add.isNotEmpty()) files.saveMainRoster(r.copy(tcs = r.tcs + add).toBytes())
+        val (t, a) = Tailcat.merge(r.tcs, r.tcsAt, tcs, at) { it in r.roster.keys && it != me } ?: return@synchronized
+        files.saveMainRoster(r.copy(tcs = t, tcsAt = a).toBytes())
     }
 
     /** This device on tailcat, or null when the library is not there (APP-PROTOCOL.md "Over tailcat"). */
