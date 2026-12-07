@@ -1827,6 +1827,13 @@ public protocol KeyShareProtocol: AnyObject, Sendable {
     func hasEmergencyKey()  -> Bool
     
     /**
+     * Whether this vault's devices have made their signing root
+     * (docs/SPEC.md 6.31): the SSH keys two devices sign with together.
+     * A vault without one gets it at its next key change.
+     */
+    func hasSigningRoot()  -> Bool
+    
+    /**
      * A one-device vault (docs/SPEC.md 6.27): members 1, 4 and 5.
      */
     func isOneDevice()  -> Bool
@@ -1857,6 +1864,49 @@ public protocol KeyShareProtocol: AnyObject, Sendable {
      * code, or there is none.
      */
     func sealedKey()  -> Data?
+    
+    /**
+     * The signing root's epoch: two shares sign together only at the same
+     * one. Nil without a root.
+     */
+    func signingEpoch()  -> UInt32?
+    
+    /**
+     * The other device's whole part of a signature of `data` with the key
+     * `key_id`, asked by device `asker` with its `commitment`
+     * (`SshSignSession.commitment`): the answer to send back. ONLY call
+     * after authenticating the asking device and showing the user what
+     * `ssh_describe` says `data` is; it fails for anything that is not an
+     * SSH sign-in with this key or an SSH signature.
+     */
+    func sshCosign(keyId: Data, data: Data, asker: UInt8, commitment: Data) throws  -> Data
+    
+    /**
+     * A new SSH key that two devices sign with together: a random key id
+     * and the public key it gives. Needs no other device and changes no
+     * share; save both in the key's item.
+     */
+    func sshNewKey() throws  -> SshKey
+    
+    /**
+     * The public key blob of the key `key_id`.
+     */
+    func sshPublicKey(keyId: Data) throws  -> Data
+    
+    /**
+     * This device's share of the signing root alone, sealed to its own
+     * hardware key `device_key` (X9.63), to keep beside the quick store:
+     * `ssh_open_share` opens it under one user check, so the device signs
+     * while its vault is locked. Written again after every key change.
+     */
+    func sshSealedShare(deviceKey: Data) throws  -> Data
+    
+    /**
+     * The asking device's first step of a signature with the key `key_id`
+     * (docs/SPEC.md 6.31): its commitment, to send the other device with
+     * the bytes to sign.
+     */
+    func sshSign(keyId: Data) throws  -> SshSignSession
     
     func toBytes() throws  -> Data
     
@@ -1975,6 +2025,20 @@ open func hasEmergencyKey() -> Bool  {
 }
     
     /**
+     * Whether this vault's devices have made their signing root
+     * (docs/SPEC.md 6.31): the SSH keys two devices sign with together.
+     * A vault without one gets it at its next key change.
+     */
+open func hasSigningRoot() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_keyshare_has_signing_root(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * A one-device vault (docs/SPEC.md 6.27): members 1, 4 and 5.
      */
 open func isOneDevice() -> Bool  {
@@ -2038,6 +2102,98 @@ open func sealedKey() -> Data?  {
         uniffiCallStatus in
     uniffi_vulti_ffi_fn_method_keyshare_sealed_key(
             self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The signing root's epoch: two shares sign together only at the same
+     * one. Nil without a root.
+     */
+open func signingEpoch() -> UInt32?  {
+    return try!  FfiConverterOptionUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_keyshare_signing_epoch(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The other device's whole part of a signature of `data` with the key
+     * `key_id`, asked by device `asker` with its `commitment`
+     * (`SshSignSession.commitment`): the answer to send back. ONLY call
+     * after authenticating the asking device and showing the user what
+     * `ssh_describe` says `data` is; it fails for anything that is not an
+     * SSH sign-in with this key or an SSH signature.
+     */
+open func sshCosign(keyId: Data, data: Data, asker: UInt8, commitment: Data)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_keyshare_ssh_cosign(
+            self.uniffiCloneHandle(),
+        FfiConverterData.lower(keyId),
+        FfiConverterData.lower(data),
+        FfiConverterUInt8.lower(asker),
+        FfiConverterData.lower(commitment),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * A new SSH key that two devices sign with together: a random key id
+     * and the public key it gives. Needs no other device and changes no
+     * share; save both in the key's item.
+     */
+open func sshNewKey()throws  -> SshKey  {
+    return try  FfiConverterTypeSshKey_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_keyshare_ssh_new_key(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The public key blob of the key `key_id`.
+     */
+open func sshPublicKey(keyId: Data)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_keyshare_ssh_public_key(
+            self.uniffiCloneHandle(),
+        FfiConverterData.lower(keyId),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * This device's share of the signing root alone, sealed to its own
+     * hardware key `device_key` (X9.63), to keep beside the quick store:
+     * `ssh_open_share` opens it under one user check, so the device signs
+     * while its vault is locked. Written again after every key change.
+     */
+open func sshSealedShare(deviceKey: Data)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_keyshare_ssh_sealed_share(
+            self.uniffiCloneHandle(),
+        FfiConverterData.lower(deviceKey),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The asking device's first step of a signature with the key `key_id`
+     * (docs/SPEC.md 6.31): its commitment, to send the other device with
+     * the bytes to sign.
+     */
+open func sshSign(keyId: Data)throws  -> SshSignSession  {
+    return try  FfiConverterTypeSshSignSession_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_keyshare_ssh_sign(
+            self.uniffiCloneHandle(),
+        FfiConverterData.lower(keyId),uniffiCallStatus
     )
 })
 }
@@ -3644,6 +3800,368 @@ public func FfiConverterTypeSetupSession_lift(_ handle: UInt64) throws -> SetupS
 #endif
 @Sendable public func FfiConverterTypeSetupSession_lower(_ value: SetupSession) -> UInt64 {
     return FfiConverterTypeSetupSession.lower(value)
+}
+
+
+
+
+
+
+/**
+ * A device's share of the signing root alone (docs/SPEC.md 6.31): what it
+ * signs with while its vault is locked. Kept sealed to the device's
+ * hardware key beside its quick store (`KeyShare.ssh_sealed_share`) and
+ * opened under one user check (`ssh_open_share`). It holds no share of
+ * the vault key.
+ */
+public protocol SshShareProtocol: AnyObject, Sendable {
+    
+    /**
+     * As `KeyShare.ssh_cosign`, with its ONLY.
+     */
+    func cosign(keyId: Data, data: Data, asker: UInt8, commitment: Data) throws  -> Data
+    
+    func deviceId()  -> UInt8
+    
+    /**
+     * The signing root's epoch: two shares sign together only at the same one.
+     */
+    func epoch()  -> UInt32
+    
+    /**
+     * As `KeyShare.ssh_public_key`.
+     */
+    func publicKey(keyId: Data) throws  -> Data
+    
+    /**
+     * As `KeyShare.ssh_sign`.
+     */
+    func sign(keyId: Data) throws  -> SshSignSession
+    
+}
+/**
+ * A device's share of the signing root alone (docs/SPEC.md 6.31): what it
+ * signs with while its vault is locked. Kept sealed to the device's
+ * hardware key beside its quick store (`KeyShare.ssh_sealed_share`) and
+ * opened under one user check (`ssh_open_share`). It holds no share of
+ * the vault key.
+ */
+open class SshShare: SshShareProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_vulti_ffi_fn_clone_sshshare(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_vulti_ffi_fn_free_sshshare(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * As `KeyShare.ssh_cosign`, with its ONLY.
+     */
+open func cosign(keyId: Data, data: Data, asker: UInt8, commitment: Data)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_sshshare_cosign(
+            self.uniffiCloneHandle(),
+        FfiConverterData.lower(keyId),
+        FfiConverterData.lower(data),
+        FfiConverterUInt8.lower(asker),
+        FfiConverterData.lower(commitment),uniffiCallStatus
+    )
+})
+}
+    
+open func deviceId() -> UInt8  {
+    return try!  FfiConverterUInt8.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_sshshare_device_id(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The signing root's epoch: two shares sign together only at the same one.
+     */
+open func epoch() -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_sshshare_epoch(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * As `KeyShare.ssh_public_key`.
+     */
+open func publicKey(keyId: Data)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_sshshare_public_key(
+            self.uniffiCloneHandle(),
+        FfiConverterData.lower(keyId),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * As `KeyShare.ssh_sign`.
+     */
+open func sign(keyId: Data)throws  -> SshSignSession  {
+    return try  FfiConverterTypeSshSignSession_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_sshshare_sign(
+            self.uniffiCloneHandle(),
+        FfiConverterData.lower(keyId),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSshShare: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = SshShare
+
+    public static func lift(_ handle: UInt64) throws -> SshShare {
+        return SshShare(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: SshShare) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SshShare {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: SshShare, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSshShare_lift(_ handle: UInt64) throws -> SshShare {
+    return try FfiConverterTypeSshShare.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSshShare_lower(_ value: SshShare) -> UInt64 {
+    return FfiConverterTypeSshShare.lower(value)
+}
+
+
+
+
+
+
+/**
+ * The asking device's side of one signature (`KeyShare.ssh_sign`). Its
+ * nonces sign once: `finish` works a single time.
+ */
+public protocol SshSignSessionProtocol: AnyObject, Sendable {
+    
+    /**
+     * To send the other device, with the key id and the bytes to sign.
+     */
+    func commitment()  -> Data
+    
+    /**
+     * The signature of `data`, as an SSH signature blob for the agent's
+     * answer, from the answer `cosigned` of device `cosigner`
+     * (`KeyShare.ssh_cosign`). Checked before it is returned: a wrong
+     * answer fails, and so does a second call.
+     */
+    func finish(data: Data, cosigner: UInt8, cosigned: Data) throws  -> Data
+    
+}
+/**
+ * The asking device's side of one signature (`KeyShare.ssh_sign`). Its
+ * nonces sign once: `finish` works a single time.
+ */
+open class SshSignSession: SshSignSessionProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_vulti_ffi_fn_clone_sshsignsession(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_vulti_ffi_fn_free_sshsignsession(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * To send the other device, with the key id and the bytes to sign.
+     */
+open func commitment() -> Data  {
+    return try!  FfiConverterData.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_sshsignsession_commitment(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The signature of `data`, as an SSH signature blob for the agent's
+     * answer, from the answer `cosigned` of device `cosigner`
+     * (`KeyShare.ssh_cosign`). Checked before it is returned: a wrong
+     * answer fails, and so does a second call.
+     */
+open func finish(data: Data, cosigner: UInt8, cosigned: Data)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_sshsignsession_finish(
+            self.uniffiCloneHandle(),
+        FfiConverterData.lower(data),
+        FfiConverterUInt8.lower(cosigner),
+        FfiConverterData.lower(cosigned),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSshSignSession: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = SshSignSession
+
+    public static func lift(_ handle: UInt64) throws -> SshSignSession {
+        return SshSignSession(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: SshSignSession) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SshSignSession {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: SshSignSession, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSshSignSession_lift(_ handle: UInt64) throws -> SshSignSession {
+    return try FfiConverterTypeSshSignSession.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSshSignSession_lower(_ value: SshSignSession) -> UInt64 {
+    return FfiConverterTypeSshSignSession.lower(value)
 }
 
 
@@ -9055,6 +9573,132 @@ public func FfiConverterTypeSkippedCode_lift(_ buf: RustBuffer) throws -> Skippe
 
 
 /**
+ * A key the agent lists: its public key blob and its comment.
+ */
+public struct SshIdentity: Equatable, Hashable {
+    public var blob: Data
+    public var comment: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(blob: Data, comment: String) {
+        self.blob = blob
+        self.comment = comment
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SshIdentity: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSshIdentity: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SshIdentity {
+        return
+            try SshIdentity(
+                blob: FfiConverterData.read(from: &buf), 
+                comment: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SshIdentity, into buf: inout [UInt8]) {
+        FfiConverterData.write(value.blob, into: &buf)
+        FfiConverterString.write(value.comment, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSshIdentity_lift(_ buf: RustBuffer) throws -> SshIdentity {
+    return try FfiConverterTypeSshIdentity.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSshIdentity_lower(_ value: SshIdentity) -> RustBuffer {
+    return FfiConverterTypeSshIdentity.lower(value)
+}
+
+
+/**
+ * A new SSH key two devices sign with together (`KeyShare.ssh_new_key`).
+ */
+public struct SshKey: Equatable, Hashable {
+    /**
+     * 16 bytes; the key's item keeps it as hex in its `key_id` field.
+     */
+    public var keyId: Data
+    /**
+     * Its public key blob (`ssh_authorized_key` makes the line).
+     */
+    public var publicKey: Data
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * 16 bytes; the key's item keeps it as hex in its `key_id` field.
+         */keyId: Data, 
+        /**
+         * Its public key blob (`ssh_authorized_key` makes the line).
+         */publicKey: Data) {
+        self.keyId = keyId
+        self.publicKey = publicKey
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SshKey: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSshKey: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SshKey {
+        return
+            try SshKey(
+                keyId: FfiConverterData.read(from: &buf), 
+                publicKey: FfiConverterData.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SshKey, into buf: inout [UInt8]) {
+        FfiConverterData.write(value.keyId, into: &buf)
+        FfiConverterData.write(value.publicKey, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSshKey_lift(_ buf: RustBuffer) throws -> SshKey {
+    return try FfiConverterTypeSshKey.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSshKey_lower(_ value: SshKey) -> RustBuffer {
+    return FfiConverterTypeSshKey.lower(value)
+}
+
+
+/**
  * Result of `VaultLog.apply`.
  */
 public struct SyncResult: Equatable, Hashable {
@@ -10172,6 +10816,181 @@ public func FfiConverterTypeSessionPurpose_lift(_ buf: RustBuffer) throws -> Ses
 
 
 /**
+ * A request to the SSH agent (`ssh_agent_request`).
+ */
+
+public enum SshAgentRequest: Equatable, Hashable {
+    
+    /**
+     * List the keys: answer `ssh_agent_identities`.
+     */
+    case identities
+    /**
+     * Sign `data` with the key whose public key blob is `key`: answer
+     * `ssh_agent_signature`, or `ssh_agent_failure`.
+     */
+    case sign(key: Data, data: Data
+    )
+    /**
+     * Anything else: answer `ssh_agent_failure`.
+     */
+    case other
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SshAgentRequest: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSshAgentRequest: FfiConverterRustBuffer {
+    typealias SwiftType = SshAgentRequest
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SshAgentRequest {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .identities
+        
+        case 2: return .sign(key: try FfiConverterData.read(from: &buf), data: try FfiConverterData.read(from: &buf)
+        )
+        
+        case 3: return .other
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SshAgentRequest, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .identities:
+            writeInt(&buf, Int32(1))
+        
+        
+        case let .sign(key,data):
+            writeInt(&buf, Int32(2))
+            FfiConverterData.write(key, into: &buf)
+            FfiConverterData.write(data, into: &buf)
+            
+        
+        case .other:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSshAgentRequest_lift(_ buf: RustBuffer) throws -> SshAgentRequest {
+    return try FfiConverterTypeSshAgentRequest.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSshAgentRequest_lower(_ value: SshAgentRequest) -> RustBuffer {
+    return FfiConverterTypeSshAgentRequest.lower(value)
+}
+
+
+
+/**
+ * What a request to sign with an SSH key is (`ssh_describe`).
+ */
+
+public enum SshRequest: Equatable, Hashable {
+    
+    /**
+     * A sign-in as `user`. `host_key` is the server's public key blob when
+     * the client named it (OpenSSH 8.9 and later): `ssh_fingerprint` of it
+     * is what `known_hosts` and the server's first-connection prompt show.
+     */
+    case login(user: String, hostKey: Data?
+    )
+    /**
+     * A signature of a file or message of the kind `namespace`: "git" for
+     * a commit or tag, "file".
+     */
+    case signature(namespace: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SshRequest: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSshRequest: FfiConverterRustBuffer {
+    typealias SwiftType = SshRequest
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SshRequest {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .login(user: try FfiConverterString.read(from: &buf), hostKey: try FfiConverterOptionData.read(from: &buf)
+        )
+        
+        case 2: return .signature(namespace: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SshRequest, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .login(user,hostKey):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(user, into: &buf)
+            FfiConverterOptionData.write(hostKey, into: &buf)
+            
+        
+        case let .signature(namespace):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(namespace, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSshRequest_lift(_ buf: RustBuffer) throws -> SshRequest {
+    return try FfiConverterTypeSshRequest.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSshRequest_lower(_ value: SshRequest) -> RustBuffer {
+    return FfiConverterTypeSshRequest.lower(value)
+}
+
+
+
+/**
  * The HMAC hash a one-time code uses. SHA-1 is near-universal.
  */
 
@@ -10415,6 +11234,30 @@ public func FfiConverterTypeVultiError_lift(_ buf: RustBuffer) throws -> VultiEr
 #endif
 @Sendable public func FfiConverterTypeVultiError_lower(_ value: VultiError) -> RustBuffer {
     return FfiConverterTypeVultiError.lower(value)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionUInt32: FfiConverterRustBuffer {
+    typealias SwiftType = UInt32?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterUInt32.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterUInt32.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
 }
 
 #if swift(>=5.8)
@@ -11274,6 +12117,31 @@ fileprivate struct FfiConverterSequenceTypeSkippedCode: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeSkippedCode.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSshIdentity: FfiConverterRustBuffer {
+    typealias SwiftType = [SshIdentity]
+
+    public static func write(_ value: [SshIdentity], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSshIdentity.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SshIdentity] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SshIdentity]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSshIdentity.read(from: &buf))
         }
         return seq
     }
@@ -12711,6 +13579,187 @@ public func splitQr(text: String)throws  -> ScannedQr  {
 })
 }
 /**
+ * The length of the body after an agent frame's four-byte header; nil
+ * when it is no request (empty, or over 256 KiB): close the connection.
+ */
+public func sshAgentBodyLength(header: Data) -> UInt32?  {
+    return try!  FfiConverterOptionUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_ssh_agent_body_length(
+        FfiConverterData.lower(header),uniffiCallStatus
+    )
+})
+}
+/**
+ * The agent's answer to anything it refuses: a whole frame.
+ */
+public func sshAgentFailure() -> Data  {
+    return try!  FfiConverterData.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_ssh_agent_failure(uniffiCallStatus
+    )
+})
+}
+/**
+ * The agent's answer to a list request: a whole frame.
+ */
+public func sshAgentIdentities(keys: [SshIdentity]) -> Data  {
+    return try!  FfiConverterData.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_ssh_agent_identities(
+        FfiConverterSequenceTypeSshIdentity.lower(keys),uniffiCallStatus
+    )
+})
+}
+/**
+ * Read an agent request's body.
+ */
+public func sshAgentRequest(body: Data) -> SshAgentRequest  {
+    return try!  FfiConverterTypeSshAgentRequest_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_ssh_agent_request(
+        FfiConverterData.lower(body),uniffiCallStatus
+    )
+})
+}
+/**
+ * The agent's answer to a sign request: a whole frame around an SSH
+ * signature blob (`SshSignSession.finish`, `ssh_device_signature`).
+ */
+public func sshAgentSignature(signature: Data) -> Data  {
+    return try!  FfiConverterData.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_ssh_agent_signature(
+        FfiConverterData.lower(signature),uniffiCallStatus
+    )
+})
+}
+/**
+ * The `authorized_keys` line of a public key blob: what the user copies
+ * to a server or to GitHub, and what the key's item keeps as its public
+ * key.
+ */
+public func sshAuthorizedKey(blob: Data, comment: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_ssh_authorized_key(
+        FfiConverterData.lower(blob),
+        FfiConverterString.lower(comment),uniffiCallStatus
+    )
+})
+}
+/**
+ * What `data` is, if Vulti may sign it with the key whose public key blob
+ * is `key` (docs/SPEC.md 6.31): an SSH sign-in with that very key, or an
+ * SSH signature. Fails for anything else. Every device that takes part in
+ * a signature calls this on the bytes it is asked to sign and shows the
+ * user the answer.
+ */
+public func sshDescribe(data: Data, key: Data)throws  -> SshRequest  {
+    return try  FfiConverterTypeSshRequest_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_ssh_describe(
+        FfiConverterData.lower(data),
+        FfiConverterData.lower(key),uniffiCallStatus
+    )
+})
+}
+/**
+ * The public key blob of a key in a device's hardware, from its X9.63
+ * form (P-256, 65 bytes): an `ecdsa-sha2-nistp256` key.
+ */
+public func sshDeviceKey(x963: Data)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_ssh_device_key(
+        FfiConverterData.lower(x963),uniffiCallStatus
+    )
+})
+}
+/**
+ * The SSH signature blob of a hardware key's signature (ECDSA P-256 over
+ * SHA-256, DER), for the agent's answer.
+ */
+public func sshDeviceSignature(der: Data)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_ssh_device_signature(
+        FfiConverterData.lower(der),uniffiCallStatus
+    )
+})
+}
+/**
+ * A public key blob's fingerprint, as `ssh-keygen -l` prints it.
+ */
+public func sshFingerprint(blob: Data) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_ssh_fingerprint(
+        FfiConverterData.lower(blob),uniffiCallStatus
+    )
+})
+}
+/**
+ * The public key blob on an `authorized_keys` line, if it is of a kind
+ * Vulti signs with (`ssh-ed25519`, `ecdsa-sha2-nistp256`).
+ */
+public func sshKeyBlob(line: String)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_ssh_key_blob(
+        FfiConverterString.lower(line),uniffiCallStatus
+    )
+})
+}
+/**
+ * The item field that holds a co-signed key's id, as hex.
+ */
+public func sshKeyIdField() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_ssh_key_id_field(uniffiCallStatus
+    )
+})
+}
+/**
+ * Opens this device's kept share of the signing root
+ * (`KeyShare.ssh_sealed_share`). One device-key operation, so call it
+ * under a user check that said what is to be signed. `own_key` is the
+ * key's public half.
+ */
+public func sshOpenShare(key: DeviceKeyProvider, ownKey: Data, sealed: Data)throws  -> SshShare  {
+    return try  FfiConverterTypeSshShare_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_ssh_open_share(
+        FfiConverterTypeDeviceKeyProvider_lower(key),
+        FfiConverterData.lower(ownKey),
+        FfiConverterData.lower(sealed),uniffiCallStatus
+    )
+})
+}
+/**
+ * The item field that says who signs with a key: `ssh_signer_two()`, or
+ * `device:<id>` for a key in that device's hardware. A key without it is
+ * a pasted key: stored, never signed with.
+ */
+public func sshSignerField() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_ssh_signer_field(uniffiCallStatus
+    )
+})
+}
+/**
+ * The signer field's value for a key two devices sign with together.
+ */
+public func sshSignerTwo() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_ssh_signer_two(uniffiCallStatus
+    )
+})
+}
+/**
  * The code for `totp` at `unix_seconds`. Call it each second to drive a live
  * display with a countdown. A piece fails with `NeedsSecondDevice`.
  */
@@ -13232,6 +14281,51 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_split_qr() != 64726) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_func_ssh_agent_body_length() != 11106) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_ssh_agent_failure() != 50082) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_ssh_agent_identities() != 63216) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_ssh_agent_request() != 14249) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_ssh_agent_signature() != 65243) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_ssh_authorized_key() != 15488) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_ssh_describe() != 33040) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_ssh_device_key() != 48390) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_ssh_device_signature() != 7552) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_ssh_fingerprint() != 59596) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_ssh_key_blob() != 42354) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_ssh_key_id_field() != 63844) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_ssh_open_share() != 25054) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_ssh_signer_field() != 8675) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_ssh_signer_two() != 19541) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_func_totp_code() != 39097) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -13325,6 +14419,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_method_keyshare_has_emergency_key() != 63282) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_method_keyshare_has_signing_root() != 22928) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_method_keyshare_is_one_device() != 8524) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -13338,6 +14435,24 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_keyshare_sealed_key() != 50331) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_keyshare_signing_epoch() != 50051) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_keyshare_ssh_cosign() != 2361) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_keyshare_ssh_new_key() != 47188) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_keyshare_ssh_public_key() != 45995) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_keyshare_ssh_sealed_share() != 34975) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_keyshare_ssh_sign() != 13880) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_keyshare_to_bytes() != 4951) {
@@ -13434,6 +14549,27 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_setupsession_share_for() != 23341) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_sshshare_cosign() != 65131) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_sshshare_device_id() != 3878) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_sshshare_epoch() != 43421) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_sshshare_public_key() != 26376) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_sshshare_sign() != 52413) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_sshsignsession_commitment() != 23427) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_sshsignsession_finish() != 59506) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_unlockedvault_add_activity() != 18377) {

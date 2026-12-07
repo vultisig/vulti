@@ -113,6 +113,16 @@ alone.
 | Hash-to-curve onto P-256 for the quick tier and vault slots | It feeds the P-256 device key | Nothing beyond the device key row: the point is a public hash of the input (6.7) | Not a secret |
 | Shamir shares `k_j` (5.3) | The P-256 scalar field is a 256-bit prime field the code already has | Nothing: this is modular arithmetic, not a curve. No discrete-log assumption is involved, and no point `k·G` is ever formed | No curve is used |
 | Passkeys, ES256 (`passkey.rs`) | WebAuthn: the website picks the algorithm, and ES256 is what sites accept | Forged sign-ins to sites, from the public key the site holds. This is true of every passkey, in any app. | Outside Vulti's control |
+| SSH keys in a device (`ssh.rs`, `ecdsa-sha2-nistp256`; SPEC 6.31) | The only signing curve in the Secure Enclave; servers accept it | Forged SSH sign-ins and signatures under that key, from its public key. No vault data. | Outside Vulti's control |
+| The kept share of the signing root, sealed to the device key (`frost.rs` `seal_kept`) | It is opened by the hardware device key | With the device in hand: that device's share of the signing root, one of the two a signature needs | As the device key row |
+
+One more curve stands outside the rule, and it is not P-256: the signing
+root and the SSH keys two devices sign with are **Ed25519** (`frost.rs`,
+SPEC 6.31), because `ssh-ed25519` is what servers accept and FROST gives a
+plain Ed25519 signature. It is not post-quantum: an attacker who can
+compute discrete logs on Curve25519 could forge SSH sign-ins and
+signatures from a key's public key. Nothing in the vault is encrypted
+under it, so no vault data is at risk.
 
 Everything else is P-384 + ML-KEM or ML-DSA: the threshold key, the DKG,
 partials and DLEQ proofs; the entry key, records, the backup header and
@@ -289,7 +299,7 @@ This closes rows 2, 3 and 5 of section 2.
 | `pq_share.rs` | The Shamir key `k` (5.3, 5.4) |
 | `pq_identity.rs`, `pairing.rs` | ML-DSA identity, handshake (section 6), pins with both keys |
 | `activity.rs`, `backup.rs` | Activity box `VAB3` and backup header under the hybrid seal |
-| `emergency.rs` | Emergency code version 3 (130 bytes: epoch (4) + P-384 share (48) + `k_j` (32)) and, in a one-device vault, version 4 (243 bytes, 494 characters, carrying the picture key's sealed share in format 3); `restore_pair`. The picture key holds only a 16-byte key and a check (SPEC 6.18), so its size does not depend on the curve. |
+| `emergency.rs` | Emergency code version 5 (162 bytes: epoch (4) + P-384 share (48) + `k_j` (32) + the share of the Ed25519 signing root (32, SPEC 6.31)) and, in a one-device vault, version 6 (307 bytes, 622 characters, carrying the picture key's sealed share in format 4); versions 3 and 4 and format 3, the same without the root's share, are still read; `restore_pair`. The picture key holds only a 16-byte key and a check (SPEC 6.18), so its size does not depend on the curve. |
 | Apple `Storage.swift`, Android `Keys.kt`, desktop `SoftKeys.kt` | The ML-DSA seed (3.2) |
 | `quick.rs`, `vaults.rs`, `share.rs`, `device.rs` | P-256 device key only (4.1) |
 | `passkey.rs` | ES256 (3.3) |
@@ -298,8 +308,8 @@ This closes rows 2, 3 and 5 of section 2.
 
 There are no earlier formats. The code reads only what this document
 describes: a pin without an ML-DSA key, an offer of another version, an
-activity box other than `VAB3`, an emergency code other than version 3
-or 4 and a backup other than version 2 are refused.
+activity box other than `VAB3`, an emergency code other than versions 3
+to 6 and a backup other than version 2 are refused.
 
 ## 9. Costs
 

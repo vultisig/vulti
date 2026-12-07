@@ -453,6 +453,8 @@ final class AppModel: ObservableObject {
     /// detail: there the phone sleeps as set.
     var keepsAwake: Bool {
         if codeAsk != nil || memberAsk != nil { return true }
+        // Signing for another device: an allowance ends when the phone locks.
+        if sshAsk != nil || !sshAllowances.isEmpty { return true }
         // A sync moving data, either way (a new device's first download, or this phone serving it):
         // the app going to the background locks, and the lock ends the sync.
         if syncing || fetching != nil { return true }
@@ -726,7 +728,14 @@ final class AppModel: ObservableObject {
         if let quickKey {
             quick = QuickTier(url: store.quickURL, sharedURL: store.member.quickURL, key: quickKey, auth: auth,
                               throttle: GetThrottle(secrets: store.quickSecrets), activity: store.main)
+            // Signing with another device needs no unlock: the kept share, one user check.
+            let tier = quick
+            SshAsks.shared.useShare { reason in
+                guard let tier else { throw AuthCancelled() }
+                return try await tier.sshShare(reason: reason)
+            }
         }
+        setUpSshAsks()
         keyStorage = idKind == .software || quickKey?.storage != .secureEnclave ? .software : .secureEnclave
         self.hasMain = hasMain
         noVault = store.hasNoVault
@@ -1406,6 +1415,8 @@ final class AppModel: ObservableObject {
         usesTaken = 0
         emptyFolders = []
         fileFolder = ""
+        // "Allow for 15 minutes" ends with the session it was given in.
+        SshAsks.shared.endAllowances()
         #if os(macOS)
         answerAgent(nil)
         endAgent()
@@ -1557,6 +1568,8 @@ final class AppModel: ObservableObject {
     /// Phone: the app went to the background. Locks, and stops any flow
     /// (the network does not run in the background).
     func backgrounded() {
+        if sshAsk != nil { answerSsh(.decline) }
+        SshAsks.shared.endAllowances()
         unsyncedList = nil
         newsList = nil
         stopAutoSync()
@@ -2250,6 +2263,84 @@ final class AppModel: ObservableObject {
     func imageData(_ e: Entry) async -> Data? {
         guard let device, let f = e.file, Photos.isImage(f), isHere(e) else { return nil }
         return try? await device.fileData(e)
+    }
+
+    // MARK: SSH keys (docs/SPEC.md 6.31)
+
+    /// Another device asks this one to sign with it: the sheet.
+    @Published var sshAsk: SshAsks.Incoming?
+    /// "Allow for 15 minutes" in force: the banner.
+    @Published var sshAllowances: [SshAsks.Allowance] = []
+
+    /// At launch: asks arrive over the sessions between this vault's devices.
+    func setUpSshAsks() {
+        let dir = store.dir
+        SshAsks.shared.useKeys { SshKeyList.load(dir) }
+        SshAsks.shared.onAsk({ [weak self] ask in
+            Task { @MainActor in
+                guard let self, self.sshAsk == nil else { return }
+                self.sshAsk = ask
+                Haptics.tap()
+            }
+        }, gone: { [weak self] id in
+            Task { @MainActor in if self?.sshAsk?.id == id { self?.sshAsk = nil } }
+        })
+        SshAsks.shared.onAllowances { [weak self] all in Task { @MainActor in self?.sshAllowances = all } }
+    }
+
+    /// The sheet's Sign once, Allow for 15 minutes or Decline (also its dismissal).
+    func answerSsh(_ choice: SshAsks.Answer) {
+        guard let ask = sshAsk else { return }
+        sshAsk = nil
+        let me = store.main.mainRoster()?.device ?? deviceId
+        Task { await SshAsks.shared.answer(ask.id, choice, me: me) }
+    }
+
+    /// Whether this vault's devices can make keys that two of them sign with.
+    var canCoSign: Bool { stored.map { $0.share.hasSigningRoot() && !$0.isOneDevice && !$0.isDecoy } ?? false }
+
+    /// A vault from before the signing root: its next key change makes one.
+    var needsKeyChangeToCoSign: Bool { stored.map { !$0.share.hasSigningRoot() && !$0.isOneDevice && !$0.isDecoy } ?? false }
+
+    /// "New key for two devices": the item's fields. Needs no other device.
+    func newSshCoSignedKey() -> [String: String]? {
+        guard canCoSign, let share = stored?.share else { return nil }
+        do {
+            let key = try share.sshNewKey()
+            // Never the vault's name: a public key's comment is public.
+            let line = try sshAuthorizedKey(blob: key.publicKey, comment: "vulti")
+            return ["public_key": line, sshSignerField(): sshSignerTwo(), sshKeyIdField(): key.keyId.hex]
+        } catch {
+            self.error = FailureText.describe(error)
+            return nil
+        }
+    }
+
+    /// "New key on this Mac": a signing key made in this device's hardware.
+    /// Returns the item's fields, the public key and which device signs;
+    /// the key itself stays in this device's keychain. nil: not made.
+    func newSshDeviceKey() -> [String: String]? {
+        guard deviceId != 0 else { return nil }
+        do {
+            let made = try SshDeviceKeys.create(store.secrets)
+            let line = try sshAuthorizedKey(blob: made.blob, comment: platform.deviceName)
+            return ["public_key": line, sshSignerField(): SshListedKey.deviceSigner(deviceId)]
+        } catch {
+            self.error = FailureText.describe(error)
+            return nil
+        }
+    }
+
+    /// Whether the SSH key item's key is in this device's hardware.
+    func signsHere(_ fields: [String: String]) -> Bool {
+        deviceId != 0 && fields[sshSignerField()] == SshListedKey.deviceSigner(deviceId)
+    }
+
+    /// The key of an SSH item made here is no longer wanted (its form was
+    /// cancelled, or the item deleted): it leaves this device's keychain.
+    func dropSshDeviceKey(_ fields: [String: String]) {
+        guard signsHere(fields), let line = fields["public_key"], let blob = try? sshKeyBlob(line: line) else { return }
+        SshDeviceKeys.delete(store.secrets, blob: blob)
     }
 
     // MARK: items

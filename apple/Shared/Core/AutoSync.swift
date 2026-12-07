@@ -2048,7 +2048,7 @@ final class AutoSyncGuest: @unchecked Sendable {
             if await records.handle(m) { return true }
             if await boxes.handle(m) { return true }
             switch m.t {
-            case "code_piece", "code_piece_ack", "code_ask_done":
+            case "code_piece", "code_piece_ack", "code_ask_done", "ssh_ask", "ssh_signed", "ssh_declined", "ssh_done":
                 CodePieces.shared.handle(m) { session.send($0) }
                 return true
             case "sync_none":
@@ -2457,7 +2457,8 @@ final class CodePieces: @unchecked Sendable {
         case "code_piece": received(m, reply: reply)
         case "code_piece_ack": acked(m)
         case "code_ask_done": lock.withLock { askDoneHandler }?(m)
-        default: return false
+        // An SSH key two devices sign with (SPEC.md 6.31): the same sessions.
+        default: return SshAsks.shared.handle(m)
         }
         return true
     }
@@ -2516,6 +2517,8 @@ final class CodePieces: @unchecked Sendable {
         }
         guard let peer, peer.isOpen() else { return }
         for m in waiting { peer.send(m) }
+        // And the SSH asks still waiting for a device to answer.
+        for m in SshAsks.shared.openAsks() { peer.send(m) }
     }
 
     /// Under `lock`.

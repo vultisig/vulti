@@ -60,6 +60,14 @@ pub enum Error {
     NotCodeExport,
     #[error("That export is encrypted. Export again without a password (Aegis: unencrypted; 2FAS: without a password), import it, then delete the file.")]
     EncryptedCodeExport,
+    #[error("that is not an SSH sign-in or signature Vulti signs")]
+    NotSignable,
+    #[error("the devices could not make the signature together")]
+    SignFailed,
+    #[error("this vault's devices have not made their signing key yet")]
+    NoSigningRoot,
+    #[error("invalid SSH key")]
+    BadSshKey,
     #[error("device key operation failed: {0}")]
     DeviceKey(String),
 }

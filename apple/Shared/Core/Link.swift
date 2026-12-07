@@ -224,7 +224,7 @@ final class Link: @unchecked Sendable {
                     }
                 case "changed":
                     try channel.send(["t": "summary", "summary": try await session.summary()])
-                case "code_piece", "code_piece_ack", "code_ask_done":
+                case "code_piece", "code_piece_ack", "code_ask_done", "ssh_ask", "ssh_signed", "ssh_declined", "ssh_done":
                     // Another device's piece of a code, after its Get (SPEC.md 6.23),
                     // or for a member's ask; a member's ask answered on another device.
                     CodePieces.shared.handle(m) { try? channel.send($0) }

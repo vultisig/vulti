@@ -15,12 +15,13 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
+use vulti_core::frost::{self, RootScalar};
 use vulti_core::pairing::{self, IdentityKey};
 use vulti_core::quick::DeviceKey;
 use vulti_core::rng::OsRng;
 use vulti_core::sharing::{self, DealerSecret, Dealing, PublicShares};
 use vulti_core::unlock::PartialUnlock;
-use vulti_core::{activity, pq_share, vault, PublicKey};
+use vulti_core::{activity, pq_share, ssh, vault, Ed25519, PublicKey};
 use zeroize::Zeroize;
 
 uniffi::setup_scaffolding!();
@@ -1389,16 +1390,23 @@ struct Share {
     v3: sharing::KeyShare<NistP384>,
 }
 
-/// The public shares (`KeyShare.public_shares`): `{"v3": ..}`.
+/// The public shares (`KeyShare.public_shares`): `{"v3": ..}`, and beside
+/// it `"sign"`, the signing root's, in a vault that has one
+/// (docs/SPEC.md 6.31).
 #[derive(Serialize, Deserialize)]
 struct Public {
     v3: PublicShares<NistP384>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sign: Option<PublicShares<Ed25519>>,
 }
 
-/// A dealing: `{"v3": ..}`.
+/// A dealing: `{"v3": ..}`, and beside it `"sign"`, the dealer's dealing
+/// for the signing root.
 #[derive(Serialize, Deserialize)]
 struct AnyDealing {
     v3: Dealing<NistP384>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sign: Option<Dealing<Ed25519>>,
 }
 
 /// A partial unlock, with the member's `k_j`: the requester needs two of
@@ -1424,6 +1432,9 @@ struct Part3 {
     x: p384::Scalar,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     k: Option<p256::Scalar>,
+    /// Its share of the dealer's polynomial for the signing root.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    s: Option<RootScalar>,
 }
 
 impl Drop for Part3 {
@@ -1432,6 +1443,9 @@ impl Drop for Part3 {
         if let Some(k) = self.k.as_mut() {
             k.zeroize();
         }
+        if let Some(s) = self.s.as_mut() {
+            s.zeroize();
+        }
     }
 }
 
@@ -1439,6 +1453,14 @@ impl Drop for Part3 {
 #[derive(Serialize)]
 struct Tagged<'a, T> {
     v3: &'a T,
+}
+
+/// `{"v3": value, "sign": value}`: [`Public`] and [`AnyDealing`], borrowed.
+#[derive(Serialize)]
+struct TaggedWithSign<'a, T, S> {
+    v3: &'a T,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sign: Option<&'a S>,
 }
 
 /// This device's share of the vault key. Persist `to_bytes()` in the
@@ -1473,6 +1495,192 @@ impl KeyShare {
 
     fn group(&self) -> &p384::PublicKey {
         &self.share.v3.public.group_public
+    }
+
+    fn root(&self) -> Result<&frost::RootShare> {
+        self.inner()
+            .sign
+            .as_deref()
+            .ok_or_else(|| vulti_core::Error::NoSigningRoot.into())
+    }
+}
+
+/// `data` as something the key `key_id` of `root` may sign.
+fn signable(root: &frost::RootShare, key_id: &[u8], data: &[u8]) -> Result<ssh::Signable> {
+    let key = ssh::ed25519_blob(&frost::public_key(&root.public, key_id)?);
+    Ok(ssh::Signable::parse(data, &key)?)
+}
+
+/// What `KeyShare.ssh_cosign` answers: the co-signer's commitment and
+/// signature share, hex. Its blob is `{"v3": ..}`.
+#[derive(Serialize, Deserialize)]
+struct Cosigned {
+    c: String,
+    s: String,
+}
+
+#[derive(Deserialize)]
+struct AnyCosigned {
+    v3: Cosigned,
+}
+
+/// A new SSH key two devices sign with together (`KeyShare.ssh_new_key`).
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SshKey {
+    /// 16 bytes; the key's item keeps it as hex in its `key_id` field.
+    pub key_id: Vec<u8>,
+    /// Its public key blob (`ssh_authorized_key` makes the line).
+    pub public_key: Vec<u8>,
+}
+
+/// A device's share of the signing root alone (docs/SPEC.md 6.31): what it
+/// signs with while its vault is locked. Kept sealed to the device's
+/// hardware key beside its quick store (`KeyShare.ssh_sealed_share`) and
+/// opened under one user check (`ssh_open_share`). It holds no share of
+/// the vault key.
+#[derive(uniffi::Object)]
+pub struct SshShare {
+    root: frost::RootShare,
+}
+
+impl SshShare {
+    fn public_key_of(&self, key_id: &[u8]) -> Result<Vec<u8>> {
+        Ok(ssh::ed25519_blob(&frost::public_key(
+            &self.root.public,
+            key_id,
+        )?))
+    }
+
+    fn sign_with(&self, key_id: Vec<u8>) -> Result<Arc<SshSignSession>> {
+        let root = self.root.clone();
+        let (nonces, commitment) = frost::commit(&root, &key_id)?;
+        Ok(Arc::new(SshSignSession {
+            root,
+            key_id,
+            commitment,
+            nonces: Mutex::new(Some(nonces)),
+        }))
+    }
+
+    fn cosign_with(
+        &self,
+        key_id: &[u8],
+        data: &[u8],
+        asker: u8,
+        commitment: &[u8],
+    ) -> Result<Vec<u8>> {
+        let message = signable(&self.root, key_id, data)?;
+        let done = frost::cosign(&self.root, key_id, &message, asker, commitment)?;
+        to_blob(&Tagged {
+            v3: &Cosigned {
+                c: hex_of(&done.commitment),
+                s: hex_of(&done.share),
+            },
+        })
+    }
+}
+
+#[uniffi::export]
+impl SshShare {
+    pub fn device_id(&self) -> u8 {
+        self.root.id
+    }
+
+    /// The signing root's epoch: two shares sign together only at the same one.
+    pub fn epoch(&self) -> u32 {
+        self.root.public.epoch
+    }
+
+    /// As `KeyShare.ssh_public_key`.
+    pub fn public_key(&self, key_id: Vec<u8>) -> Result<Vec<u8>> {
+        self.public_key_of(&key_id)
+    }
+
+    /// As `KeyShare.ssh_sign`.
+    pub fn sign(&self, key_id: Vec<u8>) -> Result<Arc<SshSignSession>> {
+        self.sign_with(key_id)
+    }
+
+    /// As `KeyShare.ssh_cosign`, with its ONLY.
+    pub fn cosign(
+        &self,
+        key_id: Vec<u8>,
+        data: Vec<u8>,
+        asker: u8,
+        commitment: Vec<u8>,
+    ) -> Result<Vec<u8>> {
+        self.cosign_with(&key_id, &data, asker, &commitment)
+    }
+}
+
+/// Opens this device's kept share of the signing root
+/// (`KeyShare.ssh_sealed_share`). One device-key operation, so call it
+/// under a user check that said what is to be signed. `own_key` is the
+/// key's public half.
+#[uniffi::export]
+pub fn ssh_open_share(
+    key: Arc<dyn DeviceKeyProvider>,
+    own_key: Vec<u8>,
+    sealed: Vec<u8>,
+) -> Result<Arc<SshShare>> {
+    let own = PublicKey::from_sec1_bytes(&own_key).map_err(|_| VultiError::Malformed {
+        reason: "bad device key".into(),
+    })?;
+    if sealed.len() > 16 * 1024 {
+        return Err(VultiError::Malformed {
+            reason: "signing share too large".into(),
+        });
+    }
+    let mut plain = frost::open_kept(&Adapter(key.as_ref()), &own, &sealed)?;
+    let root = from_blob::<frost::RootShare>(&plain);
+    plain.zeroize();
+    Ok(Arc::new(SshShare { root: root? }))
+}
+
+/// The asking device's side of one signature (`KeyShare.ssh_sign`). Its
+/// nonces sign once: `finish` works a single time.
+#[derive(uniffi::Object)]
+pub struct SshSignSession {
+    root: frost::RootShare,
+    key_id: Vec<u8>,
+    commitment: Vec<u8>,
+    nonces: Mutex<Option<frost::Nonces>>,
+}
+
+#[uniffi::export]
+impl SshSignSession {
+    /// To send the other device, with the key id and the bytes to sign.
+    pub fn commitment(&self) -> Vec<u8> {
+        self.commitment.clone()
+    }
+
+    /// The signature of `data`, as an SSH signature blob for the agent's
+    /// answer, from the answer `cosigned` of device `cosigner`
+    /// (`KeyShare.ssh_cosign`). Checked before it is returned: a wrong
+    /// answer fails, and so does a second call.
+    pub fn finish(&self, data: Vec<u8>, cosigner: u8, cosigned: Vec<u8>) -> Result<Vec<u8>> {
+        let nonces = self
+            .nonces
+            .lock()
+            .map_err(|_| vulti_core::Error::SignFailed)?
+            .take()
+            .ok_or(vulti_core::Error::SignFailed)?;
+        let theirs = from_blob::<AnyCosigned>(&cosigned)?.v3;
+        let message = signable(&self.root, &self.key_id, &data)?;
+        let commitments = BTreeMap::from([
+            (self.root.id, self.commitment.clone()),
+            (cosigner, unhex(&theirs.c)?),
+        ]);
+        let mine = frost::sign_share(&self.root, &self.key_id, &message, &commitments, nonces)?;
+        let shares = BTreeMap::from([(self.root.id, mine), (cosigner, unhex(&theirs.s)?)]);
+        let signature = frost::aggregate(
+            &self.root.public,
+            &self.key_id,
+            &message,
+            &commitments,
+            &shares,
+        )?;
+        Ok(ssh::ed25519_signature(&signature))
     }
 }
 
@@ -1546,9 +1754,85 @@ impl KeyShare {
 
     /// Public description of the sharing. Not secret; sync it freely.
     pub fn public_shares(&self) -> Result<Vec<u8>> {
-        to_blob(&Tagged {
+        to_blob(&TaggedWithSign {
             v3: &self.inner().public,
+            sign: self.inner().sign.as_deref().map(|s| &s.public),
         })
+    }
+
+    /// Whether this vault's devices have made their signing root
+    /// (docs/SPEC.md 6.31): the SSH keys two devices sign with together.
+    /// A vault without one gets it at its next key change.
+    pub fn has_signing_root(&self) -> bool {
+        self.inner().sign.is_some()
+    }
+
+    /// The signing root's epoch: two shares sign together only at the same
+    /// one. Nil without a root.
+    pub fn signing_epoch(&self) -> Option<u32> {
+        self.inner().sign.as_deref().map(|s| s.public.epoch)
+    }
+
+    /// A new SSH key that two devices sign with together: a random key id
+    /// and the public key it gives. Needs no other device and changes no
+    /// share; save both in the key's item.
+    pub fn ssh_new_key(&self) -> Result<SshKey> {
+        let mut key_id = [0u8; frost::KEY_ID_LEN];
+        rand_core::Rng::fill_bytes(&mut OsRng, &mut key_id);
+        Ok(SshKey {
+            key_id: key_id.to_vec(),
+            public_key: self.ssh_public_key(key_id.to_vec())?,
+        })
+    }
+
+    /// The public key blob of the key `key_id`.
+    pub fn ssh_public_key(&self, key_id: Vec<u8>) -> Result<Vec<u8>> {
+        let key = frost::public_key(&self.root()?.public, &key_id)?;
+        Ok(ssh::ed25519_blob(&key))
+    }
+
+    /// This device's share of the signing root alone, sealed to its own
+    /// hardware key `device_key` (X9.63), to keep beside the quick store:
+    /// `ssh_open_share` opens it under one user check, so the device signs
+    /// while its vault is locked. Written again after every key change.
+    pub fn ssh_sealed_share(&self, device_key: Vec<u8>) -> Result<Vec<u8>> {
+        let recipient =
+            PublicKey::from_sec1_bytes(&device_key).map_err(|_| VultiError::Malformed {
+                reason: "bad device key".into(),
+            })?;
+        let mut plain = to_blob(self.root()?)?;
+        let sealed = frost::seal_kept(&recipient, &plain, &mut OsRng);
+        plain.zeroize();
+        Ok(sealed?)
+    }
+
+    /// The asking device's first step of a signature with the key `key_id`
+    /// (docs/SPEC.md 6.31): its commitment, to send the other device with
+    /// the bytes to sign.
+    pub fn ssh_sign(&self, key_id: Vec<u8>) -> Result<Arc<SshSignSession>> {
+        SshShare {
+            root: self.root()?.clone(),
+        }
+        .sign_with(key_id)
+    }
+
+    /// The other device's whole part of a signature of `data` with the key
+    /// `key_id`, asked by device `asker` with its `commitment`
+    /// (`SshSignSession.commitment`): the answer to send back. ONLY call
+    /// after authenticating the asking device and showing the user what
+    /// `ssh_describe` says `data` is; it fails for anything that is not an
+    /// SSH sign-in with this key or an SSH signature.
+    pub fn ssh_cosign(
+        &self,
+        key_id: Vec<u8>,
+        data: Vec<u8>,
+        asker: u8,
+        commitment: Vec<u8>,
+    ) -> Result<Vec<u8>> {
+        SshShare {
+            root: self.root()?.clone(),
+        }
+        .cosign_with(&key_id, &data, asker, &commitment)
     }
 
     /// The vault's public key, X9.63: 97 bytes (P-384). A new device must
@@ -1576,6 +1860,152 @@ impl KeyShare {
     }
 }
 
+// ---------------------------------------------------------------------- SSH
+
+/// What a request to sign with an SSH key is (`ssh_describe`).
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum SshRequest {
+    /// A sign-in as `user`. `host_key` is the server's public key blob when
+    /// the client named it (OpenSSH 8.9 and later): `ssh_fingerprint` of it
+    /// is what `known_hosts` and the server's first-connection prompt show.
+    Login {
+        user: String,
+        host_key: Option<Vec<u8>>,
+    },
+    /// A signature of a file or message of the kind `namespace`: "git" for
+    /// a commit or tag, "file".
+    Signature { namespace: String },
+}
+
+/// What `data` is, if Vulti may sign it with the key whose public key blob
+/// is `key` (docs/SPEC.md 6.31): an SSH sign-in with that very key, or an
+/// SSH signature. Fails for anything else. Every device that takes part in
+/// a signature calls this on the bytes it is asked to sign and shows the
+/// user the answer.
+#[uniffi::export]
+pub fn ssh_describe(data: Vec<u8>, key: Vec<u8>) -> Result<SshRequest> {
+    Ok(match ssh::Signable::parse(&data, &key)?.what() {
+        ssh::SshUse::Login { user, host_key } => SshRequest::Login {
+            user: user.clone(),
+            host_key: host_key.clone(),
+        },
+        ssh::SshUse::Signature { namespace } => SshRequest::Signature {
+            namespace: namespace.clone(),
+        },
+    })
+}
+
+/// The public key blob of a key in a device's hardware, from its X9.63
+/// form (P-256, 65 bytes): an `ecdsa-sha2-nistp256` key.
+#[uniffi::export]
+pub fn ssh_device_key(x963: Vec<u8>) -> Result<Vec<u8>> {
+    Ok(ssh::ecdsa_p256_blob(&x963)?)
+}
+
+/// The SSH signature blob of a hardware key's signature (ECDSA P-256 over
+/// SHA-256, DER), for the agent's answer.
+#[uniffi::export]
+pub fn ssh_device_signature(der: Vec<u8>) -> Result<Vec<u8>> {
+    Ok(ssh::ecdsa_p256_signature(&der)?)
+}
+
+/// The `authorized_keys` line of a public key blob: what the user copies
+/// to a server or to GitHub, and what the key's item keeps as its public
+/// key.
+#[uniffi::export]
+pub fn ssh_authorized_key(blob: Vec<u8>, comment: String) -> Result<String> {
+    Ok(ssh::authorized_key(&blob, &comment)?)
+}
+
+/// The public key blob on an `authorized_keys` line, if it is of a kind
+/// Vulti signs with (`ssh-ed25519`, `ecdsa-sha2-nistp256`).
+#[uniffi::export]
+pub fn ssh_key_blob(line: String) -> Result<Vec<u8>> {
+    Ok(ssh::authorized_key_blob(&line)?)
+}
+
+/// A public key blob's fingerprint, as `ssh-keygen -l` prints it.
+#[uniffi::export]
+pub fn ssh_fingerprint(blob: Vec<u8>) -> String {
+    ssh::fingerprint(&blob)
+}
+
+/// The item field that holds a co-signed key's id, as hex.
+#[uniffi::export]
+pub fn ssh_key_id_field() -> String {
+    ssh::KEY_ID.into()
+}
+
+/// The item field that says who signs with a key: `ssh_signer_two()`, or
+/// `device:<id>` for a key in that device's hardware. A key without it is
+/// a pasted key: stored, never signed with.
+#[uniffi::export]
+pub fn ssh_signer_field() -> String {
+    ssh::SIGNER.into()
+}
+
+/// The signer field's value for a key two devices sign with together.
+#[uniffi::export]
+pub fn ssh_signer_two() -> String {
+    ssh::SIGNER_TWO.into()
+}
+
+/// A request to the SSH agent (`ssh_agent_request`).
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum SshAgentRequest {
+    /// List the keys: answer `ssh_agent_identities`.
+    Identities,
+    /// Sign `data` with the key whose public key blob is `key`: answer
+    /// `ssh_agent_signature`, or `ssh_agent_failure`.
+    Sign { key: Vec<u8>, data: Vec<u8> },
+    /// Anything else: answer `ssh_agent_failure`.
+    Other,
+}
+
+/// A key the agent lists: its public key blob and its comment.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SshIdentity {
+    pub blob: Vec<u8>,
+    pub comment: String,
+}
+
+/// The length of the body after an agent frame's four-byte header; nil
+/// when it is no request (empty, or over 256 KiB): close the connection.
+#[uniffi::export]
+pub fn ssh_agent_body_length(header: Vec<u8>) -> Option<u32> {
+    ssh::agent_body_length(&header)
+}
+
+/// Read an agent request's body.
+#[uniffi::export]
+pub fn ssh_agent_request(body: Vec<u8>) -> SshAgentRequest {
+    match ssh::agent_request(&body) {
+        ssh::AgentRequest::Identities => SshAgentRequest::Identities,
+        ssh::AgentRequest::Sign { key, data } => SshAgentRequest::Sign { key, data },
+        ssh::AgentRequest::Other => SshAgentRequest::Other,
+    }
+}
+
+/// The agent's answer to a list request: a whole frame.
+#[uniffi::export]
+pub fn ssh_agent_identities(keys: Vec<SshIdentity>) -> Vec<u8> {
+    let keys: Vec<_> = keys.into_iter().map(|k| (k.blob, k.comment)).collect();
+    ssh::agent_identities(&keys)
+}
+
+/// The agent's answer to a sign request: a whole frame around an SSH
+/// signature blob (`SshSignSession.finish`, `ssh_device_signature`).
+#[uniffi::export]
+pub fn ssh_agent_signature(signature: Vec<u8>) -> Vec<u8> {
+    ssh::agent_signature(&signature)
+}
+
+/// The agent's answer to anything it refuses: a whole frame.
+#[uniffi::export]
+pub fn ssh_agent_failure() -> Vec<u8> {
+    ssh::agent_failure()
+}
+
 /// A dealer's secret side, kept until each member's share is sent: a
 /// setup's or a reshare's.
 struct Dealer {
@@ -1584,11 +2014,18 @@ struct Dealer {
     /// Its polynomial for `k`: every reshare participant, and a setup's
     /// device 1.
     k: Option<pq_share::Poly>,
+    /// Its dealing for the signing root (docs/SPEC.md 6.31): a new root's
+    /// in a setup and in a reshare of a vault that has none, else a
+    /// reshare's.
+    sign: (DealerSecret<Ed25519>, Dealing<Ed25519>),
 }
 
 impl Dealer {
     fn dealing(&self) -> Result<Vec<u8>> {
-        to_blob(&Tagged { v3: &self.dealing })
+        to_blob(&TaggedWithSign {
+            v3: &self.dealing,
+            sign: Some(&self.sign.1),
+        })
     }
 
     fn share_for(&self, recipient: u8) -> Result<Vec<u8>> {
@@ -1599,15 +2036,30 @@ impl Dealer {
                 .as_ref()
                 .map(|p| p.share_for(recipient))
                 .transpose()?,
+            s: Some(self.sign.0.share_for(recipient)?),
         })
     }
 }
 
-fn dealings_of(blobs: &[Vec<u8>]) -> Result<Vec<Dealing<NistP384>>> {
-    Ok(parse_all::<AnyDealing>(blobs)?
-        .into_iter()
-        .map(|d| d.v3)
-        .collect())
+/// The dealings for the vault key, and for the signing root when every
+/// dealer sent one (a device on an older version sends none: then there is
+/// no root to make or keep).
+#[allow(clippy::type_complexity)]
+fn dealings_of(
+    blobs: &[Vec<u8>],
+) -> Result<(Vec<Dealing<NistP384>>, Option<Vec<Dealing<Ed25519>>>)> {
+    let all = parse_all::<AnyDealing>(blobs)?;
+    let sign = all.iter().map(|d| d.sign.clone()).collect();
+    Ok((all.into_iter().map(|d| d.v3).collect(), sign))
+}
+
+/// Each dealer's share of its signing-root polynomial for this member, when
+/// every one of `dealers` sent one.
+fn sign_parts(parts: &BTreeMap<u8, Part3>, dealers: &[u8]) -> Option<BTreeMap<u8, RootScalar>> {
+    dealers
+        .iter()
+        .map(|d| Some((*d, parts.get(d)?.s?)))
+        .collect()
 }
 
 fn parse_parts(shares: HashMap<u8, Vec<u8>>) -> Result<BTreeMap<u8, Part3>> {
@@ -1664,11 +2116,17 @@ impl SetupSession {
         } else {
             None
         };
+        let sign = sharing::dkg_deal_on::<Ed25519>(device_id, THRESHOLD, &context, &mut OsRng)?;
         Ok(Arc::new(Self {
             me: device_id,
             members: members.to_vec(),
             context,
-            dealer: Dealer { secret, dealing, k },
+            dealer: Dealer {
+                secret,
+                dealing,
+                k,
+                sign,
+            },
         }))
     }
 }
@@ -1726,17 +2184,29 @@ impl SetupSession {
             .get(&k_dealer)
             .and_then(|p| p.k)
             .ok_or_else(|| no_k(k_dealer))?;
+        let (dealings, sign_dealings) = dealings_of(&dealings)?;
         let share = sharing::dkg_finalize(
             self.me,
             THRESHOLD,
             &self.members,
             &self.context,
-            &dealings_of(&dealings)?,
+            &dealings,
             &xs,
         )?;
+        let root = match (sign_dealings, sign_parts(&parts, &self.members)) {
+            (Some(dealings), Some(shares)) => Some(sharing::dkg_finalize::<Ed25519>(
+                self.me,
+                THRESHOLD,
+                &self.members,
+                &self.context,
+                &dealings,
+                &shares,
+            )?),
+            _ => None,
+        };
         Ok(Arc::new(KeyShare {
             share: Share {
-                v3: share.with_pq(k_me),
+                v3: share.with_pq(k_me).with_sign(root),
             },
             dealt_k: self.dealer.k.as_ref().map(pq_share::Poly::constant),
         }))
@@ -1762,11 +2232,23 @@ impl ReshareSession {
         let (secret, dealing) = sharing::reshare_deal(s, &participants, THRESHOLD, &mut OsRng)?;
         let k_me = s.pq.ok_or_else(|| no_k(s.id))?;
         let k = pq_share::Poly::reshare(s.id, &k_me, &participants, THRESHOLD, &mut OsRng)?;
+        // The signing root goes where the vault key goes. A vault that has
+        // none yet gets one here: the participants deal a new one.
+        let sign = match s.sign.as_deref() {
+            Some(root) => sharing::reshare_deal(root, &participants, THRESHOLD, &mut OsRng)?,
+            None => sharing::dkg_deal_on::<Ed25519>(
+                s.id,
+                THRESHOLD,
+                &root_context(&s.public, &participants),
+                &mut OsRng,
+            )?,
+        };
         Ok(Arc::new(Self {
             dealer: Dealer {
                 secret,
                 dealing,
                 k: Some(k),
+                sign,
             },
         }))
     }
@@ -1790,23 +2272,65 @@ fn finalize_reshare(
     dealings: Vec<Vec<u8>>,
     shares_for_me: HashMap<u8, Vec<u8>>,
 ) -> Result<Arc<KeyShare>> {
-    let old = from_blob::<Public>(old_public_shares)?.v3;
+    let Public {
+        v3: old,
+        sign: old_root,
+    } = from_blob::<Public>(old_public_shares)?;
     let parts = parse_parts(shares_for_me)?;
     let xs = parts.iter().map(|(d, p)| (*d, p.x)).collect();
     let ks = participants
         .iter()
         .map(|p| parts.get(p).and_then(|x| x.k).ok_or_else(|| no_k(*p)))
         .collect::<Result<Vec<_>>>()?;
+    let (dealings, sign_dealings) = dealings_of(&dealings)?;
     let share = sharing::reshare_finalize(
         device_id,
         &old,
         participants,
         THRESHOLD,
         members,
-        &dealings_of(&dealings)?,
+        &dealings,
         &xs,
     )?;
-    Ok(KeyShare::of(share.with_pq(pq_share::sum(&ks))))
+    // The signing root: reshared when the vault has one, made when it has
+    // none. A participant on an older version deals nothing for it; then
+    // the new shares have no root, and the next reshare makes one.
+    let root = match (sign_dealings, sign_parts(&parts, participants)) {
+        (Some(dealings), Some(shares)) => Some(match &old_root {
+            Some(old_root) => sharing::reshare_finalize::<Ed25519>(
+                device_id,
+                old_root,
+                participants,
+                THRESHOLD,
+                members,
+                &dealings,
+                &shares,
+            )?,
+            None => sharing::dkg_finalize_from::<Ed25519>(
+                device_id,
+                THRESHOLD,
+                participants,
+                members,
+                &root_context(&old, participants),
+                &dealings,
+                &shares,
+            )?,
+        }),
+        _ => None,
+    };
+    Ok(KeyShare::of(
+        share.with_pq(pq_share::sum(&ks)).with_sign(root),
+    ))
+}
+
+/// The context of the dealings that make a signing root during a reshare
+/// from the sharing `old`.
+fn root_context(old: &PublicShares<NistP384>, participants: &[u8]) -> Vec<u8> {
+    frost::root_context(
+        old.group_public.to_sec1_point(true).as_bytes(),
+        old.epoch,
+        participants,
+    )
 }
 
 /// Run by all three devices of the new set to obtain their new share.
@@ -5936,6 +6460,8 @@ mod pending_password_tests {
 mod big_vault_tests;
 #[cfg(test)]
 mod shared_tests;
+#[cfg(test)]
+mod ssh_tests;
 #[cfg(test)]
 mod v3_tests;
 

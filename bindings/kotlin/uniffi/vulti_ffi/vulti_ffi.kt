@@ -991,6 +991,36 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_split_qr(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_ssh_agent_body_length(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_ssh_agent_failure(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_ssh_agent_identities(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_ssh_agent_request(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_ssh_agent_signature(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_ssh_authorized_key(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_ssh_describe(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_ssh_device_key(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_ssh_device_signature(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_ssh_fingerprint(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_ssh_key_blob(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_ssh_key_id_field(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_ssh_open_share(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_ssh_signer_field(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_ssh_signer_two(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_totp_code(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_totp_fixed_value(
@@ -1053,6 +1083,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_keyshare_has_emergency_key(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_method_keyshare_has_signing_root(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_method_keyshare_is_one_device(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_keyshare_members(
@@ -1062,6 +1094,18 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_vulti_ffi_checksum_method_keyshare_public_shares(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_keyshare_sealed_key(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_keyshare_signing_epoch(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_keyshare_ssh_cosign(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_keyshare_ssh_new_key(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_keyshare_ssh_public_key(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_keyshare_ssh_sealed_share(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_keyshare_ssh_sign(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_keyshare_to_bytes(
     ): Int
@@ -1126,6 +1170,20 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_vulti_ffi_checksum_method_setupsession_members(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_setupsession_share_for(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_sshshare_cosign(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_sshshare_device_id(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_sshshare_epoch(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_sshshare_public_key(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_sshshare_sign(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_sshsignsession_commitment(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_sshsignsession_finish(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_unlockedvault_add_activity(
     ): Int
@@ -1340,6 +1398,8 @@ internal object UniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_fn_method_keyshare_has_emergency_key(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Byte
+    external fun uniffi_vulti_ffi_fn_method_keyshare_has_signing_root(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Byte
     external fun uniffi_vulti_ffi_fn_method_keyshare_is_one_device(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Byte
     external fun uniffi_vulti_ffi_fn_method_keyshare_members(`ptr`: Long,uniffi_out_err: Pointer, 
@@ -1350,6 +1410,18 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_method_keyshare_sealed_key(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_method_keyshare_signing_epoch(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_method_keyshare_ssh_cosign(`ptr`: Long,`keyId`: RustBuffer.ByValue,`data`: RustBuffer.ByValue,`asker`: Byte,`commitment`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_method_keyshare_ssh_new_key(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_method_keyshare_ssh_public_key(`ptr`: Long,`keyId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_method_keyshare_ssh_sealed_share(`ptr`: Long,`deviceKey`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_method_keyshare_ssh_sign(`ptr`: Long,`keyId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Long
     external fun uniffi_vulti_ffi_fn_method_keyshare_to_bytes(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_method_keyshare_vault_public_key(`ptr`: Long,uniffi_out_err: Pointer, 
@@ -1467,6 +1539,28 @@ internal object UniffiLib {
     external fun uniffi_vulti_ffi_fn_method_setupsession_members(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_method_setupsession_share_for(`ptr`: Long,`recipient`: Byte,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_clone_sshshare(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_vulti_ffi_fn_free_sshshare(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_vulti_ffi_fn_method_sshshare_cosign(`ptr`: Long,`keyId`: RustBuffer.ByValue,`data`: RustBuffer.ByValue,`asker`: Byte,`commitment`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_method_sshshare_device_id(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Int
+    external fun uniffi_vulti_ffi_fn_method_sshshare_epoch(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Int
+    external fun uniffi_vulti_ffi_fn_method_sshshare_public_key(`ptr`: Long,`keyId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_method_sshshare_sign(`ptr`: Long,`keyId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_vulti_ffi_fn_clone_sshsignsession(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_vulti_ffi_fn_free_sshsignsession(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_vulti_ffi_fn_method_sshsignsession_commitment(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_method_sshsignsession_finish(`ptr`: Long,`data`: RustBuffer.ByValue,`cosigner`: Byte,`cosigned`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_clone_unlockedvault(`handle`: Long,uniffi_out_err: Pointer, 
     ): Long
@@ -1757,6 +1851,36 @@ internal object UniffiLib {
     external fun uniffi_vulti_ffi_fn_func_spare_key_id(uniffi_out_err: Pointer, 
     ): Int
     external fun uniffi_vulti_ffi_fn_func_split_qr(`text`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_ssh_agent_body_length(`header`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_ssh_agent_failure(uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_ssh_agent_identities(`keys`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_ssh_agent_request(`body`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_ssh_agent_signature(`signature`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_ssh_authorized_key(`blob`: RustBuffer.ByValue,`comment`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_ssh_describe(`data`: RustBuffer.ByValue,`key`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_ssh_device_key(`x963`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_ssh_device_signature(`der`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_ssh_fingerprint(`blob`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_ssh_key_blob(`line`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_ssh_key_id_field(uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_ssh_open_share(`key`: Long,`ownKey`: RustBuffer.ByValue,`sealed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_vulti_ffi_fn_func_ssh_signer_field(uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_ssh_signer_two(uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_totp_code(`totp`: RustBuffer.ByValue,`unixSeconds`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -2210,6 +2334,51 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_split_qr() and 0xFFFF) != 64726) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_func_ssh_agent_body_length() and 0xFFFF) != 11106) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_ssh_agent_failure() and 0xFFFF) != 50082) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_ssh_agent_identities() and 0xFFFF) != 63216) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_ssh_agent_request() and 0xFFFF) != 14249) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_ssh_agent_signature() and 0xFFFF) != 65243) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_ssh_authorized_key() and 0xFFFF) != 15488) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_ssh_describe() and 0xFFFF) != 33040) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_ssh_device_key() and 0xFFFF) != 48390) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_ssh_device_signature() and 0xFFFF) != 7552) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_ssh_fingerprint() and 0xFFFF) != 59596) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_ssh_key_blob() and 0xFFFF) != 42354) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_ssh_key_id_field() and 0xFFFF) != 63844) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_ssh_open_share() and 0xFFFF) != 25054) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_ssh_signer_field() and 0xFFFF) != 8675) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_ssh_signer_two() and 0xFFFF) != 19541) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_func_totp_code() and 0xFFFF) != 39097) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2303,6 +2472,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_method_keyshare_has_emergency_key() and 0xFFFF) != 63282) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_method_keyshare_has_signing_root() and 0xFFFF) != 22928) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_method_keyshare_is_one_device() and 0xFFFF) != 8524) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2316,6 +2488,24 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_keyshare_sealed_key() and 0xFFFF) != 50331) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_keyshare_signing_epoch() and 0xFFFF) != 50051) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_keyshare_ssh_cosign() and 0xFFFF) != 2361) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_keyshare_ssh_new_key() and 0xFFFF) != 47188) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_keyshare_ssh_public_key() and 0xFFFF) != 45995) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_keyshare_ssh_sealed_share() and 0xFFFF) != 34975) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_keyshare_ssh_sign() and 0xFFFF) != 13880) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_keyshare_to_bytes() and 0xFFFF) != 4951) {
@@ -2412,6 +2602,27 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_setupsession_share_for() and 0xFFFF) != 23341) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_sshshare_cosign() and 0xFFFF) != 65131) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_sshshare_device_id() and 0xFFFF) != 3878) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_sshshare_epoch() and 0xFFFF) != 43421) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_sshshare_public_key() and 0xFFFF) != 26376) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_sshshare_sign() and 0xFFFF) != 52413) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_sshsignsession_commitment() and 0xFFFF) != 23427) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_sshsignsession_finish() and 0xFFFF) != 59506) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_add_activity() and 0xFFFF) != 18377) {
@@ -4947,6 +5158,13 @@ public interface KeyShareInterface {
     fun `hasEmergencyKey`(): kotlin.Boolean
     
     /**
+     * Whether this vault's devices have made their signing root
+     * (docs/SPEC.md 6.31): the SSH keys two devices sign with together.
+     * A vault without one gets it at its next key change.
+     */
+    fun `hasSigningRoot`(): kotlin.Boolean
+    
+    /**
      * A one-device vault (docs/SPEC.md 6.27): members 1, 4 and 5.
      */
     fun `isOneDevice`(): kotlin.Boolean
@@ -4977,6 +5195,49 @@ public interface KeyShareInterface {
      * code, or there is none.
      */
     fun `sealedKey`(): kotlin.ByteArray?
+    
+    /**
+     * The signing root's epoch: two shares sign together only at the same
+     * one. Nil without a root.
+     */
+    fun `signingEpoch`(): kotlin.UInt?
+    
+    /**
+     * The other device's whole part of a signature of `data` with the key
+     * `key_id`, asked by device `asker` with its `commitment`
+     * (`SshSignSession.commitment`): the answer to send back. ONLY call
+     * after authenticating the asking device and showing the user what
+     * `ssh_describe` says `data` is; it fails for anything that is not an
+     * SSH sign-in with this key or an SSH signature.
+     */
+    fun `sshCosign`(`keyId`: kotlin.ByteArray, `data`: kotlin.ByteArray, `asker`: kotlin.UByte, `commitment`: kotlin.ByteArray): kotlin.ByteArray
+    
+    /**
+     * A new SSH key that two devices sign with together: a random key id
+     * and the public key it gives. Needs no other device and changes no
+     * share; save both in the key's item.
+     */
+    fun `sshNewKey`(): SshKey
+    
+    /**
+     * The public key blob of the key `key_id`.
+     */
+    fun `sshPublicKey`(`keyId`: kotlin.ByteArray): kotlin.ByteArray
+    
+    /**
+     * This device's share of the signing root alone, sealed to its own
+     * hardware key `device_key` (X9.63), to keep beside the quick store:
+     * `ssh_open_share` opens it under one user check, so the device signs
+     * while its vault is locked. Written again after every key change.
+     */
+    fun `sshSealedShare`(`deviceKey`: kotlin.ByteArray): kotlin.ByteArray
+    
+    /**
+     * The asking device's first step of a signature with the key `key_id`
+     * (docs/SPEC.md 6.31): its commitment, to send the other device with
+     * the bytes to sign.
+     */
+    fun `sshSign`(`keyId`: kotlin.ByteArray): SshSignSession
     
     fun `toBytes`(): kotlin.ByteArray
     
@@ -5154,6 +5415,24 @@ open class KeyShare: Disposable, AutoCloseable, KeyShareInterface
 
     
     /**
+     * Whether this vault's devices have made their signing root
+     * (docs/SPEC.md 6.31): the SSH keys two devices sign with together.
+     * A vault without one gets it at its next key change.
+     */override fun `hasSigningRoot`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_keyshare_has_signing_root(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * A one-device vault (docs/SPEC.md 6.27): members 1, 4 and 5.
      */override fun `isOneDevice`(): kotlin.Boolean {
             return FfiConverterBoolean.lift(
@@ -5236,6 +5515,127 @@ open class KeyShare: Disposable, AutoCloseable, KeyShareInterface
     UniffiLib.uniffi_vulti_ffi_fn_method_keyshare_sealed_key(
         it,
         _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The signing root's epoch: two shares sign together only at the same
+     * one. Nil without a root.
+     */override fun `signingEpoch`(): kotlin.UInt? {
+            return FfiConverterOptionalUInt.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_keyshare_signing_epoch(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The other device's whole part of a signature of `data` with the key
+     * `key_id`, asked by device `asker` with its `commitment`
+     * (`SshSignSession.commitment`): the answer to send back. ONLY call
+     * after authenticating the asking device and showing the user what
+     * `ssh_describe` says `data` is; it fails for anything that is not an
+     * SSH sign-in with this key or an SSH signature.
+     */
+    @Throws(VultiException::class)override fun `sshCosign`(`keyId`: kotlin.ByteArray, `data`: kotlin.ByteArray, `asker`: kotlin.UByte, `commitment`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_keyshare_ssh_cosign(
+        it,
+        
+        FfiConverterByteArray.lower(`keyId`),
+        FfiConverterByteArray.lower(`data`),
+        FfiConverterUByte.lower(`asker`),
+        FfiConverterByteArray.lower(`commitment`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * A new SSH key that two devices sign with together: a random key id
+     * and the public key it gives. Needs no other device and changes no
+     * share; save both in the key's item.
+     */
+    @Throws(VultiException::class)override fun `sshNewKey`(): SshKey {
+            return FfiConverterTypeSshKey.lift(
+    callWithHandle {
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_keyshare_ssh_new_key(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The public key blob of the key `key_id`.
+     */
+    @Throws(VultiException::class)override fun `sshPublicKey`(`keyId`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_keyshare_ssh_public_key(
+        it,
+        
+        FfiConverterByteArray.lower(`keyId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * This device's share of the signing root alone, sealed to its own
+     * hardware key `device_key` (X9.63), to keep beside the quick store:
+     * `ssh_open_share` opens it under one user check, so the device signs
+     * while its vault is locked. Written again after every key change.
+     */
+    @Throws(VultiException::class)override fun `sshSealedShare`(`deviceKey`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_keyshare_ssh_sealed_share(
+        it,
+        
+        FfiConverterByteArray.lower(`deviceKey`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The asking device's first step of a signature with the key `key_id`
+     * (docs/SPEC.md 6.31): its commitment, to send the other device with
+     * the bytes to sign.
+     */
+    @Throws(VultiException::class)override fun `sshSign`(`keyId`: kotlin.ByteArray): SshSignSession {
+            return FfiConverterTypeSshSignSession.lift(
+    callWithHandle {
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_keyshare_ssh_sign(
+        it,
+        
+        FfiConverterByteArray.lower(`keyId`),_status)
 }
     }
     )
@@ -7986,6 +8386,678 @@ public object FfiConverterTypeSetupSession: FfiConverter<SetupSession, Long> {
     override fun allocationSize(value: SetupSession) = 8UL
 
     override fun write(value: SetupSession, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
+ * A device's share of the signing root alone (docs/SPEC.md 6.31): what it
+ * signs with while its vault is locked. Kept sealed to the device's
+ * hardware key beside its quick store (`KeyShare.ssh_sealed_share`) and
+ * opened under one user check (`ssh_open_share`). It holds no share of
+ * the vault key.
+ */
+public interface SshShareInterface {
+    
+    /**
+     * As `KeyShare.ssh_cosign`, with its ONLY.
+     */
+    fun `cosign`(`keyId`: kotlin.ByteArray, `data`: kotlin.ByteArray, `asker`: kotlin.UByte, `commitment`: kotlin.ByteArray): kotlin.ByteArray
+    
+    fun `deviceId`(): kotlin.UByte
+    
+    /**
+     * The signing root's epoch: two shares sign together only at the same one.
+     */
+    fun `epoch`(): kotlin.UInt
+    
+    /**
+     * As `KeyShare.ssh_public_key`.
+     */
+    fun `publicKey`(`keyId`: kotlin.ByteArray): kotlin.ByteArray
+    
+    /**
+     * As `KeyShare.ssh_sign`.
+     */
+    fun `sign`(`keyId`: kotlin.ByteArray): SshSignSession
+    
+    companion object
+}
+
+/**
+ * A device's share of the signing root alone (docs/SPEC.md 6.31): what it
+ * signs with while its vault is locked. Kept sealed to the device's
+ * hardware key beside its quick store (`KeyShare.ssh_sealed_share`) and
+ * opened under one user check (`ssh_open_share`). It holds no share of
+ * the vault key.
+ */
+open class SshShare: Disposable, AutoCloseable, SshShareInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    /**
+     * Whether the current object has been destroyed and its reference is gone in the Rust side.
+     */
+    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_vulti_ffi_fn_free_sshshare(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_vulti_ffi_fn_clone_sshshare(handle, status).also {
+                // Use a reachability fence to ensure this object isn't finalized while `handle` is
+                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
+                // finalize this object and free the handle before Rust can clone it.
+                java.lang.ref.Reference.reachabilityFence(this)
+            }
+        }
+    }
+
+    
+    /**
+     * As `KeyShare.ssh_cosign`, with its ONLY.
+     */
+    @Throws(VultiException::class)override fun `cosign`(`keyId`: kotlin.ByteArray, `data`: kotlin.ByteArray, `asker`: kotlin.UByte, `commitment`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_sshshare_cosign(
+        it,
+        
+        FfiConverterByteArray.lower(`keyId`),
+        FfiConverterByteArray.lower(`data`),
+        FfiConverterUByte.lower(`asker`),
+        FfiConverterByteArray.lower(`commitment`),_status)
+}
+    }
+    )
+    }
+    
+
+    override fun `deviceId`(): kotlin.UByte {
+            return FfiConverterUByte.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_sshshare_device_id(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The signing root's epoch: two shares sign together only at the same one.
+     */override fun `epoch`(): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_sshshare_epoch(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * As `KeyShare.ssh_public_key`.
+     */
+    @Throws(VultiException::class)override fun `publicKey`(`keyId`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_sshshare_public_key(
+        it,
+        
+        FfiConverterByteArray.lower(`keyId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * As `KeyShare.ssh_sign`.
+     */
+    @Throws(VultiException::class)override fun `sign`(`keyId`: kotlin.ByteArray): SshSignSession {
+            return FfiConverterTypeSshSignSession.lift(
+    callWithHandle {
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_sshshare_sign(
+        it,
+        
+        FfiConverterByteArray.lower(`keyId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+
+    
+
+
+    
+    
+    /**
+     * @suppress
+     */
+    companion object
+    
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSshShare: FfiConverter<SshShare, Long> {
+    override fun lower(value: SshShare): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): SshShare {
+        return SshShare(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): SshShare {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: SshShare) = 8UL
+
+    override fun write(value: SshShare, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
+ * The asking device's side of one signature (`KeyShare.ssh_sign`). Its
+ * nonces sign once: `finish` works a single time.
+ */
+public interface SshSignSessionInterface {
+    
+    /**
+     * To send the other device, with the key id and the bytes to sign.
+     */
+    fun `commitment`(): kotlin.ByteArray
+    
+    /**
+     * The signature of `data`, as an SSH signature blob for the agent's
+     * answer, from the answer `cosigned` of device `cosigner`
+     * (`KeyShare.ssh_cosign`). Checked before it is returned: a wrong
+     * answer fails, and so does a second call.
+     */
+    fun `finish`(`data`: kotlin.ByteArray, `cosigner`: kotlin.UByte, `cosigned`: kotlin.ByteArray): kotlin.ByteArray
+    
+    companion object
+}
+
+/**
+ * The asking device's side of one signature (`KeyShare.ssh_sign`). Its
+ * nonces sign once: `finish` works a single time.
+ */
+open class SshSignSession: Disposable, AutoCloseable, SshSignSessionInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    /**
+     * Whether the current object has been destroyed and its reference is gone in the Rust side.
+     */
+    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_vulti_ffi_fn_free_sshsignsession(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_vulti_ffi_fn_clone_sshsignsession(handle, status).also {
+                // Use a reachability fence to ensure this object isn't finalized while `handle` is
+                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
+                // finalize this object and free the handle before Rust can clone it.
+                java.lang.ref.Reference.reachabilityFence(this)
+            }
+        }
+    }
+
+    
+    /**
+     * To send the other device, with the key id and the bytes to sign.
+     */override fun `commitment`(): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_sshsignsession_commitment(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The signature of `data`, as an SSH signature blob for the agent's
+     * answer, from the answer `cosigned` of device `cosigner`
+     * (`KeyShare.ssh_cosign`). Checked before it is returned: a wrong
+     * answer fails, and so does a second call.
+     */
+    @Throws(VultiException::class)override fun `finish`(`data`: kotlin.ByteArray, `cosigner`: kotlin.UByte, `cosigned`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_sshsignsession_finish(
+        it,
+        
+        FfiConverterByteArray.lower(`data`),
+        FfiConverterUByte.lower(`cosigner`),
+        FfiConverterByteArray.lower(`cosigned`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+
+    
+
+
+    
+    
+    /**
+     * @suppress
+     */
+    companion object
+    
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSshSignSession: FfiConverter<SshSignSession, Long> {
+    override fun lower(value: SshSignSession): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): SshSignSession {
+        return SshSignSession(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): SshSignSession {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: SshSignSession) = 8UL
+
+    override fun write(value: SshSignSession, buf: ByteBuffer) {
         buf.putLong(lower(value))
     }
 }
@@ -13042,6 +14114,94 @@ public object FfiConverterTypeSkippedCode: FfiConverterRustBuffer<SkippedCode> {
 
 
 /**
+ * A key the agent lists: its public key blob and its comment.
+ */
+data class SshIdentity (
+    var `blob`: kotlin.ByteArray
+    , 
+    var `comment`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSshIdentity: FfiConverterRustBuffer<SshIdentity> {
+    override fun read(buf: ByteBuffer): SshIdentity {
+        return SshIdentity(
+            FfiConverterByteArray.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SshIdentity) = (
+            FfiConverterByteArray.allocationSize(value.`blob`) +
+            FfiConverterString.allocationSize(value.`comment`)
+    )
+
+    override fun write(value: SshIdentity, buf: ByteBuffer) {
+            FfiConverterByteArray.write(value.`blob`, buf)
+            FfiConverterString.write(value.`comment`, buf)
+    }
+}
+
+
+
+/**
+ * A new SSH key two devices sign with together (`KeyShare.ssh_new_key`).
+ */
+data class SshKey (
+    /**
+     * 16 bytes; the key's item keeps it as hex in its `key_id` field.
+     */
+    var `keyId`: kotlin.ByteArray
+    , 
+    /**
+     * Its public key blob (`ssh_authorized_key` makes the line).
+     */
+    var `publicKey`: kotlin.ByteArray
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSshKey: FfiConverterRustBuffer<SshKey> {
+    override fun read(buf: ByteBuffer): SshKey {
+        return SshKey(
+            FfiConverterByteArray.read(buf),
+            FfiConverterByteArray.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SshKey) = (
+            FfiConverterByteArray.allocationSize(value.`keyId`) +
+            FfiConverterByteArray.allocationSize(value.`publicKey`)
+    )
+
+    override fun write(value: SshKey, buf: ByteBuffer) {
+            FfiConverterByteArray.write(value.`keyId`, buf)
+            FfiConverterByteArray.write(value.`publicKey`, buf)
+    }
+}
+
+
+
+/**
  * Result of `VaultLog.apply`.
  */
 data class SyncResult (
@@ -13974,6 +15134,209 @@ public object FfiConverterTypeSessionPurpose: FfiConverterRustBuffer<SessionPurp
 
 
 /**
+ * A request to the SSH agent (`ssh_agent_request`).
+ */
+sealed class SshAgentRequest {
+    
+    /**
+     * List the keys: answer `ssh_agent_identities`.
+     */
+    object Identities : SshAgentRequest()
+    
+    
+    /**
+     * Sign `data` with the key whose public key blob is `key`: answer
+     * `ssh_agent_signature`, or `ssh_agent_failure`.
+     */
+    data class Sign(
+        val `key`: kotlin.ByteArray, 
+        val `data`: kotlin.ByteArray) : SshAgentRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Anything else: answer `ssh_agent_failure`.
+     */
+    object Other : SshAgentRequest()
+    
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSshAgentRequest : FfiConverterRustBuffer<SshAgentRequest>{
+    override fun read(buf: ByteBuffer): SshAgentRequest {
+        return when(buf.getInt()) {
+            1 -> SshAgentRequest.Identities
+            2 -> SshAgentRequest.Sign(
+                FfiConverterByteArray.read(buf),
+                FfiConverterByteArray.read(buf),
+                )
+            3 -> SshAgentRequest.Other
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: SshAgentRequest): ULong = when(value) {
+        is SshAgentRequest.Identities -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is SshAgentRequest.Sign -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterByteArray.allocationSize(value.`key`)
+                + FfiConverterByteArray.allocationSize(value.`data`)
+            )
+        }
+        is SshAgentRequest.Other -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+    }
+
+    override fun write(value: SshAgentRequest, buf: ByteBuffer) {
+        when(value) {
+            is SshAgentRequest.Identities -> {
+                buf.putInt(1)
+                Unit
+            }
+            is SshAgentRequest.Sign -> {
+                buf.putInt(2)
+                FfiConverterByteArray.write(value.`key`, buf)
+                FfiConverterByteArray.write(value.`data`, buf)
+                Unit
+            }
+            is SshAgentRequest.Other -> {
+                buf.putInt(3)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+/**
+ * What a request to sign with an SSH key is (`ssh_describe`).
+ */
+sealed class SshRequest {
+    
+    /**
+     * A sign-in as `user`. `host_key` is the server's public key blob when
+     * the client named it (OpenSSH 8.9 and later): `ssh_fingerprint` of it
+     * is what `known_hosts` and the server's first-connection prompt show.
+     */
+    data class Login(
+        val `user`: kotlin.String, 
+        val `hostKey`: kotlin.ByteArray?) : SshRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * A signature of a file or message of the kind `namespace`: "git" for
+     * a commit or tag, "file".
+     */
+    data class Signature(
+        val `namespace`: kotlin.String) : SshRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSshRequest : FfiConverterRustBuffer<SshRequest>{
+    override fun read(buf: ByteBuffer): SshRequest {
+        return when(buf.getInt()) {
+            1 -> SshRequest.Login(
+                FfiConverterString.read(buf),
+                FfiConverterOptionalByteArray.read(buf),
+                )
+            2 -> SshRequest.Signature(
+                FfiConverterString.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: SshRequest): ULong = when(value) {
+        is SshRequest.Login -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`user`)
+                + FfiConverterOptionalByteArray.allocationSize(value.`hostKey`)
+            )
+        }
+        is SshRequest.Signature -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`namespace`)
+            )
+        }
+    }
+
+    override fun write(value: SshRequest, buf: ByteBuffer) {
+        when(value) {
+            is SshRequest.Login -> {
+                buf.putInt(1)
+                FfiConverterString.write(value.`user`, buf)
+                FfiConverterOptionalByteArray.write(value.`hostKey`, buf)
+                Unit
+            }
+            is SshRequest.Signature -> {
+                buf.putInt(2)
+                FfiConverterString.write(value.`namespace`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+/**
  * The HMAC hash a one-time code uses. SHA-1 is near-universal.
  */
 
@@ -14255,6 +15618,38 @@ public object FfiConverterTypeVultiError : FfiConverterRustBuffer<VultiException
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
     }
 
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalUInt: FfiConverterRustBuffer<kotlin.UInt?> {
+    override fun read(buf: ByteBuffer): kotlin.UInt? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterUInt.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.UInt?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterUInt.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.UInt?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterUInt.write(value, buf)
+        }
+    }
 }
 
 
@@ -15285,6 +16680,34 @@ public object FfiConverterSequenceTypeSkippedCode: FfiConverterRustBuffer<List<S
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeSkippedCode.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeSshIdentity: FfiConverterRustBuffer<List<SshIdentity>> {
+    override fun read(buf: ByteBuffer): List<SshIdentity> {
+        val len = buf.getInt()
+        return List<SshIdentity>(len) {
+            FfiConverterTypeSshIdentity.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<SshIdentity>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeSshIdentity.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<SshIdentity>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeSshIdentity.write(it, buf)
         }
     }
 }
@@ -17093,6 +18516,238 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
         
         FfiConverterString.lower(`text`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The length of the body after an agent frame's four-byte header; nil
+         * when it is no request (empty, or over 256 KiB): close the connection.
+         */ fun `sshAgentBodyLength`(`header`: kotlin.ByteArray): kotlin.UInt? {
+            return FfiConverterOptionalUInt.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_ssh_agent_body_length(
+    
+        
+        FfiConverterByteArray.lower(`header`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The agent's answer to anything it refuses: a whole frame.
+         */ fun `sshAgentFailure`(): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_ssh_agent_failure(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
+         * The agent's answer to a list request: a whole frame.
+         */ fun `sshAgentIdentities`(`keys`: List<SshIdentity>): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_ssh_agent_identities(
+    
+        
+        FfiConverterSequenceTypeSshIdentity.lower(`keys`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Read an agent request's body.
+         */ fun `sshAgentRequest`(`body`: kotlin.ByteArray): SshAgentRequest {
+            return FfiConverterTypeSshAgentRequest.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_ssh_agent_request(
+    
+        
+        FfiConverterByteArray.lower(`body`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The agent's answer to a sign request: a whole frame around an SSH
+         * signature blob (`SshSignSession.finish`, `ssh_device_signature`).
+         */ fun `sshAgentSignature`(`signature`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_ssh_agent_signature(
+    
+        
+        FfiConverterByteArray.lower(`signature`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The `authorized_keys` line of a public key blob: what the user copies
+         * to a server or to GitHub, and what the key's item keeps as its public
+         * key.
+         */
+    @Throws(VultiException::class) fun `sshAuthorizedKey`(`blob`: kotlin.ByteArray, `comment`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_ssh_authorized_key(
+    
+        
+        FfiConverterByteArray.lower(`blob`),
+        FfiConverterString.lower(`comment`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * What `data` is, if Vulti may sign it with the key whose public key blob
+         * is `key` (docs/SPEC.md 6.31): an SSH sign-in with that very key, or an
+         * SSH signature. Fails for anything else. Every device that takes part in
+         * a signature calls this on the bytes it is asked to sign and shows the
+         * user the answer.
+         */
+    @Throws(VultiException::class) fun `sshDescribe`(`data`: kotlin.ByteArray, `key`: kotlin.ByteArray): SshRequest {
+            return FfiConverterTypeSshRequest.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_ssh_describe(
+    
+        
+        FfiConverterByteArray.lower(`data`),
+        FfiConverterByteArray.lower(`key`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The public key blob of a key in a device's hardware, from its X9.63
+         * form (P-256, 65 bytes): an `ecdsa-sha2-nistp256` key.
+         */
+    @Throws(VultiException::class) fun `sshDeviceKey`(`x963`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_ssh_device_key(
+    
+        
+        FfiConverterByteArray.lower(`x963`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The SSH signature blob of a hardware key's signature (ECDSA P-256 over
+         * SHA-256, DER), for the agent's answer.
+         */
+    @Throws(VultiException::class) fun `sshDeviceSignature`(`der`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_ssh_device_signature(
+    
+        
+        FfiConverterByteArray.lower(`der`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * A public key blob's fingerprint, as `ssh-keygen -l` prints it.
+         */ fun `sshFingerprint`(`blob`: kotlin.ByteArray): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_ssh_fingerprint(
+    
+        
+        FfiConverterByteArray.lower(`blob`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The public key blob on an `authorized_keys` line, if it is of a kind
+         * Vulti signs with (`ssh-ed25519`, `ecdsa-sha2-nistp256`).
+         */
+    @Throws(VultiException::class) fun `sshKeyBlob`(`line`: kotlin.String): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_ssh_key_blob(
+    
+        
+        FfiConverterString.lower(`line`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The item field that holds a co-signed key's id, as hex.
+         */ fun `sshKeyIdField`(): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_ssh_key_id_field(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
+         * Opens this device's kept share of the signing root
+         * (`KeyShare.ssh_sealed_share`). One device-key operation, so call it
+         * under a user check that said what is to be signed. `own_key` is the
+         * key's public half.
+         */
+    @Throws(VultiException::class) fun `sshOpenShare`(`key`: DeviceKeyProvider, `ownKey`: kotlin.ByteArray, `sealed`: kotlin.ByteArray): SshShare {
+            return FfiConverterTypeSshShare.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_ssh_open_share(
+    
+        
+        FfiConverterTypeDeviceKeyProvider.lower(`key`),
+        FfiConverterByteArray.lower(`ownKey`),
+        FfiConverterByteArray.lower(`sealed`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The item field that says who signs with a key: `ssh_signer_two()`, or
+         * `device:<id>` for a key in that device's hardware. A key without it is
+         * a pasted key: stored, never signed with.
+         */ fun `sshSignerField`(): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_ssh_signer_field(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
+         * The signer field's value for a key two devices sign with together.
+         */ fun `sshSignerTwo`(): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_ssh_signer_two(
+    
+        _status)
 }
     )
     }

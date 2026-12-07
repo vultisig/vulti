@@ -16,7 +16,7 @@
 //! encrypted and authenticated to the recipient device's pairing key.
 
 use crate::error::{Error, Result};
-use crate::group::{check_ids, id_scalar, lagrange_at_zero, DeviceId, VaultCurve};
+use crate::group::{check_ids, id_scalar, lagrange_at_zero, DeviceId, Ed25519, VaultCurve};
 use p256::elliptic_curve::group::Group;
 use p256::elliptic_curve::Field;
 use p384::NistP384;
@@ -102,6 +102,12 @@ pub struct KeyShare<C: VaultCurve = NistP384> {
     /// published. None only between a DKG and [`KeyShare::with_pq`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pq: Option<p256::Scalar>,
+    /// This member's share of the signing root (docs/SPEC.md 6.31,
+    /// [`crate::frost`]): a second threshold key, on Ed25519, with the same
+    /// members. Goes wherever the share goes. None in a vault whose devices
+    /// have not made one yet; the next reshare makes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sign: Option<Box<KeyShare<Ed25519>>>,
 }
 
 impl<C: VaultCurve> Drop for KeyShare<C> {
@@ -117,6 +123,12 @@ impl<C: VaultCurve> KeyShare<C> {
     /// This share with `k_j` beside it.
     pub fn with_pq(mut self, k: p256::Scalar) -> Self {
         self.pq = Some(k);
+        self
+    }
+
+    /// This share with its share of the signing root beside it.
+    pub fn with_sign(mut self, sign: Option<KeyShare<Ed25519>>) -> Self {
+        self.sign = sign.map(Box::new);
         self
     }
 }
@@ -264,6 +276,37 @@ pub fn dkg_finalize<C: VaultCurve>(
     dealings: &[Dealing<C>],
     shares_for_me: &BTreeMap<DeviceId, C::Scalar>,
 ) -> Result<KeyShare<C>> {
+    dkg_finalize_from(
+        me,
+        threshold,
+        members,
+        members,
+        context,
+        dealings,
+        shares_for_me,
+    )
+}
+
+/// [`dkg_finalize`] when only `dealers` deal, to all of `members`: how the
+/// signing root is made during a reshare, by the devices taking part, for
+/// every member of the new set (a device that is not there, the emergency
+/// key). No one dealer knows the key, and it is random if any one of them
+/// dealt honestly.
+pub fn dkg_finalize_from<C: VaultCurve>(
+    me: DeviceId,
+    threshold: u8,
+    dealers: &[DeviceId],
+    members: &[DeviceId],
+    context: &[u8],
+    dealings: &[Dealing<C>],
+    shares_for_me: &BTreeMap<DeviceId, C::Scalar>,
+) -> Result<KeyShare<C>> {
+    if dealers.len() < threshold as usize {
+        return Err(Error::NotEnoughDevices {
+            need: threshold as usize,
+            have: dealers.len(),
+        });
+    }
     for d in dealings {
         let proof = d.proof.as_ref().ok_or(Error::BadDealing(d.dealer))?;
         let c0 = d.commitments.first().ok_or(Error::BadDealing(d.dealer))?;
@@ -272,12 +315,13 @@ pub fn dkg_finalize<C: VaultCurve>(
             return Err(Error::BadDealing(d.dealer));
         }
     }
-    let got = collect(me, threshold, members, members, dealings, shares_for_me)?;
+    let got = collect(me, threshold, dealers, members, dealings, shares_for_me)?;
     Ok(KeyShare {
         id: me,
         secret: got.secret,
         sealed_key: None,
         pq: None,
+        sign: None,
         public: PublicShares {
             epoch: 0,
             threshold,
@@ -365,6 +409,7 @@ pub fn reshare_finalize<C: VaultCurve>(
         secret: got.secret,
         sealed_key: None,
         pq: None,
+        sign: None,
         public: PublicShares {
             epoch: old_public.epoch + 1,
             threshold: new_threshold,

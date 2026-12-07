@@ -31,16 +31,23 @@ Direct dependencies of `vulti-core`:
   `sha2`, `sha1`, `hkdf`, `hmac`, `chacha20poly1305`
 - Post-quantum (Cryspen, formally verified): `libcrux-ml-kem` 0.0.12
   (ML-KEM-768), `libcrux-ml-dsa` 0.0.12 (ML-DSA-65)
+- Ed25519 for SSH keys two devices sign with (SPEC 6.31):
+  `curve25519-dalek` 5.1 (the signing root's shares and dealings) and
+  `frost-ed25519` 3.0 (Zcash Foundation; FROST, RFC 9591), which brings
+  `frost-core`, its own `curve25519-dalek` 4.1 and `rand_core` 0.6. It is
+  built without its `serialization` feature, so `postcard` and `heapless`
+  are not in the build
 - `rand_core` 0.10 and `getrandom` 0.4 (the core's `OsRng`), `zeroize`
 - `serde`, `serde_json`, `psl` (public-suffix list), `base32`, `hex`,
   `thiserror`
 
 `vulti-ffi` adds `uniffi` 0.33 (Mozilla), which generates the Swift and
-Kotlin bindings. Tests only: `ciborium`, and RustCrypto's `ml-kem` and
-`ml-dsa`, which cross-check libcrux.
+Kotlin bindings. Tests only: `ciborium`, RustCrypto's `ml-kem` and
+`ml-dsa`, which cross-check libcrux, and `ed25519-dalek`, which checks
+the FROST signatures as plain Ed25519.
 
 <details>
-<summary>All 120 crates the core depends on</summary>
+<summary>All 137 crates the core depends on</summary>
 
 This includes macro crates that run only in the compiler (`syn`, `quote`,
 `proc-macro2`, `serde_derive`, `thiserror-impl` and uniffi's macros with
@@ -52,12 +59,14 @@ in the binary.
 | `aead` | 0.5.2 |
 | `anyhow` | 1.0.105 |
 | `async-trait` | 0.1.92 |
+| `autocfg` | 1.5.1 |
 | `base16ct` | 1.0.0 |
 | `base32` | 0.5.1 |
 | `base64ct` | 1.8.3 |
 | `bitflags` | 2.13.2 |
 | `block-buffer` | 0.10.4 |
 | `block-buffer` | 0.12.1 |
+| `byteorder` | 1.5.1 |
 | `bytes` | 1.12.2 |
 | `camino` | 1.2.6 |
 | `cargo-platform` | 0.3.3 |
@@ -67,6 +76,7 @@ in the binary.
 | `chacha20poly1305` | 0.10.1 |
 | `cipher` | 0.4.4 |
 | `cmov` | 0.5.4 |
+| `const-crc32-nostd` | 1.3.1 |
 | `const-oid` | 0.10.3 |
 | `cpubits` | 0.1.1 |
 | `cpufeatures` | 0.2.17 |
@@ -75,15 +85,23 @@ in the binary.
 | `crypto-common` | 0.1.7 |
 | `crypto-common` | 0.2.2 |
 | `ctutils` | 0.4.8 |
+| `curve25519-dalek` | 4.1.3 |
+| `curve25519-dalek` | 5.1.0 |
 | `der` | 0.8.3 |
+| `derive-getters` | 0.5.0 |
 | `digest` | 0.10.7 |
 | `digest` | 0.11.3 |
+| `document-features` | 0.2.12 |
 | `ecdsa` | 0.17.0 |
+| `either` | 1.19.0 |
 | `elliptic-curve` | 0.14.3 |
 | `equivalent` | 1.0.3 |
 | `errno` | 0.3.15 |
 | `fastrand` | 2.5.0 |
 | `ff` | 0.14.0 |
+| `frost-core` | 3.0.0 |
+| `frost-ed25519` | 3.0.0 |
+| `frost-rerandomized` | 3.0.0 |
 | `fs-err` | 3.3.2 |
 | `generic-array` | 0.14.7 |
 | `getrandom` | 0.2.17 |
@@ -99,6 +117,7 @@ in the binary.
 | `hybrid-array` | 0.4.15 |
 | `indexmap` | 2.14.2 |
 | `inout` | 0.1.4 |
+| `itertools` | 0.14.0 |
 | `itoa` | 1.0.19 |
 | `libc` | 0.2.191 |
 | `libcrux-intrinsics` | 0.0.10 |
@@ -109,6 +128,7 @@ in the binary.
 | `libcrux-secrets` | 0.0.8 |
 | `libcrux-sha3` | 0.0.12 |
 | `libcrux-traits` | 0.0.10 |
+| `litrs` | 1.1.0 |
 | `memchr` | 2.8.3 |
 | `num-traits` | 0.2.19 |
 | `once_cell` | 1.21.4 |
@@ -125,9 +145,10 @@ in the binary.
 | `psl-types` | 2.0.11 |
 | `quote` | 1.0.47 |
 | `rand` | 0.10.4 |
-| `rand_core` | 0.6.4 |
 | `rand_core` | 0.10.1 |
+| `rand_core` | 0.6.4 |
 | `rfc6979` | 0.6.0 |
+| `rustc_version` | 0.4.1 |
 | `rustix` | 1.1.6 |
 | `sec1` | 0.8.1 |
 | `semver` | 1.0.28 |
@@ -165,9 +186,12 @@ in the binary.
 | `uniffi_meta` | 0.33.0 |
 | `uniffi_pipeline` | 0.33.0 |
 | `universal-hash` | 0.5.1 |
+| `version_check` | 0.9.5 |
+| `visibility` | 0.1.1 |
 | `winnow` | 1.0.5 |
 | `wnaf` | 0.14.1 |
 | `zeroize` | 1.9.2 |
+| `zeroize_derive` | 1.5.0 |
 | `zmij` | 1.0.23 |
 
 </details>
@@ -483,7 +507,19 @@ RustSec, the Go vulnerability database, GitHub advisories and Maven
 advisories. All package versions above were queried, including every
 version in `Cargo.lock` (the binding generator's crates too) and the Go
 standard library 1.27.4. Two advisories match, both for unmaintained
-crates that run only at build time.
+crates that run only at build time. The crates the SSH signing root added
+(SPEC 6.31) were checked on 7 December 2026: one more matches, and does
+not apply to how Vulti is built.
+
+### RUSTSEC-2026-0620: curve25519-dalek AVX-512 backend (no impact)
+
+A scalar multiplication on an attacker-chosen point could give a wrong
+result on the AVX-512 backend, in `curve25519-dalek` 1.1.0 to 5.0.0.
+`frost-ed25519` 3.0.0 uses 4.1.3, where that backend exists only when
+the crate is compiled with a nightly compiler; Vulti is built on stable
+Rust, and for arm64 on Apple devices and phones. Vulti's own use is
+5.1.0, which has the fix. Move `frost-ed25519` to a release on
+`curve25519-dalek` 5.1 or later when there is one.
 
 ### RUSTSEC-2026-0173: proc-macro-error2 unmaintained (no impact)
 

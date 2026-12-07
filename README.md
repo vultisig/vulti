@@ -13,7 +13,9 @@ over Tailscale; when they are apart, their encrypted traffic goes through
 Tailscale's public relays (tailcat), which see the devices' network
 addresses but not the contents. It holds logins, passkeys, one-time codes, files and photos,
 cards, IDs, Wi-Fi networks, secure notes and SSH keys, and has a decoy vault
-that any wrong vault name opens.
+that any wrong vault name opens. On the Mac it can be the SSH agent for
+`ssh` and `git`, with keys that stay in the Mac's Secure Enclave or that
+no device holds and two devices sign with together.
 
 Apps: Mac (macOS 14+), iPhone (iOS 17+), Android (12+), Windows (10 1803+,
 11) and Linux (x64, arm64), plus a browser extension for Chromium browsers

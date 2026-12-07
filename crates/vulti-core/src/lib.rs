@@ -20,6 +20,8 @@
 //! * [`device`] — device packages: a locked device's quick store, from an
 //!   unlocked device of the same vault (automatic sync).
 //! * [`health`] — password health: reused, weak, old, no code, breached.
+//! * [`frost`] — the signing root: SSH keys that two devices sign with
+//!   together; [`ssh`] — the SSH formats, and what may be signed.
 //! * [`seal`] — the public-key sealing primitive the tiers build on.
 //!
 //! This code has NOT been independently audited.
@@ -32,6 +34,7 @@ pub mod csv;
 pub mod device;
 pub mod emergency;
 pub mod error;
+pub mod frost;
 pub mod genpass;
 mod group;
 pub mod health;
@@ -49,6 +52,7 @@ pub mod seal;
 pub mod seal3;
 pub mod share;
 pub mod sharing;
+pub mod ssh;
 pub mod sync;
 pub mod totp;
 pub mod unlock;
@@ -58,5 +62,5 @@ pub mod vault3;
 pub mod vaults;
 
 pub use error::{Error, Result};
-pub use group::DeviceId;
+pub use group::{DeviceId, Ed25519, EdPublic};
 pub use p256::{PublicKey, Scalar};

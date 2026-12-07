@@ -484,6 +484,11 @@ uint32_t uniffi_vulti_ffi_fn_method_keyshare_epoch(uint64_t ptr, RustCallStatus 
 int8_t uniffi_vulti_ffi_fn_method_keyshare_has_emergency_key(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_KEYSHARE_HAS_SIGNING_ROOT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_KEYSHARE_HAS_SIGNING_ROOT
+int8_t uniffi_vulti_ffi_fn_method_keyshare_has_signing_root(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_KEYSHARE_IS_ONE_DEVICE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_KEYSHARE_IS_ONE_DEVICE
 int8_t uniffi_vulti_ffi_fn_method_keyshare_is_one_device(uint64_t ptr, RustCallStatus *_Nonnull out_status
@@ -507,6 +512,36 @@ RustBuffer uniffi_vulti_ffi_fn_method_keyshare_public_shares(uint64_t ptr, RustC
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_KEYSHARE_SEALED_KEY
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_KEYSHARE_SEALED_KEY
 RustBuffer uniffi_vulti_ffi_fn_method_keyshare_sealed_key(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_KEYSHARE_SIGNING_EPOCH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_KEYSHARE_SIGNING_EPOCH
+RustBuffer uniffi_vulti_ffi_fn_method_keyshare_signing_epoch(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_KEYSHARE_SSH_COSIGN
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_KEYSHARE_SSH_COSIGN
+RustBuffer uniffi_vulti_ffi_fn_method_keyshare_ssh_cosign(uint64_t ptr, RustBuffer key_id, RustBuffer data, uint8_t asker, RustBuffer commitment, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_KEYSHARE_SSH_NEW_KEY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_KEYSHARE_SSH_NEW_KEY
+RustBuffer uniffi_vulti_ffi_fn_method_keyshare_ssh_new_key(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_KEYSHARE_SSH_PUBLIC_KEY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_KEYSHARE_SSH_PUBLIC_KEY
+RustBuffer uniffi_vulti_ffi_fn_method_keyshare_ssh_public_key(uint64_t ptr, RustBuffer key_id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_KEYSHARE_SSH_SEALED_SHARE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_KEYSHARE_SSH_SEALED_SHARE
+RustBuffer uniffi_vulti_ffi_fn_method_keyshare_ssh_sealed_share(uint64_t ptr, RustBuffer device_key, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_KEYSHARE_SSH_SIGN
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_KEYSHARE_SSH_SIGN
+uint64_t uniffi_vulti_ffi_fn_method_keyshare_ssh_sign(uint64_t ptr, RustBuffer key_id, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_KEYSHARE_TO_BYTES
@@ -804,6 +839,61 @@ RustBuffer uniffi_vulti_ffi_fn_method_setupsession_members(uint64_t ptr, RustCal
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_SETUPSESSION_SHARE_FOR
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_SETUPSESSION_SHARE_FOR
 RustBuffer uniffi_vulti_ffi_fn_method_setupsession_share_for(uint64_t ptr, uint8_t recipient, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_SSHSHARE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_SSHSHARE
+uint64_t uniffi_vulti_ffi_fn_clone_sshshare(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FREE_SSHSHARE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FREE_SSHSHARE
+void uniffi_vulti_ffi_fn_free_sshshare(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_SSHSHARE_COSIGN
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_SSHSHARE_COSIGN
+RustBuffer uniffi_vulti_ffi_fn_method_sshshare_cosign(uint64_t ptr, RustBuffer key_id, RustBuffer data, uint8_t asker, RustBuffer commitment, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_SSHSHARE_DEVICE_ID
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_SSHSHARE_DEVICE_ID
+uint8_t uniffi_vulti_ffi_fn_method_sshshare_device_id(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_SSHSHARE_EPOCH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_SSHSHARE_EPOCH
+uint32_t uniffi_vulti_ffi_fn_method_sshshare_epoch(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_SSHSHARE_PUBLIC_KEY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_SSHSHARE_PUBLIC_KEY
+RustBuffer uniffi_vulti_ffi_fn_method_sshshare_public_key(uint64_t ptr, RustBuffer key_id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_SSHSHARE_SIGN
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_SSHSHARE_SIGN
+uint64_t uniffi_vulti_ffi_fn_method_sshshare_sign(uint64_t ptr, RustBuffer key_id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_SSHSIGNSESSION
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_SSHSIGNSESSION
+uint64_t uniffi_vulti_ffi_fn_clone_sshsignsession(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FREE_SSHSIGNSESSION
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FREE_SSHSIGNSESSION
+void uniffi_vulti_ffi_fn_free_sshsignsession(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_SSHSIGNSESSION_COMMITMENT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_SSHSIGNSESSION_COMMITMENT
+RustBuffer uniffi_vulti_ffi_fn_method_sshsignsession_commitment(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_SSHSIGNSESSION_FINISH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_SSHSIGNSESSION_FINISH
+RustBuffer uniffi_vulti_ffi_fn_method_sshsignsession_finish(uint64_t ptr, RustBuffer data, uint8_t cosigner, RustBuffer cosigned, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_UNLOCKEDVAULT
@@ -1550,6 +1640,85 @@ uint8_t uniffi_vulti_ffi_fn_func_spare_key_id(RustCallStatus *_Nonnull out_statu
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SPLIT_QR
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SPLIT_QR
 RustBuffer uniffi_vulti_ffi_fn_func_split_qr(RustBuffer text, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SSH_AGENT_BODY_LENGTH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SSH_AGENT_BODY_LENGTH
+RustBuffer uniffi_vulti_ffi_fn_func_ssh_agent_body_length(RustBuffer header, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SSH_AGENT_FAILURE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SSH_AGENT_FAILURE
+RustBuffer uniffi_vulti_ffi_fn_func_ssh_agent_failure(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SSH_AGENT_IDENTITIES
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SSH_AGENT_IDENTITIES
+RustBuffer uniffi_vulti_ffi_fn_func_ssh_agent_identities(RustBuffer keys, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SSH_AGENT_REQUEST
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SSH_AGENT_REQUEST
+RustBuffer uniffi_vulti_ffi_fn_func_ssh_agent_request(RustBuffer body, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SSH_AGENT_SIGNATURE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SSH_AGENT_SIGNATURE
+RustBuffer uniffi_vulti_ffi_fn_func_ssh_agent_signature(RustBuffer signature, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SSH_AUTHORIZED_KEY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SSH_AUTHORIZED_KEY
+RustBuffer uniffi_vulti_ffi_fn_func_ssh_authorized_key(RustBuffer blob, RustBuffer comment, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SSH_DESCRIBE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SSH_DESCRIBE
+RustBuffer uniffi_vulti_ffi_fn_func_ssh_describe(RustBuffer data, RustBuffer key, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SSH_DEVICE_KEY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SSH_DEVICE_KEY
+RustBuffer uniffi_vulti_ffi_fn_func_ssh_device_key(RustBuffer x963, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SSH_DEVICE_SIGNATURE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SSH_DEVICE_SIGNATURE
+RustBuffer uniffi_vulti_ffi_fn_func_ssh_device_signature(RustBuffer der, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SSH_FINGERPRINT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SSH_FINGERPRINT
+RustBuffer uniffi_vulti_ffi_fn_func_ssh_fingerprint(RustBuffer blob, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SSH_KEY_BLOB
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SSH_KEY_BLOB
+RustBuffer uniffi_vulti_ffi_fn_func_ssh_key_blob(RustBuffer line, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SSH_KEY_ID_FIELD
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SSH_KEY_ID_FIELD
+RustBuffer uniffi_vulti_ffi_fn_func_ssh_key_id_field(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SSH_OPEN_SHARE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SSH_OPEN_SHARE
+uint64_t uniffi_vulti_ffi_fn_func_ssh_open_share(uint64_t key, RustBuffer own_key, RustBuffer sealed, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SSH_SIGNER_FIELD
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SSH_SIGNER_FIELD
+RustBuffer uniffi_vulti_ffi_fn_func_ssh_signer_field(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SSH_SIGNER_TWO
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SSH_SIGNER_TWO
+RustBuffer uniffi_vulti_ffi_fn_func_ssh_signer_two(RustCallStatus *_Nonnull out_status
+    
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_TOTP_CODE
@@ -2494,6 +2663,96 @@ uint16_t uniffi_vulti_ffi_checksum_func_split_qr(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SSH_AGENT_BODY_LENGTH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SSH_AGENT_BODY_LENGTH
+uint16_t uniffi_vulti_ffi_checksum_func_ssh_agent_body_length(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SSH_AGENT_FAILURE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SSH_AGENT_FAILURE
+uint16_t uniffi_vulti_ffi_checksum_func_ssh_agent_failure(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SSH_AGENT_IDENTITIES
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SSH_AGENT_IDENTITIES
+uint16_t uniffi_vulti_ffi_checksum_func_ssh_agent_identities(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SSH_AGENT_REQUEST
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SSH_AGENT_REQUEST
+uint16_t uniffi_vulti_ffi_checksum_func_ssh_agent_request(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SSH_AGENT_SIGNATURE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SSH_AGENT_SIGNATURE
+uint16_t uniffi_vulti_ffi_checksum_func_ssh_agent_signature(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SSH_AUTHORIZED_KEY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SSH_AUTHORIZED_KEY
+uint16_t uniffi_vulti_ffi_checksum_func_ssh_authorized_key(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SSH_DESCRIBE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SSH_DESCRIBE
+uint16_t uniffi_vulti_ffi_checksum_func_ssh_describe(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SSH_DEVICE_KEY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SSH_DEVICE_KEY
+uint16_t uniffi_vulti_ffi_checksum_func_ssh_device_key(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SSH_DEVICE_SIGNATURE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SSH_DEVICE_SIGNATURE
+uint16_t uniffi_vulti_ffi_checksum_func_ssh_device_signature(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SSH_FINGERPRINT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SSH_FINGERPRINT
+uint16_t uniffi_vulti_ffi_checksum_func_ssh_fingerprint(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SSH_KEY_BLOB
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SSH_KEY_BLOB
+uint16_t uniffi_vulti_ffi_checksum_func_ssh_key_blob(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SSH_KEY_ID_FIELD
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SSH_KEY_ID_FIELD
+uint16_t uniffi_vulti_ffi_checksum_func_ssh_key_id_field(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SSH_OPEN_SHARE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SSH_OPEN_SHARE
+uint16_t uniffi_vulti_ffi_checksum_func_ssh_open_share(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SSH_SIGNER_FIELD
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SSH_SIGNER_FIELD
+uint16_t uniffi_vulti_ffi_checksum_func_ssh_signer_field(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SSH_SIGNER_TWO
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SSH_SIGNER_TWO
+uint16_t uniffi_vulti_ffi_checksum_func_ssh_signer_two(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_TOTP_CODE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_TOTP_CODE
 uint16_t uniffi_vulti_ffi_checksum_func_totp_code(void
@@ -2680,6 +2939,12 @@ uint16_t uniffi_vulti_ffi_checksum_method_keyshare_has_emergency_key(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_KEYSHARE_HAS_SIGNING_ROOT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_KEYSHARE_HAS_SIGNING_ROOT
+uint16_t uniffi_vulti_ffi_checksum_method_keyshare_has_signing_root(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_KEYSHARE_IS_ONE_DEVICE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_KEYSHARE_IS_ONE_DEVICE
 uint16_t uniffi_vulti_ffi_checksum_method_keyshare_is_one_device(void
@@ -2707,6 +2972,42 @@ uint16_t uniffi_vulti_ffi_checksum_method_keyshare_public_shares(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_KEYSHARE_SEALED_KEY
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_KEYSHARE_SEALED_KEY
 uint16_t uniffi_vulti_ffi_checksum_method_keyshare_sealed_key(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_KEYSHARE_SIGNING_EPOCH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_KEYSHARE_SIGNING_EPOCH
+uint16_t uniffi_vulti_ffi_checksum_method_keyshare_signing_epoch(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_KEYSHARE_SSH_COSIGN
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_KEYSHARE_SSH_COSIGN
+uint16_t uniffi_vulti_ffi_checksum_method_keyshare_ssh_cosign(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_KEYSHARE_SSH_NEW_KEY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_KEYSHARE_SSH_NEW_KEY
+uint16_t uniffi_vulti_ffi_checksum_method_keyshare_ssh_new_key(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_KEYSHARE_SSH_PUBLIC_KEY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_KEYSHARE_SSH_PUBLIC_KEY
+uint16_t uniffi_vulti_ffi_checksum_method_keyshare_ssh_public_key(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_KEYSHARE_SSH_SEALED_SHARE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_KEYSHARE_SSH_SEALED_SHARE
+uint16_t uniffi_vulti_ffi_checksum_method_keyshare_ssh_sealed_share(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_KEYSHARE_SSH_SIGN
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_KEYSHARE_SSH_SIGN
+uint16_t uniffi_vulti_ffi_checksum_method_keyshare_ssh_sign(void
     
 );
 #endif
@@ -2899,6 +3200,48 @@ uint16_t uniffi_vulti_ffi_checksum_method_setupsession_members(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_SETUPSESSION_SHARE_FOR
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_SETUPSESSION_SHARE_FOR
 uint16_t uniffi_vulti_ffi_checksum_method_setupsession_share_for(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_SSHSHARE_COSIGN
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_SSHSHARE_COSIGN
+uint16_t uniffi_vulti_ffi_checksum_method_sshshare_cosign(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_SSHSHARE_DEVICE_ID
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_SSHSHARE_DEVICE_ID
+uint16_t uniffi_vulti_ffi_checksum_method_sshshare_device_id(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_SSHSHARE_EPOCH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_SSHSHARE_EPOCH
+uint16_t uniffi_vulti_ffi_checksum_method_sshshare_epoch(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_SSHSHARE_PUBLIC_KEY
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_SSHSHARE_PUBLIC_KEY
+uint16_t uniffi_vulti_ffi_checksum_method_sshshare_public_key(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_SSHSHARE_SIGN
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_SSHSHARE_SIGN
+uint16_t uniffi_vulti_ffi_checksum_method_sshshare_sign(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_SSHSIGNSESSION_COMMITMENT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_SSHSIGNSESSION_COMMITMENT
+uint16_t uniffi_vulti_ffi_checksum_method_sshsignsession_commitment(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_SSHSIGNSESSION_FINISH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_SSHSIGNSESSION_FINISH
+uint16_t uniffi_vulti_ffi_checksum_method_sshsignsession_finish(void
     
 );
 #endif

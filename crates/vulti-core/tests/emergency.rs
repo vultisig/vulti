@@ -62,7 +62,7 @@ fn the_key_and_any_one_device_open_the_vault_and_the_key_alone_does_not() {
 
     let qr = seal_emergency_key(&key, PASS, &mut OsRng).unwrap();
     assert!(
-        qr.starts_with("VULTIK1:") && qr.len() == 268,
+        qr.starts_with("VULTIK1:") && qr.len() == 332,
         "fits an alphanumeric QR: {} characters",
         qr.len()
     );
@@ -548,7 +548,7 @@ fn the_hidden_key_opens_the_share_its_devices_keep() {
     let (mut devices, key) = export(&old);
     let k = HiddenKey::random(&mut OsRng);
     let locked = k.seal(&key, &mut OsRng).unwrap();
-    assert_eq!(locked.len(), 113);
+    assert_eq!(locked.len(), 145);
     // A device keeps nothing yet: the key opens nothing.
     assert_eq!(k.share_for(&devices[0]).err(), Some(Error::EpochMismatch));
     for d in devices.iter_mut() {
@@ -602,7 +602,7 @@ fn a_one_device_code_and_its_picture_restore_with_no_device() {
 
     let code = seal_emergency_code(&key, &locked, PASS, &mut OsRng).unwrap();
     assert!(
-        code.starts_with("VULTIK1:") && code.len() == 8 + 2 * (2 + 16 + 12 + 84 + 113 + 16),
+        code.starts_with("VULTIK1:") && code.len() == 8 + 2 * (2 + 16 + 12 + 116 + 145 + 16),
         "{}",
         code.len()
     );

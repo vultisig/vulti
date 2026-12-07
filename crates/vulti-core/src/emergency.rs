@@ -20,14 +20,17 @@
 //!
 //! Text: `"VULTIK1:"` then upper-case hex of
 //! `version (1) || log2 iterations (1) || salt (16) || nonce (12) ||
-//! ciphertext of body || tag (16)`. The version is 3. The body is the epoch
-//! (4, big-endian), the share of the P-384 threshold key `x` (48) and the
-//! member's share of `k` (32) (docs/PQ-HYBRID.md 5.3): 130 bytes, 268
-//! characters in QR alphanumeric mode. Version 4, a one-device vault's
-//! code, adds the picture key's sealed share after the body.
+//! ciphertext of body || tag (16)`. The version is 5. The body is the epoch
+//! (4, big-endian), the share of the P-384 threshold key `x` (48), the
+//! member's share of `k` (32) (docs/PQ-HYBRID.md 5.3) and its share of the
+//! signing root (32, docs/SPEC.md 6.31; zeros in a vault with none): 162
+//! bytes, 332 characters in QR alphanumeric mode. Version 6, a one-device
+//! vault's code, adds the picture key's sealed share after the body.
+//! Versions 3 and 4 are the same without the share of the signing root;
+//! they are read, never written.
 
 use crate::error::{Error, Result};
-use crate::group::{DeviceId, VaultCurve};
+use crate::group::{DeviceId, Ed25519, VaultCurve};
 use crate::sharing::{KeyShare, PublicShares};
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{ChaCha20Poly1305, Nonce};
@@ -79,14 +82,21 @@ const LOG2_ITERATIONS: u8 = 20;
 const AAD: &[u8] = b"vulti/emergency/v1";
 const SALT: usize = 16;
 const NONCE: usize = 12;
-/// An emergency key. (Versions 1 and 2 were of P-256 vaults.)
-const VERSION: u8 = 3;
-/// Its body: the epoch (4), the share of `x` (P-384, 48) and of `k` (32).
-const BODY: usize = 4 + 48 + 32;
+/// An emergency key. (Versions 1 and 2 were of P-256 vaults; 3 and 4 had
+/// no share of the signing root, and are still read.)
+const VERSION: u8 = 5;
+/// Its body: the epoch (4), the share of `x` (P-384, 48), of `k` (32) and
+/// of the signing root (Ed25519, 32; zeros when the vault has none).
+const BODY: usize = OLD_BODY + 32;
 const LEN: usize = 2 + SALT + NONCE + BODY + 16;
 /// A one-device vault's code: the body, then the picture key's sealed
 /// share (5), so the code and the picture restore with no device.
-const VERSION_WITH_SPARE: u8 = 4;
+const VERSION_WITH_SPARE: u8 = 6;
+/// Versions 3 and 4: the body without a share of the signing root.
+const OLD_VERSION: u8 = 3;
+const OLD_VERSION_WITH_SPARE: u8 = 4;
+const OLD_BODY: usize = 4 + 48 + 32;
+const OLD_LEN: usize = 2 + SALT + NONCE + OLD_BODY + 16;
 
 /// Trimmed passphrase, or an error if it is too short.
 fn passphrase_bytes(passphrase: &str) -> Result<&[u8]> {
@@ -225,7 +235,8 @@ fn decoy_body(epoch: u32, rng: &mut impl CryptoRng) -> [u8; BODY] {
     let mut body = [0u8; BODY];
     body[..4].copy_from_slice(&epoch.to_be_bytes());
     body[4..52].copy_from_slice(&p384::Scalar::random(&mut *rng).to_repr());
-    body[52..].copy_from_slice(&Scalar::random(&mut *rng).to_repr());
+    body[52..84].copy_from_slice(&Scalar::random(&mut *rng).to_repr());
+    body[84..].copy_from_slice(&curve25519_dalek::Scalar::random(&mut *rng).to_bytes());
     body
 }
 
@@ -234,7 +245,10 @@ fn body_of(share: &KeyShare) -> Result<[u8; BODY]> {
     let mut body = [0u8; BODY];
     body[..4].copy_from_slice(&share.public.epoch.to_be_bytes());
     body[4..52].copy_from_slice(&share.secret.to_repr());
-    body[52..].copy_from_slice(&k.to_repr());
+    body[52..84].copy_from_slice(&k.to_repr());
+    if let Some(root) = &share.sign {
+        body[84..].copy_from_slice(&root.secret.to_bytes());
+    }
     Ok(body)
 }
 
@@ -284,6 +298,8 @@ fn parse(text: &str) -> Result<Vec<u8>> {
     let size_ok = match bytes.first() {
         Some(&VERSION) => bytes.len() == LEN,
         Some(&VERSION_WITH_SPARE) => bytes.len() == LEN + SEALED_LEN,
+        Some(&OLD_VERSION) => bytes.len() == OLD_LEN,
+        Some(&OLD_VERSION_WITH_SPARE) => bytes.len() == OLD_LEN + OLD_SEALED_LEN,
         _ => false,
     };
     if !size_ok || !(10..=24).contains(&bytes[1]) {
@@ -302,16 +318,21 @@ pub struct OpenedKey {
     pub spare: Option<Vec<u8>>,
 }
 
-/// An emergency key's share: of the vault's `x`, with its share of `k`.
+/// An emergency key's share: of the vault's `x`, with its share of `k` and,
+/// in a vault that has one, of the signing root.
 struct Secret {
     x: p384::Scalar,
     k: Scalar,
+    sign: Option<curve25519_dalek::Scalar>,
 }
 
 impl Drop for Secret {
     fn drop(&mut self) {
         self.x.zeroize();
         self.k.zeroize();
+        if let Some(s) = self.sign.as_mut() {
+            s.zeroize();
+        }
     }
 }
 
@@ -330,27 +351,45 @@ pub fn open_emergency_key(text: &str, passphrase: &str) -> Result<OpenedKey> {
         .map_err(|_| Error::Decrypt);
     key.zeroize();
     let mut body = body?;
-    let spare = (body.len() > BODY).then(|| body[BODY..].to_vec());
-    let opened = opened_of(&body[..BODY], spare);
+    let len = if header[0] == VERSION || header[0] == VERSION_WITH_SPARE {
+        BODY
+    } else {
+        OLD_BODY
+    };
+    let spare = (body.len() > len).then(|| body[len..].to_vec());
+    let opened = opened_of(&body[..len], spare);
     body.zeroize();
     opened
 }
 
-/// A [`BODY`]: the epoch, the share of `x` and the share of `k`.
+/// A [`BODY`]: the epoch and the shares of `x`, of `k` and of the signing
+/// root; or an older one, without the last.
 fn opened_of(body: &[u8], spare: Option<Vec<u8>>) -> Result<OpenedKey> {
-    if body.len() != BODY {
+    if body.len() != BODY && body.len() != OLD_BODY {
         return Err(Error::Malformed);
     }
     let epoch = u32::from_be_bytes(body[..4].try_into().map_err(|_| Error::Malformed)?);
     let mut repr: [u8; 48] = body[4..52].try_into().map_err(|_| Error::Malformed)?;
     let x = Option::<p384::Scalar>::from(p384::Scalar::from_repr(repr.into()));
     repr.zeroize();
-    let mut repr: [u8; 32] = body[52..].try_into().map_err(|_| Error::Malformed)?;
+    let mut repr: [u8; 32] = body[52..84].try_into().map_err(|_| Error::Malformed)?;
     let k = Option::<Scalar>::from(Scalar::from_repr(repr.into()));
     repr.zeroize();
+    let sign = match body.get(84..) {
+        Some(tail) if tail.iter().any(|b| *b != 0) => {
+            let mut repr: [u8; 32] = tail.try_into().map_err(|_| Error::Malformed)?;
+            let s = Option::<curve25519_dalek::Scalar>::from(
+                curve25519_dalek::Scalar::from_canonical_bytes(repr),
+            );
+            repr.zeroize();
+            Some(s.ok_or(Error::Malformed)?)
+        }
+        _ => None,
+    };
     let secret = Secret {
         x: x.ok_or(Error::Malformed)?,
         k: k.ok_or(Error::Malformed)?,
+        sign,
     };
     Ok(OpenedKey {
         epoch,
@@ -368,7 +407,7 @@ impl OpenedKey {
     /// one-device vault). The key carries no id; the match gives it. Its
     /// share of `k` nothing can check: a wrong one fails the unlock.
     pub fn share_for(&self, own: &KeyShare) -> Result<KeyShare> {
-        let Secret { x, k } = &self.secret;
+        let Secret { x, k, sign } = &self.secret;
         if self.epoch != own.public.epoch {
             return Err(Error::EpochMismatch);
         }
@@ -382,13 +421,39 @@ impl OpenedKey {
                     .is_some_and(|v| v.to_projective() == point)
             })
             .ok_or(Error::EpochMismatch)?;
+        // Its share of the signing root, when the vault has one: checked
+        // against the device's verification share for the same id.
+        let root = match (sign, own.sign.as_deref()) {
+            (Some(s), Some(root)) => {
+                let point = curve25519_dalek::EdwardsPoint::mul_base(s);
+                let matches = root
+                    .public
+                    .verification_shares
+                    .get(&id)
+                    .is_some_and(|v| <Ed25519 as VaultCurve>::point(v) == point);
+                if !matches {
+                    return Err(Error::EpochMismatch);
+                }
+                Some(KeyShare {
+                    id,
+                    secret: *s,
+                    public: root.public.clone(),
+                    sealed_key: None,
+                    pq: None,
+                    sign: None,
+                })
+            }
+            _ => None,
+        };
         Ok(KeyShare {
             id,
             secret: *x,
             public: own.public.clone(),
             sealed_key: None,
             pq: Some(*k),
-        })
+            sign: None,
+        }
+        .with_sign(root))
     }
 }
 
@@ -400,7 +465,10 @@ impl OpenedKey {
 /// points is `group_public` is right; the device's verification share (1)
 /// is interpolated the same way, as points. The vault secret is never
 /// computed. Nothing checks the shares of `k` here: a wrong one fails
-/// [`crate::vault::VaultPublic::restore`]. Two keys of different epochs:
+/// [`crate::vault::VaultPublic::restore`]. The restored shares have no
+/// share of the signing root (nothing here says what its public key was):
+/// the next reshare makes a new root, and SSH keys made under the old one
+/// are gone. Two keys of different epochs:
 /// [`Error::NotAPair`]; keys that are not this vault's (no order matches):
 /// [`Error::OtherVault`].
 pub fn restore_pair(
@@ -408,7 +476,7 @@ pub fn restore_pair(
     b: &OpenedKey,
     group_public: &p384::PublicKey,
 ) -> Result<(KeyShare, KeyShare)> {
-    let (Secret { x: xa, k: ka }, Secret { x: xb, k: kb }) = (&a.secret, &b.secret);
+    let (Secret { x: xa, k: ka, .. }, Secret { x: xb, k: kb, .. }) = (&a.secret, &b.secret);
     if a.epoch != b.epoch {
         return Err(Error::NotAPair);
     }
@@ -449,6 +517,7 @@ fn pair_shares<C: VaultCurve>(
             public: public.clone(),
             sealed_key: None,
             pq,
+            sign: None,
         };
         let (ka, kb) = (share(ia, a), share(ib, b));
         return Ok(if ia == EMERGENCY_ID {
@@ -477,11 +546,14 @@ fn lagrange_at<C: VaultCurve>(x: u64, i: DeviceId, j: DeviceId) -> Result<C::Sca
 /// The label of a share sealed under a hidden picture key: HKDF info and
 /// the start of the AEAD's associated data.
 const SEALED_LABEL: &[u8] = b"vulti/emergency/key/v2";
-/// The sealed body's format: 3 is a [`BODY`]. (Format 1 was a P-256
-/// vault's.)
-const SEALED_FORMAT: u8 = 3;
-/// `format (1) || nonce (12) || ciphertext (84) || tag (16)`: 113 bytes.
+/// The sealed body's format: 4 is a [`BODY`]. (Format 1 was a P-256
+/// vault's; 3 had no share of the signing root, and is still opened.)
+const SEALED_FORMAT: u8 = 4;
+/// `format (1) || nonce (12) || ciphertext (116) || tag (16)`: 145 bytes.
 const SEALED_LEN: usize = 1 + NONCE + BODY + 16;
+const OLD_SEALED_FORMAT: u8 = 3;
+/// Format 3: 113 bytes.
+const OLD_SEALED_LEN: usize = 1 + NONCE + OLD_BODY + 16;
 
 /// The emergency key as a hidden picture (docs/SPEC.md 6.18, "The hidden
 /// picture key"): 128 random bits hidden in a picture the user picks. It
@@ -552,8 +624,8 @@ impl HiddenKey {
         c
     }
 
-    fn aad(id: DeviceId) -> Vec<u8> {
-        [SEALED_LABEL, &[id, SEALED_FORMAT]].concat()
+    fn aad(id: DeviceId, format: u8) -> Vec<u8> {
+        [SEALED_LABEL, &[id, format]].concat()
     }
 
     /// `share` (an emergency share, id 4 or 5) sealed under this key, for
@@ -588,7 +660,7 @@ impl HiddenKey {
                 Nonce::from_slice(&nonce),
                 Payload {
                     msg: body,
-                    aad: &Self::aad(id),
+                    aad: &Self::aad(id, SEALED_FORMAT),
                 },
             )
             .map_err(|_| Error::Malformed)?;
@@ -598,13 +670,15 @@ impl HiddenKey {
     /// The share sealed in `sealed`. [`Error::Decrypt`] when this is not
     /// its key (another picture, or an export since).
     pub fn open(&self, sealed: &[u8]) -> Result<OpenedKey> {
-        if sealed.len() != SEALED_LEN || sealed[0] != SEALED_FORMAT {
-            return Err(Error::Malformed);
-        }
+        let format = match (sealed.first(), sealed.len()) {
+            (Some(&SEALED_FORMAT), SEALED_LEN) => SEALED_FORMAT,
+            (Some(&OLD_SEALED_FORMAT), OLD_SEALED_LEN) => OLD_SEALED_FORMAT,
+            _ => return Err(Error::Malformed),
+        };
         let (nonce, ct) = sealed[1..].split_at(NONCE);
         let aead = self.aead();
         for id in KEY_IDS {
-            let aad = Self::aad(id);
+            let aad = Self::aad(id, format);
             if let Ok(mut body) =
                 aead.decrypt(Nonce::from_slice(nonce), Payload { msg: ct, aad: &aad })
             {

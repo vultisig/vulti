@@ -1752,6 +1752,9 @@ struct SettingsView: View {
                     // The browser extension, from inside the app (BrowserExtensionViews.swift).
                     if model.isMac { BrowserExtensionRows() }
                 }
+                #if os(macOS)
+                SshAgentSection()
+                #endif
                 BreachCheckSection(health: model.health)
                 SharingSection(model: model) {
                     dismiss()
@@ -1974,6 +1977,38 @@ struct RenameVaultView: View {
 }
 
 /// A Settings row's title with a one-line explanation under it.
+#if os(macOS)
+/// Settings, SSH agent (docs/APP-UI.md "SSH agent"): off until turned on.
+/// On, ssh and git sign with the vault's SSH keys through Vulti, which then
+/// stays in the menu bar and opens at login.
+struct SshAgentSection: View {
+    @AppStorage(SshAgentSetting.key) private var on = false
+    @State private var copied = false
+
+    var body: some View {
+        Section {
+            Toggle(isOn: $on) {
+                SettingText(title: "SSH agent",
+                            detail: "ssh and git sign with your SSH keys through Vulti. Vulti stays in the menu bar and opens at login.")
+            }
+            .onChange(of: on) { _, now in SshAgentSetting.openAtLogin(now) }
+            if on {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Add to ~/.ssh/config").font(.caption).foregroundStyle(.secondary)
+                    Text(SshAgentSetting.configLines)
+                        .font(.caption.monospaced())
+                        .textSelection(.enabled)
+                    Button(copied ? "Copied" : "Copy") {
+                        Clipboard.copy(SshAgentSetting.configLines, secret: false)
+                        copied = true
+                    }.vultiLink()
+                }
+            }
+        } header: { Text("SSH agent") }
+    }
+}
+#endif
+
 struct SettingText: View {
     let title: String
     let detail: String

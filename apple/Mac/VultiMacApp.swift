@@ -5,6 +5,8 @@ import SwiftUI
 struct VultiMacApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var model = AppModel(platform: MacPlatform.info)
+    /// Settings, SSH agent: Vulti stays in the menu bar while it is on.
+    @AppStorage(SshAgentSetting.key) private var sshAgent = false
 
     /// One copy of Vulti per account: every copy has the same tailcat
     /// address, so a connection for the copy showing a code could reach
@@ -50,6 +52,22 @@ struct VultiMacApp: App {
                 .frame(minWidth: 480, idealWidth: 640, minHeight: 520, idealHeight: 760)
         }
         .defaultSize(width: 640, height: 760)
+        // While the SSH agent is on: Vulti in the menu bar, window open or not.
+        MenuBarExtra("Vulti", systemImage: "key.horizontal", isInserted: $sshAgent) { MenuBarItems() }
+    }
+}
+
+/// The menu-bar item's menu (docs/APP-UI.md "SSH agent").
+private struct MenuBarItems: View {
+    @Environment(\.openWindow) private var openWindow
+    var body: some View {
+        Text("SSH agent is on")
+        Button("Open Vulti") {
+            openWindow(id: "main")
+            NSApp.activate()
+        }
+        Divider()
+        Button("Quit Vulti") { NSApp.terminate(nil) }
     }
 }
 
@@ -68,6 +86,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var lockObservers: [(NotificationCenter, NSObjectProtocol)] = []
     private var browser: BrowserService?
     private var agent: AgentService?
+    private var ssh: SshAgentService?
+    private var sshSetting: NSObjectProtocol?
     private weak var model: AppModel?
     /// An exchange token delivered before the window (and model) appeared.
     private var earlyExchange: UUID?
@@ -94,11 +114,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    /// With the SSH agent on, Vulti keeps running (in the menu bar) after
+    /// its window closes; the vault still locks when it does.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !SshAgentSetting.on }
 
     func applicationWillTerminate(_ notification: Notification) {
         browser?.stop()
         agent?.stop()
+        ssh?.stop()
+    }
+
+    /// Starts or stops the SSH agent as its setting says.
+    private func applySshAgent() {
+        guard let ssh else { return }
+        if SshAgentSetting.on { ssh.start() } else { ssh.stop() }
     }
 
     func attach(_ model: AppModel) {
@@ -118,6 +147,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let a = AgentService(model: model)
         a.start()
         agent = a
+        ssh = SshAgentService(store: model.store)
+        applySshAgent()
+        sshSetting = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil,
+                                                            queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.applySshAgent() }
+        }
         watchForLock(model)
     }
 

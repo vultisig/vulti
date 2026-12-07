@@ -108,6 +108,15 @@ if let i = CommandLine.arguments.firstIndex(of: "--interop"), i + 1 < CommandLin
     exit(0)
 }
 
+// `--ssh`: the SSH agent alone, with the real ssh tools (SshAgentTest.swift).
+if CommandLine.arguments.contains("--ssh") {
+    try await SshAgentTest.run(dir: tmp)
+    loop.stop(); decoy.stop()
+    try? FileManager.default.removeItem(at: tmp)
+    print("all checks passed")
+    exit(0)
+}
+
 // --two-device, --long-list, --list, --import, --share, --auto, --locked-drop, --files, --tailcat, --codes: those sections alone.
 if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.contains("--one-device")
     || CommandLine.arguments.contains("--emergency") || CommandLine.arguments.contains("--key-change")
@@ -217,6 +226,7 @@ try await TwoDeviceTest.run()
 try await OneDeviceTest.run()
 // Its own devices, over the real relay: needs the internet.
 try await TailcatTest.run()
+try await SshAgentTest.run(dir: tmp)
 
 if let i = CommandLine.arguments.firstIndex(of: "--helper"), i + 1 < CommandLine.arguments.count {
     try await BrowserRelayTest.run(helper: CommandLine.arguments[i + 1], dir: tmp)

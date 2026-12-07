@@ -121,7 +121,7 @@ fun main() {
         emergencyFinalize(me, emPublic, all, emDealings, ids.zip(em).associate { (d, s) -> d to s.shareFor(me) })
     }
     val emQr = sealEmergencyKey(emShares[3], "lantern 42 river", "main")
-    check(isEmergencyKey(emQr) && emQr.length == 268, "the emergency key is a ${emQr.length}-character QR")
+    check(isEmergencyKey(emQr) && emQr.length == 332, "the emergency key is a ${emQr.length}-character QR")
     val opened4 = EmergencyKey.open(emQr, "lantern 42 river")
     check(unlock(emShares[1], opened4.shareFor(emShares[1])).openEntry(sealed) == entry, "the emergency key and one device unlock")
     check(throws<VultiException.Other> { EmergencyKey.open(emQr, "lantern 42 rivers") }, "a wrong passphrase is refused")

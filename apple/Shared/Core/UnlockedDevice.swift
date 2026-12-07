@@ -674,8 +674,15 @@ final class UnlockedDevice: @unchecked Sendable {
                     if self.quick == nil {
                         await quick.erase()
                         PasskeyList.clear()
+                        if let dir = self.store?.dir { SshKeyList.clear(dir) }
                     } else {
                         PasskeyList.replace(with: entries)
+                        // The SSH agent's list: public keys only (SPEC.md 6.31);
+                        // and this device's share of the signing root, to sign while locked.
+                        await quick.keepSshShare(self.session.stored.share)
+                        if let dir = self.store?.dir {
+                            SshKeyList.save(SshKeyList.keys(in: entries, me: self.session.stored.deviceId), dir: dir)
+                        }
                     }
                     // The store was just written: its times go back in
                     // line with the slots' (VaultStore.level).

@@ -99,7 +99,7 @@ let emShares = try ([1, 2, 3, emergencyDeviceId()] as [UInt8]).map { me in
                           sharesForMe: Dictionary(uniqueKeysWithValues: try zip(ids, em).map { ($0, try $1.shareFor(recipient: me)) }))
 }
 let emQR = try sealEmergencyKey(share: emShares[3], passphrase: "lantern 42 river", vaultName: "main")
-check(isEmergencyKey(text: emQR) && emQR.count == 268, "the emergency key is a \(emQR.count)-character QR")
+check(isEmergencyKey(text: emQR) && emQR.count == 332, "the emergency key is a \(emQR.count)-character QR")
 let opened4 = try EmergencyKey.open(text: emQR, passphrase: "lantern 42 river")
 check(try unlock(emShares[1], try opened4.shareFor(own: emShares[1])).openEntry(sealed: sealed) == entry,
       "the emergency key and one device unlock")

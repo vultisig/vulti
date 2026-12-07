@@ -8,6 +8,7 @@
 //! keys and what is sealed to them ([`crate::seal`]).
 
 use crate::error::{Error, Result};
+use curve25519_dalek::edwards::{CompressedEdwardsY, EdwardsPoint};
 use p256::elliptic_curve::ff::PrimeField;
 use p256::elliptic_curve::group::Group;
 use p256::elliptic_curve::ops::Reduce;
@@ -16,7 +17,7 @@ use p256::elliptic_curve::Field;
 use p256::{ProjectivePoint, PublicKey, Scalar};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
-use sha2::{Digest, Sha256, Sha384};
+use sha2::{Digest, Sha256, Sha384, Sha512};
 use zeroize::Zeroize;
 
 /// Device identifier, used as the x-coordinate of its share. Never zero.
@@ -68,7 +69,7 @@ pub trait VaultCurve:
     /// Wrap a point; refuses the identity.
     fn public(p: Self::Point) -> Result<Self::Public>;
     fn point(p: &Self::Public) -> Self::Point;
-    /// SEC1 compressed.
+    /// SEC1 compressed; on Ed25519, the 32 bytes of RFC 8032.
     fn encode(p: &Self::Public) -> Vec<u8>;
     /// Domain-separated hash to a scalar. Every part is length-prefixed.
     fn hash_to_scalar(dst: &[u8], parts: &[&[u8]]) -> Self::Scalar;
@@ -123,6 +124,73 @@ impl VaultCurve for p384::NistP384 {
     fn hash_to_scalar(dst: &[u8], parts: &[&[u8]]) -> p384::Scalar {
         let h: [u8; 48] = length_prefixed::<Sha384>(dst, parts).finalize().into();
         <p384::Scalar as Reduce<p384::FieldBytes>>::reduce(&h.into())
+    }
+}
+
+/// Ed25519, the curve of the signing root (docs/SPEC.md 6.31): the SSH keys
+/// the devices sign with together. Not a curve of the vault key.
+#[derive(Copy, Clone, Default, Debug, PartialEq, Eq)]
+pub struct Ed25519;
+
+/// An Ed25519 point of the prime-order subgroup that is not the identity:
+/// a public key or a commitment. 32 bytes (RFC 8032); lower-case hex in JSON.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct EdPublic(EdwardsPoint);
+
+impl EdPublic {
+    pub fn to_bytes(&self) -> [u8; 32] {
+        self.0.compress().to_bytes()
+    }
+
+    /// Refuses a non-canonical encoding, the identity and any point with a
+    /// small-order part.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
+        let bytes: [u8; 32] = bytes.try_into().map_err(|_| Error::BadPoint)?;
+        let p = CompressedEdwardsY(bytes)
+            .decompress()
+            .ok_or(Error::BadPoint)?;
+        if p.compress().to_bytes() != bytes {
+            return Err(Error::BadPoint);
+        }
+        <Ed25519 as VaultCurve>::public(p)
+    }
+}
+
+impl Serialize for EdPublic {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> core::result::Result<S::Ok, S::Error> {
+        s.serialize_str(&hex::encode(self.to_bytes()))
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for EdPublic {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> core::result::Result<Self, D::Error> {
+        let text = <String as serde::Deserialize>::deserialize(d)?;
+        let bytes = hex::decode(text).map_err(serde::de::Error::custom)?;
+        EdPublic::from_bytes(&bytes).map_err(serde::de::Error::custom)
+    }
+}
+
+impl VaultCurve for Ed25519 {
+    type Scalar = curve25519_dalek::Scalar;
+    type Point = EdwardsPoint;
+    type Public = EdPublic;
+
+    fn public(p: EdwardsPoint) -> Result<EdPublic> {
+        if p == EdwardsPoint::identity() || !p.is_torsion_free() {
+            return Err(Error::BadPoint);
+        }
+        Ok(EdPublic(p))
+    }
+    fn point(p: &EdPublic) -> EdwardsPoint {
+        p.0
+    }
+    fn encode(p: &EdPublic) -> Vec<u8> {
+        p.to_bytes().to_vec()
+    }
+    /// SHA-512, reduced mod the group order: no bias to speak of.
+    fn hash_to_scalar(dst: &[u8], parts: &[&[u8]]) -> curve25519_dalek::Scalar {
+        let h: [u8; 64] = length_prefixed::<Sha512>(dst, parts).finalize().into();
+        curve25519_dalek::Scalar::from_bytes_mod_order_wide(&h)
     }
 }
 

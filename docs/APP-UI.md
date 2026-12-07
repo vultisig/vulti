@@ -26,6 +26,8 @@ Everything below is on every platform except:
 | Share sheet | Mac, Windows, Linux |
 | Take Photo | Mac (Continuity Camera instead) |
 | Agent access (an AI agent changes passwords) | iPhone, Android |
+| SSH agent, and **New key on this Mac** | everything but the Mac |
+| SSH keys two devices sign with: making one, and answering an ask | Android, Windows, Linux (not built yet) |
 
 ## States
 
@@ -1086,7 +1088,14 @@ device can only add an item, never change or delete one.
   - Wi-Fi: Network name, Password (empty for an open network).
   - Secure note: no fields.
   - SSH key: Private key, Public key (both several lines, monospaced),
-    Passphrase.
+    Passphrase. Above them on a new key (unlocked; "SSH agent" below):
+    **New key on this Mac** (Mac only) and **New key for two devices**
+    (a vault of two or three devices). Either makes the key at once and
+    the form becomes Name and the public key, read only, with a line
+    saying who signs; there is no private key to type. Cancel drops a key
+    made on this Mac. A vault from before these keys shows instead "To
+    make a key that two devices sign with together, make a new emergency
+    key first (Settings, Backup and export)."
   Secret fields (card number, CVV, PIN, Wi-Fi password, private key,
   passphrase) are masked while typing, with a reveal button; the number
   pad for card number, CVV and PIN. Save once anything is filled in. After
@@ -1205,7 +1214,14 @@ device can only add an item, never change or delete one.
     Join: macOS gives apps network names only with Location permission,
     which Vulti does not ask for.
   - SSH key: **Copy** on the public key copies it as plain text; the
-    private key and passphrase copy as secrets.
+    private key and passphrase copy as secrets. A key Vulti signs with
+    shows only its public key, and under it who signs: "The key is in
+    this Mac and never leaves it. Touch ID each time ssh or git uses it.",
+    "The key is in another of your devices and never leaves it. Only that
+    device signs with it.", or "Signs with two of your devices together.
+    No device holds the whole key." Deleting a key that is in this Mac
+    says so: "Deletes it from all your devices, and the key from this
+    Mac. Nothing signs with it again."
   - A field this version does not know (written by a newer app) is shown
     masked under "Other fields" and kept on Edit. An item of a kind this
     version does not know shows its title and notes, with no Edit.
@@ -1875,6 +1891,38 @@ answers "No vault".
   **Save**; a key that isn't one says "That isn't a setup key." The
   secret never comes back to the browser. Most sites then ask for a code
   to finish: use the one Vulti shows.
+
+## SSH agent
+
+`ssh` and `git` sign through Vulti with the vault's SSH keys
+(docs/SPEC.md 6.31). Built on the Mac (the agent) and the iPhone and Mac
+(answering an ask).
+
+- **Settings, SSH agent** (Mac): a switch, off by default, "ssh and git
+  sign with your SSH keys through Vulti. Vulti stays in the menu bar and
+  opens at login." On, it shows the two lines to add to `~/.ssh/config`
+  (`Host *` and `IdentityAgent "<socket>"`) with **Copy**; Vulti does not
+  edit that file. Vulti then has a menu-bar item (a key): "SSH agent is
+  on", **Open Vulti**, **Quit Vulti**. Closing the window still locks the
+  vault; the agent goes on answering.
+- **A key in this Mac**: each signature shows the system's Touch ID
+  prompt, "Vulti is trying to sign in as git with the SSH key “name”, for
+  ssh (git)." (or "sign a git commit", "sign a file"). Cancel fails the
+  command.
+- **A key two devices sign with**: the same prompt on the Mac, then the
+  ask goes to the vault's other devices. Each shows a sheet over whatever
+  is on screen, locked or not: the use ("Sign in as git", "Sign a git
+  commit"), "SSH key “name”", "Asked by ssh (git) on <device>", the
+  server's key fingerprint when ssh sent it, and **Sign once**, **Allow
+  for 15 minutes**, **Decline**. The first two take one user check there.
+  Closing the sheet declines. The command waits 60 seconds; with no
+  answer it fails, as it does on Decline. A phone must have Vulti in
+  front to be asked.
+- **Allow for 15 minutes** shows a banner at the bottom of every screen
+  on the device that allowed it: "<device> may sign with “name” until
+  <time>." and **End**. Until then that device's asks for that key are
+  answered with no tap; the phone's screen stays on. It ends at the time,
+  on End, and when the app locks or leaves the screen.
 
 ## Agent access (Mac, Windows, Linux)
 

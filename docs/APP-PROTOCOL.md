@@ -2428,6 +2428,45 @@ An ask with no answer after 2 minutes ends as "no answer".
 Unknown messages are ignored, so an older owner device just never shows
 the ask, and an older member never sends one.
 
+### SSH asks
+
+An SSH key two devices sign with (SPEC.md 6.31): the device `ssh` runs on
+asks, another of the vault's devices answers. The messages go over every
+session and link between two of the owner's devices, the ones code pieces
+use, locked or not; never to a member.
+
+```
+asker -> all   {"t":"ssh_ask","id":"<UUID>","key_id":"<32 hex>","data":<b64>,
+                "commitment":<b64>,"from":<device id>,"name":"<device name>","program":"<name>"}
+other -> all   {"t":"ssh_signed","id":"<UUID>","device":<device id>,"answer":<b64>}
+other -> all   {"t":"ssh_declined","id":"<UUID>","device":<device id>}
+asker -> all   {"t":"ssh_done","id":"<UUID>"}
+```
+
+- `data` is the bytes to sign, at most 16 KiB; `commitment` is the
+  asker's FROST commitment (`SshSignSession.commitment`); `answer` is
+  what `SshShare.cosign` returns (`{"v3":{"c","s"}}`: the other device's
+  commitment and signature share, hex). `name` and `program` are shown
+  only, each cut to 64 characters.
+- The asker makes the ask after its own user check, sends it on every
+  open session and on each one that opens while it waits, and waits 60
+  seconds. The first `ssh_signed` or `ssh_declined` ends the wait; then
+  it sends `ssh_done`, and every device showing the ask puts it away. It
+  has one ask open per key.
+- A device that gets `ssh_ask` drops it unanswered unless `key_id` is a
+  key in its own list (`ssh-keys.json`) and `sshDescribe` accepts `data`
+  for that key. An id seen in the last 60 seconds shows nothing again.
+  Otherwise it shows the ask, or answers at once under an allowance for
+  that `key_id` and `from`.
+- No message carries a share or a nonce. The asker checks the finished
+  signature before using it, so a wrong `answer` only fails the ask.
+
+Unknown messages are ignored, so an older device never shows an ask.
+
+The item fields: `signer` is `two` or `device:<id>`; `key_id` is the 16
+bytes as hex. Both, with `public_key`, are kept in the quick view of an
+SSH item (device packages), so a locked device's list follows.
+
 ### A member
 
 For a locked owner device as host, see "A member, while locked". With an

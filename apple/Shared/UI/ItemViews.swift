@@ -82,6 +82,8 @@ struct ItemForm: View {
     @State private var notes = ""
     @State private var revealed: Set<String> = []
     @State private var saving = false
+    /// "New key on this Mac" made a key on this form: Cancel drops it.
+    @State private var madeKey = false
     /// Scan card / Scan ID: the scan camera (iPhone) is up.
     @State private var camera = false
     /// Scan card / Scan ID: the photo is being read.
@@ -141,8 +143,32 @@ struct ItemForm: View {
                 }
                 // Only a note has a title; other items are named from their fields.
                 if isNote { TextField("Title", text: $title) }
-                if !kind.fields.isEmpty {
-                    Section { ForEach(kind.fields, id: \.key) { fieldRow($0) } }
+                if signed {
+                    signedKeySection
+                } else {
+                    #if os(macOS)
+                    if kind.kind == "ssh", editing == nil, !locked, model.device != nil {
+                        Section {
+                            Button(action: newKeyHere) { Label("New key on this Mac", systemImage: "touchid") }.vultiLink()
+                        } footer: {
+                            Text("Made in this Mac and never leaves it: Touch ID each time ssh or git uses it. Or paste a key below to keep it in the vault.")
+                        }
+                    }
+                    #endif
+                    if kind.kind == "ssh", editing == nil, !locked, model.canCoSign {
+                        Section {
+                            Button(action: newKeyForTwo) { Label("New key for two devices", systemImage: "key.horizontal") }.vultiLink()
+                        } footer: {
+                            Text("No device holds this key: two of your devices sign with it together, and each asks you first.")
+                        }
+                    } else if kind.kind == "ssh", editing == nil, !locked, model.needsKeyChangeToCoSign {
+                        Section {} footer: {
+                            Text("To make a key that two devices sign with together, make a new emergency key first (Settings, Backup and export).")
+                        }
+                    }
+                    if !kind.fields.isEmpty {
+                        Section { ForEach(kind.fields, id: \.key) { fieldRow($0) } }
+                    }
                 }
                 if isNote {
                     Section("Text") {
@@ -159,7 +185,13 @@ struct ItemForm: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.vultiAction() }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        // A key made on this form and not saved is not kept.
+                        if madeKey { model.dropSshDeviceKey(values) }
+                        dismiss()
+                    }.vultiAction()
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", action: save)
                         .disabled(saving || !Items.canSave(title: savedTitle, fields: values, notes: notes))
@@ -208,6 +240,48 @@ struct ItemForm: View {
     /// which is named from its own fields ("ANZ Visa •• 4242"), so saving
     /// an older item drops the name it was given.
     private var savedTitle: String { isNote ? title : "" }
+
+    /// An SSH key Vulti signs with (docs/SPEC.md 6.31): the vault holds its
+    /// public key only, so the form has a name and nothing to paste.
+    private var signed: Bool { kind.kind == "ssh" && !(values[sshSignerField()] ?? "").isEmpty }
+
+    /// "New key on this Mac": the key is made at once; Cancel drops it.
+    private func newKeyHere() {
+        guard let fields = model.newSshDeviceKey() else { return }
+        values = fields
+        madeKey = true
+    }
+
+    /// "New key for two devices": nothing is made on any device but the item.
+    private func newKeyForTwo() {
+        guard let fields = model.newSshCoSignedKey() else { return }
+        values = fields
+    }
+
+    /// The key's name: the comment at the end of its public key line.
+    private var keyName: Binding<String> {
+        Binding(get: {
+            (values["public_key"] ?? "").split(separator: " ", maxSplits: 2).dropFirst(2).first.map(String.init) ?? ""
+        }, set: { name in
+            let parts = (values["public_key"] ?? "").split(separator: " ", maxSplits: 2).prefix(2)
+            let comment = name.replacingOccurrences(of: "\n", with: " ")
+            values["public_key"] = (parts.map(String.init) + (comment.isEmpty ? [] : [comment])).joined(separator: " ")
+        })
+    }
+
+    @ViewBuilder private var signedKeySection: some View {
+        Section {
+            TextField("Name", text: keyName).plainEntry()
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Public key").font(.caption).foregroundStyle(.secondary)
+                Text(values["public_key"] ?? "")
+                    .font(.caption.monospaced())
+                    .textSelection(.enabled)
+            }
+        } footer: {
+            Text(SshKeyText.signer(values, here: model.signsHere(values), mac: model.isMac))
+        }
+    }
 
     private func binding(_ key: String) -> Binding<String> {
         Binding(get: { values[key] ?? "" }, set: { values[key] = $0 })
@@ -528,6 +602,22 @@ struct WifiScanSheet: View {
     }
 }
 
+/// What the apps say about an SSH key Vulti signs with.
+enum SshKeyText {
+    /// Who signs with the key whose item has `fields`. `here`: its key is
+    /// in this device; `mac`: this device is a Mac.
+    static func signer(_ fields: [String: String], here: Bool, mac: Bool) -> String {
+        if fields[sshSignerField()] == sshSignerTwo() {
+            return "Signs with two of your devices together. No device holds the whole key."
+        }
+        if here {
+            return mac ? "The key is in this Mac and never leaves it. Touch ID each time ssh or git uses it."
+                       : "The key is in this device and never leaves it."
+        }
+        return "The key is in another of your devices and never leaves it. Only that device signs with it."
+    }
+}
+
 struct ItemDetail: View {
     @ObservedObject var model: AppModel
     let entry: Entry
@@ -550,9 +640,13 @@ struct ItemDetail: View {
     /// Fields this version does not know: shown masked, since it cannot
     /// tell whether they are secret.
     private var unknown: [(String, String)] {
-        let known = Set(kind?.fields.map(\.key) ?? []).union([ScanPhotos.field])
+        let known = Set(kind?.fields.map(\.key) ?? []).union([ScanPhotos.field, sshSignerField(), sshKeyIdField()])
         return item.fields.filter { !known.contains($0.key) && !$0.value.isEmpty }.sorted { $0.key < $1.key }
     }
+    /// An SSH key Vulti signs with: the vault holds its public key only.
+    private var signedKey: Bool { item.kind == "ssh" && !(item.fields[sshSignerField()] ?? "").isEmpty }
+    /// Its key is in this device: deleting the item deletes the key for good.
+    private var keyHere: Bool { signedKey && model.signsHere(item.fields) }
     /// A card's or ID's photos still in the vault.
     private var photos: [Entry] {
         ScanPhotos.kept(item.kind) ? ScanPhotos.entries(of: entry, in: model.contents.entries) : []
@@ -576,6 +670,8 @@ struct ItemDetail: View {
                                      shown: f.date ? ItemDates.readable(v)
                                          : item.kind == "card" && f.key == "number" ? spacedCardNumber(v) : nil)
                     }
+                } footer: {
+                    if signedKey { Text(SshKeyText.signer(item.fields, here: model.signsHere(item.fields), mac: model.isMac)) }
                 }
             }
             if !photos.isEmpty {
@@ -655,10 +751,12 @@ struct ItemDetail: View {
         .confirmationDialog("Delete \(title)?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
                 if photos.isEmpty { model.delete(entry) } else { model.deleteItem(entry) }
+                if keyHere { model.dropSshDeviceKey(item.fields) }
                 if !path.isEmpty { path.removeLast() }
             }
         } message: {
-            Text(photos.isEmpty ? "Deletes it from all your devices" : "Deletes it and its photos from all your devices")
+            Text(keyHere ? "Deletes it from all your devices, and the key from this \(model.isMac ? "Mac" : "device"). Nothing signs with it again."
+                 : photos.isEmpty ? "Deletes it from all your devices" : "Deletes it and its photos from all your devices")
         }
     }
 }

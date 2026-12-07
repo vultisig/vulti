@@ -162,6 +162,8 @@ These words are used with one meaning throughout.
 | Add a file | Yes, as a proposal; its blob stays on the device (6.10) | n/a | Yes |
 | Read a card, ID, Wi-Fi network, note or SSH key | Only what the quick store keeps (6.24, 6.25) | No | Yes |
 | Add a new card, ID, Wi-Fi network, note or SSH key | Yes, as a proposal; never an edit or delete of one (6.16) | n/a | Yes |
+| Sign with an SSH key in the device (6.31) | No | Yes, one signature per approval, on that device only | Yes |
+| Sign with an SSH key two devices sign with (6.31) | No | Half: its part of one signature per approval (or for 15 minutes); a second device must give the other | Yes, with a second device's part |
 | Sync records with another device | Yes | n/a | Yes |
 | Remove a record from the log (sign a retirement) | No | No | Yes |
 | Change or delete an entry's content | No; it can only propose a save (6.6) | No | Yes |
@@ -1764,10 +1766,12 @@ mixed into it: the QR would then be an offline test of guesses at the
 vault's name, which 6.9 and 6.12 keep secret.
 
 **Format.** `VULTIK1:` followed by upper-case hex of
-`version (1) = 3 || log2 iterations (1) || salt (16) || nonce (12) ||
+`version (1) = 5 || log2 iterations (1) || salt (16) || nonce (12) ||
 ChaCha20-Poly1305(epoch u32 BE (4) || P-384 share scalar (48) || share of
-k (32)) || tag (16)`: 130 bytes, 268 characters, in QR alphanumeric mode
-(docs/PQ-HYBRID.md 5.3). The key is PBKDF2-HMAC-SHA256 of the trimmed
+k (32) || share of the signing root (32, 6.31; zeros if the vault has
+none)) || tag (16)`: 162 bytes, 332 characters, in QR alphanumeric mode
+(docs/PQ-HYBRID.md 5.3). Version 3, the same without the root's share
+(130 bytes, 268 characters), is still read. The key is PBKDF2-HMAC-SHA256 of the trimmed
 passphrase, 2^20 iterations; the AAD is `"vulti/emergency/v1" || version
 || log2 iterations`. A reader accepts 2^10 to 2^24 iterations. The QR carries no vault id: `share_for` ties it to a
 vault by checking that its epoch is the device's and that `scalar · G` is
@@ -1838,8 +1842,10 @@ stays with whatever the key is used with: a device, or the code.
   ChaCha20-Poly1305 under `HKDF-SHA256(K, info = "vulti/emergency/key/v2")`
   with a fresh 12-byte nonce, AAD `"vulti/emergency/key/v2" || key id ||
   format`. The **sealed share** is `format (1) || nonce (12) ||
-  ciphertext || tag (16)`, format 3: the body is `epoch (4) || s (48,
-  P-384) || k_s (32)`, 84 bytes, so 113 bytes in all. It goes to every member device in the
+  ciphertext || tag (16)`, format 4: the body is `epoch (4) || s (48,
+  P-384) || k_s (32) || r_s (32, the share of the signing root, 6.31;
+  zeros if none)`, 116 bytes, so 145 bytes in all (format 3, without
+  `r_s`, 113 bytes, is still read). It goes to every member device in the
   export's last message, inside the session's encryption, and each keeps it
   with its own share (`KeyShare.sealed_key`, in the same keychain item,
   6.9). Any reshare makes shares without it; a previous share kept
@@ -1866,10 +1872,11 @@ stays with whatever the key is used with: a device, or the code.
   (1 to 3) flips the coded bits where a fixed public stream (`Rng` seeded
   from SHA-256(`"vulti/emergency/key/scramble/v1"` || `s`)) has a 1. The
   reader tries each in turn; the check says which one the picture uses.
-- **The code in a one-device vault** (6.27) is version 4 of "Format"
-  above: the encrypted body is share 4 (84 bytes, as in version 3)
-  followed by the sealed share for 5 (113 bytes), 243 bytes in all and
-  494 characters. With its passphrase it gives share 4; the key opens the
+- **The code in a one-device vault** (6.27) is version 6 of "Format"
+  above: the encrypted body is share 4 (116 bytes, as in version 5)
+  followed by the sealed share for 5 (145 bytes), 307 bytes in all and
+  622 characters (version 4, without the root's shares, 243 bytes and 494
+  characters, is still read). With its passphrase it gives share 4; the key opens the
   sealed share for 5; `restore_pair` takes the two with the P-384
   group key from the backup (6.17, 6.27), each share with its share of
   `k`, and rebuilds the verification shares. So the code, its passphrase and the key make a new device with
@@ -2818,6 +2825,102 @@ Each code sent is in the activity log ("2FA code for site sent to
 open ask per member and login, 10 an hour, 2 minutes each. Over the wire:
 docs/APP-PROTOCOL.md "A member asking for a code".
 
+### 6.31 SSH keys Vulti signs with
+
+Status: the core, the Mac's agent and the Apple apps. Not built: Android,
+Windows and Linux (10.6).
+
+An SSH key pasted into an item (6.16) is stored text. This section is
+about keys whose private half is never in the vault at all: `ssh` and
+`git` ask Vulti for a signature, as they ask `ssh-agent`, and Vulti signs
+after the user has seen what is being signed. There are two kinds, chosen
+when the key is made; the item holds the public key and a `signer` field.
+
+**A key in one device** (`signer` = `device:<id>`). A P-256 key made in
+that device's Secure Enclave with user presence required, served as
+`ecdsa-sha2-nistp256`. One user check per signature and no other device.
+The vault holds only the public key; the key's handle stays in that
+device's keychain, so the key is gone if the device is, and deleting the
+item deletes it.
+
+**A key two devices sign with** (`signer` = `two`, and a `key_id`). No
+device ever holds it.
+
+- **The signing root.** Beside its shares of `x` and `k` (5), each member
+  holds a share of a third secret `r`, on Ed25519, 2 of 3 on the same ids
+  (`KeyShare.sign`). It is dealt by the same DKG as the vault key at setup
+  and reshared with it at every key change (6.8); a vault from before it
+  gets one at its next key change, dealt by that change's participants
+  under the context `"vulti/sign-root/v1"`, the vault's public key, the
+  epoch and the participants. If any participant's app is too old to deal
+  it, the new shares have no root and the next change tries again. The
+  emergency key carries its share (6.18, versions 5 and 6); restoring a
+  one-device vault with no device left drops the root.
+- **A key** is the root moved by a public amount: for a random 16-byte
+  `key_id`, `t = H("vulti/ssh-key/v1", R, key_id)` (SHA-512, each part
+  length-prefixed, reduced mod the group order) and the key is
+  `A = R + t·B`. A member's share of it is its share of `r` plus `t`. So
+  making a key needs no other device and changes no share, any number of
+  keys cost one reshare, and replacing a device keeps every key and ends
+  the old device's share.
+- **A signature** is FROST(Ed25519, SHA-512), RFC 9591, by two members:
+  a plain Ed25519 signature under `A`, which any server accepts as
+  `ssh-ed25519`. One round trip: the asking device commits and sends its
+  commitment with the bytes; the other answers with its commitment and
+  its signature share; the asker adds its own share, aggregates, and
+  checks the signature before returning it. FROST's binding factors make
+  it safe for the second signer to see the first's commitment. Nonces are
+  made per signature, used once (the type moves them) and never stored.
+- **What is signed.** Only two shapes, which the core parses
+  (`ssh::Signable`): an SSH user-authentication request naming that key
+  (RFC 4252, and OpenSSH's `publickey-hostbound-v00@openssh.com`, which
+  also carries the server's key), and an `SSHSIG` blob (what `ssh-keygen
+  -Y sign` and git make) with a namespace and a SHA-256 or SHA-512 hash.
+  **Both devices parse the bytes they sign**, and each shows the user
+  what they are ("Sign in as git", "Sign a git commit"), so a compromised
+  asking device cannot get a signature over anything the other device did
+  not show. Anything else is refused by both.
+- **While locked.** A vault's slot is found only by its typed name (6.9),
+  so a locked device cannot reach its key share. After each unlock of its
+  main vault a device therefore keeps its share of `r` alone, sealed to
+  its hardware device key under the label `"vulti/ssh-root/v1"`, beside
+  the quick store (`ssh-root.bin`); one user check opens it. It holds no
+  share of `x` or `k`: nothing in it unlocks the vault. This puts half of
+  a signature at the quick tier's protection (the device and its user
+  check, not the vault's name); a signature still takes two devices. A
+  key change makes the kept share stale until that device's next unlock.
+- **The other device** shows a sheet over any screen, locked or not:
+  what is signed, the key, the asking program and device, then **Sign
+  once**, **Allow for 15 minutes** or **Decline**. The first two take one
+  user check. An allowance is for that key and that asking device; it
+  keeps the opened share in memory, answers asks without a tap, shows a
+  banner with **End**, and ends after 15 minutes, on End, when the app
+  locks or leaves the screen. An ask lives 60 seconds; one is open per
+  key. A phone answers only while Vulti is in front (no push).
+
+**The agent** (Mac). Settings, SSH agent, off by default, serves a Unix
+socket in the app's support folder (mode 0600; a peer of another account
+is refused). `ssh` reaches it through `IdentityAgent`; Vulti does not edit
+`~/.ssh/config`. It answers two requests of the agent protocol: the list
+of keys (11), with no prompt, from `ssh-keys.json` beside the store,
+which holds public keys only and is rewritten at each unlock of the main
+vault (a pasted key and another device's key are not in it); and a
+request to sign (13), after one user check on the Mac that names the key,
+the use and the calling program. Everything else is refused. With the
+setting on, Vulti stays in the menu bar after its window closes and opens
+at login; the vault still locks when the window closes.
+
+Ed25519 and P-256 here are not post-quantum (docs/PQ-HYBRID.md 3.3).
+
+Sources: `crates/vulti-core/src/frost.rs`, `ssh.rs`, `sharing.rs`,
+`emergency.rs`; `crates/vulti-ffi/src/lib.rs` (`SshShare`,
+`SshSignSession`); `apple/Shared/Core/SshAgent.swift`, `SshAsks.swift`,
+`QuickTier.swift`; `apple/Mac/SshAgentService.swift`. Tests:
+`crates/vulti-core/tests/frost.rs`, `ssh.rs` unit tests,
+`crates/vulti-ffi/src/ssh_tests.rs`, `apple/Harness/SshAgentTest.swift`
+(the real `ssh-add`, `ssh-keygen` and `sshd`). Over the wire:
+docs/APP-PROTOCOL.md "SSH asks".
+
 ## 7. Data formats and storage
 
 All serialised objects are JSON via serde unless stated.
@@ -3138,7 +3241,8 @@ systems. `desktop/PLATFORM-TESTING.md` is the checklist for real machines.
 
 | Decision | Reason |
 |---|---|
-| Threshold ECDH instead of threshold signing (DKLS, EdDSA or Schnorr as in Vultisig). | A vault needs decryption, not signatures. With threshold ECDH, two devices produce `x·R` and the secret `x` is never reconstructed (`unlock.rs`). |
+| Threshold ECDH for the vault, not threshold signing (DKLS, EdDSA or Schnorr as in Vultisig). | A vault needs decryption, not signatures. With threshold ECDH, two devices produce `x·R` and the secret `x` is never reconstructed (`unlock.rs`). Threshold signing (FROST) is used only where a signature is the point: SSH keys two devices sign with (6.31). |
+| One signing root per vault, SSH keys derived from it by a public tweak. | A share set per key would add a dealing per key to every key change and a share per key to the emergency code. With one root, a key costs nothing to make and one reshare covers them all (`frost.rs`). |
 | Hybrid post-quantum keys: P-384 with ML-KEM-768 or ML-DSA-65 for everything the core holds in software; P-256 only for the hardware identity and device keys. | An attacker must break both halves. P-256 is the only curve the Secure Enclave, StrongBox and TPMs support, so the hardware keys stay on it; the identity key is paired with ML-DSA. The device key has no post-quantum half (`docs/PQ-HYBRID.md` 3.3, 4.1). |
 | Core in Rust. | One implementation serves Swift, Kotlin and the dev host. |
 | Two-level key hierarchy: threshold key wraps the entry key; entries are sealed to the entry public key. | Lets a locked device add entries with public material only; one threshold unlock per session opens everything (`vault.rs`). |
@@ -3223,6 +3327,11 @@ independently audited.
   Firefox (8.5).
 - Fill and save for native Android apps (8.5).
 - Agent password rotation (6.22) in the Android app.
+- SSH keys Vulti signs with (6.31) on Android, Windows and Linux: no
+  agent there, no key made there, and no answer to an ask (those apps
+  show such a key's two extra fields under "Other fields"). On the Mac:
+  serving a pasted key from the agent, `ecdsa-sha2-nistp384` keys, and
+  naming the server in the ask for clients that do not send its key.
 - Showing the pairing code or the roster fingerprint (issue 19).
 - Files in the quick tier (6.10).
 - Card AutoFill on iOS or Android; sharing items (6.16). CSV and credential-exchange import skip

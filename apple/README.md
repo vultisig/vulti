@@ -45,7 +45,10 @@ app without the library: no address, everything over the local network.
   breach check; backup, CSV export and import, credential exchange; photo
   cleaning; the browser bridge for the native-messaging helper; the
   agent's password rotation and its MCP server (`AgentRotation.swift`,
-  `AgentMCP.swift`).
+  `AgentMCP.swift`); the SSH agent, its keys and its socket
+  (`SshAgent.swift`) and the asks between two devices that sign together
+  (`SshAsks.swift`; docs/SPEC.md 6.31). `VultiHarness --ssh` runs that
+  section alone, against the real `ssh-add`, `ssh-keygen` and `sshd`.
 - `Shared/UI/`: the app model and every view, shared by Mac and iPhone,
   including the (?) help sheets drawn in code.
 - `Shared/Extension/`: what the iPhone's AutoFill and share extensions share

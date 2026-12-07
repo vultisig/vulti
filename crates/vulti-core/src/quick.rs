@@ -388,7 +388,9 @@ pub(crate) fn quick_item_fields(kind: &str) -> Option<&'static [&'static str]> {
         }
         crate::item::WIFI => Some(&["ssid", "password"]),
         crate::item::NOTE => Some(&[]),
-        crate::item::SSH => Some(&["public_key"]),
+        // A key Vulti signs with keeps what says which key it is and who
+        // signs (docs/SPEC.md 6.31); neither is secret.
+        crate::item::SSH => Some(&["public_key", crate::ssh::KEY_ID, crate::ssh::SIGNER]),
         _ => None,
     }
 }

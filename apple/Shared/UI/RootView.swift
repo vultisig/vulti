@@ -30,6 +30,15 @@ struct RootView: View {
             }
         }
         .animation(.smooth(duration: 0.3), value: model.screen.kind)
+        // "Allow for 15 minutes" in force (SPEC.md 6.31): shown on every screen, with End.
+        .safeAreaInset(edge: .bottom) {
+            if !model.sshAllowances.isEmpty {
+                VStack(spacing: 8) { ForEach(model.sshAllowances) { SshAllowanceBanner(allowance: $0) } }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(Palette.surfaceContainerHigh)
+            }
+        }
         #if os(iOS)
         // Codes, pairing and key work: the phone does not dim and lock meanwhile.
         .onChange(of: model.keepsAwake, initial: true) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
@@ -50,6 +59,10 @@ struct RootView: View {
             AgentAccessSheet(model: model, ask: $0).vultiTheme()
         }
         #endif
+        // Another device asks this one to sign with an SSH key (SPEC.md 6.31): locked or not.
+        .sheet(item: Binding(get: { model.sshAsk }, set: { if $0 == nil, model.sshAsk != nil { model.answerSsh(.decline) } })) { ask in
+            SshAskSheet(model: model, ask: ask).vultiTheme()
+        }
         // Another device did a Get for a login whose code needs two devices (SPEC.md 6.23).
         .sheet(item: $model.codeAsk) { ask in
             CodeAskSheet(model: model, ask: ask).vultiTheme()
@@ -1378,6 +1391,69 @@ struct CodeAskSheet: View {
         #else
         .presentationDetents([.medium])
         #endif
+    }
+}
+
+/// Another of the vault's devices asks this one to sign with an SSH key
+/// (docs/APP-UI.md "SSH agent"): what it is for, then Sign once, Allow for
+/// 15 minutes or Decline. Each of the first two takes one user check.
+struct SshAskSheet: View {
+    @ObservedObject var model: AppModel
+    let ask: SshAsks.Incoming
+
+    private var line: String {
+        switch ask.request {
+        case .login(let user, _): return "Sign in as \(user)"
+        case .signature: return ask.what.prefix(1).uppercased() + ask.what.dropFirst()
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 28) {
+            VStack(spacing: 6) {
+                Text(line).font(.title2.weight(.semibold)).foregroundStyle(Palette.primary)
+                Text("SSH key “\(ask.key.name)”").font(.headline).foregroundStyle(Palette.onSurfaceVariant)
+                Text("Asked by \(ask.program) on \(ask.device)").font(.callout).foregroundStyle(Palette.onSurfaceVariant)
+                if case .login(_, let host?) = ask.request {
+                    Text("Server key \(sshFingerprint(blob: host))")
+                        .font(.caption.monospaced()).foregroundStyle(Palette.onSurfaceVariant)
+                }
+            }
+            .multilineTextAlignment(.center)
+            VStack(spacing: 14) {
+                Button { model.answerSsh(.once) } label: { Text("Sign once").frame(maxWidth: .infinity) }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                Button { model.answerSsh(.allow) } label: { Text("Allow for 15 minutes").frame(maxWidth: .infinity) }
+                    .controlSize(.large)
+                Button("Decline", role: .cancel) { model.answerSsh(.decline) }
+                    .controlSize(.large)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .padding(.horizontal, 32)
+        .padding(.top, 36)
+        .padding(.bottom, 28)
+        #if os(macOS)
+        .frame(width: 400)
+        #else
+        .presentationDetents([.medium])
+        #endif
+    }
+}
+
+/// While "Allow for 15 minutes" is in force: over the home, locked or not.
+struct SshAllowanceBanner: View {
+    let allowance: SshAsks.Allowance
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Label("\(allowance.device) may sign with “\(allowance.keyName)” until \(allowance.until.formatted(date: .omitted, time: .shortened)).",
+                  systemImage: "key.horizontal")
+                .foregroundStyle(Palette.review)
+            Spacer(minLength: 8)
+            Button("End") { SshAsks.shared.endAllowances(allowance.id) }
+        }
     }
 }
 

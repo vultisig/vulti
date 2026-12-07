@@ -180,7 +180,7 @@ fn a_version_3_emergency_key_and_one_device_open_the_vault() {
     // The QR, under a passphrase.
     let qr = seal_emergency_key(&new[&4], "lantern 42 river".into(), "main".into()).unwrap();
     assert!(is_emergency_key(qr.clone()));
-    assert_eq!(qr.len(), 268);
+    assert_eq!(qr.len(), 332);
     let key = EmergencyKey::open(qr, "lantern 42 river".into()).unwrap();
     assert_eq!(key.epoch(), new[&2].epoch());
     let four = key.share_for(&new[&2]).unwrap();
@@ -202,7 +202,7 @@ fn a_version_3_emergency_key_and_one_device_open_the_vault() {
 
     // The decoy vault's key looks the same.
     let decoy = decoy_emergency_key(5, "lantern 42 river".into(), "main".into()).unwrap();
-    assert_eq!(decoy.len(), 268);
+    assert_eq!(decoy.len(), 332);
     assert!(EmergencyKey::open(decoy, "lantern 42 river".into()).is_ok());
 }
 
@@ -297,7 +297,7 @@ fn a_new_two_device_vault_is_version_3_and_opens_with_a_device_and_its_key() {
 
     // The code, with either device.
     let qr = seal_emergency_key(&shares[&4], PASS.into(), "main".into()).unwrap();
-    assert_eq!(qr.len(), 268);
+    assert_eq!(qr.len(), 332);
     let key = EmergencyKey::open(qr, PASS.into()).unwrap();
     for device in [&one, &two] {
         let four = key.share_for(device).unwrap();

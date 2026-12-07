@@ -169,6 +169,43 @@ actor QuickTier {
         try? FileManager.default.removeItem(at: url)
         try? FileManager.default.removeItem(at: memoURL)
         try? FileManager.default.removeItem(at: decoyURL)
+        try? FileManager.default.removeItem(at: sshRootURL)
+    }
+
+    // MARK: the signing root (docs/SPEC.md 6.31)
+
+    /// This device's share of the main vault's signing root, alone, sealed
+    /// to the quick key (`KeyShare.sshSealedShare`): what a locked device
+    /// signs with. No share of the vault key is in it.
+    private var sshRootURL: URL { url.deletingLastPathComponent().appendingPathComponent("ssh-root.bin") }
+
+    /// After an unlock of the main vault: its share of the signing root is
+    /// kept, as the share is now (a key change makes a new one). A vault
+    /// with no root keeps nothing. Sealing needs no key operation.
+    func keepSshShare(_ share: KeyShare) {
+        guard share.hasSigningRoot(), let own = try? key.publicKey(),
+              let sealed = try? share.sshSealedShare(deviceKey: own) else {
+            try? FileManager.default.removeItem(at: sshRootURL)
+            return
+        }
+        do {
+            try FileManager.default.createDirectory(at: sshRootURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try sealed.write(to: sshRootURL, options: [.atomic, .completeFileProtectionUnlessOpen])
+        } catch { Log.net("ssh share: \(error)") }
+    }
+
+    /// Whether this device can take part in a signature of two devices.
+    var hasSshShare: Bool { FileManager.default.fileExists(atPath: sshRootURL.path) }
+
+    /// The kept share, opened under a fresh user check that shows `reason`:
+    /// one key operation. Throws `AuthCancelled` if the user says no.
+    func sshShare(reason: String) async throws -> SshShare {
+        guard let sealed = try? Data(contentsOf: sshRootURL) else {
+            throw VultiError.DeviceKey(reason: "no signing share on this device")
+        }
+        let grant = try await auth.authenticate(reason: reason)
+        defer { grant.invalidate() }
+        return try sshOpenShare(key: key.provider(grant), ownKey: try key.publicKey(), sealed: sealed)
     }
 
     /// The decoy's store (`SharedContainer.decoyQuickURL`): what the decoy
