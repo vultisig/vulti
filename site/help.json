@@ -437,7 +437,7 @@
        "Only a note has a title. Vulti names the rest from their fields, like “ANZ Visa •• 4242” or “JP Passport AUS”. A card has Bank and Network, and the network is read from the number.",
        "**Scan card** reads the holder, number and expiry from a photo of the card's front. Add the CVV yourself.",
        "**Scan ID** reads a driver's licence (front and back, or the barcode on a US or Canadian one), a passport's photo page or an ID card, and fills in its fields. Dates have a date picker.",
-       "The scan's photos stay with the item, in [Files](#files) under Scans. Tap one to see them all. A scan on a locked device fills the fields and keeps no photo.",
+       "The scan's photos stay with the item, in [Files](#files) under Scans. Tap one to see them all. A scan on a locked device keeps its photos too; they join the vault with the item at the next unlock.",
        "On the Wi-Fi form, **Scan** reads a join code from a router sticker or another phone's Share Wi-Fi. On Android, **Use current network** fills in the network you're on.",
        "A Wi-Fi network has **Show QR** for another phone to join, and **Join** on iPhone, Android, Windows and Linux.",
        "[Get](#get) finds items while locked. They can go in the decoy, but can't be shared.",
@@ -471,7 +471,7 @@
        "The **decoy** filter shows what's in it.",
        "To open it, unlock with any other name.",
        "Everything works in the decoy; nothing shows which vault is open.",
-       "Settings, Decoy, **Use retired logins as decoy** adds every retired login to the decoy, where it looks like any other login.",
+       "Settings, Decoy, **Use retired logins as decoy**, on by default, adds every retired login to the decoy, where it looks like any other login.",
        "Files can't go in the decoy."
       ]
      }
@@ -498,7 +498,7 @@
      {
       "ol": [
        "Choose **Picture**, or **QR code** with a passphrase of 8 or more characters.",
-       "For a picture, choose **Upload a picture** (Photos or Files) or pick from the gallery. Hiding the key takes a few seconds. Any device taking part can pick it.",
+       "For a picture, choose **Upload a picture** (Photos or Files) or pick from the gallery. Hiding the key takes a few seconds. Any device taking part can pick it. Check that every device shows the same key before going on.",
        "Save or print it. **Choose another picture** puts the same key in another picture.",
        "Choose **Check key** and give Vulti the copy. A two-device vault says its key is not saved until this passes, or until you tell it the key is saved on your other device. A check on one device counts for all."
       ]
@@ -553,11 +553,12 @@
        "On a device with the vault, open Settings and choose **Add device**.",
        "Scan with your other remaining device and approve.",
        "Scan the next code with the new device and approve.",
-       "Unlock with the new device to bring your passwords over."
+       "The vault opens on every device that took part, and the new one brings your passwords over."
       ]
      },
      {
       "ul": [
+       "Each device keeps its old part of the key until every device confirms the new one, so an interrupted run never locks you out. A device that missed it says which one, and comes back with **Add device**.",
        "In a two-device vault this adds a third device and voids the emergency key. Export a new one.",
        "With one device left, open the vault with the [emergency key](#emergency) first.",
        "A lost one-device vault comes back from a backup, the key and the code: on the new device, open it with either, choose **Choose backup**, then give the other. Vulti makes a new code and key. The old ones no longer work with a device, but together they still open a backup of the vault, so destroy them.",
@@ -692,7 +693,7 @@
       "ul": [
        "\"Shared with\" shows each person and whether they're up to date.",
        "Sharing works across networks: the share code carries your devices' address.",
-       "**Remove** stops sharing; they keep what they have, so change those passwords if it matters."
+       "**Remove** stops sharing. Their device deletes what you shared the next time it reaches an unlocked device of yours. Anything they copied stays, so change those passwords if it matters."
       ]
      }
     ],
