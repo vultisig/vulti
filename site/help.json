@@ -1085,6 +1085,33 @@
       "p": "Downloads and every commit are on [GitHub releases](https://github.com/vultisig/vulti/releases)."
      },
      {
+      "h": "0.1.12 · 7 December 2026"
+     },
+     {
+      "ul": [
+       "**Key changes leave no device behind.** Adding a device or making a new emergency key keeps each device's old key until every device confirms the new one, so an interrupted run never locks you out. A device that missed it says which one, and comes back with Add device.",
+       "Pairing runs end with the vault open on every device that took part: Add device, a new emergency key, a rename, and a new code and key.",
+       "Setup and Add device show numbered steps with a progress bar, on every app.",
+       "A new device shows **Getting your vault from…** with a progress bar instead of an empty list.",
+       "**The browser extension comes inside the Mac app,** for Safari and for Chrome, Edge, Brave, Arc, Vivaldi and Firefox, with steps under Settings, AutoFill.",
+       "**Share notes one by one.** Get finds a shared note, and a member's edits go to your review.",
+       "**Cards, IDs, Wi-Fi networks and SSH keys need no name:** each is named from its own fields. Cards gain Bank and Network.",
+       "A file's page shows a preview of a picture, a PDF or a text file, and a tap opens it.",
+       "**Faster sync:** data goes as bytes instead of text, so files sync about two and a half times faster. Older versions still sync with newer ones.",
+       "A member or agent reaches every one of your devices from any network, not only the one it joined through.",
+       "Sending a member a 2FA code sends the current code and the next one, and the request closes on your other devices.",
+       "**Retired logins as decoy** is on by default, and the decoy tab lists them.",
+       "The locked home's lines keep their places, the line for your other devices' changes is gold, and every line opens its list.",
+       "Phones keep the screen on while devices pair or a sync moves data, and leaving the app mid-share or mid-pairing no longer locks or cancels it.",
+       "Haptics on iPhone and Android for scanning, pairing, unlock, Get, saving, copying and 2FA codes.",
+       "A secure note added while locked has the note editor and its formatting bar.",
+       "The picture key screen asks you to check every device shows the same key before going on.",
+       "Two Mac accounts can each run Vulti, named user@computer.",
+       "Android is faster, and saves the emergency key's picture or code straight to the gallery.",
+       "Failed screens give a plain reason, never an error code."
+      ]
+     },
+     {
       "h": "0.1.11 · 5 December 2026"
      },
      {
