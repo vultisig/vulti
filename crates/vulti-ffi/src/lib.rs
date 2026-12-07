@@ -2613,9 +2613,7 @@ impl UnlockedVault {
         if let Some(id) = vulti_core::sync::note_edit(&save) {
             return shared.ids.iter().any(|s| s == id)
                 && entries.iter().any(|e| {
-                    e.id == id
-                        && !e.deleted
-                        && e.item.as_ref().is_some_and(|i| i.kind == "note")
+                    e.id == id && !e.deleted && e.item.as_ref().is_some_and(|i| i.kind == "note")
                 });
         }
         if shared.all {
@@ -3945,22 +3943,26 @@ pub fn shared_logins(state: SharedState, entries: Vec<Entry>) -> Vec<Entry> {
             })
         })
         .collect();
-    out.extend(entries
-        .into_iter()
-        .filter(|e| !e.deleted && e.file.is_none() && e.item.is_none() && !e.password.is_empty())
-        .filter(|e| state.all || ids.contains(e.id.as_str()))
-        // Members get the current password only: no login page, and never
-        // a one-time code. A code shows only with two of the owner's own
-        // devices (SPEC.md 6.23), so a member's one device cannot have both
-        // factors; a code-only login is not shared at all.
-        // Only that it has one goes: the member shows "a code is needed".
-        .map(|e| Entry {
-            password_history: Vec::new(),
-            login_url: None,
-            owner_code: e.totp.is_some(),
-            totp: None,
-            ..e
-        }));
+    out.extend(
+        entries
+            .into_iter()
+            .filter(|e| {
+                !e.deleted && e.file.is_none() && e.item.is_none() && !e.password.is_empty()
+            })
+            .filter(|e| state.all || ids.contains(e.id.as_str()))
+            // Members get the current password only: no login page, and never
+            // a one-time code. A code shows only with two of the owner's own
+            // devices (SPEC.md 6.23), so a member's one device cannot have both
+            // factors; a code-only login is not shared at all.
+            // Only that it has one goes: the member shows "a code is needed".
+            .map(|e| Entry {
+                password_history: Vec::new(),
+                login_url: None,
+                owner_code: e.totp.is_some(),
+                totp: None,
+                ..e
+            }),
+    );
     out.sort_by(|a, b| a.id.cmp(&b.id));
     out
 }

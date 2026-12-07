@@ -1705,6 +1705,12 @@ fun historyTest(net: LocalNet) {
     check(eventually { b.entry(x.id) != null && b.entry(old.id) != null }, "history: two logins on both")
 
     // A use on A is counted, reaches B, and counts once however often it is written.
+    // Both logins were added within this second, and Recent orders equal times by id (random), so
+    // without a second between them `old` could be the top of Recent. Then the reopen below, if the
+    // clock ticks over to the next second in between, would be a use of a login that is not the top
+    // and be written again (a flaky "same use" check, seen on a slow runner). Using x a second
+    // later makes it the vault's latest use, so the one-use-an-hour rule is all that is tested.
+    Thread.sleep(1100)
     a.vault!!.noteUsed(x.id)
     check(a.vault!!.shareRecent(), "history: an open on A writes its records")
     check(eventually { b.vault!!.usage(x.id)?.total == 1u }, "history: B counts A's use (${b.vault!!.usage(x.id)})")
