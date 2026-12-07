@@ -189,6 +189,18 @@ extension SharedContainer {
         do { try saveMembership(m) } catch { Log.net("share: tcs: \(error)") }
     }
 
+    /// Owner devices' tailcat addresses as another owner device sent them
+    /// (its `tcs`): kept for the roster's devices this member has none for
+    /// yet, so it dials them from any network. The address a device sends
+    /// itself (`rememberMemberTc`) is never replaced.
+    func learnMemberTcs(_ tcs: [UInt8: String]) {
+        guard var m = membership() else { return }
+        let add = tcs.filter { m.roster[$0.key] != nil && m.tcs[$0.key] == nil }
+        guard !add.isEmpty else { return }
+        m.tcs.merge(add) { old, _ in old }
+        do { try saveMembership(m) } catch { Log.net("share: tcs: \(error)") }
+    }
+
     /// The locked saves queued for the published vault, oldest first, each
     /// without its 8-byte vault prefix: what a member delivers.
     func queuedSaves(limit: Int = ShareOps.maxSaves) -> [(url: URL, save: Data)] {

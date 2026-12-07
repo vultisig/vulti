@@ -645,8 +645,8 @@ class AutoSync(
                     }
                 }
             } else {
-                // A member keeps it too, to dial from any network.
-                tc?.address()?.let { ch.addToNext(mapOf("tc" to it)) }
+                // A member keeps it too, to dial from any network, and the other devices' it does not know yet.
+                ch.addToNext(toMember(state.tcs.filterKeys { it in state.roster.keys }, state.deviceId))
                 MemberHost(ch, q, session, peer).also { conns.add(it); if (stopped) it.end(); it.run(); conns.remove(it) }
             }
         }
@@ -688,7 +688,7 @@ class AutoSync(
         val member = kept.memberOf(result.session.peerIdentity())
         if (kept.idOf(result.session.peerIdentity()) == null && member != null) {
             if (sh["mark"] != vaultMark(main) || sh["member"] != member.id) { lastWord(ch, q, mapOf("t" to "sync_none")); return }
-            tc?.address()?.let { ch.addToNext(mapOf("tc" to it)) }
+            ch.addToNext(toMember(kept.tcs.filterKeys { it in kept.roster.keys }, myId))
             LockedMemberHost(ch, q, member).also { track(it); if (isStopped()) it.end(); it.run(); untrack(it) }
             return
         }
@@ -2073,6 +2073,18 @@ class AutoSync(
     /** This device's tailcat address as a `tc` field (sync_hello), or nothing. */
     private fun tcField(): Map<String, Any?> = tc?.address()?.let { mapOf("tc" to it) } ?: emptyMap()
 
+    /**
+     * To a member, on the first message after its `sync_hello`: this
+     * device's tailcat address (`tc`) and the vault's other devices' as this
+     * device knows them ([known], by roster id: `tcs`), so a member on
+     * another network (vulti-agent on a server) reaches every owner device,
+     * not only the one whose share code it took.
+     */
+    private fun toMember(known: Map<Int, String>, me: Int): JsonObject {
+        val others = known.filterKeys { it != me }
+        return tcField() + (if (others.isEmpty()) emptyMap() else mapOf("tcs" to Tailcat.wire(others)))
+    }
+
     /** Guest: a locked device of the vault, with [hostId]. */
     private inner class DeviceGuest(ch: Channel, q: LinkedBlockingQueue<Any>, val main: ByteArray, val myId: Int, val hostId: Int) : Conn(ch, q) {
         override val ownDevices = true
@@ -2241,6 +2253,8 @@ class AutoSync(
         override fun handle(msg: JsonObject) {
             // The owner device's tailcat address comes on its first message: dialed from any network from then on.
             Tailcat.parse(msg["tc"])?.let { try { vaults.rememberMemberTc(host, it) } catch (_: Exception) {} }
+            // And the other owner devices' addresses, as this one knows them.
+            Tailcat.parseAll(msg["tcs"]).takeIf { it.isNotEmpty() }?.let { try { vaults.learnMemberTcs(it) } catch (_: Exception) {} }
             when (msg.type) {
                 "sync_none" -> finish()
                 // A locked owner device keeps a copy; this device keeps its own until an unlocked one takes them.

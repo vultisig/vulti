@@ -2262,10 +2262,15 @@ unlocked one:
 - **Any network.** A member keeps its owner devices' tailcat addresses in
   its membership (`"tcs"`, by device id): the share code's, and the `tc` an
   owner device sends on its first message (every host does, to a member
-  too). It dials them like an owner device dials its peers
-  (`autoDialMs`), one session per owner device. So vulti-agent, always on,
-  reaches each owner device whenever that device has Vulti open, on any
-  network.
+  too). Beside that `tc` the host sends the vault's other devices'
+  addresses it knows, as `"tcs":{"<id>":"<address>"}` (unlocked: the
+  slot's; locked: the copy beside the roster; never its own). The member
+  keeps one only for a device in its roster that it has no address for:
+  the address a device sends of itself is never replaced by another's. It
+  dials them like an owner device dials its peers (`autoDialMs`), one
+  session per owner device. So vulti-agent, always on, reaches every owner
+  device, not only the one whose share code it took, whenever that device
+  has Vulti open, on any network.
 
 ### One-time code pieces
 

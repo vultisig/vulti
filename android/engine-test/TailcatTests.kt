@@ -121,6 +121,14 @@ fun tailcatTest() {
     val ho = hq.next(); val go = gq.next()
     check(ho is Outcome.SharedWith && go is Outcome.SharedBy && m.vaults.isMember(),
         "tailcat: sharing over tailcat only (${System.currentTimeMillis() - tShare} ms; $ho / $go)")
+
+    // ---- the member learns the other owner devices' addresses from the one it reached ----
+    check(m.vaults.membership()!!.tcs == mapOf(1 to tcA), "tailcat: (the member knows only the sharing device's address)")
+    a.auto.start(); m.auto.start()
+    check(eventually(30_000) { m.vaults.membership()!!.tcs == mapOf(1 to tcA, 2 to tcB, 3 to tcC) },
+        "tailcat: a member learns the vault's other devices' addresses from the device it reached, to dial each from any network " +
+            "(${m.vaults.membership()!!.tcs.keys})")
+    listOf(a, m).forEach { it.auto.stop() }
     a.lock(); b.lock()
 
     // ---- both ways open: the local network goes first, so the link is by Wi-Fi ----

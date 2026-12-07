@@ -1188,6 +1188,11 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
         // Our tailcat address: the member dials it from any network.
         var held: JSON = ["t": "share_held"]
         if let tc = tailcat?.address { held["tc"] = tc }
+        // The vault's other devices' addresses, as this one keeps them: the member reaches each from any network.
+        if let r = main.mainRoster() {
+            let others = r.tcs.filter { $0.key != r.device && r.roster[$0.key] != nil }
+            if !others.isEmpty { held["tcs"] = Tailcat.wire(others) }
+        }
         lock.withLock { served += 1 }
         // Its asks for a code, for a login the unlocked vault listed as
         // shared with one ("codeLogins"): the session stays open until each

@@ -2182,6 +2182,19 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         files.saveMembership(Membership(m.member, m.from, m.seq, m.key, m.roster, m.mark, m.owner, m.version, m.tcs + (id to tc)).toBytes())
     }
 
+    /**
+     * Owner devices' tailcat addresses as another owner device sent them
+     * (its `tcs`): kept for the roster's devices this member has none for
+     * yet, so it dials them from any network. The address a device sends
+     * itself ([rememberMemberTc]) is never replaced.
+     */
+    fun learnMemberTcs(tcs: Map<Int, String>) = synchronized(files) {
+        val m = membership() ?: return@synchronized
+        val add = tcs.filterKeys { it in m.roster.keys && it !in m.tcs.keys }
+        if (add.isEmpty()) return@synchronized
+        files.saveMembership(Membership(m.member, m.from, m.seq, m.key, m.roster, m.mark, m.owner, m.version, m.tcs + add).toBytes())
+    }
+
     /** Leaving: the membership, the shared vault, its quick store, package and saves go. */
     fun leave() = synchronized(files) {
         if (!isMember()) return@synchronized

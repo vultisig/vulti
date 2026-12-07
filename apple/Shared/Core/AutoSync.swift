@@ -1357,8 +1357,10 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
                     try await serveDevice(ch, id, first: mine)
                 }
             } else if ShareOps.state(device.state.contents).members.contains(where: { $0.kind == "phone" && Pin.same($0.identity, peer) }) {
-                // A member keeps our tailcat address too, to reach this device from any network.
-                try await serveMember(ch, peer, tc: tailcat?.address)
+                // A member keeps our tailcat address too, to reach this device from any network,
+                // and the other devices' it does not know yet.
+                let others = stored.tcs.all.filter { $0.key != stored.deviceId && stored.roster[$0.key] != nil }
+                try await serveMember(ch, peer, tc: tailcat?.address, tcs: others)
             } else {
                 ch.close()
             }
@@ -1650,7 +1652,10 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
 
     // MARK: a phone member
 
-    private func serveMember(_ ch: SecureChannel, _ peer: Data, tc: String? = nil) async throws {
+    /// `tc`: this host's tailcat address; `tcs`: the vault's other devices'
+    /// as this one knows them, so a member on another network (vulti-agent
+    /// on a server) reaches every owner device, not only the one it joined.
+    private func serveMember(_ ch: SecureChannel, _ peer: Data, tc: String? = nil, tcs: [UInt8: String] = [:]) async throws {
         let sh = try await withTimeout(15) { try await ch.next("share_hello") }
         let memberId = sh["member"] as? String ?? ""
         let key = (try? sh.bytes("key")) ?? Data()
@@ -1670,12 +1675,16 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         let session = KeptSession(channel: ch, timing: timing)
         guard let token = keep(session) else { ch.close(); return }
         let device = self.device, from = self.from
-        /// This host's `tc`, on the first message.
-        let tcFirst = Box<String>()
-        tcFirst.value = tc
+        /// This host's `tc` and the other devices' `tcs`, on the first message.
+        let tcFirst = Box<Bool>()
+        tcFirst.value = true
         let send: @Sendable (JSON) -> Void = { m in
             var m = m
-            if let tc = tcFirst.value { m["tc"] = tc; tcFirst.value = nil }
+            if tcFirst.value == true {
+                tcFirst.value = false
+                if let tc { m["tc"] = tc }
+                if !tcs.isEmpty { m["tcs"] = Tailcat.wire(tcs) }
+            }
             session.send(m)
         }
         /// Digests and versions of the packages sent and not yet answered, oldest first.
@@ -2139,6 +2148,8 @@ final class AutoSyncGuest: @unchecked Sendable {
             // The owner device's tailcat address comes on its first message:
             // dialed from any network from then on ("A member, while locked").
             if let tc = msg["tc"] as? String { member.rememberMemberTc(tc, identity: host) }
+            // And the other owner devices' addresses, as this one knows them.
+            if let tcs = msg["tcs"] { member.learnMemberTcs(Tailcat.addresses(tcs)) }
             if asks.memberReceived(msg, from: asking) { return true }
             switch msg.t {
             case "sync_none":
