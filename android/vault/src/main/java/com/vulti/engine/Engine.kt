@@ -2591,7 +2591,8 @@ class Engine(
             // The guest holds the current key: it is no longer waited for (here and in the decoy slot's copy).
             if (!opened.usedPrev) { slot.confirmed(peerId); session.decoySlot?.confirmed(peerId) }
             session.note("unlock", peerName)
-            return Outcome.Linked(Link(ch, events, peerName, session, config.pingMs, config.deadMs, { stopHosting() }, peerId = peerId),
+            return Outcome.Linked(Link(ch, events, peerName, session, config.pingMs, config.deadMs, { stopHosting() }, peerId = peerId,
+                ownKey = try { deviceKey?.invoke() } catch (_: Exception) { null }),
                 behind = if (opened.usedPrev) peerName else null)
         }
 
@@ -2960,7 +2961,8 @@ class Engine(
             val session = VaultSession(vault, log, unlocked, slot, vaults.blobs, at.decoy, activity = vaults)
             // The activity list: who this unlock was with; written at the first reconcile, with what the box holds.
             session.note("unlock", peerName)
-            val link = Link(ch, events, peerName, session, config.pingMs, config.deadMs, onEnd, peerId = peerId)
+            val link = Link(ch, events, peerName, session, config.pingMs, config.deadMs, onEnd, peerId = peerId,
+                ownKey = try { deviceKey?.invoke() } catch (_: Exception) { null })
             return Outcome.Unlocked(session, link, behind = if (usedPrev) peerName else null)
         }
     }

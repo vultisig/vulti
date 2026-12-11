@@ -146,6 +146,25 @@ class QuickTier(
     }
 
     /**
+     * The Inbox: the unsynced changes ([unsynced]) and the ticket of each
+     * drop another device made ([hubs]: the vault's, and a member's with the
+     * owner), all under one approval. A ticket that does not open is left out.
+     */
+    fun inbox(hubs: List<DropHub>): Pair<UnsyncedList, List<Pair<uniffi.vulti_ffi.DropTicket, DropHub>>> {
+        synchronized(this) { takeApproval() }
+        val own = publicKey?.invoke() ?: return vaults.unsynced { null } to emptyList()
+        val notes = Limited(key, MAX_UNSYNCED_LISTED)
+        val list = vaults.unsynced { sealed -> openUnsyncedNote(notes, own, sealed) }
+        val k = Limited(key, DropStore.TOLD_LIMIT * 2)
+        val files = hubs.flatMap { h ->
+            h.store.all().filter { !it.mine }.takeLast(DropStore.TOLD_LIMIT).mapNotNull { d ->
+                try { h.store.ticket(d.id, k, own) to h } catch (_: Exception) { null }
+            }
+        }
+        return list to files
+    }
+
+    /**
      * The locked home's "changes from your other devices" (SPEC.md 6.26):
      * the notes an unlocked device sealed to this one, opened under the
      * approval just given. What was used there leaves out the logins this

@@ -51,6 +51,10 @@ data class UiState(
     val unsynced: Int = 0,
     /** Changes on the other devices this locked phone has not seen yet (SPEC.md 6.26): "2 changes from your other devices". */
     val news: Int = 0,
+    /** Drops from other devices waiting in the Inbox: with [unsynced], the number on its button. */
+    val drops: Int = 0,
+    /** Each drop here, by id: whether it is whole on this phone, being taken, and how far. */
+    val dropStates: Map<String, DropState> = emptyMap(),
     /** A quick-store rebuild has run for over a second: the list shows a spinner. */
     val quickBuilding: Boolean = false,
     /** A locked Get is looking up (after the fingerprint): Get shows a spinner. */
@@ -183,6 +187,20 @@ interface Actions {
                        photos: List<ScanPhoto> = emptyList()) {}
     /** The locked home's "unsynced changes" label: one user check, then the list. */
     fun openUnsynced() {}
+    /** The Inbox button: one user check, then what waits for the vault and the drops. */
+    fun openInbox() {}
+    /** Get on a drop: taken from a device that has it. */
+    fun dropGet(id: String) {}
+    /** Save on a drop that is here: the system "save as" dialog. */
+    fun dropExport(id: String) {}
+    /** A drop that is here, saved as a file in the vault. */
+    fun dropToVault(id: String) {}
+    /** Delete on a drop; one dropped from here goes from the other devices too. */
+    fun dropDelete(id: String) {}
+    /** Files from another app, "Save to vault". */
+    fun incomingSave() {}
+    /** Files from another app, "Drop to ...": [target] is one of the screen's. */
+    fun incomingDrop(target: DropTarget) {}
     /** The locked home's "changes from your other devices": one user check, then the list (none here: the unlock). */
     fun openNews() {}
     /** Locked Edit of a Get result: username, password and notes, held for approval at the next unlock. */
@@ -508,3 +526,15 @@ class CodeImportView(
 ) {
     override fun toString() = "CodeImportView"
 }
+
+/** A drop here: [have] whole on this phone; [taking] being taken; [progress] 0 to 1. */
+data class DropState(val have: Boolean, val taking: Boolean, val progress: Float)
+
+/** A drop from another device, its ticket opened: what the Inbox shows. Not a data class: names are never logged. */
+class InboxFile(val id: String, val name: String, val mime: String, val size: Long, val from: String, val atMs: Long)
+
+/** A drop made here that no other device has taken yet. [to]: a member's or the owner's name; empty: the vault's other devices. */
+class InboxSent(val id: String, val size: Long, val atMs: Long, val to: String)
+
+/** Whom a drop can go to. [member]: a member's id; "" with [owner] false: the vault's other devices; [owner]: the owner, from a member's phone. */
+class DropTarget(val label: String, val member: String = "", val owner: Boolean = false)

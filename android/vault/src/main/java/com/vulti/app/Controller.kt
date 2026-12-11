@@ -42,6 +42,7 @@ import com.vulti.engine.withoutWww
 import com.vulti.engine.NoKeyInPictureException
 import com.vulti.engine.Engine
 import com.vulti.engine.UnsyncedList
+import com.vulti.engine.DropHub
 import com.vulti.engine.StaleKeyException
 import com.vulti.engine.WrongPassphraseException
 import com.vulti.engine.GetThrottle
@@ -156,6 +157,17 @@ sealed class Screen {
     class Unsynced(val list: UnsyncedList,
                    /** Instead: the list behind "changes from your other devices" (what changed there, what was used there). */
                    val news: com.vulti.engine.NewsList? = null) : Screen() { override fun toString() = "Unsynced" }
+    /**
+     * The Inbox, after its user check: what waits for the vault ([list]) and
+     * the drops from other devices ([files]) and made here ([sent]).
+     */
+    class Inbox(val list: UnsyncedList, val files: List<com.vulti.app.ui.InboxFile>, val sent: List<com.vulti.app.ui.InboxSent>) : Screen() {
+        override fun toString() = "Inbox"
+    }
+    /** Files another app shared: Save to vault, or Drop to one of [targets]. [canSave]: none is over the vault's file limit. */
+    class Incoming(val names: List<String>, val size: Long, val canSave: Boolean, val targets: List<com.vulti.app.ui.DropTarget>) : Screen() {
+        override fun toString() = "Incoming"
+    }
     // Unlocked
     object VaultList : Screen()
     /** [note]: one line under a file's buttons ("No preview. Use Export"). */
@@ -560,6 +572,8 @@ class Controller private constructor(context: Context) {
         // A decrypted preview and a picked file live only as long as their screen.
         if (s !is Screen.Preview) dropPreview()
         if (s !is Screen.AddFile) picked = null
+        if (s !is Screen.Inbox) inboxTickets = emptyMap()
+        if (s !is Screen.Incoming) clearIncoming()
         if (s != Screen.ImportPage) planned = null
         if (s != Screen.CodeImportPage) codeImport = null
         if (s !is Screen.Edit) saveToMain = false
@@ -3039,6 +3053,8 @@ class Controller private constructor(context: Context) {
      */
     fun filesShared(uris: List<Uri>) {
         if (uris.isEmpty()) return
+        val targets = dropTargets()
+        if (targets.isNotEmpty() && ui != null) { io.execute { spoolIncoming(uris, targets) }; return }
         io.execute {
             val r = app.contentResolver
             val max = maxFileSize().toLong()
@@ -3604,6 +3620,7 @@ class Controller private constructor(context: Context) {
             return
         }
         pendingExport?.let { kind -> pendingExport = null; if (uri != null) writeExport(kind, uri); return }
+        exportDrop?.let { id -> exportDrop = null; if (uri != null) writeDrop(id, uri); return }
         val id = exportId ?: return
         exportId = null
         val v = vault ?: return
@@ -3732,6 +3749,7 @@ class Controller private constructor(context: Context) {
             is Screen.EmergencyKeyCode, is Screen.KeyPicture, is Screen.CheckKey, is Screen.CheckPassphrase, Screen.AddVault ->
                 if (inSystemDialog) inSystemDialog = false else home()
             is Screen.Home, is Screen.Unsynced -> { stack.clear(); show(Screen.Home()) }
+            is Screen.Inbox -> if (vault == null && !inSystemDialog) { stack.clear(); show(Screen.Home()) }
             else -> {}
         }
     }
@@ -3756,6 +3774,7 @@ class Controller private constructor(context: Context) {
         // What the other devices changed since this one last had the vault (SPEC.md 6.26); none while unlocked.
         val news = if (vault != null) 0 else try { vaults.newsShown() } catch (e: Exception) { 0 }
         if (n != unsyncedCount || news != newsCount) { unsyncedCount = n; newsCount = news; data() }
+        refreshDrops()
     }
 
     /** "2 changes from your other devices" on the locked home: counted by an unlocked device of the vault. */
@@ -3800,6 +3819,285 @@ class Controller private constructor(context: Context) {
                     Log.w(TAG, "unsynced: ${e::class.java.simpleName}")
                 }
             }
+        }
+    }
+
+    // ------------------------------------------------------------- inbox and drops (APP-PROTOCOL.md "Drops")
+
+    /** The vault's drops, and on a member's phone the drops with the owner; none while the decoy vault is open. */
+    private fun dropHubs(): List<DropHub> {
+        if (vault?.isDecoy == true) return emptyList()
+        return try {
+            listOfNotNull(if (hasOwnVault()) vaults.drops else null, if (vaults.isMember()) vaults.memberDrops else null)
+        } catch (e: Exception) { emptyList() }.onEach { h ->
+            if (watched.add(h)) h.listeners.add { refreshDrops(); onMain { if (screen is Screen.Inbox) reloadInbox() } }
+        }
+    }
+    private val watched = java.util.Collections.synchronizedSet(java.util.Collections.newSetFromMap(java.util.IdentityHashMap<DropHub, Boolean>()))
+
+    /** Drops from other devices that are listed here: the number on the Inbox button, with the unsynced changes. */
+    @Volatile var dropCount = 0
+        private set
+    @Volatile var dropStates: Map<String, com.vulti.app.ui.DropState> = emptyMap()
+        private set
+    /** The tickets the Inbox opened, by drop id; they last as long as its screen. */
+    private var inboxTickets: Map<String, Pair<uniffi.vulti_ffi.DropTicket, DropHub>> = emptyMap()
+    private var exportDrop: String? = null
+    @Volatile private var dropTicking = false
+
+    private fun refreshDrops() {
+        val hubs = dropHubs()
+        val all = hubs.flatMap { h -> h.store.all().map { it to h } }
+        val states = all.associate { (d, h) ->
+            d.id to com.vulti.app.ui.DropState(d.have, h.isTaking(d.id), if (d.have) 1f else h.store.progress(d.id).toFloat())
+        }
+        val n = all.count { !it.first.mine }
+        if (n != dropCount || states != dropStates) { dropCount = n; dropStates = states; data() }
+        // While one is being taken, its progress is read again.
+        if (states.values.any { it.taking && !it.have } && !dropTicking) {
+            dropTicking = true
+            kotlin.concurrent.thread(name = "vulti-drop-progress", isDaemon = true) {
+                try { Thread.sleep(400) } catch (_: InterruptedException) {}
+                dropTicking = false
+                refreshDrops()
+            }
+        }
+    }
+
+    /** The Inbox button, locked or unlocked: one user check, then what waits for the vault and the drops. */
+    fun openInbox() {
+        val u = ui ?: return
+        val from = screen
+        if (from !is Screen.Home && from != Screen.VaultList) return
+        u.authenticate("Open your Inbox") { ok ->
+            if (!ok) return@authenticate
+            quick.approved()
+            io.execute {
+                try {
+                    val (list, files) = quick.inbox(dropHubs())
+                    onMain {
+                        if (screen !== from) return@onMain
+                        val tickets = files.associate { (t, h) -> t.file.blob to (t to h) }
+                        push(inboxScreen(if (vault != null) UnsyncedList(emptyList(), 0) else list, tickets))
+                        inboxTickets = tickets
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "inbox: ${e::class.java.simpleName}")
+                }
+            }
+        }
+    }
+
+    private fun inboxScreen(list: UnsyncedList, tickets: Map<String, Pair<uniffi.vulti_ffi.DropTicket, DropHub>>): Screen.Inbox {
+        val files = tickets.values.filter { (t, h) -> h.store.get(t.file.blob) != null }.sortedByDescending { it.first.at }
+            .map { (t, _) -> com.vulti.app.ui.InboxFile(t.file.blob, t.file.name, t.file.mime, t.file.size.toLong(), t.from, t.at.toLong() * 1000) }
+        val members = try { vault?.sharedState()?.members.orEmpty().associate { it.id to it.name } } catch (e: Exception) { emptyMap() }
+        val owner = try { vaults.membership()?.from } catch (e: Exception) { null }
+        val sent = dropHubs().flatMap { h ->
+            h.store.all().filter { it.mine }.map { d ->
+                com.vulti.app.ui.InboxSent(d.id, d.size, d.at * 1000,
+                    if (d.with.isNotEmpty()) members[d.with] ?: "a member" else if (h === vaults.memberDrops) owner ?: "the owner" else "")
+            }
+        }.sortedByDescending { it.atMs }
+        return Screen.Inbox(list, files, sent)
+    }
+
+    /** A drop came, went or completed while the Inbox is shown: its rows are read again (no new ticket is opened). */
+    private fun reloadInbox() {
+        val s = screen as? Screen.Inbox ?: return
+        val tickets = inboxTickets
+        io.execute {
+            val next = inboxScreen(s.list, tickets)
+            onMain { if (screen === s) { screen = next; inboxTickets = tickets; onChange?.invoke(false) } }
+        }
+    }
+
+    fun dropGet(id: String) {
+        val (_, hub) = inboxTickets[id] ?: return
+        io.execute { hub.take(id); refreshDrops() }
+    }
+
+    /** Delete: a drop from another device goes from this phone; one made here goes from every device. */
+    fun dropDelete(id: String) {
+        val known = inboxTickets[id]?.second
+        io.execute { (known ?: dropHubs().firstOrNull { it.store.get(id) != null })?.delete(id) }
+    }
+
+    /** Save: the system "save as" dialog, prefilled with the file's name. */
+    fun dropExport(id: String) {
+        val u = ui ?: return
+        val (t, hub) = inboxTickets[id] ?: return
+        if (hub.store.get(id)?.have != true) return
+        exportDrop = id
+        inSystemDialog = true
+        if (!u.exportFile(t.file.name, t.file.mime.ifEmpty { "application/octet-stream" })) { inSystemDialog = false; exportDrop = null }
+    }
+
+    /** The drop's file, a chunk at a time, into the place the user chose. */
+    private fun writeDrop(id: String, uri: Uri) {
+        val (t, hub) = inboxTickets[id] ?: return
+        io.execute {
+            try {
+                app.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                    for (i in 0 until uniffi.vulti_ffi.fileChunkCount(t.file.size).toLong()) {
+                        out.write(hub.store.plain(t, i) ?: throw IllegalStateException("not here"))
+                    }
+                } ?: throw IllegalStateException("no stream")
+            } catch (e: Exception) {
+                Log.w(TAG, "drop export: ${e::class.java.simpleName}")
+                try { android.provider.DocumentsContract.deleteDocument(app.contentResolver, uri) } catch (_: Exception) {}
+            }
+        }
+    }
+
+    /**
+     * A drop that is here becomes a file in the vault: unlocked at once,
+     * locked as a locked save after one user check. Then the drop is deleted.
+     */
+    fun dropToVault(id: String) {
+        val u = ui ?: return
+        val (t, hub) = inboxTickets[id] ?: return
+        if (hub.store.get(id)?.have != true || t.file.size > maxFileSize()) return
+        val read = {
+            val out = java.io.ByteArrayOutputStream()
+            for (i in 0 until uniffi.vulti_ffi.fileChunkCount(t.file.size).toLong()) out.write(hub.store.plain(t, i)!!)
+            out.toByteArray()
+        }
+        val v = vault
+        if (v != null) {
+            io.execute {
+                try { v.addFile("", t.file.name, t.file.mime, read(), "", ""); hub.delete(id) }
+                catch (e: Exception) { Log.w(TAG, "drop to vault: ${e::class.java.simpleName}") }
+            }
+            return
+        }
+        if (!hasOwnVault()) return
+        u.authenticate("Add ${t.file.name}") { ok ->
+            if (!ok) return@authenticate
+            io.execute {
+                try { quick.saveLockedFile(t.file.name, t.file.mime, read()); hub.delete(id); updateReminder(); refreshUnsynced() }
+                catch (e: Exception) { Log.w(TAG, "drop to vault: ${e::class.java.simpleName}") }
+            }
+        }
+    }
+
+    private fun dropOwnKey(): ByteArray? = try { QuickKey.publicKey() } catch (e: Exception) { null }
+
+    /** Whom a file can be dropped to from here, now. */
+    private fun dropTargets(): List<com.vulti.app.ui.DropTarget> {
+        if (vault?.isDecoy == true) return emptyList()
+        val own = dropOwnKey()
+        val out = ArrayList<com.vulti.app.ui.DropTarget>()
+        try {
+            if (hasOwnVault() && vaults.drops?.hasPeers(own) == true) out += com.vulti.app.ui.DropTarget("my other devices")
+            vault?.takeIf { it.dropHub() != null }?.sharedState()?.members.orEmpty().filter { it.kind == "phone" }
+                .forEach { out += com.vulti.app.ui.DropTarget(it.name, member = it.id) }
+            if (vaults.isMember() && vaults.memberDrops?.hasPeers(own) == true) {
+                out += com.vulti.app.ui.DropTarget(vaults.membership()?.from ?: "the owner", owner = true)
+            }
+        } catch (e: Exception) {}
+        return out
+    }
+
+    /** Files another app shared, copied into the app's cache at once (the permission to read them ends with the share). */
+    private class Spooled(val name: String, val mime: String, val file: java.io.File, val size: Long)
+    private var incoming: List<Spooled> = emptyList()
+
+    private fun clearIncoming() {
+        val old = incoming
+        incoming = emptyList()
+        if (old.isNotEmpty()) io.execute { old.forEach { it.file.delete() } }
+    }
+
+    private fun spoolIncoming(uris: List<Uri>, targets: List<com.vulti.app.ui.DropTarget>) {
+        val r = app.contentResolver
+        val dir = java.io.File(app.cacheDir, "incoming").apply { deleteRecursively(); mkdirs() }
+        val max = uniffi.vulti_ffi.maxChunkedFileSize().toLong()
+        val read = uris.take(SHARE_LIMIT).mapIndexedNotNull { i, uri ->
+            val name = try {
+                r.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) c.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 && !c.isNull(it) }?.let { c.getString(it) } else null
+                }
+            } catch (e: Exception) { null }?.takeIf { it.isNotBlank() }
+                ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: "file"
+            val f = java.io.File(dir, "$i")
+            try {
+                var total = 0L
+                r.openInputStream(uri)?.use { input ->
+                    f.outputStream().use { out ->
+                        val buf = ByteArray(64 * 1024)
+                        while (total <= max) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            total += n
+                        }
+                    }
+                } ?: throw IllegalStateException("no stream")
+                if (total > max) { f.delete(); null } else Spooled(name, r.getType(uri) ?: "", f, total)
+            } catch (e: Exception) { Log.w(TAG, "shared: ${e::class.java.simpleName}"); f.delete(); null }
+        }
+        onMain {
+            if (read.isEmpty()) return@onMain
+            val base = if (vault != null) Screen.VaultList else Screen.Home()
+            stack.clear(); stack.addLast(base)
+            showNow(Screen.Incoming(read.map { it.name }, read.sumOf { it.size }, hasOwnVault() && read.all { it.size <= maxFileSize().toLong() }, targets))
+            incoming = read
+        }
+    }
+
+    /** "Save to vault" on files another app shared: as before there was a choice. */
+    fun incomingSave() {
+        val files = incoming
+        incoming = emptyList()
+        if (files.isEmpty() || screen !is Screen.Incoming) return
+        io.execute {
+            val read = files.mapNotNull { f -> try { Picked(f.name, f.mime, f.file.readBytes()) } catch (e: Exception) { null }.also { f.file.delete() } }
+            onMain {
+                if (vault == null && hasOwnVault() && ui != null) { saveSharedLocked(read, null); return@onMain }
+                sharedFiles = read
+                sharedTooLarge = null
+                if (vault != null) offerShared() else { stack.clear(); show(Screen.Home()) }
+            }
+        }
+    }
+
+    /** "Drop to ...": each file is sealed into a drop, outside the vault, and leaves this phone once another device has it. */
+    fun incomingDrop(target: com.vulti.app.ui.DropTarget) {
+        val files = incoming
+        incoming = emptyList()
+        if (files.isEmpty() || screen !is Screen.Incoming) return
+        val unlocked = vault
+        stack.clear()
+        show(if (unlocked != null) Screen.VaultList else Screen.Home(note = "Dropping…"))
+        io.execute {
+            var done = 0
+            val own = dropOwnKey()
+            for (f in files) {
+                try {
+                    f.file.inputStream().use { input ->
+                        when {
+                            target.owner -> vaults.memberDrops!!.drop(input, f.name, f.mime, deviceName, own)
+                            target.member.isNotEmpty() -> {
+                                val m = unlocked!!.sharedState().members.first { it.id == target.member }
+                                unlocked.dropHub()!!.dropTo(m.id, m.key, input, f.name, f.mime, deviceName)
+                            }
+                            else -> vaults.drops!!.drop(input, f.name, f.mime, deviceName, own)
+                        }
+                    }
+                    done++
+                } catch (e: Exception) {
+                    Log.w(TAG, "drop: ${e::class.java.simpleName}")
+                }
+                f.file.delete()
+            }
+            refreshDrops()
+            val note = when {
+                done == 0 -> "Not dropped"
+                done == 1 -> "Dropped to ${target.label}. It leaves this phone once it is taken."
+                else -> "$done files dropped to ${target.label}. They leave this phone once they are taken."
+            }
+            onMain { if (vault == null && screen is Screen.Home) show(Screen.Home(note = note)) }
         }
     }
 

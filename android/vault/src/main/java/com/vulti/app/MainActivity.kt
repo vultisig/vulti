@@ -277,6 +277,8 @@ class MainActivity : FragmentActivity(), Ui {
             hasMain = facts.hasMain,
             unsynced = controller.unsyncedCount,
             news = controller.newsCount,
+            drops = controller.dropCount,
+            dropStates = controller.dropStates,
             quickBuilding = controller.quickBuilding,
             getting = controller.getting,
             vaultName = controller.vaultName,
@@ -341,7 +343,7 @@ class MainActivity : FragmentActivity(), Ui {
         // screenshots and recents. Debug builds may be captured, to check the UI on a device.
         // The share QR and "Share with <name>?" name no vault and hold no login, so they are not secret
         // (the lists of logins, in the vault and in Settings, are).
-        val secret = s is Screen.Home || s is Screen.Unsynced || s is Screen.AddLocked || s is Screen.AddItemLocked || s is Screen.Detail || s is Screen.Site || s is Screen.Edit ||
+        val secret = s is Screen.Home || s is Screen.Unsynced || s is Screen.Inbox || s is Screen.Incoming || s is Screen.AddLocked || s is Screen.AddItemLocked || s is Screen.Detail || s is Screen.Site || s is Screen.Edit ||
             s is Screen.Pending || s is Screen.AddCode || s is Screen.ShowCode || s == Screen.VaultList || s is Screen.AddFile || s is Screen.Preview || s == Screen.Camera ||
             s == Screen.VaultName || s is Screen.Result || s == Screen.SettingsPage || s == Screen.Health || s == Screen.ActivityPage || s == Screen.BackupPage || s == Screen.ImportPage || s == Screen.CodeImportPage || (s is Screen.Busy && s.hint != null) ||
             s == Screen.ExportKey || s is Screen.EmergencyKeyCode || s is Screen.OpenKey || s is Screen.KeyPicture || s is Screen.OpenPicture ||
@@ -453,6 +455,13 @@ class MainActivity : FragmentActivity(), Ui {
         override fun openHelp(kind: com.vulti.engine.HelpPages.Kind, topic: String?) = c.openHelp(kind, topic)
         override fun openUnsynced() = c.openUnsynced()
         override fun openNews() = c.openNews()
+        override fun openInbox() = c.openInbox()
+        override fun dropGet(id: String) = c.dropGet(id)
+        override fun dropExport(id: String) = c.dropExport(id)
+        override fun dropToVault(id: String) = c.dropToVault(id)
+        override fun dropDelete(id: String) = c.dropDelete(id)
+        override fun incomingSave() = c.incomingSave()
+        override fun incomingDrop(target: com.vulti.app.ui.DropTarget) = c.incomingDrop(target)
         override fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?,
                                loginPage: String, secondFactor: uniffi.vulti_ffi.SecondFactor?, label: String?, error: (String) -> Unit) =
             c.saveEntry(id, site, username, password, notes, quick, totp, loginPage, secondFactor, label, error)

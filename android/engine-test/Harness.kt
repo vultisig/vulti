@@ -202,7 +202,10 @@ class MemoryStore : DeviceStore {
     override fun readBlob(id: String) = blobs[id]
     override fun writeBlob(id: String, blob: ByteArray) { blobs[id] = blob }
     override fun deleteBlob(id: String) { blobs.remove(id) }
-    override fun deleteAllBlobs() { blobs.clear() }
+    override fun deleteAllBlobs() { blobs.clear(); dropsRoot.deleteRecursively() }
+    private val dropsRoot = java.nio.file.Files.createTempDirectory("vulti-drops").toFile().also { it.deleteOnExit() }
+    override fun dropsDir() = java.io.File(dropsRoot, "drops")
+    override fun memberDropsDir() = java.io.File(dropsRoot, "member")
 }
 
 var failures = 0

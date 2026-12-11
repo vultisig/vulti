@@ -23,6 +23,15 @@ extension AppModel {
     var dropHubs: [DropHub] { [dropHub, memberHub].compactMap { $0 } }
 
     /// Whom a file can be dropped to from here.
+    /// Who a drop made here is for: "For your other devices", "For <member>", or on a member's phone "For <owner>".
+    func sentFor(_ s: InboxSent) -> String {
+        if !s.with.isEmpty {
+            return "For \(device?.dropMembers.first { $0.id == s.with }?.name ?? "a member")"
+        }
+        if s.hub.withOwner { return "For \(membership?.from ?? "the owner")" }
+        return "For your other devices"
+    }
+
     var dropTargets: [DropTarget] {
         var all: [DropTarget] = dropHub != nil ? [.own] : []
         for m in device?.dropMembers ?? [] { all.append(.member(id: m.id, name: m.name)) }
@@ -313,8 +322,8 @@ struct InboxSheet: View {
                         HStack(spacing: 12) {
                             Image(systemName: "paperplane").foregroundStyle(Palette.onSurfaceVariant).frame(width: 28)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Dropped \(s.at.ago)").font(.headline).foregroundStyle(Palette.onSurface)
-                                Text("\(EntryList.fileSize(s.size)) · not taken yet")
+                                Text(model.sentFor(s)).font(.headline).foregroundStyle(Palette.onSurface).lineLimit(1)
+                                Text("\(EntryList.fileSize(s.size)) · \(s.at.ago) · not taken yet")
                                     .font(.callout).foregroundStyle(Palette.onSurfaceVariant)
                             }
                             Spacer(minLength: 8)

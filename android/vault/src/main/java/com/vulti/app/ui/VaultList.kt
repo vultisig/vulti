@@ -167,6 +167,7 @@ internal fun VaultList(state: UiState, a: Actions) {
                         if (withFiles && state.sort != Sort.RETIRED) KindMenu(kind, view.kindCounts, state.openDialog == "filter", a)
                         SortMenu(state.sort, remember(state.entries, state.sort) { shownSorts(state.entries, state.sort) }, state.openDialog == "sort", a)
                     }
+                    InboxButton(state.drops, a)
                     IconButton(onClick = { a.openSettings() }) { Icon(Icons.Settings, contentDescription = "Settings") }
                 },
             )

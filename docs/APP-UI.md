@@ -28,6 +28,9 @@ Everything below is on every platform except:
 | Agent access (an AI agent changes passwords) | iPhone, Android |
 | SSH agent, and **New key on this Mac** | everything but the Mac |
 | SSH keys two devices sign with: making one, and answering an ask | Android, Windows, Linux (not built yet) |
+| Inbox and drops | Windows, Linux (the engine passes drops; no screens yet) |
+| A drop from "+", File and from the file form | Android (drops start from the share sheet and Open with) |
+| Open on a drop, inside Vulti | Android (Save, then open it from where it was saved) |
 
 ## States
 
@@ -2015,3 +2018,54 @@ Vulti's own folders (the iPhone's Inbox) is deleted at once.
   in memory only, and the home screen says "Unlock to add the file." (or
   "the files."). The next unlock goes on as above.
 - Over 16 MB: "Too large. 16 MB at most", as for a picked file.
+
+### Inbox and drops
+
+A **drop** hands a file to another device without keeping it in the vault
+(docs/APP-PROTOCOL.md "Drops"): to the vault's other devices, from an
+owner device to one member's phone, or from a member's phone to the owner.
+It is sealed on the device that drops it, shows in the Inbox of the others,
+and leaves the dropping device once one of them has it (or after 7 days
+untaken). Devices pass drops over the link and automatic sync, unlocked or
+locked.
+
+- **The Inbox button**: a tray at the top right of the locked home (not
+  while Get is in use) and of the list, with a number when something
+  waits: the unsynced changes plus the drops from other devices. A tap asks
+  one user check ("Open your Inbox"), also while unlocked: it opens every
+  drop's name with this device's key.
+- **Inbox** has two tabs, **Vault** and **Drops**; it opens on Drops when
+  there is a drop and nothing waits for the vault.
+  - **Vault**: the unsynced changes, as their own list shows them (what
+    was saved while locked, how it syncs, Unlock and Scan). None: "Nothing
+    is waiting to join your vault."
+  - **Drops**: one row a drop from another device, newest first: the file's
+    name, then "<size> · from <device> · <when>". **Get** takes it from a
+    device that has it and shows how far it is (a percentage and a bar);
+    once it is here, **Open** on Apple (inside Vulti) and **Save** on
+    Android (the system "save as"). The row's menu: **Save…** (Apple),
+    **Save to vault** (a file of 16 MB at most, on a device with a vault of
+    its own: unlocked it is added at once, locked it is a locked save after
+    one user check; the drop is then deleted) and **Delete** (from this
+    device only).
+  - Under them, **Dropped from this device**: each drop made here that
+    nobody took yet, "For your other devices" or "For <name>", with
+    "<size> · <when> · not taken yet" and Cancel (Android: a bin), which takes it back from
+    every device. Its name is not shown: the dropping device keeps no
+    ticket for itself.
+- **Dropping**:
+  - Apple: the file form has **Drop to my other devices**, or with members
+    or as a member **Drop to…** with one line each.
+  - Android: files from the share sheet or Open with, when there is a
+    device to drop to, open a choice instead of being saved at once: the
+    file names and total size, **Save to vault** (goes on as above; left out
+    when a file is over 16 MB: "Too large for the vault (16 MB at most). It
+    can be dropped."), and one **Drop to <target>** each: "my other
+    devices", each phone member by name (unlocked only), or the owner's
+    name on a member's phone. After a drop: "Dropped to my other devices.
+    It leaves this phone once it is taken."
+  - A drop to the vault's own devices needs one of them to have met this
+    device since the update (each tells the other its key at the first
+    session); until then only Save to vault is offered.
+- The decoy vault has no drops: its Inbox is empty and nothing can be
+  dropped from it.

@@ -15,6 +15,7 @@
 // 4. Both locked: the Swift Mac hosts while locked; the Kotlin device, also
 //    locked, connects and each keeps a copy of the other's saves, the Kotlin
 //    file's blob included (c.blob, c.host -> c.done -> c.swift).
+import CryptoKit
 import Foundation
 import Network
 
@@ -137,9 +138,29 @@ enum InteropTest {
         }
         check(got, "interop: the locked Swift Mac carries the Kotlin device's login and file, blob included " +
               "(\(LockedInboxTest.carried(mac).count) carried)")
+        // Drops ("Drops"): one each way between the two implementations, both locked.
+        let macKey = try mac.key.publicKey()
+        let dropHub = DropHub.of(mac.store)
+        let knows = await eventually(20) { mac.store.main.peerKeys().count >= 2 }
+        check(knows, "interop: the Swift Mac learned the Kotlin device's quick key from its `drops`")
+        let swiftBytes = FilesTest.randomBytes(Int(fileChunkSize()) * 2 + 777)
+        let sd = try dropHub.drop(data: swiftBytes, name: "swift.bin", mime: "application/octet-stream", from: mac.name, ownKey: macKey)
+        try put("c.drop", "\(sd.id) \(Wire.b64(Data(SHA256.hash(data: swiftBytes))))")
+        let kd = try await take("c.kdrop")
+        let heard = await eventually(30) { dropHub.store.get(kd) != nil }
+        check(heard, "interop: the Swift Mac hears of the Kotlin device's drop")
+        var kotlinDrop = Data()
+        if heard {
+            let t = try dropHub.store.ticket(kd, key: mac.key.provider(AuthGrant(context: nil)), ownKey: macKey)
+            for i in 0..<fileChunkCount(size: t.file.size) { kotlinDrop.append(try await dropHub.read(t, index: i)) }
+            check(t.file.name == "kotlin.bin" && t.from == "Kotlin Android", "interop: its ticket opens here (\(t.file.name), \(t.from))")
+        }
+        check(kotlinDrop.count == 600_000 && kotlinDrop.enumerated().allSatisfy { $0.element == UInt8($0.offset % 197) },
+              "interop: the Swift Mac reads the Kotlin device's drop (\(kotlinDrop.count) bytes)")
+        let taken = await eventually(30) { dropHub.store.get(sd.id) == nil && dropHub.store.gone().contains(sd.id) }
+        check(taken, "interop: the Swift Mac deletes its drop once the Kotlin device has it")
         // "Changes by way of a locked device": each side's ask reaches the other, and a list
         // carried here reaches the device it is for.
-        let macKey = try mac.key.publicKey()
         let asked = await eventually(20) { !mac.store.main.relayAsks(own: macKey).isEmpty }
         check(asked, "interop: the locked Kotlin device told the Swift Mac what it last saw")
         if let ask = mac.store.main.relayAsks(own: macKey).first {

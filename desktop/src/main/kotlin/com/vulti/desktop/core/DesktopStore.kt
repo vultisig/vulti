@@ -287,7 +287,14 @@ class DesktopStore(val dir: Path) : DeviceStore {
 
     override fun deleteBlob(id: String) { Files.deleteIfExists(blob(id)) }
 
-    override fun deleteAllBlobs() { files(blobsDir).forEach { Files.deleteIfExists(it) } }
+    override fun deleteAllBlobs() {
+        files(blobsDir).forEach { Files.deleteIfExists(it) }
+        // The vault is gone from this device: its drops go with it.
+        dir.resolve("drops").toFile().deleteRecursively()
+    }
+
+    override fun dropsDir(): java.io.File = dir.resolve("drops").toFile()
+    override fun memberDropsDir(): java.io.File = memberDir.resolve("drops").toFile()
 
     companion object {
         /** An inbox item's unsynced note: the item's name with this after it. */

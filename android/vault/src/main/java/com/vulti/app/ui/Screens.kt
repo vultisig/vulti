@@ -175,10 +175,13 @@ fun VultiApp(
                 is Screen.Result -> ResultScreen(s, a, state.join)
                 is Screen.Sharing -> SharingScreen(s, a)
                 is Screen.Home -> LockedHome(s, state.hasMain, a, state.sharedBy, state.openDialog == "leave",
-                    state.hasOwnVault, state.sharedUpdatedMs, state.unsynced, state.noVault, state.getting, state.news)
+                    state.hasOwnVault, state.sharedUpdatedMs, state.unsynced, state.noVault, state.getting, state.news, state.drops)
                 is Screen.CodeAsk -> CodeAskScreen(s, a)
                 is Screen.MemberAsk -> MemberAskScreen(s, a)
                 is Screen.Unsynced -> s.news?.let { NewsScreen(it, a) } ?: UnsyncedScreen(s.list, state.sharedBy, a)
+                is Screen.Inbox -> InboxScreen(s.list, s.files, s.sent, state.dropStates, state.sharedBy, unlocked = state.ready,
+                    canSaveToVault = state.hasOwnVault, a = a)
+                is Screen.Incoming -> IncomingScreen(s.names, s.size, s.canSave, s.targets, a)
                 is Screen.AddLocked -> EntryForm(s, null, locked = true, s.site, s.username, s.password, a, scanTotp,
                     // Add on a device with its own vault and shared logins: where to save it.
                     saveToChoice = if (!s.edit && state.hasOwnVault) state.sharedBy else null)
@@ -352,7 +355,7 @@ internal fun Secondary(text: String, onClick: () -> Unit, modifier: Modifier = M
 
 /** A word in gold with no outline (the home screen's Scan and Unlock). */
 @Composable
-private fun Word(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null) {
+internal fun Word(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null) {
     val (press, shrink) = rememberPress()
     TextButton(onClick = onClick, interactionSource = press, modifier = shrink.then(modifier.heightIn(min = 48.dp).widthIn(min = 120.dp))) {
         if (icon != null) {
@@ -641,7 +644,7 @@ private fun SharingScreen(s: Screen.Sharing, a: Actions) = CenteredPage {
 @Composable
 private fun LockedHome(s: Screen.Home, hasMain: Boolean, a: Actions,
                        sharedBy: String? = null, leaveOpen: Boolean = false, hasOwnVault: Boolean = true, updatedMs: Long = 0,
-                       unsynced: Int = 0, noVault: Boolean = false, getting: Boolean = false, news: Int = 0) {
+                       unsynced: Int = 0, noVault: Boolean = false, getting: Boolean = false, news: Int = 0, drops: Int = 0) {
     // How Vulti works: opens by itself the first time, then from the (?).
     HelpOnce(HelpTopic.HowItWorks)
     // Get in use (something typed, a result showing, or the field focused): the grid fades out.
@@ -653,6 +656,8 @@ private fun LockedHome(s: Screen.Home, hasMain: Boolean, a: Actions,
         // Shared logins are not named here: Get just finds them. A phone whose
         // only logins are shared ones has Leave under each Get result.
         LockedHomeContent(s, hasMain, a, if (hasOwnVault) null else sharedBy, leaveOpen, updatedMs, unsynced, noVault, hasOwnVault, getting, news) { usingGet = it }
+        // The Inbox, top right: what waits for the vault, and drops from the other devices.
+        if (hasMain && !usingGet) InboxButton(unsynced + drops, a, Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(4.dp))
     }
 }
 
@@ -1392,29 +1397,33 @@ private fun unsyncedSharedLines(from: String): List<String> = listOf(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun UnsyncedScreen(list: UnsyncedList, sharedBy: String?, a: Actions) {
-    val own = list.changes.filter { !it.shared }
-    val shared = list.changes.filter { it.shared }
     Scaffold(topBar = { TopAppBar(title = { Text("Unsynced changes") }, navigationIcon = { BackArrow(a) }) }) { padding ->
         Column(
             Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).verticalScroll(rememberScrollState())
                 .padding(horizontal = Gutter).padding(bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            if (own.isNotEmpty()) {
-                UnsyncedGroup(own, unsyncedOwnLines(own.count { it.carried }, own.size))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Word("Unlock", { a.startUnlock() })
-                    Word("Scan", { a.startScan() }, icon = Icons.QrScan)
-                }
-            }
-            if (shared.isNotEmpty()) {
-                UnsyncedGroup(shared, unsyncedSharedLines(sharedBy ?: "their owner"))
-                if (own.isEmpty()) Word("Scan", { a.startScan() }, icon = Icons.QrScan)
-            }
-            if (list.more > 0) Hint("and ${list.more} more")
+        ) { UnsyncedBody(list, sharedBy, a) }
+    }
+}
+
+/** The unsynced changes and how they sync: the list's own screen, and the Inbox's Vault tab. */
+@Composable
+internal fun UnsyncedBody(list: UnsyncedList, sharedBy: String?, a: Actions) {
+    val own = list.changes.filter { !it.shared }
+    val shared = list.changes.filter { it.shared }
+    if (own.isNotEmpty()) {
+        UnsyncedGroup(own, unsyncedOwnLines(own.count { it.carried }, own.size))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Word("Unlock", { a.startUnlock() })
+            Word("Scan", { a.startScan() }, icon = Icons.QrScan)
         }
     }
+    if (shared.isNotEmpty()) {
+        UnsyncedGroup(shared, unsyncedSharedLines(sharedBy ?: "their owner"))
+        if (own.isEmpty()) Word("Scan", { a.startScan() }, icon = Icons.QrScan)
+    }
+    if (list.more > 0) Hint("and ${list.more} more")
 }
 
 /** The list behind "changes from your other devices": what changed there, what was used there (never a password), and the unlock. */

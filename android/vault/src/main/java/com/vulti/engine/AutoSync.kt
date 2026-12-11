@@ -647,7 +647,7 @@ class AutoSync(
                     if (!claim(gid, token)) { c.close(); return }
                     lateinit var l: Link
                     l = Link(ch, q, peerName(state, gid), session, config.pingMs, config.deadMs,
-                        onEnd = { linked.remove(gid, token); links.remove(l) }, peerId = gid)
+                        onEnd = { linked.remove(gid, token); links.remove(l) }, peerId = gid, ownKey = ownKey())
                     l.onCodePiece = { m, reply -> takeCodePiece(m, reply) }
                     l.onCodeAck = { codeAcked(it) }
                     l.onAskDone = { askDone(it) }
@@ -786,6 +786,15 @@ class AutoSync(
         protected open fun onTick() {}
         /** Blobs in and out ([BlobPipe]), for a session that carries them. */
         protected open val pipe: BlobPipe? = null
+        /** Drops in and out ([DropPipe]), for a session between devices that pass them. */
+        protected var drops: DropPipe? = null
+        private val dropEvent = Any()
+        /** Opens this session's side of [hub]'s drops; [with]: a member's id on an owner device. */
+        protected fun openDrops(hub: DropHub?, key: ByteArray?, with: String = "") {
+            if (drops != null) return
+            drops = hub?.open(::send, key, with) { if (open) q.put(dropEvent) }
+            drops?.pump()
+        }
 
         fun run() {
             var lastReceived = System.currentTimeMillis()
@@ -804,7 +813,7 @@ class AutoSync(
                 while (open) {
                     // One blob piece per turn, so messages keep being read while a blob goes out.
                     val busy = pipe?.busy == true
-                    when (val e = if (busy) q.poll() else q.poll(1, TimeUnit.SECONDS)) {
+                    when (val e = if (busy || drops?.busy == true) q.poll() else q.poll(1, TimeUnit.SECONDS)) {
                         is Channel.Frame -> {
                             lastReceived = System.currentTimeMillis()
                             val m = ch.unwrap(e.frame)
@@ -812,16 +821,23 @@ class AutoSync(
                             if (m?.type == "code_piece") { if (ownDevices) takeCodePiece(m) { send(it) } }
                             else if (m?.type == "code_piece_ack") { if (ownDevices) codeAcked(m) }
                             else if (m?.type == "code_ask_done") { if (ownDevices) askDone(m) }
+                            else if (m != null && drops?.handle(m) == true) {
+                                if (m.type == "drops" && ownDevices) drops?.peerKey?.let { k ->
+                                    try { vaults.rememberPeerKeys(listOf(k), ownKey()) } catch (_: Exception) {}
+                                }
+                            }
                             else if (m != null && pipe?.handle(m) != true) handle(m)
                         }
                         is Channel.Closed -> { lost = true; open = false; break }
                         changedEvent -> onChanged()
                         tickEvent -> { sweepAsks(); onTick() }
                         byeEvent -> { try { send(mapOf("t" to "bye")) } catch (_: Exception) {}; open = false; break }
+                        dropEvent -> drops?.pump()
                         is CodePiece -> send(e.message)
                         else -> {}
                     }
                     if (open && busy) pipe?.pump()
+                    if (open && drops?.busy == true) drops?.pump()
                     if (!open) break
                     val now = System.currentTimeMillis()
                     if (now - maxOf(lastReceived, ch.lastReceived) >= config.deadMs) { lost = true; open = false; break }
@@ -832,6 +848,7 @@ class AutoSync(
                 note("session: ${e::class.java.simpleName}")
             } finally {
                 open = false
+                drops?.closed()
                 codeSessions.remove(this)
                 // Answers and pieces queued before the session ended here (a decline just as a member's hold ends) still go.
                 val rest = ArrayList<Any>()
@@ -1625,6 +1642,8 @@ class AutoSync(
                     if (!kept) { finish(); return }
                     records.announce()
                     boxes.announce()
+                    // Drops go both ways between two locked devices too ("Drops").
+                    openDrops(vaults.drops, ownKey())
                     listener.onDeviceSynced(System.currentTimeMillis()) // the unsynced label is read again
                 }
                 "inbox" -> if (greeted && !carrier.take(m)) finish()
@@ -1782,6 +1801,7 @@ class AutoSync(
             tookBatch = (h["batch"] as? Number)?.toInt() ?: 0
             sendPackage(k, heldSeq(h), onlyIfChanged = false)
             answered = true
+            openDrops(session.dropHub(), ownKey())
         }
 
         /**
@@ -1933,6 +1953,8 @@ class AutoSync(
             // Not taken in (the vault locked, or its save failed): no package, so the member keeps its saves.
             try { session.takeIn(decodeAll(h["saves"]).filter { it.size <= MAX_SHARE_SAVE }) } catch (_: Exception) { finish(); return }
             sendShare(heldSeq(h))
+            // Drops between this device and that member only ("Drops", with a member).
+            openDrops(session.dropHub(), ownKey(), known.id)
             (h["asks"] as? List<*>).orEmpty().take(8).forEach { takeAsk(it, known.id, known.name, this, session) }
         }
 
@@ -2068,7 +2090,7 @@ class AutoSync(
                 val hid = hostId
                 lateinit var l: Link
                 l = Link(ch, q, peerName(unlocked.slot.state, hid), unlocked, config.pingMs, config.deadMs,
-                    onEnd = { linked.remove(hid, t); links.remove(l) }, peerId = hid, pending = listOf(first))
+                    onEnd = { linked.remove(hid, t); links.remove(l) }, peerId = hid, pending = listOf(first), ownKey = ownKey())
                 l.onCodePiece = { m, reply -> takeCodePiece(m, reply) }
                     l.onCodeAck = { codeAcked(it) }
                     l.onAskDone = { askDone(it) }
@@ -2176,6 +2198,7 @@ class AutoSync(
             // What this device holds of the log: the host sends what it lacks, into the inbox log.
             records.announce()
             boxes.announce()
+            openDrops(vaults.drops, ownKey())
         }
 
         /** `news`: changes on the other devices this one has not seen (SPEC.md 6.26), for the locked home; and the vault's members. */
@@ -2340,6 +2363,8 @@ class AutoSync(
                     sentIds?.let { vaults.removeInbox(it) }
                     sentIds = null
                     send(mapOf("t" to "share_done"))
+                    // An unlocked owner device: drops pass between it and this phone.
+                    openDrops(vaults.memberDrops, m.key)
                     listener.onMemberUpdated(System.currentTimeMillis())
                 }
                 else -> {}

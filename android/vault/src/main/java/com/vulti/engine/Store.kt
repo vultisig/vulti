@@ -726,6 +726,10 @@ interface DeviceStore {
     fun addInbox(item: ByteArray)
     /** Removes the item and, with it, its note. The one place inbox items go. */
     fun removeInbox(id: String)
+    /** Where the main vault's drops are kept ([DropStore]); null: this store keeps none. */
+    fun dropsDir(): java.io.File? = null
+    /** Where a member keeps the drops between it and the owner; null: none. */
+    fun memberDropsDir(): java.io.File? = null
     /**
      * A locked save with its unsynced note ([Vaults.addToInbox]): the note is
      * kept under the item's id and goes when the item does. A store that
@@ -1153,6 +1157,12 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
 
     /** The blobs of every vault on this device. */
     val blobs = BlobStore(files)
+
+    /** The main vault's drops (APP-PROTOCOL.md "Drops"); null where the store keeps none. */
+    val drops: DropHub? by lazy { files.dropsDir()?.let { d -> DropHub(DropStore(d)) { peerKeys() } } }
+
+    /** A member's drops with the owner: sealed for the owner devices its last package named. */
+    val memberDrops: DropHub? by lazy { files.memberDropsDir()?.let { d -> DropHub(DropStore(d)) { ownerKeys() } } }
 
     /**
      * The slots directory starts with 5 to 11 decoys, so the number of files
@@ -2339,6 +2349,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
     fun leave() = synchronized(files) {
         if (!isMember()) return@synchronized
         files.saveMembership(null)
+        try { memberDrops?.clear() } catch (_: Exception) {}
         files.loadShared()?.let { v ->
             val mark = inboxMark(v)
             files.inbox().forEach { (id, item) -> if (item.startsWith(mark)) files.removeInbox(id) }

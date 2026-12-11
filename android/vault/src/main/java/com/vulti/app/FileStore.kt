@@ -358,7 +358,14 @@ class FileStore(context: Context) : DeviceStore {
 
     override fun deleteBlob(id: String) { blobFile(id).delete() }
 
-    override fun deleteAllBlobs() { blobsDir.listFiles().orEmpty().forEach { it.delete() } }
+    override fun deleteAllBlobs() {
+        blobsDir.listFiles().orEmpty().forEach { it.delete() }
+        // The vault is gone from this device: its drops go with it.
+        File(dir, "drops").deleteRecursively()
+    }
+
+    override fun dropsDir(): File = File(dir, "drops")
+    override fun memberDropsDir(): File = File(memberDir, "drops")
 
     companion object {
         /**

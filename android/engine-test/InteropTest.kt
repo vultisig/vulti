@@ -106,8 +106,23 @@ fun interopTest(dir: File) {
     check(rows.contains("carry-swift.example|Added"), "interop: the Swift Mac's save is listed as there: $rows")
     put("c.done", if (carried) "ok" else "unsynced ${k.vaults.unsyncedCount()}")
 
-    // ---- "Changes by way of a locked device": asks and lists cross the two implementations ----
+    // ---- Drops ("Drops"): one each way between the two implementations, both locked ----
     val own = k.key.publicKey
+    val dropHub = k.vaults.drops!!
+    val (swiftDrop, swiftHash) = take("c.drop").split(" ")
+    check(eventually(20_000) { dropHub.hasPeers(own) }, "interop: this device learned the Swift Mac's quick key from its `drops`")
+    val kd = dropHub.drop(ByteArray(600_000) { (it % 197).toByte() }, "kotlin.bin", "application/octet-stream", "Kotlin Android", own)
+    put("c.kdrop", kd.id)
+    check(eventually(30_000) { dropHub.store.get(swiftDrop) != null }, "interop: this device hears of the Swift Mac's drop")
+    k.biometrics()
+    val st = dropHub.store.ticket(swiftDrop, k.key, own)
+    val sha = java.security.MessageDigest.getInstance("SHA-256")
+    for (i in 0 until uniffi.vulti_ffi.fileChunkCount(st.file.size).toLong()) sha.update(dropHub.read(st, i))
+    check(st.file.name == "swift.bin" && B64.encode(sha.digest()) == swiftHash, "interop: and reads it, the same bytes (${st.file.name}, ${st.file.size})")
+    check(eventually(30_000) { dropHub.store.get(kd.id) == null && kd.id in dropHub.store.gone() },
+        "interop: this device deletes its drop once the Swift Mac has it")
+
+    // ---- "Changes by way of a locked device": asks and lists cross the two implementations ----
     val asked = eventually(20_000) { k.vaults.relayAsks(own).isNotEmpty() }
     check(asked, "interop: the locked Swift Mac told this device what it last saw")
     k.vaults.relayAsks(own).firstOrNull()?.let { ask ->

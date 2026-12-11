@@ -704,6 +704,7 @@ class VaultSession(
 
     /** Remove, in Settings, Sharing: a phone or a Mac account. */
     fun removeMember(id: String): Boolean = mutate {
+        dropHub()?.forget(id)
         sharedState().members.firstOrNull { it.id == id }?.let { pendingActivity += activityEvent("unshared", "", it.name, 0u, now()) }
         saveShared { s -> if (s.members.none { it.id == id }) null else s.copy(members = s.members.filter { it.id != id }) }
     }
@@ -774,6 +775,14 @@ class VaultSession(
         val seq = maxOf(clock(), after + 1)
         val pkg = SharePackage(vaultBytes, roster, from, member.id, seq.toULong(), sharedLogins(state, entries), version, noteKeys(ownKey))
         return SealedShare(sealSharePackage(member.key, pkg), seq, sharedDigest(state, entries), version.toLong())
+    }
+
+    /** The main vault's drops; null in the decoy and for a vault that is not the main one. */
+    fun dropHub(): DropHub? = try { activity?.takeIf { !isDecoy && it.isMain(vaultBytes) }?.drops } catch (_: Exception) { null }
+
+    /** Another device of the vault said its quick key (its `drops`): the next drop carries a ticket for it. */
+    fun rememberPeerKey(key: ByteArray, own: ByteArray?) {
+        try { activity?.takeIf { !isDecoy && it.isMain(vaultBytes) }?.rememberPeerKeys(listOf(key), own) } catch (_: Exception) {}
     }
 
     /** This device's quick key and the main vault's other devices' (at most [Vaults.MAX_PEERS]); none on failure. */

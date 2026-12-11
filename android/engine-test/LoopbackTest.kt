@@ -38,6 +38,7 @@ fun main(args: Array<String>) {
         else if (args.firstOrNull() == "records") recordsTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `relay`: only the changes a locked device hears of by way of another locked one.
         else if (args.firstOrNull() == "relay") relayTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
+        else if (args.firstOrNull() == "filedrop") fileDropTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         else if (args.firstOrNull() == "drop") lockedDropTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `item`: only a typed item saved while locked.
         else if (args.firstOrNull() == "item") lockedItemTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
