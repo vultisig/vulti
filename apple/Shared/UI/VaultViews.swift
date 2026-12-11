@@ -612,6 +612,8 @@ struct VaultList: View {
                         .accessibilityLabel("Show")
                     }
                     }
+                    // The Inbox: files from other devices (none in the decoy).
+                    InboxButton(model: model).vultiAction()
                     Button { settings = true } label: { Image(systemName: "gearshape") }
                         .vultiAction()
                         .accessibilityLabel("Settings")
@@ -685,6 +687,7 @@ struct VaultList: View {
             case .file: model.pickedFile(result)
             }
         }
+        .sheet(item: $model.inboxList) { InboxSheet(model: model, list: $0).vultiTheme() }
         .sheet(item: $model.fileDraft) { d in
             // After Save the list shows the file and opens its detail.
             FileForm(model: model, draft: d, editing: nil) { id in path = [id] }.vultiTheme()

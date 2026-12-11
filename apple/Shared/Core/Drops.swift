@@ -26,6 +26,9 @@ struct DropFile: Sendable, Equatable {
     var tickets: [String: String]
     /// Every chunk is here.
     var have: Bool
+    /// Whom it is between: "" this vault's own devices; on an owner device,
+    /// a member's id for a drop to or from that member.
+    var with: String = ""
 }
 
 final class DropStore: @unchecked Sendable {
@@ -74,7 +77,7 @@ final class DropStore: @unchecked Sendable {
         var tickets: [String: String] = [:]
         for (k, v) in (j["tickets"] as? JSON) ?? [:] { if let s = v as? String { tickets[k] = s } }
         return DropFile(id: id, size: size, at: (j["at"] as? NSNumber)?.uint64Value ?? 0, mine: j["mine"] as? Bool ?? false,
-                        tickets: tickets, have: j["have"] as? Bool ?? false)
+                        tickets: tickets, have: j["have"] as? Bool ?? false, with: j["with"] as? String ?? "")
     }
 
     /// Every drop kept, oldest first.
@@ -85,8 +88,9 @@ final class DropStore: @unchecked Sendable {
     }
 
     private func put(_ d: DropFile) throws {
-        try write(Wire.json(["v": 1, "size": d.size, "at": d.at, "mine": d.mine, "tickets": d.tickets, "have": d.have]),
-                  to: meta(d.id))
+        var j: JSON = ["v": 1, "size": d.size, "at": d.at, "mine": d.mine, "tickets": d.tickets, "have": d.have]
+        if !d.with.isEmpty { j["with"] = d.with }
+        try write(Wire.json(j), to: meta(d.id))
     }
 
     /// Deletes everything of a drop.
@@ -99,36 +103,44 @@ final class DropStore: @unchecked Sendable {
 
     // MARK: the gone list
 
-    private func goneEntries() -> [(id: String, at: UInt64)] {
+    private func goneEntries() -> [(id: String, at: UInt64, with: String)] {
         guard let d = try? Data(contentsOf: goneURL), let j = try? Wire.parse(d) else { return [] }
         return ((j["gone"] as? [Any]) ?? []).compactMap { e in
             guard let e = e as? JSON, let id = e["id"] as? String, isFileBlobId(id: id) else { return nil }
-            return (id, (e["at"] as? NSNumber)?.uint64Value ?? 0)
+            return (id, (e["at"] as? NSNumber)?.uint64Value ?? 0, e["with"] as? String ?? "")
         }
     }
 
-    func gone() -> [String] { goneEntries().map(\.id) }
+    /// The ids gone, of every drop (nil) or of those between this device and `with`.
+    func gone(with: String? = nil) -> [String] { goneEntries().filter { with == nil || $0.with == with }.map(\.id) }
 
     /// A drop is finished: it goes on the gone list, and everything of it is
     /// deleted unless this device is the one that took it. True when
     /// anything changed.
-    @discardableResult func finished(_ ids: [String], now: UInt64 = UInt64(Date().timeIntervalSince1970)) -> Bool {
+    /// `with`: who says so. Then only a drop between this device and them
+    /// goes; nil is this device's own user.
+    @discardableResult func finished(_ ids: [String], with: String? = nil,
+                                     now: UInt64 = UInt64(Date().timeIntervalSince1970)) -> Bool {
         Self.lock.withLock {
             var list = goneEntries().filter { $0.at + Self.goneKept > now }
             var changed = false
             for id in ids where isFileBlobId(id: id) {
+                let d = get(id)
+                if let with, let d, d.with != with { continue }
                 if !list.contains(where: { $0.id == id }) {
-                    list.append((id, now))
+                    list.append((id, now, d?.with ?? with ?? ""))
                     changed = true
                 }
-                if let d = get(id), d.mine || !d.have {
+                if let d, d.mine || !d.have {
                     remove(id)
                     changed = true
                 }
             }
             guard changed else { return false }
             if list.count > Self.goneLimit { list.removeFirst(list.count - Self.goneLimit) }
-            try? write(Wire.json(["v": 1, "gone": list.map { ["id": $0.id, "at": $0.at] as JSON }]), to: goneURL)
+            try? write(Wire.json(["v": 1, "gone": list.map { e -> JSON in
+                e.with.isEmpty ? ["id": e.id, "at": e.at] : ["id": e.id, "at": e.at, "with": e.with]
+            }]), to: goneURL)
             return true
         }
     }
@@ -144,7 +156,8 @@ final class DropStore: @unchecked Sendable {
     /// Seals what `read` gives (up to `fileChunkSize()` bytes a call, empty
     /// at the end) into a drop with a ticket for each of `peers`. The file
     /// is never whole in memory, and its key is not kept.
-    func drop(name: String, mime: String, from: String, peers: [Data], now: UInt64 = UInt64(Date().timeIntervalSince1970),
+    func drop(name: String, mime: String, from: String, peers: [Data], with: String = "",
+              now: UInt64 = UInt64(Date().timeIntervalSince1970),
               read: () throws -> Data) throws -> DropFile {
         guard !peers.isEmpty else { throw FileError.noOtherDevice }
         try FileManager.default.createDirectory(at: blobs, withIntermediateDirectories: true)
@@ -173,7 +186,7 @@ final class DropStore: @unchecked Sendable {
         for k in peers.prefix(Self.ticketLimit) {
             tickets[SharedContainer.keyId(k)] = Wire.b64(try sealDropTicket(deviceKey: k, ticket: DropTicket(file: file, from: from, at: now)))
         }
-        let d = DropFile(id: done.blobId, size: done.size, at: now, mine: true, tickets: tickets, have: true)
+        let d = DropFile(id: done.blobId, size: done.size, at: now, mine: true, tickets: tickets, have: true, with: with)
         try Self.lock.withLock {
             try write(done.list, to: blob(d.id, "list"))
             try? FileManager.default.removeItem(at: blob(d.id))
@@ -184,18 +197,18 @@ final class DropStore: @unchecked Sendable {
     }
 
     /// Drops a file on disk.
-    func drop(file url: URL, name: String, mime: String, from: String, peers: [Data]) throws -> DropFile {
+    func drop(file url: URL, name: String, mime: String, from: String, peers: [Data], with: String = "") throws -> DropFile {
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
-        return try drop(name: name, mime: mime, from: from, peers: peers) {
+        return try drop(name: name, mime: mime, from: from, peers: peers, with: with) {
             try handle.read(upToCount: Int(fileChunkSize())) ?? Data()
         }
     }
 
     /// Drops bytes in memory (text, a link, the clipboard).
-    func drop(data: Data, name: String, mime: String, from: String, peers: [Data]) throws -> DropFile {
+    func drop(data: Data, name: String, mime: String, from: String, peers: [Data], with: String = "") throws -> DropFile {
         var rest = data[...]
-        return try drop(name: name, mime: mime, from: from, peers: peers) {
+        return try drop(name: name, mime: mime, from: from, peers: peers, with: with) {
             let piece = Data(rest.prefix(Int(fileChunkSize())))
             rest = rest.dropFirst(piece.count)
             return piece
@@ -310,30 +323,34 @@ final class DropStore: @unchecked Sendable {
     // MARK: what the devices tell each other
 
     /// The `drops` message: the whole drops here, and the gone list.
-    func told(ownKey: Data) -> JSON {
-        let have = all().filter(\.have).suffix(Self.toldLimit).map { d -> JSON in
+    func told(ownKey: Data, with: String = "") -> JSON {
+        let have = all().filter { $0.have && $0.with == with }.suffix(Self.toldLimit).map { d -> JSON in
             ["id": d.id, "size": d.size, "at": d.at, "tickets": d.tickets]
         }
-        return ["t": "drops", "key": Wire.b64(ownKey), "have": Array(have), "gone": gone()]
+        return ["t": "drops", "key": Wire.b64(ownKey), "have": Array(have), "gone": gone(with: with)]
     }
 
     /// Takes in another device's `drops`: its gone ids, and the drops it
     /// has that carry a ticket for this device. Returns the ids it has
     /// that this device keeps (its own included), and whether anything
     /// changed here.
-    func take(_ m: JSON, ownKey: Data) -> (theirs: Set<String>, changed: Bool) {
-        var changed = finished(((m["gone"] as? [Any]) ?? []).compactMap { $0 as? String })
+    func take(_ m: JSON, ownKey: Data, with: String = "") -> (theirs: Set<String>, changed: Bool) {
+        var changed = finished(((m["gone"] as? [Any]) ?? []).compactMap { $0 as? String }, with: with)
         let mine = SharedContainer.keyId(ownKey)
         let goneNow = Set(gone())
         var theirs: Set<String> = []
         for e in ((m["have"] as? [Any]) ?? []).prefix(Self.toldLimit) {
             guard let e = e as? JSON, let id = e["id"] as? String, isFileBlobId(id: id), !goneNow.contains(id),
                   let size = (e["size"] as? NSNumber)?.uint64Value, size <= maxChunkedFileSize() else { continue }
-            if get(id) != nil { theirs.insert(id); continue }
+            if let d = get(id) {
+                // One between this device and someone else is not theirs to give.
+                if d.with == with { theirs.insert(id) }
+                continue
+            }
             guard let ticket = (e["tickets"] as? JSON)?[mine] as? String, ticket.count <= Self.ticketMax,
                   Data(base64Encoded: ticket) != nil else { continue }
             let d = DropFile(id: id, size: size, at: (e["at"] as? NSNumber)?.uint64Value ?? 0, mine: false,
-                             tickets: [mine: ticket], have: false)
+                             tickets: [mine: ticket], have: false, with: with)
             guard (try? Self.lock.withLock({ try put(d) })) != nil else { continue }
             theirs.insert(id)
             changed = true

@@ -38,6 +38,26 @@ struct FileForm: View {
                     // Dropped on the locked app: it waits in the inbox.
                     if locked { Text("Joins the vault at next unlock") }
                 }
+                // Instead of saving it: hand it to the other devices, outside the vault.
+                if let d = draft, let first = model.dropTargets.first {
+                    Section {
+                        if model.dropTargets.count == 1 {
+                            Button { drop(d, first) } label: {
+                                Label(first.isOwnDevices ? "Drop to my other devices" : "Drop to \(first.label)", systemImage: "paperplane")
+                            }
+                            .disabled(saving)
+                        } else {
+                            Menu {
+                                ForEach(model.dropTargets) { t in
+                                    Button(t.label, systemImage: t.isOwnDevices ? "laptopcomputer.and.iphone" : "person") { drop(d, t) }
+                                }
+                            } label: { Label("Drop to…", systemImage: "paperplane") }
+                            .disabled(saving)
+                        }
+                    } footer: {
+                        Text("Not saved in the vault. It goes from this device once another one has taken it.")
+                    }
+                }
             }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
             .formStyle(.grouped)
             .toolbar {
@@ -65,6 +85,15 @@ struct FileForm: View {
     private func close() {
         if draft != nil { model.fileDraft = nil }
         dismiss()
+    }
+
+    private func drop(_ d: FileDraft, _ target: DropTarget) {
+        saving = true
+        Task {
+            let done = await model.drop(d, to: target)
+            saving = false
+            if done { close() }
+        }
     }
 
     private func save() {

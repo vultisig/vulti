@@ -2608,6 +2608,31 @@ device from before this ignores every message here (an unknown `t`).
   lost, as it would be had that device taken it.
 - **What shows.** A blob's size, and that a drop is waiting, to anyone who
   reads the device's files. The name and type are in the ticket only.
+- **With a member.** A drop is between two sides: the vault's own devices
+  (above), or one owner device and one phone member. Never both.
+  - *Owner to member.* The owner's unlocked device seals one ticket, for
+    the member's device key (the `key` of its member record), and keeps
+    the drop with `"with":"<member id>"` in its `drops/<id>.json`.
+  - *Member to owner.* The member seals a ticket for each of the owner's
+    devices' keys it holds (`noteKeys` of its share package) and keeps the
+    drop under its membership folder: `member/drops/`, the sealed files in
+    `member/drops/blobs/`.
+  - *On a session.* The same messages as above pass on the member's
+    automatic-sync session with an unlocked owner device, after
+    `share_hello` was accepted. The owner device lists to that member
+    only the drops with its id in `with`, and only the `gone` ids recorded
+    with it (`{"id","at","with"}` in `gone.json`); it gives chunks only of
+    those; it stores a drop the member lists with that member's id in
+    `with`; and a `gone` id or a `drop_done` from the member acts only on
+    a drop with that id in `with`. The member's side treats every drop in
+    `member/drops/` as between it and the owner. Neither side takes the
+    `key` of a `drops` message on such a session.
+  - A drop with a member is not told to the vault's other devices, and one
+    between the vault's devices is never told to a member.
+  - Removing the member deletes the drops with its id on that device;
+    leaving deletes `member/drops/`.
+  - Not yet: a locked owner device (its member session ends after
+    `share_held`), and Mac members, who have no session.
 
 ## Recent
 

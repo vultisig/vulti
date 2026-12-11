@@ -19,7 +19,21 @@ final class DropHub: @unchecked Sendable {
         hubsLock.withLock {
             let key = main.dir.standardizedFileURL.path
             if let h = hubs[key] { return h }
-            let h = DropHub(main: main, blobs: blobs)
+            let h = DropHub(main: main, blobs: blobs.dir, owner: false)
+            hubs[key] = h
+            return h
+        }
+    }
+
+    /// A member's hub: the drops between this device and the owner of the
+    /// logins shared with it, kept in its membership folder. Tickets are
+    /// for the owner's devices' keys, as the share packages brought them.
+    static func member(_ container: SharedContainer) -> DropHub {
+        hubsLock.withLock {
+            let key = container.dir.standardizedFileURL.path
+            if let h = hubs[key] { return h }
+            let blobs = container.dir.appendingPathComponent("drops", isDirectory: true).appendingPathComponent("blobs", isDirectory: true)
+            let h = DropHub(main: container, blobs: blobs, owner: true)
             hubs[key] = h
             return h
         }
@@ -37,17 +51,24 @@ final class DropHub: @unchecked Sendable {
     private var claims: [String: ObjectIdentifier] = [:]
     private var watchers: [UUID: @Sendable () -> Void] = [:]
 
-    private init(main: SharedContainer, blobs: BlobStore) {
+    /// A member's hub, whose sessions are with the owner's devices.
+    let withOwner: Bool
+
+    private init(main: SharedContainer, blobs: URL, owner: Bool) {
         self.main = main
-        self.store = DropStore(dir: main.dir.appendingPathComponent("drops", isDirectory: true), blobs: blobs.dir)
+        self.withOwner = owner
+        self.store = DropStore(dir: main.dir.appendingPathComponent("drops", isDirectory: true), blobs: blobs)
     }
 
     /// A session with another owner device of the main vault. nil without
     /// a main vault or a quick key: then this device takes no part.
-    func register(channel: SecureChannel, ownKey: Data?) -> DropPeer? {
-        guard let ownKey, main.vaultBytes() != nil else { return nil }
+    /// `with`: on an owner device, the member the session is with (its id,
+    /// checked by the caller); "" for one of the vault's own devices, and
+    /// on a member's hub.
+    func register(channel: SecureChannel, ownKey: Data?, with: String = "") -> DropPeer? {
+        guard let ownKey, withOwner || main.vaultBytes() != nil else { return nil }
         store.expire()
-        let peer = DropPeer(hub: self, channel: channel, ownKey: ownKey)
+        let peer = DropPeer(hub: self, channel: channel, ownKey: ownKey, circle: with)
         lock.withLock { peers[ObjectIdentifier(peer)] = peer }
         return peer
     }
@@ -81,17 +102,25 @@ final class DropHub: @unchecked Sendable {
     // MARK: dropping
 
     /// Drops a file to the vault's other devices.
-    @discardableResult func drop(file url: URL, name: String, mime: String, from: String, ownKey: Data?) throws -> DropFile {
-        let d = try store.drop(file: url, name: name, mime: mime, from: from, peers: main.peerKeys().filter { $0 != ownKey })
+    /// `to`: a member (its id and device key) instead of the vault's own devices.
+    @discardableResult func drop(file url: URL, name: String, mime: String, from: String, ownKey: Data?,
+                                 to: (id: String, key: Data)? = nil) throws -> DropFile {
+        let d = try store.drop(file: url, name: name, mime: mime, from: from, peers: peers(ownKey, to), with: to?.id ?? "")
         changed()
         return d
     }
 
     /// Drops bytes in memory.
-    @discardableResult func drop(data: Data, name: String, mime: String, from: String, ownKey: Data?) throws -> DropFile {
-        let d = try store.drop(data: data, name: name, mime: mime, from: from, peers: main.peerKeys().filter { $0 != ownKey })
+    @discardableResult func drop(data: Data, name: String, mime: String, from: String, ownKey: Data?,
+                                 to: (id: String, key: Data)? = nil) throws -> DropFile {
+        let d = try store.drop(data: data, name: name, mime: mime, from: from, peers: peers(ownKey, to), with: to?.id ?? "")
         changed()
         return d
+    }
+
+    private func peers(_ ownKey: Data?, _ to: (id: String, key: Data)?) -> [Data] {
+        if let to { return [to.key] }
+        return main.peerKeys().filter { $0 != ownKey }
     }
 
     // MARK: taking
@@ -133,8 +162,9 @@ final class DropHub: @unchecked Sendable {
     /// Every chunk of a drop is here: the others delete it.
     fileprivate func completed(_ id: String) {
         lock.withLock { wanted[id] = nil; claims[id] = nil }
+        let with = store.get(id)?.with ?? ""
         store.finished([id])
-        for p in open { p.say(["t": "drop_done", "id": id]) }
+        for p in open where p.circle == with { p.say(["t": "drop_done", "id": id]) }
         changed()
     }
 
@@ -166,6 +196,8 @@ final class DropPeer: @unchecked Sendable {
     private let main: SharedContainer
     let channel: SecureChannel
     let ownKey: Data
+    /// Whom the session is with: only the drops between this device and them pass on it.
+    let circle: String
     private let lock = NSLock()
     private var ended = false
     /// The drops the other side holds whole that this device keeps.
@@ -178,7 +210,8 @@ final class DropPeer: @unchecked Sendable {
     /// What the last `drops` sent said, so the same is not sent twice.
     private var told: String?
 
-    fileprivate init(hub: DropHub, channel: SecureChannel, ownKey: Data) {
+    fileprivate init(hub: DropHub, channel: SecureChannel, ownKey: Data, circle: String) {
+        self.circle = circle
         self.hub = hub
         self.store = hub.store
         self.main = hub.main
@@ -201,7 +234,7 @@ final class DropPeer: @unchecked Sendable {
     }
 
     fileprivate func tell() {
-        let m = store.told(ownKey: ownKey)
+        let m = store.told(ownKey: ownKey, with: circle)
         let ids = ((m["have"] as? [JSON]) ?? []).compactMap { $0["id"] as? String }
         let now = ids.joined(separator: ",") + "|" + ((m["gone"] as? [String]) ?? []).joined(separator: ",")
         let fresh: Bool = lock.withLock {
@@ -216,15 +249,16 @@ final class DropPeer: @unchecked Sendable {
     func handle(_ m: JSON) -> Bool {
         switch m.t {
         case "drops":
-            if let key = (m["key"] as? String).flatMap({ Data(base64Encoded: $0) }) {
+            // A device of this vault says its key; a member's and an owner's come another way.
+            if circle.isEmpty, hub?.withOwner == false, let key = (m["key"] as? String).flatMap({ Data(base64Encoded: $0) }) {
                 main.rememberPeerKeys([key], own: ownKey)
             }
-            let r = store.take(m, ownKey: ownKey)
+            let r = store.take(m, ownKey: ownKey, with: circle)
             lock.withLock { theirs = r.theirs }
             if r.changed { hub?.changed() }
             pump()
         case "drop_done":
-            if let id = m["id"] as? String, store.finished([id]) { hub?.changed() }
+            if let id = m["id"] as? String, store.finished([id], with: circle) { hub?.changed() }
         case "chunk_list_want":
             if let id = m["id"] as? String { serve(.list(id)) }
         case "chunk_want":
@@ -286,6 +320,12 @@ final class DropPeer: @unchecked Sendable {
 
     // MARK: answering
 
+    /// A drop this device has whole, and that is between it and the other side.
+    private func gives(_ id: String) -> Bool {
+        guard let d = store.get(id) else { return false }
+        return d.have && d.with == circle
+    }
+
     private func serve(_ job: Job) {
         let start: Bool = lock.withLock {
             guard !ended else { return false }
@@ -310,7 +350,7 @@ final class DropPeer: @unchecked Sendable {
             do {
                 switch job {
                 case .list(let id):
-                    if store.get(id)?.have == true, let list = store.list(id) {
+                    if gives(id), let list = store.list(id) {
                         try await channel.sendFlushed(["t": "chunk_list", "id": id, "list": list])
                     } else {
                         try channel.send(["t": "blob_none", "id": id])
@@ -318,7 +358,7 @@ final class DropPeer: @unchecked Sendable {
                 case .chunks(let id, let from, let count):
                     for index in from..<from + UInt64(count) {
                         guard !lock.withLock({ ended }) else { return }
-                        guard store.get(id)?.have == true, let chunk = store.sealedChunk(id, index: index) else {
+                        guard gives(id), let chunk = store.sealedChunk(id, index: index) else {
                             try channel.send(["t": "blob_none", "id": id])
                             break
                         }

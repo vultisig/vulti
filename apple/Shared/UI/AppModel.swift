@@ -232,6 +232,12 @@ final class AppModel: ObservableObject {
     @Published var newsList: NewsList?
     /// The list behind the label, while its sheet is open. Memory only.
     @Published var unsyncedList: UnsyncedList?
+    /// Files from other devices waiting in the Inbox (docs/APP-UI.md "Inbox"): a count only, read without any key.
+    @Published var inboxDrops = 0
+    /// The Inbox, while its sheet is open. Memory only: it holds the opened tickets.
+    @Published var inboxList: InboxList?
+    /// This model's watches on the drops kept here, by the folder they are kept in.
+    var inboxWatches: [String: UUID] = [:]
     /// An Add form to show (prefilled).
     @Published var draft: AddDraft?
     @Published var error: String? {
@@ -1348,6 +1354,7 @@ final class AppModel: ObservableObject {
         oneDeviceVault = stored.isOneDevice
         notice = nil
         unsyncedList = nil
+        inboxList = nil
         newsList = nil
         refreshUnsynced()
         lastActivity = Date()
@@ -1445,6 +1452,7 @@ final class AppModel: ObservableObject {
         emergencyShare = nil
         openedWithEmergency = false
         unsyncedList = nil
+        inboxList = nil
         newsList = nil
         refreshUnsynced()
         keyUnsaved = false
@@ -1571,6 +1579,7 @@ final class AppModel: ObservableObject {
         if sshAsk != nil { answerSsh(.decline) }
         SshAsks.shared.endAllowances()
         unsyncedList = nil
+        inboxList = nil
         newsList = nil
         stopAutoSync()
         if midFlow { return }
@@ -1631,6 +1640,7 @@ final class AppModel: ObservableObject {
     /// anything that takes saves in or delivers them.
     func refreshUnsynced() {
         let store = self.store
+        refreshInbox()
         Task {
             let n = await Task.detached { store.unsyncedCount() }.value
             if n != unsyncedCount { unsyncedCount = n }
@@ -2463,7 +2473,7 @@ final class AppModel: ObservableObject {
         return try? await device.fileData(e)
     }
 
-    private nonisolated static var previewDir: URL {
+    nonisolated static var previewDir: URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("vulti-preview", isDirectory: true)
     }
 

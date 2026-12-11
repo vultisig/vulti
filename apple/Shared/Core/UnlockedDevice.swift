@@ -302,14 +302,28 @@ final class UnlockedDevice: @unchecked Sendable {
     }
 
     /// This device's side of drops on a session with another device of the vault.
-    func dropPeer(_ channel: SecureChannel) -> DropPeer? {
-        dropHub?.register(channel: channel, ownKey: ownKey)
+    /// `member`: the session is with that member's phone, not a device of the vault.
+    func dropPeer(_ channel: SecureChannel, member: String = "") -> DropPeer? {
+        dropHub?.register(channel: channel, ownKey: ownKey, with: member)
     }
 
-    /// Drops a file to the vault's other devices.
-    @discardableResult func drop(file url: URL, name: String, mime: String) throws -> DropFile {
+    /// The phone members a file can be dropped to: someone the vault shares logins with.
+    var dropMembers: [SharedMember] {
+        guard dropHub != nil else { return [] }
+        return ShareOps.state(state.contents).members.filter { $0.kind == "phone" && $0.key.count == 65 && KeptMember.isMemberId($0.id) }
+    }
+
+    /// Drops a file to the vault's other devices, or to one member (`to`, a member id).
+    @discardableResult func drop(file url: URL, name: String, mime: String, to: String? = nil) throws -> DropFile {
         guard let hub = dropHub else { throw FileError.noOtherDevice }
-        return try hub.drop(file: url, name: name, mime: mime, from: self.name(of: session.stored.deviceId), ownKey: ownKey)
+        return try hub.drop(file: url, name: name, mime: mime, from: self.name(of: session.stored.deviceId), ownKey: ownKey,
+                            to: try dropMember(to))
+    }
+
+    func dropMember(_ id: String?) throws -> (id: String, key: Data)? {
+        guard let id else { return nil }
+        guard let m = dropMembers.first(where: { $0.id == id }) else { throw FileError.noOtherDevice }
+        return (m.id, m.key)
     }
 
     private let listsQueue = DispatchQueue(label: "vulti.lists")
@@ -605,7 +619,15 @@ final class UnlockedDevice: @unchecked Sendable {
     func setShared(_ id: String, _ on: Bool) async throws { try await session.setShared(id, on) }
     func setShareAll(_ on: Bool) async throws { try await session.setShareAll(on) }
     @discardableResult func addMember(_ m: SharedMember) async throws -> SharedMember { try await session.addMember(m) }
-    func removeMember(_ id: String) async throws { try await session.removeMember(id) }
+    func removeMember(_ id: String) async throws {
+        try await session.removeMember(id)
+        // What was dropped to them, or by them, goes with them.
+        if let hub = dropHub {
+            let theirs = hub.store.all().filter { $0.with == id }
+            theirs.forEach { hub.stopTaking($0.id); hub.store.remove($0.id) }
+            if !theirs.isEmpty { hub.changed() }
+        }
+    }
     @discardableResult func updateMemberKey(_ id: String, _ key: Data) async throws -> SharedMember? {
         try await session.updateMemberKey(id, key)
     }

@@ -595,6 +595,59 @@ enum AutoSyncTest {
         check(!sameTaken && m.store.member.pending()!.sealed == held.sealed, "nor does one of the same version and seq")
         check(try await ShareTest.found(m, "auto-live.example").count == 1, "and the member's next Get has it")
 
+        print("-- automatic sync: drops with a member")
+        if let ownerHub = owner.dropHub {
+            let memberHub = DropHub.member(m.store.member)
+            let mKey = m.store.member.membership()!.key, macKey = try mac.key.publicKey()
+            let grant = AuthGrant(context: nil)
+            func whole(_ hub: DropHub, _ t: DropTicket) async throws -> Data {
+                var all = Data()
+                for i in 0..<fileChunkCount(size: t.file.size) { all.append(try await hub.read(t, index: i)) }
+                return all
+            }
+            // The owner drops a file to the member.
+            let paper = FilesTest.randomBytes(Int(fileChunkSize()) + 40_000)
+            let url = tmp.appendingPathComponent("for-member.pdf")
+            try paper.write(to: url)
+            let od = try owner.drop(file: url, name: "for-member.pdf", mime: "application/pdf", to: memberId)
+            check(od.with == memberId && Array(od.tickets.keys) == [SharedContainer.keyId(mKey)],
+                  "a drop to a member carries a ticket for the member's phone alone")
+            check(await eventually { memberHub.store.get(od.id) != nil }, "the member hears of it on its session with the owner's device")
+            let t = try memberHub.store.ticket(od.id, key: m.key.provider(grant), ownKey: mKey)
+            let got = try await whole(memberHub, t)
+            check(t.file.name == "for-member.pdf" && got == paper, "and takes it whole with its own key")
+            check(await eventually { ownerHub.store.get(od.id) == nil && ownerHub.store.gone(with: memberId).contains(od.id) },
+                  "taken: it goes from the owner's device")
+            check(memberHub.store.get(od.id)?.have == true, "and stays on the member's")
+            // One for the vault's own devices is not the member's to hear of.
+            ownerHub.main.rememberPeerKeys([try phone.key.publicKey()], own: macKey)
+            let own = try owner.drop(file: url, name: "own.pdf", mime: "application/pdf")
+            let other = try owner.drop(file: url, name: "later.pdf", mime: "application/pdf", to: memberId)
+            check(await eventually { memberHub.store.get(other.id) != nil } && memberHub.store.get(own.id) == nil,
+                  "a drop for the vault's own devices is never told to a member")
+            // The member's `drop_done` for a drop that is not between them changes nothing.
+            check(!ownerHub.store.finished([own.id], with: memberId) && ownerHub.store.get(own.id) != nil,
+                  "and a member cannot end one")
+            ownerHub.store.finished([own.id, other.id])
+            ownerHub.changed()
+            check(await eventually { memberHub.store.get(other.id) == nil }, "a drop the owner cancels goes from the member")
+            // The member drops one back.
+            let back = FilesTest.randomBytes(90_000)
+            // Its package brings the owner's devices' keys (`noteKeys`); here every device is in
+            // one process, so the Mac's own key (`ShareOps.ownNoteKey`) is not in it: set as a package would.
+            if !m.store.member.peerKeys().contains(macKey) { m.store.member.setPeerKeys(m.store.member.peerKeys() + [macKey]) }
+            let md = try memberHub.drop(data: back, name: "from-member.bin", mime: "application/octet-stream", from: m.name, ownKey: mKey)
+            check(await eventually { ownerHub.store.get(md.id)?.with == memberId }, "the owner's device hears of the member's drop, as that member's")
+            let ot = try ownerHub.store.ticket(md.id, key: mac.key.provider(grant), ownKey: macKey)
+            let ogot = try await whole(ownerHub, ot)
+            check(ot.from == m.name && ogot == back, "and takes it")
+            check(await eventually { memberHub.store.get(md.id) == nil }, "then it goes from the member's phone")
+            ownerHub.store.remove(md.id)
+            memberHub.store.remove(od.id)
+        } else {
+            check(false, "the owner's main vault has a drop hub")
+        }
+
         print("-- automatic sync: a member asks for a code")
         let codeEntry = await owner.session.contents.entries.first { $0.host == "auto-code.example" && !$0.deleted }!
         try await owner.setShared(codeEntry.id, true)

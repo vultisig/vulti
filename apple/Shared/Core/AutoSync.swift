@@ -1798,7 +1798,10 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
             !device.isLocked && CodeAsks.sharedWithCode(device.state.contents, host: h, username: u)
         }
         asks.take(sh["asks"], member: memberId, name: member.name, session: asking, allowed: allowed)
+        // Files dropped to this member, and the ones it drops to the vault ("Drops").
+        let drops = device.dropPeer(ch, member: memberId)
         session.start(handle: { [weak self] m in
+            if drops?.handle(m) == true { return true }
             if asks.ownerReceived(m, session: asking, member: memberId, name: member.name, allowed: allowed) { return true }
             guard m.t == "share_done" else { return true }
             var w = waiting.value ?? []
@@ -1814,8 +1817,10 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         }, end: { [weak self] in
             asks.unregisterOwner(asking)
             device.unwatch(watch)
+            drops?.closed()
             self?.drop(token)
         })
+        drops?.opened()
         coalesce.trigger()
     }
 
@@ -2231,7 +2236,10 @@ final class AutoSyncGuest: @unchecked Sendable {
         let delivered = Box<Bool>()
         let events = self.events
         let host = ch.session.peerIdentity()
+        // Files dropped between this device and the owner ("Drops").
+        let drops = DropHub.member(member).register(channel: ch, ownKey: m.key)
         session.start(handle: { msg in
+            if drops?.handle(msg) == true { return true }
             // The owner device's tailcat address comes on its first message:
             // dialed from any network from then on ("A member, while locked").
             if let tc = msg["tc"] as? String { member.rememberMemberTc(tc, at: Tailcat.stamp(msg), identity: host) }
@@ -2284,8 +2292,10 @@ final class AutoSyncGuest: @unchecked Sendable {
             }
         }, end: { [weak self] in
             asks.unregisterMember(asking)
+            drops?.closed()
             self?.drop(token)
         })
+        drops?.opened()
     }
 }
 
