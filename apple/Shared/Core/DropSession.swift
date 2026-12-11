@@ -143,11 +143,12 @@ final class DropHub: @unchecked Sendable {
         lock.withLock { wanted.map { ($0.key, $0.value) } }
     }
 
-    /// One session at a time gives a drop: true when it is `peer`.
+    /// One session at a time gives a drop: true when it is `peer`. A session
+    /// over the local network takes a drop over from one that is not.
     fileprivate func claim(_ id: String, _ peer: DropPeer) -> Bool {
         lock.withLock {
             let me = ObjectIdentifier(peer)
-            if let c = claims[id] { return c == me }
+            if let c = claims[id], c == me || !peer.local || (peers[c]?.local ?? false) { return c == me }
             claims[id] = me
             return true
         }
@@ -198,6 +199,8 @@ final class DropPeer: @unchecked Sendable {
     let ownKey: Data
     /// Whom the session is with: only the drops between this device and them pass on it.
     let circle: String
+    /// The session goes over the local network, not tailcat.
+    fileprivate var local: Bool { !channel.conn.stream.viaTailcat }
     private let lock = NSLock()
     private var ended = false
     /// The drops the other side holds whole that this device keeps.

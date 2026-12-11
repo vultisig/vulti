@@ -159,6 +159,20 @@ enum InteropTest {
               "interop: the Swift Mac reads the Kotlin device's drop (\(kotlinDrop.count) bytes)")
         let taken = await eventually(30) { dropHub.store.get(sd.id) == nil && dropHub.store.gone().contains(sd.id) }
         check(taken, "interop: the Swift Mac deletes its drop once the Kotlin device has it")
+        // A large drop each way, timed: both devices still locked.
+        let bigMb = 48
+        let sb = try dropHub.drop(data: FilesTest.randomBytes(bigMb * 1024 * 1024), name: "sbig.bin", mime: "application/octet-stream", from: mac.name, ownKey: macKey)
+        try put("c.bigdrop", sb.id)
+        let kbig = try await take("c.kbig")
+        let heardBig = await eventually(30) { dropHub.store.get(kbig) != nil }
+        check(heardBig, "interop: the Swift Mac hears of the Kotlin device's large drop")
+        let bigAt = Date()
+        dropHub.take(kbig)
+        let tookBig = await eventually(180) { dropHub.store.get(kbig)?.have == true }
+        check(tookBig, "interop: and takes it whole")
+        print(String(format: "interop bench: Kotlin to Swift %.1f MB/s", Double(bigMb) / Date().timeIntervalSince(bigAt)))
+        let bigGone = await eventually(180) { dropHub.store.get(sb.id) == nil }
+        check(bigGone, "interop: the Swift Mac deletes its large drop once the Kotlin device has it")
         // "Changes by way of a locked device": each side's ask reaches the other, and a list
         // carried here reaches the device it is for.
         let asked = await eventually(20) { !mac.store.main.relayAsks(own: macKey).isEmpty }

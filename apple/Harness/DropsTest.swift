@@ -21,6 +21,31 @@ enum DropsTest {
         return p
     }
 
+    /// How fast a drop moves over a link (loopback): printed, not checked.
+    static func bench() async throws {
+        let f = try await meet(mac, phone)
+        guard let macHub = f.host.dropHub, let phoneHub = f.guest.dropHub else { return }
+        let mb = 64
+        let big = FilesTest.randomBytes(mb * 1024 * 1024)
+        for way in ["mac to phone", "phone to mac"] {
+            let (from, to) = way == "mac to phone" ? (macHub, phoneHub) : (phoneHub, macHub)
+            let own = try (way == "mac to phone" ? mac : phone).key.publicKey()
+            let t0 = Date()
+            let d = try from.drop(data: big, name: "big.bin", mime: "", from: "bench", ownKey: own)
+            let t1 = Date()
+            _ = await eventually(30) { to.store.get(d.id) != nil }
+            let t2 = Date()
+            to.take(d.id)
+            let ok = await eventually(300) { to.store.get(d.id)?.have == true }
+            let t3 = Date()
+            print(String(format: "bench %@: seal %.0f MB/s, told after %.0f ms, transfer %.1f MB/s (%@)", way,
+                         Double(mb) / t1.timeIntervalSince(t0), t2.timeIntervalSince(t1) * 1000,
+                         Double(mb) / t3.timeIntervalSince(t2), ok ? "ok" : "FAILED"))
+            to.store.remove(d.id)
+        }
+        f.lock()
+    }
+
     static func run() async throws {
         print("-- drops")
         let chunk = Int(fileChunkSize())

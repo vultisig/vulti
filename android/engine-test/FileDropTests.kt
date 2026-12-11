@@ -128,3 +128,34 @@ fun fileDropTest(net: LocalNet) {
         "file drop: removing the member deletes the drops with them, and no others")
     a.lock(); b.lock()
 }
+
+/** How fast a drop moves over a link and between two locked devices (loopback): printed, not checked. */
+fun fileDropBench(net: LocalNet) {
+    val hub = net.hub("Bench Mac")
+    val a = Device("Bench A", net)
+    val b = Device("Bench B", net)
+    check(setupVault(hub, a, b, "bench") && unlockBoth(a, b, "bench"), "bench: a vault on two unlocked devices")
+    val ha = a.vaults.drops!!
+    val hb = b.vaults.drops!!
+    eventually { ha.hasPeers(a.key.publicKey) }
+    val mb = 64
+    val big = ByteArray(mb * 1024 * 1024) { (it * 7).toByte() }
+    fun run(what: String) {
+        val t0 = System.nanoTime()
+        val d = ha.drop(big, "big.bin", "", "Bench A", a.key.publicKey)
+        val t1 = System.nanoTime()
+        eventually(30_000) { hb.store.get(d.id) != null }
+        val t2 = System.nanoTime()
+        hb.take(d.id)
+        val ok = eventually(300_000) { hb.store.get(d.id)?.have == true }
+        val t3 = System.nanoTime()
+        println("bench $what: seal ${"%.0f".format(mb / ((t1 - t0) / 1e9))} MB/s, told after ${(t2 - t1) / 1_000_000} ms, " +
+            "transfer ${"%.1f".format(mb / ((t3 - t2) / 1e9))} MB/s ($ok)")
+        hb.delete(d.id)
+    }
+    run("link")
+    a.lock(); b.lock()
+    a.auto.start(); b.auto.start()
+    run("locked")
+    a.auto.stop(); b.auto.stop()
+}

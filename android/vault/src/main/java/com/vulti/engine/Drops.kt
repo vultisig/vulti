@@ -57,6 +57,20 @@ class DropStore(private val dir: File) {
     private fun blob(id: String, ext: String = "") = File(blobs, if (ext.isEmpty()) id else "$id.$ext")
     private val goneFile = File(dir, "gone.json")
 
+    // This store is the only writer of its folder, so what it read or wrote
+    // last is what is there: a chunk costs no re-reading of the drop's files.
+    private val metas = HashMap<String, DropFile>()
+    private var lastList: Pair<String, ByteArray>? = null
+    private val parts = HashMap<String, Part>()
+
+    /** A drop being taken: its open file and which chunks are in it. */
+    private class Part(val d: DropFile, val list: ByteArray, val held: BooleanArray, val file: RandomAccessFile) {
+        var count = held.count { it }
+        var unsaved = 0
+        var savedAt = System.currentTimeMillis()
+        fun close() { try { file.close() } catch (_: Exception) {} }
+    }
+
     private fun write(f: File, bytes: ByteArray) {
         f.parentFile?.mkdirs()
         val tmp = File(f.parentFile, f.name + ".tmp")
@@ -70,10 +84,12 @@ class DropStore(private val dir: File) {
 
     fun get(id: String): DropFile? = synchronized(LOCK) {
         if (!isFileBlobId(id)) return null
+        metas[id]?.let { return it }
         val j = try { Json.parseObject(meta(id).readText()) } catch (_: Exception) { return null }
         val size = long(j["size"]) ?: return null
         val tickets = (j["tickets"] as? Map<*, *>).orEmpty().mapNotNull { (k, v) -> if (k is String && v is String) k to v else null }.toMap()
         DropFile(id, size, long(j["at"]) ?: 0, j["mine"] == true, tickets, j["have"] == true, j["with"] as? String ?: "")
+            .also { metas[id] = it }
     }
 
     /** Every drop kept, oldest first. */
@@ -84,11 +100,15 @@ class DropStore(private val dir: File) {
         val j = linkedMapOf<String, Any?>("v" to 1, "size" to d.size, "at" to d.at, "mine" to d.mine, "tickets" to d.tickets, "have" to d.have)
         if (d.with.isNotEmpty()) j["with"] = d.with
         write(meta(d.id), Json.write(j).toByteArray())
+        metas[d.id] = d
     }
 
     /** Deletes everything of a drop. */
     fun remove(id: String) = synchronized(LOCK) {
         if (!isFileBlobId(id)) return@synchronized
+        metas.remove(id)
+        parts.remove(id)?.close()
+        if (lastList?.first == id) lastList = null
         listOf(meta(id), blob(id), blob(id, "list"), blob(id, "part"), blob(id, "held")).forEach { it.delete() }
     }
 
@@ -211,14 +231,32 @@ class DropStore(private val dir: File) {
 
     // ---- serving ----
 
-    fun list(id: String): ByteArray? = if (isFileBlobId(id)) try { blob(id, "list").readBytes() } catch (_: Exception) { null } else null
+    fun list(id: String): ByteArray? = synchronized(LOCK) {
+        if (!isFileBlobId(id)) return null
+        lastList?.let { if (it.first == id) return it.second }
+        try { blob(id, "list").readBytes().also { lastList = id to it } } catch (_: Exception) { null }
+    }
 
     /** Which chunks of a drop being taken are here. */
-    fun held(id: String, size: Long): BooleanArray {
+    fun held(id: String, size: Long): BooleanArray = synchronized(LOCK) {
+        parts[id]?.let { return it.held.copyOf() }
         val n = fileChunkCount(size.toULong()).toInt()
         if (get(id)?.have == true) return BooleanArray(n) { true }
         val bytes = try { blob(id, "held").readBytes() } catch (_: Exception) { ByteArray(0) }
-        return BooleanArray(n) { it < bytes.size && bytes[it] == 1.toByte() }
+        BooleanArray(n) { it < bytes.size && bytes[it] == 1.toByte() }
+    }
+
+    /** Writes down which chunks of the drops being taken are here, and closes their files. */
+    fun flush() = synchronized(LOCK) {
+        parts.values.forEach { saveHeld(it); it.close() }
+        parts.clear()
+    }
+
+    private fun saveHeld(p: Part) {
+        if (p.unsaved == 0) return
+        try { write(blob(p.d.id, "held"), ByteArray(p.held.size) { if (p.held[it]) 1 else 0 }) } catch (_: Exception) {}
+        p.unsaved = 0
+        p.savedAt = System.currentTimeMillis()
     }
 
     /** Sealed chunk [index], from the whole drop or from what was taken so far. */
@@ -250,28 +288,32 @@ class DropStore(private val dir: File) {
     }
 
     fun keepChunk(chunk: ByteArray, index: Long, id: String): Stored = synchronized(LOCK) {
-        val d = get(id) ?: return Stored.REFUSED
-        val list = list(id) ?: return Stored.REFUSED
-        if (d.have || !checkFileChunk(list, d.size.toULong(), index.toULong(), chunk)) return Stored.REFUSED
         try {
-            blobs.mkdirs()
-            RandomAccessFile(blob(id, "part"), "rw").use { r ->
-                r.seek(sealedChunkOffset(index.toULong()).toLong())
-                r.write(chunk)
+            val p = parts[id] ?: run {
+                val d = get(id) ?: return Stored.REFUSED
+                val list = list(id) ?: return Stored.REFUSED
+                if (d.have) return Stored.REFUSED
+                blobs.mkdirs()
+                Part(d, list, held(id, d.size), RandomAccessFile(blob(id, "part"), "rw")).also { parts[id] = it }
             }
-            val n = fileChunkCount(d.size.toULong()).toInt()
-            var bytes = try { blob(id, "held").readBytes() } catch (_: Exception) { ByteArray(0) }
-            if (bytes.size < n) bytes = bytes.copyOf(n)
-            bytes[index.toInt()] = 1
-            if (bytes.any { it != 1.toByte() }) {
-                write(blob(id, "held"), bytes)
+            if (index < 0 || index >= p.held.size) return Stored.REFUSED
+            if (!checkFileChunk(p.list, p.d.size.toULong(), index.toULong(), chunk)) return Stored.REFUSED
+            p.file.seek(sealedChunkOffset(index.toULong()).toLong())
+            p.file.write(chunk)
+            if (!p.held[index.toInt()]) { p.held[index.toInt()] = true; p.count++; p.unsaved++ }
+            if (p.count < p.held.size) {
+                // Which chunks are here is written now and then: one not written down is only asked for again.
+                if (p.unsaved >= HELD_EVERY || System.currentTimeMillis() - p.savedAt >= 1000) saveHeld(p)
                 return Stored.KEPT
             }
+            parts.remove(id)
+            p.close()
             Files.move(blob(id, "part").toPath(), blob(id).toPath(), StandardCopyOption.REPLACE_EXISTING)
             blob(id, "held").delete()
-            put(d.copy(have = true))
+            put(p.d.copy(have = true))
             Stored.COMPLETE
         } catch (_: Exception) {
+            parts.remove(id)?.close()
             Stored.REFUSED
         }
     }
@@ -355,6 +397,8 @@ class DropStore(private val dir: File) {
         const val UNTAKEN_KEPT = 7L * 86400
         /** At most this many chunks in one `chunk_want`. */
         const val WANT_COUNT = 16
+        /** Chunks kept between two writings of which are here. */
+        const val HELD_EVERY = 64
         private val LOCK = Any()
         fun nowSec(): Long = System.currentTimeMillis() / 1000
     }
@@ -379,15 +423,17 @@ class DropHub(val store: DropStore, private val peerKeys: () -> List<ByteArray>)
      * the session's thread only, inside [DropPipe.handle] and
      * [DropPipe.pump]; [wake] (any thread) makes the session call `pump`.
      * [with]: on an owner device, the member the session is with.
+     * [local]: the session goes over the local network, not tailcat.
      */
-    fun open(send: (JsonObject) -> Unit, ownKey: ByteArray?, with: String = "", wake: () -> Unit): DropPipe? {
+    fun open(send: (JsonObject) -> Unit, ownKey: ByteArray?, with: String = "", local: Boolean = true, wake: () -> Unit): DropPipe? {
         ownKey ?: return null
         store.expire()
-        return DropPipe(this, store, send, ownKey, with, wake).also { pipes.add(it) }
+        return DropPipe(this, store, send, ownKey, with, local, wake).also { pipes.add(it); it.poke() }
     }
 
     internal fun closed(pipe: DropPipe) {
         pipes.remove(pipe)
+        store.flush()
         synchronized(lock) { claims.entries.removeAll { it.value === pipe } }
         pipes.forEach { it.poke() }
     }
@@ -457,10 +503,13 @@ class DropHub(val store: DropStore, private val peerKeys: () -> List<ByteArray>)
 
     internal fun wantedNow(): List<Pair<String, Long>> = synchronized(lock) { wanted.map { it.key to it.value } }
 
-    /** One session at a time gives a drop: true when it is [pipe]. */
+    /**
+     * One session at a time gives a drop: true when it is [pipe]. A session
+     * over the local network takes a drop over from one that is not.
+     */
     internal fun claim(id: String, pipe: DropPipe): Boolean = synchronized(lock) {
         val c = claims[id]
-        if (c != null) return c === pipe
+        if (c != null && (c === pipe || c.local || !pipe.local)) return c === pipe
         claims[id] = pipe
         true
     }
@@ -506,6 +555,8 @@ class DropPipe internal constructor(
     private val ownKey: ByteArray,
     /** Whom the session is with: only the drops between this device and them pass on it. */
     val circle: String,
+    /** The session goes over the local network. */
+    internal val local: Boolean,
     private val wake: () -> Unit,
 ) {
     private companion object {

@@ -792,7 +792,7 @@ class AutoSync(
         /** Opens this session's side of [hub]'s drops; [with]: a member's id on an owner device. */
         protected fun openDrops(hub: DropHub?, key: ByteArray?, with: String = "") {
             if (drops != null) return
-            drops = hub?.open(::send, key, with) { if (open) q.put(dropEvent) }
+            drops = hub?.open(::send, key, with, !ch.conn.viaTailcat) { if (open) q.put(dropEvent) }
             drops?.pump()
         }
 

@@ -220,7 +220,7 @@ class Link internal constructor(
             // Step 6: initial sync, both directions at once.
             send(mapOf("t" to "summary", "summary" to vault.summary()))
             lastReceived = System.currentTimeMillis()
-            drops = vault.dropHub()?.open(::send, ownKey) { if (linked) events.put(DropDue) }
+            drops = vault.dropHub()?.open(::send, ownKey, local = !channel.conn.viaTailcat) { if (linked) events.put(DropDue) }
             drops?.pump()
             pending.forEach { handle(it) }
             while (linked) {

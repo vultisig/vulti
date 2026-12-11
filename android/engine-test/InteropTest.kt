@@ -121,6 +121,17 @@ fun interopTest(dir: File) {
     check(st.file.name == "swift.bin" && B64.encode(sha.digest()) == swiftHash, "interop: and reads it, the same bytes (${st.file.name}, ${st.file.size})")
     check(eventually(30_000) { dropHub.store.get(kd.id) == null && kd.id in dropHub.store.gone() },
         "interop: this device deletes its drop once the Swift Mac has it")
+    // A large drop each way, timed: both devices still locked.
+    val bigMb = 48
+    val swiftBig = take("c.bigdrop")
+    val kb = dropHub.drop(ByteArray(bigMb * 1024 * 1024) { (it % 199).toByte() }, "kbig.bin", "application/octet-stream", "Kotlin Android", own)
+    put("c.kbig", kb.id)
+    check(eventually(30_000) { dropHub.store.get(swiftBig) != null }, "interop: this device hears of the Swift Mac's large drop")
+    val bigAt = System.nanoTime()
+    dropHub.take(swiftBig)
+    check(eventually(180_000) { dropHub.store.get(swiftBig)?.have == true }, "interop: and takes it whole")
+    println("interop bench: Swift to Kotlin ${"%.1f".format(bigMb / ((System.nanoTime() - bigAt) / 1e9))} MB/s")
+    check(eventually(180_000) { dropHub.store.get(kb.id) == null }, "interop: this device deletes its large drop once the Swift Mac has it")
 
     // ---- "Changes by way of a locked device": asks and lists cross the two implementations ----
     val asked = eventually(20_000) { k.vaults.relayAsks(own).isNotEmpty() }

@@ -128,6 +128,7 @@ if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.conta
     || CommandLine.arguments.contains("--files") || CommandLine.arguments.contains("--locked-inbox")
     || CommandLine.arguments.contains("--items")
     || CommandLine.arguments.contains("--backup") || CommandLine.arguments.contains("--drops")
+    || CommandLine.arguments.contains("--dropbench")
     || CommandLine.arguments.contains("--records") || CommandLine.arguments.contains("--codes")
     || CommandLine.arguments.contains("--relay")
     || CommandLine.arguments.contains("--bench") || CommandLine.arguments.contains("--agent")
@@ -169,6 +170,7 @@ if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.conta
     if CommandLine.arguments.contains("--files") { try await SetupTest.run(); try await FilesTest.run(); try await FilesTest.dropped() }
     if CommandLine.arguments.contains("--items") { try await SetupTest.run(); try await ItemsTest.run() }
     if CommandLine.arguments.contains("--tailcat") { try await TailcatTest.run() }
+    if CommandLine.arguments.contains("--dropbench") { try await SetupTest.run(); try await DropsTest.bench() }
     if CommandLine.arguments.contains("--drops") { try await SetupTest.run(); try await DropsTest.run(); try await DropsTest.locked() }
     if CommandLine.arguments.contains("--codes") { try await AutoSyncTest.codes() }
     // --relay <path to vulti-native-host>: the browser relay alone.
