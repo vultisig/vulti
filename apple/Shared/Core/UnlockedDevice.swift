@@ -230,7 +230,7 @@ final class UnlockedDevice: @unchecked Sendable {
     /// local network, "by tailcat"); said once when all go the same way.
     private static func linkLine(_ links: [UInt8: Link]) -> String? {
         let all = links.sorted { $0.key < $1.key }
-            .map { (name: $0.value.peerName, way: $0.value.channel.conn.stream.viaTailcat ? "tailcat" : "Wi-Fi") }
+            .map { (name: $0.value.peerName, way: $0.value.channel.conn.stream.wayName) }
         guard let first = all.first else { return nil }
         if all.allSatisfy({ $0.way == first.way }) {
             return all.map(\.name).joined(separator: ", ") + " by " + first.way

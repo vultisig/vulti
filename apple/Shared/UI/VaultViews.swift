@@ -1729,6 +1729,8 @@ struct SettingsView: View {
         model.twoDeviceVault ? "Your other device keeps the vault." : "Your other two devices keep the vault."
     }
     @State private var renaming = false
+    /// On trial (Iroh.swift): this device's own setting, read at launch.
+    @AppStorage(Iroh.offKey) private var irohOff = false
 
     var body: some View {
         NavigationStack {
@@ -1740,6 +1742,18 @@ struct SettingsView: View {
                 }
                 // On this device only, not in the vault.
                 Toggle("Remind me about unsynced passwords", isOn: $model.remindUnsynced)
+                if Iroh.isLinked {
+                    Section {
+                        Toggle("Use iroh as well as tailcat", isOn: Binding(get: { !irohOff }, set: { irohOff = !$0 }))
+                        // What each has done when both were tried, on this device.
+                        Text(NetTrial.line(.iroh)).font(.footnote).foregroundStyle(.secondary)
+                        Text(NetTrial.line(.tailcat)).font(.footnote).foregroundStyle(.secondary)
+                    } header: {
+                        Text("On trial")
+                    } footer: {
+                        Text("Between networks, Vulti tries both and uses the first to connect. Close and open Vulti after changing this.")
+                    }
+                }
                 Section("AutoFill") {
                     HStack {
                         // Opens the system's AutoFill & Passwords settings, where Vulti is turned on.

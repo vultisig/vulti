@@ -108,8 +108,8 @@ enum HostConnector {
                         guard reply.t == "finish" else {
                             throw ProtocolError.remote(reply["reason"] as? String ?? "error")
                         }
-                        Log.net("connected over tailcat, \(ms(started)) ms")
-                        race.won(conn, finish: try reply.bytes("finish"), name: "tailcat", raw: Wire.readsRaw(reply), packs: Wire.readsPacked(reply))
+                        Log.net("connected over \(conn.stream.wayName), \(ms(started)) ms")
+                        race.won(conn, finish: try reply.bytes("finish"), name: conn.stream.wayName, raw: Wire.readsRaw(reply), packs: Wire.readsPacked(reply))
                     } catch {
                         conn.close()
                         throw error

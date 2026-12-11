@@ -1,0 +1,4 @@
+module CVultiNet {
+    header "vulti_net.h"
+    export *
+}

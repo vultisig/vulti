@@ -27,6 +27,8 @@
 //   VultiHarness --files        setup and the files tests only
 //   VultiHarness --items        setup and the cards, IDs, Wi-Fi, notes and SSH keys tests only
 //   VultiHarness --tailcat      the tailcat tests only (two devices of their own; needs the internet)
+//   VultiHarness --iroh         the iroh tests only (on trial beside tailcat; needs the internet)
+//   VultiHarness --net-bench 10 tailcat and iroh side by side: 10 rounds each of start, setup and unlock, timed
 //   VultiHarness --interop <dir>  the inbox with the Kotlin engine (scripts/interop-inbox.sh)
 //   VultiHarness --helper <path to vulti-native-host>   also test the
 //                           browser relay end to end through the real helper
@@ -109,6 +111,10 @@ if let i = CommandLine.arguments.firstIndex(of: "--interop"), i + 1 < CommandLin
     exit(0)
 }
 
+// The harness's devices use tailcat alone, as before the trial; the iroh
+// tests and the bench say what each of their devices uses.
+Iroh.override = false
+
 // `--ssh`: the SSH agent alone, with the real ssh tools (SshAgentTest.swift).
 if CommandLine.arguments.contains("--ssh") {
     try await SshAgentTest.run(dir: tmp)
@@ -125,6 +131,7 @@ if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.conta
     || CommandLine.arguments.contains("--list") || CommandLine.arguments.contains("--import")
     || CommandLine.arguments.contains("--share") || CommandLine.arguments.contains("--auto")
     || CommandLine.arguments.contains("--locked-drop") || CommandLine.arguments.contains("--tailcat")
+    || CommandLine.arguments.contains("--iroh") || CommandLine.arguments.contains("--net-bench")
     || CommandLine.arguments.contains("--files") || CommandLine.arguments.contains("--locked-inbox")
     || CommandLine.arguments.contains("--items")
     || CommandLine.arguments.contains("--backup") || CommandLine.arguments.contains("--drops")
@@ -172,6 +179,10 @@ if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.conta
     if CommandLine.arguments.contains("--tailcat") { try await TailcatTest.run() }
     if CommandLine.arguments.contains("--dropbench") { try await SetupTest.run(); try await DropsTest.bench() }
     if CommandLine.arguments.contains("--drops") { try await SetupTest.run(); try await DropsTest.run(); try await DropsTest.locked() }
+    if CommandLine.arguments.contains("--iroh") { try await IrohTest.run() }
+    if let i = CommandLine.arguments.firstIndex(of: "--net-bench") {
+        await IrohTest.bench(rounds: i + 1 < CommandLine.arguments.count ? Int(CommandLine.arguments[i + 1]) ?? 5 : 5)
+    }
     if CommandLine.arguments.contains("--codes") { try await AutoSyncTest.codes() }
     // --relay <path to vulti-native-host>: the browser relay alone.
     if let i = CommandLine.arguments.firstIndex(of: "--relay"), i + 1 < CommandLine.arguments.count {
@@ -234,6 +245,7 @@ try await TwoDeviceTest.run()
 try await OneDeviceTest.run()
 // Its own devices, over the real relay: needs the internet.
 try await TailcatTest.run()
+try await IrohTest.run()
 try await SshAgentTest.run(dir: tmp)
 
 if let i = CommandLine.arguments.firstIndex(of: "--helper"), i + 1 < CommandLine.arguments.count {

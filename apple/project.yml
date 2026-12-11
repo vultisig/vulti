@@ -40,6 +40,9 @@ targets:
       - sdk: Security.framework
       - sdk: CoreFoundation.framework
       - sdk: libresolv.tbd
+      # vulti-net (iroh): what it needs to watch the network.
+      - sdk: SystemConfiguration.framework
+      - sdk: Network.framework
       # Registers Vulti for Passwords > Export to app (macOS 26+).
       - target: VultiMacAutoFill
       # The browser extension for Safari (Settings, AutoFill: Add to Safari).
@@ -101,13 +104,16 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.vulti.mac
+        # vulti-net (../bindings/ios/CVultiNet, scripts/build-vulti-net.sh: iroh,
+        # on trial beside tailcat) is linked the same way, here, in the
+        # iPhone app and in the harness.
         # tailcat (../bindings/ios/CTailcat.xcframework, scripts/build-tailcat.sh
         # apple), linked from its slice directly: as a framework dependency its
         # module.modulemap and VultiFFI's would both be copied to include/.
         # Not in the extensions, which build without it (canImport).
-        LIBRARY_SEARCH_PATHS: $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64
-        SWIFT_INCLUDE_PATHS: $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64/Headers
-        OTHER_LDFLAGS: $(inherited) -ltailcat_macos
+        LIBRARY_SEARCH_PATHS: $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64 $(PROJECT_DIR)/../bindings/ios/CVultiNet/macos
+        SWIFT_INCLUDE_PATHS: $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64/Headers $(PROJECT_DIR)/../bindings/ios/CVultiNet/macos/Headers
+        OTHER_LDFLAGS: $(inherited) -ltailcat_macos -lvulti_net
         PRODUCT_NAME: Vulti
         # The containing app needs the AutoFill entitlement too, or System
         # Settings does not list the extension.
@@ -149,6 +155,9 @@ targets:
       - sdk: Security.framework
       - sdk: CoreFoundation.framework
       - sdk: libresolv.tbd
+      # vulti-net (iroh): what it needs to watch the network.
+      - sdk: SystemConfiguration.framework
+      - sdk: Network.framework
       - target: VultiAutoFill
       - target: VultiShare
     info:
@@ -191,12 +200,12 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.vulti.phone
         # tailcat: as for the Mac (see the Vulti target), per SDK.
-        "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64
-        "SWIFT_INCLUDE_PATHS[sdk=iphoneos*]": $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64/Headers
-        "OTHER_LDFLAGS[sdk=iphoneos*]": $(inherited) -ltailcat_ios
-        "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]": $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64_x86_64-simulator
-        "SWIFT_INCLUDE_PATHS[sdk=iphonesimulator*]": $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64_x86_64-simulator/Headers
-        "OTHER_LDFLAGS[sdk=iphonesimulator*]": $(inherited) -ltailcat_iossim
+        "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64 $(PROJECT_DIR)/../bindings/ios/CVultiNet/ios
+        "SWIFT_INCLUDE_PATHS[sdk=iphoneos*]": $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64/Headers $(PROJECT_DIR)/../bindings/ios/CVultiNet/ios/Headers
+        "OTHER_LDFLAGS[sdk=iphoneos*]": $(inherited) -ltailcat_ios -lvulti_net
+        "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]": $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64_x86_64-simulator $(PROJECT_DIR)/../bindings/ios/CVultiNet/ios-simulator
+        "SWIFT_INCLUDE_PATHS[sdk=iphonesimulator*]": $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64_x86_64-simulator/Headers $(PROJECT_DIR)/../bindings/ios/CVultiNet/ios-simulator/Headers
+        "OTHER_LDFLAGS[sdk=iphonesimulator*]": $(inherited) -ltailcat_iossim -lvulti_net
         PRODUCT_NAME: VultiPhone
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon   # scripts/make-icons.swift
         # Also Hotspot Configuration: Join on a Wi-Fi network's detail.
@@ -433,14 +442,17 @@ targets:
       - sdk: Security.framework
       - sdk: CoreFoundation.framework
       - sdk: libresolv.tbd
+      # vulti-net (iroh): what it needs to watch the network.
+      - sdk: SystemConfiguration.framework
+      - sdk: Network.framework
     settings:
       base:
         PRODUCT_NAME: VultiHarness
         PRODUCT_BUNDLE_IDENTIFIER: org.vulti.harness
         # tailcat: as for the Mac app.
-        LIBRARY_SEARCH_PATHS: $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64
-        SWIFT_INCLUDE_PATHS: $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64/Headers
-        OTHER_LDFLAGS: $(inherited) -ltailcat_macos
+        LIBRARY_SEARCH_PATHS: $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64 $(PROJECT_DIR)/../bindings/ios/CVultiNet/macos
+        SWIFT_INCLUDE_PATHS: $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64/Headers $(PROJECT_DIR)/../bindings/ios/CVultiNet/macos/Headers
+        OTHER_LDFLAGS: $(inherited) -ltailcat_macos -lvulti_net
         DEVELOPMENT_TEAM: ""   # signed to run locally, whatever Local.xcconfig says
         CODE_SIGN_STYLE: Automatic
 

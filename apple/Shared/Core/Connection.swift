@@ -15,8 +15,16 @@ protocol ByteStream: AnyObject, Sendable {
     func read(_ count: Int) async throws -> Data
     /// Closes; pending reads fail.
     func cancel()
-    /// The connection goes over tailcat, not the local network.
+    /// The connection goes over tailcat (or iroh), not the local network.
     var viaTailcat: Bool { get }
+    /// It goes over iroh (on trial: Iroh.swift).
+    var viaIroh: Bool { get }
+}
+
+extension ByteStream {
+    var viaIroh: Bool { false }
+    /// How the connection goes, as the status line and the log say it.
+    var wayName: String { viaIroh ? "iroh" : viaTailcat ? "tailcat" : "Wi-Fi" }
 }
 
 /// A local TCP connection (Network framework).

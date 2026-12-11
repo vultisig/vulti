@@ -224,7 +224,7 @@ enum TailcatTest {
     /// address kept from setup; with `local` the host's loopback port is
     /// given too (else nothing local at all).
     static func unlockOverTailcat(host: Device, hostNode: TailcatNode?, guest: Device, guestNode: TailcatNode,
-                                  local: Bool = false, address: String? = nil) async throws -> Unlocked {
+                                  local: Bool = false, address: String? = nil, vault: String = TailcatTest.vault) async throws -> Unlocked {
         let server = try HostServer(bonjourName: nil, loopbackOnly: true, tailcat: hostNode)
         let port = try await server.start()
         let shown = OneShot<String>()

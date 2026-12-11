@@ -722,6 +722,7 @@ final class AppModel: ObservableObject {
     /// waits for it; without it everything goes over the local network.
     func startTailcat() {
         guard let node = TailcatNode.shared else { return }
+        node.networkChanged()
         Task.detached { [weak self] in
             await node.start()
             await MainActor.run { self?.updateReachable() }
@@ -732,7 +733,7 @@ final class AppModel: ObservableObject {
 
     private func load() async {
         let store = self.store
-        if Tailcat.isLinked, TailcatNode.shared == nil { TailcatNode.shared = TailcatNode(secrets: store.secrets) }
+        if Tailcat.isLinked || Iroh.isLinked, TailcatNode.shared == nil { TailcatNode.shared = TailcatNode(secrets: store.secrets) }
         startTailcat()
         let (identity, idKind, quickKey, hasMain) = await Task.detached {
             let (id, kind) = IdentityLoader.loadOrCreate(store.secrets)

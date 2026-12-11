@@ -251,6 +251,51 @@ tailcat.
   end, and the Vulti session is inside that. The shared relays are
   rate-limited and come with no promise of service.
 
+### Over iroh (on trial beside tailcat)
+
+On trial in the Apple apps only (`apple/Shared/Core/Iroh.swift`,
+`crates/vulti-net`, built by `scripts/build-vulti-net.sh`): the same
+connections over iroh as well. Nothing above the transport changes.
+
+- **Both at once.** A device listens on tailcat and on iroh, and a dial
+  to a device that has both goes both ways at the same time: the first to
+  connect is the connection, and the other is closed without a frame sent
+  (it is given 4 seconds to connect first, only to be counted). The dial
+  fails when both have. So either of the two being down, slow or blocked
+  costs nothing. The device's own switch **Use iroh as well as tailcat**
+  (on by default, read at launch) turns iroh off: tailcat alone, as before.
+- **Address.** A device's iroh address is `vn`, its iroh public key in
+  hex, a comma, and its relay's URL (about 100 characters). The device
+  gives it out **inside its tailcat address**: that address is `tc` and
+  the base64url of a CBOR map with text keys, and the iroh address is one
+  more pair at the map's end, under the key `vn` (about 390 characters
+  together). tailcat passes over a key it does not know, so an app without
+  iroh, on any system, dials the address as it always did and nothing else
+  changes for it: the one address travels wherever a tailcat address does
+  (`tc`, `tcs`, their stamps, every QR) and is kept the same way. A device
+  with iroh takes the two apart before dialing. The iroh part changes
+  when the device settles on another relay; the whole address is stamped
+  again then. Its iroh address comes up to 1.5 seconds after its tailcat
+  one at a start; later than that the address gains it when it is there.
+  A device with only iroh up gives out the bare `vn` address, which only
+  an app with iroh keeps. This rests on tailcat's parser as pinned
+  (`scripts/build-tailcat.sh`): `VultiHarness --iroh` dials a joined
+  address with tailcat itself, as an older app does.
+- **Kinds.** QR sessions and automatic sync are two protocol names on one
+  endpoint (`vulti/qr/1`, `vulti/sync/1`) where tailcat has two ports. The
+  dialer opens one two-way stream and sends one byte (0x56) first; the
+  frames follow as on any connection.
+- **Relays and lookup.** iroh's default public relays, reached over HTTPS.
+  No address lookup: nothing is published to or asked of iroh's name
+  servers. The relay's operator sees what a tailcat relay's does; with
+  both on, both operators do.
+- **Counted.** Each device counts, for the dials that went both ways,
+  which connected first and what became of the other (connected too, too
+  slow, failed): numbers only, on that device, shown in Settings.
+- **Tests.** `VultiHarness --iroh`, and `VultiHarness --net-bench 8` for
+  tailcat, iroh and both side by side. Not yet run between two real
+  networks or on a phone.
+
 ## Opening a session (every connection)
 
 Plain frames:

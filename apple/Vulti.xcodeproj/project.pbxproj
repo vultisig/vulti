@@ -70,6 +70,7 @@
 		1F726DA1FE78C879EED172F2 /* Setup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A0B0B395D905E714F84483F /* Setup.swift */; };
 		1FA2AAA5AA757664352FED8E /* AgentMCP.swift in Sources */ = {isa = PBXBuildFile; fileRef = E31BA03FEE219CD782CA4579 /* AgentMCP.swift */; };
 		20A5C305DCBF4A474BE68DF0 /* VaultSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 875DC79F6B345FA98B43ACB5 /* VaultSession.swift */; };
+		213341784CFD15E122918AFB /* SystemConfiguration.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1BDE643C40135BC41DAAD54B /* SystemConfiguration.framework */; };
 		21EB8AD8C9D1231F3D1B29B7 /* MacShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31F234471BF447B188453951 /* MacShared.swift */; };
 		2325B83CE57C6B2AEFDC465D /* UnlockedDevice.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7C3FBA2576366A5EFF9A33C /* UnlockedDevice.swift */; };
 		235A4AF7832D1CB29613CFC6 /* AgentRotation.swift in Sources */ = {isa = PBXBuildFile; fileRef = E42912219843DC039F87FE78 /* AgentRotation.swift */; };
@@ -82,6 +83,7 @@
 		27234CD93B0A85F351061B27 /* AddDevice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21C46CA2CAA3C0BB9BEE74BE /* AddDevice.swift */; };
 		281468D61CF2DE2ED1FF23F4 /* HostServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 575152957985BF796763DC9F /* HostServer.swift */; };
 		295D15E4428946B13CBBF977 /* PictureCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7749AF0CB9EA34B403D59DC /* PictureCodec.swift */; };
+		299390CC9C653BB1EE675C2F /* Iroh.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EF0F1AA64229A8ABF707FB0 /* Iroh.swift */; };
 		2BE9839BE176DE9DFC69C55C /* Link.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1219CA35B50923D25714B43 /* Link.swift */; };
 		2C18749C2118F0605723498E /* Items.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD9D1B447CCA0430F503934E /* Items.swift */; };
 		2CFAB11424FFAF0C56FC6B82 /* SharedContainer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43EE7867FEDF37D4622BEA20 /* SharedContainer.swift */; };
@@ -97,6 +99,7 @@
 		354A0E05FAFF48EB1DF7DCF2 /* Unlock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 580901175E04581FAE1074CC /* Unlock.swift */; };
 		3654B916AFC5D0B893A88AF9 /* AutoSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86508F173AE0BDF0021D9F99 /* AutoSync.swift */; };
 		366173EE04BBA8C964326DA4 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB97C666B272F95947D5CC07 /* ShareViewController.swift */; };
+		36704FBA138C65FCAC6D1FF7 /* Network.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B6A0A5A9ECDCA3D17D69AB2A /* Network.framework */; };
 		36879BFF225FF852CC3A4813 /* Unlock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 580901175E04581FAE1074CC /* Unlock.swift */; };
 		379381694A45D6C9EE862E6E /* Connection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 749835E32FE7994C65C32331 /* Connection.swift */; };
 		37C8613F8E1EB786DEB9D151 /* BackupTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F5D72DA661D7AE0CA8AD585 /* BackupTest.swift */; };
@@ -164,6 +167,7 @@
 		56CCE99892B973A500D382BB /* Async.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11735F2EC658D8388D53CF18 /* Async.swift */; };
 		571B6F8ABC50CC0A7E011AAD /* CodeLinkViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D65CF814E7EC324764C4832 /* CodeLinkViews.swift */; };
 		5740D2B5E7302FAAF95D4308 /* UnsyncedViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4F88570140092BFFEA786CF /* UnsyncedViews.swift */; };
+		57551A03F79E34AA2ECCC1A3 /* IrohTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 116DF6088E29CAD616E99E8D /* IrohTest.swift */; };
 		57A6596018AFF636FB6B40E2 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 216951910C9A138ABC426928 /* PrivacyInfo.xcprivacy */; };
 		5849D1FC8AF650A0F4CCB01F /* HealthModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B0227D6631B268EAC9D150D /* HealthModel.swift */; };
 		58BC32B7CADAEA233444832F /* AutoSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86508F173AE0BDF0021D9F99 /* AutoSync.swift */; };
@@ -235,6 +239,7 @@
 		819D6F5C748FAAFE9AD6CD25 /* BreachCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8A71CF563B34B9EB8749654 /* BreachCheck.swift */; };
 		81A1D1FAEC0367CE75D53BA8 /* WifiScan.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC523C768DFD9686458BDDCE /* WifiScan.swift */; };
 		824BF8BF18807043AB790D99 /* UnsyncedReminder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 003CED1E3C869000B34F51AA /* UnsyncedReminder.swift */; };
+		839AF507235A53E16E612333 /* Iroh.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EF0F1AA64229A8ABF707FB0 /* Iroh.swift */; };
 		83CECADDEFC8793F42D7B510 /* ImportViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0D6B4C2F61B9DFF692B3623 /* ImportViews.swift */; };
 		84756E6B51B2BBCB0BF964A2 /* EmergencyKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8DA2FA04A7B30D53AD4AF39 /* EmergencyKey.swift */; };
 		8547401FFE56C364658660EE /* QRScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07EDE915555D1BB3D4FE4028 /* QRScanner.swift */; };
@@ -246,6 +251,7 @@
 		8844612CB4A7B82AD6F8F1BB /* PasskeyList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 478A22B6618593AE41ABF691 /* PasskeyList.swift */; };
 		88A224AB5BCFFAA942CF9500 /* Setup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A0B0B395D905E714F84483F /* Setup.swift */; };
 		89F77FC096EE5099B7FE00AE /* Backup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9056132F634BC4F09FFF1868 /* Backup.swift */; };
+		8A2843DD74098265844C5B06 /* Iroh.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EF0F1AA64229A8ABF707FB0 /* Iroh.swift */; };
 		8AD4EC417546BEB3E0102679 /* Tailnet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84759164776D0237C52DD62C /* Tailnet.swift */; };
 		8B89D84B3B0BC63B023D81D7 /* ImportViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0D6B4C2F61B9DFF692B3623 /* ImportViews.swift */; };
 		8C2AB7CC1AAC28EFE13A8300 /* vulti_ffi.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA2698C68B0043FB0D0D1F2E /* vulti_ffi.swift */; };
@@ -283,7 +289,9 @@
 		9AE0C938A46E7A6EEBA97DEA /* VaultSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 875DC79F6B345FA98B43ACB5 /* VaultSession.swift */; };
 		9AEDD242FD1E34D75E349E2C /* Link.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1219CA35B50923D25714B43 /* Link.swift */; };
 		9B0C09434EB2A58FA1F6BBA9 /* SshAgent.swift in Sources */ = {isa = PBXBuildFile; fileRef = E77BF1D6BE6EA79C89C9A10C /* SshAgent.swift */; };
+		9BCD9B6A82357AEF79C5730D /* Network.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B6A0A5A9ECDCA3D17D69AB2A /* Network.framework */; };
 		9BD6478C831A1DECA0428219 /* Tailnet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84759164776D0237C52DD62C /* Tailnet.swift */; };
+		9DC5B4632A60FB52F4956C26 /* Iroh.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EF0F1AA64229A8ABF707FB0 /* Iroh.swift */; };
 		9ED0DDF798F7577EA9D95B9F /* InboxViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4297DE61E3F05C6DBA002AE0 /* InboxViews.swift */; };
 		9F5544C3E4A5A5466E30E294 /* BlobStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73037266F4B27097C6BC851E /* BlobStore.swift */; };
 		A043CBC7F2D555432BE99F61 /* CredentialProviderViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E46B70B012FFB78C9107796D /* CredentialProviderViewController.swift */; };
@@ -296,6 +304,7 @@
 		A358C18DFB2C2141B1C498C8 /* SshAgent.swift in Sources */ = {isa = PBXBuildFile; fileRef = E77BF1D6BE6EA79C89C9A10C /* SshAgent.swift */; };
 		A4A813C0E9CABBC08DF88B1B /* UnlockedDevice.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7C3FBA2576366A5EFF9A33C /* UnlockedDevice.swift */; };
 		A558EF52245842876C37C4D9 /* UnlockedDevice.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7C3FBA2576366A5EFF9A33C /* UnlockedDevice.swift */; };
+		A56438BE0C7F1D68B5CDD393 /* Network.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B6A0A5A9ECDCA3D17D69AB2A /* Network.framework */; };
 		A6EF00A31378B398207B447B /* MacShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31F234471BF447B188453951 /* MacShared.swift */; };
 		A760AE4FF080197542E81BF0 /* DropSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32F969D89C36F818E940CED2 /* DropSession.swift */; };
 		A81C7D7DE8799C2820797067 /* Storage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 639816943A1F769C29040007 /* Storage.swift */; };
@@ -322,6 +331,7 @@
 		B1789EFC0B9F8842619B4B22 /* CodeAsks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80E84802F51B25BFD1A30AFC /* CodeAsks.swift */; };
 		B1D9513A497A6F178A1D6425 /* BrowserExtensionViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A104509AC1CAA174C4DAC407 /* BrowserExtensionViews.swift */; };
 		B2D35F0AF7567D216949CCEF /* VaultOps.swift in Sources */ = {isa = PBXBuildFile; fileRef = B86D0FC8B471E2DEEDA54770 /* VaultOps.swift */; };
+		B39CD2E9EE682D352C073774 /* Iroh.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EF0F1AA64229A8ABF707FB0 /* Iroh.swift */; };
 		B46264FAE68CFEAF98CC8DD3 /* EmergencyKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8DA2FA04A7B30D53AD4AF39 /* EmergencyKey.swift */; };
 		B4B199D63EE8A8F0DD24CAC3 /* BrowserService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 578A31EABB104605206B7B70 /* BrowserService.swift */; };
 		B5218E77B514089701BB2747 /* EntryList.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA5EB5C8B7B55ADE91A52C10 /* EntryList.swift */; };
@@ -331,6 +341,7 @@
 		B6059EF2C67235A202543CB9 /* Storage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 639816943A1F769C29040007 /* Storage.swift */; };
 		B609429E132D392144BB3D30 /* Backup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9056132F634BC4F09FFF1868 /* Backup.swift */; };
 		B60B4E32027B60DE8E5734E0 /* VultiMacAutoFill.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 4BE41FE989E10F14D0926E33 /* VultiMacAutoFill.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		B7A3B3B23AA2CADAC939ADD4 /* SystemConfiguration.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1BDE643C40135BC41DAAD54B /* SystemConfiguration.framework */; };
 		B7E39AD3DFF46FFFD034B532 /* VultiShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 4A004C6F2848C99B05E605B8 /* VultiShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		B83B8E0D8DE1576CA3AC4523 /* Backup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9056132F634BC4F09FFF1868 /* Backup.swift */; };
 		B89187F7DA880F929D206694 /* CodeAsks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80E84802F51B25BFD1A30AFC /* CodeAsks.swift */; };
@@ -386,6 +397,7 @@
 		D354346C7591D5B0AB39C558 /* BlobStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73037266F4B27097C6BC851E /* BlobStore.swift */; };
 		D360BAC3B496048C5F94D25E /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 66CE2C5B1C478CC17C1559DB /* Assets.xcassets */; };
 		D382DB73CDC711D3F3EDC904 /* AddDevice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21C46CA2CAA3C0BB9BEE74BE /* AddDevice.swift */; };
+		D42573574F3DC9C530F50051 /* Iroh.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EF0F1AA64229A8ABF707FB0 /* Iroh.swift */; };
 		D481CE599E4FA25E0D9228EC /* PasskeyList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 478A22B6618593AE41ABF691 /* PasskeyList.swift */; };
 		D5B2426F4DA93D47EEA6AEEC /* IdScanTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3B98DC846AD46D81BEEAFA4 /* IdScanTest.swift */; };
 		D5EE110022A757C8FFD55383 /* VaultViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD99D93BF357D02A12DE942C /* VaultViews.swift */; };
@@ -441,6 +453,7 @@
 		EED46A5C708144BC8677C0D0 /* UnlockTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DB1D09A29013D72A0293818 /* UnlockTest.swift */; };
 		EF03D0B801CC0A4C62727E38 /* MacShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31F234471BF447B188453951 /* MacShared.swift */; };
 		F03D1651A71FFCAF2B74D161 /* CodeAsks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80E84802F51B25BFD1A30AFC /* CodeAsks.swift */; };
+		F07A5EF6585C7AF7F05D4880 /* SystemConfiguration.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1BDE643C40135BC41DAAD54B /* SystemConfiguration.framework */; };
 		F135D5A886E8E856A2880BE7 /* ShareSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8737E4D123DDBD4B3F50ACFA /* ShareSession.swift */; };
 		F181DD7D753EE54658ED5480 /* EmergencyKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8DA2FA04A7B30D53AD4AF39 /* EmergencyKey.swift */; };
 		F1E5FAC9934CC21DEED2006F /* Wire.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B0E18F89EC0C5AF39365030 /* Wire.swift */; };
@@ -557,6 +570,7 @@
 		0AAD16B1F1E8633979929423 /* JoinStepsTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JoinStepsTest.swift; sourceTree = "<group>"; };
 		0B0227D6631B268EAC9D150D /* HealthModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthModel.swift; sourceTree = "<group>"; };
 		0C28A764918BD151AB26F7A6 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		116DF6088E29CAD616E99E8D /* IrohTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IrohTest.swift; sourceTree = "<group>"; };
 		11735F2EC658D8388D53CF18 /* Async.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Async.swift; sourceTree = "<group>"; };
 		1242DAAE1D601A59719C98EA /* FillTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FillTest.swift; sourceTree = "<group>"; };
 		13272E7244CB40BB1A09863F /* QRScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRScanner.swift; sourceTree = "<group>"; };
@@ -566,9 +580,11 @@
 		195B0AEF748D2E675DB0902E /* QuickTier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickTier.swift; sourceTree = "<group>"; };
 		1972F4CC9B3F149B0529C6C7 /* SshAgentTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SshAgentTest.swift; sourceTree = "<group>"; };
 		1AECAA4A9A05589794C20531 /* ItemsTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ItemsTest.swift; sourceTree = "<group>"; };
+		1BDE643C40135BC41DAAD54B /* SystemConfiguration.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SystemConfiguration.framework; path = System/Library/Frameworks/SystemConfiguration.framework; sourceTree = SDKROOT; };
 		1CCDB9EFD5B9DAFD914999A7 /* ShareTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareTest.swift; sourceTree = "<group>"; };
 		1DA1426943B40FE8339A7B9F /* CredentialExchange.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CredentialExchange.swift; sourceTree = "<group>"; };
 		1E0C52ACB998F691AA44DD7B /* ListTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListTest.swift; sourceTree = "<group>"; };
+		1EF0F1AA64229A8ABF707FB0 /* Iroh.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Iroh.swift; sourceTree = "<group>"; };
 		1FA227AD9B41A03B30ECF1FF /* PhotoViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoViews.swift; sourceTree = "<group>"; };
 		1FB62F022F0E8A2FD69D8900 /* LockedInbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LockedInbox.swift; sourceTree = "<group>"; };
 		216951910C9A138ABC426928 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -658,6 +674,7 @@
 		ADD3E6B18277AF079FA2DF94 /* VultiNativeHost */ = {isa = PBXFileReference; includeInIndex = 0; path = VultiNativeHost; sourceTree = BUILT_PRODUCTS_DIR; };
 		AE7D3064D81122F9779BFC4C /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		B4F88570140092BFFEA786CF /* UnsyncedViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnsyncedViews.swift; sourceTree = "<group>"; };
+		B6A0A5A9ECDCA3D17D69AB2A /* Network.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Network.framework; path = System/Library/Frameworks/Network.framework; sourceTree = SDKROOT; };
 		B712C5880133CA9167EE5DD2 /* ActivityTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityTest.swift; sourceTree = "<group>"; };
 		B7C3FBA2576366A5EFF9A33C /* UnlockedDevice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnlockedDevice.swift; sourceTree = "<group>"; };
 		B86D0FC8B471E2DEEDA54770 /* VaultOps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultOps.swift; sourceTree = "<group>"; };
@@ -703,7 +720,7 @@
 		FAA7E8350A9CF236BF2B2093 /* HealthTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthTest.swift; sourceTree = "<group>"; };
 		FB97C666B272F95947D5CC07 /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
 		FBA89FA5210A77DD21C990E2 /* EmergencyModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmergencyModel.swift; sourceTree = "<group>"; };
-		"TEMP_5B3CC161-CF88-4601-B220-E854731DA757" /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
+		"TEMP_2D1CDA18-459E-4718-9B0D-A067FBA1712F" /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -715,6 +732,8 @@
 				E9C9ABBBBF1987C1B58391ED /* Security.framework in Frameworks */,
 				051B881F32449F07D953F470 /* CoreFoundation.framework in Frameworks */,
 				9402C4E69A0F138B4E8D9249 /* libresolv.tbd in Frameworks */,
+				F07A5EF6585C7AF7F05D4880 /* SystemConfiguration.framework in Frameworks */,
+				36704FBA138C65FCAC6D1FF7 /* Network.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -735,6 +754,8 @@
 				7519EE22F62CEE6E08C455F4 /* Security.framework in Frameworks */,
 				CA2477C654667C8BBD0DDEC6 /* CoreFoundation.framework in Frameworks */,
 				77B1FC361EF21DAADB7F4038 /* libresolv.tbd in Frameworks */,
+				213341784CFD15E122918AFB /* SystemConfiguration.framework in Frameworks */,
+				9BCD9B6A82357AEF79C5730D /* Network.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -746,6 +767,8 @@
 				E44E0963E105B8490D6194EB /* Security.framework in Frameworks */,
 				981AA222D6BECB677F8AF6AD /* CoreFoundation.framework in Frameworks */,
 				030C4426EEA05E81C0BBDC5C /* libresolv.tbd in Frameworks */,
+				B7A3B3B23AA2CADAC939ADD4 /* SystemConfiguration.framework in Frameworks */,
+				A56438BE0C7F1D68B5CDD393 /* Network.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -912,6 +935,7 @@
 				D3B98DC846AD46D81BEEAFA4 /* IdScanTest.swift */,
 				EAB16F958FBDA9F9A9A1D353 /* ImportTest.swift */,
 				94C37FCFF9301B253ABDD7AC /* InteropTest.swift */,
+				116DF6088E29CAD616E99E8D /* IrohTest.swift */,
 				1AECAA4A9A05589794C20531 /* ItemsTest.swift */,
 				0AAD16B1F1E8633979929423 /* JoinStepsTest.swift */,
 				1E0C52ACB998F691AA44DD7B /* ListTest.swift */,
@@ -964,6 +988,7 @@
 				85883D1D47E66B910EE9E57E /* HostLocator.swift */,
 				575152957985BF796763DC9F /* HostServer.swift */,
 				58230F6F14A65C3565E28028 /* Inbox.swift */,
+				1EF0F1AA64229A8ABF707FB0 /* Iroh.swift */,
 				AD9D1B447CCA0430F503934E /* Items.swift */,
 				7FDFB15F489398988AEFD1EB /* ItemScan.swift */,
 				A0772126D2DDC9E7769EC62C /* JoinProgress.swift */,
@@ -1065,17 +1090,19 @@
 				93D5F8138294861BD211201E /* AuthenticationServices.framework */,
 				BE75F75ED88CE32DCD88AFB4 /* CoreFoundation.framework */,
 				4E20364223BE446220E7B9CC /* libresolv.tbd */,
+				B6A0A5A9ECDCA3D17D69AB2A /* Network.framework */,
 				DEB9EE75E87B62490B798138 /* SafariServices.framework */,
 				A29ABE28E3C106C1864240A0 /* Security.framework */,
+				1BDE643C40135BC41DAAD54B /* SystemConfiguration.framework */,
 				DA40A1D6A6D6A79E0E3C497A /* VultiFFI.xcframework */,
 			);
 			name = Frameworks;
 			sourceTree = "<group>";
 		};
-		"TEMP_D49DB44A-EBD6-4B42-8126-B945CD9F0CD1" /* apple */ = {
+		"TEMP_852E5A66-16F5-4080-A243-C5BF99D6837D" /* apple */ = {
 			isa = PBXGroup;
 			children = (
-				"TEMP_5B3CC161-CF88-4601-B220-E854731DA757" /* Signing.xcconfig */,
+				"TEMP_2D1CDA18-459E-4718-9B0D-A067FBA1712F" /* Signing.xcconfig */,
 			);
 			path = apple;
 			sourceTree = "<group>";
@@ -1467,6 +1494,8 @@
 				BAAA3E079D1F5E3E1BEF0EC6 /* ImportTest.swift in Sources */,
 				3AA813D07FD127361FDCC399 /* Inbox.swift in Sources */,
 				E58683ED8D5B1ADBFC8E8743 /* InteropTest.swift in Sources */,
+				299390CC9C653BB1EE675C2F /* Iroh.swift in Sources */,
+				57551A03F79E34AA2ECCC1A3 /* IrohTest.swift in Sources */,
 				71B4BF9533D153C9C06B8690 /* ItemScan.swift in Sources */,
 				DBC686F0CCC3046BB49C8538 /* Items.swift in Sources */,
 				7AC2962A7E5285C3F922E350 /* ItemsTest.swift in Sources */,
@@ -1562,6 +1591,7 @@
 				8B89D84B3B0BC63B023D81D7 /* ImportViews.swift in Sources */,
 				86F7A5B6313437E7DBD024B6 /* Inbox.swift in Sources */,
 				9ED0DDF798F7577EA9D95B9F /* InboxViews.swift in Sources */,
+				8A2843DD74098265844C5B06 /* Iroh.swift in Sources */,
 				6FD97F4B03FD4A6AC8B4E46F /* ItemScan.swift in Sources */,
 				50D08EC293BAD8BA78A6B511 /* ItemViews.swift in Sources */,
 				2C18749C2118F0605723498E /* Items.swift in Sources */,
@@ -1635,6 +1665,7 @@
 				F9BBE93DAEE64CA744FB79BC /* HostLocator.swift in Sources */,
 				F798C039CF66DD112D6BA573 /* HostServer.swift in Sources */,
 				7FED321DDBDEC30DE26FCD69 /* Inbox.swift in Sources */,
+				9DC5B4632A60FB52F4956C26 /* Iroh.swift in Sources */,
 				76C1F99430643633C06F431D /* ItemScan.swift in Sources */,
 				A2C44BA7A3B392AEC6A77E4E /* Items.swift in Sources */,
 				601E303EE67A9B1E0801A1A4 /* JoinProgress.swift in Sources */,
@@ -1707,6 +1738,7 @@
 				AA963B9522C0DD5132F673D8 /* HostLocator.swift in Sources */,
 				5043CC354FFEAC6A7C6C06BE /* HostServer.swift in Sources */,
 				551193957DD1BBEA706137B5 /* Inbox.swift in Sources */,
+				D42573574F3DC9C530F50051 /* Iroh.swift in Sources */,
 				4C9058EE19455B9FA2865966 /* ItemScan.swift in Sources */,
 				8D6519F9071579FAFAE17902 /* Items.swift in Sources */,
 				BD99DDB6FEC0E643A49E5655 /* JoinProgress.swift in Sources */,
@@ -1786,6 +1818,7 @@
 				83CECADDEFC8793F42D7B510 /* ImportViews.swift in Sources */,
 				470B73169E1C3BCAC5571BA0 /* Inbox.swift in Sources */,
 				0D11BE997E0C2A2C9A0A72B0 /* InboxViews.swift in Sources */,
+				839AF507235A53E16E612333 /* Iroh.swift in Sources */,
 				F6F2DE2866D806B022950E21 /* ItemScan.swift in Sources */,
 				EE32B5F7E067F4722E617E32 /* ItemViews.swift in Sources */,
 				B8B4E7987CB25FEF7EB95B42 /* Items.swift in Sources */,
@@ -1858,6 +1891,7 @@
 				6C166D3B65AB361EED3666AC /* HostLocator.swift in Sources */,
 				ECB37BB1740959A9A396DC9B /* HostServer.swift in Sources */,
 				904A9E7FE4AD24CB91212239 /* Inbox.swift in Sources */,
+				B39CD2E9EE682D352C073774 /* Iroh.swift in Sources */,
 				E239760607E1B4E9D45074E4 /* ItemScan.swift in Sources */,
 				407C693B1CF4A8D3A589BB09 /* Items.swift in Sources */,
 				E9C53D7A3678209178E2ED33 /* JoinProgress.swift in Sources */,
@@ -2053,7 +2087,7 @@
 		};
 		3A16D7EBB2A71D89182318EA /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_5B3CC161-CF88-4601-B220-E854731DA757" /* Signing.xcconfig */;
+			baseConfigurationReference = "TEMP_2D1CDA18-459E-4718-9B0D-A067FBA1712F" /* Signing.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -2201,15 +2235,15 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64";
-				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64_x86_64-simulator";
-				"OTHER_LDFLAGS[sdk=iphoneos*]" = "$(inherited) -ltailcat_ios";
-				"OTHER_LDFLAGS[sdk=iphonesimulator*]" = "$(inherited) -ltailcat_iossim";
+				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64 $(PROJECT_DIR)/../bindings/ios/CVultiNet/ios";
+				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64_x86_64-simulator $(PROJECT_DIR)/../bindings/ios/CVultiNet/ios-simulator";
+				"OTHER_LDFLAGS[sdk=iphoneos*]" = "$(inherited) -ltailcat_ios -lvulti_net";
+				"OTHER_LDFLAGS[sdk=iphonesimulator*]" = "$(inherited) -ltailcat_iossim -lvulti_net";
 				PRODUCT_BUNDLE_IDENTIFIER = org.vulti.phone;
 				PRODUCT_NAME = VultiPhone;
 				SDKROOT = iphoneos;
-				"SWIFT_INCLUDE_PATHS[sdk=iphoneos*]" = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64/Headers";
-				"SWIFT_INCLUDE_PATHS[sdk=iphonesimulator*]" = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64_x86_64-simulator/Headers";
+				"SWIFT_INCLUDE_PATHS[sdk=iphoneos*]" = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64/Headers $(PROJECT_DIR)/../bindings/ios/CVultiNet/ios/Headers";
+				"SWIFT_INCLUDE_PATHS[sdk=iphonesimulator*]" = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64_x86_64-simulator/Headers $(PROJECT_DIR)/../bindings/ios/CVultiNet/ios-simulator/Headers";
 				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Debug;
@@ -2228,18 +2262,18 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				LIBRARY_SEARCH_PATHS = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64";
-				OTHER_LDFLAGS = "$(inherited) -ltailcat_macos";
+				LIBRARY_SEARCH_PATHS = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64 $(PROJECT_DIR)/../bindings/ios/CVultiNet/macos";
+				OTHER_LDFLAGS = "$(inherited) -ltailcat_macos -lvulti_net";
 				PRODUCT_BUNDLE_IDENTIFIER = org.vulti.harness;
 				PRODUCT_NAME = VultiHarness;
 				SDKROOT = macosx;
-				SWIFT_INCLUDE_PATHS = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64/Headers";
+				SWIFT_INCLUDE_PATHS = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64/Headers $(PROJECT_DIR)/../bindings/ios/CVultiNet/macos/Headers";
 			};
 			name = Release;
 		};
 		81C5E8B40BA23C221F5F35AC /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_5B3CC161-CF88-4601-B220-E854731DA757" /* Signing.xcconfig */;
+			baseConfigurationReference = "TEMP_2D1CDA18-459E-4718-9B0D-A067FBA1712F" /* Signing.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -2340,12 +2374,12 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				LIBRARY_SEARCH_PATHS = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64";
-				OTHER_LDFLAGS = "$(inherited) -ltailcat_macos";
+				LIBRARY_SEARCH_PATHS = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64 $(PROJECT_DIR)/../bindings/ios/CVultiNet/macos";
+				OTHER_LDFLAGS = "$(inherited) -ltailcat_macos -lvulti_net";
 				PRODUCT_BUNDLE_IDENTIFIER = org.vulti.mac;
 				PRODUCT_NAME = Vulti;
 				SDKROOT = macosx;
-				SWIFT_INCLUDE_PATHS = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64/Headers";
+				SWIFT_INCLUDE_PATHS = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64/Headers $(PROJECT_DIR)/../bindings/ios/CVultiNet/macos/Headers";
 			};
 			name = Debug;
 		};
@@ -2368,12 +2402,12 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				LIBRARY_SEARCH_PATHS = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64";
-				OTHER_LDFLAGS = "$(inherited) -ltailcat_macos";
+				LIBRARY_SEARCH_PATHS = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64 $(PROJECT_DIR)/../bindings/ios/CVultiNet/macos";
+				OTHER_LDFLAGS = "$(inherited) -ltailcat_macos -lvulti_net";
 				PRODUCT_BUNDLE_IDENTIFIER = org.vulti.mac;
 				PRODUCT_NAME = Vulti;
 				SDKROOT = macosx;
-				SWIFT_INCLUDE_PATHS = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64/Headers";
+				SWIFT_INCLUDE_PATHS = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64/Headers $(PROJECT_DIR)/../bindings/ios/CVultiNet/macos/Headers";
 			};
 			name = Release;
 		};
@@ -2432,15 +2466,15 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64";
-				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64_x86_64-simulator";
-				"OTHER_LDFLAGS[sdk=iphoneos*]" = "$(inherited) -ltailcat_ios";
-				"OTHER_LDFLAGS[sdk=iphonesimulator*]" = "$(inherited) -ltailcat_iossim";
+				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64 $(PROJECT_DIR)/../bindings/ios/CVultiNet/ios";
+				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64_x86_64-simulator $(PROJECT_DIR)/../bindings/ios/CVultiNet/ios-simulator";
+				"OTHER_LDFLAGS[sdk=iphoneos*]" = "$(inherited) -ltailcat_ios -lvulti_net";
+				"OTHER_LDFLAGS[sdk=iphonesimulator*]" = "$(inherited) -ltailcat_iossim -lvulti_net";
 				PRODUCT_BUNDLE_IDENTIFIER = org.vulti.phone;
 				PRODUCT_NAME = VultiPhone;
 				SDKROOT = iphoneos;
-				"SWIFT_INCLUDE_PATHS[sdk=iphoneos*]" = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64/Headers";
-				"SWIFT_INCLUDE_PATHS[sdk=iphonesimulator*]" = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64_x86_64-simulator/Headers";
+				"SWIFT_INCLUDE_PATHS[sdk=iphoneos*]" = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64/Headers $(PROJECT_DIR)/../bindings/ios/CVultiNet/ios/Headers";
+				"SWIFT_INCLUDE_PATHS[sdk=iphonesimulator*]" = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64_x86_64-simulator/Headers $(PROJECT_DIR)/../bindings/ios/CVultiNet/ios-simulator/Headers";
 				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Release;
@@ -2478,12 +2512,12 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				LIBRARY_SEARCH_PATHS = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64";
-				OTHER_LDFLAGS = "$(inherited) -ltailcat_macos";
+				LIBRARY_SEARCH_PATHS = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64 $(PROJECT_DIR)/../bindings/ios/CVultiNet/macos";
+				OTHER_LDFLAGS = "$(inherited) -ltailcat_macos -lvulti_net";
 				PRODUCT_BUNDLE_IDENTIFIER = org.vulti.harness;
 				PRODUCT_NAME = VultiHarness;
 				SDKROOT = macosx;
-				SWIFT_INCLUDE_PATHS = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64/Headers";
+				SWIFT_INCLUDE_PATHS = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64/Headers $(PROJECT_DIR)/../bindings/ios/CVultiNet/macos/Headers";
 			};
 			name = Debug;
 		};

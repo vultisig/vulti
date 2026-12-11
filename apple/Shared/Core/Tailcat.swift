@@ -16,6 +16,9 @@ import Network
 #if canImport(CTailcat)
 import CTailcat
 #endif
+#if canImport(CVultiNet)
+import CVultiNet
+#endif
 
 enum Tailcat {
     /// Inside the tunnel: QR sessions (the guest speaks first, `hello`).
@@ -121,9 +124,11 @@ enum Tailcat {
         #endif
     }
 
-    /// A received `tc`: a string of 1 to 600 characters starting `tc`, else nil.
+    /// A received `tc`: a string of 1 to 600 characters starting `tc`
+    /// (or, in a build with iroh on trial, `vn`: Iroh.swift), else nil.
     static func address(_ any: Any?) -> String? {
-        guard let s = any as? String, (1...600).contains(s.utf8.count), s.hasPrefix("tc") else { return nil }
+        guard let s = any as? String, (1...600).contains(s.utf8.count),
+              s.hasPrefix("tc") || (Iroh.isLinked && Iroh.isAddress(s)) else { return nil }
         return s
     }
 
@@ -297,15 +302,34 @@ final class TailcatNode: @unchecked Sendable {
     private var listeners: [UInt64] = []
     /// Tests: refuse every dial (as if the library failed).
     var disabled = false
+    /// This device uses iroh (Iroh.swift) and tailcat: it listens on each
+    /// one that is on, and dials through each. Both, unless the trial's
+    /// switch (or a test) turns one off.
+    let iroh: Bool
+    let tailcat: Bool
+    /// The tailcat server's own address and the iroh endpoint's; `_address`
+    /// is the one given out, made of both (`Iroh.join`).
+    private var _tc: String?
+    private var _vn: String?
+    private var irohStarting = false
+    #if canImport(CVultiNet)
+    private var endpoint: IrohEndpoint?
+    private var irohAccepting = false
+    #endif
 
-    init(secrets: SecretStore, account: String = "tailcat.identity") {
+    init(secrets: SecretStore, account: String = "tailcat.identity", iroh: Bool = Iroh.enabled, tailcat: Bool = true) {
         self.secrets = secrets
         self.account = account
+        self.iroh = iroh && Iroh.isLinked
+        self.tailcat = tailcat && Tailcat.isLinked
     }
 
     /// This device's address once its server has started, else nil.
     /// A secret from other people: never logged or shown.
-    var address: String? { lock.withLock { disabled ? nil : _address } }
+    var address: String? {
+        refreshIrohAddress()
+        return lock.withLock { disabled ? nil : _address }
+    }
 
     /// When this device started using `address` (Unix seconds), its
     /// `tc_at`; 0 with no address.
@@ -315,13 +339,118 @@ final class TailcatNode: @unchecked Sendable {
     /// one (another relay region), so the newer address wins wherever the
     /// other devices pass it on.
     private func stamp(_ address: String) -> Int64 {
-        guard var j = identity() else { return 0 }
+        // Beside the tailcat identity when there is one, else the iroh one.
+        let withTailcat = tailcat
+        guard var j = withTailcat ? identity() : irohIdentity() else { return 0 }
         if j["address"] as? String == address, let t = (j["address_at"] as? NSNumber)?.int64Value, t > 0 { return t }
         let now = Int64(Date().timeIntervalSince1970)
         j["address"] = address
         j["address_at"] = Int(now)
-        if let d = try? Wire.json(j) { try? secrets.set(account, d) }
+        if let d = try? Wire.json(j) { try? secrets.set(withTailcat ? account : irohAccount, d) }
         return now
+    }
+
+    /// Gives out the address made of whichever of the two this device has
+    /// now, stamped when it is a new one.
+    private func publish() {
+        let (tc, vn, was) = lock.withLock { (_tc, _vn, _address) }
+        let now = Iroh.join(tailcat: tc, iroh: vn)
+        guard now != was else { return }
+        let at = now.map { stamp($0) } ?? 0
+        lock.withLock {
+            guard _tc == tc, _vn == vn else { return }
+            _address = now
+            _addressAt = at
+        }
+    }
+
+    // MARK: iroh (on trial: Iroh.swift)
+
+    private var irohAccount: String { account + ".iroh" }
+
+    /// The iroh identity: a 32-byte key made once and kept, like the
+    /// tailcat one, with the app's own secrets on this device.
+    private func irohIdentity() -> JSON? {
+        if let d = secrets.get(irohAccount), let j = try? Wire.parse(d), let k = j["key"] as? String,
+           Data(base64Encoded: k)?.count == 32 {
+            return j
+        }
+        #if canImport(CVultiNet)
+        let kept: JSON = ["key": IrohEndpoint.newKey().base64EncodedString()]
+        do { try secrets.set(irohAccount, try Wire.json(kept)) } catch { return nil }
+        return kept
+        #else
+        return nil
+        #endif
+    }
+
+    #if canImport(CVultiNet)
+    /// This device's iroh endpoint, made at the first need (its start as
+    /// a host, or a dial to an iroh address). Blocks briefly the first time.
+    private func irohEndpoint() -> IrohEndpoint? {
+        if let e = lock.withLock({ endpoint }) { return e }
+        guard let k = irohIdentity()?["key"] as? String, let key = Data(base64Encoded: k),
+              let made = IrohEndpoint(key: key) else { return nil }
+        return lock.withLock {
+            if let e = endpoint { made.close(); return e }
+            endpoint = made
+            return made
+        }
+    }
+    #endif
+
+    /// Starts the iroh endpoint if it has no address yet (one attempt at
+    /// a time), and gives the new address out.
+    private func startIroh() async {
+        #if canImport(CVultiNet)
+        let go: Bool = lock.withLock {
+            guard iroh, !disabled, _vn == nil, !irohStarting else { return false }
+            irohStarting = true
+            return true
+        }
+        guard go else { return }
+        defer { lock.withLock { irohStarting = false } }
+        let started: (IrohEndpoint, String)? = await Iroh.blocking { [self] in
+            guard let e = irohEndpoint(), let a = e.address(wait: Iroh.startWait) else { return nil }
+            return (e, a)
+        }
+        guard let (e, address) = started, Tailcat.address(address) != nil else {
+            Log.net("iroh: no address (no relay answered)")
+            return
+        }
+        let accept: Bool = lock.withLock {
+            _vn = address
+            defer { irohAccepting = true }
+            return !irohAccepting
+        }
+        Log.net("iroh: started")
+        if accept {
+            e.acceptLoop(kind: UInt8(VN_KIND_QR)) { [weak self] conn in self?.acceptedQR(conn) ?? conn.close() }
+            e.acceptLoop(kind: UInt8(VN_KIND_SYNC)) { [weak self] conn in self?.acceptedSync(conn) ?? conn.close() }
+        }
+        publish()
+        #endif
+    }
+
+    /// An iroh address names the device's relay, and the device moves to
+    /// another when its network does: the address is read again whenever
+    /// it is asked for, and a new one is stamped now so that it wins.
+    private func refreshIrohAddress() {
+        #if canImport(CVultiNet)
+        guard iroh, let (e, was) = lock.withLock({ endpoint.flatMap { e in _vn.map { (e, $0) } } }),
+              let now = e.address(wait: 0), now != was, Tailcat.address(now) != nil else { return }
+        lock.withLock { if _vn == was { _vn = now } }
+        Log.net("iroh: the relay changed, and the address with it")
+        publish()
+        #endif
+    }
+
+    /// The app is in front again or the network changed: iroh checks its
+    /// sockets and relay at once. Nothing for tailcat.
+    func networkChanged() {
+        #if canImport(CVultiNet)
+        lock.withLock { endpoint }?.networkChanged()
+        #endif
     }
 
     // MARK: identity
@@ -362,7 +491,9 @@ final class TailcatNode: @unchecked Sendable {
     func start() async -> String? {
         let task: Task<String?, Never> = lock.withLock {
             if let s = starting { return s }
-            if let a = _address { return Task { a } }
+            // Up on everything it uses: nothing to start. With one of the
+            // two still missing, that one is tried again.
+            if let a = _address, !tailcat || _tc != nil, !iroh || _vn != nil { return Task { a } }
             let t = Task.detached { [self] in await self.startOnce() }
             starting = t
             return t
@@ -372,7 +503,29 @@ final class TailcatNode: @unchecked Sendable {
         return disabled ? nil : a
     }
 
+    /// Starts whichever of the two is not up, at the same time. tailcat
+    /// is waited for; iroh for `Iroh.extraWait` longer at most (all of its
+    /// own time when tailcat gave nothing), and joins the address when it
+    /// is up later.
     private func startOnce() async -> String? {
+        guard !disabled else { return nil }
+        let irohUp = OneShot<Void>()
+        Task.detached { [self] in
+            await startIroh()
+            irohUp.resolve(())
+        }
+        var tc = lock.withLock { _tc }
+        if tailcat, tc == nil { tc = await startTailcatServer() }
+        if tc == nil {
+            _ = try? await irohUp.wait()
+        } else {
+            _ = try? await withTimeout(Iroh.extraWait) { try await irohUp.wait() }
+        }
+        publish()
+        return lock.withLock { _address }
+    }
+
+    private func startTailcatServer() async -> String? {
         #if canImport(CTailcat)
         guard !disabled, let id = identity() else { return nil }
         // A relay kept from another map (or before the map was noted) is
@@ -451,13 +604,12 @@ final class TailcatNode: @unchecked Sendable {
         } else if keep, let region {
             keepRegion(region)
         }
-        let at = stamp(address)
         lock.withLock {
             server = handle
-            _address = address
-            _addressAt = at
+            _tc = address
             listeners = ls
         }
+        publish()
         Log.net("tailcat: server started")
         acceptLoop(ls[0]) { [weak self] conn in self?.acceptedQR(conn) ?? conn.close() }
         acceptLoop(ls[1]) { [weak self] conn in self?.acceptedSync(conn) ?? conn.close() }
@@ -469,9 +621,16 @@ final class TailcatNode: @unchecked Sendable {
 
     /// Closes the server, its listeners and every connection it accepted.
     func stop() {
+        #if canImport(CVultiNet)
+        let e: IrohEndpoint? = lock.withLock {
+            defer { endpoint = nil; irohAccepting = false; _vn = nil; _address = nil; _addressAt = 0 }
+            return endpoint
+        }
+        e?.close()
+        #endif
         #if canImport(CTailcat)
         let h: UInt64 = lock.withLock {
-            defer { server = 0; _address = nil; listeners = [] }
+            defer { server = 0; _tc = nil; _address = nil; _addressAt = 0; listeners = [] }
             return server
         }
         if h != 0 { TC.closeLater(h) }
@@ -497,7 +656,7 @@ final class TailcatNode: @unchecked Sendable {
         }
         // A port whose kind is not hosted: closed.
         guard !servers().isEmpty, !disabled else { conn.close(); return }
-        HostServer.serve(conn, name: "tailcat", among: servers)
+        HostServer.serve(conn, name: conn.stream.wayName, among: servers)
     }
 
     private func acceptedSync(_ conn: FramedConnection) {
@@ -535,8 +694,118 @@ final class TailcatNode: @unchecked Sendable {
     /// connection). Fails after `timeout` seconds, on cancellation, or at
     /// once without the library.
     func dial(_ address: String, port: UInt16, timeout: Double = Tailcat.dialTimeout) async throws -> FramedConnection {
-        #if canImport(CTailcat)
         guard !disabled, Tailcat.address(address) != nil else { throw ProtocolError.noHub }
+        let parts = Iroh.split(address)
+        let tc = tailcat ? parts.tailcat : nil
+        let vn = iroh ? parts.iroh : nil
+        switch (tc, vn) {
+        case (let tc?, let vn?): return try await race(tailcat: tc, iroh: vn, port: port, timeout: timeout)
+        case (let tc?, nil): return try await dialTailcat(tc, port: port, timeout: timeout)
+        case (nil, let vn?): return try await dialIroh(vn, port: port, timeout: timeout)
+        case (nil, nil): throw ProtocolError.noHub
+        }
+    }
+
+    /// Dials both ways at once: the first to connect is the connection.
+    /// The other is given `Iroh.raceGrace` more seconds, only to be counted
+    /// (`NetTrial`), and closed. Fails when both have failed.
+    private func race(tailcat tc: String, iroh vn: String, port: UInt16, timeout: Double) async throws -> FramedConnection {
+        let started = Date()
+        let first = OneShot<FramedConnection>()
+        let state = RaceState()
+        func run(_ way: NetTrial.Way, _ dial: @escaping @Sendable () async throws -> FramedConnection) -> Task<Void, Never> {
+            Task.detached {
+                do {
+                    let conn = try await dial()
+                    let ms = Int(Date().timeIntervalSince(started) * 1000)
+                    switch state.connected() {
+                    case .first:
+                        Log.net("any network: \(way.rawValue) connected first, \(ms) ms")
+                        NetTrial.count(way, .first)
+                        first.resolve(conn)
+                    case .second:
+                        Log.net("any network: \(way.rawValue) connected too, \(ms) ms")
+                        NetTrial.count(way, .also)
+                        conn.close()
+                    case .unwanted:
+                        conn.close()
+                    }
+                } catch {
+                    switch state.failed() {
+                    case .alone: NetTrial.count(way, .failed)
+                    case .afterWinner(let late): NetTrial.count(way, late ? .late : .failed)
+                    case .both:
+                        NetTrial.count(way, .failed)
+                        first.fail(error)
+                    case .unwanted: break
+                    }
+                }
+            }
+        }
+        let a = run(.tailcat) { [self] in try await dialTailcat(tc, port: port, timeout: timeout) }
+        let b = run(.iroh) { [self] in try await dialIroh(vn, port: port, timeout: timeout) }
+        do {
+            let conn = try await first.wait()
+            Task.detached {
+                try? await Task.sleep(nanoseconds: UInt64(Iroh.raceGrace * 1_000_000_000))
+                state.graceOver()
+                a.cancel()
+                b.cancel()
+            }
+            return conn
+        } catch {
+            // Given up (cancelled, or both failed): nothing more is wanted.
+            state.abandon()
+            a.cancel()
+            b.cancel()
+            first.value?.close()
+            throw error
+        }
+    }
+
+    /// What a race's two dials have come to so far.
+    private final class RaceState: @unchecked Sendable {
+        enum Connected { case first, second, unwanted }
+        enum Failed { case alone, afterWinner(late: Bool), both, unwanted }
+        private let lock = NSLock()
+        private var won = false, lost = false, abandoned = false, grace = true
+        func connected() -> Connected {
+            lock.withLock {
+                if abandoned { return .unwanted }
+                if won { return .second }
+                won = true
+                return .first
+            }
+        }
+        func failed() -> Failed {
+            lock.withLock {
+                if abandoned { return .unwanted }
+                if won { return .afterWinner(late: !grace) }
+                if lost { return .both }
+                lost = true
+                return .alone
+            }
+        }
+        func graceOver() { lock.withLock { grace = false } }
+        func abandon() { lock.withLock { abandoned = true } }
+    }
+
+    private func dialIroh(_ address: String, port: UInt16, timeout: Double) async throws -> FramedConnection {
+        #if canImport(CVultiNet)
+        guard let e = await Iroh.blocking({ [self] in irohEndpoint() }) else { throw ProtocolError.noHub }
+        let kind = UInt8(port == Tailcat.qrPort ? VN_KIND_QR : VN_KIND_SYNC)
+        return try await e.dial(address, kind: kind, timeout: timeout)
+        #else
+        throw ProtocolError.noHub
+        #endif
+    }
+
+    /// The tailcat dial alone. `address` is a tailcat address; one with an
+    /// iroh address inside it is dialed the same (tailcat passes over what
+    /// it does not know), as an app from before iroh does.
+    func dialTailcat(_ address: String, port: UInt16, timeout: Double = Tailcat.dialTimeout) async throws -> FramedConnection {
+        #if canImport(CTailcat)
+        guard !disabled, address.hasPrefix("tc") else { throw ProtocolError.noHub }
         var config: JSON = ["address": address]
         if !Tailcat.derpMapURL.isEmpty { config["derp_map_url"] = Tailcat.derpMapURL }
         let json = String(decoding: try Wire.json(config), as: UTF8.self)
