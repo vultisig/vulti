@@ -32,6 +32,43 @@ extension AppModel {
         return "For your other devices"
     }
 
+    /// Drops the clipboard's text: "Link" for one web address, else "Text". False: nothing dropped.
+    func dropClipboard(to target: DropTarget) async -> Bool {
+        guard let text = Clipboard.text()?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
+            notice = "Nothing to drop: no text on the clipboard."
+            return false
+        }
+        let link = AppModel.isLink(text)
+        return await drop(FileDraft(name: link ? AppModel.dropLink : AppModel.dropText, mime: link ? "text/uri-list" : "text/plain",
+                                    data: Data(text.utf8)), to: target)
+    }
+
+    /// The names a dropped clipboard goes under: such a drop is copied, not opened.
+    nonisolated static let dropText = "Text", dropLink = "Link"
+    nonisolated static let dropTextMax: UInt64 = 256 * 1024
+
+    nonisolated static func isLink(_ text: String) -> Bool {
+        guard !text.contains(where: \.isWhitespace), let u = URL(string: text), let s = u.scheme?.lowercased() else { return false }
+        return (s == "https" || s == "http") && u.host != nil
+    }
+
+    /// A drop that is the clipboard of another device: Copy instead of Open.
+    nonisolated static func isClipDrop(_ f: FileRef) -> Bool {
+        f.size <= dropTextMax && ((f.name == dropText && f.mime == "text/plain") || (f.name == dropLink && f.mime == "text/uri-list"))
+    }
+
+    /// Copy on such a drop: its text goes to this device's clipboard.
+    func copyDrop(_ f: InboxFile) async {
+        do {
+            let data = try await f.hub.data(f.ticket)
+            guard let text = String(data: data, encoding: .utf8) else { throw FileError.notHere }
+            Clipboard.copy(text, secret: true)
+            notice = "Copied"
+        } catch {
+            self.error = FailureText.describe(error)
+        }
+    }
+
     var dropTargets: [DropTarget] {
         var all: [DropTarget] = dropHub != nil ? [.own] : []
         for m in device?.dropMembers ?? [] { all.append(.member(id: m.id, name: m.name)) }
@@ -306,6 +343,25 @@ struct InboxSheet: View {
         if now.files.isEmpty && now.sent.isEmpty {
             empty("square.and.arrow.down", "No files", "Open a file in Vulti on another device and choose Drop. It lands here.")
         }
+        // The clipboard's text, handed over like a file.
+        if let first = model.dropTargets.first {
+            if model.dropTargets.count == 1 {
+                Button { Task { _ = await model.dropClipboard(to: first) } } label: {
+                    Label(first.isOwnDevices ? "Drop clipboard" : "Drop clipboard to \(first.label)", systemImage: "doc.on.clipboard")
+                }
+                .buttonStyle(WordStyle())
+            } else {
+                Menu {
+                    ForEach(model.dropTargets) { t in
+                        Button(t.label, systemImage: t.isOwnDevices ? "laptopcomputer.and.iphone" : "person") {
+                            Task { _ = await model.dropClipboard(to: t) }
+                        }
+                    }
+                } label: { Label("Drop clipboard to…", systemImage: "doc.on.clipboard") }
+                .menuStyle(.button)
+                .buttonStyle(WordStyle())
+            }
+        }
         if !now.files.isEmpty {
             VStack(spacing: 10) {
                 card {
@@ -421,7 +477,9 @@ struct InboxFileRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .layoutPriority(1)
             Group {
-                if here {
+                if here, AppModel.isClipDrop(ref) {
+                    Button("Copy") { Task { await model.copyDrop(file) } }
+                } else if here {
                     Button("Open", action: open)
                 } else if !taking {
                     Button("Get") { taking = true; hub.take(file.id) }

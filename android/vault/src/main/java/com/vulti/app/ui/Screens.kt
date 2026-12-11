@@ -180,7 +180,7 @@ fun VultiApp(
                 is Screen.MemberAsk -> MemberAskScreen(s, a)
                 is Screen.Unsynced -> s.news?.let { NewsScreen(it, a) } ?: UnsyncedScreen(s.list, state.sharedBy, a)
                 is Screen.Inbox -> InboxScreen(s.list, s.files, s.sent, state.dropStates, state.sharedBy, unlocked = state.ready,
-                    canSaveToVault = state.hasOwnVault, a = a)
+                    canSaveToVault = state.hasOwnVault, canDrop = s.canDrop, a = a)
                 is Screen.Incoming -> IncomingScreen(s.names, s.size, s.canSave, s.targets, a)
                 is Screen.AddLocked -> EntryForm(s, null, locked = true, s.site, s.username, s.password, a, scanTotp,
                     // Add on a device with its own vault and shared logins: where to save it.

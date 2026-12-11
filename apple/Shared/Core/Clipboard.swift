@@ -7,6 +7,15 @@ import UIKit
 #endif
 
 enum Clipboard {
+    /// The text on the clipboard, if any (a drop of the clipboard, "Inbox and drops").
+    @MainActor static func text() -> String? {
+        #if os(macOS)
+        return NSPasteboard.general.string(forType: .string)
+        #else
+        return UIPasteboard.general.string
+        #endif
+    }
+
     /// Copies `text`. Secrets leave the clipboard after 60 s where the
     /// platform allows it.
     @MainActor static func copy(_ text: String, secret: Bool) {

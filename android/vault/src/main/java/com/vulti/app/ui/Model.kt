@@ -197,6 +197,10 @@ interface Actions {
     fun dropToVault(id: String) {}
     /** Delete on a drop; one dropped from here goes from the other devices too. */
     fun dropDelete(id: String) {}
+    /** "Drop clipboard" in the Inbox: the clipboard's text, dropped like a file ([text]: what the screen read). */
+    fun dropClipboard(text: String) {}
+    /** Copy on a drop that is another device's clipboard. */
+    fun dropCopy(id: String) {}
     /** Files from another app, "Save to vault". */
     fun incomingSave() {}
     /** Files from another app, "Drop to ...": [target] is one of the screen's. */
@@ -531,7 +535,10 @@ class CodeImportView(
 data class DropState(val have: Boolean, val taking: Boolean, val progress: Float)
 
 /** A drop from another device, its ticket opened: what the Inbox shows. Not a data class: names are never logged. */
-class InboxFile(val id: String, val name: String, val mime: String, val size: Long, val from: String, val atMs: Long)
+class InboxFile(val id: String, val name: String, val mime: String, val size: Long, val from: String, val atMs: Long) {
+    /** Another device's clipboard (Apple's names for it too): Copy, not Save. */
+    val clip: Boolean get() = size <= 256 * 1024 && (name == "Text" && mime == "text/plain" || name == "Link" && mime == "text/uri-list")
+}
 
 /** A drop made here that no other device has taken yet. [to]: a member's or the owner's name; empty: the vault's other devices. */
 class InboxSent(val id: String, val size: Long, val atMs: Long, val to: String)

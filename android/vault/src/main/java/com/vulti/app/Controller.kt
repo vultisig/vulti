@@ -161,7 +161,9 @@ sealed class Screen {
      * The Inbox, after its user check: what waits for the vault ([list]) and
      * the drops from other devices ([files]) and made here ([sent]).
      */
-    class Inbox(val list: UnsyncedList, val files: List<com.vulti.app.ui.InboxFile>, val sent: List<com.vulti.app.ui.InboxSent>) : Screen() {
+    class Inbox(val list: UnsyncedList, val files: List<com.vulti.app.ui.InboxFile>, val sent: List<com.vulti.app.ui.InboxSent>,
+                /** There is a device to drop to: "Drop clipboard" is offered. */
+                val canDrop: Boolean = false) : Screen() {
         override fun toString() = "Inbox"
     }
     /** Files another app shared: Save to vault, or Drop to one of [targets]. [canSave]: none is over the vault's file limit. */
@@ -3899,7 +3901,7 @@ class Controller private constructor(context: Context) {
                     if (d.with.isNotEmpty()) members[d.with] ?: "a member" else if (h === vaults.memberDrops) owner ?: "the owner" else "")
             }
         }.sortedByDescending { it.atMs }
-        return Screen.Inbox(list, files, sent)
+        return Screen.Inbox(list, files, sent, canDrop())
     }
 
     /** A drop came, went or completed while the Inbox is shown: its rows are read again (no new ticket is opened). */
@@ -3982,6 +3984,52 @@ class Controller private constructor(context: Context) {
     }
 
     private fun dropOwnKey(): ByteArray? = try { QuickKey.publicKey() } catch (e: Exception) { null }
+
+    /** Whether there is a device to drop to: the Inbox offers "Drop clipboard". */
+    fun canDrop(): Boolean = dropTargets().isNotEmpty()
+
+    /** The clipboard's text, dropped like a file to the first target: "Link" for one web address, else "Text". */
+    fun dropClipboard(text: String) {
+        val t = text.trim()
+        val target = dropTargets().firstOrNull() ?: return
+        if (t.isEmpty() || screen !is Screen.Inbox) return
+        val link = !t.any { it.isWhitespace() } && (t.startsWith("https://") || t.startsWith("http://")) && t.length > 10
+        val unlocked = vault
+        io.execute {
+            try {
+                val own = dropOwnKey()
+                val bytes = t.toByteArray()
+                val name = if (link) "Link" else "Text"
+                val mime = if (link) "text/uri-list" else "text/plain"
+                when {
+                    target.owner -> vaults.memberDrops!!.drop(bytes, name, mime, deviceName, own)
+                    target.member.isNotEmpty() -> {
+                        val m = unlocked!!.sharedState().members.first { it.id == target.member }
+                        unlocked.dropHub()!!.dropTo(m.id, m.key, bytes.inputStream(), name, mime, deviceName)
+                    }
+                    else -> vaults.drops!!.drop(bytes, name, mime, deviceName, own)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "drop clipboard: ${e::class.java.simpleName}")
+            }
+        }
+    }
+
+    /** Copy on a drop that is another device's clipboard: its text, to [copy] on the main thread. */
+    fun dropCopy(id: String, copy: (String) -> Unit) {
+        val (t, hub) = inboxTickets[id] ?: return
+        if (hub.store.get(id)?.have != true || t.file.size > 256uL * 1024uL) return
+        io.execute {
+            try {
+                val out = java.io.ByteArrayOutputStream()
+                for (i in 0 until uniffi.vulti_ffi.fileChunkCount(t.file.size).toLong()) out.write(hub.store.plain(t, i)!!)
+                val text = String(out.toByteArray(), Charsets.UTF_8)
+                onMain { copy(text) }
+            } catch (e: Exception) {
+                Log.w(TAG, "drop copy: ${e::class.java.simpleName}")
+            }
+        }
+    }
 
     /** Whom a file can be dropped to from here, now. */
     private fun dropTargets(): List<com.vulti.app.ui.DropTarget> {

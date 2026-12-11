@@ -2064,6 +2064,19 @@ locked.
     devices", each phone member by name (unlocked only), or the owner's
     name on a member's phone. After a drop: "Dropped to my other devices.
     It leaves this phone once it is taken."
+  - **Drop clipboard**, on the Drops tab when there is a device to drop to
+    (Apple with several targets: "Drop clipboard to…" with one line each;
+    Android: the first target): the clipboard's text is dropped like a
+    file, named "Link" (`text/uri-list`) when it is one web address, else
+    "Text" (`text/plain`). On the device that takes it the row says
+    **Copy** instead of Open or Save: the text goes to that device's
+    clipboard, as a secret (it leaves after 60 seconds where the platform
+    allows). Nothing on the clipboard: "Nothing to drop: no text on the
+    clipboard." (Apple).
+  - A file over 16 MB (4 GB at most) can only be dropped. Apple's file
+    form then says "Too large for the vault (16 MB at most). It can be
+    dropped." and Save is off; with no device to drop to it is refused as
+    before ("Too large. 16 MB at most").
   - A drop to the vault's own devices needs one of them to have met this
     device since the update (each tells the other its key at the first
     session); until then only Save to vault is offered.

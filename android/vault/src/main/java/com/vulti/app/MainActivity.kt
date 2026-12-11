@@ -461,6 +461,8 @@ class MainActivity : FragmentActivity(), Ui {
         override fun dropToVault(id: String) = c.dropToVault(id)
         override fun dropDelete(id: String) = c.dropDelete(id)
         override fun incomingSave() = c.incomingSave()
+        override fun dropClipboard(text: String) = c.dropClipboard(text)
+        override fun dropCopy(id: String) = c.dropCopy(id) { Clip.copy(this@MainActivity, it, true); feel(Feel.TAP) }
         override fun incomingDrop(target: com.vulti.app.ui.DropTarget) = c.incomingDrop(target)
         override fun saveEntry(id: String?, site: String, username: String, password: String, notes: String, quick: Boolean, totp: Totp?,
                                loginPage: String, secondFactor: uniffi.vulti_ffi.SecondFactor?, label: String?, error: (String) -> Unit) =

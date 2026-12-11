@@ -62,7 +62,8 @@ internal fun InboxButton(count: Int, a: Actions, modifier: Modifier = Modifier) 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun InboxScreen(list: UnsyncedList, files: List<InboxFile>, sent: List<InboxSent>, states: Map<String, DropState>,
-                         sharedBy: String?, unlocked: Boolean, canSaveToVault: Boolean, a: Actions) {
+                         sharedBy: String?, unlocked: Boolean, canSaveToVault: Boolean, canDrop: Boolean, a: Actions) {
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     // Drops first when there is one and nothing waits for the vault.
     var tab by rememberSaveable { mutableIntStateOf(if (list.changes.isEmpty() && (files.isNotEmpty() || sent.isNotEmpty())) 1 else 0) }
     Scaffold(topBar = { TopAppBar(title = { Text("Inbox") }, navigationIcon = { BackArrow(a) }) }) { padding ->
@@ -86,6 +87,8 @@ internal fun InboxScreen(list: UnsyncedList, files: List<InboxFile>, sent: List<
                         Hint("No drops.")
                         Hint("Share a file to Vulti from another app and choose Drop. It shows here on your other devices.")
                     }
+                    // The clipboard's text, handed over like a file.
+                    if (canDrop) Word("Drop clipboard", { clipboard.getText()?.text?.let { a.dropClipboard(it) } })
                     if (files.isNotEmpty()) DropCard {
                         files.forEachIndexed { i, f ->
                             if (i > 0) HorizontalDivider(Modifier.padding(horizontal = Gutter), color = MaterialTheme.colorScheme.outlineVariant)
@@ -132,6 +135,7 @@ private fun DropRow(f: InboxFile, state: DropState?, canSaveToVault: Boolean, a:
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             when {
+                have && f.clip -> TextButton(onClick = { a.dropCopy(f.id) }) { Text("Copy") }
                 have -> TextButton(onClick = { a.dropExport(f.id) }) { Text("Save") }
                 taking -> Text("${((state?.progress ?: 0f) * 100).toInt()}%", style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp))
