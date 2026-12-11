@@ -126,6 +126,17 @@ internal fun SettingsScreen(state: UiState, a: Actions) {
             DecoySection(state, a)
             SectionHeader("Sharing")
             SharingRow(state, a)
+            // On this phone only, and only in a build with iroh (APP-PROTOCOL.md "Over iroh").
+            state.irohTrial?.let { on ->
+                SectionHeader("On trial")
+                ListItem(
+                    headlineContent = { Text("Use iroh as well as tailcat") },
+                    trailingContent = { Switch(checked = on, onCheckedChange = null) },
+                    modifier = Modifier.selectable(selected = on, role = Role.Switch) { a.setIrohTrial(!on) }.padding(horizontal = 8.dp),
+                )
+                Text((state.irohLines + "Between networks, Vulti tries both and uses the first to connect. Close and open Vulti after changing this.").joinToString("\n"),
+                    Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             SectionHeader("This vault")
             ListItem(
                 headlineContent = { Text("Name") },

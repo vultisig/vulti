@@ -119,6 +119,9 @@ val checkNativeLibs by tasks.registering {
         if (missing.isNotEmpty()) throw GradleException(
             "Missing ${missing.joinToString()} in $dir: run scripts/build-android.sh" +
                 (if ("libtailcat.so" in missing) " and scripts/build-tailcat.sh android" else "") + " first.")
+        // On trial: an app without it works over tailcat alone and shows no "On trial" section.
+        if (!File(dir, "libvulti_net.so").isFile) logger.warn(
+            "No libvulti_net.so in $dir: this build has no iroh (scripts/build-vulti-net.sh android).")
     }
 }
 tasks.named("preBuild") { dependsOn(checkNativeLibs) }

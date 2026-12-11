@@ -95,6 +95,10 @@ data class UiState(
     val sharedUpdatedMs: Long = 0,
     /** Settings, "Remind me about unsynced passwords" (this device only). */
     val remindUnsynced: Boolean = true,
+    /** Settings, "Use iroh as well as tailcat" (this device only); null: iroh is not in this build, so nothing is shown. */
+    val irohTrial: Boolean? = null,
+    /** Under that switch: this device's count of which of the two connected first, one line each. */
+    val irohLines: List<String> = emptyList(),
     /** The pill is on "with me": the sites someone shared with this phone. */
     val withMeOnly: Boolean = false,
     /** Those sites, names only; null until loaded. */
@@ -343,6 +347,8 @@ interface Actions {
     fun setAutoLock(minutes: Int)
     /** Settings, "Remind me about unsynced passwords". */
     fun setRemindUnsynced(on: Boolean) {}
+    /** Settings, "Use iroh as well as tailcat". */
+    fun setIrohTrial(on: Boolean) {}
     fun deleteVault()
     /** Settings, Add device: replace a lost device. */
     fun addDevice() {}

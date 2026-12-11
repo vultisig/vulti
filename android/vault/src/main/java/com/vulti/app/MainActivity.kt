@@ -301,6 +301,8 @@ class MainActivity : FragmentActivity(), Ui {
             sharedBy = controller.sharedBy(),
             sharedUpdatedMs = controller.sharedUpdatedMs(),
             remindUnsynced = controller.remindUnsynced,
+            irohTrial = if (IrohTrial.built) IrohTrial.on(this) else null,
+            irohLines = if (IrohTrial.built) IrohTrial.lines() else emptyList(),
             devices = controller.devices(),
             activity = controller.activity(),
             keyStorage = keyStorageLabel,
@@ -528,6 +530,7 @@ class MainActivity : FragmentActivity(), Ui {
         override fun newLoginWithCode(totp: Totp) = c.newLoginWithCode(totp)
         override fun setAutoLock(minutes: Int) { c.autoLockMinutes = minutes; render() }
         override fun setRemindUnsynced(on: Boolean) { c.remindUnsynced = on; render() }
+        override fun setIrohTrial(on: Boolean) { IrohTrial.setOn(this@MainActivity, on); render() }
         override fun deleteVault() = c.deleteVault()
         override fun addDevice() = c.addDevice()
         override fun saveBackup(withFiles: Boolean) = c.saveBackup(withFiles)

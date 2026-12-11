@@ -128,8 +128,10 @@ interface Transport : AutoCloseable {
     /** Nothing more will be sent; what was sent still arrives. */
     fun shutdownOutput()
     override fun close()
-    /** The connection goes over tailcat, not the local network. */
+    /** The connection goes over tailcat or iroh, not the local network. */
     val viaTailcat: Boolean get() = false
+    /** And of those two, over iroh (Iroh.kt). */
+    val viaIroh: Boolean get() = false
 }
 
 /** A [Transport] over a TCP socket. */
@@ -145,8 +147,12 @@ class SocketTransport(private val socket: Socket) : Transport {
 class FrameConnection(private val transport: Transport) : AutoCloseable {
     constructor(socket: Socket) : this(SocketTransport(socket))
 
-    /** The connection goes over tailcat, not the local network. */
+    /** The connection goes over tailcat or iroh, not the local network. */
     val viaTailcat: Boolean get() = transport.viaTailcat
+    /** And of those two, over iroh. */
+    val viaIroh: Boolean get() = transport.viaIroh
+    /** How the connection goes, as the app says it: "Wi-Fi" (the local network), "tailcat" or "iroh". */
+    val wayName: String get() = if (viaIroh) "iroh" else if (viaTailcat) "tailcat" else "Wi-Fi"
 
     private val input = DataInputStream(transport.input.buffered())
     private val output = DataOutputStream(transport.output.buffered())

@@ -739,7 +739,7 @@ class Engine(
                     received++
                     when (r) {
                         is Opened -> {
-                            System.err.println("[vulti] open: " + (if (r === viaLocal.get()) "local network" else "tailcat") + ", ${System.currentTimeMillis() - t0} ms")
+                            System.err.println("[vulti] open: " + (if (r === viaLocal.get()) "local network" else r.conn.wayName) + ", ${System.currentTimeMillis() - t0} ms")
                             return adopt(r)
                         }
                         is Failed -> {

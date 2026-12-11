@@ -171,7 +171,7 @@ class Link internal constructor(
     fun sendCodePiece(m: Map<String, Any?>) { if (linked) events.put(CodePieceOut(m)) }
 
     /** How the link goes, for the status line: "tailcat", or "Wi-Fi" for anything on the local network. */
-    val way: String get() = if (channel.conn.viaTailcat) "tailcat" else "Wi-Fi"
+    val way: String get() = channel.conn.wayName
 
     /** Getting the vault from the other side: [have] of [total] changes to its log (records, and the retirements that come before them). */
     data class Fetch(val have: Int, val total: Int)

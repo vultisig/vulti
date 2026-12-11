@@ -525,7 +525,7 @@ class AutoSync(
                         try {
                             guest(gen, retry = null) {
                                 val t0 = System.currentTimeMillis()
-                                node.dial(address, Tailcat.SYNC_PORT).also { SyncTrace.say { "auto: tailcat dial of device $id ${if (it == null) "failed" else "connected"} in ${System.currentTimeMillis() - t0} ms" } }
+                                node.dial(address, Tailcat.SYNC_PORT).also { SyncTrace.say { "auto: tailcat dial of device $id ${if (it == null) "failed" else "connected over " + it.wayName} in ${System.currentTimeMillis() - t0} ms" } }
                             }
                         } catch (t: Throwable) { note("tailcat guest: ${t::class.java.simpleName}") }
                         finally { dialingIds.remove(id) }

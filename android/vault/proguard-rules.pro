@@ -9,3 +9,5 @@
 -keep class * extends com.sun.jna.PointerType { <init>(...); }
 -dontwarn java.awt.**
 -keep class uniffi.vulti_ffi.** { *; }
+# libvulti_net finds this one by its name (engine/Iroh.kt).
+-keep class com.vulti.engine.IrohJni { *; }

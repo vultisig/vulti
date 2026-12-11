@@ -809,7 +809,7 @@ Unlock: Add vault takes its place (Apple devices and Android).
 - **Link status**, always visible, small: a green dot and "Linked to
   <device name> by Wi-Fi" or "Linked to <device name> by tailcat" (how
   the link goes: "Wi-Fi" is any connection on the local network or over
-  Tailscale; the Apple apps say "by iroh" for a link that iroh carries,
+  Tailscale; the Apple and Android apps say "by iroh" for a link that iroh carries,
   APP-PROTOCOL.md "Over iroh"), or a grey dot and "Not linked". With links to two devices
   the Apple apps name both ("Linked to A, B by Wi-Fi", or "Linked to A by
   tailcat, B by Wi-Fi" when they differ); Android and the desktop app
@@ -1432,7 +1432,7 @@ title is its first line with words, without the marks. A note from before
   that opens the Sharing pane (see "Sharing", **Settings, Sharing**).
 - **Reminder**: a switch **Remind me about unsynced passwords**, on by
   default, a setting of the device (APP-PROTOCOL.md "Daily reminder").
-- **On trial** (Apple apps): a switch **Use iroh as well as tailcat**, on
+- **On trial** (Apple and Android apps): a switch **Use iroh as well as tailcat**, on
   by default, a setting of the device read at launch, and under it one
   line each for iroh and tailcat with this device's counts ("iroh: first
   14, also connected 2, too slow 0, failed 0"). Footer: "Between networks,

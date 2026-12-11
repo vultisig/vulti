@@ -3044,6 +3044,8 @@ name = "vulti-net"
 version = "0.1.0"
 dependencies = [
  "iroh",
+ "jni-sys 0.3.1",
+ "ndk-context",
  "tokio",
 ]
 

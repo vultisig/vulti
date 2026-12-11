@@ -367,19 +367,26 @@ internal class TailcatConnection(
  * "...","preshared_key":"...","address":"tc..."}`; the address is the one the
  * server last started with, so a device has it before its server is up.
  */
-internal class TailcatIdentity(val privateKey: String, val presharedKey: String, val address: String?, val at: Long = 0) {
+internal class TailcatIdentity(val privateKey: String, val presharedKey: String, val address: String?, val at: Long = 0,
+                               /** The device's iroh identity (`iroh_key`, 32 bytes in base64), once it has used iroh (Iroh.kt). */
+                               val irohKey: ByteArray? = null) {
     fun toBytes(): ByteArray = Json.write(LinkedHashMap<String, Any?>().apply {
         put("v", 1); put("private_key", privateKey); put("preshared_key", presharedKey)
         if (address != null) put("address", address)
         if (at > 0) put("at", at)
+        if (irohKey != null) put("iroh_key", java.util.Base64.getEncoder().encodeToString(irohKey))
     }).toByteArray(Charsets.UTF_8)
+
+    /** The same keys at [address], used since [at]. */
+    fun at(address: String?, at: Long) = TailcatIdentity(privateKey, presharedKey, address, at, irohKey)
 
     companion object {
         fun fromBytes(bytes: ByteArray?): TailcatIdentity? = try {
             val j = Json.parseObject(String(bytes ?: return null, Charsets.UTF_8))
             if ((j["v"] as? Number)?.toInt() != 1) null
             else TailcatIdentity(j["private_key"] as String, j["preshared_key"] as String, Tailcat.parse(j["address"]),
-                (j["at"] as? Number)?.toLong()?.takeIf { it > 0 } ?: 0L)
+                (j["at"] as? Number)?.toLong()?.takeIf { it > 0 } ?: 0L,
+                (j["iroh_key"] as? String)?.let { try { java.util.Base64.getDecoder().decode(it) } catch (_: Exception) { null } }?.takeIf { it.size == 32 })
         } catch (e: Exception) { null }
 
         fun generate(): TailcatIdentity {
@@ -396,12 +403,24 @@ internal class TailcatIdentity(val privateKey: String, val presharedKey: String,
  * started while something is hosted (and once at first use, to learn the
  * address) and closed when nothing has been hosted for [idleMs]; and dialing
  * other devices. One per device store ([of]).
+ *
+ * With iroh on trial (Iroh.kt) it is this device on iroh as well: the
+ * endpoint is up whenever the server is, the address it gives out has the
+ * iroh one inside, and a dial to such an address goes both ways at once.
  */
 class TailcatNode private constructor(private val files: DeviceStore, private val idleMs: Long = 30_000) {
     @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN") private val lock = Object()
     private var identity: TailcatIdentity? = null
     private var server = 0L
     private var starting = false
+    /** Starts of the server tried so far. */
+    private var starts = 0
+    /** iroh beside tailcat: as the device's switch was when this node was made. */
+    private val useIroh = Iroh.enabled
+    /** The iroh endpoint while it is up. */
+    private var vn: IrohNode? = null
+    /** Dials over iroh under way and dialed connections still open: the endpoint stays up for them. */
+    private var vnOut = 0
     /** Per port: the listener and who gets its connections (the latest to ask). */
     private val ports = HashMap<Int, Port>()
     private var idleSince = 0L
@@ -415,31 +434,133 @@ class TailcatNode private constructor(private val files: DeviceStore, private va
     private fun identity(): TailcatIdentity = synchronized(lock) {
         identity ?: (TailcatIdentity.fromBytes(files.loadTailcat()) ?: TailcatIdentity.generate().also { files.saveTailcat(it.toBytes()) })
             // An address kept from before stamps: stamped now, once.
-            .let { if (it.address != null && it.at == 0L) TailcatIdentity(it.privateKey, it.presharedKey, it.address, nowSeconds()).also { u -> try { files.saveTailcat(u.toBytes()) } catch (_: Exception) {} } else it }
+            .let { if (it.address != null && it.at == 0L) it.at(it.address, nowSeconds()).also { u -> try { files.saveTailcat(u.toBytes()) } catch (_: Exception) {} } else it }
             .also { identity = it }
     }
 
     /** This device's address, as last learned; null before its server has ever started. Never logged or shown. */
-    fun address(): String? = try { identity().address } catch (e: Exception) { null }
+    fun address(): String? = try { refreshIroh(); identity().address } catch (e: Exception) { null }
+
+    /** [address] has everything this device gives out: with iroh on, the iroh address inside. */
+    private fun complete(address: String?): Boolean = address != null && (!useIroh || Iroh.split(address).second != null)
+
+    /** The address the device gives out is [address] from now on (stamped, when it is new). Under [lock]. */
+    private fun publish(address: String?) {
+        val id = identity()
+        if (address == null || address == id.address) return
+        // A new address (another relay, as the device moved; iroh's joining it): stamped, so the newer one wins wherever it is passed on.
+        val updated = id.at(address, nowSeconds())
+        identity = updated
+        try { files.saveTailcat(updated.toBytes()) } catch (_: Exception) {}
+        lock.notifyAll()
+    }
+
+    /** While the server is up: the iroh address as it is now (it comes a moment after a start, and changes with the relay) goes into the address. */
+    private fun refreshIroh() {
+        val n = synchronized(lock) { if (server == 0L) null else vn?.takeIf { it.hold() } } ?: return
+        try {
+            val now = n.address(0) ?: return
+            synchronized(lock) {
+                val tc = Iroh.split(identity().address ?: return).first ?: return
+                publish(Tailcat.parse(Iroh.join(tc, now)))
+            }
+        } catch (_: Throwable) {} finally { n.release() }
+    }
 
     /** When this device started using [address] (Unix seconds), its `tc_at`; 0 with no address. */
     fun addressAt(): Long = try { identity().let { if (it.address == null) 0L else it.at } } catch (e: Exception) { 0L }
 
     /** [address], waiting up to [waitMs] for a first start when there is none yet. */
     fun address(waitMs: Long): String? {
-        address()?.let { return it }
-        prewarm()
+        address()?.let { if (complete(it)) return it }
+        // An address without its iroh part (kept from before the trial) waits for one start, no longer.
+        val before = synchronized(lock) { if (server != 0L && !starting) return address(); starts }
+        warm()
         val end = System.currentTimeMillis() + waitMs
         synchronized(lock) {
-            while (identity?.address == null && System.currentTimeMillis() < end) lock.wait(maxOf(1, end - System.currentTimeMillis()))
+            while (!complete(identity?.address) && starts == before && System.currentTimeMillis() < end) lock.wait(maxOf(1, end - System.currentTimeMillis()))
         }
         return address()
     }
 
     /** Learn the address now, in the background, if it is not known yet (the app's start). */
     fun prewarm() {
-        if (address() != null) return
+        if (complete(address())) return
+        warm()
+    }
+
+    private fun warm() {
         thread(name = "tailcat-start", isDaemon = true) { try { started(); idleLater() } catch (_: Throwable) {} }
+    }
+
+    // ---- iroh beside tailcat ----
+
+    private fun irohKey(): ByteArray = synchronized(lock) {
+        val id = identity()
+        id.irohKey ?: IrohNode.newKey().also { key ->
+            val updated = TailcatIdentity(id.privateKey, id.presharedKey, id.address, id.at, key)
+            identity = updated
+            try { files.saveTailcat(updated.toBytes()) } catch (_: Exception) {}
+        }
+    }
+
+    /**
+     * This device's iroh endpoint, started now if needed (it binds its
+     * sockets; its relay follows); null with iroh off or when it cannot
+     * start. Held for the caller, who releases it.
+     */
+    private fun iroh(): IrohNode? {
+        if (!useIroh) return null
+        synchronized(lock) {
+            vn?.let { if (it.hold()) return it }
+            val n = try { IrohNode.start(irohKey()) } catch (_: Throwable) { null } ?: return null
+            vn = n
+            for ((kind, port) in listOf(Iroh.KIND_QR to Tailcat.QR_PORT, Iroh.KIND_SYNC to Tailcat.SYNC_PORT)) {
+                n.hold()
+                thread(name = "iroh-accept", isDaemon = true) { try { accept(n, kind, port) } catch (_: Throwable) {} finally { n.release() } }
+            }
+            n.hold()
+            return n
+        }
+    }
+
+    /** Connections of [kind] that come over iroh go where [port]'s over tailcat do, until the endpoint closes. */
+    private fun accept(n: IrohNode, kind: Byte, port: Int) {
+        while (!n.closed) {
+            val conn = n.accept(kind, 60_000) ?: continue
+            val handler = synchronized(lock) { ports[port]?.handlers?.lastOrNull()?.also { live++ } }
+            n.hold()
+            val transport = IrohConnection(conn, n, onClose = {
+                if (handler != null) {
+                    val idle = synchronized(lock) { live--; live == 0 && ports.isEmpty() }
+                    if (idle) idleLater()
+                }
+            })
+            if (handler == null) { transport.close(); continue }
+            thread(name = "iroh-conn", isDaemon = true) {
+                val c = FrameConnection(transport)
+                try { handler(c) } catch (_: Throwable) { c.close() }
+            }
+        }
+    }
+
+    /** A dial over iroh ended, or its connection closed. */
+    private fun irohDone() {
+        val idle = synchronized(lock) { --vnOut == 0 && ports.isEmpty() && live == 0 }
+        if (idle) idleLater()
+    }
+
+    /** The device's network changed, or the app is in front again: the iroh endpoint checks its sockets and relay at once. */
+    fun networkChanged() {
+        val n = synchronized(lock) { vn?.takeIf { it.hold() } } ?: return
+        thread(name = "iroh-network", isDaemon = true) { try { n.networkChanged() } catch (_: Throwable) {} finally { n.release() } }
+    }
+
+    /** Tests: the device goes away now (its server and its endpoint close). */
+    internal fun stop() {
+        val (h, n) = synchronized(lock) { (server.also { server = 0L }) to (vn.also { vn = null }) }
+        Tailcat.close(h)
+        n?.let { it.close(); it.release() }
     }
 
     /** The running server, started now if needed (blocks: relay bootstrap takes about 2 s). 0 when it cannot start. */
@@ -450,6 +571,8 @@ class TailcatNode private constructor(private val files: DeviceStore, private va
             starting = true
         }
         var h = 0L
+        // The iroh endpoint first: its relay connects while tailcat's does.
+        val n = iroh()
         try {
             val id = identity()
             val config = LinkedHashMap<String, Any?>().apply {
@@ -464,21 +587,19 @@ class TailcatNode private constructor(private val files: DeviceStore, private va
             val token = Tailcat.token(20_000)
             try { Tailcat.check("start") { Tailcat.lib.tc_server_start(h, token, it) } } finally { Tailcat.close(token) }
             val address = Tailcat.parse(Tailcat.info(h)["address"])
+            // The iroh address goes inside the tailcat one; one that is not there yet joins it later ([refreshIroh]).
+            val vnAddress = try { n?.address(Iroh.EXTRA_WAIT_MS) } catch (_: Throwable) { null }
             synchronized(lock) {
                 server = h
-                if (address != null && address != id.address) {
-                    // A new address (another relay region, as the device moved): stamped, so the newer one wins wherever it is passed on.
-                    val updated = TailcatIdentity(id.privateKey, id.presharedKey, address, nowSeconds())
-                    identity = updated
-                    try { files.saveTailcat(updated.toBytes()) } catch (_: Exception) {}
-                }
+                publish(Tailcat.parse(Iroh.join(address, vnAddress)) ?: address)
             }
             return h
         } catch (e: Throwable) {
             Tailcat.close(h)
             return 0L
         } finally {
-            synchronized(lock) { starting = false; lock.notifyAll() }
+            n?.release()
+            synchronized(lock) { starting = false; starts++; lock.notifyAll() }
         }
     }
 
@@ -528,10 +649,12 @@ class TailcatNode private constructor(private val files: DeviceStore, private va
         }
         val keep = synchronized(lock) {
             p.opening = false
-            if (p.handlers.isEmpty() || listener == 0L) { ports.remove(p.port); false }
+            if (p.handlers.isEmpty() || (listener == 0L && vn == null)) { ports.remove(p.port); false }
             else { p.listener = listener; true }
         }
         if (!keep) { Tailcat.close(listener); idleLater(); return }
+        // No tailcat listener, but iroh is up: the port's handlers get its connections.
+        if (listener == 0L) return
         while (true) {
             val out = LongByReference()
             val status = try {
@@ -568,23 +691,109 @@ class TailcatNode private constructor(private val files: DeviceStore, private va
         synchronized(lock) { idleSince = since }
         thread(name = "tailcat-idle", isDaemon = true) {
             Thread.sleep(idleMs)
-            val h = synchronized(lock) {
-                if (idleSince != since || ports.isNotEmpty() || live > 0 || starting || server == 0L) return@thread
-                server.also { server = 0L }
+            val (h, n) = synchronized(lock) {
+                if (idleSince != since || ports.isNotEmpty() || live > 0 || vnOut > 0 || starting || (server == 0L && vn == null)) return@thread
+                (server.also { server = 0L }) to (vn.also { vn = null })
             }
             Tailcat.close(h)
+            n?.let { it.close(); it.release() }
         }
     }
 
     /**
      * Dial [port] at [address]; null on any failure (no route, refused, timed
      * out after [timeoutMs]). [dial] can be cancelled from another thread.
+     *
+     * An address with an iroh one inside is dialed both ways at once: the
+     * first to connect is the connection; the other is closed, after up to
+     * [Iroh.RACE_GRACE_MS] to connect too, only to be counted ([NetTrial]).
      */
     inner class Dial(private val address: String, private val port: Int, private val timeoutMs: Long = Tailcat.DIAL_TIMEOUT_MS) {
         @Volatile private var token = 0L
         @Volatile private var cancelled = false
+        /** One of the two connected: the other is left to end by itself. */
+        @Volatile private var won = false
+        /** The iroh dial's cancel while it runs. Under this. */
+        private var vnCancel: com.sun.jna.Pointer? = null
 
         fun run(): FrameConnection? {
+            if (cancelled) return null
+            if (!useIroh) return viaTailcat(address)
+            val (tc, vnAddress) = Iroh.split(address)
+            val kind = Iroh.kind(port)
+            val n = if (vnAddress != null && kind != null) iroh() else null
+            if (n == null || vnAddress == null || kind == null) return viaTailcat(tc ?: return null)
+            if (tc == null) return viaIroh(n, vnAddress, kind)
+            return both(tc, n, vnAddress, kind)
+        }
+
+        private fun both(tc: String, n: IrohNode, vnAddress: String, kind: Byte): FrameConnection? {
+            val t0 = System.currentTimeMillis()
+            val results = java.util.concurrent.LinkedBlockingQueue<Pair<NetTrial.Way, FrameConnection?>>()
+            thread(name = "vulti-dial-tailcat", isDaemon = true) { results.put(NetTrial.Way.TAILCAT to try { viaTailcat(tc) } catch (_: Throwable) { null }) }
+            thread(name = "vulti-dial-iroh", isDaemon = true) { results.put(NetTrial.Way.IROH to try { viaIroh(n, vnAddress, kind) } catch (_: Throwable) { null }) }
+            val a = results.take()
+            val b = if (a.second == null) results.take() else null
+            val winner = b ?: a
+            val conn = winner.second
+            if (conn == null) {
+                // Stopped by its caller: nothing to count.
+                if (!cancelled) NetTrial.Way.values().forEach { NetTrial.count(it, NetTrial.Outcome.FAILED) }
+                return null
+            }
+            won = true
+            NetTrial.count(winner.first, NetTrial.Outcome.FIRST)
+            System.err.println("[vulti] net: ${winner.first.key} connected first, ${System.currentTimeMillis() - t0} ms")
+            if (b != null) {
+                NetTrial.count(a.first, NetTrial.Outcome.FAILED)
+                System.err.println("[vulti] net: ${a.first.key} failed")
+                return conn
+            }
+            val other = if (winner.first == NetTrial.Way.IROH) NetTrial.Way.TAILCAT else NetTrial.Way.IROH
+            thread(name = "vulti-dial-other", isDaemon = true) {
+                val r = results.poll(Iroh.RACE_GRACE_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+                val outcome = when {
+                    r == null -> NetTrial.Outcome.LATE
+                    r.second != null -> NetTrial.Outcome.ALSO
+                    else -> NetTrial.Outcome.FAILED
+                }
+                NetTrial.count(other, outcome)
+                System.err.println("[vulti] net: ${other.key} " + when (outcome) {
+                    NetTrial.Outcome.ALSO -> "also connected, ${System.currentTimeMillis() - t0} ms"
+                    NetTrial.Outcome.LATE -> "too slow"
+                    else -> "failed"
+                })
+                if (r == null) { stop(); results.poll(60, java.util.concurrent.TimeUnit.SECONDS)?.second?.close() }
+                else r.second?.close()
+            }
+            return conn
+        }
+
+        /** Over iroh alone. [n] is held for this dial: the connection keeps it, a failure lets it go. */
+        private fun viaIroh(n: IrohNode, vnAddress: String, kind: Byte): FrameConnection? {
+            synchronized(lock) { vnOut++ }
+            var conn: com.sun.jna.Pointer? = null
+            try {
+                val c = synchronized(this) { if (cancelled) null else Iroh.lib.vn_cancel_new().also { vnCancel = it } }
+                try {
+                    if (!cancelled) conn = n.dial(vnAddress, kind, timeoutMs.toInt(), c)
+                } finally {
+                    synchronized(this) { vnCancel = null; if (c != null) Iroh.lib.vn_cancel_free(c) }
+                }
+            } catch (_: Throwable) {}
+            val got = conn
+            if (got == null) {
+                // Never the address.
+                System.err.println("[vulti] iroh: dial failed")
+                n.release()
+                irohDone()
+                return null
+            }
+            return FrameConnection(IrohConnection(got, n, onClose = { irohDone() }))
+        }
+
+        /** Over tailcat alone, as before iroh. */
+        private fun viaTailcat(address: String): FrameConnection? {
             if (cancelled) return null
             var client = 0L
             val t = try { Tailcat.token(timeoutMs) } catch (_: Throwable) { return null }
@@ -624,10 +833,17 @@ class TailcatNode private constructor(private val files: DeviceStore, private va
             }
         }
 
+        /** Stops the dial; after one of the two has connected, the other is left to be counted. */
         fun cancel() {
+            if (won) return
+            stop()
+        }
+
+        private fun stop() {
             cancelled = true
             val t = token
             if (t != 0L) try { Tailcat.call { Tailcat.lib.tc_token_cancel(t, it) } } catch (_: Throwable) {}
+            synchronized(this) { vnCancel?.let { try { Iroh.lib.vn_cancel(it) } catch (_: Throwable) {} } }
         }
     }
 
@@ -640,6 +856,12 @@ class TailcatNode private constructor(private val files: DeviceStore, private va
         fun of(files: DeviceStore): TailcatNode? {
             if (!Tailcat.available) return null
             return synchronized(nodes) { nodes.getOrPut(files) { TailcatNode(files) } }
+        }
+
+        /** The device's network changed, or the app is in front again: every node's iroh endpoint is told (the Android app; iroh does not watch the network there). */
+        fun networkChanged() {
+            val all = synchronized(nodes) { nodes.values.toList() }
+            all.forEach { try { it.networkChanged() } catch (_: Throwable) {} }
         }
     }
 }

@@ -25,3 +25,9 @@ lto = true
 opt-level = "s"
 strip = true
 codegen-units = 1
+
+# Android: the hook the app calls once so the name servers of the phone's
+# current network can be read (src/android.rs).
+[target.'cfg(target_os = "android")'.dependencies]
+jni-sys = "0.3"
+ndk-context = "0.1"

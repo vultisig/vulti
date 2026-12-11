@@ -25,6 +25,8 @@ use tokio::{
     time::timeout,
 };
 
+#[cfg(target_os = "android")]
+mod android;
 pub mod ffi;
 
 /// QR sessions: the guest (who dials) speaks first, `hello`. tailcat's

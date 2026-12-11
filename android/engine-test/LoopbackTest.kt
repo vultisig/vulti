@@ -22,6 +22,8 @@ import kotlin.system.exitProcess
 
 fun main(args: Array<String>) {
     val rounds = args.firstOrNull()?.toIntOrNull() ?: 1
+    // The tests' devices use tailcat alone, as before the trial; the iroh test says what each of its devices uses.
+    Iroh.off = true
     try {
         listTests()
         rawFrameTests()
@@ -80,6 +82,8 @@ fun main(args: Array<String>) {
         else if (args.firstOrNull() == "codes") codeImportTest()
         // `tailcat`: only the tailcat checks (needs libtailcat and the internet; not in the full run).
         else if (args.firstOrNull() == "tailcat") tailcatTest()
+        // `iroh`: only iroh beside tailcat (needs libtailcat, libvulti_net and the internet; not in the full run).
+        else if (args.firstOrNull() == "iroh") irohTest()
         // `bench [n]`: how long an unlock of n logins takes.
         else if (args.firstOrNull() == "bench") benchTest(args.getOrNull(1)?.toIntOrNull() ?: 1500)
         else {

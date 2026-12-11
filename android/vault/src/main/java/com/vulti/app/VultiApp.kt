@@ -22,10 +22,13 @@ class VultiApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        IrohTrial.start(this)
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) {
                 if (activity is Detached) return
                 started++
+                // In front again: the network may not be the one the app last saw.
+                if (started == 1) com.vulti.engine.TailcatNode.networkChanged()
                 Controller.get(activity).foreground = true
             }
             override fun onActivityStopped(activity: Activity) {
