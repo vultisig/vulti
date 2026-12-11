@@ -87,6 +87,9 @@ final class Link: @unchecked Sendable {
     var pausePings = false
     /// Set before `start()`: fields added to the first `summary`.
     var firstExtra: JSON = [:]
+    /// Set before `start()`: this device's side of drops on this link
+    /// (the main vault's links only; docs/APP-PROTOCOL.md "Drops").
+    var drops: DropPeer?
 
     init(channel: SecureChannel, session: VaultSession, peerId: UInt8, peerName: String, timing: Timing = Timing()) {
         self.channel = channel
@@ -150,6 +153,7 @@ final class Link: @unchecked Sendable {
                 try self.channel.send(first)
                 // Then the code pieces this device has not had acknowledged.
                 CodePieces.shared.opened(codes)
+                self.drops?.opened()
             } catch {
                 self.finish(.lost)
             }
@@ -195,7 +199,8 @@ final class Link: @unchecked Sendable {
                 }
                 return
             }
-            if ["delta", "blob", "blob_want", "blob_none"].contains(m.t) { moved() }
+            if ["delta", "blob", "blob_want", "blob_none", "chunk", "chunk_want"].contains(m.t) { moved() }
+            if drops?.handle(m) == true { continue }
             do {
                 switch m.t {
                 case "summary":
@@ -450,6 +455,7 @@ final class Link: @unchecked Sendable {
         awaited = []
         toSend = []
         lock.unlock()
+        drops?.closed()
         Task.detached { [session, hook] in await session.setOnLogChanged(hook, nil) }
         if why == .closed || why == .bye {
             channel.closeSoon() // let `bye` drain

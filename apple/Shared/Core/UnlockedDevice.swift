@@ -192,6 +192,7 @@ final class UnlockedDevice: @unchecked Sendable {
                     emit doEmit: Bool = true, first: JSON = [:]) {
         let link = Link(channel: channel, session: session, peerId: peerId, peerName: peerName, timing: timing)
         link.firstExtra = first
+        link.drops = dropPeer(channel)
         let old: Link? = lock.withLock {
             if locked { return nil }
             let old = links[peerId]
@@ -292,6 +293,24 @@ final class UnlockedDevice: @unchecked Sendable {
 
     /// This device's quick key, public half.
     private var ownKey: Data? { quick?.ownPublicKey ?? ShareOps.ownNoteKey }
+
+    /// The main vault's drops on this device (docs/APP-PROTOCOL.md "Drops");
+    /// nil in the decoy and for a vault that is not the main one.
+    var dropHub: DropHub? {
+        guard let store, !session.stored.isDecoy, store.isMain(session.stored.vault) else { return nil }
+        return DropHub.of(store)
+    }
+
+    /// This device's side of drops on a session with another device of the vault.
+    func dropPeer(_ channel: SecureChannel) -> DropPeer? {
+        dropHub?.register(channel: channel, ownKey: ownKey)
+    }
+
+    /// Drops a file to the vault's other devices.
+    @discardableResult func drop(file url: URL, name: String, mime: String) throws -> DropFile {
+        guard let hub = dropHub else { throw FileError.noOtherDevice }
+        return try hub.drop(file: url, name: name, mime: mime, from: self.name(of: session.stored.deviceId), ownKey: ownKey)
+    }
 
     private let listsQueue = DispatchQueue(label: "vulti.lists")
     /// What the lists last kept were made from (`NewsNotes.standing`). Only on `listsQueue`.

@@ -1642,8 +1642,11 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         }
         let watch = device.watch { _ in coalesce.trigger(); announce.trigger() }
         let codes = CodePieces.shared.register(session)
+        // Drops go both ways on this session too ("Drops").
+        let drops = device.dropPeer(ch)
         session.start(handle: { [weak self] m in
             if CodePieces.shared.handle(m, reply: { session.send($0) }) { return true }
+            if drops?.handle(m) == true { return true }
             if await records.handle(m) { return true }
             if await boxes.handle(m) { return true }
             if await pieces.handle(m) { return true }
@@ -1679,10 +1682,12 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         }, end: { [weak self] in
             CodePieces.shared.unregister(codes)
             pieces.stop()
+            drops?.closed()
             device.unwatch(watch)
             self?.drop(token)
             self?.lock.withLock { if self?.deviceSessions[id] === session { self?.deviceSessions[id] = nil } }
         })
+        drops?.opened()
         pieces.want(Array(await vault.missing))
         push(true, false)
         answered.value = true
@@ -2094,7 +2099,10 @@ final class AutoSyncGuest: @unchecked Sendable {
         // And the activity boxes it holds: the host is sent what it lacks ("Activity while locked").
         let boxes = BoxesExchange.locked(main, send: { session.send($0) }, myId: { me })
         let codes = CodePieces.shared.register(session)
+        // Drops go both ways on this session too ("Drops").
+        let drops = ctx.blobs.flatMap { DropHub.of(main: main, blobs: $0).register(channel: session.channel, ownKey: ctx.ownKey) }
         session.start(handle: { m in
+            if drops?.handle(m) == true { return true }
             if await records.handle(m) { return true }
             if await boxes.handle(m) { return true }
             switch m.t {
@@ -2175,9 +2183,11 @@ final class AutoSyncGuest: @unchecked Sendable {
             sync.stop()
             records.stop()
             boxes.stop()
+            drops?.closed()
             self?.drop(token)
         })
         CodePieces.shared.opened(codes)
+        drops?.opened()
         // An unlocked host: saves made since the hello go as they are made
         // (`device_more`), once it answered the last ones. A locked host
         // swaps inboxes instead (`sync.poll`); an older host ignores it,

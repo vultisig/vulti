@@ -1191,6 +1191,11 @@ pub struct FileRef {
     /// level. Clean a typed one with `folder_path`.
     #[uniffi(default = "")]
     pub folder: String,
+    /// 0 for a file sealed in one piece (`seal_file`); `file_chunk_size()`
+    /// for one sealed in chunks (`ChunkSealer`), which `open_file_chunk`
+    /// opens a chunk at a time.
+    #[uniffi(default = 0)]
+    pub chunk: u32,
 }
 
 impl From<FileRef> for vulti_core::blob::FileRef {
@@ -1203,6 +1208,7 @@ impl From<FileRef> for vulti_core::blob::FileRef {
             blob: f.blob,
             key: f.key,
             folder: f.folder,
+            chunk: f.chunk,
         }
     }
 }
@@ -1217,6 +1223,7 @@ impl From<vulti_core::blob::FileRef> for FileRef {
             blob: f.blob,
             key: f.key,
             folder: f.folder,
+            chunk: f.chunk,
         }
     }
 }
@@ -1278,6 +1285,161 @@ pub fn max_file_size() -> u64 {
 #[uniffi::export]
 pub fn max_blob_size() -> u64 {
     vulti_core::blob::MAX_BLOB as u64
+}
+
+// ---- Files sealed in chunks, and drops --------------------------------------
+
+/// Bytes of the file in every chunk but the last.
+#[uniffi::export]
+pub fn file_chunk_size() -> u32 {
+    vulti_core::blob::CHUNK as u32
+}
+
+/// Largest file sealed in chunks, in bytes.
+#[uniffi::export]
+pub fn max_chunked_file_size() -> u64 {
+    vulti_core::blob::MAX_CHUNKED_FILE
+}
+
+/// How many chunks a file of `size` bytes has (at least one).
+#[uniffi::export]
+pub fn file_chunk_count(size: u64) -> u64 {
+    vulti_core::blob::chunk_count(size)
+}
+
+/// The length of sealed chunk `index` of a file of `size` bytes, or 0 when
+/// the file has no such chunk.
+#[uniffi::export]
+pub fn sealed_chunk_size(size: u64, index: u64) -> u64 {
+    vulti_core::blob::sealed_chunk_len(size, index).unwrap_or(0) as u64
+}
+
+/// Where sealed chunk `index` starts in a file of the sealed chunks one
+/// after another.
+#[uniffi::export]
+pub fn sealed_chunk_offset(index: u64) -> u64 {
+    vulti_core::blob::chunk_offset(index)
+}
+
+/// True when `list` is the chunk list of the `size`-byte file that `id`
+/// names. Check a list from another device with this before using it.
+#[uniffi::export]
+pub fn check_chunk_list(id: String, size: u64, list: Vec<u8>) -> bool {
+    vulti_core::blob::check_chunk_list(&id, size, &list)
+}
+
+/// True when `sealed` is chunk `index` of the `size`-byte file with this
+/// (checked) chunk list. Needs no key: keep a chunk from another device
+/// only if this holds.
+#[uniffi::export]
+pub fn check_file_chunk(list: Vec<u8>, size: u64, index: u64, sealed: Vec<u8>) -> bool {
+    vulti_core::blob::check_chunk(&list, size, index, &sealed)
+}
+
+/// Decrypt sealed chunk `index` of a file sealed in chunks.
+#[uniffi::export]
+pub fn open_file_chunk(file: FileRef, index: u64, sealed: Vec<u8>) -> Result<Vec<u8>> {
+    Ok(vulti_core::blob::open_chunk(&file.into(), index, &sealed)?)
+}
+
+/// Result of `ChunkSealer.finish`.
+#[derive(uniffi::Record)]
+pub struct SealedChunks {
+    /// The chunk list. Keep it with the sealed chunks.
+    pub list: Vec<u8>,
+    /// Goes into `FileRef.blob`.
+    pub blob_id: String,
+    /// Goes into `FileRef.key`.
+    pub key: String,
+    /// The file's length. Goes into `FileRef.size`.
+    pub size: u64,
+}
+
+/// Seals a file a chunk at a time under a fresh random key, so the file is
+/// never whole in memory. Needs no vault key.
+#[derive(uniffi::Object)]
+pub struct ChunkSealer(Mutex<Option<vulti_core::blob::ChunkSealer>>);
+
+#[uniffi::export]
+impl ChunkSealer {
+    #[uniffi::constructor]
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self(Mutex::new(Some(vulti_core::blob::ChunkSealer::new(
+            &mut OsRng,
+        )))))
+    }
+
+    /// Seal the next chunk. Every chunk but the last is `file_chunk_size()`
+    /// bytes; the last is 1 to that many, or empty for an empty file.
+    pub fn seal(&self, plain: Vec<u8>, last: bool) -> Result<Vec<u8>> {
+        let mut g = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let sealer = g.as_mut().ok_or(vulti_core::error::Error::Malformed)?;
+        Ok(sealer.seal(&plain, last)?)
+    }
+
+    /// After the last chunk. The sealer is used up.
+    pub fn finish(&self) -> Result<SealedChunks> {
+        let sealer = self
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+            .ok_or(vulti_core::error::Error::Malformed)?;
+        let done = sealer.finish()?;
+        Ok(SealedChunks {
+            list: done.list,
+            blob_id: done.blob_id,
+            key: done.key,
+            size: done.size,
+        })
+    }
+}
+
+/// What a device needs to take a drop (a file handed to the vault's other
+/// devices, outside the vault): docs/SPEC.md "Drops".
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct DropTicket {
+    /// The file, sealed in chunks.
+    pub file: FileRef,
+    /// The name of the device that dropped it.
+    pub from: String,
+    /// Unix seconds when it was dropped.
+    pub at: u64,
+}
+
+/// Seal a drop's ticket to another device's quick key (`device_key`: its
+/// public half, X9.63). Needs no user check and no vault key.
+#[uniffi::export]
+pub fn seal_drop_ticket(device_key: Vec<u8>, ticket: DropTicket) -> Result<Vec<u8>> {
+    let recipient = PublicKey::from_sec1_bytes(&device_key).map_err(|_| VultiError::Malformed {
+        reason: "bad device key".into(),
+    })?;
+    let ticket = vulti_core::drop::DropTicket {
+        file: ticket.file.into(),
+        from: ticket.from,
+        at: ticket.at,
+    };
+    Ok(ticket.seal(&recipient, &mut OsRng)?)
+}
+
+/// Open the ticket of the drop named `blob_id`. One device-key operation,
+/// so call it under a user check. Fails for another drop's ticket.
+#[uniffi::export]
+pub fn open_drop_ticket(
+    key: Arc<dyn DeviceKeyProvider>,
+    own_key: Vec<u8>,
+    blob_id: String,
+    sealed: Vec<u8>,
+) -> Result<DropTicket> {
+    let own = PublicKey::from_sec1_bytes(&own_key).map_err(|_| VultiError::Malformed {
+        reason: "bad device key".into(),
+    })?;
+    let t = vulti_core::drop::DropTicket::open(&Adapter(key.as_ref()), &own, &blob_id, &sealed)?;
+    Ok(DropTicket {
+        file: t.file.into(),
+        from: t.from,
+        at: t.at,
+    })
 }
 
 impl From<Entry> for vault::Entry {

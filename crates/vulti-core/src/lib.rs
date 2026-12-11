@@ -32,6 +32,7 @@ pub mod blob;
 pub mod code_import;
 pub mod csv;
 pub mod device;
+pub mod drop;
 pub mod emergency;
 pub mod error;
 pub mod frost;

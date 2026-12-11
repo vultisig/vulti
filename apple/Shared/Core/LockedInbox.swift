@@ -1205,8 +1205,11 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
             var first = sync.next(always: true) ?? [:]
             for (k, v) in main.tailcatFields(own: tailcat?.address, at: tailcat?.addressAt ?? 0, to: id) { first[k] = v }
             let codes = CodePieces.shared.register(session)
+            // Drops go both ways between two locked devices too ("Drops").
+            let drops = blobs.flatMap { DropHub.of(main: main, blobs: $0).register(channel: ch, ownKey: noteKey) }
             session.start(handle: { m in
                 if CodePieces.shared.handle(m, reply: { session.send($0) }) { return true }
+                if drops?.handle(m) == true { return true }
                 if await records.handle(m) { return true }
                 if await boxes.handle(m) { return true }
                 return await sync.handle(m)
@@ -1215,10 +1218,12 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
                 sync.stop()
                 records.stop()
                 boxes.stop()
+                drops?.closed()
                 self?.lock.withLock { if self?.sessions[id] === session { self?.sessions[id] = nil } }
             })
             session.send(first)
             CodePieces.shared.opened(codes)
+            drops?.opened()
             // A copy from its hello was not kept: it is offered again at the next session.
             if sync.failedCopy { sync.endForRetry(); return }
             // 4. Then the blobs of the copies kept.

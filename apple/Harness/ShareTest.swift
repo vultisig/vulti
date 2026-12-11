@@ -444,7 +444,10 @@ enum ShareTest {
         check(mm.deliver() == 1 && acct.store.member.queuedSaves().isEmpty, "every Add is written to inbox/<mark>/")
         let inboxDir = memberFolder.inbox(mark)
         let inboxFiles = try FileManager.default.contentsOfDirectory(at: inboxDir, includingPropertiesForKeys: nil)
-        check(inboxFiles.count == 1 && inboxFiles[0].pathExtension == "bin" && mode(inboxFiles[0]) == 0o644
+        // The owner's devices know each other's quick keys by now (their `drops`), so the
+        // save's notes for them are beside it.
+        check(inboxFiles.filter { $0.pathExtension == "bin" }.count == 1 && inboxFiles.allSatisfy { mode($0) == 0o644 }
+              && inboxFiles.allSatisfy { ["bin", SharedContainer.peerNotesExtension].contains($0.pathExtension) }
               && mode(inboxDir) == 0o777, "one save file, 0644, in a 0777 folder")
         // Saves the owner must not take.
         let foreign = inboxDir.appendingPathComponent("foreign.bin")

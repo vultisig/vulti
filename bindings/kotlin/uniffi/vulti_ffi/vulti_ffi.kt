@@ -811,6 +811,10 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_changed_since(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_check_chunk_list(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_check_file_chunk(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_clean_label(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_create_vault_unlocked(
@@ -848,6 +852,10 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_vulti_ffi_checksum_func_entry_usage(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_file_blob_id(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_file_chunk_count(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_file_chunk_size(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_folder_path(
     ): Int
@@ -887,6 +895,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_max_blob_size(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_max_chunked_file_size(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_max_file_size(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_min_passphrase_length(
@@ -903,7 +913,11 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_open_device_package(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_open_drop_ticket(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_open_file(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_open_file_chunk(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_open_share_package(
     ): Int
@@ -965,6 +979,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_seal_device_package(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_seal_drop_ticket(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_seal_emergency_code(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_seal_emergency_key(
@@ -974,6 +990,10 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_vulti_ffi_checksum_func_seal_share_package(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_seal_unsynced_note(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_sealed_chunk_offset(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_sealed_chunk_size(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_second_factor_label(
     ): Int
@@ -1054,6 +1074,10 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_vulti_ffi_checksum_method_activitybox_record(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_activitybox_to_bytes(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_chunksealer_finish(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_chunksealer_seal(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_devicekeyprovider_ecdh(
     ): Int
@@ -1249,6 +1273,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_constructor_activitybox_new(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_constructor_chunksealer_new(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_constructor_emergencykey_from_picture(
     ): Int
     external fun uniffi_vulti_ffi_checksum_constructor_emergencykey_open(
@@ -1333,6 +1359,16 @@ internal object UniffiLib {
     external fun uniffi_vulti_ffi_fn_method_activitybox_record(`ptr`: Long,`vault`: Long,`kind`: RustBuffer.ByValue,`site`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,`found`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_vulti_ffi_fn_method_activitybox_to_bytes(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_clone_chunksealer(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_vulti_ffi_fn_free_chunksealer(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_vulti_ffi_fn_constructor_chunksealer_new(uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_vulti_ffi_fn_method_chunksealer_finish(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_method_chunksealer_seal(`ptr`: Long,`plain`: RustBuffer.ByValue,`last`: Byte,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_clone_devicekeyprovider(`handle`: Long,uniffi_out_err: Pointer, 
     ): Long
@@ -1672,6 +1708,10 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_changed_since(`entries`: RustBuffer.ByValue,`seen`: Long,`mine`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Int
+    external fun uniffi_vulti_ffi_fn_func_check_chunk_list(`id`: RustBuffer.ByValue,`size`: Long,`list`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Byte
+    external fun uniffi_vulti_ffi_fn_func_check_file_chunk(`list`: RustBuffer.ByValue,`size`: Long,`index`: Long,`sealed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Byte
     external fun uniffi_vulti_ffi_fn_func_clean_label(`text`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_create_vault_unlocked(`share`: Long,uniffi_out_err: Pointer, 
@@ -1710,6 +1750,10 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_file_blob_id(`blob`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_file_chunk_count(`size`: Long,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_vulti_ffi_fn_func_file_chunk_size(uniffi_out_err: Pointer, 
+    ): Int
     external fun uniffi_vulti_ffi_fn_func_folder_path(`folder`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_generate_password(`style`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1748,6 +1792,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_max_blob_size(uniffi_out_err: Pointer, 
     ): Long
+    external fun uniffi_vulti_ffi_fn_func_max_chunked_file_size(uniffi_out_err: Pointer, 
+    ): Long
     external fun uniffi_vulti_ffi_fn_func_max_file_size(uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_vulti_ffi_fn_func_min_passphrase_length(uniffi_out_err: Pointer, 
@@ -1764,7 +1810,11 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_open_device_package(`key`: Long,`ownKey`: RustBuffer.ByValue,`sealed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_open_drop_ticket(`key`: Long,`ownKey`: RustBuffer.ByValue,`blobId`: RustBuffer.ByValue,`sealed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_open_file(`file`: RustBuffer.ByValue,`blob`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_open_file_chunk(`file`: RustBuffer.ByValue,`index`: Long,`sealed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_open_share_package(`key`: Long,`ownKey`: RustBuffer.ByValue,`sealed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1826,6 +1876,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_seal_device_package(`deviceKey`: RustBuffer.ByValue,`package`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_seal_drop_ticket(`deviceKey`: RustBuffer.ByValue,`ticket`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_seal_emergency_code(`share`: Long,`spare`: RustBuffer.ByValue,`passphrase`: RustBuffer.ByValue,`vaultName`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_seal_emergency_key(`share`: Long,`passphrase`: RustBuffer.ByValue,`vaultName`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1836,6 +1888,10 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_seal_unsynced_note(`deviceKey`: RustBuffer.ByValue,`note`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_sealed_chunk_offset(`index`: Long,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_vulti_ffi_fn_func_sealed_chunk_size(`size`: Long,`index`: Long,uniffi_out_err: Pointer, 
+    ): Long
     external fun uniffi_vulti_ffi_fn_func_second_factor_label(`method`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_second_factor_methods(uniffi_out_err: Pointer, 
@@ -2064,6 +2120,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_changed_since() and 0xFFFF) != 11604) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_func_check_chunk_list() and 0xFFFF) != 11546) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_check_file_chunk() and 0xFFFF) != 20656) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_func_clean_label() and 0xFFFF) != 2907) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2119,6 +2181,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_file_blob_id() and 0xFFFF) != 50096) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_file_chunk_count() and 0xFFFF) != 30805) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_file_chunk_size() and 0xFFFF) != 60262) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_folder_path() and 0xFFFF) != 29870) {
@@ -2178,6 +2246,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_max_blob_size() and 0xFFFF) != 36224) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_func_max_chunked_file_size() and 0xFFFF) != 13778) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_func_max_file_size() and 0xFFFF) != 47553) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2202,7 +2273,13 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_open_device_package() and 0xFFFF) != 41477) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_func_open_drop_ticket() and 0xFFFF) != 15863) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_func_open_file() and 0xFFFF) != 21268) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_open_file_chunk() and 0xFFFF) != 15992) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_open_share_package() and 0xFFFF) != 60027) {
@@ -2295,6 +2372,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_seal_device_package() and 0xFFFF) != 49486) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_func_seal_drop_ticket() and 0xFFFF) != 48506) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_func_seal_emergency_code() and 0xFFFF) != 13826) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2308,6 +2388,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_seal_unsynced_note() and 0xFFFF) != 8486) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_sealed_chunk_offset() and 0xFFFF) != 49778) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_sealed_chunk_size() and 0xFFFF) != 42559) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_second_factor_label() and 0xFFFF) != 11053) {
@@ -2428,6 +2514,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_activitybox_to_bytes() and 0xFFFF) != 31577) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_chunksealer_finish() and 0xFFFF) != 60649) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_chunksealer_seal() and 0xFFFF) != 64803) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_devicekeyprovider_ecdh() and 0xFFFF) != 11916) {
@@ -2719,6 +2811,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_constructor_activitybox_new() and 0xFFFF) != 28486) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_constructor_chunksealer_new() and 0xFFFF) != 25099) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_constructor_emergencykey_from_picture() and 0xFFFF) != 2369) {
@@ -3489,6 +3584,315 @@ public object FfiConverterTypeActivityBox: FfiConverter<ActivityBox, Long> {
     override fun allocationSize(value: ActivityBox) = 8UL
 
     override fun write(value: ActivityBox, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
+ * Seals a file a chunk at a time under a fresh random key, so the file is
+ * never whole in memory. Needs no vault key.
+ */
+public interface ChunkSealerInterface {
+    
+    /**
+     * After the last chunk. The sealer is used up.
+     */
+    fun `finish`(): SealedChunks
+    
+    /**
+     * Seal the next chunk. Every chunk but the last is `file_chunk_size()`
+     * bytes; the last is 1 to that many, or empty for an empty file.
+     */
+    fun `seal`(`plain`: kotlin.ByteArray, `last`: kotlin.Boolean): kotlin.ByteArray
+    
+    companion object
+}
+
+/**
+ * Seals a file a chunk at a time under a fresh random key, so the file is
+ * never whole in memory. Needs no vault key.
+ */
+open class ChunkSealer: Disposable, AutoCloseable, ChunkSealerInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+    constructor() :
+        this(UniffiWithHandle, 
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_constructor_chunksealer_new(
+    
+        _status)
+}
+    )
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    /**
+     * Whether the current object has been destroyed and its reference is gone in the Rust side.
+     */
+    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_vulti_ffi_fn_free_chunksealer(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_vulti_ffi_fn_clone_chunksealer(handle, status).also {
+                // Use a reachability fence to ensure this object isn't finalized while `handle` is
+                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
+                // finalize this object and free the handle before Rust can clone it.
+                java.lang.ref.Reference.reachabilityFence(this)
+            }
+        }
+    }
+
+    
+    /**
+     * After the last chunk. The sealer is used up.
+     */
+    @Throws(VultiException::class)override fun `finish`(): SealedChunks {
+            return FfiConverterTypeSealedChunks.lift(
+    callWithHandle {
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_chunksealer_finish(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Seal the next chunk. Every chunk but the last is `file_chunk_size()`
+     * bytes; the last is 1 to that many, or empty for an empty file.
+     */
+    @Throws(VultiException::class)override fun `seal`(`plain`: kotlin.ByteArray, `last`: kotlin.Boolean): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_chunksealer_seal(
+        it,
+        
+        FfiConverterByteArray.lower(`plain`),
+        FfiConverterBoolean.lower(`last`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+
+    
+
+
+    
+    
+    /**
+     * @suppress
+     */
+    companion object
+    
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeChunkSealer: FfiConverter<ChunkSealer, Long> {
+    override fun lower(value: ChunkSealer): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): ChunkSealer {
+        return ChunkSealer(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): ChunkSealer {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: ChunkSealer) = 8UL
+
+    override fun write(value: ChunkSealer, buf: ByteBuffer) {
         buf.putLong(lower(value))
     }
 }
@@ -11521,6 +11925,62 @@ public object FfiConverterTypeDeviceUses: FfiConverterRustBuffer<DeviceUses> {
 
 
 
+/**
+ * What a device needs to take a drop (a file handed to the vault's other
+ * devices, outside the vault): docs/SPEC.md "Drops".
+ */
+data class DropTicket (
+    /**
+     * The file, sealed in chunks.
+     */
+    var `file`: FileRef
+    , 
+    /**
+     * The name of the device that dropped it.
+     */
+    var `from`: kotlin.String
+    , 
+    /**
+     * Unix seconds when it was dropped.
+     */
+    var `at`: kotlin.ULong
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDropTicket: FfiConverterRustBuffer<DropTicket> {
+    override fun read(buf: ByteBuffer): DropTicket {
+        return DropTicket(
+            FfiConverterTypeFileRef.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DropTicket) = (
+            FfiConverterTypeFileRef.allocationSize(value.`file`) +
+            FfiConverterString.allocationSize(value.`from`) +
+            FfiConverterULong.allocationSize(value.`at`)
+    )
+
+    override fun write(value: DropTicket, buf: ByteBuffer) {
+            FfiConverterTypeFileRef.write(value.`file`, buf)
+            FfiConverterString.write(value.`from`, buf)
+            FfiConverterULong.write(value.`at`, buf)
+    }
+}
+
+
+
 data class Entry (
     /**
      * Random unique id, stable across edits. Used to merge on sync.
@@ -11865,6 +12325,13 @@ data class FileRef (
      * level. Clean a typed one with `folder_path`.
      */
     var `folder`: kotlin.String = "" 
+    , 
+    /**
+     * 0 for a file sealed in one piece (`seal_file`); `file_chunk_size()`
+     * for one sealed in chunks (`ChunkSealer`), which `open_file_chunk`
+     * opens a chunk at a time.
+     */
+    var `chunk`: kotlin.UInt = 0u 
     
 ){
     
@@ -11888,6 +12355,7 @@ public object FfiConverterTypeFileRef: FfiConverterRustBuffer<FileRef> {
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterUInt.read(buf),
         )
     }
 
@@ -11898,7 +12366,8 @@ public object FfiConverterTypeFileRef: FfiConverterRustBuffer<FileRef> {
             FfiConverterULong.allocationSize(value.`size`) +
             FfiConverterString.allocationSize(value.`blob`) +
             FfiConverterString.allocationSize(value.`key`) +
-            FfiConverterString.allocationSize(value.`folder`)
+            FfiConverterString.allocationSize(value.`folder`) +
+            FfiConverterUInt.allocationSize(value.`chunk`)
     )
 
     override fun write(value: FileRef, buf: ByteBuffer) {
@@ -11909,6 +12378,7 @@ public object FfiConverterTypeFileRef: FfiConverterRustBuffer<FileRef> {
             FfiConverterString.write(value.`blob`, buf)
             FfiConverterString.write(value.`key`, buf)
             FfiConverterString.write(value.`folder`, buf)
+            FfiConverterUInt.write(value.`chunk`, buf)
     }
 }
 
@@ -13587,6 +14057,69 @@ public object FfiConverterTypeScannedQr: FfiConverterRustBuffer<ScannedQr> {
             FfiConverterString.write(value.`qr`, buf)
             FfiConverterString.write(value.`vaultName`, buf)
             FfiConverterString.write(value.`tailcat`, buf)
+    }
+}
+
+
+
+/**
+ * Result of `ChunkSealer.finish`.
+ */
+data class SealedChunks (
+    /**
+     * The chunk list. Keep it with the sealed chunks.
+     */
+    var `list`: kotlin.ByteArray
+    , 
+    /**
+     * Goes into `FileRef.blob`.
+     */
+    var `blobId`: kotlin.String
+    , 
+    /**
+     * Goes into `FileRef.key`.
+     */
+    var `key`: kotlin.String
+    , 
+    /**
+     * The file's length. Goes into `FileRef.size`.
+     */
+    var `size`: kotlin.ULong
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSealedChunks: FfiConverterRustBuffer<SealedChunks> {
+    override fun read(buf: ByteBuffer): SealedChunks {
+        return SealedChunks(
+            FfiConverterByteArray.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SealedChunks) = (
+            FfiConverterByteArray.allocationSize(value.`list`) +
+            FfiConverterString.allocationSize(value.`blobId`) +
+            FfiConverterString.allocationSize(value.`key`) +
+            FfiConverterULong.allocationSize(value.`size`)
+    )
+
+    override fun write(value: SealedChunks, buf: ByteBuffer) {
+            FfiConverterByteArray.write(value.`list`, buf)
+            FfiConverterString.write(value.`blobId`, buf)
+            FfiConverterString.write(value.`key`, buf)
+            FfiConverterULong.write(value.`size`, buf)
     }
 }
 
@@ -17049,6 +17582,42 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
+         * True when `list` is the chunk list of the `size`-byte file that `id`
+         * names. Check a list from another device with this before using it.
+         */ fun `checkChunkList`(`id`: kotlin.String, `size`: kotlin.ULong, `list`: kotlin.ByteArray): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_check_chunk_list(
+    
+        
+        FfiConverterString.lower(`id`),
+        FfiConverterULong.lower(`size`),
+        FfiConverterByteArray.lower(`list`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * True when `sealed` is chunk `index` of the `size`-byte file with this
+         * (checked) chunk list. Needs no key: keep a chunk from another device
+         * only if this holds.
+         */ fun `checkFileChunk`(`list`: kotlin.ByteArray, `size`: kotlin.ULong, `index`: kotlin.ULong, `sealed`: kotlin.ByteArray): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_check_file_chunk(
+    
+        
+        FfiConverterByteArray.lower(`list`),
+        FfiConverterULong.lower(`size`),
+        FfiConverterULong.lower(`index`),
+        FfiConverterByteArray.lower(`sealed`),_status)
+}
+    )
+    }
+    
+
+        /**
          * A label as the user or an agent typed it, made one to store: a
          * built-in's key or name in any case gives the built-in; anything else is a
          * custom label, trimmed. `Some("")`: no label. `None`: longer than 24
@@ -17352,6 +17921,33 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
+         * How many chunks a file of `size` bytes has (at least one).
+         */ fun `fileChunkCount`(`size`: kotlin.ULong): kotlin.ULong {
+            return FfiConverterULong.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_file_chunk_count(
+    
+        
+        FfiConverterULong.lower(`size`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Bytes of the file in every chunk but the last.
+         */ fun `fileChunkSize`(): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_file_chunk_size(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
          * A typed folder path made clean: names trimmed, empty ones and "." /
          * ".." dropped, joined by "/".
          */ fun `folderPath`(`folder`: kotlin.String): kotlin.String {
@@ -17642,6 +18238,19 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
+         * Largest file sealed in chunks, in bytes.
+         */ fun `maxChunkedFileSize`(): kotlin.ULong {
+            return FfiConverterULong.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_max_chunked_file_size(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
          * Largest file the vault takes, in bytes.
          */ fun `maxFileSize`(): kotlin.ULong {
             return FfiConverterULong.lift(
@@ -17775,6 +18384,25 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
+         * Open the ticket of the drop named `blob_id`. One device-key operation,
+         * so call it under a user check. Fails for another drop's ticket.
+         */
+    @Throws(VultiException::class) fun `openDropTicket`(`key`: DeviceKeyProvider, `ownKey`: kotlin.ByteArray, `blobId`: kotlin.String, `sealed`: kotlin.ByteArray): DropTicket {
+            return FfiConverterTypeDropTicket.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_open_drop_ticket(
+    
+        
+        FfiConverterTypeDeviceKeyProvider.lower(`key`),
+        FfiConverterByteArray.lower(`ownKey`),
+        FfiConverterString.lower(`blobId`),
+        FfiConverterByteArray.lower(`sealed`),_status)
+}
+    )
+    }
+    
+
+        /**
          * Decrypt the blob a file entry points at. Fails if it is not that blob.
          */
     @Throws(VultiException::class) fun `openFile`(`file`: FileRef, `blob`: kotlin.ByteArray): kotlin.ByteArray {
@@ -17785,6 +18413,23 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         
         FfiConverterTypeFileRef.lower(`file`),
         FfiConverterByteArray.lower(`blob`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Decrypt sealed chunk `index` of a file sealed in chunks.
+         */
+    @Throws(VultiException::class) fun `openFileChunk`(`file`: FileRef, `index`: kotlin.ULong, `sealed`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_open_file_chunk(
+    
+        
+        FfiConverterTypeFileRef.lower(`file`),
+        FfiConverterULong.lower(`index`),
+        FfiConverterByteArray.lower(`sealed`),_status)
 }
     )
     }
@@ -18302,6 +18947,23 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
+         * Seal a drop's ticket to another device's quick key (`device_key`: its
+         * public half, X9.63). Needs no user check and no vault key.
+         */
+    @Throws(VultiException::class) fun `sealDropTicket`(`deviceKey`: kotlin.ByteArray, `ticket`: DropTicket): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_seal_drop_ticket(
+    
+        
+        FfiConverterByteArray.lower(`deviceKey`),
+        FfiConverterTypeDropTicket.lower(`ticket`),_status)
+}
+    )
+    }
+    
+
+        /**
          * The code of a one-device vault: share 4 (`share`) and share 5 sealed
          * under the picture's key (`spare`, from `HiddenPicture.seal`), so the
          * code, its passphrase and the picture restore with no device. Same
@@ -18386,6 +19048,37 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         
         FfiConverterByteArray.lower(`deviceKey`),
         FfiConverterTypeUnsyncedNote.lower(`note`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Where sealed chunk `index` starts in a file of the sealed chunks one
+         * after another.
+         */ fun `sealedChunkOffset`(`index`: kotlin.ULong): kotlin.ULong {
+            return FfiConverterULong.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_sealed_chunk_offset(
+    
+        
+        FfiConverterULong.lower(`index`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The length of sealed chunk `index` of a file of `size` bytes, or 0 when
+         * the file has no such chunk.
+         */ fun `sealedChunkSize`(`size`: kotlin.ULong, `index`: kotlin.ULong): kotlin.ULong {
+            return FfiConverterULong.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_sealed_chunk_size(
+    
+        
+        FfiConverterULong.lower(`size`),
+        FfiConverterULong.lower(`index`),_status)
 }
     )
     }

@@ -125,7 +125,7 @@ if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.conta
     || CommandLine.arguments.contains("--share") || CommandLine.arguments.contains("--auto")
     || CommandLine.arguments.contains("--locked-drop") || CommandLine.arguments.contains("--tailcat")
     || CommandLine.arguments.contains("--files") || CommandLine.arguments.contains("--locked-inbox")
-    || CommandLine.arguments.contains("--backup")
+    || CommandLine.arguments.contains("--backup") || CommandLine.arguments.contains("--drops")
     || CommandLine.arguments.contains("--records") || CommandLine.arguments.contains("--codes")
     || CommandLine.arguments.contains("--relay")
     || CommandLine.arguments.contains("--bench") || CommandLine.arguments.contains("--agent")
@@ -166,6 +166,7 @@ if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.conta
     if CommandLine.arguments.contains("--relay") { try await setUp(" Main "); try await RecordsTest.relay() }
     if CommandLine.arguments.contains("--files") { try await SetupTest.run(); try await FilesTest.run(); try await FilesTest.dropped() }
     if CommandLine.arguments.contains("--tailcat") { try await TailcatTest.run() }
+    if CommandLine.arguments.contains("--drops") { try await SetupTest.run(); try await DropsTest.run(); try await DropsTest.locked() }
     if CommandLine.arguments.contains("--codes") { try await AutoSyncTest.codes() }
     // --relay <path to vulti-native-host>: the browser relay alone.
     if let i = CommandLine.arguments.firstIndex(of: "--relay"), i + 1 < CommandLine.arguments.count {
@@ -201,6 +202,8 @@ try await FilesTest.run()
 try await ItemsTest.run()
 IdScanTest.run()
 try await FilesTest.dropped()
+try await DropsTest.run()
+try await DropsTest.locked()
 try await VaultsTest.switchMain()
 try await ListTest.run()
 try await LongListTest.run()

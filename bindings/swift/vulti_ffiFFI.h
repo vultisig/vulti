@@ -322,6 +322,32 @@ void uniffi_vulti_ffi_fn_method_activitybox_record(uint64_t ptr, uint64_t vault,
 RustBuffer uniffi_vulti_ffi_fn_method_activitybox_to_bytes(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_CHUNKSEALER
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_CHUNKSEALER
+uint64_t uniffi_vulti_ffi_fn_clone_chunksealer(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FREE_CHUNKSEALER
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FREE_CHUNKSEALER
+void uniffi_vulti_ffi_fn_free_chunksealer(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_CHUNKSEALER_NEW
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_CHUNKSEALER_NEW
+uint64_t uniffi_vulti_ffi_fn_constructor_chunksealer_new(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_CHUNKSEALER_FINISH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_CHUNKSEALER_FINISH
+RustBuffer uniffi_vulti_ffi_fn_method_chunksealer_finish(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_CHUNKSEALER_SEAL
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_CHUNKSEALER_SEAL
+RustBuffer uniffi_vulti_ffi_fn_method_chunksealer_seal(uint64_t ptr, RustBuffer plain, int8_t last, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_DEVICEKEYPROVIDER
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_DEVICEKEYPROVIDER
 uint64_t uniffi_vulti_ffi_fn_clone_devicekeyprovider(uint64_t handle, RustCallStatus *_Nonnull out_status
@@ -1176,6 +1202,16 @@ RustBuffer uniffi_vulti_ffi_fn_func_base64url(RustBuffer data, RustCallStatus *_
 uint32_t uniffi_vulti_ffi_fn_func_changed_since(RustBuffer entries, uint64_t seen, RustBuffer mine, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CHECK_CHUNK_LIST
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CHECK_CHUNK_LIST
+int8_t uniffi_vulti_ffi_fn_func_check_chunk_list(RustBuffer id, uint64_t size, RustBuffer list, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CHECK_FILE_CHUNK
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CHECK_FILE_CHUNK
+int8_t uniffi_vulti_ffi_fn_func_check_file_chunk(RustBuffer list, uint64_t size, uint64_t index, RustBuffer sealed, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CLEAN_LABEL
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_CLEAN_LABEL
 RustBuffer uniffi_vulti_ffi_fn_func_clean_label(RustBuffer text, RustCallStatus *_Nonnull out_status
@@ -1278,6 +1314,17 @@ RustBuffer uniffi_vulti_ffi_fn_func_entry_usage(RustBuffer usage, RustBuffer id,
 RustBuffer uniffi_vulti_ffi_fn_func_file_blob_id(RustBuffer blob, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_FILE_CHUNK_COUNT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_FILE_CHUNK_COUNT
+uint64_t uniffi_vulti_ffi_fn_func_file_chunk_count(uint64_t size, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_FILE_CHUNK_SIZE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_FILE_CHUNK_SIZE
+uint32_t uniffi_vulti_ffi_fn_func_file_chunk_size(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_FOLDER_PATH
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_FOLDER_PATH
 RustBuffer uniffi_vulti_ffi_fn_func_folder_path(RustBuffer folder, RustCallStatus *_Nonnull out_status
@@ -1376,6 +1423,12 @@ uint64_t uniffi_vulti_ffi_fn_func_max_blob_size(RustCallStatus *_Nonnull out_sta
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_MAX_CHUNKED_FILE_SIZE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_MAX_CHUNKED_FILE_SIZE
+uint64_t uniffi_vulti_ffi_fn_func_max_chunked_file_size(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_MAX_FILE_SIZE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_MAX_FILE_SIZE
 uint64_t uniffi_vulti_ffi_fn_func_max_file_size(RustCallStatus *_Nonnull out_status
@@ -1419,9 +1472,19 @@ RustBuffer uniffi_vulti_ffi_fn_func_normalize_vault_name(RustBuffer name, RustCa
 RustBuffer uniffi_vulti_ffi_fn_func_open_device_package(uint64_t key, RustBuffer own_key, RustBuffer sealed, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_OPEN_DROP_TICKET
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_OPEN_DROP_TICKET
+RustBuffer uniffi_vulti_ffi_fn_func_open_drop_ticket(uint64_t key, RustBuffer own_key, RustBuffer blob_id, RustBuffer sealed, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_OPEN_FILE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_OPEN_FILE
 RustBuffer uniffi_vulti_ffi_fn_func_open_file(RustBuffer file, RustBuffer blob, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_OPEN_FILE_CHUNK
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_OPEN_FILE_CHUNK
+RustBuffer uniffi_vulti_ffi_fn_func_open_file_chunk(RustBuffer file, uint64_t index, RustBuffer sealed, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_OPEN_SHARE_PACKAGE
@@ -1575,6 +1638,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_roster_fingerprint(RustBuffer devices, RustB
 RustBuffer uniffi_vulti_ffi_fn_func_seal_device_package(RustBuffer device_key, RustBuffer package, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SEAL_DROP_TICKET
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SEAL_DROP_TICKET
+RustBuffer uniffi_vulti_ffi_fn_func_seal_drop_ticket(RustBuffer device_key, RustBuffer ticket, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SEAL_EMERGENCY_CODE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SEAL_EMERGENCY_CODE
 RustBuffer uniffi_vulti_ffi_fn_func_seal_emergency_code(uint64_t share, RustBuffer spare, RustBuffer passphrase, RustBuffer vault_name, RustCallStatus *_Nonnull out_status
@@ -1598,6 +1666,16 @@ RustBuffer uniffi_vulti_ffi_fn_func_seal_share_package(RustBuffer member_key, Ru
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SEAL_UNSYNCED_NOTE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SEAL_UNSYNCED_NOTE
 RustBuffer uniffi_vulti_ffi_fn_func_seal_unsynced_note(RustBuffer device_key, RustBuffer note, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SEALED_CHUNK_OFFSET
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SEALED_CHUNK_OFFSET
+uint64_t uniffi_vulti_ffi_fn_func_sealed_chunk_offset(uint64_t index, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SEALED_CHUNK_SIZE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SEALED_CHUNK_SIZE
+uint64_t uniffi_vulti_ffi_fn_func_sealed_chunk_size(uint64_t size, uint64_t index, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SECOND_FACTOR_LABEL
@@ -2123,6 +2201,18 @@ uint16_t uniffi_vulti_ffi_checksum_func_changed_since(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CHECK_CHUNK_LIST
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CHECK_CHUNK_LIST
+uint16_t uniffi_vulti_ffi_checksum_func_check_chunk_list(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CHECK_FILE_CHUNK
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CHECK_FILE_CHUNK
+uint16_t uniffi_vulti_ffi_checksum_func_check_file_chunk(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CLEAN_LABEL
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_CLEAN_LABEL
 uint16_t uniffi_vulti_ffi_checksum_func_clean_label(void
@@ -2234,6 +2324,18 @@ uint16_t uniffi_vulti_ffi_checksum_func_entry_usage(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_FILE_BLOB_ID
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_FILE_BLOB_ID
 uint16_t uniffi_vulti_ffi_checksum_func_file_blob_id(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_FILE_CHUNK_COUNT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_FILE_CHUNK_COUNT
+uint16_t uniffi_vulti_ffi_checksum_func_file_chunk_count(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_FILE_CHUNK_SIZE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_FILE_CHUNK_SIZE
+uint16_t uniffi_vulti_ffi_checksum_func_file_chunk_size(void
     
 );
 #endif
@@ -2351,6 +2453,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_max_blob_size(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_MAX_CHUNKED_FILE_SIZE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_MAX_CHUNKED_FILE_SIZE
+uint16_t uniffi_vulti_ffi_checksum_func_max_chunked_file_size(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_MAX_FILE_SIZE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_MAX_FILE_SIZE
 uint16_t uniffi_vulti_ffi_checksum_func_max_file_size(void
@@ -2399,9 +2507,21 @@ uint16_t uniffi_vulti_ffi_checksum_func_open_device_package(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_OPEN_DROP_TICKET
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_OPEN_DROP_TICKET
+uint16_t uniffi_vulti_ffi_checksum_func_open_drop_ticket(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_OPEN_FILE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_OPEN_FILE
 uint16_t uniffi_vulti_ffi_checksum_func_open_file(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_OPEN_FILE_CHUNK
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_OPEN_FILE_CHUNK
+uint16_t uniffi_vulti_ffi_checksum_func_open_file_chunk(void
     
 );
 #endif
@@ -2585,6 +2705,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_seal_device_package(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SEAL_DROP_TICKET
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SEAL_DROP_TICKET
+uint16_t uniffi_vulti_ffi_checksum_func_seal_drop_ticket(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SEAL_EMERGENCY_CODE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SEAL_EMERGENCY_CODE
 uint16_t uniffi_vulti_ffi_checksum_func_seal_emergency_code(void
@@ -2612,6 +2738,18 @@ uint16_t uniffi_vulti_ffi_checksum_func_seal_share_package(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SEAL_UNSYNCED_NOTE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SEAL_UNSYNCED_NOTE
 uint16_t uniffi_vulti_ffi_checksum_func_seal_unsynced_note(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SEALED_CHUNK_OFFSET
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SEALED_CHUNK_OFFSET
+uint16_t uniffi_vulti_ffi_checksum_func_sealed_chunk_offset(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SEALED_CHUNK_SIZE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SEALED_CHUNK_SIZE
+uint16_t uniffi_vulti_ffi_checksum_func_sealed_chunk_size(void
     
 );
 #endif
@@ -2852,6 +2990,18 @@ uint16_t uniffi_vulti_ffi_checksum_method_activitybox_record(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_ACTIVITYBOX_TO_BYTES
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_ACTIVITYBOX_TO_BYTES
 uint16_t uniffi_vulti_ffi_checksum_method_activitybox_to_bytes(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_CHUNKSEALER_FINISH
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_CHUNKSEALER_FINISH
+uint16_t uniffi_vulti_ffi_checksum_method_chunksealer_finish(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_CHUNKSEALER_SEAL
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_CHUNKSEALER_SEAL
+uint16_t uniffi_vulti_ffi_checksum_method_chunksealer_seal(void
     
 );
 #endif
@@ -3434,6 +3584,12 @@ uint16_t uniffi_vulti_ffi_checksum_constructor_activitybox_from_bytes(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_ACTIVITYBOX_NEW
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_ACTIVITYBOX_NEW
 uint16_t uniffi_vulti_ffi_checksum_constructor_activitybox_new(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_CHUNKSEALER_NEW
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_CHUNKSEALER_NEW
+uint16_t uniffi_vulti_ffi_checksum_constructor_chunksealer_new(void
     
 );
 #endif

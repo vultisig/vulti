@@ -125,7 +125,7 @@ fn entries() -> Vec<Entry> {
                 size: 1234,
                 blob: "ab".repeat(32),
                 key: "secret-blob-key".into(),
-                folder: String::new(),
+                ..FileRef::default()
             }),
             ..entry("h", "", "", "")
         },

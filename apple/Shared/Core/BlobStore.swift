@@ -102,9 +102,12 @@ enum VaultFiles {
 enum FileError: Error, LocalizedError, Equatable {
     case tooLarge
     case notHere
+    /// A drop needs another device's quick key, learned at a first sync.
+    case noOtherDevice
 
     var errorDescription: String? {
         switch self {
+        case .noOtherDevice: return "Open Vulti on your other device once first"
         case .tooLarge: return "Too large. 16 MB at most"
         case .notHere: return "Not on this device yet"
         }
