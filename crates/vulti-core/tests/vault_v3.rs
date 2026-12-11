@@ -264,8 +264,9 @@ fn a_one_device_code_and_its_picture_key_restore_the_vault() {
     let picture = HiddenKey::random(&mut OsRng);
     let sealed = picture.seal(spare, &mut OsRng).unwrap();
     let code = seal_emergency_code(key, &sealed, PASS, &mut OsRng).unwrap();
-    // version, iterations, salt, nonce, body (84), sealed share (113), tag.
-    assert_eq!(code.len(), 8 + 2 * (2 + 16 + 12 + 84 + 113 + 16));
+    // version, iterations, salt, nonce, body (116), sealed share (145), tag:
+    // each carries a share of the signing root (32, docs/SPEC.md 6.31).
+    assert_eq!(code.len(), 8 + 2 * (2 + 16 + 12 + 116 + 145 + 16));
     assert!(is_emergency_key(&code));
     assert_eq!(
         decoy_emergency_code(1, PASS, &mut OsRng).unwrap().len(),
