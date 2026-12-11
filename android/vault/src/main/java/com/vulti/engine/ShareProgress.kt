@@ -9,6 +9,11 @@ data class ShareProgress(
     val total: Int = 0,
     /** The owner's device, once it answered. */
     val owner: String? = null,
+    /**
+     * [Step.RECEIVING], after the logins: the shared files' blobs go over
+     * ("Sending files to <name>", "Receiving files"); [done] of [total] files.
+     */
+    val files: Boolean = false,
 ) {
     enum class Step {
         /** Looking for the device that shows the code, on this network. */

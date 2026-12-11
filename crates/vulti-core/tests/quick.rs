@@ -30,6 +30,7 @@ fn found(site: &str, u: &str, p: &str) -> Found {
         card: None,
         item: None,
         id: String::new(),
+        file_ref: None,
     }
 }
 
@@ -289,6 +290,8 @@ fn get_finds_files_by_label_but_autofill_does_not() {
         card: None,
         item: None,
         id: String::new(),
+        // A vault's own file: its name only, never its key.
+        file_ref: None,
     };
 
     let before = device.count();

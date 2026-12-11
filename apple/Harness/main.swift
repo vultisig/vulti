@@ -25,6 +25,7 @@
 //   VultiHarness --records  setup and the records-while-locked and member-while-locked tests only
 //   VultiHarness --relay    setup and the changes a locked device hears of through another locked one
 //   VultiHarness --files        setup and the files tests only
+//   VultiHarness --items        setup and the cards, IDs, Wi-Fi, notes and SSH keys tests only
 //   VultiHarness --tailcat      the tailcat tests only (two devices of their own; needs the internet)
 //   VultiHarness --interop <dir>  the inbox with the Kotlin engine (scripts/interop-inbox.sh)
 //   VultiHarness --helper <path to vulti-native-host>   also test the
@@ -125,6 +126,7 @@ if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.conta
     || CommandLine.arguments.contains("--share") || CommandLine.arguments.contains("--auto")
     || CommandLine.arguments.contains("--locked-drop") || CommandLine.arguments.contains("--tailcat")
     || CommandLine.arguments.contains("--files") || CommandLine.arguments.contains("--locked-inbox")
+    || CommandLine.arguments.contains("--items")
     || CommandLine.arguments.contains("--backup")
     || CommandLine.arguments.contains("--records") || CommandLine.arguments.contains("--codes")
     || CommandLine.arguments.contains("--relay")
@@ -165,6 +167,7 @@ if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.conta
     // The same vault, then what a locked device hears of by way of another locked one.
     if CommandLine.arguments.contains("--relay") { try await setUp(" Main "); try await RecordsTest.relay() }
     if CommandLine.arguments.contains("--files") { try await SetupTest.run(); try await FilesTest.run(); try await FilesTest.dropped() }
+    if CommandLine.arguments.contains("--items") { try await SetupTest.run(); try await ItemsTest.run() }
     if CommandLine.arguments.contains("--tailcat") { try await TailcatTest.run() }
     if CommandLine.arguments.contains("--codes") { try await AutoSyncTest.codes() }
     // --relay <path to vulti-native-host>: the browser relay alone.

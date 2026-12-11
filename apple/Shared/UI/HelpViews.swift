@@ -68,7 +68,7 @@ enum HelpTopic: String, Identifiable {
             HelpPanel(Draw.decoyGetLine, Draw.decoyGet),
         ]
         case .sharing: [
-            HelpPanel("Choose what to share with Share, or Share all in Settings.", Draw.sharedRows),
+            HelpPanel("Choose what to share with Share, or by kind in Settings, under Sharing.", Draw.sharedRows),
             HelpPanel(Self.shareHow, Draw.shareScan),
             HelpPanel("They can look up, update and add to what you share. They can't unlock or see anything else.", Draw.shareLimits),
         ]

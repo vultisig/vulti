@@ -293,7 +293,7 @@ class MainActivity : FragmentActivity(), Ui {
             join = controller.join,
             hasOwnVault = facts.hasOwn,
             noVault = v == null && facts.noVault,
-            shareAll = controller.shareAll(),
+            sharing = controller.sharing(),
             members = controller.members(),
             sharedDigest = controller.sharedDigest(),
             sharedBy = controller.sharedBy(),
@@ -343,7 +343,7 @@ class MainActivity : FragmentActivity(), Ui {
         // (the lists of logins, in the vault and in Settings, are).
         val secret = s is Screen.Home || s is Screen.Unsynced || s is Screen.AddLocked || s is Screen.AddItemLocked || s is Screen.Detail || s is Screen.Site || s is Screen.Edit ||
             s is Screen.Pending || s is Screen.AddCode || s is Screen.ShowCode || s == Screen.VaultList || s is Screen.AddFile || s is Screen.Preview || s == Screen.Camera ||
-            s == Screen.VaultName || s is Screen.Result || s == Screen.SettingsPage || s == Screen.Health || s == Screen.ActivityPage || s == Screen.BackupPage || s == Screen.ImportPage || s == Screen.CodeImportPage || (s is Screen.Busy && s.hint != null) ||
+            s == Screen.VaultName || s is Screen.Result || s == Screen.SettingsPage || s == Screen.SharingPage || s is Screen.SharingKind || s == Screen.Health || s == Screen.ActivityPage || s == Screen.BackupPage || s == Screen.ImportPage || s == Screen.CodeImportPage || (s is Screen.Busy && s.hint != null) ||
             s == Screen.ExportKey || s is Screen.EmergencyKeyCode || s is Screen.OpenKey || s is Screen.KeyPicture || s is Screen.OpenPicture ||
             s == Screen.AddVault || s == Screen.RenameVault || s == Screen.SaveKey || s is Screen.CheckKey || s is Screen.CheckPassphrase
         if (secret && !BuildConfig.DEBUG) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -479,6 +479,9 @@ class MainActivity : FragmentActivity(), Ui {
         override fun saveFile(id: String?, label: String, notes: String, error: (String) -> Unit) = c.saveFile(id, label, notes, error)
         override fun openFile(id: String) = c.openFile(id)
         override fun exportFile(id: String) = c.exportFile(id)
+        override fun sharedFileHere(ref: uniffi.vulti_ffi.FileRef) = c.sharedFileHere(ref)
+        override fun openSharedFile(ref: uniffi.vulti_ffi.FileRef, note: (String) -> Unit) = c.openSharedFile(ref, note)
+        override fun exportSharedFile(ref: uniffi.vulti_ffi.FileRef) = c.exportSharedFile(ref)
         override fun delete(id: String) = c.delete(id)
         override fun resolve(p: PendingSave, r: SaveResolution) = c.resolve(p, r)
         override fun lock() = c.lockPressed()
@@ -499,7 +502,10 @@ class MainActivity : FragmentActivity(), Ui {
             render()
         }
         override fun setShared(id: String, on: Boolean) = c.setShared(id, on)
-        override fun setShareAll(on: Boolean) = c.setShareAll(on)
+        override fun setShareKind(kind: String, on: Boolean) = c.setShareKind(kind, on)
+        override fun setShareEverything(on: Boolean) = c.setShareEverything(on)
+        override fun openSharing() = c.openSharing()
+        override fun openSharingKind(kind: String) = c.openSharingKind(kind)
         override fun removeMember(id: String) = c.removeMember(id)
         override fun startShare() = c.startShareHost()
         override fun showLinkCode() = c.startLinkHost()

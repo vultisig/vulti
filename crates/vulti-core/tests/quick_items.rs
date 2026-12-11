@@ -181,3 +181,87 @@ fn a_locked_get_finds_an_item_by_any_word_of_its_title() {
     assert!(get("a").is_empty() && get("b").is_empty());
     assert_eq!(get("a b").len(), 1);
 }
+
+/// What a member is given of an item (SPEC.md 6.11) is what a quick store
+/// keeps of it: a card without its CVV, PIN, bank and photos, under the
+/// name its row has; an SSH key as its public key.
+#[test]
+fn a_shared_item_is_what_a_locked_get_shows() {
+    use vulti_core::quick::shared_item;
+    let card = item(
+        "c",
+        "card",
+        "",
+        &[
+            ("issuer", "ANZ"),
+            ("network", "Visa"),
+            ("cardholder", " Jo Smith "),
+            ("number", "4111111111111111"),
+            ("expiry", "12/30"),
+            ("cvv", "737"),
+            ("pin", "9876"),
+            ("photos", "p1,p2"),
+        ],
+        "",
+    );
+    let got = shared_item(card.item.as_ref().unwrap()).unwrap();
+    assert_eq!(got.title, "ANZ Visa •• 1111");
+    assert_eq!(
+        got.fields.keys().collect::<Vec<_>>(),
+        ["cardholder", "expiry", "number"]
+    );
+    assert_eq!(got.fields["cardholder"], "Jo Smith");
+    for e in entries() {
+        let it = e.item.as_ref().unwrap();
+        let got = shared_item(it).unwrap();
+        assert_eq!((&got.kind, &got.title), (&it.kind, &it.title));
+        assert_eq!(got.folder, "");
+        assert!(!got.fields.contains_key("private_key"));
+        assert!(!got.fields.contains_key("passphrase"));
+    }
+    let odd = item("o", "hologram", "Odd", &[("x", "y")], "");
+    assert!(shared_item(odd.item.as_ref().unwrap()).is_none());
+}
+
+/// A file's key reaches a store only from an entry a share package opened
+/// to (marked `quick`), never from a vault's own file entry.
+#[test]
+fn only_a_shared_file_keeps_its_key_in_a_store() {
+    let file = |quick: bool| Entry {
+        id: "f".into(),
+        quick,
+        file: Some(vulti_core::blob::FileRef {
+            label: "Tax return".into(),
+            name: "tax.pdf".into(),
+            mime: "application/pdf".into(),
+            size: 9,
+            blob: "a".repeat(64),
+            key: "cd".repeat(32),
+            folder: "Taxes".into(),
+        }),
+        ..Entry::default()
+    };
+    let device = SoftwareDeviceKey::generate(&mut OsRng);
+    for (quick, how) in [(false, "a vault's own"), (true, "shared")] {
+        let entries = [file(quick)];
+        let store = QuickStore::rebuild(&device, &entries, 0, &mut OsRng).unwrap();
+        let found = store.find_with_files(&device, "tax return").unwrap();
+        assert_eq!(
+            found,
+            QuickStore::find_in_entries(&entries, "tax return").unwrap()
+        );
+        assert_eq!(found[0].file.as_deref(), Some("tax.pdf"), "{how}");
+        assert_eq!(found[0].file_ref.is_some(), quick, "{how}");
+        assert_eq!(found[0].id.is_empty(), !quick, "{how}");
+        let on_disk = serde_json::to_string(&store).unwrap();
+        assert!(!on_disk.contains(&"cd".repeat(32)));
+        if let Some(f) = &found[0].file_ref {
+            assert_eq!((f.key.as_str(), f.folder.as_str()), (&*"cd".repeat(32), ""));
+        }
+        // Autofill's lookup never returns a file.
+        assert!(store
+            .find(&device, "tax return")
+            .unwrap_or_default()
+            .is_empty());
+    }
+}

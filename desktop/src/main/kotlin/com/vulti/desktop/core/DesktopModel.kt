@@ -492,13 +492,22 @@ class DesktopModel(
     /** The class only: a message could carry a vault name or a site. */
     private fun warn(what: String, e: Throwable) = log.warning("$what: ${e::class.java.simpleName}")
 
+    /** Nothing shared, and nothing known to be shareable. */
+    private val NOT_SHARING = com.vulti.engine.Sharing.View(emptyMap(), emptySet(), null)
+
+    /** [publish]'s sharing view and the contents it was made from. */
+    private var sharingMemo: Pair<VaultContents, com.vulti.engine.Sharing.View>? = null
+
     private fun publish() {
         val v = vault
         val contents = v?.contents ?: VaultContents(emptyList(), emptyList(), 0u, 0u)
         val decoyIds = v?.decoyIds() ?: emptySet()
         val entries = contents.entries
         val shared = v?.let { try { it.sharedState() } catch (e: Exception) { null } }
-        val sharedIds = if (v != null && shared != null) uniffi.vulti_ffi.sharedLogins(shared, entries).map { it.id }.toSet() else emptySet()
+        // What members get, the kinds' switches and counts, and which entries can be shared: once per contents.
+        val sharing = if (v == null || shared == null) NOT_SHARING else sharingMemo?.takeIf { it.first === contents }?.second
+            ?: (try { com.vulti.engine.Sharing.view(contents.shared, entries) } catch (e: Exception) { NOT_SHARING }).also { sharingMemo = contents to it }
+        val sharedIds = sharing.shared
         val only = when (pill) { Pill.ALL -> null; Pill.SHARED -> sharedIds; Pill.DECOY -> decoyIds }
         // Files and notes live in the explorer (the Files side); the Passwords
         // side holds everything else. A search there still finds notes.
@@ -532,7 +541,7 @@ class DesktopModel(
             fileFolders = folders,
             pill = pill,
             sharedIds = sharedIds,
-            shareAll = shared?.all == true,
+            sharing = sharing,
             members = shared?.let { rows(it, entries) } ?: emptyList(),
             shareAccounts = shareAccounts,
             accountSharing = folder != null,
@@ -2187,6 +2196,8 @@ class DesktopModel(
                 if (vault !== session) return
                 held = session.heldBlobs()
                 onMain { publish() }
+                // A shared file's blob this computer lacked: now it goes into the folder for the accounts here.
+                if (owner != null) io.execute { if (vault === session) owner.keep(session) }
             }
         })
         autoLinks.clear()
@@ -2831,6 +2842,53 @@ class DesktopModel(
         }
     }
 
+    // A file someone shared with this account (APP-UI.md "Sharing", "A shared file"): its key
+    // came in the package, so Open and Save… need no unlock. Its blob is read in place in the
+    // owner's folder (an account here), or from member/blobs (a scanned share code).
+
+    private fun sharedBlob(id: String): ByteArray? =
+        if (membership?.owner != null) folderMember?.blob(id) else vaults.memberBlobs.read(id)
+
+    override fun sharedFileHere(ref: uniffi.vulti_ffi.FileRef): Boolean = try {
+        if (membership?.owner != null) folderMember?.hasBlob(ref.blob) == true else quick.hasSharedFile(ref)
+    } catch (e: Exception) { false }
+
+    override fun openSharedFile(ref: uniffi.vulti_ffi.FileRef) = onMain {
+        if (vault != null) return@onMain
+        val kind = previewOf(ref)
+        val at = screen
+        if (kind == Preview.NONE) { error = NO_PREVIEW; publish(); return@onMain }
+        io.execute {
+            val p = try {
+                quick.openSharedFile(ref, ::sharedBlob)?.let { bytes ->
+                    when (kind) {
+                        Preview.IMAGE -> FilePreview.Image(bytes)
+                        Preview.PDF -> FilePreview.Pdf(PdfPages.open(bytes))
+                        else -> FilePreview.Text(String(bytes, Charsets.UTF_8))
+                    }
+                }
+            } catch (t: Exception) { null }
+            onMain {
+                when {
+                    vault != null || screen != at -> (p as? FilePreview.Pdf)?.pages?.close() // moved on meanwhile
+                    p == null -> { error = NO_PREVIEW; publish() }
+                    else -> { push(Screen.Preview(ref.blob, ref.label)); preview = p; publish() }
+                }
+            }
+        }
+    }
+
+    override fun exportSharedFile(ref: uniffi.vulti_ffi.FileRef, target: Path) {
+        io.execute {
+            try {
+                Files.write(target, quick.openSharedFile(ref, ::sharedBlob) ?: throw IllegalStateException("not here"))
+            } catch (e: Exception) {
+                warn("export", e)
+                onMain { error = "Not exported"; publish() }
+            }
+        }
+    }
+
     /** Export: the only way a file leaves the app, decrypted, to where the user chose. */
     override fun exportFile(id: String, target: Path) {
         val v = vault ?: return
@@ -3071,8 +3129,9 @@ class DesktopModel(
         io.execute {
             try {
                 val e = v.entry(id) ?: return@execute
-                // A note is shared one by one, whatever "Share all logins" says.
-                if (e.file == null && (!v.sharedState().all || e.item?.kind == "note")) v.setShared(e, on)
+                // While its kind is switched on it is shared anyway, and `ids` is left alone.
+                val kind = uniffi.vulti_ffi.shareableKinds(v.contents.entries)[id] ?: return@execute
+                if (!com.vulti.engine.Sharing.kindOn(v.contents.shared, kind)) v.setShared(e, on)
             } catch (e: Exception) {
                 warn("share", e)
             }
@@ -3088,13 +3147,24 @@ class DesktopModel(
         }
     }
 
-    override fun setShareAll(on: Boolean) {
+    override fun setShareKind(kind: String, on: Boolean) {
         val v = vault ?: return
         io.execute {
-            try { v.setShareAll(on) } catch (e: Exception) { warn("share all", e) }
+            try { v.setShareKind(kind, on) } catch (e: Exception) { warn("share kind", e) }
             onMain { publish() }
         }
     }
+
+    override fun setShareEverything(on: Boolean) {
+        val v = vault ?: return
+        io.execute {
+            try { v.setShareEverything(on) } catch (e: Exception) { warn("share everything", e) }
+            onMain { publish() }
+        }
+    }
+
+    override fun openSharing() = onMain { if (vault != null) push(Screen.SharingPane) }
+    override fun openSharingKind(kind: String) = onMain { if (vault != null) push(Screen.SharingKind(kind)) }
 
     /** Remove: a phone gets "No longer shared" at its next scan; an account here at once, through its `.removed`. */
     override fun removeMember(id: String) {

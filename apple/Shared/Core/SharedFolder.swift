@@ -2,12 +2,14 @@
 // the shared folder"): everything goes through /Users/Shared/Vulti, which
 // any account can write. So who owns a file is the only thing trusted
 // about it: a file is used only if it is a regular file (not a link), at
-// most 1 MiB, and owned by the account it must come from.
+// most 1 MiB, and owned by the account it must come from. Only a shared
+// file's blob may be larger: at most `maxBlobSize()`.
 //
 //   people/<uid>.json             card, owned by <uid>
 //   shares/<uid>/<mark>.bin       package for account <uid>, owned by the owner
 //   shares/<uid>/<mark>.removed   empty: <uid> was removed, owned by the owner
 //   shares/<uid>/<mark>.seen      {"v":1,"seq","at"}: what <uid> took, owned by <uid>
+//   shares/<uid>/<mark>.blobs/<blob id>   a shared file's blob, owned by the owner
 //   inbox/<mark>/<random>.bin     one save, owned by a member account
 import CryptoKit
 import Darwin
@@ -63,21 +65,22 @@ struct SharedFolder: Sendable {
     func package(_ uid: UInt32, _ mark: String) -> URL { shares(uid).appendingPathComponent("\(mark).bin") }
     func removedFile(_ uid: UInt32, _ mark: String) -> URL { shares(uid).appendingPathComponent("\(mark).removed") }
     func seenFile(_ uid: UInt32, _ mark: String) -> URL { shares(uid).appendingPathComponent("\(mark).seen") }
+    func blobsDir(_ uid: UInt32, _ mark: String) -> URL { shares(uid).appendingPathComponent("\(mark).blobs", isDirectory: true) }
 
     static func isMark(_ s: String) -> Bool { s.count == 16 && s.allSatisfy { "0123456789abcdef".contains($0) } }
 
     // MARK: reading
 
     /// A file's owner and bytes, if it is a regular file (not a link) of at
-    /// most 1 MiB. The checks are made on the opened file, so it cannot be
-    /// swapped in between.
-    func readAny(_ url: URL) -> (owner: UInt32, data: Data)? {
+    /// most `max` bytes (1 MiB for everything but a blob). The checks are
+    /// made on the opened file, so it cannot be swapped in between.
+    func readAny(_ url: URL, max: Int = SharedFolder.maxFile) -> (owner: UInt32, data: Data)? {
         let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         guard fd >= 0 else { return nil }
         defer { close(fd) }
         var st = stat()
         guard fstat(fd, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG,
-              st.st_size >= 0, st.st_size <= Self.maxFile else { return nil }
+              st.st_size >= 0, st.st_size <= max else { return nil }
         var data = Data()
         var buf = [UInt8](repeating: 0, count: 65536)
         while true {
@@ -85,16 +88,41 @@ struct SharedFolder: Sendable {
             if n < 0 { return nil }
             if n == 0 { break }
             data.append(buf, count: n)
-            if data.count > Self.maxFile { return nil }
+            if data.count > max { return nil }
         }
         return (owners.owner(of: url, reported: st.st_uid), data)
     }
 
     /// The bytes of `url` if it may be used as coming from account `from`.
-    func read(_ url: URL, from: UInt32) -> Data? {
-        guard let r = readAny(url), r.owner == from else { return nil }
+    func read(_ url: URL, from: UInt32, max: Int = SharedFolder.maxFile) -> Data? {
+        guard let r = readAny(url, max: max), r.owner == from else { return nil }
         return r.data
     }
+
+    /// `url` is a regular file (not a link) of at most `max` bytes that
+    /// `from` owns, by what `lstat` says: nothing is read.
+    private func isFile(_ url: URL, from: UInt32, max: Int) -> Bool {
+        var st = stat()
+        return lstat(url.path, &st) == 0 && (st.st_mode & S_IFMT) == S_IFREG && st.st_size >= 0 && st.st_size <= max
+            && owners.owner(of: url, reported: st.st_uid) == from
+    }
+
+    /// `dir` and every folder on the way to it from the root are real
+    /// folders, none a link: only then is a folder's whole content ours to
+    /// list and delete.
+    private func isRealDir(_ dir: URL) -> Bool {
+        let rel = dir.standardizedFileURL.path.dropFirst(root.standardizedFileURL.path.count)
+        var at = root
+        for p in [nil] + rel.split(separator: "/").map(Optional.some) {
+            if let p { at = at.appendingPathComponent(String(p), isDirectory: true) }
+            var st = stat()
+            guard lstat(at.path, &st) == 0, (st.st_mode & S_IFMT) == S_IFDIR else { return false }
+        }
+        return true
+    }
+
+    /// A blob file may be this long.
+    static var maxBlob: Int { Int(maxBlobSize()) }
 
     private func names(_ dir: URL) -> [String] {
         (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
@@ -210,10 +238,41 @@ struct SharedFolder: Sendable {
         if read(r, from: uid) != nil { remove(r) }
     }
 
-    /// `member` was removed: its package goes and the `.removed` file says so.
+    /// Brings `shares/<member>/<mark>.blobs/` in line with `ids` (the
+    /// vault's `sharedBlobs`), before the package is written: each of them
+    /// this device holds (`blob`) and that is not there yet is written, and
+    /// every other file there goes. One this device does not hold yet is
+    /// written at a later call.
+    func keepBlobs(_ ids: [String], member: UInt32, mark: String, blob: (String) -> Data?) {
+        let dir = blobsDir(member, mark)
+        let want = Set(ids.filter { isFileBlobId(id: $0) })
+        if isRealDir(dir) {
+            for name in names(dir) where !want.contains(name) { unlink(dir.appendingPathComponent(name).path) }
+            if want.isEmpty { rmdir(dir.path) }
+        }
+        for id in want.sorted() {
+            let url = dir.appendingPathComponent(id)
+            // A file of this account's under that name is the blob: it is named by its hash.
+            if isFile(url, from: uid, max: Self.maxBlob) { continue }
+            guard let data = blob(id), !data.isEmpty, data.count <= Self.maxBlob else { continue }
+            do { try write(data, to: url) } catch { Log.net("share: blob: \(error)") }
+        }
+    }
+
+    /// The whole `<mark>.blobs/` of `member` goes.
+    private func removeBlobs(_ member: UInt32, mark: String) {
+        let dir = blobsDir(member, mark)
+        guard isRealDir(dir) else { return }
+        for name in names(dir) { unlink(dir.appendingPathComponent(name).path) }
+        rmdir(dir.path)
+    }
+
+    /// `member` was removed: its package and its blobs go and the
+    /// `.removed` file says so.
     func removeMember(_ member: UInt32, mark: String) {
         let p = package(member, mark)
         if read(p, from: uid) != nil { remove(p) }
+        removeBlobs(member, mark: mark)
         do { try write(Data(), to: removedFile(member, mark)) } catch { Log.net("share: \(error)") }
     }
 
@@ -273,6 +332,23 @@ struct SharedFolder: Sendable {
     /// The package from `owner`, if there is one that counts.
     func package(mark: String, owner: UInt32) -> Data? { read(package(uid, mark), from: owner) }
 
+    /// A shared file's blob, read in place: it counts only if it is a
+    /// regular file (not a link) owned by `owner`, at most `maxBlobSize()`
+    /// long, and its hash is its name. (That the package names it is the
+    /// caller's: `id` comes from a file in the package last accepted.)
+    func blob(_ id: String, mark: String, owner: UInt32) -> Data? {
+        guard isFileBlobId(id: id), Self.isMark(mark),
+              let data = read(blobsDir(uid, mark).appendingPathComponent(id), from: owner, max: Self.maxBlob),
+              fileBlobId(blob: data) == id else { return nil }
+        return data
+    }
+
+    /// There is a file that may be that blob (nothing is read or hashed).
+    func hasBlob(_ id: String, mark: String, owner: UInt32) -> Bool {
+        isFileBlobId(id: id) && Self.isMark(mark)
+            && isFile(blobsDir(uid, mark).appendingPathComponent(id), from: owner, max: Self.maxBlob)
+    }
+
     /// The owner removed this account.
     func isRemoved(mark: String, owner: UInt32) -> Bool { read(removedFile(uid, mark), from: owner) != nil }
 
@@ -305,9 +381,15 @@ final class MacMember: @unchecked Sendable {
     /// only when it changed.
     private var seen: Data?
 
-    init(folder: SharedFolder, main: SharedContainer) {
+    /// This device's `member/blobs/`. An account the owner shares with
+    /// through the folder reads the blobs in place and keeps none there;
+    /// what a phone-kind membership left there still goes when it leaves.
+    let blobs: BlobStore?
+
+    init(folder: SharedFolder, main: SharedContainer, blobs: BlobStore? = nil) {
         self.folder = folder
         self.main = main
+        self.blobs = blobs
     }
 
     /// At launch and when the app comes to the front: the card, so the
@@ -336,7 +418,7 @@ final class MacMember: @unchecked Sendable {
             throw ProtocolError.mismatch("share package")
         }
         if p.vault == main.vaultBytes() { throw ShareError.ownVault }
-        try await MemberOps.accept(a, member: member, quick: quick, grant: grant)
+        try await MemberOps.accept(a, member: member, quick: quick, grant: grant, blobs: blobs)
         lock.withLock { seen = Data(SHA256.hash(data: sealed)) }
         noteSeen(a.membership)
         return a.membership
@@ -350,7 +432,7 @@ final class MacMember: @unchecked Sendable {
     }
 
     func leave() {
-        member.leave()
+        member.leave(blobs: blobs)
         lock.withLock { seen = nil }
     }
 
@@ -367,9 +449,9 @@ final class MacMember: @unchecked Sendable {
             lock.withLock { seen = hash }
             return nil
         }
-        let member = self.member
+        let member = self.member, blobs = self.blobs
         return QuickRefresh(entries: a.entries) { [weak self] in
-            try MemberOps.commit(a, member: member)
+            try MemberOps.commit(a, member: member, blobs: blobs)
             self?.lock.withLock { self?.seen = hash }
             self?.noteSeen(a.membership)
         }

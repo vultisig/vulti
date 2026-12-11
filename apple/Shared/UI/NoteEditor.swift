@@ -1230,9 +1230,11 @@ struct NotePage: View {
                 MoveToMenu(model: model, entry: e)
                 Toggle("Show in decoy", isOn: Binding(get: { model.decoyIds.contains(e.id) },
                                                       set: { model.setDecoy(e, $0) }))
-                // Shared one by one (SPEC.md 6.11): the people it is shared with get it.
+                // The people it is shared with get it (SPEC.md 6.11); on and
+                // disabled while Notes is switched on in Settings, Sharing.
                 Toggle("Shared", isOn: Binding(get: { model.isMarkedShared(e) },
                                                set: { model.setShared(e, $0) }))
+                    .disabled(model.kindShared(e))
                 Divider()
                 Button("Delete", systemImage: "trash", role: .destructive) { confirmDelete = true }
             }

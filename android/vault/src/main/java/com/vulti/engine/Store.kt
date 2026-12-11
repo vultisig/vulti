@@ -851,6 +851,17 @@ interface DeviceStore {
     fun deleteBlob(id: String)
     /** Remove every blob. */
     fun deleteAllBlobs()
+
+    // A member's copies of the files shared with it (APP-PROTOCOL.md "Files
+    // for a member"): `member/blobs/<blob id>`, beside the membership and
+    // apart from the blobs above. Callers go through [MemberBlobs]. A store
+    // that keeps none shows every shared file as "Not on this device yet".
+    /** The names of the files in `member/blobs/`. */
+    fun memberBlobs(): List<String> = emptyList()
+    fun readMemberBlob(id: String): ByteArray? = null
+    fun writeMemberBlob(id: String, blob: ByteArray) {}
+    /** [name] is a name [memberBlobs] gave, or a blob id. */
+    fun deleteMemberBlob(name: String) {}
 }
 
 /**
@@ -1147,12 +1158,42 @@ class BlobStore(private val files: DeviceStore) {
     fun delete(id: String) { if (isFileBlobId(id)) files.deleteBlob(id) }
 }
 
+/**
+ * The blobs of the files someone shared with this device ("Files for a
+ * member"): never in the device's own [BlobStore], and the device's own
+ * vault never reads or deletes here.
+ */
+class MemberBlobs(private val files: DeviceStore) {
+    fun has(id: String): Boolean = isFileBlobId(id) && id in files.memberBlobs()
+
+    fun read(id: String): ByteArray? = if (isFileBlobId(id)) files.readMemberBlob(id) else null
+
+    /** Keeps [blob] only if it is the blob [id] names. */
+    fun write(id: String, blob: ByteArray): Boolean {
+        if (!isFileBlobId(id) || blob.size.toULong() > maxBlobSize() || fileBlobId(blob) != id) return false
+        files.writeMemberBlob(id, blob)
+        return true
+    }
+
+    /** An accepted package: every file it does not name goes. */
+    fun keepOnly(ids: Collection<String>) {
+        val keep = ids.toSet()
+        files.memberBlobs().forEach { if (it !in keep) files.deleteMemberBlob(it) }
+    }
+
+    /** Leaving, or removed by the owner. */
+    fun clear() = keepOnly(emptyList())
+}
+
 class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider) {
     /** Every unlock, real or decoy, leaves the same trace in the files. */
     fun level() = files.level()
 
     /** The blobs of every vault on this device. */
     val blobs = BlobStore(files)
+
+    /** The blobs of the files shared with this device, apart from [blobs]. */
+    val memberBlobs = MemberBlobs(files)
 
     /**
      * The slots directory starts with 5 to 11 decoys, so the number of files
@@ -2305,6 +2346,8 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         files.saveShared(pkg.vault)
         files.saveSharedQuick(quick)
         files.savePackage(sealed)
+        // The shared files this package no longer names go ("Files for a member").
+        memberBlobs.keepOnly(pkg.logins.mapNotNull { it.file?.blob })
         saveOwnerKeys(pkg.noteKeys)
         // The addresses already learned stay, for owner devices whose key did not change.
         val old = membership()
@@ -2335,7 +2378,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         files.saveMembership(Membership(m.member, m.from, m.seq, m.key, m.roster, m.mark, m.owner, m.version, t, a).toBytes())
     }
 
-    /** Leaving: the membership, the shared vault, its quick store, package and saves go. */
+    /** Leaving: the membership, the shared vault, its quick store, package, the shared files' blobs and saves go. */
     fun leave() = synchronized(files) {
         if (!isMember()) return@synchronized
         files.saveMembership(null)
@@ -2346,6 +2389,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         files.saveShared(null)
         files.saveSharedQuick(null)
         files.savePackage(null)
+        memberBlobs.clear()
         files.saveOwnerKeys(null)
         files.saveWaitingShare(null)
     }

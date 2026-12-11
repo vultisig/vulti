@@ -38,8 +38,8 @@ enum ItemsTest {
                   "the \(Items.kind(e.item!.kind)!.name) arrives on the phone unchanged")
         }
         let all = await it.guest.session.contents.entries
-        check(EntryList.title(card) == "Visa" && EntryList.title(passport) == "Passport" && EntryList.title(wifi) == "Home;5G"
-              && EntryList.title(note) == "Safe", "an item is called by its title, else its first field (an ID's kind, a network's name)")
+        check(EntryList.title(card) == "Visa" && EntryList.title(passport) == "Alice Passport New Zealand" && EntryList.title(wifi) == "Home;5G"
+              && EntryList.title(note) == "Safe", "an item is called by its title, else a name from its own fields (an ID's first name, kind and issuer; a network's name)")
         let byFilter: [EntryFilter: String] = [.cards: card.id, .ids: passport.id, .wifi: wifi.id, .notes: note.id, .ssh: ssh.id]
         check(byFilter.allSatisfy { EntryList.visible(all, query: "", sort: .name, filter: $0.key).map(\.id) == [$0.value] },
               "each item filter shows exactly its kind")
@@ -58,7 +58,7 @@ enum ItemsTest {
               && EntryList.visible(all, query: "correct horse", sort: .name).isEmpty,
               "search never looks in a secret")
         let byName = EntryList.visible(made, query: "", sort: .name).map(EntryList.title)
-        check(byName == ["github", "Home;5G", "Passport", "Safe", "Visa"], "items sort by their title: \(byName)")
+        check(byName == ["Alice Passport New Zealand", "github", "Home;5G", "Safe", "Visa"], "items sort by their title: \(byName)")
         check(wifiQr(item: wifi.item!) == "WIFI:T:WPA;S:Home\\;5G;P:correct horse;;" && wifiQr(item: card.item!) == nil,
               "Show QR gives the standard Wi-Fi join code, escaped")
 
@@ -73,15 +73,25 @@ enum ItemsTest {
         check(keys.allSatisfy { $0.fields["private_key"] == nil && $0.fields["passphrase"] == nil }
               && visa.allSatisfy { $0.item?.fields["pin"] == nil && $0.item?.fields["cvv"] == nil },
               "a locked Get never gives an SSH private key, its passphrase, or a card's PIN or whole CVV")
-        let everything = SharedState(all: true, ids: made.map(\.id), members: [], createdAt: 0, updatedAt: 0)
-        // A secure note is shared one by one when marked (SPEC.md 6.11), as
-        // its title and text; no other item, and "Share all logins" none.
-        let sharedItems = sharedLogins(state: everything, entries: all).compactMap(\.item)
-        check(sharedItems.map(\.kind) == ["note"] && sharedItems[0].fields.isEmpty,
-              "of the items only a marked secure note is shared, as its title and text")
+        // Any item can be shared (SPEC.md 6.11), one by one or its whole kind,
+        // cut down to what a locked Get shows of it; the Logins switch shares none.
+        let canShare = shareableKinds(entries: all)
+        check(made.allSatisfy { canShare[$0.id] == $0.item!.kind }, "every item can be shared, as its own kind")
+        let marked = SharedState(all: false, ids: made.map(\.id), members: [], createdAt: 0, updatedAt: 0)
+        let sharedItems = sharedLogins(state: marked, entries: all)
+        func cut(_ e: Entry) -> Entry? { sharedItems.first { $0.id == e.id } }
+        check(sharedItems.count == 5 && cut(note)?.item?.fields.isEmpty == true && cut(note)?.notes == note.notes
+              && cut(card)?.item?.fields.keys.sorted() == ["cardholder", "expiry", "number"] && cut(card)?.notes == ""
+              && cut(ssh)?.item?.fields.keys.sorted() == ["public_key"]
+              && cut(wifi)?.item?.fields == ["ssid": "Home;5G", "password": "correct horse"]
+              && cut(passport)?.item?.fields.count == 6,
+              "a marked item is shared as a locked Get shows it: a card without CVV and PIN, an SSH key as its public key, a note as title and text")
+        let byKind = SharedState(all: false, ids: [], members: [], createdAt: 0, updatedAt: 0, kinds: ["card", "ssh", "telepathy"])
+        check(Set(sharedLogins(state: byKind, entries: all).map(\.id)) == [card.id, ssh.id],
+              "a kind's switch shares every entry of that kind; a kind this version does not know shares nothing")
         let allOnly = SharedState(all: true, ids: [], members: [], createdAt: 0, updatedAt: 0)
         check(sharedLogins(state: allOnly, entries: all).allSatisfy { $0.item == nil },
-              "Share all logins shares no item")
+              "the Logins switch shares no item")
 
         // An edit on the phone (a new CVV) reaches the Mac; a field this
         // version does not know is kept.

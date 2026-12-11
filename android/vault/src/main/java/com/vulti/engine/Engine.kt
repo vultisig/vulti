@@ -2712,16 +2712,28 @@ class Engine(
             listener.onShareSending(ShareProgress(ShareProgress.Step.WAITING, owner = member.name))
             val sealed = session.sealShare(member, myName, after = if (known == null) 0L else heldSeq(hello),
                 ownKey = try { deviceKey?.invoke() } catch (_: Exception) { null })
-            send(mapOf("t" to "share_package", "package" to B64.encode(sealed.bytes)))
-            var done: JsonObject
+            send(mapOf("t" to "share_package", "package" to B64.encode(sealed.bytes), "blobs" to sealed.blobs))
+            // "Files for a member": a blob only if it is shared now and the vault is unlocked; `blob_none` otherwise.
+            val pipe = BlobPipe({ send(it) }, { session.memberBlob(it) }, { _, _ -> })
+            // Each step of progress, each `blob_want` and each piece sent gives a big share the whole wait again.
+            var end = System.currentTimeMillis() + config.shareDoneTimeoutMs
             while (true) {
-                // Each step of progress gives a big share the whole wait again.
-                done = nextWithin(config.shareDoneTimeoutMs)
-                if (done.type == "share_done") break
-                if (done.type == "share_progress") {
+                // One piece per turn, so the guest is read while a blob goes out.
+                val done = nextUntil(end, block = !pipe.busy)
+                if (done?.type == "share_done") break
+                if (done?.type == "share_progress") {
+                    end = System.currentTimeMillis() + config.shareDoneTimeoutMs
                     val total = (done["total"] as? Number)?.toInt()?.coerceIn(0, 1_000_000) ?: continue
                     val n = (done["done"] as? Number)?.toInt()?.coerceIn(0, total) ?: continue
                     listener.onShareSending(ShareProgress(ShareProgress.Step.RECEIVING, n, total, member.name))
+                } else if (done?.type == "blob_want") {
+                    pipe.handle(done)
+                    end = System.currentTimeMillis() + config.shareDoneTimeoutMs
+                }
+                if (pipe.busy) {
+                    pipe.pump()
+                    end = System.currentTimeMillis() + config.shareDoneTimeoutMs
+                    listener.onShareSending(ShareProgress(ShareProgress.Step.RECEIVING, pipe.answered, pipe.asks, member.name, files = true))
                 }
             }
             conn?.close()
@@ -2737,6 +2749,21 @@ class Engine(
                 when (val e = events.take()) {
                     is ShareAnswer -> return e.share
                     is Channel.Frame -> channel!!.unwrap(e.frame) // an error from the guest throws; anything else waits
+                    is Channel.Closed -> closed(e.error)
+                    Cancel -> throw CancelledException()
+                    else -> {}
+                }
+            }
+        }
+
+        /** Like [next], but "no answer" at [end] (ms); without [block], null at once when nothing waits. */
+        private fun nextUntil(end: Long, block: Boolean): JsonObject? {
+            while (true) {
+                val left = end - System.currentTimeMillis()
+                if (left <= 0) throw ProtocolException("hub did not answer")
+                when (val e = if (block) events.poll(left, TimeUnit.MILLISECONDS) else events.poll()) {
+                    null -> if (!block) return null
+                    is Channel.Frame -> channel!!.unwrap(e.frame)?.let { return it }
                     is Channel.Closed -> closed(e.error)
                     Cancel -> throw CancelledException()
                     else -> {}
@@ -2931,10 +2958,29 @@ class Engine(
             }
             // The share code's tailcat address: automatic sync dials it from any network (vulti-agent on a server).
             Tailcat.parse(tailcat)?.let { try { vaults.rememberMemberTc(ch.session.peerIdentity(), it) } catch (_: Exception) {} }
+            // The shared files' blobs it does not hold yet, before `share_done`. A host from before this sent no `blobs`.
+            try { fetchShared(reply["blobs"]) } catch (e: CancelledException) { throw e } catch (_: Exception) {}
             // The host may have given up waiting: what was accepted stays.
             try { send(mapOf("t" to "share_done")) } catch (_: Exception) {}
             conn?.close()
             return Outcome.SharedBy(if (accept) pkg.from else m.from, updated = m != null && !moving)
+        }
+
+        /**
+         * Step 4 of the `share` session, "Files for a member": `blob_want`
+         * for the ids of [blobs] not in `member/blobs/`, then the answers
+         * until each has arrived whole, failed its check or was `blob_none`.
+         * The host gone or silent: what came stays, the rest at a later session.
+         */
+        private fun fetchShared(blobs: Any?) {
+            val want = (blobs as? List<*>).orEmpty().filterIsInstance<String>().take(4096).distinct().filter { !vaults.memberBlobs.has(it) }
+            val pipe = BlobPipe({ send(it) }, { null }, { id, b -> vaults.memberBlobs.write(id, b) })
+            pipe.want(want)
+            while (pipe.waiting) {
+                listener.onShareProgress(ShareProgress(ShareProgress.Step.RECEIVING, pipe.got, pipe.wanted, hostName, files = true))
+                pipe.handle(nextWithin(config.shareDoneTimeoutMs))
+            }
+            if (pipe.wanted > 0) listener.onShareProgress(ShareProgress(ShareProgress.Step.RECEIVING, pipe.got, pipe.wanted, hostName, files = true))
         }
 
         private fun finishUnlock(

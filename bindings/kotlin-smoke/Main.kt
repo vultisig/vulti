@@ -231,6 +231,34 @@ fun main() {
     val memberStore = QuickStore.rebuild(memberKey, opened.logins, 0u)
     check(memberStore.get(memberKey, "shop.example").map { it.password } == listOf("pw-shop") && memberStore.get(memberKey, "bank.example").isEmpty(),
         "the member looks up shared logins only")
+    // Sharing anything: a card and a file by their kinds' switches; the member
+    // finds both, the card without its CVV and PIN, the file with its key.
+    val shBlob = sealFile("deed".toByteArray())
+    val shLogin = Entry("s1", "shop.example", "kim", "pw-shop", "private note", true, now, now + 5uL, false)
+    val shCard = Entry("c1", "", "", "", "", false, now, now, false,
+        item = Item("card", "Visa", mapOf("cardholder" to "Kim", "number" to "4111111111111111", "expiry" to "12/30", "cvv" to "737", "pin" to "9876")))
+    val shFile = Entry("f1", "", "", "", "", false, now, now, false,
+        file = FileRef("Deed", "deed.pdf", "application/pdf", 4uL, shBlob.blobId, shBlob.key))
+    val shEntries = listOf(shLogin, shCard, shFile)
+    check(shareKinds().map { it.kind } == listOf("login", "note", "card", "identity", "wifi", "ssh", "file"), "the kinds that can be shared, in order")
+    check(shareableKinds(shEntries) == mapOf("s1" to "login", "c1" to "card", "f1" to "file"), "each entry's share kind")
+    check(sharedState.kinds.isEmpty() && sharedState.codes, "a state built the old way shares no kinds")
+    val byKind = sharedState.copy(kinds = listOf("card", "file"))
+    val shSent = sharedLogins(byKind, shEntries)
+    check(shSent.map { it.id } == listOf("c1", "f1", "s1") && shSent[0].item!!.fields.keys.sorted() == listOf("cardholder", "expiry", "number"),
+        "a card goes without its CVV and PIN")
+    check(sharedBlobs(byKind, shEntries) == listOf(shBlob.blobId) && sharedBlobs(sharedState, shEntries).isEmpty(), "the shared files' blobs")
+    check(sharedDigest(byKind, shEntries) != sharedDigest(sharedState, shEntries), "sharing a kind is a change for members")
+    val shOpened = openSharePackage(memberKey, memberKey.public,
+        sealSharePackage(memberKey.public, SharePackage(vault.toBytes(), emptyMap(), "Test Mac", "m1", now + 10uL, shSent))).logins
+    val shStore = QuickStore.rebuild(memberKey, shOpened, 0u)
+    check(shStore.findWithFiles(memberKey, "visa").single().let { it.card?.number == "4111111111111111" && it.totp == null && it.id == "c1" },
+        "the member's Get finds the shared card")
+    val shFoundFile = shStore.findWithFiles(memberKey, "deed").single()
+    check(shFoundFile.file == "deed.pdf" && shFoundFile.id == "f1", "the member's Get finds the shared file")
+    check(openFile(shFoundFile.fileRef!!, shBlob.blob).contentEquals("deed".toByteArray()), "and opens it with the reference it was given")
+    check(QuickStore.rebuild(memberKey, shEntries, 0u).findWithFiles(memberKey, "deed").single().fileRef == null,
+        "a vault's own store never holds a file's key")
     val memberSave = Vault.fromBytes(opened.vault).sealEntry(Entry("x", "new.example", "kim", "pw-new", "", true, now, now, false))
     val willBe = acceptedEntryId(memberSave)
     macLog.add(memberSave)

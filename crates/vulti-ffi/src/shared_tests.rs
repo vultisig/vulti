@@ -35,6 +35,7 @@ impl Pair {
             created_at: now,
             updated_at: 0,
             base: String::new(),
+            kinds: vec![],
         })
     }
 
@@ -289,6 +290,7 @@ fn members_never_get_codes() {
             created_at: 0,
             updated_at: 0,
             base: String::new(),
+            kinds: vec![],
         };
         let got = shared_logins(state, entries.clone());
         assert_eq!(got.len(), 1, "a login with only a code is not shared");
@@ -313,6 +315,7 @@ fn a_member_sees_a_code_is_needed_but_never_the_code() {
         created_at: 0,
         updated_at: 0,
         base: String::new(),
+        kinds: vec![],
     };
     let plain = Entry {
         id: "a".into(),
@@ -416,6 +419,7 @@ fn notes_go_to_members_unless_the_package_would_be_too_big() {
         created_at: 1,
         updated_at: 1,
         base: String::new(),
+        kinds: vec![],
     };
 
     // The notes reach the member, and a change to them is a change for members.
@@ -462,7 +466,7 @@ fn notes_go_to_members_unless_the_package_would_be_too_big() {
 }
 
 /// A secure note shared one by one (SPEC.md 6.11): it goes to the member as
-/// its title and text, never by "Share all logins"; the member's Get finds
+/// its title and text, never by the Logins switch; the member's Get finds
 /// it by title with its id; changing it is a change for members.
 #[test]
 fn a_note_shared_one_by_one_reaches_the_member_and_get_finds_it() {
@@ -499,15 +503,17 @@ fn a_note_shared_one_by_one_reaches_the_member_and_get_finds_it() {
         created_at: 1,
         updated_at: 1,
         base: String::new(),
+        kinds: vec![],
     };
     let entries = vec![note.clone(), card.clone()];
     assert!(
         shared_logins(state(true, vec![]), entries.clone()).is_empty(),
         "never by Share all"
     );
-    assert!(
-        shared_logins(state(false, vec!["card".into()]), entries.clone()).is_empty(),
-        "never a card"
+    assert_eq!(
+        shared_logins(state(false, vec!["card".into()]), entries.clone()).len(),
+        1,
+        "a card goes when it is marked"
     );
     let ids = vec![note.id.clone()];
     let shared = shared_logins(state(false, ids.clone()), entries.clone());
@@ -611,6 +617,7 @@ fn a_members_note_edit_waits_for_review_and_update_sets_it() {
         created_at: 1,
         updated_at: 1,
         base: String::new(),
+        kinds: vec![],
     };
     assert!(
         !p.unlocked
@@ -653,4 +660,861 @@ fn a_members_note_edit_waits_for_review_and_update_sets_it() {
     );
     assert_eq!(got.entries[0].notes, "New text");
     assert_eq!(got.entries[0].id, note.id);
+}
+
+// ------------------------------------------------- sharing anything (6.11)
+
+fn item_entry(id: &str, kind: &str, title: &str, fields: &[(&str, &str)]) -> Entry {
+    Entry {
+        id: id.into(),
+        notes: format!("{id} notes"),
+        created_at: 5,
+        updated_at: 6,
+        item: Some(Item {
+            kind: kind.into(),
+            title: title.into(),
+            fields: fields
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect(),
+            folder: "Home".into(),
+        }),
+        ..Entry::default()
+    }
+}
+
+fn file_entry(id: &str, label: &str, blob: char) -> Entry {
+    Entry {
+        id: id.into(),
+        notes: "about the file".into(),
+        file: Some(FileRef {
+            label: label.into(),
+            name: format!("{label}.pdf"),
+            mime: "application/pdf".into(),
+            size: 1234,
+            blob: blob.to_string().repeat(64),
+            key: "ab".repeat(32),
+            folder: "Taxes/2025".into(),
+        }),
+        ..Entry::default()
+    }
+}
+
+fn login_entry(id: &str, host: &str) -> Entry {
+    Entry {
+        id: id.into(),
+        host: host.into(),
+        username: "amy".into(),
+        password: "pw".into(),
+        quick: true,
+        ..Entry::default()
+    }
+}
+
+/// One of everything: a login, a passkey-only login, a note, a card with a
+/// photo, an ID, a Wi-Fi network, an SSH key, an item of an unknown kind,
+/// a file, the card's photo (a file), a deleted file and a retired card.
+fn everything() -> Vec<Entry> {
+    let mut card = item_entry(
+        "card",
+        "card",
+        "",
+        &[
+            ("issuer", "ANZ"),
+            ("network", "Visa"),
+            ("cardholder", "A Person"),
+            ("number", "4111111111111111"),
+            ("expiry", "12/30"),
+            ("cvv", "737"),
+            ("pin", "9876"),
+        ],
+    );
+    card.item = Some(item_with_photos(
+        card.item.clone().unwrap(),
+        vec!["photo".into()],
+    ));
+    // The CVV as the vault keeps it on a device: a fixed code piece.
+    card.totp = Some(Totp {
+        secret: "PIECE737".into(),
+        issuer: String::new(),
+        account: String::new(),
+        digits: 3,
+        period: 30,
+        algorithm: TotpAlgorithm::Sha1,
+        piece: 2,
+        alone: false,
+        fixed: true,
+    });
+    vec![
+        login_entry("login", "bank.com"),
+        Entry {
+            password: String::new(),
+            ..login_entry("passkey", "key.com")
+        },
+        item_entry("note", "note", "Holiday house", &[]),
+        card,
+        item_entry(
+            "id",
+            "identity",
+            "Passport",
+            &[("document", "Passport"), ("number", "X123")],
+        ),
+        item_entry(
+            "wifi",
+            "wifi",
+            "Home",
+            &[("ssid", "Farm"), ("password", "hunter2")],
+        ),
+        item_entry(
+            "ssh",
+            "ssh",
+            "Laptop",
+            &[
+                ("private_key", "-----BEGIN PRIVATE-----"),
+                ("public_key", "ssh-ed25519 AAAA me@laptop"),
+                ("passphrase", "secret words"),
+            ],
+        ),
+        item_entry("odd", "passport-v9", "Odd", &[("x", "y")]),
+        file_entry("file", "Tax return", 'a'),
+        file_entry("photo", "Card photo", 'b'),
+        Entry {
+            deleted: true,
+            ..file_entry("gone", "Gone", 'c')
+        },
+        Entry {
+            retired_at: 9,
+            ..item_entry("oldcard", "card", "Old", &[("number", "4000000000000002")])
+        },
+    ]
+}
+
+fn sharing(all: bool, ids: &[&str], kinds: &[&str]) -> SharedState {
+    SharedState {
+        all,
+        codes: true,
+        ids: ids.iter().map(|s| (*s).to_owned()).collect(),
+        members: vec![],
+        created_at: 1,
+        updated_at: 1,
+        base: String::new(),
+        kinds: kinds.iter().map(|s| (*s).to_owned()).collect(),
+    }
+}
+
+fn ids_of(entries: &[Entry]) -> Vec<&str> {
+    entries.iter().map(|e| e.id.as_str()).collect()
+}
+
+#[test]
+fn share_kinds_are_the_panes_rows_and_every_entry_has_one_or_none() {
+    let rows: Vec<(String, String, String)> = share_kinds()
+        .into_iter()
+        .map(|k| (k.kind, k.name, k.plural))
+        .collect();
+    let want = [
+        ("login", "Login", "Logins"),
+        ("note", "Secure note", "Notes"),
+        ("card", "Card", "Cards"),
+        ("identity", "ID", "IDs"),
+        ("wifi", "Wi-Fi", "Wi-Fi"),
+        ("ssh", "SSH key", "SSH keys"),
+        ("file", "File", "Files"),
+    ];
+    assert_eq!(rows.len(), want.len());
+    for (got, want) in rows.iter().zip(want) {
+        assert_eq!((got.0.as_str(), got.1.as_str(), got.2.as_str()), want);
+    }
+
+    let mut kinds: Vec<(String, String)> = shareable_kinds(everything()).into_iter().collect();
+    kinds.sort();
+    let kinds: Vec<(&str, &str)> = kinds
+        .iter()
+        .map(|(id, k)| (id.as_str(), k.as_str()))
+        .collect();
+    // Not the passkey-only login, the unknown kind, the card's photo, the
+    // deleted file or the retired card.
+    assert_eq!(
+        kinds,
+        [
+            ("card", "card"),
+            ("file", "file"),
+            ("id", "identity"),
+            ("login", "login"),
+            ("note", "note"),
+            ("ssh", "ssh"),
+            ("wifi", "wifi"),
+        ]
+    );
+}
+
+#[test]
+fn each_kind_is_shared_by_id_and_by_its_switch() {
+    let all = everything();
+    assert!(shared_logins(sharing(false, &[], &[]), all.clone()).is_empty());
+    for (id, kind) in [
+        ("note", "note"),
+        ("card", "card"),
+        ("id", "identity"),
+        ("wifi", "wifi"),
+        ("ssh", "ssh"),
+        ("file", "file"),
+    ] {
+        let by_id = shared_logins(sharing(false, &[id], &[]), all.clone());
+        assert_eq!(ids_of(&by_id), [id], "{kind} by id");
+        let by_kind = shared_logins(sharing(false, &[], &[kind]), all.clone());
+        assert_eq!(by_kind, by_id, "{kind} by its switch");
+        // The Logins switch covers logins only.
+        assert_eq!(
+            ids_of(&shared_logins(sharing(true, &[], &[]), all.clone())),
+            ["login"]
+        );
+    }
+    // What can never be shared is not, however it is named.
+    let never = ["passkey", "odd", "photo", "gone", "oldcard"];
+    assert!(shared_logins(sharing(false, &never, &[]), all.clone()).is_empty());
+    // Everything on: one of each, sorted by id; an unknown kind is ignored.
+    let kinds = [
+        "note", "card", "identity", "wifi", "ssh", "file", "hologram",
+    ];
+    assert_eq!(
+        ids_of(&shared_logins(sharing(true, &[], &kinds), all)),
+        ["card", "file", "id", "login", "note", "ssh", "wifi"]
+    );
+}
+
+#[test]
+fn a_member_gets_only_what_a_locked_get_shows_of_an_item() {
+    let shared = shared_logins(
+        sharing(
+            true,
+            &[],
+            &["note", "card", "identity", "wifi", "ssh", "file"],
+        ),
+        everything(),
+    );
+    let of = |id: &str| shared.iter().find(|e| e.id == id).unwrap().clone();
+    let fields = |id: &str| {
+        let mut f: Vec<(String, String)> = of(id).item.unwrap().fields.into_iter().collect();
+        f.sort();
+        f
+    };
+    let pair = |k: &str, v: &str| (k.to_owned(), v.to_owned());
+
+    // A card: holder, number and expiry, under the name its row has. No
+    // CVV, no PIN, no CVV piece, no photos, no notes, no folder.
+    let card = of("card");
+    assert_eq!(
+        fields("card"),
+        [
+            pair("cardholder", "A Person"),
+            pair("expiry", "12/30"),
+            pair("number", "4111111111111111"),
+        ]
+    );
+    let item = card.item.clone().unwrap();
+    assert_eq!(item.title, "ANZ Visa •• 1111");
+    assert_eq!(item.folder, "");
+    assert!(card.totp.is_none() && card.notes.is_empty() && !card.owner_code);
+    let text = format!("{shared:?}");
+    for secret in [
+        "737",
+        "9876",
+        "photo",
+        "PRIVATE",
+        "secret words",
+        "cvv",
+        "\"pin\"",
+        "private_key",
+        "passphrase",
+        "ANZ\"",
+    ] {
+        assert!(!text.contains(secret), "{secret}");
+    }
+
+    // An SSH key is its public key only.
+    assert_eq!(
+        fields("ssh"),
+        [pair("public_key", "ssh-ed25519 AAAA me@laptop")]
+    );
+    assert_eq!(
+        fields("wifi"),
+        [pair("password", "hunter2"), pair("ssid", "Farm")]
+    );
+    assert_eq!(
+        fields("id"),
+        [pair("document", "Passport"), pair("number", "X123")]
+    );
+    for id in ["card", "id", "wifi", "ssh"] {
+        let e = of(id);
+        assert!(e.notes.is_empty(), "{id}: an item's notes stay");
+        assert_eq!(e.item.unwrap().folder, "");
+        assert!(e.file.is_none() && e.host.is_empty() && e.password.is_empty());
+    }
+    // A note: title and text, as before.
+    let note = of("note");
+    assert_eq!(note.notes, "note notes");
+    assert!(note.item.unwrap().fields.is_empty());
+
+    // A file: its whole reference with the key, and nothing else.
+    let file = of("file");
+    assert_eq!(
+        file,
+        Entry {
+            id: "file".into(),
+            file: Some(FileRef {
+                folder: String::new(),
+                ..file_entry("file", "Tax return", 'a').file.unwrap()
+            }),
+            ..Entry::default()
+        }
+    );
+    assert_eq!(file.file.unwrap().key, "ab".repeat(32));
+}
+
+#[test]
+fn shared_blobs_are_the_shared_files_and_never_a_photo() {
+    let mut all = everything();
+    // A second file with the same blob, and one more.
+    all.push(file_entry("file2", "Copy", 'a'));
+    all.push(file_entry("file3", "Deed", '0'));
+    assert!(shared_blobs(sharing(true, &[], &["card"]), all.clone()).is_empty());
+    assert_eq!(
+        shared_blobs(sharing(false, &["file", "photo", "gone"], &[]), all.clone()),
+        ["a".repeat(64)]
+    );
+    // By the switch: every file but the card's photo and the deleted one,
+    // sorted, each blob once.
+    assert_eq!(
+        shared_blobs(sharing(false, &[], &["file"]), all.clone()),
+        ["0".repeat(64), "a".repeat(64)]
+    );
+    // The photo stays even when its card is shared.
+    let shared = shared_logins(sharing(false, &["card", "photo"], &["file"]), all);
+    assert!(shared.iter().all(|e| e.id != "photo"));
+    assert!(!format!("{shared:?}").contains(&"b".repeat(64)));
+}
+
+#[test]
+fn the_digest_is_unchanged_for_logins_and_notes_and_counts_items_and_files() {
+    let all = everything();
+    let state = sharing(true, &["note"], &[]);
+    // As it was computed before the other kinds could be shared.
+    let mut old = Vec::new();
+    for e in shared_logins(state.clone(), all.clone()) {
+        old.push(e.id.clone().into_bytes());
+        match e.item {
+            Some(it) => {
+                old.push(b"note".to_vec());
+                old.push(it.title.into_bytes());
+                old.push(e.notes.into_bytes());
+            }
+            None => {
+                old.push(e.host.into_bytes());
+                old.push(e.username.into_bytes());
+                old.push(e.password.into_bytes());
+                old.push(Vec::new());
+                old.push(vec![0]);
+            }
+        }
+    }
+    let before = shared_digest(state.clone(), all.clone());
+    assert_eq!(before, vulti_core::share::digest(&old));
+    assert_eq!(
+        before, "e7f832f30b5442cce71b96848e0f8d3437b90908b8387b562114e43a6fdb305d",
+        "the value the version before gave for this login and note"
+    );
+    // A kind switched on with nothing of it changes nothing.
+    let none_yet: Vec<Entry> = all
+        .iter()
+        .filter(|e| e.id == "login" || e.id == "note")
+        .cloned()
+        .collect();
+    assert_eq!(
+        shared_digest(state.clone(), none_yet.clone()),
+        shared_digest(sharing(true, &["note"], &["card", "file"]), none_yet)
+    );
+
+    // Each item or file shared is a change, and so is a change to one.
+    let mut seen = vec![before];
+    for id in ["card", "id", "wifi", "ssh", "file"] {
+        let d = shared_digest(sharing(true, &["note", id], &[]), all.clone());
+        assert!(!seen.contains(&d), "{id}");
+        seen.push(d);
+    }
+    let with_card = sharing(true, &["note", "card"], &[]);
+    let mut changed = all.clone();
+    let card = changed.iter_mut().find(|e| e.id == "card").unwrap();
+    let it = card.item.as_mut().unwrap();
+    it.fields.insert("expiry".into(), "01/33".into());
+    assert_ne!(
+        shared_digest(with_card.clone(), all.clone()),
+        shared_digest(with_card.clone(), changed.clone())
+    );
+    // What a member is not given is no change for members.
+    let mut same = all.clone();
+    let card = same.iter_mut().find(|e| e.id == "card").unwrap();
+    card.item
+        .as_mut()
+        .unwrap()
+        .fields
+        .insert("cvv".into(), "999".into());
+    card.notes = "other notes".into();
+    assert_eq!(
+        shared_digest(with_card.clone(), all.clone()),
+        shared_digest(with_card, same)
+    );
+    let with_file = sharing(true, &["file"], &[]);
+    let mut relabelled = all.clone();
+    let f = relabelled.iter_mut().find(|e| e.id == "file").unwrap();
+    f.file.as_mut().unwrap().label = "Tax 2025".into();
+    assert_ne!(
+        shared_digest(with_file.clone(), all.clone()),
+        shared_digest(with_file, relabelled)
+    );
+}
+
+#[test]
+fn kinds_merge_between_two_devices_the_later_change_winning() {
+    let p = Pair::new();
+    // An old record reads as no kinds.
+    p.change(&p.a, 100, |s| s.ids.push("login-1".into()));
+    p.sync(100);
+    assert!(p.settled(101).kinds.is_empty());
+
+    // Each device switches a different kind on: both survive, with the id.
+    p.change(&p.a, 200, |s| s.kinds.push("card".into()));
+    p.change(&p.b, 210, |s| s.kinds.push("file".into()));
+    p.sync(211);
+    let s = p.settled(212);
+    assert_eq!(s.kinds, ["card", "file"]);
+    assert_eq!(s.ids, ["login-1"]);
+
+    // A turns cards off, B (later, not knowing) changes something else:
+    // cards stay off. Then B turns files off and A, later, on again: on.
+    p.change(&p.a, 300, |s| s.kinds.retain(|k| k != "card"));
+    p.change(&p.b, 310, |s| s.ids.push("login-2".into()));
+    p.sync(311);
+    assert_eq!(p.settled(312).kinds, ["file"]);
+    p.change(&p.b, 400, |s| s.kinds.clear());
+    p.sync(401);
+    assert!(p.settled(402).kinds.is_empty());
+    p.change(&p.a, 500, |s| s.kinds.push("file".into()));
+    p.change(&p.b, 490, |s| s.ids.clear());
+    p.sync(501);
+    assert_eq!(p.settled(502).kinds, ["file"]);
+
+    // Opposite changes in the same second: not shared, on both.
+    p.change(&p.a, 600, |s| s.kinds.retain(|k| k != "file"));
+    p.sync(601);
+    p.change(&p.a, 700, |s| s.kinds.push("wifi".into()));
+    p.sync(701);
+    let at = p.read(&p.a, 702).updated_at + 10;
+    p.change(&p.a, at, |s| s.kinds.retain(|k| k != "wifi"));
+    p.change(&p.b, at, |s| s.kinds.push("ssh".into()));
+    p.sync(at + 1);
+    assert_eq!(p.settled(at + 2).kinds, ["ssh"]);
+    p.change(&p.a, at + 10, |s| s.kinds.push("note".into()));
+    p.sync(at + 11);
+    p.change(&p.a, at + 20, |s| s.kinds.retain(|k| k != "note"));
+    p.change(&p.b, at + 20, |s| {
+        // B's own view: on (it changes nothing), while A turns it off.
+        s.kinds.retain(|k| k != "ssh");
+    });
+    p.sync(at + 21);
+    assert!(p.settled(at + 22).kinds.is_empty());
+
+    // A kind this version does not know is kept and shares nothing.
+    p.change(&p.a, at + 30, |s| s.kinds.push("hologram".into()));
+    p.sync(at + 31);
+    let s = p.settled(at + 32);
+    assert_eq!(s.kinds, ["hologram"]);
+    assert!(shared_logins(s, everything()).is_empty());
+}
+
+#[test]
+fn a_tie_between_a_kind_on_and_off_goes_to_not_shared() {
+    let on = SharedNote {
+        kinds: BTreeMap::from([("card".to_owned(), Mark { on: true, at: 50 })]),
+        ..SharedNote::default()
+    };
+    let off = SharedNote {
+        kinds: BTreeMap::from([("card".to_owned(), Mark { on: false, at: 50 })]),
+        ..SharedNote::default()
+    };
+    assert!(on.clone().join(&off).shared_kinds().is_empty());
+    assert!(off.clone().join(&on).shared_kinds().is_empty());
+    let later = SharedNote {
+        kinds: BTreeMap::from([("card".to_owned(), Mark { on: true, at: 51 })]),
+        ..SharedNote::default()
+    };
+    assert_eq!(off.clone().join(&later).shared_kinds(), ["card"]);
+    assert_eq!(later.join(&off).shared_kinds(), ["card"]);
+    // A record from before kinds: none, and it is written as it was.
+    let old = r#"{"all":true,"ids":["a"],"members":[]}"#;
+    let read = SharedNote::read(old).unwrap();
+    assert!(read.kinds.is_empty());
+    assert!(!serde_json::to_string(&read).unwrap().contains("kinds"));
+}
+
+/// A member's device, and what an owner seals for it.
+struct Member {
+    key: Arc<MemberKey>,
+    public: Vec<u8>,
+    vault: Vec<u8>,
+}
+
+impl Member {
+    fn new() -> Self {
+        let key = vulti_core::quick::SoftwareDeviceKey::generate(&mut OsRng);
+        Self {
+            public: key.public_key().unwrap().to_sec1_bytes().to_vec(),
+            key: Arc::new(MemberKey(key)),
+            vault: Pair::new().vault.to_bytes().unwrap(),
+        }
+    }
+
+    fn seal(&self, logins: Vec<Entry>) -> Vec<u8> {
+        seal_share_package(
+            self.public.clone(),
+            SharePackage {
+                vault: self.vault.clone(),
+                roster: HashMap::new(),
+                from: "Mac".into(),
+                member: "m".into(),
+                seq: 7,
+                version: 1,
+                note_keys: vec![],
+                logins,
+            },
+        )
+        .unwrap()
+    }
+
+    fn open(&self, sealed: Vec<u8>) -> Vec<Entry> {
+        open_share_package(self.key.clone(), self.public.clone(), sealed)
+            .unwrap()
+            .logins
+    }
+}
+
+const EVERY_KIND: [&str; 6] = ["note", "card", "identity", "wifi", "ssh", "file"];
+
+#[test]
+fn a_package_carries_items_and_files_and_an_older_member_leaves_them_out() {
+    let m = Member::new();
+    let shared = shared_logins(sharing(true, &[], &EVERY_KIND), everything());
+    let sealed = m.seal(shared.clone());
+    let got = m.open(sealed.clone());
+    assert_eq!(ids_of(&got), ids_of(&shared));
+    for (sent, got) in shared.iter().zip(&got) {
+        // As sent, but marked quick and dated by the package.
+        assert_eq!(
+            *got,
+            Entry {
+                quick: true,
+                created_at: 7,
+                updated_at: 7,
+                ..sent.clone()
+            },
+            "{}",
+            sent.id
+        );
+    }
+    let file = got.iter().find(|e| e.id == "file").unwrap();
+    assert_eq!(file.file.as_ref().unwrap().key, "ab".repeat(32));
+
+    // What a member app from before this reads: the same bytes with the
+    // login note it knew. An item or a file has no site, no password and no
+    // title, so its store (a password) and its lists (a site, or a note's
+    // title) leave it out.
+    #[derive(serde::Deserialize)]
+    struct OldLogin {
+        id: String,
+        host: String,
+        password: String,
+        #[serde(default)]
+        title: Option<String>,
+    }
+    #[derive(serde::Deserialize)]
+    struct OldPackage {
+        v: u8,
+        logins: Vec<OldLogin>,
+    }
+    let own = p256::PublicKey::from_sec1_bytes(&m.public).unwrap();
+    let plain = vulti_core::share::open_with_device(&m.key.0, &own, &sealed).unwrap();
+    let old: OldPackage = serde_json::from_slice(&plain).unwrap();
+    assert_eq!(old.v, 1);
+    assert_eq!(old.logins.len(), shared.len());
+    let kept: Vec<&str> = old
+        .logins
+        .iter()
+        .filter(|l| !l.password.is_empty() || !l.host.is_empty() || l.title.is_some())
+        .map(|l| l.id.as_str())
+        .collect();
+    assert_eq!(kept, ["login", "note"]);
+    // And the store an older member builds from them finds none of them.
+    let as_old: Vec<Entry> = got
+        .iter()
+        .filter(|e| !kept.contains(&e.id.as_str()))
+        .map(|e| Entry {
+            id: e.id.clone(),
+            quick: true,
+            ..Entry::default()
+        })
+        .collect();
+    assert_eq!(as_old.len(), 5);
+    for q in ["card", "id", "wifi", "ssh", "tax return", "passport"] {
+        assert!(quick_find_in_entries(as_old.clone(), q.into())
+            .unwrap()
+            .is_empty());
+    }
+
+    // A file whose blob id is not one is left out when opening.
+    let mut bad = file_entry("bad", "Bad", 'a');
+    bad.file.as_mut().unwrap().blob = "../../etc".into();
+    assert!(m.open(m.seal(vec![bad])).is_empty());
+}
+
+#[test]
+fn over_the_cap_notes_give_way_and_items_and_files_still_go() {
+    let m = Member::new();
+    let mut all = everything();
+    for i in 0..400 {
+        all.push(Entry {
+            notes: "n".repeat(1000),
+            ..login_entry(&format!("l{i:03}"), &format!("site{i}.com"))
+        });
+    }
+    let got = m.open(m.seal(shared_logins(sharing(true, &[], &EVERY_KIND), all)));
+    assert_eq!(got.len(), 407);
+    assert!(got
+        .iter()
+        .all(|e| e.item.is_some() || e.file.is_some() || e.notes.is_empty()));
+    assert!(got.iter().any(|e| e.id == "card"));
+    assert!(got.iter().any(|e| e.id == "file"));
+    assert!(got.iter().any(|e| e.id == "note"));
+}
+
+#[test]
+fn a_members_get_finds_each_kind_and_a_file_with_its_key() {
+    let m = Member::new();
+    let got = m.open(m.seal(shared_logins(sharing(true, &[], &EVERY_KIND), everything())));
+    let store = QuickStore::rebuild(m.key.clone(), got.clone(), 0).unwrap();
+    // The store on disk and the entries just opened answer alike.
+    let find = |q: &str| {
+        let a = quick_find_in_entries(got.clone(), q.into()).unwrap();
+        let b = store.find_with_files(m.key.clone(), q.into()).unwrap();
+        assert_eq!(a, b, "{q}");
+        a
+    };
+
+    let card = find("card");
+    assert_eq!(card.len(), 1);
+    assert_eq!(card[0].site, "ANZ Visa •• 1111");
+    assert_eq!(
+        card[0].card,
+        Some(FoundCard {
+            holder: "A Person".into(),
+            number: "4111111111111111".into(),
+            expiry: "12/30".into(),
+        })
+    );
+    assert!(
+        card[0].totp.is_none(),
+        "no piece of the CVV reaches a member"
+    );
+    assert_eq!(card[0].id, "card");
+
+    for (q, id, kind) in [
+        ("passport", "id", "identity"),
+        ("wifi", "wifi", "wifi"),
+        ("laptop", "ssh", "ssh"),
+        ("holiday house", "note", "note"),
+    ] {
+        let found = find(q);
+        assert_eq!(found.len(), 1, "{q}");
+        assert_eq!(found[0].item.as_ref().unwrap().kind, kind);
+        assert_eq!(found[0].id, id, "every shared item carries its id");
+        assert!(found[0].file_ref.is_none());
+    }
+    let ssh = find("ssh");
+    let fields = &ssh[0].item.as_ref().unwrap().fields;
+    assert_eq!(fields.len(), 1);
+    assert!(fields.contains_key("public_key"));
+
+    let file = find("tax return");
+    assert_eq!(file.len(), 1);
+    assert_eq!(file[0].site, "Tax return");
+    assert_eq!(file[0].file.as_deref(), Some("Tax return.pdf"));
+    assert_eq!(file[0].id, "file");
+    let fr = file[0].file_ref.clone().unwrap();
+    assert_eq!(
+        fr,
+        FileRef {
+            folder: String::new(),
+            ..file_entry("file", "Tax return", 'a').file.unwrap()
+        }
+    );
+
+    // The member opens the blob it was sent with that reference.
+    let sealed = seal_file(b"the file".to_vec()).unwrap();
+    let mut real = file_entry("real", "Deed", 'a');
+    let f = real.file.as_mut().unwrap();
+    f.blob = sealed.blob_id.clone();
+    f.key = sealed.key.clone();
+    f.size = 8;
+    let got = m.open(m.seal(shared_logins(sharing(false, &["real"], &[]), vec![real])));
+    let found = quick_find_in_entries(got, "deed".into()).unwrap();
+    assert_eq!(
+        open_file(found[0].file_ref.clone().unwrap(), sealed.blob).unwrap(),
+        b"the file"
+    );
+    // The login is found as ever, with no id.
+    let login = find("bank");
+    assert_eq!((login.len(), login[0].id.as_str()), (1, ""));
+}
+
+#[test]
+fn an_owners_own_store_and_a_device_package_never_give_a_files_key() {
+    let m = Member::new();
+    let all = everything();
+    let key = "ab".repeat(32);
+
+    // The owner's own store, built from its unlocked entries (which carry
+    // the key): the file by name only, and no ids but a note's.
+    let store = QuickStore::rebuild(m.key.clone(), all.clone(), 0).unwrap();
+    let stored = String::from_utf8(store.to_bytes().unwrap()).unwrap();
+    for (found, how) in [
+        (
+            store
+                .find_with_files(m.key.clone(), "tax return".into())
+                .unwrap(),
+            "store",
+        ),
+        (
+            quick_find_in_entries(all.clone(), "tax return".into()).unwrap(),
+            "entries",
+        ),
+    ] {
+        assert_eq!(found.len(), 1, "{how}");
+        assert_eq!(found[0].file.as_deref(), Some("Tax return.pdf"));
+        assert!(found[0].file_ref.is_none(), "{how}");
+        assert_eq!(found[0].id, "", "{how}");
+    }
+    assert!(!stored.contains(&key));
+    let card = quick_find_in_entries(all.clone(), "card".into()).unwrap();
+    assert_eq!(card[0].id, "", "an owner's card has no id in its store");
+
+    // A device package: label and name only, so neither does a locked
+    // device of the vault.
+    let sealed = seal_device_package(
+        m.public.clone(),
+        DevicePackage {
+            mark: "0".repeat(16),
+            seq: 1,
+            entries: all,
+            recent: vec![],
+        },
+    )
+    .unwrap();
+    let opened = open_device_package(m.key.clone(), m.public.clone(), sealed).unwrap();
+    assert!(!format!("{opened:?}").contains(&key));
+    let found = quick_find_in_entries(opened.entries.clone(), "tax return".into()).unwrap();
+    assert_eq!(found.len(), 1);
+    assert!(found[0].file_ref.is_none());
+    let store = QuickStore::rebuild(m.key.clone(), opened.entries, 0).unwrap();
+    let found = store
+        .find_with_files(m.key.clone(), "tax return".into())
+        .unwrap();
+    assert!(found[0].file_ref.is_none());
+}
+
+#[test]
+fn a_members_note_edit_is_taken_in_when_notes_are_shared_whole() {
+    let p = Pair::new();
+    let note = item_entry("0123456789abcdef0123456789abcdef", "note", "House", &[]);
+    let card = item_entry("fedcba9876543210fedcba9876543210", "card", "Visa", &[]);
+    let edit = |of: &Entry| {
+        p.vault
+            .seal_entry(Entry {
+                id: "fresh".into(),
+                notes: "New text".into(),
+                edit_of: Some(of.id.clone()),
+                changes: vec!["notes".into()],
+                created_at: 30,
+                updated_at: 30,
+                item: Some(Item {
+                    kind: "note".into(),
+                    title: "House".into(),
+                    fields: HashMap::new(),
+                    folder: String::new(),
+                }),
+                ..Entry::default()
+            })
+            .unwrap()
+    };
+    let entries = vec![note.clone(), card.clone()];
+    let allowed = |of: &Entry, state: SharedState| {
+        p.unlocked
+            .member_save_allowed(edit(of), entries.clone(), state)
+    };
+    assert!(!allowed(&note, sharing(true, &[], &[])));
+    assert!(!allowed(&note, sharing(true, &[], &["card", "file"])));
+    assert!(allowed(&note, sharing(false, &[], &["note"])));
+    assert!(allowed(&note, sharing(false, &[&note.id], &[])));
+    // Never an edit of anything that is not a note, shared or not.
+    assert!(!allowed(
+        &card,
+        sharing(true, &[&card.id], &["note", "card"])
+    ));
+}
+
+#[test]
+fn a_file_in_scans_is_never_shared_even_before_an_item_names_it() {
+    // A photo is saved before its card or ID: for a moment no item names it.
+    let mut photo = file_entry("early", "Card photo", 'e');
+    photo.file.as_mut().unwrap().folder = "Scans".into();
+    let mut nested = file_entry("deep", "ID photo", 'f');
+    nested.file.as_mut().unwrap().folder = "Scans/Old".into();
+    // Only a name that starts the same way: an ordinary folder.
+    let mut near = file_entry("near", "Flatbed", 'a');
+    near.file.as_mut().unwrap().folder = "Scans 2025".into();
+    let all = vec![photo, nested, near];
+
+    let kinds = shareable_kinds(all.clone());
+    assert_eq!(kinds.keys().collect::<Vec<_>>(), ["near"]);
+    let by_switch = sharing(false, &[], &["file"]);
+    assert_eq!(
+        ids_of(&shared_logins(by_switch.clone(), all.clone())),
+        ["near"]
+    );
+    assert_eq!(shared_blobs(by_switch, all.clone()), ["a".repeat(64)]);
+    // Not one by one either.
+    let by_id = sharing(false, &["early", "deep"], &[]);
+    assert!(shared_logins(by_id.clone(), all.clone()).is_empty());
+    assert!(shared_blobs(by_id, all).is_empty());
+}
+
+#[test]
+fn a_member_never_adds_a_file_or_an_item() {
+    let p = Pair::new();
+    let everything = sharing(
+        true,
+        &[],
+        &["note", "card", "identity", "wifi", "ssh", "file"],
+    );
+    let allowed = |e: Entry| {
+        p.unlocked
+            .member_save_allowed(p.vault.seal_entry(e).unwrap(), vec![], everything.clone())
+    };
+    for kind in ["note", "card", "identity", "wifi", "ssh"] {
+        let mut new = item_entry("fresh", kind, "Mine", &[]);
+        new.created_at = 30;
+        new.updated_at = 30;
+        assert!(!allowed(new), "a new {kind}");
+    }
+    assert!(!allowed(file_entry("fresh", "Mine", 'c')));
+    // A new login still goes to the owner for review.
+    assert!(allowed(login_entry("fresh", "example.com")));
 }

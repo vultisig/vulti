@@ -76,7 +76,7 @@ screen says which of the two is open.
   `shared` | `decoy`. On a device someone shares with, a separate `with me`
   capsule sits at the right end of the same row (gold when chosen; tap
   again for everything), apart from this vault's segments. The first shows everything; `shared` only what other people get
-  (see "Sharing"); `decoy` only what is in the decoy; `with me` the sites
+  (see "Sharing"); `decoy` only what is in the decoy; `with me` what is
   shared with this device. Search and sort apply within each. The (?)
   beside it follows the pill: Your vault, Sharing (`shared`, `with me`) or
   The decoy vault. With `decoy` chosen, one quiet line under the pill:
@@ -99,7 +99,7 @@ screen says which of the two is open.
   "retired <date>" and "decoy" pills; the only list besides sort Retired
   that shows them), and each has its
   **Show in decoy** (on) and Add / Remove from decoy disabled, as
-  "Shared" is under "Share all logins". The decoy vault's own Settings has
+  "Shared" is while its kind's switch is on (see "Sharing"). The decoy vault's own Settings has
   the same switch, on its own state.
 - Inside the decoy vault all of this is present and works on what the decoy
   holds (the pill shows the name as typed). Settings are the same too;
@@ -107,23 +107,31 @@ screen says which of the two is open.
 
 ## Sharing
 
-The owner chooses logins to share and people to share them with
-(docs/APP-PROTOCOL.md, "Sharing"). Those people can Get the shared logins
-on their own device, Edit them and Add new ones; every change reaches the
-owner, who takes it in. They cannot unlock, list or delete, and they never
-see anything that is not shared. A secure note can be shared too, one by
-one (SPEC.md 6.11): its title and text only. Files and the other items
-(cards, IDs, Wi-Fi, SSH keys) are never shared.
+The owner chooses what to share and people to share it with
+(docs/APP-PROTOCOL.md, "Sharing"). Anything in the vault can be shared:
+logins, secure notes, cards, IDs, Wi-Fi networks, SSH keys and files, one
+by one or a whole kind at once (SPEC.md 6.11). Everyone the owner shares
+with gets the same set. Those people can Get what is shared on their own
+device. They can Edit shared logins and notes and Add new logins; every
+change reaches the owner, who takes it in. Cards, IDs, Wi-Fi networks, SSH
+keys and files they can only look at. They cannot unlock, list or delete,
+and they never see anything that is not shared. A card goes without its
+CVV and PIN and an SSH key without its private key; one-time codes are
+never shared, and neither are the photos kept with a card or an ID.
 
 **In the owner's vault (unlocked):**
 
 - **Row label**: a shared item has a small "shared" pill on its row.
 - **Add / remove**: swipe a row (Mac: right-click) for **Share** / **Stop
   sharing**; the same as a switch "Shared" on the item's detail. No
-  confirmation. A secure note has them too (its row's menu, and
-  **Shared** in the note's own ⋯ menu); "Share all logins" never covers
-  a note, so it stays a choice per note. Files and other items offer
-  neither.
+  confirmation. Every entry that can be shared has them
+  (`shareableKinds`): logins, secure notes (its row's menu, and **Shared**
+  in the note's own ⋯ menu), cards, IDs, Wi-Fi networks, SSH keys and
+  files. An entry that cannot be shared offers neither: a login with only
+  a passkey or only a one-time code, a retired entry, and a photo kept
+  with a card or an ID. While the entry's kind is switched on in Settings,
+  Sharing (below) the entry is shared anyway: the switch shows on and
+  disabled, and the row offers neither Share nor Stop sharing.
 - **The `shared` filter** (the middle segment of the pill) is where
   sharing is run from. Above its list:
   - the button **Show share code**: a QR with "Scan with their device" and
@@ -140,7 +148,9 @@ one (SPEC.md 6.11): its title and text only. Files and the other items
     total" as it reports them ("Sending to <name>"); at the end both tick,
     "Shared with <name>", **Done**. A failure marks its step red with the
     reason. A phone that already shares gets its update with no question,
-    and the same picture.
+    and the same picture. Shared files follow the logins on the same
+    connection: the bar goes on with "Sending files to <name>", and
+    "Shared with <name>" comes once they are across.
   - **Shared with**: one row per person or device. First line: the name.
     Second line: "Device" or "Account here", then the status, then when it
     last connected, for example "Device · Up to date · Last connected 2 h
@@ -149,11 +159,42 @@ one (SPEC.md 6.11): its title and text only. Files and the other items
     says "Never connected". With nobody yet: "Not shared with anyone yet".
   These come from the vault, so every device of the owner shows the same
   names, status and times.
-- **Settings, Sharing** has the same **Show share code** button and the
-  same rows, and:
-  - a switch **Share all logins**. When it is on, every login is shared,
-    the `shared` filter shows them all and the per-item controls are
-    disabled.
+- **Settings, Sharing**: one row **Sharing** in Settings that opens its
+  own pane, titled "Sharing" (it is no longer a section inside Settings).
+  Under the row's title one quiet line: "Off" while nobody is shared with,
+  else "<p> people · <n> shared" ("1 person"), `p` the people and devices
+  under Shared with and `n` everything they get, for example "2 people ·
+  41 shared". The pane, top to bottom:
+  1. **Show share code** (the same button), the **Shared with** rows (the
+     same rows, each with **Remove**) and **Other accounts on this
+     computer**, all as described here.
+  2. **What they get**:
+     - a switch **Everything**. It is on exactly when Logins and every
+       kind below are on. Turning it on turns them all on; turning it off
+       turns them all off. Neither forgets what was chosen one by one:
+       those entries are shared again once their kind's switch is off.
+     - then one row per kind, in the order of `shareKinds()`: **Logins**,
+       **Notes**, **Cards**, **IDs**, **Wi-Fi**, **SSH keys**, **Files**.
+       Each row has the kind's plural name, under it "<n> of <m> shared"
+       (of the vault's `m` entries of that kind, `n` are shared; "None
+       yet" when the vault has none of that kind), and a switch for the
+       whole kind. On, every entry of that kind is shared, now and later.
+     - Tapping a row (not its switch) opens **that kind's list**, titled
+       with the plural name: every entry of the kind that can be shared,
+       by title (a login: its site and username; a file: its label), A to
+       Z, with a switch each, the same as that entry's "Shared" switch.
+       While the kind's switch is on they all show on and disabled, under
+       the line "Turn off <plural> to choose one by one" ("Turn off Logins
+       to choose one by one"). With none: "None yet".
+  3. Under it, two quiet lines: "Cards go without their CVV and PIN, and
+     SSH keys without the private key. One-time codes stay with you. Photos
+     on a card or ID are not shared." and "They can look up, update and add
+     to logins and notes, and only look at the rest. They can't unlock or
+     see anything else."
+
+  There is no "Share all logins" any more: it is the **Logins** switch.
+  When a kind's switch is on, the `shared` filter shows every entry of
+  that kind and their per-item controls are disabled. Also there:
   - No switch for one-time codes: members never get them, since a code
     needs two of the owner's devices (SPEC.md 6.23). A login that has a
     code and no password is not shared. A member is told a shared login
@@ -168,8 +209,8 @@ one (SPEC.md 6.11): its title and text only. Files and the other items
     <owner> to open Vulti, then try again."
   - **Remove** on each row (confirm: "Stop sharing with <name>? Their
     device deletes what you shared next time it connects to an unlocked
-    device of yours. Anything they copied stays, so change those passwords
-    if it matters."). It leaves at that contact ("No longer shared"; see
+    device of yours. Anything they copied or saved stays, files too, so
+    change those passwords if it matters."). It leaves at that contact ("No longer shared"; see
     `docs/APP-PROTOCOL.md` "A member"); a device that never connects again,
     or a changed app, keeps what it had (SPEC.md decision 25).
   - **Other accounts on this computer** (Mac, Windows, Linux; Windows and
@@ -177,9 +218,9 @@ one (SPEC.md 6.11): its title and text only. Files and the other items
     account"): the other accounts that have opened Vulti, each with
     **Share**. None: "No other account on this device has opened Vulti".
     An account with a vault of its own can be shared with too.
-- One line under the section: "They can look up, update and add to what
-  you share. They can't unlock or see anything else."
-- The decoy vault has all of this, on what the decoy holds.
+- The decoy vault has all of this, on what the decoy holds: the same row,
+  pane, switches and lists. Files cannot be in the decoy, so its Files row
+  reads "None yet".
 
 **On the other person's device:**
 
@@ -194,7 +235,9 @@ one (SPEC.md 6.11): its title and text only. Files and the other items
     then logins flow to the phone with a bar and "n / total". Each site is
     locked to the phone's key, which on Android works only for a short
     window after each check: a big share can ask again, and each answer
-    carries on from where the bar is.
+    carries on from where the bar is. Shared files come after that, with
+    "Receiving files" and the bar; a file the owner's device does not have
+    itself yet is skipped and arrives later.
   - The end: a tick on the phone, "Shared by <name>", **Done**. A failure
     marks its step red with the reason, **Try again** (opens Scan) and
     **Done**; a failed search also shows "Same Wi-Fi" and "Code on
@@ -209,9 +252,9 @@ one (SPEC.md 6.11): its title and text only. Files and the other items
   below.
 - A device with a vault of its own can take shared logins too; they sit
   beside its own. One of the shared vault's own devices gets "Not shared".
-- **Locked home**: Get finds the shared logins with the device's own, and
-  AutoFill fills them. A shared result has the small green "shared" pill
-  beside its site.
+- **Locked home**: Get finds what is shared with the device's own, and
+  AutoFill fills the shared logins. A shared result has the small green
+  "shared" pill beside its site or title.
   - **Edit** on a shared result goes to the owner; on one of the device's
     own, to its own vault, as on any device.
   - **Add** on a device with its own vault and shared logins starts with
@@ -228,17 +271,37 @@ one (SPEC.md 6.11): its title and text only. Files and the other items
     Get keeps showing the note as it was until the owner takes the edit in
     and the next package arrives. A picture in the note does not travel:
     its reference shows as text.
+  - **A shared card, ID, Wi-Fi network or SSH key**: Get finds it as it
+    finds the device's own (a card by a word of its name or "card", the
+    others by title or "id", "wifi", "ssh"), with the same card on screen,
+    the "shared" pill and **no Edit**. A shared card shows its title,
+    Cardholder, Number and Expiry, and no CVV row at all; a shared SSH key
+    shows its public key only. A shared Wi-Fi network has **Show QR** as
+    the device's own.
+  - **A shared file**: Get finds it by its label, with the "shared" pill
+    and no Edit. Its card shows the label, the file name and its type and
+    size ("PDF · 1.2 MB"), and **Open** and **Save…** where the device's
+    own file says "Unlock to open": no unlock is needed. Open shows it
+    inside Vulti as an unlocked vault does (see "Files"); Save… is that
+    section's Export. While the file itself has not arrived: "Not on this
+    device yet. It arrives when <owner> has Vulti open", with Open and
+    Save… disabled; the line and the buttons change by themselves when it
+    arrives.
 - **A member's note edit, on the owner** (the review list): headed by the
   note's title, "Shared note edited", then "Title: <new>" and/or
   "Text: <new>" for what it changes. **Update** sets those on the note,
   **Keep both** adds it as a new note, **Discard** drops it.
 - **`with me`** (unlocked): one row per shared site, then one per shared
-  note by title, names only, nothing to open. Under them "Shared by <name>" and a red **Leave** (confirm: "Remove
+  note by title, then one per shared card, ID, Wi-Fi network and SSH key
+  by title and one per shared file by label, names only, nothing to open. Under them "Shared by <name>" and a red **Leave** (confirm: "Remove
   the shared logins from this device?"). A device with no vault of its own
   has the same line under every Get
   result (what was found, or "None found") on the locked home.
 - Removed by the owner: the line "No longer shared" once, and the device
-  is back to having no vault.
+  is back to having no vault. The shared files it held are deleted with
+  the rest.
+- The decoy vault shares the same way, so a device someone shares a decoy
+  with sees all of the above.
 
 ## Adding a vault
 
@@ -980,8 +1043,9 @@ dropping one onto the locked app (below, "Files from other apps").
   type is the file name's extension in capitals ("FILE" if it has none). A
   document icon instead of the login's icon. Search matches the label and
   the file name. Sort by Name uses the label.
-- **Detail**: label, file name, size, notes, "Added <date>", and one status
-  line:
+- **Detail**: label, file name, size, notes, a switch "Shared" (see
+  "Sharing"; not on a photo kept with a card or an ID), "Added <date>", and
+  one status line:
   - "On this device" when the blob is here;
   - "Not on this device yet" otherwise, with the hint "Unlock with a device
     that has it". Open and Export are then disabled. The line changes by
@@ -1198,7 +1262,8 @@ device can only add an item, never change or delete one.
   photo); notes ("Text" for a note); **Show in decoy**; "Added <date>";
   **Edit**; **Delete** (confirm: "Deletes it from all your devices", with
   photos "Deletes it and its photos from all your devices": its photo
-  entries are deleted too). No "Shared" switch.
+  entries are deleted too). A "Shared" switch as on a login (see
+  "Sharing"); the item's photos are never shared with it.
   - Wi-Fi: **Show QR**: the network's join code (`WIFI:T:WPA;S:...;P:...;;`,
     `T:nopass` without a password)
     large, with the network name and "Scan with the camera to join".
@@ -1358,6 +1423,8 @@ title is its first line with words, without the marks. A note from before
   download (see "Browser extension (Mac)" below).
 - Password health: **Check for breached passwords** (see "Password health").
 - **Decoy**: a switch **Use retired logins as decoy** (see "Decoy vault").
+- **Sharing**: one row, with "Off" or "<p> people · <n> shared" under it,
+  that opens the Sharing pane (see "Sharing", **Settings, Sharing**).
 - **Reminder**: a switch **Remind me about unsynced passwords**, on by
   default, a setting of the device (APP-PROTOCOL.md "Daily reminder").
 - This vault: its name, one row per device of the vault (its name, and

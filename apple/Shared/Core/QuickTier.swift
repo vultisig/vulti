@@ -18,18 +18,21 @@ actor QuickTier {
     /// Packages automatic sync left beside the main vault: the next lookup
     /// opens them under its own check (docs/APP-PROTOCOL.md "A locked
     /// device of the vault", "A member"), from `packages`, else from the
-    /// `activity` container. nil: none (tests).
+    /// `activity` container. nil: none (tests). `memberBlobs`: the app's
+    /// `member/blobs/`, which accepting a share package prunes.
     let pending: PendingPackages?
 
     init(url: URL, sharedURL: URL? = nil, key: QuickKey, auth: Authenticator, throttle: GetThrottle? = nil,
-         activity: SharedContainer? = nil, packages: SharedContainer? = nil) {
+         activity: SharedContainer? = nil, packages: SharedContainer? = nil, memberBlobs: BlobStore? = nil) {
         self.url = url
         self.sharedURL = sharedURL
         self.key = key
         self.auth = auth
         self.throttle = throttle
         self.activity = activity
-        pending = (packages ?? activity).map { c in PendingPackages(main: c, ownKey: { [key] in try key.publicKey() }) }
+        pending = (packages ?? activity).map { c in
+            PendingPackages(main: c, ownKey: { [key] in try key.publicKey() }, memberBlobs: memberBlobs)
+        }
     }
 
     /// Before a lookup, under its check: what arrived replaces the store

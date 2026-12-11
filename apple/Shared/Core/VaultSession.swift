@@ -252,10 +252,17 @@ actor VaultSession {
         try changeShared { $0 = ShareOps.marked($0, id: id, on: on) }
     }
 
-    /// Share all logins.
-    func setShareAll(_ on: Bool) throws {
-        guard ShareOps.state(contents).all != on else { return }
-        try changeShared { $0.all = on }
+    /// A whole kind's switch (`shareKinds()`; "login" is every login).
+    func setShareKind(_ kind: String, _ on: Bool) throws {
+        guard ShareOps.isOn(ShareOps.state(contents), kind: kind) != on else { return }
+        try changeShared { $0 = ShareOps.switched($0, kind: kind, on: on) }
+    }
+
+    /// Everything: every kind's switch at once.
+    func setShareEverything(_ on: Bool) throws {
+        let s = ShareOps.state(contents)
+        guard ShareOps.everything(s, on: on) != s else { return }
+        try changeShared { $0 = ShareOps.everything($0, on: on) }
     }
 
     /// Adds a member (a phone with the same identity, or the same Mac
@@ -338,6 +345,8 @@ actor VaultSession {
         let digest: String
         /// The vault log's version it was made from.
         var version: UInt64 = 0
+        /// `sharedBlobs` of the same state and entries (`share_package`'s `blobs`).
+        var blobs: [String] = []
     }
 
     /// The sealed package for `member` from what this vault holds now, and
@@ -350,7 +359,8 @@ actor VaultSession {
         let version = stored.log.version()
         let bytes = try ShareOps.package(contents, vault: stored.vault, roster: stored.roster, member: member,
                                          from: from, seq: seq, version: version, noteKeys: ShareOps.noteKeys(main: store?.main))
-        return SealedShare(bytes: bytes, seq: seq, digest: ShareOps.digest(contents), version: version)
+        return SealedShare(bytes: bytes, seq: seq, digest: ShareOps.digest(contents), version: version,
+                           blobs: ShareOps.blobs(contents))
     }
 
     /// A member's tracking (`lastSeen`, `synced`, `syncedVersion`, `sent`,
@@ -386,7 +396,9 @@ actor VaultSession {
     /// since (`sent`), recording `sent` and `sentSeq`; otherwise any
     /// `.removed` for it goes. Its `.seen` says what it holds. An account
     /// that is no longer a member (removed on another device too) gets its
-    /// `.removed`. The first run also takes in the shared inbox.
+    /// `.removed`. Before the package, the member's `.blobs` folder is
+    /// brought in line with the shared files this device holds. The first
+    /// run also takes in the shared inbox.
     func keepShares() {
         guard reconciled, !closed.isSet, let ctx = sharing else { return }
         do {
@@ -398,7 +410,9 @@ actor VaultSession {
             let state = ShareOps.state(contents)
             let macs = state.members.filter { $0.kind == "mac" }
             let digest = ShareOps.digest(contents)
+            let blobIds = macs.isEmpty ? [] : ShareOps.blobs(contents)
             for m in macs {
+                ctx.folder.keepBlobs(blobIds, member: m.uid, mark: mark) { [store] in store?.blobs.read($0) }
                 if !ctx.folder.hasPackage(member: m.uid, mark: mark) || m.sent != digest {
                     let sealed = try sealShare(for: m, from: ctx.from, after: m.sentSeq)
                     try ctx.folder.writePackage(sealed.bytes, member: m.uid, mark: mark)

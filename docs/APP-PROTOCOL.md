@@ -1358,7 +1358,9 @@ like any other and syncs with it. The blob is not in the log.
   blob is a file named by its blob id. The directory is shared by all vaults
   on the device and a blob does not say which vault it belongs to. Phones
   keep it in the app's own container, not the shared one. Before using a
-  blob id from another device as a file name, check `isFileBlobId`.
+  blob id from another device as a file name, check `isFileBlobId`. The
+  blobs of files someone shared with this device are not kept here but in
+  `member/blobs/` ("Sharing", "Files for a member").
 - **Adding a file** (unlocked only). `sealFile(bytes)`; write the blob to
   the blob store; only then save the entry: `host`, `username` and
   `password` empty, `quick = false`, `file = FileRef(label, name, mime,
@@ -1381,7 +1383,8 @@ like any other and syncs with it. The blob is not in the log.
   store are *missing* and are asked for over the link (below). An entry
   whose blob is missing is shown as not on this device yet.
 - **Opening**: `openFile(entry.file, blob)`. It fails unless the blob is
-  exactly the one the entry names.
+  exactly the one the entry names. A member opens a file shared with it the
+  same way, with `FoundLogin.fileRef` in place of `entry.file`.
 - **Delete vault** also deletes the blobs in that vault's last `blobs`
   list.
 
@@ -1489,30 +1492,41 @@ files look the same as a real vault's.
 ## Sharing
 
 The vault's **owner** (the person whose devices hold the vault) marks
-logins as shared and names **members**: other people's phones, or other
-accounts on the owner's computer. A member's device gets the shared logins, builds its own
-quick store from them under its own device key, and can then Get them (and
-Fill), propose changes to them and Add new ones. A member never has a key
-share: it cannot unlock, list or delete, and it never sees a login that is
-not shared.
+what is shared and names **members**: other people's phones, or other
+accounts on the owner's computer. Anything can be shared: logins, secure
+notes, cards, IDs, Wi-Fi networks, SSH keys and files, entry by entry or a
+whole kind at once. There is one shared set: every member gets the same.
+A member's device gets what is shared, builds its own quick store from it
+under its own device key, and can then Get it (and Fill logins), propose
+changes to logins and notes and Add new logins. Cards, IDs, Wi-Fi
+networks, SSH keys and files are view only for a member. A member never
+has a key share: it cannot unlock, list or delete, and it never sees
+anything that is not shared.
 
 ### State
 
 `VaultContents.shared` is the vault's `SharedState`: `all` (share every
-login), `ids` (the entries marked as shared), `members` and `codes`
+login), `kinds` (the other kinds shared whole: any of `"note"`, `"card"`,
+`"identity"`, `"wifi"`, `"ssh"`, `"file"`, in any order; a string this
+version does not know is kept as it is and shares nothing), `ids` (the
+entries marked as shared, of any kind), `members` and `codes`
 (once Share 2FA codes; kept for older records and ignored: members never
-get one-time codes, SPEC.md 6.23). It is stored
+get one-time codes, SPEC.md 6.23). `kinds` is the record's last field and
+empty by default, so a state built without it shares no kind. It is stored
 in the vault's log by saving `sharedEntry(state)` like an edited entry
 (`updatedAt = max(now, old + 1)`), so it syncs between the owner's devices.
 `reconcile` never returns it among `entries`. A vault that has never shared
-has `shared == null`; treat that as `all = false`, no ids, no members, and
-create it (`createdAt = now`) on the first change.
+has `shared == null`; treat that as `all = false`, no kinds, no ids, no
+members, and create it (`createdAt = now`) on the first change.
 
 Two of the owner's devices may change the state before they have synced.
 Neither change is lost: the record keeps, for each part, the time it last
-changed (`all`; `codes`; each id ever marked, shared or not; each member added or
-removed), and `reconcile` merges the versions it finds, part by part, the
-later change winning. A tie goes to not shared. For this to work:
+changed (`all`; `codes`; each kind ever switched, on or off; each id ever
+marked, shared or not; each member added or removed), and `reconcile`
+merges the versions it finds, part by part, the later change winning. A
+tie goes to not shared. A device from before kinds drops them from a
+record it rewrites, so the kind switches hold only once all of the owner's
+devices have this version. For this to work:
 
 - Always start from `VaultContents.shared` and keep its `base` field as
   it is (it is the record the state was read from; `sharedEntry` compares
@@ -1527,25 +1541,95 @@ later change winning. A tie goes to not shared. For this to work:
   saved the state with that member in it. Adding the member again (a new
   change) brings it back.
 
-- **What is shared** is always `sharedLogins(state, contents.entries)`: no
-  files, no items but a secure note in `ids` (never by `all`), and no login
-  without a password. A shared note carries only its id, title and text
-  (`item.kind == "note"`, no fields, no folder). Members never get one-time
-  codes, and a login with a code and no password is not shared.
+- **The kinds.** `shareKinds()` gives the kinds that can be shared, in the
+  order the Sharing pane lists them, each as `ShareKind(kind, name,
+  plural)`: `login` "Login" / "Logins", `note` "Secure note" / "Notes",
+  `card` "Card" / "Cards", `identity` "ID" / "IDs", `wifi` "Wi-Fi" /
+  "Wi-Fi", `ssh` "SSH key" / "SSH keys", `file` "File" / "Files". The
+  switch for `login` is `state.all`; the switch for every other kind is
+  that kind's string being in `state.kinds`.
+- **Which entries can be shared.** `shareableKinds(contents.entries)` is a
+  map from entry id to its kind (one of the seven above) for every entry
+  that can be shared. An entry that is not in the map can never be shared
+  and gets no Share control: a deleted or retired entry, a login without a
+  password (a passkey or a one-time code alone), an item of a kind this
+  version does not know, and a file that is a photo of a card or an ID (its
+  entry id is in some item's photos, which is why the function takes all
+  the entries). Give it `contents.entries` whole, never a filtered list.
+  Nor is any file whose `folder` is "Scans" or under it: a photo is saved
+  there before the item that names it, and must not go out in between.
+- **What is shared** is always `sharedLogins(state, contents.entries)`,
+  sorted by id. An entry is in it when it can be shared and either its id
+  is in `ids` or its kind's switch is on. Each comes cut down to what a
+  member may have:
+  - a login: `id`, `host`, `username`, `password`, `notes` and
+    `ownerCode` (it has a one-time code, which the member never gets). No
+    code, no login page, no password history. A login with a code and no
+    password is not shared;
+  - a secure note: `id`, `notes` (its text) and `item` (kind `"note"`, its
+    title, no fields, no folder);
+  - a card: `id` and `item` (kind `"card"`, `title` the card's name as
+    `itemTitle` gives it on the owner's device, and only the fields
+    `cardholder`, `number` and `expiry`). Never `cvv` or `pin`, no `totp`;
+  - an ID, a Wi-Fi network, an SSH key: `id` and `item` with its title and
+    only the fields a locked Get shows: `document`, `name`, `number`,
+    `issuer`, `issued`, `expires` for an ID; `ssid` and `password` for
+    Wi-Fi; `public_key` for an SSH key (never `private_key` or
+    `passphrase`);
+  - a file: `id` and `file` = `FileRef(label, name, mime, size, blob,
+    key)` with `folder` empty, and nothing else. Never a photo of a card
+    or an ID, even when that card or ID is shared.
+
+  An item goes without its entry's `notes` (but a note), its folder and
+  its `photos` field. Every platform MUST use this function and never
+  build the list itself.
+- **Counts for the pane.** For a kind `k`: `m` is the number of ids whose
+  value in `shareableKinds(contents.entries)` is `k`; `n` is how many of
+  those ids are in `sharedLogins(state, contents.entries)`. The row reads
+  "`n` of `m` shared", or "None yet" when `m` is 0. The total shared is
+  the length of `sharedLogins(...)`.
+- **Everything** is on exactly when `all` is true and each of `"note"`,
+  `"card"`, `"identity"`, `"wifi"`, `"ssh"`, `"file"` is in `kinds`.
+  Turning it on sets `all = true` and adds the six that are missing;
+  turning it off sets `all = false` and removes those six. Strings in
+  `kinds` that are none of the six stay. `ids` is never touched by a kind
+  switch, so the per-entry choices come back when a switch goes off.
+- **A shared file's blob** is given to members too: `sharedBlobs(state,
+  contents.entries)` is the sorted list of the blob ids of the files in
+  `sharedLogins(...)`, each once. It is the ONLY set of blobs an owner
+  device may ever give a member ("Files for a member").
 - **In the package** a note is a login note with `title` set (its text in
-  `notes`; host, username and password empty), so a member app from before
-  notes, which keeps only logins with a password, leaves it out. Over the
-  cap, logins' notes go first, then the shared notes.
+  `notes`; host, username and password empty). A card, ID, Wi-Fi network
+  or SSH key is a login note with `item` set (`{"kind","title","fields"}`)
+  and a file one with `file` set (`{"label","name","mime","size","blob",
+  "key"}`); both have host, username, password and notes empty and NO
+  `title`. The package's `v` stays 1. A member app from before notes keeps
+  only logins with a password; a member app from before items and files
+  turns any `title` into a note, puts into its quick store only what has a
+  password, and lists only what has a site or is a note, so it leaves
+  items and files out without failing (checked against that version's
+  `openSharePackage`, `QuickStore.rebuild` and "with me" list). Over the
+  cap, logins' notes go first, then the shared notes; items and files
+  always go. `openSharePackage` leaves out a file whose `blob` fails
+  `isFileBlobId`.
 - **A member's note Edit** is a locked save with `item` (kind "note", the
   new title), `notes` (the new text), `editOf` the note's entry id
   (`FoundLogin.id`, which a member's Get carries for a shared note) and
   `changes` "title" and/or "notes". `memberSaveAllowed` takes it in only
-  while that note is in `ids`; reconcile matches it to the note by id and
+  while that note is shared: its id is in `ids`, or `kinds` has `"note"`.
+  Reconcile matches it to the note by id and
   makes a `PendingSave` with `item` set and `matches` that note. Update sets
   the title (the note keeps its folder) and text it names; Keep both adds
   it as a new note.
+- **View only.** A member's app offers no Edit for a shared card, ID,
+  Wi-Fi network, SSH key or file, and `memberSaveAllowed` refuses an Edit
+  that names anything but a shared note or a login, and any save that adds
+  an item or a file. A member's Add to the owner stays what it was: a login.
 - **Marking** an entry adds its id to `ids`; unmarking removes it. `ids`
-  may name entries that do not exist; never prune it.
+  may name entries that do not exist; never prune it. Offer it for every
+  entry in `shareableKinds(...)`, of any kind. While the entry's kind
+  switch is on the entry is shared whatever `ids` says: show its control
+  on and disabled, and leave `ids` alone.
 - A **member** is `SharedMember(id, name, kind, key, identity, uid,
   addedAt)`: `id` is 16 random bytes as lowercase hex; `kind` is `"phone"`
   or `"mac"`; `key` is the public half (X9.63) of the member device's quick
@@ -1573,7 +1657,8 @@ later change winning. A tie goes to not shared. For this to work:
   `contents.shareStatus` lists the records, so a device updates its own.
   Save only when one of these values really changes.
 - **The decoy vault** has all of this too, on what the decoy holds, with
-  its own state in its own log. Nothing may differ on screen.
+  its own state in its own log. Nothing may differ on screen. Files cannot
+  be in the decoy, so its Files row reads "None yet".
 
 ### The package
 
@@ -1591,6 +1676,14 @@ knows was retired: it only grows, and two owner devices that hold the same
 records give the same number, so it orders content, not sending times. A
 package without `version` counts as 0. A login's password history is never in it
 (`sharedLogins` clears it; the package carries the current password only).
+The opened package's `logins` are the entries of `sharedLogins(...)` with
+`quick = true` and both dates set to `seq`: a login, a note (`item` of
+kind "note"), another item (`item`) or a file (`file`, with its key), each
+with its `id`. Hand them on exactly as opened, to `QuickStore.rebuild` and
+`quickFindInEntries` only: `quick = true` on an item or a file is what
+tells the core that the entry came from a share package, so that its
+store keeps the entry's id and a file's key. Never change `quick` on
+them, and never put them in a vault log.
 Only the member's device opens it:
 `openSharePackage(deviceKey, ownPublicKey, sealed)`, one device-key
 operation, so under a user approval.
@@ -1609,7 +1702,9 @@ A member device, on a package it accepts:
    that Add seals with), a **shared quick store** rebuilt from
    `package.logins` with `QuickStore.rebuild` under the same approval, and
    the sealed package itself (the unlocked vault opens it to list the
-   shared sites).
+   shared sites, and then the shared notes, items and files by title).
+   It then deletes every file in `member/blobs/` whose name is not the
+   `file.blob` of some entry in `package.logins` ("Files for a member").
 3. Stores its **membership** there too (never in a slot): `{"v":1,"member":"<id>","from":"<package.from>","seq":<seq>,"key":"<b64 own public key>","roster":{"1":"<b64>",...},"owner":<owner's uid, Mac only>,"mark":"<vault mark>","version":<version, left out when 0>}`.
    The **vault mark** is the first 8 bytes of SHA-256(`Vault.toBytes()`) as
    16 lowercase hex characters.
@@ -1624,6 +1719,23 @@ A device is a member exactly when it has a membership. Then:
   under the same one approval.
 - A Get result from the shared quick store has `FoundLogin.shared` set (the
   app sets it; the core returns false).
+- **Shared items and files in Get.** The shared quick store answers
+  `findWithFiles` (and `quickFindInEntries` on `package.logins`) for a
+  shared card, ID, Wi-Fi network, SSH key, note and file exactly as a
+  vault's own store does for its own: a card by a word of its name or
+  "card" (`FoundLogin.card`, with `totp == null`: a member has no piece of
+  the CVV, so no Show CVV), the other items by title or their kind's word
+  (`FoundLogin.item`), a file by its label (`FoundLogin.file`, its file
+  name). From a shared store every item and file also has `FoundLogin.id`
+  (its entry id; a login's stays empty), and a file has
+  `FoundLogin.fileRef`: its whole `FileRef`, key included. `fileRef` is
+  `null` in every other case: a vault's own quick store and a device
+  package hold a file's label and name only, as before, so "Unlock to
+  open" still stands for the device's own files.
+- **Opening a shared file**: `openFile(found.fileRef, bytes)`, where
+  `bytes` is the member's copy of the blob `found.fileRef.blob` ("Files
+  for a member"), under the approval of the Get that found it. With no
+  copy, or one that fails `openFile`: "Not on this device yet".
 - A **save for the owner** is `Vault.sealEntry` with the shared vault,
   queued in the inbox (marked with the shared vault), and upserted into the
   shared quick store. Those saves are delivered to the owner as described
@@ -1642,8 +1754,49 @@ A device is a member exactly when it has a membership. Then:
   with `share_denied`, before anything is asked; so is one that sends no
   `holds` (a version before this). One that deleted the vault is asked
   about like a new phone. **Leaving** removes
-  the membership, the shared vault, the shared quick store, the package and
-  the shared vault's inbox items; the device's own vault is untouched.
+  the membership, the shared vault, the shared quick store, the package,
+  every file in `member/blobs/` and
+  the shared vault's inbox items; the device's own vault and its own blob
+  store are untouched.
+
+### Files for a member
+
+A shared file is two things for a member, as for the owner: its
+reference, which is in the package (with the key), and its blob, which
+travels apart. These rules are the whole of how a blob reaches a member.
+
+- **Which blobs.** An owner device gives a member only blobs whose id is
+  in `sharedBlobs(state, contents.entries)` of the state and entries it
+  has **now**, and only while it is **unlocked** with that vault. A locked
+  owner device never gives a member a blob, and never answers a member's
+  `blob_want` with a `blob`. A member is never given a blob over an
+  `unlock` link or by the rule "Blobs over the link" ("for a blob it
+  holds"): on a session with a member the test is `sharedBlobs`, not the
+  blob store.
+- **Where a member keeps them.** `member/blobs/<blob id>`, in the `member`
+  folder beside its membership: one file per blob, named by its id (check
+  `isFileBlobId` before using an id as a file name). Never in the device's
+  own blob store (`blobs/`), whether or not the device has a vault of its
+  own, and the device's own vault never reads or deletes there. Phones
+  keep it in the app's own container, like the blob store.
+- **Phones** (the `share` session and automatic sync, below): the host's
+  `share_package` carries `"blobs":[...]`, and the member asks for the ones
+  it does not hold with `blob_want` on that same session. It takes at most
+  the first 4096 ids of `blobs`, and a host answers at most 4096 ids of one
+  `blob_want`.
+- **Accounts on one computer**: the owner writes the blobs into the shared
+  folder and the member reads them in place ("Mac accounts: the shared
+  folder").
+- **Dropping.** When a member accepts (opens) a package it deletes every
+  file in `member/blobs/` that no file in that package names. Leaving, and
+  being removed (`share_removed`, a `.removed` file), delete them all.
+- **A missing blob.** The file is still found by Get (its reference is in
+  the package). Opening it says "Not on this device yet" until a session
+  with an unlocked owner device that holds the blob brings it.
+- An owner device that does not hold a shared blob itself (the file was
+  added on another device and has not come over the link yet) answers
+  `blob_none` and writes nothing to the shared folder for it; the member
+  gets it from another owner device, or later.
 
 ### The owner taking in a member's saves
 
@@ -1702,12 +1855,39 @@ on the local network only. Transport, `hello` and `finish` are as for every sess
    - **Anything else** (an id that is not a member, or one whose identity
      differs): H→G `{"t":"share_removed"}`, close. The guest leaves
      (see "Leaving") and shows "No longer shared".
-3. H→G `{"t":"share_package","package":"<b64 sealSharePackage(...)>"}`.
-4. The guest opens and accepts the package (above), deletes the inbox items
-   it sent, and answers `{"t":"share_done"}`. While it locks each site to
+3. H→G `{"t":"share_package","package":"<b64 sealSharePackage(...)>","blobs":["<blob id>",...]}`.
+   `blobs` is `sharedBlobs(state, contents.entries)` for the state and
+   entries the package was built from: in the clear inside the session,
+   outside the seal, so a member that only stores the package (automatic
+   sync) still learns which blobs to ask for. It is `[]` when no file is
+   shared. A host from before this sends no `blobs`; a guest from before
+   this ignores it.
+4. The guest opens and accepts the package (above) and deletes the inbox
+   items it sent. Then it fetches the shared files' blobs: for the ids in
+   `blobs` that pass `isFileBlobId` and that it does not hold in
+   `member/blobs/`, G→H `{"t":"blob_want","ids":[...]}` (at most 64 ids a
+   message, several messages for more, each id at most once a session).
+   The host answers each id in the order asked, exactly as in "Blobs over
+   the link" (`blob` pieces of at most 262144 bytes with `seq` and `last`,
+   or `blob_none`), with one difference: it sends a blob only if the id is
+   in `sharedBlobs(...)` of its current state and entries and it is
+   unlocked; for any other id (not shared, not held, not a blob id) it
+   sends `{"t":"blob_none","id":"<blob id>"}`. The guest keeps a blob, as
+   `member/blobs/<id>`, only if it asked for that id on this session, the
+   pieces came with `seq` 0, 1, 2, ... without a gap, the total is at most
+   `maxBlobSize()` and `fileBlobId(all pieces) == id`; anything else is
+   dropped without ending the session. When every id it asked for has
+   either arrived whole, failed that check or been answered `blob_none`
+   (at once when it asked for none), the guest answers
+   `{"t":"share_done"}`. The host goes on reading while it sends pieces,
+   and each `blob_want` it receives and each `blob` piece it sends starts
+   its 120 s wait for `share_done` again, like `share_progress`. A host
+   from before this answers no `blob_want`: a guest that got no `blobs`
+   field asks for nothing and sends `share_done` as before. While it locks each site to
    its key it MAY send G→H `{"t":"share_progress","done":<n>,"total":<sites>}`
    first (Android: at most about eight a second, always 0 and the last;
-   Apple devices: 0 and the last), for the owner's picture. The host shows
+   Apple devices: 0 and the last), for the owner's picture, before it asks
+   for blobs. The host shows
    it, and each one starts the 120 s wait for `share_done` again; a host
    that does not know it ignores it. A member whose package is for
    another vault than its membership's (its mark differs) **moves**: it
@@ -1717,6 +1897,8 @@ on the local network only. Transport, `hello` and `finish` are as for every sess
    `sharedDigest` the package was built from and `syncedVersion` to its
    `version`, in its own status record, and shows
    "Shared with <name>". Without `share_done` neither value changes.
+   `synced` says the member holds the package, not every blob: a blob the
+   host did not hold was answered `blob_none` and comes at a later session.
 
 A phone member also gets changes, and delivers its saves, automatically
 whenever it and an unlocked device of the owner have the app open, on the
@@ -1732,7 +1914,9 @@ explicitly after creating it; files there are written without any
 data-protection option. Because any account can write there, **who owns a
 file** (its user id from `lstat`) is the only thing trusted about it: a
 file is used only if it is a regular file, not a link, at most 1 MiB, and
-owned by the account it must come from.
+owned by the account it must come from. The one kind of file that may be
+larger is a shared file's blob (below): at most `maxBlobSize()`, with the
+same other checks.
 
 - `people/<uid>.json`, owned by `<uid>`: a **card**,
   `{"v":1,"uid":<uid>,"name":"<account's full name>","key":"<b64 X9.63 of that account's device key>"}`.
@@ -1744,6 +1928,12 @@ owned by the account it must come from.
   the member was removed.
 - `shares/<uid>/<vault mark>.seen`, owned by the member account `<uid>`:
   `{"v":1,"seq":<seq of the package it last accepted>,"at":<Unix seconds>}`.
+- `shares/<uid>/<vault mark>.blobs/<blob id>`, owned by the owner's
+  account: the blob of a file shared with the member account `<uid>`
+  ("Files for a member"), the bytes of the owner's own blob unchanged. The
+  directory is made like every other (0777), each file 0644. Any account
+  on the computer can read these files and see their sizes; without the
+  key, which is in the sealed package, they are ciphertext.
 - `inbox/<vault mark>/<random>.bin`, owned by a member's account: one save.
   Beside it, written first, `<same random>.notes`: `{"<key id>":"<b64 note>"}`,
   its notes sealed to the owner's devices (`noteKeys`), when it has any. They
@@ -1756,11 +1946,17 @@ On every unlock and after every change to the contents or the state, for
 each `"mac"` member: if its package file is missing or the current
 `sharedDigest` differs from the member's `sent`, write the package and set
 `sent` to that digest and `sentSeq` to the package's `seq`; and remove any
-`.removed` file. At the same times, and when the app comes to the front
+`.removed` file. At the same times, **before** writing the package, bring
+the member's `<vault mark>.blobs/` directory in line with
+`sharedBlobs(state, contents.entries)`: write each of those blobs that
+the owner's blob store holds and that is not there yet (to a temporary
+name in that directory, then renamed to `<blob id>`), and delete every
+other file in the directory. A blob the owner's device does not hold yet
+is written at a later one of these times, once it has it. At the same times, and when the app comes to the front
 while unlocked, read the member's `.seen` file: if its `seq` equals
 `sentSeq`, set `synced = sent`; set `lastSeen` to its `at` if that is later
 (never later than now). When a member is removed: delete its package and
-write the `.removed` file. On every unlock, and when the app comes to the
+its `<vault mark>.blobs/` directory and write the `.removed` file. On every unlock, and when the app comes to the
 front while unlocked: take in every file in `inbox/<vault mark>/` that is
 owned by a current `"mac"` member's `uid`, then delete it.
 
@@ -1778,6 +1974,15 @@ Get's own approval (the home Get answers first, as for a device package,
 package it writes its `.seen` file. A `.removed` file owned by `owner`
 makes the account leave and show "No longer shared". A missing package
 changes nothing. Every Add also writes the save to `inbox/<mark>/`.
+
+A member account does not copy a shared file's blob: it reads
+`shares/<own uid>/<mark>.blobs/<blob id>` in place when the file is
+opened. That file counts only if it is a regular file, not a link, owned
+by `owner`, at most `maxBlobSize()` bytes, its name is the `blob` of a
+file in the package the account last accepted, and `fileBlobId(its
+bytes)` equals that name; then `openFile(found.fileRef, bytes)`. Anything
+else, or no such file: "Not on this device yet". The account has no
+`member/blobs/` of its own and nothing to delete there.
 
 ## Automatic sync (no QR)
 
@@ -2276,7 +2481,8 @@ unlocked one:
   on <the hello's name>". The rest of that save's notes go on with the copy
   as its peer notes, to the vault's other devices. It answers
   `{"t":"share_held"}` and closes, unless the hello carried asks for a
-  code ("A member asking for a code"). It never sends a package.
+  code ("A member asking for a code"). It never sends a package, and never
+  a blob: a `blob_want` from a member gets `blob_none` for each id.
 - **Carrying.** A member's copy travels between locked devices like any
   carried save, with `members` beside `saves` in `device_hello` and
   `inbox` (the member id, or `""` for the vault's own devices).
@@ -2489,11 +2695,19 @@ before), and the guest **stores** the sealed package instead of opening it.
 (as in step 1 of "The package") than both the one waiting and the one in
 use, and keeps it as `"VWS1"`, version and seq (8 bytes each, big-endian),
 then the sealed package. The Get checks the package's own `version` and
-`seq` again.
+`seq` again. `share_package` carries `blobs` here too, and the guest asks
+for the ones it does not hold in `member/blobs/` with `blob_want` on this
+session, the host answering by the `sharedBlobs` rule, all as in step 4 of
+the `share` session; it does so whether or not it stored the package (the
+package may be one it already has, with a blob still missing), and sends
+`share_done` once those ids are settled. It cannot yet tell which stored
+blobs the new package no longer names: the Get that opens the package
+deletes them.
 The next Get opens it and rebuilds the quick store under its own approval,
 as for a Mac account member. On `share_done` the host updates `lastSeen`
 and `synced` as for a scanned share. The host keeps the connection open and
-sends a new `share_package` whenever `sharedDigest` changes. A host in its
+sends a new `share_package` whenever `sharedDigest` changes (a file newly
+shared changes it, so its blob id comes in that message's `blobs`). A host in its
 decoy never reaches this step (step 4 above), so a member of the real
 vault sees no difference.
 

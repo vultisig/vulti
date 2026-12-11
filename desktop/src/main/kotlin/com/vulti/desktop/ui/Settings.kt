@@ -52,7 +52,9 @@ import com.vulti.desktop.core.ImportSheet
 import com.vulti.desktop.core.CodeImportSheet
 import com.vulti.desktop.core.NAME_WARNING
 import com.vulti.desktop.core.NO_ACCOUNTS
-import com.vulti.desktop.core.SHARING_LINE
+import com.vulti.desktop.core.SHARING_LINES
+import com.vulti.desktop.core.chooseOneByOne
+import com.vulti.desktop.core.sharingLine
 import com.vulti.desktop.core.SharedRow
 import com.vulti.desktop.core.UiState
 import com.vulti.desktop.core.removeMemberLine
@@ -64,6 +66,8 @@ import com.vulti.desktop.core.activityFooter
 import com.vulti.desktop.core.csvSavedLine
 import com.vulti.desktop.core.exportKeyLine
 import com.vulti.engine.fileSize
+import com.vulti.engine.shownSite
+import androidx.compose.material3.Switch
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.PaddingValues
@@ -84,7 +88,6 @@ import java.util.Date
 fun SettingsScreen(state: UiState, a: DesktopActions) {
     val env = LocalEnv.current
     var deleting by remember { mutableStateOf(false) }
-    var removing by remember { mutableStateOf<SharedRow?>(null) }
     BarPage(title = "Settings", leading = { BackArrow(a) }) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Gutter).padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -135,27 +138,10 @@ fun SettingsScreen(state: UiState, a: DesktopActions) {
 
             SectionHeader("Sharing")
             VCard {
-                SwitchRow("Share all logins", state.shareAll, tag = "shareAll") { a.setShareAll(it) }
-                CardDivider()
-                SettingRow("Show share code", titleColor = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable { a.showShareCode() }) {
-                    Icon(Icons.QrScan, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                SettingRow("Sharing", sharingLine(state.members.size, state.sharedIds.size), Modifier.clickable { a.openSharing() }.testTag("sharing")) {
+                    Icon(Icons.Chevron, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Text("Shared with", Modifier.padding(start = 4.dp, top = 4.dp), style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            VCard { MemberRows(state.members, { removing = it }, env) }
-            if (state.accountSharing) {
-                Text("Share with a ${state.accountLabel}", Modifier.padding(start = 4.dp, top = 4.dp), style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                VCard {
-                    if (state.shareAccounts.isEmpty()) Hint(NO_ACCOUNTS, Modifier.fillMaxWidth().padding(Gutter), align = TextAlign.Start)
-                    state.shareAccounts.forEachIndexed { i, acct ->
-                        if (i > 0) CardDivider()
-                        SettingRow(acct.name) { Small("Share", { a.shareWithAccount(acct.uid) }) }
-                    }
-                }
-            }
-            Hint(SHARING_LINE, Modifier.padding(horizontal = 4.dp), align = TextAlign.Start)
 
             SectionHeader("This vault")
             VCard {
@@ -198,11 +184,96 @@ fun SettingsScreen(state: UiState, a: DesktopActions) {
             AboutSection(a)
         }
     }
+    if (deleting) DeleteVaultDialog(state.formError, deleteLine(state.twoDevices, state.oneDevice), onDismiss = { deleting = false }) { a.deleteVault(it) }
+}
+
+/**
+ * Settings, Sharing: Show share code, the Shared with rows (each with
+ * Remove) and the other accounts here; then "What they get": Everything
+ * and a row per kind ("<n> of <m> shared", a switch for the whole kind; a
+ * click on the row opens the kind's list); then the two quiet lines.
+ */
+@Composable
+fun SharingPaneScreen(state: UiState, a: DesktopActions) {
+    val env = LocalEnv.current
+    var removing by remember { mutableStateOf<SharedRow?>(null) }
+    BarPage(title = "Sharing", leading = { BackArrow(a) }) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Gutter).padding(bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            VCard {
+                SettingRow("Show share code", titleColor = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable { a.showShareCode() }) {
+                    Icon(Icons.QrScan, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+            Text("Shared with", Modifier.padding(start = 4.dp, top = 4.dp), style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            VCard { MemberRows(state.members, { removing = it }, env) }
+            if (state.accountSharing) {
+                Text("Share with a ${state.accountLabel}", Modifier.padding(start = 4.dp, top = 4.dp), style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                VCard {
+                    if (state.shareAccounts.isEmpty()) Hint(NO_ACCOUNTS, Modifier.fillMaxWidth().padding(Gutter), align = TextAlign.Start)
+                    state.shareAccounts.forEachIndexed { i, acct ->
+                        if (i > 0) CardDivider()
+                        SettingRow(acct.name) { Small("Share", { a.shareWithAccount(acct.uid) }) }
+                    }
+                }
+            }
+            SectionHeader("What they get")
+            VCard {
+                SwitchRow("Everything", state.sharing.everything, tag = "shareEverything") { a.setShareEverything(it) }
+                state.sharing.rows.forEach { r ->
+                    CardDivider()
+                    // The row opens the kind's list; its switch alone turns the whole kind on or off.
+                    SettingRow(r.plural, r.line, Modifier.clickable { a.openSharingKind(r.kind) }.testTag("shareKind-${r.kind}")) {
+                        Switch(checked = r.on, onCheckedChange = { a.setShareKind(r.kind, it) }, modifier = Modifier.testTag("shareSwitch-${r.kind}"))
+                    }
+                }
+            }
+            SHARING_LINES.forEach { Hint(it, Modifier.padding(horizontal = 4.dp), align = TextAlign.Start) }
+        }
+    }
     removing?.let { m ->
         Confirm("Stop sharing with ${m.name}?", removeMemberLine(m.name).removePrefix("Stop sharing with ${m.name}? "), "Remove",
             onConfirm = { removing = null; a.removeMember(m.id) }, onDismiss = { removing = null })
     }
-    if (deleting) DeleteVaultDialog(state.formError, deleteLine(state.twoDevices, state.oneDevice), onDismiss = { deleting = false }) { a.deleteVault(it) }
+}
+
+/** An entry in a kind's list: a login by its site (its username under it), a file by its label, an item by its title. */
+private fun shareTitle(e: Entry): String = e.file?.label ?: e.item?.let { com.vulti.engine.Items.title(it) } ?: shownSite(e.host)
+
+/**
+ * A kind's list in the Sharing pane, titled with its plural name: every
+ * entry of the kind that can be shared, A to Z, with a switch each, the
+ * same as that entry's "Shared" switch. While the kind's switch is on they
+ * all show on and disabled, under [chooseOneByOne]. None: "None yet".
+ */
+@Composable
+fun SharingKindScreen(kind: String, state: UiState, a: DesktopActions) {
+    val view = state.sharing
+    val row = view.rows.firstOrNull { it.kind == kind }
+    val plural = row?.plural ?: ""
+    val whole = row?.on == true
+    val entries = remember(state.entries, view, kind) {
+        state.entries.filter { view.kinds[it.id] == kind }
+            .sortedWith(compareBy<Entry, String>(String.CASE_INSENSITIVE_ORDER) { shareTitle(it) }.thenBy { it.username.lowercase() })
+    }
+    BarPage(title = plural, leading = { BackArrow(a) }) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Gutter).padding(bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (entries.isEmpty()) Hint("None yet", Modifier.padding(horizontal = 4.dp, vertical = 8.dp), align = TextAlign.Start)
+            else {
+                if (whole) Hint(chooseOneByOne(plural), Modifier.padding(horizontal = 4.dp), align = TextAlign.Start)
+                VCard {
+                    entries.forEachIndexed { i, e ->
+                        if (i > 0) CardDivider()
+                        SwitchRow(shareTitle(e).ifEmpty { DASH }, whole || e.id in state.sharedIds, enabled = !whole,
+                            detail = e.username.takeIf { kind == "login" && it.isNotEmpty() }, tag = "shareOne-${e.id}") { a.setShared(e.id, it) }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /** Delete vault: confirmed by typing DELETE. */

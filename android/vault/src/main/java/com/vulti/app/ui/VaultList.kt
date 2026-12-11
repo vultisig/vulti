@@ -216,8 +216,8 @@ internal fun VaultList(state: UiState, a: Actions) {
                   var foldedLabels by rememberSaveable { mutableStateOf("") }
                   // What the rows read, as one value: a row recomposes only when its own entry or these change.
                   val menuFirst = if (state.openDialog == "row") flat.firstOrNull()?.id else null
-                  val rows = remember(state.decoyIds, state.sharedIds, state.shareAll, state.decoyRetired, menuFirst) {
-                      RowContext(state.decoyIds, state.sharedIds, state.shareAll, state.decoyRetired, menuFirst)
+                  val rows = remember(state.decoyIds, state.sharedIds, state.sharing, state.decoyRetired, menuFirst) {
+                      RowContext(state.decoyIds, state.sharedIds, state.sharing, state.decoyRetired, menuFirst)
                   }
                   LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
                     if (state.pending.isNotEmpty()) item(key = "pending") { PendingBanner(state.pending.size, a) }
@@ -322,20 +322,19 @@ internal fun listView(all: List<Entry>, query: String, sort: Sort, stateKind: Ki
 /** One entry's row in the vault list, with its decoy and shared labels and its long-press menu. */
 @Composable
 private fun VaultRow(e: Entry, rows: RowContext, a: Actions, recent: Boolean = false) {
-    // null: no label and no menu (a file). Items go in the decoy; of them only a
-    // secure note is shared, one by one ("Share all logins" is not for it).
+    // null: no decoy label or action (a file). Anything `shareableKinds` names can be
+    // shared; while its kind's switch is on it is shared anyway and the row offers neither.
     val inDecoy = if (e.file == null) e.id in rows.decoyIds else null
-    val note = e.item?.kind == "note"
     EntryRow(e, inDecoy, e.id == rows.menuFirst,
         onToggle = { on -> a.setInDecoy(e.id, on) },
-        shared = if (e.file == null && (e.item == null || note)) e.id in rows.sharedIds else null, shareAll = rows.shareAll && !note,
+        shared = if (rows.sharing.canShare(e.id)) e.id in rows.sharedIds else null, shareAll = rows.sharing.byKind(e.id),
         onShare = { on -> a.setShared(e.id, on) }, recent = recent,
         decoyFixed = rows.decoyRetired && e.retiredAt != 0uL) { a.openDetail(e.id) }
 }
 
 /** What every row of the list reads besides its entry; [menuFirst]: the row whose menu the demo opens. */
 @androidx.compose.runtime.Immutable
-private class RowContext(val decoyIds: Set<String>, val sharedIds: Set<String>, val shareAll: Boolean,
+private class RowContext(val decoyIds: Set<String>, val sharedIds: Set<String>, val sharing: com.vulti.engine.Sharing.View,
                          val decoyRetired: Boolean, val menuFirst: String?)
 
 /**
@@ -409,7 +408,7 @@ private fun DecoyPill(vaultName: String, decoyOnly: Boolean, sharedOnly: Boolean
     }
 }
 
-/** "with me": the sites someone shared with this phone, names only; who and Leave under them. */
+/** "with me": what someone shared with this phone (sites, then notes, the other items and files), names only; who and Leave under them. */
 @Composable
 private fun SharedWithMe(state: UiState, a: Actions) {
     val from = state.sharedBy ?: return
@@ -426,8 +425,9 @@ private fun SharedWithMe(state: UiState, a: Actions) {
                     textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            else -> items(sites, key = { it }) { site ->
-                ListItem(headlineContent = { Text(site) })
+            // By position: a note, an item and a file may share a name with a site.
+            else -> items(sites.size) { i ->
+                ListItem(headlineContent = { Text(sites[i]) })
             }
         }
         item { Box(Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) { SharedByLine(from, state.openDialog == "leave", a, state.sharedUpdatedMs) } }
@@ -667,28 +667,37 @@ internal fun FileIcon() {
 
 /**
  * [inDecoy]: whether a login is marked "Show in decoy"; null for a file,
- * which cannot be. [shared]: whether other people get it; null for a file.
- * A long press on a login opens its quick actions: Add to decoy / Remove
- * from decoy (disabled for a retired login while [decoyFixed]: "Use retired
- * logins as decoy" puts it there), and Share / Stop sharing (disabled while [shareAll]).
+ * which cannot be. [shared]: whether other people get it; null for an entry
+ * that can never be shared. A long press opens its quick actions: Add to
+ * decoy / Remove from decoy (disabled for a retired login while [decoyFixed]:
+ * "Use retired logins as decoy" puts it there), and Share / Stop sharing
+ * (neither while [shareAll]: its kind is switched on in Settings, Sharing).
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun EntryRow(e: Entry, inDecoy: Boolean?, menuOpen: Boolean, onToggle: (Boolean) -> Unit,
                      shared: Boolean? = null, shareAll: Boolean = false, onShare: (Boolean) -> Unit = {}, recent: Boolean = false,
                      decoyFixed: Boolean = false, onClick: () -> Unit) {
-    // A passkey is never shared: it stays on this vault's devices.
-    @Suppress("NAME_SHADOWING") val shared = if (e.passkey != null) null else shared
     val line = loginLine(e)
     val f = e.file
     if (f != null) {
-        // The label, and under it the type and size: "PDF · 1.2 MB".
-        ListItem(
-            headlineContent = { Text(f.label.ifEmpty { dash }) },
-            supportingContent = { Text(fileLine(f)) },
-            leadingContent = { FileIcon() },
-            modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 4.dp),
-        )
+        // The label, and under it the type and size: "PDF · 1.2 MB"; a long press for Share / Stop sharing.
+        var menu by remember { mutableStateOf(false) }
+        val offer = shared != null && !shareAll
+        Box {
+            ListItem(
+                headlineContent = { Text(f.label.ifEmpty { dash }) },
+                supportingContent = { Text(fileLine(f)) },
+                leadingContent = { FileIcon() },
+                trailingContent = if (shared == true) ({ SharedLabel() }) else null,
+                modifier = (if (offer) Modifier.combinedClickable(onClick = onClick, onLongClick = { menu = true },
+                    onLongClickLabel = if (shared == true) "Stop sharing" else "Share") else Modifier.clickable(onClick = onClick))
+                    .padding(horizontal = 4.dp),
+            )
+            if (offer) DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text(if (shared == true) "Stop sharing" else "Share") }, onClick = { menu = false; onShare(shared != true) })
+            }
+        }
         return
     }
     val item = e.item
@@ -701,13 +710,21 @@ private fun EntryRow(e: Entry, inDecoy: Boolean?, menuOpen: Boolean, onToggle: (
                 headlineContent = { Text(Items.title(item)) },
                 supportingContent = { Text(Items.subtitle(item)) },
                 leadingContent = { ItemIcon(item.kind) },
-                trailingContent = if (inDecoy) ({ DecoyLabel() }) else null,
+                trailingContent = if (inDecoy || shared == true) ({
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (shared == true) SharedLabel()
+                        if (inDecoy) DecoyLabel()
+                    }
+                }) else null,
                 modifier = Modifier
                     .combinedClickable(onClick = onClick, onLongClick = { menu = true }, onLongClickLabel = action)
                     .padding(horizontal = 4.dp),
             )
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(text = { Text(action) }, onClick = { menu = false; onToggle(!inDecoy) })
+                if (shared != null && !shareAll) {
+                    DropdownMenuItem(text = { Text(if (shared) "Stop sharing" else "Share") }, onClick = { menu = false; onShare(!shared) })
+                }
             }
         }
         return
@@ -743,9 +760,8 @@ private fun EntryRow(e: Entry, inDecoy: Boolean?, menuOpen: Boolean, onToggle: (
         )
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(text = { Text(action) }, enabled = !decoyFixed, onClick = { menu = false; onToggle(!inDecoy) })
-            if (shared != null) {
-                DropdownMenuItem(text = { Text(if (shared) "Stop sharing" else "Share") }, enabled = !shareAll,
-                    onClick = { menu = false; onShare(!shared) })
+            if (shared != null && !shareAll) {
+                DropdownMenuItem(text = { Text(if (shared) "Stop sharing" else "Share") }, onClick = { menu = false; onShare(!shared) })
             }
         }
     }

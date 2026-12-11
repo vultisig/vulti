@@ -207,7 +207,8 @@ sealed class Screen {
     data class AddFile(val name: String, val size: Long, val tooLarge: Boolean = false, val locked: Boolean = false) : Screen()
 
     /** Open: the file shown inside Vulti, from `UiState.preview`. Closing it drops the decrypted bytes. */
-    data class Preview(val id: String) : Screen()
+    /** [title]: a file shared with this account, opened from a locked Get (no entry here; [id] is its blob id). */
+    data class Preview(val id: String, val title: String? = null) : Screen()
 
     /**
      * The pending saves: each with its site, the lines [pendingChanges] gives,
@@ -228,17 +229,33 @@ sealed class Screen {
      * [DesktopActions.setDecoyRetired]), "The decoy vault also shows every
      * retired login."
      *
-     * Sharing: a switch **Share all logins** (`shareAll`,
-     * [DesktopActions.setShareAll]); no switch for one-time codes (members
-     * never get them: a code needs two of the owner's devices, SPEC.md 6.23);
-     * **Show share code**; the **Shared with**
-     * rows as on the list, each with **Remove** (confirm [removeMemberLine],
-     * then [DesktopActions.removeMember]); **Share with a <OS> account**
-     * (`accountLabel`): the state's `shareAccounts`, each with **Share**
-     * ([DesktopActions.shareWithAccount]), none: [NO_ACCOUNTS] (only when
-     * `accountSharing`); and the line [SHARING_LINE].
+     * Sharing: one row **Sharing**, with [sharingLine] under it ("Off" or
+     * "2 people · 41 shared"), that opens [SharingPane]
+     * ([DesktopActions.openSharing]).
      */
     object Settings : Screen()
+
+    /**
+     * Settings, **Sharing**: its own pane, titled "Sharing" (APP-UI.md
+     * "Sharing", **Settings, Sharing**). **Show share code**, the **Shared
+     * with** rows, each with **Remove** (confirm [removeMemberLine]), and
+     * **Share with a <OS> account** (`accountLabel`, `shareAccounts`, none:
+     * [NO_ACCOUNTS]; only when `accountSharing`). Then **What they get**: a
+     * switch **Everything** ([DesktopActions.setShareEverything]) and one row
+     * per kind of `sharing.rows` with "<n> of <m> shared" or "None yet" and
+     * a switch ([DesktopActions.setShareKind]); a click on the row opens
+     * [SharingKind]. Under it the two lines of [SHARING_LINES]. No switch
+     * for one-time codes (members never get them, SPEC.md 6.23).
+     */
+    object SharingPane : Screen()
+
+    /**
+     * A kind's list in the Sharing pane, titled with its plural name: every
+     * entry of [kind] that can be shared, A to Z, with a switch each (the
+     * entry's "Shared" switch). While the kind's switch is on they all show
+     * on and disabled under [chooseOneByOne]. None: "None yet".
+     */
+    data class SharingKind(val kind: String) : Screen()
 
     /**
      * Rename vault: "New name" and "New name again" (dots), the warning
@@ -585,8 +602,12 @@ data class UiState(
     val pill: Pill = Pill.ALL,
     /** Ids of what members get now (the row's "shared" pill, the detail's switch, the `shared` segment). */
     val sharedIds: Set<String> = emptySet(),
-    /** Share all logins is on: every login is shared and the per-item controls are disabled. */
-    val shareAll: Boolean = false,
+    /**
+     * The Sharing pane's kinds, switches and counts, and which entries can
+     * be shared at all (`shareableKinds`). While an entry's kind is switched
+     * on it is shared anyway and its own controls are disabled.
+     */
+    val sharing: com.vulti.engine.Sharing.View = com.vulti.engine.Sharing.View(emptyMap(), emptySet(), null),
     /** "Shared with": the unlocked vault's members. */
     val members: List<SharedRow> = emptyList(),
     /** Other accounts here to share with (Settings, Sharing). */
@@ -883,6 +904,12 @@ interface DesktopActions {
     fun openFile(id: String)
     /** Export: writes the decrypted file to [target], which the "save as" dialog chose. */
     fun exportFile(id: String, target: Path)
+    /** A file shared with this account, found by a locked Get: the file itself is here, so Open and Save… work. */
+    fun sharedFileHere(ref: uniffi.vulti_ffi.FileRef): Boolean
+    /** Open on a shared file: shown inside Vulti, with no unlock. */
+    fun openSharedFile(ref: uniffi.vulti_ffi.FileRef)
+    /** Save… on a shared file: decrypted, to where the user chose. */
+    fun exportSharedFile(ref: uniffi.vulti_ffi.FileRef, target: Path)
     /** Delete (after the UI's confirm). */
     fun delete(id: String)
     fun resolve(p: PendingSave, r: SaveResolution)
@@ -913,9 +940,15 @@ interface DesktopActions {
 
     // ---- sharing, the owner (unlocked; the decoy vault has all of it, on its own state)
 
-    /** Share / Stop sharing, the "Shared" switch. No confirmation. Never for a file, nor while Share all is on. */
+    /** Share / Stop sharing, the "Shared" switch, of any entry that can be shared. No confirmation. Not while its kind is switched on. */
     fun setShared(id: String, on: Boolean)
-    fun setShareAll(on: Boolean)
+    /** A kind's switch in the Sharing pane ("login": Logins). */
+    fun setShareKind(kind: String, on: Boolean)
+    /** The pane's Everything switch. */
+    fun setShareEverything(on: Boolean)
+    /** Settings, Sharing: its pane; and a kind's list in it. */
+    fun openSharing()
+    fun openSharingKind(kind: String)
     /** Remove (confirmed) a member: a phone, or an account here (its package goes and it is told). */
     fun removeMember(id: String)
     /** Share with an account here: it becomes a member and gets its package. */
@@ -1167,13 +1200,27 @@ fun sendCodeMail(code: String): String {
 
 /** A scanned share code of this device's own vault (APP-PROTOCOL.md "The package"). */
 const val OWN_VAULT = "This is your own vault"
-const val SHARING_LINE = "They can look up, update and add to what you share. They can't unlock or see anything else."
+/** The two quiet lines under the Sharing pane's "What they get". */
+val SHARING_LINES = listOf(
+    "Cards go without their CVV and PIN, and SSH keys without the private key. One-time codes stay with you. Photos on a card or ID are not shared.",
+    "They can look up, update and add to logins and notes, and only look at the rest. They can't unlock or see anything else.",
+)
+
+/** Under the Settings row **Sharing**: "Off" while nobody is shared with, else "2 people · 41 shared" ("1 person"). */
+fun sharingLine(people: Int, shared: Int): String =
+    if (people == 0) "Off" else "$people ${if (people == 1) "person" else "people"} · $shared shared"
+
+/** In a kind's list while its switch is on: "Turn off Logins to choose one by one". */
+fun chooseOneByOne(plural: String) = "Turn off $plural to choose one by one"
+
+/** A shared file whose blob has not arrived. */
+fun sharedFileWaiting(owner: String) = "Not on this device yet. It arrives when ${owner.ifEmpty { "the owner" }} has Vulti open"
 const val NO_ACCOUNTS = "No other account on this device has opened Vulti"
 const val NOT_SHARED_YET = "Not shared with anyone yet"
 const val LEAVE_CONFIRM = "Remove the shared logins from this device?"
 
 /** Remove's confirm. */
-fun removeMemberLine(name: String) = "Stop sharing with $name? Their device deletes what you shared next time it connects to an unlocked device of yours. Anything they copied stays, so change those passwords if it matters."
+fun removeMemberLine(name: String) = "Stop sharing with $name? Their device deletes what you shared next time it connects to an unlocked device of yours. Anything they copied or saved stays, files too, so change those passwords if it matters."
 
 /**
  * What a held save would change, against the login it matches: the

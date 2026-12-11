@@ -6,7 +6,8 @@
 //! for the file carries a [`FileRef`]: the blob id and the key. So:
 //!
 //! * a blob is opaque to anything that cannot read the entry, which takes an
-//!   unlocked (two-device) session;
+//!   unlocked (two-device) session, or, for a file the owner chose to share,
+//!   the share package of a member (SPEC.md 6.11);
 //! * any device can check a blob it was sent against the id it asked for,
 //!   without being able to read it;
 //! * a blob file says nothing about which vault it belongs to.

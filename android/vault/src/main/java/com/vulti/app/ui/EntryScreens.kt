@@ -542,16 +542,34 @@ private fun grouped(s: String): String =
 // ------------------------------------------------------------------ detail
 
 /**
+ * The "Shared" switch on an entry's detail (APP-UI.md "Sharing"): for every
+ * entry that can be shared. [byKind]: its kind is switched on in Settings,
+ * Sharing, so it is shared anyway: on and disabled.
+ */
+@Composable
+internal fun SharedSwitch(id: String, shared: Boolean, byKind: Boolean, a: Actions) {
+    RowCard {
+        ListItem(
+            headlineContent = { Text("Shared") },
+            trailingContent = { Switch(checked = shared, onCheckedChange = null, enabled = !byKind) },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            modifier = Modifier.selectable(selected = shared, enabled = !byKind, role = Role.Switch) { a.setShared(id, !shared) },
+        )
+    }
+}
+
+/**
  * [inDecoy]: the "Show in decoy" switch; null only when the entry is gone. [decoyFixed]: a
  * retired login while "Use retired logins as decoy" is on (the switch is on and disabled).
+ * [shared]: the "Shared" switch; null for a login that can never be shared (only a passkey
+ * or a one-time code, or retired). [shareAll]: Logins is switched on, so it is on and disabled.
  */
 @Composable
 internal fun EntryDetail(e: Entry?, inDecoy: Boolean?, confirmOpen: Boolean, a: Actions,
                         shared: Boolean? = null, shareAll: Boolean = false, decoyFixed: Boolean = false, health: LoginHealth? = null, usedBefore: Long = 0L) {
     var confirm by remember { mutableStateOf(confirmOpen) }
-    // A passkey is not edited (its key is the site's) and never shared.
+    // A passkey is not edited (its key is the site's).
     val passkey = e?.passkey
-    @Suppress("NAME_SHADOWING") val shared = if (passkey != null) null else shared
     Scaffold(
         topBar = {
             TopAppBar(
@@ -639,17 +657,7 @@ internal fun EntryDetail(e: Entry?, inDecoy: Boolean?, confirmOpen: Boolean, a: 
                     )
                 }
             }
-            if (shared != null) {
-                // Disabled while "Share all logins" is on.
-                RowCard {
-                    ListItem(
-                        headlineContent = { Text("Shared") },
-                        trailingContent = { Switch(checked = shared, onCheckedChange = null, enabled = !shareAll) },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        modifier = Modifier.selectable(selected = shared, enabled = !shareAll, role = Role.Switch) { a.setShared(e.id, !shared) },
-                    )
-                }
-            }
+            if (shared != null) SharedSwitch(e.id, shared, shareAll, a)
             val used = usedBefore
             if (e.createdAt > 0u || used > 0) {
                 val parts = mutableListOf<String>()
@@ -1050,11 +1058,12 @@ private fun ChoiceField(label: String, value: String, choices: List<String>, onP
 /**
  * An item's detail: its fields (secrets masked, with Reveal and Copy; a key
  * in full once revealed), Show QR for a Wi-Fi network, notes, "Show in
- * decoy", "Added <date>", Edit and Delete. Items are never shared.
+ * decoy", "Shared" as on a login (its photos are never shared with it),
+ * "Added <date>", Edit and Delete.
  */
 @Composable
 internal fun ItemDetail(e: Entry, inDecoy: Boolean, confirmOpen: Boolean, a: Actions, usedBefore: Long = 0L,
-                        photos: List<String> = emptyList()) {
+                        photos: List<String> = emptyList(), shared: Boolean? = null, shareAll: Boolean = false) {
     val item = e.item!!
     val kind = Items.kind(item.kind)
     val title = Items.title(item)
@@ -1135,6 +1144,7 @@ internal fun ItemDetail(e: Entry, inDecoy: Boolean, confirmOpen: Boolean, a: Act
                     modifier = Modifier.selectable(selected = inDecoy, role = Role.Switch) { a.setInDecoy(e.id, !inDecoy) },
                 )
             }
+            if (shared != null) SharedSwitch(e.id, shared, shareAll, a)
             val used = usedBefore
             if (e.createdAt > 0u || used > 0) {
                 val parts = mutableListOf<String>()
@@ -1247,12 +1257,14 @@ internal fun FileForm(key: Screen, old: Entry?, name: String, size: Long, tooLar
 }
 
 /**
- * Label, file name, size, notes, "Added <date>", and one status line: "On this
- * device", or "Not on this device yet" with its hint and Open / Export
+ * Label, file name, size, notes, a switch "Shared" ([shared]; null for a
+ * photo kept with a card or an ID), "Added <date>", and one status line: "On
+ * this device", or "Not on this device yet" with its hint and Open / Export
  * disabled. The line follows [here], which changes when the blob arrives.
  */
 @Composable
-internal fun FileDetail(e: Entry, here: Boolean, note: String?, confirmOpen: Boolean, a: Actions, usedBefore: Long = 0L) {
+internal fun FileDetail(e: Entry, here: Boolean, note: String?, confirmOpen: Boolean, a: Actions, usedBefore: Long = 0L,
+                        shared: Boolean? = null, shareAll: Boolean = false) {
     val f = e.file!!
     var confirm by remember { mutableStateOf(confirmOpen) }
     Scaffold(
@@ -1293,6 +1305,7 @@ internal fun FileDetail(e: Entry, here: Boolean, note: String?, confirmOpen: Boo
                     }
                 }
             }
+            if (shared != null) SharedSwitch(e.id, shared, shareAll, a)
             val used = usedBefore
             if (e.createdAt > 0u || used > 0) {
                 val parts = mutableListOf<String>()
@@ -1383,11 +1396,11 @@ private val PEEK_HEIGHT = 280.dp
 
 /** Open: an image, a text or a PDF inside Vulti. Back closes it, and the decrypted copy with it. */
 @Composable
-internal fun PreviewScreen(e: Entry?, preview: FilePreview?, a: Actions) {
+internal fun PreviewScreen(e: Entry?, preview: FilePreview?, a: Actions, title: String? = null) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(e?.file?.label ?: "", maxLines = 1) },
+                title = { Text(title ?: e?.file?.label ?: "", maxLines = 1) },
                 navigationIcon = { IconButton(onClick = { a.back() }) { Icon(Icons.Close, contentDescription = "Close") } },
             )
         },

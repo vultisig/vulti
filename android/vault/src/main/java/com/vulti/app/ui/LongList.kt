@@ -194,7 +194,7 @@ internal fun SitePage(host: String, state: UiState, a: Actions) {
             items(range.count(), key = { logins[range.first + it].id }) { n ->
                 val i = range.first + n
                 val e = logins[i]
-                val shared = e.passkey == null && e.id in state.sharedIds
+                val shared = e.id in state.sharedIds
                 val inDecoy = e.id in state.decoyIds
                 val top = if (i == range.first) 16.dp else 0.dp
                 val bottom = if (i == range.last) 16.dp else 0.dp

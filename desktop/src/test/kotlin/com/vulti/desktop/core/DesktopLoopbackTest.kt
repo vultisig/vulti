@@ -561,6 +561,63 @@ class DesktopLoopbackTest : LoopbackHarness() {
         assertTrue(login(took.entries, "acct-new.example")!!.id in took.sharedIds)
         assertTrue(eventually { !Files.exists(inbox.single().file) }, "the inbox file is deleted")
 
+        // A shared file (docs/APP-PROTOCOL.md "Files for a member"): its blob goes to <mark>.blobs/<blob id>,
+        // over 1 MiB too, and the account opens it in place to the same bytes.
+        val big = ByteArray(1_500_000) { (it % 251).toByte() }
+        d.model.filePicked(Files.createTempFile("vd", ".bin").also { Files.write(it, big) })
+        d.screen<Screen.AddFile>("file form") { !it.tooLarge }
+        d.model.saveFile(null, "Shared manual", "")
+        val fe = d.await("file saved") { s -> s.entries.any { it.file?.label == "Shared manual" } }.entries.first { it.file?.label == "Shared manual" }
+        val blobId = fe.file!!.blob
+        val blobFile = folder.blobsDir(7002, mark).resolve(blobId)
+        assertFalse(Files.exists(blobFile), "nothing in the folder before the file is shared")
+        d.model.setShared(fe.id, true)
+        assertTrue(eventually { Files.exists(blobFile) }, "blob written")
+        assertEquals("rw-r--r--", fileMode(blobFile))
+        assertEquals(7001L, owners.of(blobFile))
+        assertTrue(Files.size(blobFile) > 1024 * 1024)
+        assertNull(folder.readAny(blobFile), "every other file keeps the 1 MiB rule")
+        assertNotNull(folder.blobFrom(mark, 7001, blobId), "a blob may be larger")
+        acct.model.get("Shared manual")
+        val got = acct.screen<Screen.Home>("shared file found") { it.found != null }.found!!.logins.single()
+        assertTrue(got.shared)
+        val ref = got.fileRef!!
+        assertEquals(blobId, ref.blob)
+        assertTrue(acct.model.sharedFileHere(ref))
+        assertTrue(acct.model.vaults.memberBlobs.read(blobId) == null, "read in place, not copied")
+        val saved = Files.createTempDirectory("vd").resolve("out.bin")
+        acct.model.exportSharedFile(ref, saved)
+        assertTrue(eventually { Files.exists(saved) && Files.size(saved) == big.size.toLong() }, "exported")
+        assertTrue(Files.readAllBytes(saved).contentEquals(big), "the same bytes")
+        // A blob file whose hash is not its name does not count; neither does one the owner does not own.
+        val right = Files.readAllBytes(blobFile)
+        Files.write(blobFile, right.copyOf().also { it[it.size / 2] = (it[it.size / 2] + 1).toByte() })
+        assertNull(folder.blobFrom(mark, 7001, blobId), "a wrong-hash blob is ignored")
+        Files.write(blobFile, right)
+        assertNotNull(folder.blobFrom(mark, 7001, blobId))
+        owners.set(blobFile, 7002)
+        assertNull(folder.blobFrom(mark, 7001, blobId), "a blob not owned by the owner is ignored")
+        assertFalse(acct.model.sharedFileHere(ref))
+        owners.set(blobFile, 7001)
+        assertTrue(acct.model.sharedFileHere(ref))
+        // One over maxBlobSize() is not read at all.
+        val huge = folder.blobsDir(7002, mark).resolve("a".repeat(64))
+        java.io.RandomAccessFile(huge.toFile(), "rw").use { it.setLength(uniffi.vulti_ffi.maxBlobSize().toLong() + 1) }
+        owners.set(huge, 7001)
+        assertFalse(folder.hasBlobFrom(mark, 7001, "a".repeat(64)), "too large")
+        assertNull(folder.blobFrom(mark, 7001, "a".repeat(64)))
+        // Un-sharing the file deletes its blob (and anything else there) from the folder; the account no longer finds it.
+        d.model.setShared(fe.id, false)
+        assertTrue(eventually { !Files.exists(blobFile) && !Files.exists(huge) }, "blob deleted when no longer shared")
+        // The account takes the new package in a moment after the blob goes: ask until it has.
+        assertTrue(eventually(20_000) {
+            acct.model.get("Shared manual")
+            Thread.sleep(200)
+            (acct.state.screen as? Screen.Home)?.notFound == "shared manual"
+        }, "no longer shared file")
+        d.model.setShared(fe.id, true)
+        assertTrue(eventually { Files.exists(blobFile) }, "shared again")
+
         // A .removed not owned by the owner is ignored; the owner's makes the account leave.
         Files.write(folder.removedFile(7002, mark), ByteArray(0))
         owners.set(folder.removedFile(7002, mark), 7002)
@@ -570,6 +627,7 @@ class DesktopLoopbackTest : LoopbackHarness() {
         Files.delete(folder.removedFile(7002, mark))
         d.model.removeMember(row(d, "Member Account")!!.id)
         assertTrue(eventually { !Files.exists(pkg) && Files.exists(folder.removedFile(7002, mark)) }, "package gone, .removed written")
+        assertFalse(Files.exists(folder.blobsDir(7002, mark)), "the member's blobs go with its package")
         assertEquals(7001L, owners.of(folder.removedFile(7002, mark)))
         d.await("offered again") { it.shareAccounts.isNotEmpty() }
         acct.model.cameToFront()

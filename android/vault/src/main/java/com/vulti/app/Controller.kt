@@ -71,6 +71,7 @@ import com.vulti.engine.getQuery
 import com.vulti.engine.siteKey
 import uniffi.vulti_ffi.Credential
 import uniffi.vulti_ffi.Entry
+import uniffi.vulti_ffi.FileRef
 import uniffi.vulti_ffi.FoundLogin
 import uniffi.vulti_ffi.totpFixedValue
 import uniffi.vulti_ffi.PasskeyIdentity
@@ -180,12 +181,16 @@ sealed class Screen {
     data class AddCode(val totp: Totp) : Screen()
     /** "+", File, after the picker: the form for the picked file, or only "Too large. 16 MB at most". */
     data class AddFile(val name: String, val size: Long, val tooLarge: Boolean = false) : Screen()
-    /** Open: the file shown inside Vulti (Controller.preview). */
-    data class Preview(val id: String) : Screen()
+    /** Open: the file shown inside Vulti (Controller.preview). [title]: a file shared with this device, opened from a locked Get (no entry here). */
+    data class Preview(val id: String, val title: String? = null) : Screen()
     /** "+", Take Photo: the camera inside Vulti; the photo stays in memory. */
     object Camera : Screen()
     object Pending : Screen()
     object SettingsPage : Screen()
+    /** Settings, Sharing: who it is shared with, and what they get (APP-UI.md "Sharing"). */
+    object SharingPage : Screen()
+    /** The Sharing pane, one kind's list: every entry of [kind] that can be shared, with a switch each. */
+    data class SharingKind(val kind: String) : Screen()
     /** Password health: flagged logins grouped by issue (unlocked only). */
     object Health : Screen()
     /** Settings, Export emergency key: Passphrase and Repeat passphrase, then Export. */
@@ -2331,6 +2336,8 @@ class Controller private constructor(context: Context) {
     }
     fun openPending() = push(Screen.Pending)
     fun openSettings() = push(Screen.SettingsPage)
+    fun openSharing() = push(Screen.SharingPage)
+    fun openSharingKind(kind: String) = push(Screen.SharingKind(kind))
     fun openHealth() = push(Screen.Health)
 
     // ------------------------------------------------------------- health
@@ -2533,8 +2540,13 @@ class Controller private constructor(context: Context) {
      * contents, on the thread that made the change, so a large vault does not
      * hold up the main thread. Recomputed here only if it has not been yet.
      */
+    /** Nothing shared, and nothing known to be shareable yet. */
+    private val NOT_SHARING = com.vulti.engine.Sharing.View(emptyMap(), emptySet(), null)
+
     private class Derived(val vault: VaultSession, val contents: VaultContents, val decoyIds: Set<String>,
-                          val sharedIds: Set<String>, val sharedDigest: String)
+                          val sharing: com.vulti.engine.Sharing.View, val sharedDigest: String) {
+        val sharedIds: Set<String> get() = sharing.shared
+    }
     @Volatile private var derived: Derived? = null
 
     private fun derived(v: VaultSession): Derived {
@@ -2546,10 +2558,11 @@ class Controller private constructor(context: Context) {
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
             derived?.let { if (it.vault === v) return it }
             io.execute { if (vault === v) { derived(v); data() } }
-            return Derived(v, c, v.decoyIds(), emptySet(), "")
+            return Derived(v, c, v.decoyIds(), NOT_SHARING, "")
         }
         return Derived(v, c, v.decoyIds(),
-            try { v.sharedIds() } catch (e: Exception) { emptySet() },
+            // The whole entries, never a filtered list: a photo is known only from its card or ID.
+            try { com.vulti.engine.Sharing.view(c.shared, c.entries) } catch (e: Exception) { NOT_SHARING },
             try { v.currentSharedDigest() } catch (e: Exception) { "" }).also { derived = it }
     }
 
@@ -2678,11 +2691,11 @@ class Controller private constructor(context: Context) {
         }
     }
 
-    /** Ids of the logins other people get (the row label, the switch and the filter). */
+    /** Ids of what other people get, of any kind (the row label, the switch and the filter). */
     fun sharedIds(): Set<String> = vault?.let { derived(it).sharedIds } ?: emptySet()
 
-    /** "Share all logins" is on. */
-    fun shareAll(): Boolean = vault?.sharedState()?.all == true
+    /** The Sharing pane's kinds, switches and counts, and which entries can be shared at all. */
+    fun sharing(): com.vulti.engine.Sharing.View = vault?.let { derived(it).sharing } ?: NOT_SHARING
 
     /** "Shared with": phones and Mac accounts. */
     fun members(): List<SharedMember> = vault?.sharedState()?.members ?: emptyList()
@@ -2690,13 +2703,13 @@ class Controller private constructor(context: Context) {
     /** What members get now, as a digest: a member whose `synced` equals it is up to date. "" when locked. */
     fun sharedDigest(): String = vault?.let { derived(it).sharedDigest } ?: ""
 
-    /** Share / Stop sharing on a row, the "Shared" switch on the detail. No confirmation. Never for a file. */
+    /** Share / Stop sharing on a row, the "Shared" switch on the detail and in the pane's lists. No confirmation. */
     fun setShared(id: String, on: Boolean) {
         val v = vault ?: return
         io.execute {
             try {
                 val e = v.entry(id) ?: return@execute
-                if (e.file == null) v.setShared(e, on)
+                v.setShared(e, on)
             } catch (e: Exception) {
                 Log.w(TAG, "share: ${e::class.java.simpleName}")
             }
@@ -2704,10 +2717,20 @@ class Controller private constructor(context: Context) {
         }
     }
 
-    fun setShareAll(on: Boolean) {
+    /** A kind's switch in the Sharing pane ("login": Logins). */
+    fun setShareKind(kind: String, on: Boolean) {
         val v = vault ?: return
         io.execute {
-            try { v.setShareAll(on) } catch (e: Exception) { Log.w(TAG, "share all: ${e::class.java.simpleName}") }
+            try { v.setShareKind(kind, on) } catch (e: Exception) { Log.w(TAG, "share kind: ${e::class.java.simpleName}") }
+            data()
+        }
+    }
+
+    /** The pane's Everything switch. */
+    fun setShareEverything(on: Boolean) {
+        val v = vault ?: return
+        io.execute {
+            try { v.setShareEverything(on) } catch (e: Exception) { Log.w(TAG, "share everything: ${e::class.java.simpleName}") }
             data()
         }
     }
@@ -2735,6 +2758,7 @@ class Controller private constructor(context: Context) {
         hostingShare = true
         runningSetup = false
         cancelRequested = false
+        val fromPane = screen == Screen.SharingPage
         push(Screen.Busy())
         qrRunning(true)
         val l = object : EngineListener {
@@ -2777,8 +2801,11 @@ class Controller private constructor(context: Context) {
                         if (p != null) show(Screen.Sharing(p, com.vulti.app.ui.ShareEnd.FAILED, failureLine(outcome.reason, false), sending = true))
                         else show(Screen.Result(false, failureLine(outcome.reason, false)))
                     }
-                    // Cancel, or Don't: back to Settings.
-                    else -> { stack.clear(); stack.addLast(Screen.VaultList); show(Screen.SettingsPage) }
+                    // Cancel, or Don't: back to Settings, or to its Sharing pane when the code was shown from there.
+                    else -> {
+                        stack.clear(); stack.addLast(Screen.VaultList)
+                        if (fromPane) { stack.addLast(Screen.SettingsPage); show(Screen.SharingPage) } else show(Screen.SettingsPage)
+                    }
                 }
             }
         }
@@ -3307,6 +3334,38 @@ class Controller private constructor(context: Context) {
         return try { v.readFile(e)?.let { peek(f, it, px) } } catch (t: Exception) { null }
     }
 
+    // A file someone shared with this device (APP-UI.md "Sharing", "A shared file"): its
+    // key came in the package and its blob is in member/blobs/, so no unlock is needed.
+
+    /** The shared file's blob has arrived: Open and Save… work. */
+    fun sharedFileHere(ref: FileRef): Boolean = try { quick.hasSharedFile(ref) } catch (e: Exception) { false }
+
+    /** Open on a shared file's card: inside Vulti, as an unlocked vault shows its own. [note]: why not ("No preview. Use Export"). */
+    fun openSharedFile(ref: FileRef, note: (String) -> Unit) {
+        if (previewOf(ref) == Preview.NONE) { note(NO_PREVIEW); return }
+        val from = screen
+        io.execute {
+            val p = try { quick.openSharedFile(ref)?.let { buildPreview(ref, it) } } catch (t: Exception) { null }
+            onMain {
+                when {
+                    screen != from -> p?.close() // moved on meanwhile
+                    p == null -> note(NO_PREVIEW)
+                    else -> { preview = p; push(Screen.Preview(ref.blob, ref.label)) }
+                }
+            }
+        }
+    }
+
+    /** Save… on a shared file's card: the system "save as" dialog, as a file's Export. */
+    fun exportSharedFile(ref: FileRef) {
+        val u = ui ?: return
+        exportShared = ref
+        inSystemDialog = true
+        if (!u.exportFile(ref.name, ref.mime.ifEmpty { "application/octet-stream" })) { inSystemDialog = false; exportShared = null }
+    }
+    /** The shared file the "save as" dialog is up for. */
+    private var exportShared: FileRef? = null
+
     /** Export: the system "save as" dialog, prefilled with the file's name. */
     fun exportFile(id: String) {
         val u = ui ?: return
@@ -3604,6 +3663,19 @@ class Controller private constructor(context: Context) {
             return
         }
         pendingExport?.let { kind -> pendingExport = null; if (uri != null) writeExport(kind, uri); return }
+        exportShared?.let { ref ->
+            exportShared = null
+            if (uri != null) io.execute {
+                try {
+                    val bytes = quick.openSharedFile(ref) ?: throw IllegalStateException("not here")
+                    app.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) } ?: throw IllegalStateException("no stream")
+                } catch (e: Exception) {
+                    Log.w(TAG, "export: ${e::class.java.simpleName}")
+                    try { android.provider.DocumentsContract.deleteDocument(app.contentResolver, uri) } catch (_: Exception) {}
+                }
+            }
+            return
+        }
         val id = exportId ?: return
         exportId = null
         val v = vault ?: return

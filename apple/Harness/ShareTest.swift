@@ -1,7 +1,8 @@
 // Sharing (docs/APP-PROTOCOL.md "Sharing"), driven with the real engines:
 // phones over the loopback `share` session, Mac accounts through a temp
 // shared folder whose file owners are simulated (everything in a test runs
-// as one user).
+// as one user). Logins, then every other kind by its switch and one by one,
+// and a shared file's blob reaching a member.
 import CryptoKit
 import Foundation
 import Network
@@ -57,7 +58,7 @@ enum ShareTest {
             try await ShareGuest.run(qr: override ?? qr, identity: member.identity, name: member.name,
                                      locator: FixedHosts(hosts: [("decoy", ep(decoyPort)), ("owner", ep(p))]),
                                      main: member.store.main, quick: member.quick, key: key.provider(grant),
-                                     ownKey: try key.publicKey(), grant: grant)
+                                     ownKey: try key.publicKey(), grant: grant, blobs: member.store.memberBlobs)
         }
         let gr = await result(g)
         // A guest that never connected leaves the QR waiting.
@@ -77,6 +78,189 @@ enum ShareTest {
         let r = try await d.quick.find(site: site) ?? []
         await d.quick.settled()
         return r
+    }
+
+    /// A home Get by name (items and files too), then its rebuild.
+    static func get(_ d: Device, _ name: String) async throws -> [FoundLogin] {
+        let r = try await d.quick.findWithFiles(site: name) ?? []
+        await d.quick.settled()
+        return r
+    }
+
+    /// What a phone member opens a shared file with.
+    static func files(_ d: Device) -> MemberFiles { MemberFiles(member: d.store.member, blobs: d.store.memberBlobs) }
+
+    /// The shared file of the tests that follow (over 1 MiB: five pieces).
+    nonisolated(unsafe) static var deed = Data()
+
+    /// A member's session played by hand: after the package it asks for
+    /// `ids` with `blob_want`. Returns the ids answered `blob_none`, the
+    /// blobs that came whole, and the package message's `blobs`.
+    static func want(_ ids: [Any], from owner: UnlockedDevice, identity: IdentityKeyProvider,
+                     as member: Device) async throws -> (none: [String], got: [String: Data], named: [String]) {
+        let server = try HostServer(bonjourName: nil, loopbackOnly: true)
+        let p = try await server.start()
+        defer { server.stop() }
+        let shown = OneShot<String>()
+        let h = Task {
+            try await ShareHost.run(server: server, identity: identity, device: owner, from: "Test Mac",
+                                    showQR: { shown.resolve($0) }, ask: { _ in false })
+        }
+        let qr = try await shown.wait()
+        let info = try readOffer(qr: qr)
+        let responder = try SessionResponder(qr: qr, identity: member.identity, allowedPeers: nil)
+        let ch = try await HostConnector.connect(locator: FixedHosts(hosts: [("owner", ep(p))]), sid: info.sessionId,
+                                                 response: responder.response(),
+                                                 complete: { try responder.complete(finishMessage: $0) })
+        let ship = member.store.member.membership()!
+        try ch.send(["t": "share_hello", "name": member.name, "key": Wire.b64(ship.key), "member": ship.member,
+                     "mark": ship.mark, "holds": "", "seq": ship.seq, "saves": [String](), "notes": [String]()])
+        let pkg = try await withTimeout(10) { try await ch.next("share_package") }
+        try ch.send(["t": "blob_want", "ids": ids])
+        var none: [String] = [], got: [String: Data] = [:], parts: [String: Data] = [:]
+        while none.count + got.count < ids.count {
+            let m = try await withTimeout(20) { try await ch.next { $0.t == "blob" || $0.t == "blob_none" } }
+            let id = m["id"] as? String ?? ""
+            if m.t == "blob_none" { none.append(id); continue }
+            parts[id, default: Data()].append(try m.bytes("data"))
+            if m["last"] as? Bool == true { got[id] = parts[id] }
+        }
+        try ch.send(["t": "share_done"])
+        ch.closeSoon()
+        _ = await result(h)
+        return (none, got, (pkg["blobs"] as? [String]) ?? [])
+    }
+
+    /// Every kind by its switch, then one by one; a shared file's blob.
+    /// Leaves the six entries marked, so the file stays shared for what follows.
+    static func kinds(_ pair: Pair, _ m1: Device) async throws {
+        print("-- sharing: cards, IDs, Wi-Fi, SSH keys, notes and files")
+        let owner = pair.host
+        check(shareKinds().map(\.kind) == ["login", "note", "card", "identity", "wifi", "ssh", "file"]
+              && shareKinds().map(\.plural) == ["Logins", "Notes", "Cards", "IDs", "Wi-Fi", "SSH keys", "Files"],
+              "the kinds, in the Sharing pane's order: \(shareKinds().map(\.plural))")
+        let card = Items.new(kind: "card", title: "Sharevisa", fields: ["cardholder": "A Smith", "number": "4111 1111 1111 1111",
+                                                                      "expiry": "08/29", "cvv": "123", "pin": "0000"], notes: "travel")
+        let idDoc = Items.new(kind: "identity", title: "", fields: ["document": "Sharelicence", "name": "Alice Smith", "number": "DL1"], notes: "")
+        let wifi = Items.new(kind: "wifi", title: "", fields: ["ssid": "Sharenet", "password": "wifi-pw"], notes: "")
+        let ssh = Items.new(kind: "ssh", title: "Sharekey", fields: ["private_key": "-----BEGIN OPENSSH PRIVATE KEY-----\nb3Bl\n",
+                                                                    "public_key": "ssh-ed25519 AAAA share", "passphrase": "hunter2"], notes: "")
+        let note = Items.new(kind: "note", title: "Sharenote", fields: [:], notes: "12-34-56")
+        let items = [card, idDoc, wifi, ssh, note]
+        try await owner.saveAll(items)
+        deed = FilesTest.randomBytes(1_200_000)
+        let fileA = try await owner.addFile(deed, name: "deed.pdf", mime: "application/pdf", label: "Sharedeed", notes: "")
+        let fileB = try await owner.addFile(Data("kept private".utf8), name: "secret.txt", mime: "text/plain", label: "Sharesecret", notes: "")
+        let blobA = fileA.file!.blob, blobB = fileB.file!.blob
+        let names = ["sharevisa", "sharelicence", "sharenet", "sharekey", "sharenote", "sharedeed"]
+        let c0 = await owner.session.contents
+        let can = shareableKinds(entries: c0.entries)
+        check(items.allSatisfy { can[$0.id] == $0.item!.kind } && can[fileA.id] == "file" && can[fileB.id] == "file"
+              && c0.entries.filter { $0.password.isEmpty && $0.item == nil && $0.file == nil }.allSatisfy { can[$0.id] == nil },
+              "every item and file can be shared, as its kind; a login without a password cannot")
+        check(ShareOps.blobs(c0).isEmpty && ShareOps.logins(c0).allSatisfy { $0.item == nil && $0.file == nil },
+              "nothing of them is shared before it is chosen")
+        func rows() async -> [String: String] {
+            Dictionary(uniqueKeysWithValues: ShareOps.rows(await owner.session.contents).map { ($0.id, $0.count) })
+        }
+        let r0 = await rows()
+        check(r0["card"] == "0 of 1 shared" && r0["file"] == "0 of 2 shared" && r0["note"] == "0 of 1 shared",
+              "the pane counts each kind: \(r0)")
+
+        // By kind: Everything.
+        let idsBefore = ShareOps.state(c0).ids
+        try await owner.setShareEverything(true)
+        let c1 = await owner.session.contents, s1 = ShareOps.state(c1)
+        check(s1.all && Set(s1.kinds) == Set(ShareOps.otherKinds) && ShareOps.everything(s1) && s1.ids == idsBefore,
+              "Everything turns every kind on and leaves the marked entries alone")
+        check(ShareOps.blobs(c1) == [blobA, blobB].sorted(), "sharedBlobs names both files' blobs")
+        let r1 = await rows()
+        check(r1["card"] == "1 of 1 shared" && r1["file"] == "2 of 2 shared" && r1["login"]?.hasPrefix("0 of") == false,
+              "with Everything on each kind is shared whole: \(r1)")
+        let all = try await scan(owner, identity: mac.identity, m1)
+        if case .success = all.guest {} else { check(false, "update after Everything (\(all.guest))") }
+        check(all.sent.contains { $0.files && $0.done == 2 && $0.total == 2 },
+              "the owner's picture goes on with the files (\"Sending files to \(m1.name)\"): \(all.sent.filter(\.files).map { "\($0.done)/\($0.total)" })")
+        var got: [String: [FoundLogin]] = [:]
+        for n in names + ["sharesecret"] { got[n] = try await get(m1, n) }
+        let everyLogin = try await found(m1, "bank").count
+        check(names.allSatisfy { got[$0]?.count == 1 && got[$0]![0].shared } && got["sharesecret"]?.count == 1
+              && everyLogin >= 1,
+              "by kind: the member's Get finds the card, ID, Wi-Fi network, SSH key, note, both files and every login")
+        check(m1.store.memberBlobs.all == [blobA, blobB].sorted() && m1.store.blobs.all.isEmpty,
+              "both blobs came on the share session, into member/blobs and not the device's own blob store")
+        let viaKind = try files(m1).open(got["sharedeed"]![0].fileRef!)
+        check(viaKind == deed, "the member opens a 1.2 MB shared file (five pieces) to the same bytes, with no unlock")
+
+        // Everything off: nothing of them is shared, and the blobs go.
+        try await owner.setShareEverything(false)
+        let s2 = ShareOps.state(await owner.session.contents)
+        check(!s2.all && s2.kinds.isEmpty && s2.ids == idsBefore, "Everything off turns them all off; the marked entries stay")
+        _ = try await scan(owner, identity: mac.identity, m1)
+        var left = 0
+        for n in names + ["sharesecret"] { left += try await get(m1, n).count }
+        left += try await found(m1, "bank").count
+        let stillA = try await found(m1, "share-a.example").count
+        check(left == 0 && stillA == 1, "the next package leaves them out; the logins marked one by one are back")
+        check(m1.store.memberBlobs.all.isEmpty, "a file no longer shared: the member deletes its blob when it accepts the next package")
+
+        // One by one.
+        for e in items + [fileA] { try await owner.setShared(e.id, true) }
+        let c3 = await owner.session.contents
+        let cut = ShareOps.logins(c3)
+        let sCard = cut.first { $0.id == card.id }, sSsh = cut.first { $0.id == ssh.id }, sFile = cut.first { $0.id == fileA.id }
+        check(sCard?.item?.fields.keys.sorted() == ["cardholder", "expiry", "number"] && sCard?.totp == nil && sCard?.notes == ""
+              && sSsh?.item?.fields.keys.sorted() == ["public_key"],
+              "what is shared of a card is its name, holder, number and expiry (no CVV, no PIN); of an SSH key its public key")
+        check(sFile?.file?.key == fileA.file!.key && sFile?.file?.folder == "" && ShareOps.blobs(c3) == [blobA],
+              "a shared file goes with its key; only its blob is in sharedBlobs")
+        let one = try await scan(owner, identity: mac.identity, m1)
+        if case .success = one.guest {} else { check(false, "update after marking (\(one.guest))") }
+        for n in names + ["sharesecret", "card", "wifi", "ssh"] { got[n] = try await get(m1, n) }
+        check(names.allSatisfy { got[$0]?.count == 1 && got[$0]![0].shared } && got["sharesecret"]!.isEmpty,
+              "one by one: the member's Get finds each marked entry, and not the file that is not shared")
+        let fCard = got["sharevisa"]![0], fSsh = got["sharekey"]![0], fWifi = got["sharenet"]![0], fFile = got["sharedeed"]![0]
+        check(fCard.card?.number.filter(\.isNumber) == "4111111111111111" && fCard.card?.holder == "A Smith" && fCard.card?.expiry == "08/29"
+              && fCard.totp == nil && fCard.item?.fields["cvv"] == nil && fCard.item?.fields["pin"] == nil && fCard.id == card.id,
+              "a shared card: holder, number and expiry, no CVV (no piece of it) and no PIN")
+        check(fSsh.item?.fields["public_key"] == "ssh-ed25519 AAAA share" && fSsh.item?.fields["private_key"] == nil
+              && fSsh.item?.fields["passphrase"] == nil && fWifi.item?.fields["password"] == "wifi-pw"
+              && got["sharenote"]![0].notes == "12-34-56" && got["sharelicence"]![0].item?.kind == "identity",
+              "a shared SSH key is its public key only; the Wi-Fi password, the note's text and the ID arrive")
+        check(got["card"]!.contains { $0.id == card.id } && got["wifi"]!.contains { $0.id == wifi.id }
+              && got["ssh"]!.contains { $0.id == ssh.id }, "each is found by its kind's word too")
+        check(fFile.file == "deed.pdf" && fFile.fileRef?.blob == blobA && fFile.fileRef?.size == UInt64(deed.count) && fFile.id == fileA.id,
+              "a shared file is found by its label, with its whole reference")
+        check(m1.store.memberBlobs.all == [blobA], "its blob came again, alone")
+        check(try files(m1).open(fFile.fileRef!) == deed, "and opens to the same bytes")
+        let mine = try QuickStore.rebuild(key: mac.key.provider(AuthGrant(context: nil)), entries: c3.entries, decoys: 0)
+        check(try mine.findWithFiles(key: mac.key.provider(AuthGrant(context: nil)), query: "sharedeed").allSatisfy { $0.fileRef == nil },
+              "a vault's own quick store still holds a file's label and name only (no key)")
+        let sites = try MemberOps.sites(member: m1.store.member, key: m1.key.provider(AuthGrant(context: nil))) ?? []
+        check(Array(sites.suffix(6)) == ["Sharenote", "Sharevisa", "Alice Sharelicence", "Sharenet", "Sharekey", "Sharedeed"],
+              "\"with me\" lists the sites, then the note, card, ID, Wi-Fi network, SSH key and file by name: \(sites.suffix(6))")
+
+        // A member is given only the shared files' blobs.
+        let asked = try await want([blobB, "../../etc/passwd", String(repeating: "0", count: 64), blobA, 7],
+                                   from: owner, identity: mac.identity, as: m1)
+        check(asked.named == [blobA], "share_package names the shared blobs in `blobs`")
+        check(asked.none == [blobB, "../../etc/passwd", String(repeating: "0", count: 64), ""],
+              "a blob that is not shared (though the owner holds it), a bad id, an unknown id and a non-string are answered blob_none: \(asked.none.count)")
+        check(asked.got.count == 1 && asked.got[blobA].map { fileBlobId(blob: $0) } == blobA,
+              "the shared blob is sent, in pieces, and matches its id")
+        check(owner.sharedBlob(blobA) != nil && owner.sharedBlob(blobB) == nil, "the host's test is sharedBlobs, not its blob store")
+
+        // A kind's switch over a marked entry: `ids` is left alone.
+        try await owner.setShareKind("file", true)
+        let c4 = await owner.session.contents, s4 = ShareOps.state(c4)
+        check(s4.kinds == ["file"] && !ShareOps.everything(s4) && s4.ids.contains(fileA.id)
+              && ShareOps.blobs(c4) == [blobA, blobB].sorted(),
+              "Files on: every file is shared, the marked one stays marked")
+        try await owner.setShareKind("file", false)
+        check(ShareOps.blobs(await owner.session.contents) == [blobA], "Files off: the file chosen one by one is shared again")
+        check(await settled(pair), "the kinds and marks sync to the owner's other device")
+        let onPhone = ShareOps.state(await pair.guest.session.contents)
+        check(onPhone.kinds.isEmpty && Set(items.map(\.id) + [fileA.id]).isSubset(of: Set(onPhone.ids)), "which shows the same")
     }
 
     static func mode(_ url: URL) -> UInt16 {
@@ -162,7 +346,7 @@ enum ShareTest {
         check(notB.isEmpty && notC.isEmpty && notBank.isEmpty, "and nothing that is not shared")
         let fileLabels = await owner.session.contents.entries.compactMap { $0.file?.label }
         if let label = fileLabels.first {
-            check(try await m1.quick.findWithFiles(site: label)?.isEmpty ?? true, "files are never shared")
+            check(try await m1.quick.findWithFiles(site: label)?.isEmpty ?? true, "a file that is not shared is not found")
         }
 
         // Changes reach a phone member only on its next scan.
@@ -184,15 +368,16 @@ enum ShareTest {
         let updated = ShareOps.state(updContents).members.first!
         check(updated.synced == ShareOps.digest(updContents) && updated.lastSeen >= waiting.lastSeen,
               "after the member's scan it is up to date again")
-        try await owner.setShareAll(true)
+        try await owner.setShareKind("login", true)
         let upd2 = try await scan(owner, identity: mac.identity, m1)
-        if case .success = upd2.guest {} else { check(false, "update after Share all") }
+        if case .success = upd2.guest {} else { check(false, "update after Logins on") }
         let allBank = try await found(m1, "bank"), allC = try await found(m1, "share-c.example")
-        check(allBank.count >= 1 && allC.isEmpty, "Share all logins: every login with a password reaches the member")
-        try await owner.setShareAll(false)
+        check(allBank.count >= 1 && allC.isEmpty, "Logins on: every login with a password reaches the member")
+        try await owner.setShareKind("login", false)
         _ = try await scan(owner, identity: mac.identity, m1)
         let offBank = try await found(m1, "bank"), offA = try await found(m1, "share-a.example")
-        check(offBank.isEmpty && offA.count == 1, "Share all off: only the marked logins again")
+        check(offBank.isEmpty && offA.count == 1, "Logins off: only the marked logins again")
+        try await kinds(pair, m1)
         check(ShareOps.logins(await owner.session.contents).allSatisfy { $0.totp == nil },
               "members never get one-time codes (a code needs two of the owner's devices)")
 
@@ -290,11 +475,15 @@ enum ShareTest {
               && !FileManager.default.fileExists(atPath: m1.store.member.quickURL.path)
               && !FileManager.default.fileExists(atPath: m1.store.member.inboxURL.path),
               "it leaves: membership, published vault, quick store and inbox are gone")
+        check(m1.store.memberBlobs.all.isEmpty, "and the shared files it held")
         let back = try await scan(owner, identity: mac.identity, m1)
         if case .success(.shared) = back.guest {} else { check(false, "a phone that left can join again (\(back.guest))") }
         check(back.asked == "Member One", "a phone that left is asked about again, as a new phone")
-        m1.store.member.leave()
+        check(!m1.store.memberBlobs.all.isEmpty, "joining again brings the shared file's blob again")
+        m1.store.member.leave(blobs: m1.store.memberBlobs)
         check(m1.store.member.membership() == nil && !m1.store.hasMain, "Leave removes the shared logins")
+        check(m1.store.memberBlobs.all.isEmpty && !FileManager.default.fileExists(atPath: m1.store.member.keepBlobsURL.path),
+              "and every shared file")
 
         // A member's device with a new quick key (Android moved it out of
         // StrongBox) scans again: still a member, sealed to its new key.
@@ -330,7 +519,7 @@ enum ShareTest {
         let ownerFolder = SharedFolder(root: root, uid: ownerUid, owners: owners, accountName: names)
         let memberFolder = SharedFolder(root: root, uid: memberUid, owners: owners, accountName: names)
         let acct = Device("Member Account")
-        let mm = MacMember(folder: memberFolder, main: acct.store.main)
+        let mm = MacMember(folder: memberFolder, main: acct.store.main, blobs: acct.store.memberBlobs)
         let acctKey = try acct.key.publicKey()
 
         mm.publishCard(name: "Member Account", key: acctKey)
@@ -367,6 +556,14 @@ enum ShareTest {
               && written?.synced == "" && written?.lastSeen == 0,
               "writing the package records sent = sharedDigest and sentSeq (\"Nothing received yet\", \"Never connected\")")
         check(mode(ownerFolder.shares(memberUid)) == 0o777 && mode(pkgURL) == 0o644, "with the folder and file modes")
+        // The shared file's blob, beside the package.
+        let deedEntry = await od.session.contents.entries.first { $0.file?.label == "Sharedeed" }!
+        let blobId = deedEntry.file!.blob
+        let blobsDir = ownerFolder.blobsDir(memberUid, mark), blobURL = blobsDir.appendingPathComponent(blobId)
+        check(blobsDir.lastPathComponent == "\(mark).blobs" && (try? Data(contentsOf: blobURL)) == mac.store.blobs.read(blobId)
+              && mode(blobsDir) == 0o777 && mode(blobURL) == 0o644
+              && (try? FileManager.default.contentsOfDirectory(atPath: blobsDir.path)) == [blobId],
+              "the shared file's blob is written to shares/<uid>/<mark>.blobs/<blob id>, unchanged, and nothing else")
         let offers = mm.offers()
         check(offers == [SharedFolder.Offer(owner: ownerUid, ownerName: "Owner Account", mark: mark)],
               "the account is offered it, named by the system for the file's owner: \"\(offers.first?.ownerName ?? "-") shared logins with you\"")
@@ -438,6 +635,60 @@ enum ShareTest {
         try saved.write(to: pkgURL)
         owners.set(pkgURL, ownerUid)
 
+        // The shared file: read in place, never copied.
+        let acctFiles = MemberFiles(member: acct.store.member, blobs: acct.store.memberBlobs, folder: memberFolder)
+        let gotDeed = try await get("sharedeed")
+        guard let deedRef = gotDeed.first?.fileRef else { check(false, "the account's Get finds the shared file"); return nil }
+        check(gotDeed.count == 1 && gotDeed[0].shared && deedRef.blob == blobId, "the account's Get finds the shared file, with its reference")
+        check(acctFiles.has(deedRef) && (try? acctFiles.open(deedRef)) == deed && acct.store.memberBlobs.all.isEmpty,
+              "it opens to the same bytes, read in place: the account keeps no copy")
+        check(deed.count > SharedFolder.maxFile && memberFolder.read(blobURL, from: ownerUid) == nil
+              && memberFolder.blob(blobId, mark: mark, owner: ownerUid) != nil,
+              "a blob file may be over 1 MiB (up to maxBlobSize); the 1 MiB rule holds for every other read")
+        func notHere() -> Bool { (try? acctFiles.open(deedRef)) == nil }
+        let goodBlob = try Data(contentsOf: blobURL)
+        // Blob files that must not count.
+        var wrong = goodBlob
+        wrong[wrong.count - 1] ^= 1
+        try wrong.write(to: blobURL)
+        check(memberFolder.blob(blobId, mark: mark, owner: ownerUid) == nil && notHere(),
+              "a blob file whose hash is not its name is ignored: \"\(FileError.notHere.errorDescription!)\"")
+        try goodBlob.write(to: blobURL)
+        owners.set(blobURL, strangerUid)
+        check(memberFolder.blob(blobId, mark: mark, owner: ownerUid) == nil && !acctFiles.has(deedRef) && notHere(),
+              "a blob file not owned by the owner is ignored")
+        try FileManager.default.removeItem(at: blobURL)
+        let elsewhereBlob = tmp.appendingPathComponent("elsewhere-blob")
+        try goodBlob.write(to: elsewhereBlob)
+        owners.set(elsewhereBlob, ownerUid)
+        try FileManager.default.createSymbolicLink(at: blobURL, withDestinationURL: elsewhereBlob)
+        owners.set(blobURL, ownerUid)
+        check(memberFolder.blob(blobId, mark: mark, owner: ownerUid) == nil && !acctFiles.has(deedRef),
+              "a blob file that is a link is ignored")
+        try FileManager.default.removeItem(at: blobURL)
+        try Data(count: SharedFolder.maxBlob + 1).write(to: blobURL)
+        check(memberFolder.readAny(blobURL, max: SharedFolder.maxBlob) == nil && !acctFiles.has(deedRef),
+              "a blob file over maxBlobSize is ignored")
+        try FileManager.default.removeItem(at: blobURL)
+        check(notHere(), "a missing blob file: not on this device yet")
+        // The owner brings the folder in line again at its next change: the
+        // blob it holds is written again, anything else there goes.
+        let stray = blobsDir.appendingPathComponent("stray")
+        try Data("x".utf8).write(to: stray)
+        try await od.save(EntryList.new(site: "share-e.example", username: "eve", password: "e-pw"))
+        check(await eventually { (try? Data(contentsOf: blobURL)) == goodBlob && !FileManager.default.fileExists(atPath: stray.path) },
+              "the owner writes a missing blob again and deletes every other file in the folder")
+        check((try? acctFiles.open(deedRef)) == deed, "and the account opens the file again")
+        // No longer shared: the blob file goes before the next package.
+        let pkgBeforeUnshare = try Data(contentsOf: pkgURL)
+        try await od.setShared(deedEntry.id, false)
+        check(await eventually { !FileManager.default.fileExists(atPath: blobURL.path) && (try? Data(contentsOf: pkgURL)) != pkgBeforeUnshare },
+              "a file no longer shared: its blob file is deleted and a new package written")
+        check(try await get("sharedeed").isEmpty, "and the account's next Get no longer finds it")
+        try await od.setShared(deedEntry.id, true)
+        check(await eventually { (try? Data(contentsOf: blobURL)) == goodBlob }, "shared again: the blob file is back")
+        _ = try await get("sharedeed")
+
         // The account's Add goes to the shared inbox; the owner takes it in.
         try await acct.quick.lockedAdd(EntryList.new(site: "acct-new.example", username: "acc", password: "acc-pw"),
                                        main: acct.store.main)
@@ -471,6 +722,7 @@ enum ShareTest {
         try await od.removeMember(member.id)
         check(!FileManager.default.fileExists(atPath: pkgURL.path) && FileManager.default.fileExists(atPath: removedURL.path)
               && mode(removedURL) == 0o644, "Remove: the package is deleted and the empty .removed written")
+        check(!FileManager.default.fileExists(atPath: blobsDir.path), "with its .blobs folder")
         // A `.removed` from someone else does not count.
         owners.set(removedURL, strangerUid)
         check(!mm.leaveIfRemoved() && acct.store.member.membership() != nil, "a .removed not owned by the owner is ignored")
@@ -486,7 +738,7 @@ enum ShareTest {
         // An account is never offered its own vault.
         let ownDev = Device("Own Vault Account")
         try ownDev.store.main.publish(mac.stored.vault)
-        let ownVault = MacMember(folder: memberFolder, main: ownDev.store.main)
+        let ownVault = MacMember(folder: memberFolder, main: ownDev.store.main, blobs: ownDev.store.memberBlobs)
         check(ownVault.offers().isEmpty, "an account whose own vault is the one shared is offered nothing")
         let end = await od.session.contents.shared
         od.lock()
@@ -529,10 +781,17 @@ enum ShareTest {
         try await host.save(EntryList.new(site: "decoy-share.example", username: "dee", password: "d-pw"))
         let e = await host.session.contents.entries.first { $0.host == "decoy-share.example" }!
         try await host.setShared(e.id, true)
+        // The other kinds too: a card by its kind's switch.
+        try await host.save(Items.new(kind: "card", title: "Decoycard", fields: ["number": "5555 5555 5555 4444", "cvv": "321"], notes: ""))
+        try await host.setShareKind("card", true)
         let dqSettled = await settled(dq)
         let dqGuest = ShareOps.state(await dq.guest.session.contents)
-        check(dqSettled && dqGuest.ids == [e.id],
+        check(dqSettled && dqGuest.ids == [e.id] && dqGuest.kinds == ["card"],
               "Share works in the decoy vault, on what it holds")
+        let decoyRows = ShareOps.rows(await host.session.contents)
+        check(decoyRows.map(\.kind.plural) == ["Logins", "Notes", "Cards", "IDs", "Wi-Fi", "SSH keys", "Files"]
+              && decoyRows.first { $0.id == "card" }?.count == "1 of 1 shared" && decoyRows.first { $0.id == "file" }?.count == "None yet",
+              "the decoy's Sharing pane has the same rows; its Files row reads \"None yet\"")
         let m3 = Device("Decoy Member")
         let r = try await scan(host, identity: mac.identity, m3)
         if case .success(.shared) = r.guest {} else { check(false, "a phone joins the decoy's sharing (\(r.guest))") }
@@ -541,6 +800,10 @@ enum ShareTest {
               "the same question and tick; the member holds the decoy vault")
         let m3d = try await found(m3, "decoy-share.example"), m3a = try await found(m3, "share-a.example")
         check(m3d.count == 1 && m3a.isEmpty, "it Gets what the decoy shares and nothing from the real vault")
+        let m3card = try await get(m3, "decoycard"), m3real = try await get(m3, "sharevisa")
+        check(m3card.count == 1 && m3card[0].shared && m3card[0].card?.number.filter(\.isNumber) == "5555555555554444"
+              && m3card[0].totp == nil && m3real.isEmpty && m3.store.memberBlobs.all.isEmpty,
+              "a card the decoy shares by kind reaches its member, without its CVV; nothing of the real vault's, and no file")
 
         // A phone with a vault of its own takes shared logins beside it.
         print("-- sharing beside a vault of the device's own")
@@ -572,8 +835,8 @@ enum ShareTest {
         let forOwner = try await found(both, "for-owner.example")
         check(forOwner.count == 1 && forOwner[0].shared, "Get finds the login saved to the shared ones, as shared")
         let sites = try MemberOps.sites(member: both.store.member, key: both.key.provider(AuthGrant(context: nil)))
-        check(sites == ["decoy-share.example"], "the unlocked vault lists the shared sites only: \(sites ?? [])")
-        both.store.member.leave()
+        check(sites == ["decoy-share.example", "Decoycard"], "the unlocked vault lists what is shared, names only: \(sites ?? [])")
+        both.store.member.leave(blobs: both.store.memberBlobs)
         await both.quick.eraseShared()
         let afterLeave = try await found(both, "decoy-share.example"), keptMine = try await found(both, "mine.example")
         check(afterLeave.isEmpty && keptMine.count == 1 && both.store.hasMain,

@@ -6805,7 +6805,7 @@ public struct FoundLogin: Equatable, Hashable {
     /**
      * Set when this is a file (from `find_with_files`): its file name. Then
      * `site` is the file's label, there is no username or password, and
-     * opening it needs a full unlock.
+     * opening it needs a full unlock, unless `file_ref` is set.
      */
     public var file: String?
     /**
@@ -6840,10 +6840,19 @@ public struct FoundLogin: Equatable, Hashable {
      */
     public var item: FoundItem?
     /**
-     * A shared secure note's entry id on a member (empty otherwise): a
-     * locked Edit of it names the note (`note_edit`).
+     * On a member, the entry id of a shared note, card, ID, Wi-Fi network,
+     * SSH key or file (empty otherwise, and for every login): a locked Edit
+     * of a note names the note by it (`note_edit`).
      */
     public var id: String
+    /**
+     * A file shared with this device (SPEC.md 6.11): its whole reference,
+     * key included. Open it with `open_file(file_ref, blob)`, the blob from
+     * the member's own blobs (`file_ref.blob`). Set only by a store, or
+     * entries, that came from a share package; `None` for a vault's own
+     * file, which still needs a full unlock, and from a device package.
+     */
+    public var fileRef: FileRef?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -6851,7 +6860,7 @@ public struct FoundLogin: Equatable, Hashable {
         /**
          * Set when this is a file (from `find_with_files`): its file name. Then
          * `site` is the file's label, there is no username or password, and
-         * opening it needs a full unlock.
+         * opening it needs a full unlock, unless `file_ref` is set.
          */file: String? = nil, 
         /**
          * The login's notes.
@@ -6879,9 +6888,17 @@ public struct FoundLogin: Equatable, Hashable {
          * passphrase.
          */item: FoundItem? = nil, 
         /**
-         * A shared secure note's entry id on a member (empty otherwise): a
-         * locked Edit of it names the note (`note_edit`).
-         */id: String = "") {
+         * On a member, the entry id of a shared note, card, ID, Wi-Fi network,
+         * SSH key or file (empty otherwise, and for every login): a locked Edit
+         * of a note names the note by it (`note_edit`).
+         */id: String = "", 
+        /**
+         * A file shared with this device (SPEC.md 6.11): its whole reference,
+         * key included. Open it with `open_file(file_ref, blob)`, the blob from
+         * the member's own blobs (`file_ref.blob`). Set only by a store, or
+         * entries, that came from a share package; `None` for a vault's own
+         * file, which still needs a full unlock, and from a device package.
+         */fileRef: FileRef? = nil) {
         self.site = site
         self.username = username
         self.password = password
@@ -6894,6 +6911,7 @@ public struct FoundLogin: Equatable, Hashable {
         self.card = card
         self.item = item
         self.id = id
+        self.fileRef = fileRef
     }
 
     
@@ -6923,7 +6941,8 @@ public struct FfiConverterTypeFoundLogin: FfiConverterRustBuffer {
                 ownerCode: FfiConverterBool.read(from: &buf), 
                 card: FfiConverterOptionTypeFoundCard.read(from: &buf), 
                 item: FfiConverterOptionTypeFoundItem.read(from: &buf), 
-                id: FfiConverterString.read(from: &buf)
+                id: FfiConverterString.read(from: &buf), 
+                fileRef: FfiConverterOptionTypeFileRef.read(from: &buf)
         )
     }
 
@@ -6940,6 +6959,7 @@ public struct FfiConverterTypeFoundLogin: FfiConverterRustBuffer {
         FfiConverterOptionTypeFoundCard.write(value.card, into: &buf)
         FfiConverterOptionTypeFoundItem.write(value.item, into: &buf)
         FfiConverterString.write(value.id, into: &buf)
+        FfiConverterOptionTypeFileRef.write(value.fileRef, into: &buf)
     }
 }
 
@@ -9010,6 +9030,91 @@ public func FfiConverterTypeSecondFactor_lift(_ buf: RustBuffer) throws -> Secon
 
 
 /**
+ * One row of the Sharing pane's "What they get" (`share_kinds()`).
+ */
+public struct ShareKind: Equatable, Hashable {
+    /**
+     * "login", "note", "card", "identity", "wifi", "ssh" or "file": what
+     * `shareable_kinds` gives an entry, and (but "login") what goes into
+     * `SharedState.kinds`.
+     */
+    public var kind: String
+    /**
+     * "Login", "Secure note", "Card", "ID", "Wi-Fi", "SSH key", "File".
+     */
+    public var name: String
+    /**
+     * The row's words: "Logins", "Notes", "Cards", "IDs", "Wi-Fi",
+     * "SSH keys", "Files".
+     */
+    public var plural: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * "login", "note", "card", "identity", "wifi", "ssh" or "file": what
+         * `shareable_kinds` gives an entry, and (but "login") what goes into
+         * `SharedState.kinds`.
+         */kind: String, 
+        /**
+         * "Login", "Secure note", "Card", "ID", "Wi-Fi", "SSH key", "File".
+         */name: String, 
+        /**
+         * The row's words: "Logins", "Notes", "Cards", "IDs", "Wi-Fi",
+         * "SSH keys", "Files".
+         */plural: String) {
+        self.kind = kind
+        self.name = name
+        self.plural = plural
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ShareKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeShareKind: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ShareKind {
+        return
+            try ShareKind(
+                kind: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                plural: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ShareKind, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.kind, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterString.write(value.plural, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeShareKind_lift(_ buf: RustBuffer) throws -> ShareKind {
+    return try FfiConverterTypeShareKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeShareKind_lower(_ value: ShareKind) -> RustBuffer {
+    return FfiConverterTypeShareKind.lower(value)
+}
+
+
+/**
  * What a member receives: enough to look the shared logins up and to save
  * new ones, and nothing that can unlock.
  */
@@ -9038,8 +9143,14 @@ public struct SharePackage: Equatable, Hashable {
      */
     public var seq: UInt64
     /**
-     * The shared logins: `id`, `host`, `username`, `password` and `totp`
-     * are carried; everything else is blank, `quick` is true.
+     * What is shared (`shared_logins`). Of a login `id`, `host`,
+     * `username`, `password`, `notes` and `owner_code` are carried; of a
+     * note its `id`, title and text; of a card, ID, Wi-Fi network or SSH
+     * key its `id` and `item`; of a file its `id` and `file` (with the
+     * key). Everything else is blank. Opened, every entry has `quick`
+     * true: give them as they are to `QuickStore.rebuild` and
+     * `quick_find_in_entries`, which keep a file's key only for entries
+     * like these, and never to a vault log.
      */
     public var logins: [Entry]
     /**
@@ -9079,8 +9190,14 @@ public struct SharePackage: Equatable, Hashable {
          * packages of the same `version`.
          */seq: UInt64, 
         /**
-         * The shared logins: `id`, `host`, `username`, `password` and `totp`
-         * are carried; everything else is blank, `quick` is true.
+         * What is shared (`shared_logins`). Of a login `id`, `host`,
+         * `username`, `password`, `notes` and `owner_code` are carried; of a
+         * note its `id`, title and text; of a card, ID, Wi-Fi network or SSH
+         * key its `id` and `item`; of a file its `id` and `file` (with the
+         * key). Everything else is blank. Opened, every entry has `quick`
+         * true: give them as they are to `QuickStore.rebuild` and
+         * `quick_find_in_entries`, which keep a file's key only for entries
+         * like these, and never to a vault log.
          */logins: [Entry], 
         /**
          * `VaultLog.version()` of the owner's copy it was made from (0: an
@@ -9402,7 +9519,8 @@ public func FfiConverterTypeSharedMember_lift(_ buf: RustBuffer) throws -> Share
  */
 public struct SharedState: Equatable, Hashable {
     /**
-     * Share every login, now and later, whatever `ids` says.
+     * Share every login, now and later, whatever `ids` says: the switch
+     * for the kind "login" (`share_kinds()`).
      */
     public var all: Bool
     /**
@@ -9416,7 +9534,7 @@ public struct SharedState: Equatable, Hashable {
     /**
      * The record this state was read from. Not for the app to read or
      * change: copy the state from `VaultContents.shared`, change `all`,
-     * `codes`, `ids` or `members`, and give it to `shared_entry`, which works out
+     * `kinds`, `ids` or `members`, and give it to `shared_entry`, which works out
      * from this what changed. Empty for a vault that never shared.
      */
     public var base: String
@@ -9426,12 +9544,21 @@ public struct SharedState: Equatable, Hashable {
      * Last, so positional constructors keep working.
      */
     public var codes: Bool
+    /**
+     * The kinds shared whole, now and later, whatever `ids` says: any of
+     * "note", "card", "identity", "wifi", "ssh", "file" (`share_kinds()`
+     * but "login", whose switch is `all`). Any order; a kind this version
+     * does not know is kept and shares nothing. Empty on a vault that
+     * never switched one on.
+     */
+    public var kinds: [String]
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
     public init(
         /**
-         * Share every login, now and later, whatever `ids` says.
+         * Share every login, now and later, whatever `ids` says: the switch
+         * for the kind "login" (`share_kinds()`).
          */all: Bool, 
         /**
          * Ids of the entries marked as shared. May name entries that do not
@@ -9440,14 +9567,21 @@ public struct SharedState: Equatable, Hashable {
         /**
          * The record this state was read from. Not for the app to read or
          * change: copy the state from `VaultContents.shared`, change `all`,
-         * `codes`, `ids` or `members`, and give it to `shared_entry`, which works out
+         * `kinds`, `ids` or `members`, and give it to `shared_entry`, which works out
          * from this what changed. Empty for a vault that never shared.
          */base: String = "", 
         /**
          * The old "Share 2FA codes" switch, kept so records still read. It no
          * longer does anything: members never get codes (`shared_logins`).
          * Last, so positional constructors keep working.
-         */codes: Bool = true) {
+         */codes: Bool = true, 
+        /**
+         * The kinds shared whole, now and later, whatever `ids` says: any of
+         * "note", "card", "identity", "wifi", "ssh", "file" (`share_kinds()`
+         * but "login", whose switch is `all`). Any order; a kind this version
+         * does not know is kept and shares nothing. Empty on a vault that
+         * never switched one on.
+         */kinds: [String] = []) {
         self.all = all
         self.ids = ids
         self.members = members
@@ -9455,6 +9589,7 @@ public struct SharedState: Equatable, Hashable {
         self.updatedAt = updatedAt
         self.base = base
         self.codes = codes
+        self.kinds = kinds
     }
 
     
@@ -9479,7 +9614,8 @@ public struct FfiConverterTypeSharedState: FfiConverterRustBuffer {
                 createdAt: FfiConverterUInt64.read(from: &buf), 
                 updatedAt: FfiConverterUInt64.read(from: &buf), 
                 base: FfiConverterString.read(from: &buf), 
-                codes: FfiConverterBool.read(from: &buf)
+                codes: FfiConverterBool.read(from: &buf), 
+                kinds: FfiConverterSequenceString.read(from: &buf)
         )
     }
 
@@ -9491,6 +9627,7 @@ public struct FfiConverterTypeSharedState: FfiConverterRustBuffer {
         FfiConverterUInt64.write(value.updatedAt, into: &buf)
         FfiConverterString.write(value.base, into: &buf)
         FfiConverterBool.write(value.codes, into: &buf)
+        FfiConverterSequenceString.write(value.kinds, into: &buf)
     }
 }
 
@@ -12050,6 +12187,31 @@ fileprivate struct FfiConverterSequenceTypeRecentUse: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeShareKind: FfiConverterRustBuffer {
+    typealias SwiftType = [ShareKind]
+
+    public static func write(_ value: [ShareKind], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeShareKind.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ShareKind] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ShareKind]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeShareKind.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeShareStatus: FfiConverterRustBuffer {
     typealias SwiftType = [ShareStatus]
 
@@ -13498,6 +13660,18 @@ public func secondFactorMethods() -> [String]  {
 })
 }
 /**
+ * The kinds of entry that can be shared, in the Sharing pane's order:
+ * logins, then notes, cards, IDs, Wi-Fi and SSH keys (named as
+ * `item_kinds()` names them), then files.
+ */
+public func shareKinds() -> [ShareKind]  {
+    return try!  FfiConverterSequenceTypeShareKind.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_share_kinds(uniffiCallStatus
+    )
+})
+}
+/**
  * The record that stores `status` in the vault: save it like any edited
  * entry (seal with a newer `updated_at`, add, reconcile).
  */
@@ -13510,10 +13684,43 @@ public func shareStatusEntry(status: ShareStatus)throws  -> Entry  {
 })
 }
 /**
+ * For every entry that can be shared, its share kind by entry id: "login",
+ * "note", "card", "identity", "wifi", "ssh" or "file" (`share_kinds()`).
+ * An entry that is not in the answer can never be shared, so it gets no
+ * Share control and counts in no kind: a deleted or retired entry, a login
+ * without a password (a passkey or a one-time code alone), an item of a
+ * kind this version does not know, and a file that is a photo of a card or
+ * an ID (named in an item's photos). Give it the vault's entries
+ * (`VaultContents.entries`): a photo is known only from its item.
+ */
+public func shareableKinds(entries: [Entry]) -> [String: String]  {
+    return try!  FfiConverterDictionaryStringString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_shareable_kinds(
+        FfiConverterSequenceTypeEntry.lower(entries),uniffiCallStatus
+    )
+})
+}
+/**
+ * The blob ids of the files members are given (`shared_logins`), sorted,
+ * each once. The only blobs an owner device may give a member, and only
+ * while unlocked (APP-PROTOCOL.md "Sharing", "Files for a member").
+ */
+public func sharedBlobs(state: SharedState, entries: [Entry]) -> [String]  {
+    return try!  FfiConverterSequenceString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_shared_blobs(
+        FfiConverterTypeSharedState_lower(state),
+        FfiConverterSequenceTypeEntry.lower(entries),uniffiCallStatus
+    )
+})
+}
+/**
  * A fingerprint of exactly what members are given: it changes when a
- * shared login is added, removed or changed, and at no other time. Compare
+ * shared entry is added, removed or changed, and at no other time. Compare
  * it with `SharedMember.synced` to say whether a member is up to date.
- * 64 lowercase hex characters.
+ * 64 lowercase hex characters. A vault that shares only logins and notes
+ * has the digest it had before the other kinds could be shared.
  */
 public func sharedDigest(state: SharedState, entries: [Entry]) -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
@@ -13533,7 +13740,7 @@ public func sharedDigest(state: SharedState, entries: [Entry]) -> String  {
  * Only what differs from the state as it was read is recorded as changed,
  * at `updated_at`. When another of the owner's devices changed the record
  * at the same time, `reconcile` keeps both changes: the later one wins
- * for each login mark, each member and `all`.
+ * for each entry's mark, each kind, each member and `all`.
  */
 public func sharedEntry(state: SharedState)throws  -> Entry  {
     return try  FfiConverterTypeEntry_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
@@ -13544,11 +13751,24 @@ public func sharedEntry(state: SharedState)throws  -> Entry  {
 })
 }
 /**
- * What goes to members: every login when `state.all`, otherwise those in
- * `state.ids`, and the secure notes in `state.ids` (shared one by one,
- * never by `all`). Never a file or another item (card, ID, ...), never a
- * login without a password, and never a one-time code. A note goes as its
- * title and text only. Sorted by id. Every platform must use this.
+ * What goes to members (SPEC.md 6.11), sorted by id. An entry goes when it
+ * is in `state.ids` or its kind is shared whole (`state.all` for logins,
+ * `state.kinds` for the rest), as:
+ *
+ * - a login (never one without a password): site, username, password and
+ * notes; never a one-time code (`owner_code` says it has one), the login
+ * page or the password history;
+ * - a secure note: its title and text only;
+ * - a card: `item` with its title and only `cardholder`, `number` and
+ * `expiry`. Never the CVV or the PIN;
+ * - an ID, a Wi-Fi network, an SSH key: `item` with its title and only the
+ * fields a locked Get shows (an SSH key is its public key only);
+ * - a file: `file` with its label, name, type, size, blob id and key, and
+ * nothing else. Never a photo of a card or an ID.
+ *
+ * An item goes without its entry's notes (a note's text is its notes), its
+ * folder and its photos. Nothing deleted goes, and no retired item or
+ * file. Every platform must use this.
  */
 public func sharedLogins(state: SharedState, entries: [Entry]) -> [Entry]  {
     return try!  FfiConverterSequenceTypeEntry.lift(try! rustCall() {
@@ -14263,16 +14483,25 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_second_factor_methods() != 63372) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_func_share_kinds() != 53935) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_func_share_status_entry() != 28987) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_func_shared_digest() != 43467) {
+    if (uniffi_vulti_ffi_checksum_func_shareable_kinds() != 4412) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_func_shared_entry() != 37330) {
+    if (uniffi_vulti_ffi_checksum_func_shared_blobs() != 54006) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_func_shared_logins() != 38137) {
+    if (uniffi_vulti_ffi_checksum_func_shared_digest() != 59434) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_shared_entry() != 46953) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_shared_logins() != 40908) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_spare_key_id() != 37785) {

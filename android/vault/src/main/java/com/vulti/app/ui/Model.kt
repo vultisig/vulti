@@ -71,12 +71,16 @@ data class UiState(
     val usedBefore: Map<String, Long> = emptyMap(),
     /** The filter pill is on "decoy": the list shows only what is in the decoy. */
     val decoyOnly: Boolean = false,
-    /** Ids of the logins other people get (APP-UI.md "Sharing"): the "shared" row label, the switch, the filter. */
+    /** Ids of what other people get, of any kind (APP-UI.md "Sharing"): the "shared" row label, the switch, the filter. */
     val sharedIds: Set<String> = emptySet(),
     /** The filter pill is on "shared". Never together with [decoyOnly]. */
     val sharedOnly: Boolean = false,
-    /** "Share all logins" is on: every login is shared and the per-item controls are disabled. */
-    val shareAll: Boolean = false,
+    /**
+     * The Sharing pane's kinds, switches and counts, and which entries can be
+     * shared at all. While an entry's kind is switched on it is shared anyway
+     * and its own controls are disabled.
+     */
+    val sharing: com.vulti.engine.Sharing.View = com.vulti.engine.Sharing.View(emptyMap(), emptySet(), null),
     /** "Shared with" (the shared filter and Settings), each with its `lastSeen` and `synced`. */
     val members: List<SharedMember> = emptyList(),
     /** `sharedDigest` of what members get now: compared with each member's `synced` for its status. */
@@ -200,6 +204,10 @@ interface Actions {
     fun openEdit(id: String?)
     fun openPending()
     fun openSettings()
+    /** Settings, Sharing: its own pane. */
+    fun openSharing() {}
+    /** The Sharing pane, a kind's row: that kind's list. */
+    fun openSharingKind(kind: String) {}
     /** Settings, Activity. */
     fun openActivity() {}
     /** Settings, Backup and export. */
@@ -255,6 +263,12 @@ interface Actions {
     fun openFile(id: String)
     /** The system "save as" dialog, prefilled with the file's name. */
     fun exportFile(id: String)
+    /** A file shared with this device, found by a locked Get: its blob is here, so Open and Save… work. */
+    fun sharedFileHere(ref: uniffi.vulti_ffi.FileRef): Boolean = false
+    /** Open on a shared file: shown inside Vulti, with no unlock. [note]: one line when it cannot be ("No preview. Use Export"). */
+    fun openSharedFile(ref: uniffi.vulti_ffi.FileRef, note: (String) -> Unit) {}
+    /** Save… on a shared file: the "save as" dialog, as a file's Export. */
+    fun exportSharedFile(ref: uniffi.vulti_ffi.FileRef) {}
     fun delete(id: String)
     fun resolve(p: PendingSave, r: SaveResolution)
     fun lock()
@@ -284,9 +298,12 @@ interface Actions {
     fun setSharedOnly(on: Boolean) {}
     /** The pill's "with me" segment (true), or back to the vault (false). */
     fun setWithMeOnly(on: Boolean) {}
-    /** Share / Stop sharing on a login's row; the "Shared" switch on its detail. No confirmation. */
+    /** Share / Stop sharing on an entry's row; the "Shared" switch on its detail. No confirmation. */
     fun setShared(id: String, on: Boolean) {}
-    fun setShareAll(on: Boolean) {}
+    /** A kind's switch in the Sharing pane ("login" is Logins). */
+    fun setShareKind(kind: String, on: Boolean) {}
+    /** The pane's Everything switch. */
+    fun setShareEverything(on: Boolean) {}
     /** Remove from "Shared with", after its confirmation. */
     fun removeMember(id: String) {}
     /** "Share with a phone": the share QR. */

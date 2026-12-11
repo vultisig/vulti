@@ -1,16 +1,19 @@
 // The `share` session (docs/APP-PROTOCOL.md "Phones: the `share` session"):
 // the owner's unlocked device hosts a QR that is exactly
 // `SessionInitiator(.share).qr()`; another person's phone scans it to join,
-// to get the current shared logins, and to deliver its saves.
+// to get what is shared now (the shared files' blobs after the package, on
+// the same session), and to deliver its saves.
 import Foundation
 
 /// Share host: where the other phone has got to, for the picture on the
 /// owner's device. `receiving` false: its user confirms there; true: it
 /// locks each site to its key, `done` of `total` (`share_progress`).
+/// `files`: the shared files follow, `done` of the `total` it asked for.
 struct ShareSending: Equatable, Sendable {
     enum End: Equatable, Sendable { case running, done, failed }
     var name: String
     var receiving = false
+    var files = false
     var done = 0
     var total = 0
     var end: End = .running
@@ -96,12 +99,37 @@ enum ShareHost {
             let held = joined ? 0 : min((hello["seq"] as? NSNumber)?.uint64Value ?? 0, VaultOps.now() + 3600)
             progress(ShareSending(name: member.name))
             let sealed = try await device.session.sealShare(for: member, from: from, after: held)
-            try ch.send(["t": "share_package", "package": Wire.b64(sealed.bytes)])
-            // A guest may ask its user only now (Android). Each share_progress
-            // gives a big share the whole wait again.
+            try ch.send(["t": "share_package", "package": Wire.b64(sealed.bytes), "blobs": sealed.blobs])
+            // The shared files' blobs it asks for: only those shared now, only
+            // while unlocked; anything else gets `blob_none`.
+            let moved = Box<Date>(), asked = Box<Int>(), answered = Box<Int>()
+            let shownName = member.name
+            let pieces = BlobPieces(channel: ch, read: { device.sharedBlob($0) }, store: { _, _ in }, sent: { done in
+                moved.value = Date()
+                guard done else { return }
+                let n = (answered.value ?? 0) + 1
+                answered.value = n
+                progress(ShareSending(name: shownName, receiving: true, files: true, done: n, total: max(asked.value ?? 0, n)))
+            })
+            defer { pieces.stop() }
+            // A guest may ask its user only now (Android). Each share_progress,
+            // each blob_want and each piece sent gives the whole wait again.
             while true {
-                let m = try await withTimeout(120) { try await ch.next { ["share_done", "share_progress"].contains($0.t) } }
+                let m: JSON
+                do {
+                    m = try await withTimeout(120) {
+                        try await ch.next { ["share_done", "share_progress", "blob_want"].contains($0.t) }
+                    }
+                } catch ProtocolError.timeout {
+                    if let at = moved.value, Date().timeIntervalSince(at) < 120 { continue }
+                    throw ProtocolError.timeout
+                }
                 if m.t == "share_done" { break }
+                if m.t == "blob_want" {
+                    asked.value = (asked.value ?? 0) + ((m["ids"] as? [Any])?.count ?? 0)
+                    _ = await pieces.handle(m)
+                    continue
+                }
                 guard let total = (m["total"] as? NSNumber)?.intValue, (0...1_000_000).contains(total),
                       let n = (m["done"] as? NSNumber)?.intValue else { continue }
                 progress(ShareSending(name: member.name, receiving: true, done: min(max(n, 0), total), total: total))
@@ -135,12 +163,15 @@ enum ShareGuest {
     /// Answers a scanned share QR (the whole text). `key` is the quick
     /// device key under the scan's one approval (`grant`), which also covers
     /// the quick-store rebuild. What it takes goes in `main.member`, beside
-    /// any vault of the device's own. Throws `ShareError.ownVault` for this
+    /// any vault of the device's own; the shared files' blobs in `blobs`
+    /// (this device's `member/blobs/`), `files` saying how many of those it
+    /// asked for have been answered. Throws `ShareError.ownVault` for this
     /// device's own vault, `.denied` when the owner chose Don't, and
     /// `.removed` (after leaving) when the owner no longer shares with it.
     static func run(qr: String, identity: IdentityKeyProvider, name: String, locator: HostLocator,
                     main: SharedContainer, quick: QuickTier, key: DeviceKeyProvider, ownKey: Data,
-                    grant: AuthGrant,
+                    grant: AuthGrant, blobs: BlobStore? = nil,
+                    files: @escaping @Sendable (_ done: Int, _ total: Int) -> Void = { _, _ in },
                     reapprove: (@Sendable () async throws -> (DeviceKeyProvider, AuthGrant))? = nil) async throws -> Outcome {
         let info = try readOffer(qr: qr)
         guard info.purpose == .share else { throw ProtocolError.unexpected("not a share QR") }
@@ -169,7 +200,7 @@ enum ShareGuest {
             case "share_removed":
                 ch.close()
                 if membership != nil {
-                    member.leave()
+                    member.leave(blobs: blobs)
                     await quick.eraseShared()
                 }
                 throw ShareError.removed
@@ -198,19 +229,24 @@ enum ShareGuest {
             let moving = membership.map { ShareOps.mark(package.vault) != $0.mark } ?? false
             if let a = try MemberOps.check(package, sealed: sealed, current: moving ? nil : membership, ownKey: ownKey, owner: nil) {
                 if moving {
-                    member.leave()
+                    member.leave(blobs: blobs)
                     await quick.eraseShared()
                 }
                 // The owner's device draws the bar (share_progress): the start and the end here.
                 let total = QuickTier.quickSites(a.entries)
                 try? ch.send(["t": "share_progress", "done": 0, "total": total])
-                try await MemberOps.accept(a, member: member, quick: quick, grant: useGrant)
+                try await MemberOps.accept(a, member: member, quick: quick, grant: useGrant, blobs: blobs)
                 try? ch.send(["t": "share_progress", "done": total, "total": total])
             }
             // The host took them in before it sent the package (not when moving: it ignored them).
             if !moving { member.removeItems(queued.map(\.url)) }
             // The share code's tailcat address: automatic sync dials it from any network.
             member.rememberMemberTc(locator.tailcat?.address, identity: info.identity)
+            // Then the shared files' blobs this device does not hold yet. A
+            // host from before this sends no `blobs`: nothing is asked for.
+            if let blobs, let ids = reply["blobs"] as? [Any] {
+                await fetch(ids.compactMap { $0 as? String }, ch, member: member, into: blobs, progress: files)
+            }
             try ch.send(["t": "share_done"])
             ch.closeSoon()
             return membership == nil || moving ? .shared(from: package.from) : .updated(from: package.from)
@@ -218,6 +254,35 @@ enum ShareGuest {
             if let e = error as? ShareError, e == .denied || e == .removed || e == .ownVault { throw error }
             ch.fail(error.reason)
             throw error
+        }
+    }
+
+    /// Asks the host for the blobs of `ids` that are not in `blobs` yet and
+    /// waits until each has arrived whole, failed its check or been
+    /// answered `blob_none`. A blob is kept only if it was asked for here,
+    /// came without a gap, is at most `maxBlobSize()` and matches its id
+    /// (`BlobPieces`). One that does not come is asked for at a later
+    /// session: it never fails the share.
+    private static func fetch(_ ids: [String], _ ch: SecureChannel, member: SharedContainer, into blobs: BlobStore,
+                              progress: @escaping @Sendable (Int, Int) -> Void) async {
+        MemberOps.prune(member: member, blobs: blobs)
+        // At most 4096 from one host: more than a package can name.
+        let want = blobs.missing(Array(Set(ids.prefix(4096).filter { isFileBlobId(id: $0) })).sorted())
+        guard !want.isEmpty else { return }
+        let pieces = BlobPieces(channel: ch, read: { _ in nil }, store: { blob, id in
+            do { try blobs.write(id, blob) } catch { Log.net("share: blob: \(error)") }
+        })
+        defer { pieces.stop() }
+        progress(0, want.count)
+        pieces.want(want)
+        do {
+            while pieces.waiting > 0 {
+                let m = try await withTimeout(120) { try await ch.next { ["blob", "blob_none"].contains($0.t) } }
+                _ = await pieces.handle(m)
+                progress(want.count - pieces.waiting, want.count)
+            }
+        } catch {
+            Log.net("share: files: \(error)")
         }
     }
 }

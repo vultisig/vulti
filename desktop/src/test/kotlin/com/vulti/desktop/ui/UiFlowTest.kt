@@ -11,6 +11,8 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -212,11 +214,83 @@ class UiFlowTest {
     }
 
     @Test
-    fun sharedSwitchIsOffWhileShareAll() = uiTest(Fixtures.unlocked(screen = Screen.Detail("a3")).copy(shareAll = true)) { fake ->
+    fun sharedSwitchIsOffWhileItsKindIsOn() = uiTest(Fixtures.withKinds(Fixtures.unlocked(screen = Screen.Detail("a3")), listOf("login"))) { fake ->
+        onNodeWithTag("shared").assertIsSelected().assertIsNotEnabled()
         onNodeWithTag("shared").performClick()
         onNodeWithTag("decoy").performClick()
         assertTrue(fake.calls.none { it.startsWith("setShared") }, fake.calls.toString())
         assertTrue("setInDecoy:a3:true" in fake.calls, fake.calls.toString())
+    }
+
+    /** A file has the "Shared" switch too; a login with only a one-time code cannot be shared and has none. */
+    @Test
+    fun sharedSwitchOnAFileAndNoneOnACodeOnlyLogin() {
+        uiTest(Fixtures.unlocked(screen = Screen.Detail("f1"))) { fake ->
+            onNodeWithTag("shared").assertIsNotSelected().performClick()
+            assertTrue("setShared:f1:true" in fake.calls, fake.calls.toString())
+        }
+        uiTest(Fixtures.unlocked(screen = Screen.Detail("a6"))) { _ ->
+            onAllNodesWithTag("shared").assertCountEquals(0)
+            onNodeWithTag("decoy").assertExists()
+        }
+    }
+
+    /** Settings has one Sharing row with its line; it opens the pane. */
+    @Test
+    fun settingsSharingRowOpensThePane() = uiTest(Fixtures.unlocked(screen = Screen.Settings), height = 2400) { fake ->
+        onNodeWithTag("sharing").assert(hasText("3 people · 2 shared", substring = true))
+        onAllNodesWithTag("shareAll").assertCountEquals(0)
+        onNodeWithTag("sharing").performClick()
+        assertTrue("openSharing" in fake.calls, fake.calls.toString())
+    }
+
+    /** The Sharing pane: Everything, a row per kind with its count and switch; the row opens the kind's list. */
+    @Test
+    fun sharingPaneSwitches() {
+        uiTest(Fixtures.unlocked(screen = Screen.SharingPane), height = 2400) { fake ->
+            onNodeWithText("What they get").assertExists()
+            onNodeWithTag("shareEverything").assertIsNotSelected()
+            // Five logins can be shared (a6 has only a one-time code), two are; both files can, none is.
+            onNodeWithTag("shareKind-login").assert(hasText("Logins")).assert(hasText("2 of 5 shared"))
+            onNodeWithTag("shareKind-file").assert(hasText("Files")).assert(hasText("0 of 2 shared"))
+            onNodeWithTag("shareKind-card").assert(hasText("Cards")).assert(hasText("None yet"))
+            for (k in listOf("login", "note", "card", "identity", "wifi", "ssh", "file")) onNodeWithTag("shareSwitch-$k", useUnmergedTree = true).assertIsOff()
+            onNodeWithTag("shareSwitch-file", useUnmergedTree = true).performClick()
+            onNodeWithTag("shareKind-login").performClick()
+            onNodeWithTag("shareEverything").performClick()
+            assertEquals(listOf("setShareKind:file:true", "openSharingKind:login", "setShareEverything:true"), fake.calls)
+            com.vulti.desktop.core.SHARING_LINES.forEach { onNodeWithText(it).assertExists() }
+        }
+        // Logins on: its switch shows on, every login that can be shared counts, Everything stays off.
+        uiTest(Fixtures.withKinds(Fixtures.unlocked(screen = Screen.SharingPane), listOf("login")), height = 2400) { _ ->
+            onNodeWithTag("shareSwitch-login", useUnmergedTree = true).assertIsOn()
+            onNodeWithTag("shareKind-login").assert(hasText("5 of 5 shared"))
+            onNodeWithTag("shareEverything").assertIsNotSelected()
+        }
+        uiTest(Fixtures.withKinds(Fixtures.unlocked(screen = Screen.SharingPane), com.vulti.engine.Sharing.KINDS.map { it.kind }), height = 2400) { fake ->
+            onNodeWithTag("shareEverything").assertIsSelected().performClick()
+            assertEquals(listOf("setShareEverything:false"), fake.calls)
+        }
+    }
+
+    /** A kind's list: a switch per entry, the entry's own "Shared"; all on and disabled while the kind is on. */
+    @Test
+    fun sharingKindList() {
+        uiTest(Fixtures.unlocked(screen = Screen.SharingKind("login"))) { fake ->
+            onNodeWithText("Logins").assertExists()
+            onNodeWithTag("shareOne-a1").assertIsSelected()
+            onNodeWithTag("shareOne-a3").assertIsNotSelected().performClick()
+            onAllNodesWithTag("shareOne-a6").assertCountEquals(0)
+            onAllNodesWithTag("shareOne-f1").assertCountEquals(0)
+            assertEquals(listOf("setShared:a3:true"), fake.calls)
+        }
+        uiTest(Fixtures.withKinds(Fixtures.unlocked(screen = Screen.SharingKind("login")), listOf("login"))) { fake ->
+            onNodeWithText("Turn off Logins to choose one by one").assertExists()
+            onNodeWithTag("shareOne-a3").assertIsSelected().assertIsNotEnabled()
+            onNodeWithTag("shareOne-a3").performClick()
+            assertTrue(fake.calls.isEmpty(), fake.calls.toString())
+        }
+        uiTest(Fixtures.unlocked(screen = Screen.SharingKind("card"))) { _ -> onNodeWithText("None yet").assertExists() }
     }
 
     @Test

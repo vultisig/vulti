@@ -67,7 +67,8 @@ final class Device: @unchecked Sendable {
         self.name = name
         dir = tmp.appendingPathComponent(name)
         store = VaultStore(dir: dir, secrets: MemorySecrets())
-        quick = QuickTier(url: store.quickURL, sharedURL: store.member.quickURL, key: key, auth: auth, packages: store.main)
+        quick = QuickTier(url: store.quickURL, sharedURL: store.member.quickURL, key: key, auth: auth, packages: store.main,
+                          memberBlobs: store.memberBlobs)
     }
     /// What the app does after a user check: the slot for a typed name.
     func slot(_ vault: String) throws -> VaultSlot { try store.slot(name: vault, key: key.provider(AuthGrant(context: nil))) }

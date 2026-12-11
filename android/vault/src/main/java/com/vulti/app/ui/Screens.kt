@@ -188,12 +188,16 @@ fun VultiApp(
                 Screen.VaultList -> VaultList(state, a)
                 is Screen.Detail -> {
                     val e = state.entries.firstOrNull { it.id == s.id }
-                    if (e?.file != null) FileDetail(e, e.file!!.blob in state.held, s.note, state.openDialog == "delete", a, state.usedBefore[e.id] ?: 0L)
-                    else if (e?.item?.kind == "note") NoteScreen(s, e, e.id in state.decoyIds, a, shared = e.id in state.sharedIds)
+                    // The "Shared" switch: for every entry that can be shared; on and disabled while its kind is switched on.
+                    val shared = e?.takeIf { state.sharing.canShare(it.id) }?.let { it.id in state.sharedIds }
+                    val byKind = e != null && state.sharing.byKind(e.id)
+                    if (e?.file != null) FileDetail(e, e.file!!.blob in state.held, s.note, state.openDialog == "delete", a, state.usedBefore[e.id] ?: 0L,
+                        shared = shared, shareAll = byKind)
+                    else if (e?.item?.kind == "note") NoteScreen(s, e, e.id in state.decoyIds, a, shared = shared == true, shareAll = byKind)
                     else if (e?.item != null) ItemDetail(e, e.id in state.decoyIds, state.openDialog == "delete", a, state.usedBefore[e.id] ?: 0L,
-                        photos = presentPhotos(e, state.entries))
+                        photos = presentPhotos(e, state.entries), shared = shared, shareAll = byKind)
                     else EntryDetail(e, e?.let { it.id in state.decoyIds }, state.openDialog == "delete", a,
-                        shared = e?.let { it.id in state.sharedIds }, shareAll = state.shareAll,
+                        shared = shared, shareAll = byKind,
                         decoyFixed = state.decoyRetired && e != null && e.retiredAt != 0uL,
                         health = e?.let { x -> state.health?.logins?.firstOrNull { it.id == x.id } },
                         usedBefore = e?.let { state.usedBefore[it.id] } ?: 0L)
@@ -209,12 +213,14 @@ fun VultiApp(
                     else EntryForm(s, old, locked = false, s.site, s.username, s.password, a, scanTotp)
                 }
                 is Screen.AddFile -> FileForm(s, null, s.name, s.size, s.tooLarge, a)
-                is Screen.Preview -> PreviewScreen(state.entries.firstOrNull { it.id == s.id }, state.preview, a)
+                is Screen.Preview -> PreviewScreen(state.entries.firstOrNull { it.id == s.id }, state.preview, a, s.title)
                 Screen.Camera -> CameraScreen(a, takePhoto)
                 Screen.Pending -> PendingList(state.pending, state.entries, a)
                 is Screen.Site -> SitePage(s.host, state, a)
                 is Screen.AddCode -> AddCodeScreen(s.totp, state.entries, a)
                 Screen.SettingsPage -> SettingsScreen(state, a)
+                Screen.SharingPage -> SharingPane(state, a)
+                is Screen.SharingKind -> SharingKindList(s.kind, state, a)
                 Screen.Health -> HealthScreen(state, a)
                 Screen.ExportKey -> ExportKeyScreen(state.minPassphrase, a)
                 Screen.SaveKey -> ExportKeyScreen(state.minPassphrase, a, setup = true, one = state.oneStep != null,
@@ -248,6 +254,7 @@ private fun screenKey(s: Screen): Any = when (s) {
     is Screen.Detail -> "detail:${s.id}"
     is Screen.Edit -> "edit:${s.id}:${s.kind}"
     is Screen.HelpPage -> "help:${s.kind}:${s.topic}"
+    is Screen.SharingKind -> "sharing:${s.kind}"
     else -> s::class
 }
 
@@ -614,7 +621,7 @@ private fun SharingScreen(s: Screen.Sharing, a: Actions) = CenteredPage {
     if (s.sending) {
         val them = owner ?: "their phone"
         Guide(s.line ?: when (s.progress.step) {
-            com.vulti.engine.ShareProgress.Step.RECEIVING -> "Sending to $them"
+            com.vulti.engine.ShareProgress.Step.RECEIVING -> if (s.progress.files) "Sending files to $them" else "Sending to $them"
             else -> "Confirm on $them"
         })
         if (s.end == ShareEnd.RUNNING) CancelButton { a.cancel() } else Primary("Done", { a.home() })
@@ -623,7 +630,7 @@ private fun SharingScreen(s: Screen.Sharing, a: Actions) = CenteredPage {
     Guide(s.line ?: when (s.progress.step) {
         com.vulti.engine.ShareProgress.Step.FINDING -> "Finding ${owner ?: "their device"}"
         com.vulti.engine.ShareProgress.Step.WAITING -> "Tap Share on ${owner ?: "their device"}"
-        com.vulti.engine.ShareProgress.Step.RECEIVING -> "Getting shared logins"
+        com.vulti.engine.ShareProgress.Step.RECEIVING -> if (s.progress.files) "Receiving files" else "Getting shared logins"
     })
     when (s.end) {
         ShareEnd.RUNNING -> CancelButton { a.cancel() }
@@ -1047,7 +1054,9 @@ private fun spacedCode(c: String) = if (c.length == 6) "${c.take(3)} ${c.drop(3)
 private fun FoundCard(c: FoundLogin, a: Actions) {
     val fileName = c.file
     if (fileName != null) {
-        FileCard(c.site, fileName) { a.startUnlock() }
+        // A file someone shared with this device comes with its key: Open and Save… in place of "Unlock to open".
+        val ref = c.fileRef
+        if (c.shared && ref != null) SharedFileCard(c, ref, a) else FileCard(c.site, fileName) { a.startUnlock() }
         return
     }
     // A copy from it counts as a use (APP-UI.md "Locked home"): logins of this device's own vault.
@@ -1115,6 +1124,8 @@ private fun PaymentCard(c: FoundLogin, card: uniffi.vulti_ffi.FoundCard, a: Acti
             Text(c.site, Modifier.padding(start = 8.dp).weight(1f, fill = false),
                 style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
             if (c.recent) RecentMark(Modifier.padding(start = 6.dp))
+            // A card someone shared with this device: view only, and no CVV row (it has no piece of it).
+            if (c.shared) Box(Modifier.padding(start = 8.dp)) { SharedLabel() }
         }
         if (card.holder.isNotEmpty()) {
             ValueRow("Cardholder", card.holder, secret = false, a)
@@ -1149,7 +1160,7 @@ private fun FoundItemCard(c: FoundLogin, item: uniffi.vulti_ffi.FoundItem, a: Ac
             Text(c.site, Modifier.padding(start = 8.dp).weight(1f, fill = false),
                 style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
             if (c.recent) RecentMark(Modifier.padding(start = 6.dp))
-            // A note someone shared with this device (SPEC.md 6.11): an Edit goes to them.
+            // Shared with this device (SPEC.md 6.11): a note's Edit goes to its owner; the other items are view only.
             if (c.shared) Box(Modifier.padding(start = 8.dp)) { SharedLabel() }
             Spacer(Modifier.weight(1f))
             if (c.shared && item.kind == "note" && c.id.isNotEmpty()) {
@@ -1165,7 +1176,8 @@ private fun FoundItemCard(c: FoundLogin, item: uniffi.vulti_ffi.FoundItem, a: Ac
             if (rows.isNotEmpty()) RowDivider()
             ValueRow(if (item.kind == "note") "Note" else "Notes", c.notes, secret = false, a)
         }
-        if (item.kind == "ssh") {
+        // A shared SSH key is its public key only: this device has no vault to unlock for the rest.
+        if (item.kind == "ssh" && !c.shared) {
             if (rows.isNotEmpty()) RowDivider()
             Column(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 10.dp)) {
                 Text("Private key", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1300,6 +1312,48 @@ private fun FoundCard(logins: List<FoundLogin>, shown: List<Int>, sites: Boolean
                 }
                 Icon(Icons.Chevron, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        }
+    }
+}
+
+/**
+ * A file someone shared with this device (APP-UI.md "Sharing", "A shared
+ * file"): its label with the "shared" pill, the file name, its type and
+ * size, and Open and Save…, with no unlock and no Edit. Until the file
+ * itself has arrived both are disabled under "Not on this device yet"; the
+ * line and the buttons change by themselves when it does.
+ */
+@Composable
+private fun SharedFileCard(c: FoundLogin, ref: uniffi.vulti_ffi.FileRef, a: Actions) {
+    var here by remember(ref.blob) { mutableStateOf(a.sharedFileHere(ref)) }
+    if (!here) LaunchedEffect(ref.blob) {
+        while (!here) { kotlinx.coroutines.delay(1_000); here = a.sharedFileHere(ref) }
+    }
+    var note by remember(ref.blob) { mutableStateOf<String?>(null) }
+    Card(Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures { } },
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        Row(Modifier.padding(start = Gutter, end = Gutter, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(c.site, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            Box(Modifier.padding(start = 8.dp)) { SharedLabel() }
+        }
+        Row(Modifier.padding(horizontal = Gutter, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.File, contentDescription = null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(10.dp))
+            Column {
+                Text(ref.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+                Text(com.vulti.engine.fileLine(ref), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        (if (here) note else "Not on this device yet. It arrives when ${a.sharedByName().ifEmpty { "the owner" }} has Vulti open")?.let {
+            Text(it, Modifier.padding(start = Gutter, end = Gutter, bottom = 10.dp),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        RowDivider()
+        Row(Modifier.fillMaxWidth()) {
+            TextButton(onClick = { note = null; a.openSharedFile(ref) { note = it } }, enabled = here,
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Open", style = MaterialTheme.typography.titleSmall) }
+            TextButton(onClick = { a.exportSharedFile(ref) }, enabled = here,
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Save…", style = MaterialTheme.typography.titleSmall) }
         }
     }
 }

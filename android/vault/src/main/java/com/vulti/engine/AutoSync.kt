@@ -1648,6 +1648,8 @@ class AutoSync(
      * then (`share_held`).
      */
     private inner class LockedMemberHost(ch: Channel, q: LinkedBlockingQueue<Any>, val member: KeptMember) : Conn(ch, q) {
+        /** A locked owner device never gives a member a blob: each id of a `blob_want` gets `blob_none`. */
+        override val pipe = BlobPipe(::send, { null }, { _, _ -> })
         /** The member's asks for a code this session holds: it stays open until they are answered (SPEC.md 6.30). */
         private var holding: List<String> = emptyList()
         private var name = "a member"
@@ -1896,6 +1898,11 @@ class AutoSync(
         /** The digest of the package sent and not yet confirmed by `share_done`. */
         /** The digest and version of the package sent and not yet answered. */
         private var pending: Pair<String, Long>? = null
+        /**
+         * "Files for a member": a blob only for a member this session knows, only while unlocked and
+         * only if it is in `sharedBlobs` now ([VaultSession.memberBlob]); `blob_none` for anything else.
+         */
+        override val pipe = BlobPipe(::send, { id -> if (member == null) null else session.memberBlob(id) }, { _, _ -> })
         private val vl = object : VaultSession.Listener {
             override fun onContents(contents: VaultContents) { changed() }
         }
@@ -1939,7 +1946,8 @@ class AutoSync(
         private fun sendShare(after: Long) {
             val mem = member ?: return
             val sealed = session.sealShare(mem, myName, after, ownKey())
-            send(mapOf("t" to "share_package", "package" to B64.encode(sealed.bytes), "version" to sealed.version, "seq" to sealed.seq))
+            send(mapOf("t" to "share_package", "package" to B64.encode(sealed.bytes), "version" to sealed.version, "seq" to sealed.seq,
+                "blobs" to sealed.blobs))
             lastDigest = sealed.digest
             lastSeq = sealed.seq
             pending = sealed.digest to sealed.version
@@ -2271,6 +2279,17 @@ class AutoSync(
      */
     private inner class MemberGuest(ch: Channel, q: LinkedBlockingQueue<Any>, val m: Membership, val unlocked: Boolean, val host: ByteArray) : Conn(ch, q) {
         private var sentIds: List<String>? = null
+        /** `share_done`s owed: each goes once the blobs asked for are settled. */
+        private var owed = 0
+        /** The shared files' blobs, into `member/blobs/`; this side never gives one. */
+        override val pipe = BlobPipe(::send, { null }, { id, b ->
+            if (vaults.isMember() && vaults.memberBlobs.write(id, b)) listener.onMemberUpdated(System.currentTimeMillis())
+        }, ::settle)
+
+        private fun settle() {
+            while (owed > 0) { owed--; send(mapOf("t" to "share_done")) }
+        }
+
         /** A locked owner device holds these asks of ours: the session stays open while one is still asking. */
         @Volatile private var held: List<String> = emptyList()
 
@@ -2339,7 +2358,10 @@ class AutoSync(
                     vaults.storeWaitingShare(msg.bytes("package"), number(msg["version"]), number(msg["seq"]))
                     sentIds?.let { vaults.removeInbox(it) }
                     sentIds = null
-                    send(mapOf("t" to "share_done"))
+                    // Its blobs not held yet, whether or not the package was stored; `share_done` once they are settled.
+                    owed++
+                    pipe.want(strings(msg["blobs"]).take(4096).distinct().filter { !vaults.memberBlobs.has(it) })
+                    if (!pipe.waiting) settle()
                     listener.onMemberUpdated(System.currentTimeMillis())
                 }
                 else -> {}

@@ -584,7 +584,15 @@ final class UnlockedDevice: @unchecked Sendable {
     // MARK: sharing
 
     func setShared(_ id: String, _ on: Bool) async throws { try await session.setShared(id, on) }
-    func setShareAll(_ on: Bool) async throws { try await session.setShareAll(on) }
+    func setShareKind(_ kind: String, _ on: Bool) async throws { try await session.setShareKind(kind, on) }
+    func setShareEverything(_ on: Bool) async throws { try await session.setShareEverything(on) }
+    /// A blob for a member, who is given only the shared files' blobs
+    /// (`sharedBlobs` of the state and entries now), and only while this
+    /// vault is unlocked ("Files for a member"). nil: `blob_none`.
+    func sharedBlob(_ id: String) -> Data? {
+        guard !isLocked, ShareOps.blobs(state.contents).contains(id) else { return nil }
+        return session.blob(id)
+    }
     @discardableResult func addMember(_ m: SharedMember) async throws -> SharedMember { try await session.addMember(m) }
     func removeMember(_ id: String) async throws { try await session.removeMember(id) }
     @discardableResult func updateMemberKey(_ id: String, _ key: Data) async throws -> SharedMember? {

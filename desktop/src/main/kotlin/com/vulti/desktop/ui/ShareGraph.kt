@@ -49,12 +49,12 @@ import com.vulti.desktop.core.Screen
 import com.vulti.engine.ShareProgress
 import com.vulti.engine.ShareProgress.Step
 
-/** The picture, a line under it ("Confirm on <name>", "Sending to <name>", or how it ended), and Cancel or Done. */
+/** The picture, a line under it ("Confirm on <name>", "Sending to <name>", "Sending files to <name>", or how it ended), and Cancel or Done. */
 @Composable
 fun SharingScreen(s: Screen.Sharing, a: DesktopActions) = CenteredPage {
     ShareSendGraph(s.progress, s.end)
     val them = s.progress.owner ?: "their phone"
-    Guide(s.title ?: if (s.progress.step == Step.RECEIVING) "Sending to $them" else "Confirm on $them")
+    Guide(s.title ?: if (s.progress.step == Step.RECEIVING) (if (s.progress.files) "Sending files to $them" else "Sending to $them") else "Confirm on $them")
     if (s.end == null) Secondary("Cancel", { a.done() }) else Primary("Done", { a.done() })
 }
 

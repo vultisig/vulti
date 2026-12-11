@@ -28,7 +28,8 @@ enum AutoSyncTest {
         let events = Events()
         let key = try! d.key.publicKey()
         let g = AutoSyncGuest(timing: timing, yield: yield, context: {
-            AutoSyncContext(identity: d.identity, name: d.name, main: d.store.main, ownKey: key, unlocked: unlocked)
+            AutoSyncContext(identity: d.identity, name: d.name, main: d.store.main, ownKey: key, unlocked: unlocked,
+                            memberBlobs: d.store.memberBlobs)
         }, events: { events.add($0) })
         return (g, events)
     }
@@ -595,6 +596,42 @@ enum AutoSyncTest {
         check(!sameTaken && m.store.member.pending()!.sealed == held.sealed, "nor does one of the same version and seq")
         check(try await ShareTest.found(m, "auto-live.example").count == 1, "and the member's next Get has it")
 
+        print("-- automatic sync: a shared file")
+        check(m.store.memberBlobs.all.count == 1, "the file shared before came with the share code's session")
+        let autoBytes = FilesTest.randomBytes(600_000)
+        let autoFile = try await owner.addFile(autoBytes, name: "auto.bin", mime: "application/octet-stream", label: "Autofile", notes: "")
+        let autoKept = try await owner.addFile(Data("not shared".utf8), name: "kept.txt", mime: "text/plain", label: "Autokept", notes: "")
+        let autoBlob = autoFile.file!.blob, keptBlob = autoKept.file!.blob
+        let updatesBefore = me.count(.updated)
+        try await owner.setShared(autoFile.id, true)
+        check(await eventually { m.store.memberBlobs.has(autoBlob) },
+              "a file newly shared: its blob comes on the open session (blobs in share_package, blob_want), with no Get")
+        check(await eventually { me.count(.updated) > updatesBefore } && exists(m.store.member.pendingURL)
+              && m.store.memberBlobs.read(autoBlob) == mac.store.blobs.read(autoBlob),
+              "share_done goes once the blob is whole; the package waits, stored and not opened")
+        check(!m.store.memberBlobs.has(keptBlob) && m.store.blobs.all.isEmpty,
+              "a file that is not shared does not come, and nothing goes into the device's own blob store")
+        check(owner.sharedBlob(autoBlob) != nil && owner.sharedBlob(keptBlob) == nil,
+              "the host gives a member only a blob in sharedBlobs (blob_none for one it merely holds)")
+        let autoGot = try await ShareTest.get(m, "autofile")
+        check(autoGot.count == 1 && autoGot[0].shared && autoGot[0].fileRef?.blob == autoBlob
+              && (try? ShareTest.files(m).open(autoGot[0].fileRef!)) == autoBytes,
+              "the member's next Get finds the file and opens it to the same bytes")
+        check(m.store.memberBlobs.all.count == 2, "accepting that package keeps both shared files' blobs")
+        try await owner.setShared(autoFile.id, false)
+        check(await eventually { exists(m.store.member.pendingURL) } && m.store.memberBlobs.has(autoBlob),
+              "no longer shared: a new package waits; the blob stays until a Get opens it")
+        let autoGone = try await ShareTest.get(m, "autofile")
+        check(autoGone.isEmpty && !m.store.memberBlobs.has(autoBlob) && m.store.memberBlobs.all.count == 1,
+              "the Get that opens the package deletes the blob it no longer names")
+        // Accepted where member/blobs cannot be reached (the AutoFill extension): the app drops them after.
+        try m.store.memberBlobs.write(autoBlob, mac.store.blobs.read(autoBlob)!)
+        try JSONSerialization.data(withJSONObject: m.store.memberBlobs.all.filter { $0 != autoBlob })
+            .write(to: m.store.member.keepBlobsURL)
+        MemberOps.prune(member: m.store.member, blobs: m.store.memberBlobs)
+        check(!m.store.memberBlobs.has(autoBlob) && m.store.memberBlobs.all.count == 1 && !exists(m.store.member.keepBlobsURL),
+              "a package accepted by the AutoFill extension: the app drops the blobs it no longer names")
+
         print("-- automatic sync: a member asks for a code")
         let codeEntry = await owner.session.contents.entries.first { $0.host == "auto-code.example" && !$0.deleted }!
         try await owner.setShared(codeEntry.id, true)
@@ -689,6 +726,7 @@ enum AutoSyncTest {
         check(await eventually { me.count(.removed) == 1 && m.store.member.membership() == nil },
               "a removed member gets share_removed and leaves (\"No longer shared\")")
         check(!exists(m.store.member.quickURL), "its shared logins are gone")
+        check(m.store.memberBlobs.all.isEmpty, "and its shared files")
         mg.closeAll()
 
         // The decoy: a real member and a real device keep everything.

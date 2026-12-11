@@ -17,6 +17,7 @@
 //! Remaining leakage: the number of slots (use [`QuickStore::add_decoys`]).
 //! Blob sizes are padded to 256-byte buckets.
 
+use crate::blob::FileRef;
 use crate::error::{Error, Result};
 use crate::group::pk;
 use crate::passkey::Passkey;
@@ -41,6 +42,15 @@ use zeroize::Zeroize;
 pub(crate) fn in_quick(e: &Entry) -> bool {
     e.item.is_none()
         && (!e.password.is_empty() || quick_code(e.totp.as_ref()).is_some() || e.passkey.is_some())
+}
+
+/// An entry a share package opened to (`open_share_package` marks them all
+/// `quick`) that is not a login: a shared card, ID, Wi-Fi network, note, SSH
+/// key or file. In a vault such an entry is never `quick`, so a vault's own
+/// store, and a device package (which carries no file key and no id), never
+/// get what this lets through: an entry's id, and a file's key.
+fn from_share(e: &Entry) -> bool {
+    e.quick && !in_quick(e)
 }
 
 /// The code a quick store may hold: a device's piece, or a whole code the
@@ -185,13 +195,16 @@ fn group(
             );
         }
     }
-    // Files by label, names only, so Get can say "Unlock to open".
+    // Files by label, names only, so Get can say "Unlock to open". A file
+    // shared with this device (`from_share`) keeps its whole reference, key
+    // included: the member opens it with that.
     for e in entries.iter().filter(|e| e.is_live()) {
         let Some(f) = &e.file else { continue };
         let key = name_key(&f.label);
         if key.is_empty() || key.contains('.') {
             continue;
         }
+        let shared = from_share(e) && !f.key.is_empty();
         by_name.entry(key).or_default().push(NamedCred {
             host: f.label.trim().to_owned(),
             username: String::new(),
@@ -202,7 +215,11 @@ fn group(
             recent: false,
             card: None,
             item: None,
-            id: String::new(),
+            id: if shared { e.id.clone() } else { String::new() },
+            file_ref: shared.then(|| FileRef {
+                folder: String::new(),
+                ..f.clone()
+            }),
         });
     }
     // Cards by title, and every card under "card": the number, holder and
@@ -238,7 +255,12 @@ fn group(
             recent: recent.contains(&e.id),
             card: Some(card),
             item: None,
-            id: String::new(),
+            id: if from_share(e) {
+                e.id.clone()
+            } else {
+                String::new()
+            },
+            file_ref: None,
         };
         let mut keys = vec![name_key(&title), "card".to_owned()];
         keys.extend(title_words(&title));
@@ -272,11 +294,12 @@ fn group(
             recent: recent.contains(&e.id),
             card: None,
             item: Some(q.clone()),
-            id: if it.kind == crate::item::NOTE {
+            id: if it.kind == crate::item::NOTE || from_share(e) {
                 e.id.clone()
             } else {
                 String::new()
             },
+            file_ref: None,
         };
         let mut keys = vec![name_key(&title), item_kind_word(&it.kind).to_owned()];
         keys.extend(title_words(&title));
@@ -341,7 +364,8 @@ pub fn key_operations(entries: &[Entry]) -> usize {
 /// One login in a name slot, which can hold several sites (`google.com`,
 /// `google.de`). A name slot can also hold files with that name: then `host`
 /// is the file's label, `file` its file name, and there is no secret. Only
-/// the name is kept; the file itself needs a full unlock.
+/// the name is kept; the file itself needs a full unlock. The one exception
+/// is a file shared with this device (`file_ref`).
 #[derive(Clone, Serialize, Deserialize)]
 struct NamedCred {
     host: String,
@@ -365,8 +389,13 @@ struct NamedCred {
     item: Option<QuickItem>,
     /// A secure note's entry id, when the entries it was built from have
     /// one (a member's shared notes): a locked Edit names the note by it.
+    /// Also the id of any other item or file shared with this device.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     id: String,
+    /// A file shared with this device: its whole reference, with the key
+    /// (`from_share`). Never set in a vault's own store.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    file_ref: Option<FileRef>,
 }
 
 /// What a quick store keeps of an item other than a card (SPEC.md 6.25):
@@ -411,6 +440,35 @@ pub(crate) fn quick_item(item: &crate::item::Item) -> Option<QuickItem> {
     })
 }
 
+/// What a member is given of a shared item (SPEC.md 6.11): what a quick
+/// store keeps of it and no more. A card: holder, number and expiry (as
+/// [`QuickCard`]; never its CVV or PIN), under the name its row has, since
+/// the bank and network that name an untitled card stay behind. An ID,
+/// Wi-Fi network or SSH key: its [`quick_item_fields`] (an SSH key is its
+/// public key only). A note: its title (its text is the entry's notes).
+/// Never the folder or the photos. `None` for a kind this version does not
+/// know.
+pub fn shared_item(item: &crate::item::Item) -> Option<crate::item::Item> {
+    let (title, fields) = if item.kind == crate::item::CARD {
+        let fields = ["cardholder", "number", "expiry"]
+            .iter()
+            .filter_map(|k| {
+                let v = item.fields.get(*k)?.trim();
+                (!v.is_empty()).then(|| ((*k).to_owned(), v.to_owned()))
+            })
+            .collect();
+        (item.display_title(), fields)
+    } else {
+        (item.title.clone(), quick_item(item)?.fields)
+    };
+    Some(crate::item::Item {
+        kind: item.kind.clone(),
+        title,
+        fields,
+        folder: String::new(),
+    })
+}
+
 /// The words that find an item kind besides its title: "id", "wifi",
 /// "note", "ssh".
 fn item_kind_word(kind: &str) -> &'static str {
@@ -447,6 +505,7 @@ impl NamedCred {
             card: None,
             item: None,
             id: String::new(),
+            file_ref: None,
         }
     }
 }
@@ -508,8 +567,13 @@ pub struct Found {
     /// (a note's text is `notes`).
     pub item: Option<QuickItem>,
     /// A secure note's entry id, when the store has it (a member's shared
-    /// notes); empty otherwise.
+    /// notes), and the id of any other item or file shared with this
+    /// device; empty otherwise.
     pub id: String,
+    /// A file shared with this device (a member's store): its whole
+    /// reference, key included, so the member can open the blob. `None` for
+    /// a vault's own file, which needs a full unlock.
+    pub file_ref: Option<FileRef>,
 }
 
 /// The slot for a bare site name. ':' cannot appear in a host name, so a name
@@ -737,6 +801,7 @@ impl QuickStore {
                     card: None,
                     item: None,
                     id: String::new(),
+                    file_ref: None,
                 })
                 .collect());
         }
@@ -800,6 +865,7 @@ impl QuickStore {
                     card: None,
                     item: None,
                     id: String::new(),
+                    file_ref: None,
                 })
                 .collect());
         }
@@ -818,6 +884,7 @@ impl QuickStore {
                 card: c.card.clone(),
                 item: c.item.clone(),
                 id: c.id.clone(),
+                file_ref: c.file_ref.clone(),
             })
             .collect())
     }
@@ -837,6 +904,7 @@ impl QuickStore {
                 card: c.card,
                 item: c.item,
                 id: c.id,
+                file_ref: c.file_ref,
             })
             .collect())
     }
