@@ -209,6 +209,12 @@ final class DropPeer: @unchecked Sendable {
     private var sending = false
     /// What the last `drops` sent said, so the same is not sent twice.
     private var told: String?
+    /// When a list or a chunk last passed on this session, either way.
+    private var movedAt = Date()
+
+    /// Seconds since a list or a chunk last passed (since the session began, before the first):
+    /// a session kept open only for drops ends once this is long.
+    var idle: TimeInterval { lock.withLock { Date().timeIntervalSince(movedAt) } }
 
     fileprivate init(hub: DropHub, channel: SecureChannel, ownKey: Data, circle: String) {
         self.circle = circle
@@ -247,6 +253,7 @@ final class DropPeer: @unchecked Sendable {
 
     /// A drop message: handled here (true), else false.
     func handle(_ m: JSON) -> Bool {
+        if ["chunk", "chunk_want", "chunk_list", "chunk_list_want"].contains(m.t) { lock.withLock { movedAt = Date() } }
         switch m.t {
         case "drops":
             // A device of this vault says its key; a member's and an owner's come another way.

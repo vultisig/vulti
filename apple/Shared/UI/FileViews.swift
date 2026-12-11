@@ -22,7 +22,9 @@ struct FileForm: View {
     @State private var saving = false
 
     private var name: String { draft?.name ?? editing?.file?.name ?? "" }
-    private var size: UInt64 { draft.map { UInt64($0.data.count) } ?? editing?.file?.size ?? 0 }
+    private var size: UInt64 { draft?.size ?? editing?.file?.size ?? 0 }
+    /// Over the vault's file limit: it can be dropped, not saved.
+    private var large: Bool { draft?.large != nil }
 
     var body: some View {
         NavigationStack {
@@ -36,7 +38,8 @@ struct FileForm: View {
                     TextField("Notes", text: $notes, axis: .vertical).lineLimit(3...6)
                 } footer: {
                     // Dropped on the locked app: it waits in the inbox.
-                    if locked { Text("Joins the vault at next unlock") }
+                    if large { Text("Too large for the vault (16 MB at most). It can be dropped.") }
+                    else if locked { Text("Joins the vault at next unlock") }
                 }
                 // Instead of saving it: hand it to the other devices, outside the vault.
                 if let d = draft, let first = model.dropTargets.first {
@@ -64,7 +67,7 @@ struct FileForm: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { close() }.vultiAction() }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", action: save)
-                        .disabled(saving || label.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .disabled(saving || large || label.trimmingCharacters(in: .whitespaces).isEmpty)
                         .vultiAction()
                 }
             }

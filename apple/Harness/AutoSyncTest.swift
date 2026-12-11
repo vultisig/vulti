@@ -716,6 +716,33 @@ enum AutoSyncTest {
         check(!CodeAsks.shared.asks().contains { $0.id == ask5 } && askG.openSessions == 0,
               "asks: a locked owner drops an ask for a login not in codeLogins: share_held, closed")
         lh.stop()
+
+        // Drops with a locked owner device: its `share_held` says it passes them, and the
+        // session lasts while a list or a chunk moves.
+        let lh2 = try LockedSyncHost(identity: android.identity, main: android.store.main, blobs: android.store.blobs,
+                                     noteKey: try android.key.publicKey(), name: android.name, advertise: false,
+                                     loopbackOnly: true, tailcat: nil)
+        let lockedAt2 = ep(try await lh2.start())
+        let aKey = try android.key.publicKey(), mKey2 = m.store.member.membership()!.key
+        let memberHub2 = DropHub.member(m.store.member), androidHub = DropHub.of(android.store)
+        // As a package's `noteKeys` would (every device here is in one process).
+        if !m.store.member.peerKeys().contains(aKey) { m.store.member.setPeerKeys(m.store.member.peerKeys() + [aKey]) }
+        let toLocked = FilesTest.randomBytes(Int(fileChunkSize()) + 5_000)
+        let ld = try memberHub2.drop(data: toLocked, name: "to-locked.bin", mime: "", from: m.name, ownKey: mKey2)
+        let (dg, _) = guest(m)
+        await dg.connect(lockedAt2)
+        check(await eventually { androidHub.store.get(ld.id)?.with == memberId }, "drops: a locked owner device hears of the member's drop, as that member's")
+        if androidHub.store.get(ld.id) != nil {
+            let lt = try androidHub.store.ticket(ld.id, key: android.key.provider(AuthGrant(context: nil)), ownKey: aKey)
+            var lgot = Data()
+            for i in 0..<fileChunkCount(size: lt.file.size) { lgot.append(try await androidHub.read(lt, index: i)) }
+            check(lt.file.name == "to-locked.bin" && lgot == toLocked, "drops: and takes it while locked")
+        }
+        check(await eventually { memberHub2.store.get(ld.id) == nil }, "drops: then it goes from the member's phone")
+        check(dg.openSessions == 1, "drops: the session is still open just after")
+        check(await eventually(15) { dg.openSessions == 0 }, "drops: with nothing moving, the locked host ends it")
+        androidHub.store.remove(ld.id)
+        lh2.stop()
         CodeAsks.shared.onGiven(nil)
         await mg.connect(hostAt)
         check(await eventually { mg.openSessions == 1 }, "the member connects to the owner again")

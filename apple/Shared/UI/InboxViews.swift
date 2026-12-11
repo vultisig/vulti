@@ -124,7 +124,11 @@ extension AppModel {
             case .owner: (hub, member) = (memberHub, nil)
             }
             guard let hub, target.isOwnDevices || target.isOwner || member != nil else { throw FileError.noOtherDevice }
-            _ = try await Task.detached { try hub.drop(data: d.data, name: d.name, mime: d.mime, from: from, ownKey: own, to: member) }.value
+            _ = try await Task.detached {
+                // Over the vault's limit: sealed from its copy, never whole in memory.
+                if let url = d.large { return try hub.drop(file: url, name: d.name, mime: d.mime, from: from, ownKey: own, to: member) }
+                return try hub.drop(data: d.data, name: d.name, mime: d.mime, from: from, ownKey: own, to: member)
+            }.value
             switch target {
             case .own: notice = "Dropped. Open Vulti on another device to take it."
             case .member(_, let name), .owner(let name): notice = "Dropped for \(name). It goes from here once they take it."

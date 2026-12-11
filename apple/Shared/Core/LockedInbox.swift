@@ -1245,6 +1245,9 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
     /// like this device's own; an unlocked one takes them in through the
     /// member checks. The member keeps its own until then (`share_held`).
     /// Never a package.
+    /// A member's session kept open for drops ends this long after the last list or chunk.
+    static let dropIdle: TimeInterval = 8
+
     private func serveMember(_ ch: SecureChannel, _ member: KeptMember) async throws {
         let sh = try await withTimeout(15) { try await ch.next("share_hello") }
         guard sh["member"] as? String == member.id, (try? sh.bytes("key")) == member.key else {
@@ -1277,21 +1280,32 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
         let codes = main.codeLogins()
         let allowed: (String, String) -> Bool = { h, u in codes.contains(CodeAsks.loginHash(host: h, username: u)) }
         let ids = asks.take(sh["asks"], member: member.id, name: name, session: asking, allowed: allowed)
-        guard !ids.isEmpty else {
+        // Drops between this device and that member pass while locked too ("Drops", with a member):
+        // `drops` in the answer says so, and the session then lasts while a list or a chunk moves.
+        let drops = blobs.flatMap { DropHub.of(main: main, blobs: $0).register(channel: ch, ownKey: noteKey, with: member.id) }
+        guard !ids.isEmpty || drops != nil else {
             asks.unregisterOwner(asking)
             try? ch.send(held)
             ch.closeSoon()
             return
         }
-        held["asks"] = ids
+        if !ids.isEmpty { held["asks"] = ids }
+        if drops != nil { held["drops"] = true }
         session.start(handle: { m in
+            if drops?.handle(m) == true { return true }
             asks.ownerReceived(m, session: asking, member: member.id, name: name, allowed: allowed)
             return true
-        }, end: { asks.unregisterOwner(asking) })
+        }, end: {
+            asks.unregisterOwner(asking)
+            drops?.closed()
+        })
         session.send(held)
+        drops?.opened()
         let started = Date()
+        let idleLimit = LockedSyncHost.dropIdle
         Task.detached {
-            while session.isOpen, asks.holds(asking), Date().timeIntervalSince(started) < CodeAsks.lifetime {
+            while session.isOpen, (asks.holds(asking) && Date().timeIntervalSince(started) < CodeAsks.lifetime)
+                    || (drops?.idle ?? idleLimit) < idleLimit {
                 try? await Task.sleep(nanoseconds: 500_000_000)
             }
             // A last answer goes out before the close.

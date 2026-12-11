@@ -59,6 +59,11 @@ struct FileDraft: Identifiable {
     let data: Data
     /// From a dropped folder: where it sat under it ("Taxes/2025"); "" otherwise.
     var folder: String = ""
+    /// Over the vault's file size limit: a copy of the file, which can only be
+    /// dropped ("Drops"), never saved; `data` is empty then.
+    var large: URL? = nil
+    var largeSize: UInt64 = 0
+    var size: UInt64 { large != nil ? largeSize : UInt64(data.count) }
 }
 
 enum GetOutcome: Equatable {
@@ -167,7 +172,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var quickBuilding = false
     private var quickBuildingSince: Date?
     /// A file to show the add form for.
-    @Published var fileDraft: FileDraft?
+    @Published var fileDraft: FileDraft? {
+        // The copy of a file too large for the vault lasts as long as its form.
+        didSet { if let old = oldValue?.large, old != fileDraft?.large { try? FileManager.default.removeItem(at: old.deletingLastPathComponent()) } }
+    }
     /// A password CSV to show the import sheet for.
     @Published var importDraft: ImportDraft?
     /// An app exchange that arrived while locked (its token only).
@@ -1840,13 +1848,15 @@ final class AppModel: ObservableObject {
     /// vault of its own): the locked file form, saved into the inbox.
     func pickedFile(_ result: Result<URL, Error>) {
         guard device != nil || hasMain, case .success(let url) = result else { return }
+        let canDrop = !dropTargets.isEmpty
         Task {
             do {
                 let draft = try await Task.detached { () -> FileDraft in
                     let scoped = url.startAccessingSecurityScopedResource()
                     defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                    // Refused by its size before it is read into memory.
+                    // Refused by its size before it is read into memory; with a device to drop to, kept for a drop.
                     if let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, UInt64(size) > maxFileSize() {
+                        if canDrop, let d = try AppModel.largeDraft(url, size: UInt64(size)) { return d }
                         throw FileError.tooLarge
                     }
                     let data = try Data(contentsOf: url)
@@ -1880,7 +1890,8 @@ final class AppModel: ObservableObject {
             let fromFolder = items.contains { !$0.folder.isEmpty }
             // One file on its own: the file form, locked (into the inbox) or not.
             if self.device != nil || self.hasMain, items.count == 1, !fromFolder {
-                switch await Task.detached(operation: { Result { try AppModel.readDropped(first) } }).value {
+                let canDrop = !self.dropTargets.isEmpty
+                switch await Task.detached(operation: { Result { try AppModel.readDropped(first, allowLarge: canDrop) } }).value {
                 case .success(let d): self.fileDraft = d
                 case .failure(let e): self.error = FailureText.describe(e)
                 }
@@ -1900,14 +1911,33 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Where files too large for the vault wait for a drop; emptied at app start and at lock, with the previews.
+    nonisolated static var largeDir: URL { previewDir.appendingPathComponent("large", isDirectory: true) }
+
+    /// A file over the vault's limit, copied into Vulti's own temporary folder so it can be dropped; nil over the drop limit.
+    nonisolated static func largeDraft(_ url: URL, size: UInt64) throws -> FileDraft? {
+        guard size <= maxChunkedFileSize() else { return nil }
+        let dir = largeDir.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let copy = dir.appendingPathComponent("file")
+        try FileManager.default.copyItem(at: url, to: copy)
+        #if os(iOS)
+        try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUnlessOpen], ofItemAtPath: copy.path)
+        #endif
+        let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? ""
+        return FileDraft(name: url.lastPathComponent, mime: mime, data: Data(), large: copy, largeSize: size)
+    }
+
     /// One dropped file, read into memory (at most the file size limit).
-    nonisolated static func readDropped(_ item: DroppedFiles.Item) throws -> FileDraft {
+    /// `allowLarge`: a file over the limit is copied aside for a drop instead of refused.
+    nonisolated static func readDropped(_ item: DroppedFiles.Item, allowLarge: Bool = false) throws -> FileDraft {
         let scoped = item.root.startAccessingSecurityScopedResource()
         defer {
             if scoped { item.root.stopAccessingSecurityScopedResource() }
             if item.folder.isEmpty { AppModel.dropOwnCopy(item.url) }
         }
         if let size = try item.url.resourceValues(forKeys: [.fileSizeKey]).fileSize, UInt64(size) > maxFileSize() {
+            if allowLarge, let d = try AppModel.largeDraft(item.url, size: UInt64(size)) { return d }
             throw FileError.tooLarge
         }
         let data = try Data(contentsOf: item.url)

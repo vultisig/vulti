@@ -86,16 +86,29 @@ fun fileDropTest(net: LocalNet) {
     check(hb.store.get(back.id) == null, "file drop: and is not passed on to the vault's other devices")
     ha.take(back.id)
     check(eventually { ha.store.get(back.id)?.have == true && hm2.store.get(back.id) == null }, "file drop: taken by the owner device, deleted on the member's phone")
-    val forM2 = ha.dropTo(mem.id, mem.key, "later".toByteArray().inputStream(), "later.txt", "text/plain", "FileDrop A")
-    check(a.vault!!.removeMember(mem.id) && ha.store.get(forM2.id) == null && ha.store.get(back.id) == null && ha.store.get(own.id) != null,
-        "file drop: removing the member deletes the drops with them, and no others")
     hb.take(own.id)
     check(eventually { ha.store.get(own.id) == null }, "file drop: the vault's own drop is still taken")
     m.auto.stop(); a.auto.stop()
+
+    // The owner device locked: drops still pass between it and the member's phone.
+    val forM2 = ha.dropTo(mem.id, mem.key, "later".toByteArray().inputStream(), "later.txt", "text/plain", "FileDrop A")
     a.auto.setUnlocked(null)
+    a.lock(); b.lock()
+    val back2 = hm2.drop(ByteArray(400_000) { (it % 101).toByte() }, "locked-owner.bin", "", "FileDrop M", m.key.publicKey)
+    a.auto.start(); m.auto.start()
+    check(eventually(20_000) { hm2.store.get(forM2.id) != null && ha.store.get(back2.id)?.with == mem.id },
+        "file drop: a locked owner device and the member's phone tell each other their drops")
+    hm2.take(forM2.id); ha.take(back2.id)
+    check(eventually(20_000) { hm2.store.get(forM2.id)?.have == true && ha.store.get(forM2.id) == null },
+        "file drop: the member takes a drop from the locked owner device")
+    check(eventually(20_000) { ha.store.get(back2.id)?.have == true && hm2.store.get(back2.id) == null },
+        "file drop: the locked owner device takes the member's drop")
+    a.biometrics()
+    val tb = ha.store.ticket(back2.id, a.key, a.key.publicKey)
+    check(tb.file.name == "locked-owner.bin" && ha.store.plain(tb, 1)!!.size == 400_000 - fileChunkSize().toInt(), "file drop: and it opens there")
+    m.auto.stop(); a.auto.stop()
 
     // Between two locked devices.
-    a.lock(); b.lock()
     val d4 = ha.drop(big.copyOf(300_000), "locked.bin", "", "FileDrop A", a.key.publicKey)
     a.auto.start(); b.auto.start()
     check(eventually(15_000) { hb.store.get(d4.id) != null }, "file drop: two locked devices: the drop is told")
@@ -106,4 +119,12 @@ fun fileDropTest(net: LocalNet) {
     val t4 = hb.store.ticket(d4.id, b.key, b.key.publicKey)
     check(hb.store.plain(t4, 1)!!.size == 300_000 - fileChunkSize().toInt(), "file drop: two locked devices: it opens")
     a.auto.stop(); b.auto.stop()
+
+    // Removing a member deletes the drops with them.
+    check(unlockBoth(a, b, "filedrop"), "file drop: both unlock again")
+    val forM3 = ha.dropTo(mem.id, mem.key, "last".toByteArray().inputStream(), "last.txt", "text/plain", "FileDrop A")
+    val own2 = ha.drop("ours again".toByteArray(), "ours2.txt", "text/plain", "FileDrop A", a.key.publicKey)
+    check(a.vault!!.removeMember(mem.id) && ha.store.get(forM3.id) == null && ha.store.get(back2.id) == null && ha.store.get(own2.id) != null,
+        "file drop: removing the member deletes the drops with them, and no others")
+    a.lock(); b.lock()
 }

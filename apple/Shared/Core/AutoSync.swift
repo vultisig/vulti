@@ -2256,6 +2256,8 @@ final class AutoSyncGuest: @unchecked Sendable {
                 // own until an unlocked one takes them (`share_package`).
                 // It holds asks of ours: open until they are answered or end.
                 let held = ((msg["asks"] as? [Any]) ?? []).compactMap { $0 as? String }
+                // It passes drops while locked: it ends the session once none moves.
+                if msg["drops"] as? Bool == true { return true }
                 guard asks.anyOpen(held) else { return false }
                 // And any ask made on this session from now on: the owner device holds that one too.
                 let since = Date()

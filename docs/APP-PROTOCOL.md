@@ -2276,7 +2276,8 @@ unlocked one:
   on <the hello's name>". The rest of that save's notes go on with the copy
   as its peer notes, to the vault's other devices. It answers
   `{"t":"share_held"}` and closes, unless the hello carried asks for a
-  code ("A member asking for a code"). It never sends a package.
+  code ("A member asking for a code") or it passes drops with the member
+  ("Drops", with a member: `"drops":true`). It never sends a package.
 - **Carrying.** A member's copy travels between locked devices like any
   carried save, with `members` beside `saves` in `device_hello` and
   `inbox` (the member id, or `""` for the vault's own devices).
@@ -2286,7 +2287,7 @@ unlocked one:
   At an unlock the device's own member copies wait for the session's first
   reconcile and are then taken in the same way, and settled (done list).
 - **The member** keeps every save until an unlocked owner device takes it
-  (its `share_package`, as before). `share_held` only ends the session; it
+  (its `share_package`, as before). `share_held` takes none of them; it
   sends them again at its next session with any owner device.
 - **Any network.** A member keeps its owner devices' tailcat addresses in
   its membership (`"tcs"`, by device id): the share code's, and the `tc` an
@@ -2631,8 +2632,17 @@ device from before this ignores every message here (an unknown `t`).
     between the vault's devices is never told to a member.
   - Removing the member deletes the drops with its id on that device;
     leaving deletes `member/drops/`.
-  - Not yet: a locked owner device (its member session ends after
-    `share_held`), and Mac members, who have no session.
+  - *A locked owner device.* It knows the member from the roster copy's
+    kept members, and passes drops with it too: its answer is
+    `{"t":"share_held","drops":true}` (with `asks` when it holds any), and
+    the session then carries the same drop messages, the owner side with
+    that member's id as above. The locked device ends the session once no
+    ask is held and 8 seconds passed since a `chunk`, `chunk_want`,
+    `chunk_list` or `chunk_list_want` last went either way (since
+    `share_held`, before the first). A member that reads `"drops":true`
+    does not end the session itself. Without the field (an earlier
+    version, or a device with no blob store) the session ends as before.
+  - Not yet: Mac members, who have no session.
 
 ## Recent
 

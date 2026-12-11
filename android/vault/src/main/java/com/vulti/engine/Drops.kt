@@ -508,6 +508,10 @@ class DropPipe internal constructor(
     val circle: String,
     private val wake: () -> Unit,
 ) {
+    private companion object {
+        val MOVES = setOf("chunk", "chunk_want", "chunk_list", "chunk_list_want")
+    }
+
     private sealed class Job {
         class ListOf(val id: String) : Job()
         class Chunk(val id: String, val index: Long, val first: Boolean) : Job()
@@ -529,6 +533,12 @@ class DropPipe internal constructor(
     @Volatile var peerKey: ByteArray? = null
         private set
 
+    /** When a list or a chunk last passed on this session, either way (at first: when it began). */
+    @Volatile private var movedAtMs = System.currentTimeMillis()
+
+    /** Milliseconds since then: a session kept open only for drops ends once this is long. */
+    val idleMs: Long get() = System.currentTimeMillis() - movedAtMs
+
     /** A chunk or a message is waiting to go out. */
     val busy: Boolean get() = synchronized(lock) { !ended && (jobs.isNotEmpty() || tellDue || doneDue.isNotEmpty()) }
 
@@ -548,6 +558,7 @@ class DropPipe internal constructor(
 
     /** A drop message: handled here (true), else false. */
     fun handle(m: JsonObject): Boolean {
+        if (m.type in MOVES) movedAtMs = System.currentTimeMillis()
         when (m.type) {
             "drops" -> {
                 if (circle.isEmpty()) (m["key"] as? String)?.let { k -> try { peerKey = B64.decode(k) } catch (_: Exception) {} }

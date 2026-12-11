@@ -1671,8 +1671,13 @@ class AutoSync(
         private var holding: List<String> = emptyList()
         private var name = "a member"
 
+        /** `share_held` went out: from then on the session lasts while an ask is held or a drop moves. */
+        private var answered = false
+
         override fun onTick() {
-            if (holding.isNotEmpty() && holding.none { askHeldHere(it, this) }) finish()
+            if (!answered) return
+            val asks = holding.any { askHeldHere(it, this) }
+            if (!asks && (drops?.idleMs ?: DROP_IDLE_MS) >= DROP_IDLE_MS) finish()
         }
 
         override fun onEnd() { dropConn(this) }
@@ -1690,9 +1695,15 @@ class AutoSync(
             } catch (_: Exception) { 0 }
             if (kept > 0) listener.onDeviceSynced(System.currentTimeMillis())
             holding = (m["asks"] as? List<*>).orEmpty().take(8).mapNotNull { takeAsk(it, member.id, name, this, null) }
-            if (holding.isEmpty()) finish(mapOf("t" to "share_held"))
-            // Open until this device's user answers (or they run out).
-            else send(mapOf("t" to "share_held", "asks" to holding))
+            // Drops between this device and that member pass while locked too ("Drops", with a member):
+            // `drops` in the answer says so, and the session then lasts while a list or a chunk moves.
+            val hub = vaults.drops?.takeIf { ownKey() != null }
+            if (holding.isEmpty() && hub == null) { finish(mapOf("t" to "share_held")); return }
+            // Open until this device's user answers (or they run out), and while a drop moves.
+            send(mapOf("t" to "share_held") + (if (holding.isEmpty()) emptyMap() else mapOf("asks" to holding)) +
+                (if (hub == null) emptyMap() else mapOf("drops" to true)))
+            openDrops(hub, ownKey(), member.id)
+            answered = true
         }
     }
 
@@ -2142,6 +2153,8 @@ class AutoSync(
 
     /** Ticks (about a second each) between checks for new saves to carry. */
     private val INBOX_CHECK_TICKS = 5
+    /** A member's session kept open by a locked host for drops ends this long after the last list or chunk. */
+    private val DROP_IDLE_MS = 8_000L
 
     /** Delta parts a host keeps while its vault has no contents yet, at most. */
     private val MAX_EARLY_PARTS = 64
@@ -2320,8 +2333,11 @@ class AutoSync(
          */
         val lostAsk: Boolean get() = synchronized(this) { posted.toList() }.any { myAskOpen(it) }
 
+        /** A locked owner device said it passes drops: it ends the session once none moves. */
+        private var passes = false
+
         override fun onTick() {
-            if (synchronized(this) { held }.let { h -> h.isNotEmpty() && h.none { myAskOpen(it) } }) finish()
+            if (!passes && synchronized(this) { held }.let { h -> h.isNotEmpty() && h.none { myAskOpen(it) } }) finish()
         }
 
         override fun onEnd() { memberConns.remove(this) }
@@ -2350,7 +2366,9 @@ class AutoSync(
                 // Holding an ask of ours, it stays open for the answer.
                 "share_held" -> {
                     held = (msg["asks"] as? List<*>).orEmpty().filterIsInstance<String>().filter { myAskOpen(it) }
-                    if (held.isEmpty()) finish()
+                    passes = msg["drops"] == true
+                    if (passes) openDrops(vaults.memberDrops, m.key)
+                    else if (held.isEmpty()) finish()
                 }
                 "code_give", "code_declined" -> takeAnswer(msg, this)
                 "share_removed" -> {

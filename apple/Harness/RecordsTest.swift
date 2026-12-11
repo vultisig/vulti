@@ -273,9 +273,10 @@ enum RecordsTest {
               "the member's save reached the locked phone, kept as the member's (\(phone.store.main.memberSaves().count))")
         check(phone.store.main.memberSaves().first?.member == mId && phone.store.main.inboxEntries().first?.meta.carried == true,
               "marked with the member's id, as a carried copy")
-        try await Task.sleep(nanoseconds: 500_000_000)
+        // The locked host keeps the session a few seconds for drops, then ends it.
+        _ = await eventually(15) { mg.openSessions == 0 }
         check(m.store.member.queuedSaves().count == 1 && me.count(.removed) == 0 && mg.openSessions == 0,
-              "the member keeps its own until an unlocked owner device takes it (share_held ends the session)")
+              "the member keeps its own until an unlocked owner device takes it (share_held, then the session ends)")
         let changes = try await phone.quick.unsynced(main: phone.store.main).changes
         let rows = changes.map { "\($0.title)|\($0.username)|\($0.what)" }
         check(rows.contains("member.example|mm|Added") && changes.allSatisfy(\.carried),
