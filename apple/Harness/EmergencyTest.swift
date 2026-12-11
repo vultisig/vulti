@@ -145,7 +145,7 @@ enum EmergencyTest {
 
         // Export: all three reshare to 1, 2, 3 and the key.
         let key1 = try await export(host: m, typed: "family vault", guests: [p, a])
-        check(isEmergencyKey(text: key1) && key1.count == 268, "the export gives a \(key1.count)-character key")
+        check(isEmergencyKey(text: key1) && key1.count == 332, "the export gives a \(key1.count)-character key")
         let openedExport = lastOpened.value ?? []
         check(openedExport.count == 3 && openedExport.allSatisfy { $0?.name == "family vault" && $0?.isDecoy == false && $0?.entries.count == 2 },
               "every device ends with the vault open, with its logins (\(openedExport))")

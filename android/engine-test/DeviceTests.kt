@@ -671,8 +671,9 @@ fun emergencyTest(net: LocalNet) {
         "export: the host and both others show the same key, the others with no check ($eH / $e1 / $e2)")
     check(lastOpened.size == 3 && lastOpened.all { it != null && it.name == "main" && !it.isDecoy && it.entries.isNotEmpty() },
         "export: all three end with the vault open ($lastOpened)")
-    // The key (docs/PQ-HYBRID.md 5.3): the P-384 scalar and the share of k, 268 characters.
-    check(Emergency.isKey(qr1) && qr1.length == 268, "export: the key is a VULTIK1 text of 268 characters (${qr1.length})")
+    // The key (docs/PQ-HYBRID.md 5.3): the P-384 scalar, the share of k and the
+    // share of the signing root (docs/SPEC.md 6.31), 332 characters.
+    check(Emergency.isKey(qr1) && qr1.length == 332, "export: the key is a VULTIK1 text of 332 characters (${qr1.length})")
     check(listOf(a, b, c).all { epochsOf(it) == listOf(epoch0 + 1u, epoch0 + 1u) } &&
         listOf(a, b, c).all { KeyShare.fromBytes(it.stored("main")!!.share).vaultPublicKey().contentEquals(key) },
         "export: every device holds a new share (vault slot and decoy slot); the vault key is the same")
