@@ -112,7 +112,7 @@ enum class HelpTopic(val title: String) {
                 HelpPanel(DECOY_GET_LINE, Sketch::decoyGet),
             )
             Sharing -> listOf(
-                HelpPanel("Choose what to share with Share, or Share all in Settings.", Sketch::sharedRows),
+                HelpPanel("Choose what to share with Share, or by kind in Settings, under Sharing.", Sketch::sharedRows),
                 HelpPanel("To add someone, tap Show share code. They scan it with their device.", Sketch::shareCode),
                 HelpPanel("They can look up, update and add to what you share. They can't unlock or see anything else.", Sketch::shareLimits),
             )

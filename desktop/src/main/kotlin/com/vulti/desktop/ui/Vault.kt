@@ -685,7 +685,7 @@ fun RowLabel(text: String, color: Color = reviewAmber) {
 /**
  * One row: a login (site, username, its "shared" and "decoy" pills) or a
  * file (label, "PDF · 1.2 MB"). Right-click on a login: Add to decoy /
- * Remove from decoy, and Share / Stop sharing (disabled while Share all is
+ * Remove from decoy, and Share / Stop sharing (disabled while its kind switch is
  * on). A file in the explorer ([moveTargets]): Move to, the top or any
  * folder but its own.
  */
@@ -695,11 +695,13 @@ internal fun EntryRow(e: Entry, state: UiState, a: DesktopActions, moveTargets: 
     val f = e.file
     val inDecoy = e.id in state.decoyIds
     val shared = e.id in state.sharedIds
+    // Share / Stop sharing: on every entry that can be shared, unless its kind's switch decides (Settings, Sharing).
+    val shareItem = state.sharing.canShare(e.id) && !state.sharing.byKind(e.id)
     Box {
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { a.openDetail(e.id) }
-                .pointerInput(f == null, moveTargets != null) {
-                    if (f != null && moveTargets == null) return@pointerInput
+                .pointerInput(f == null, moveTargets != null, shareItem) {
+                    if (f != null && moveTargets == null && !shareItem) return@pointerInput
                     awaitPointerEventScope {
                         while (true) {
                             val ev = awaitPointerEvent()
@@ -732,6 +734,7 @@ internal fun EntryRow(e: Entry, state: UiState, a: DesktopActions, moveTargets: 
                 if (second.isNotEmpty()) Text(second, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            if (f != null && shared) RowLabel(SHARED)
             if (f == null) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (e.retiredAt != 0uL) Box(Modifier.testTag("retired-${e.id}")) { RowLabel(retiredTag(e.retiredAt), MaterialTheme.colorScheme.onSurfaceVariant) }
                 if (shared) RowLabel(SHARED)
@@ -739,19 +742,17 @@ internal fun EntryRow(e: Entry, state: UiState, a: DesktopActions, moveTargets: 
             }
         }
         val movable = moveTargets != null && (f != null || FileTree.isNote(e))
-        if (f == null && !movable) DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            // Of the items only a secure note is shared, one by one ("Share all logins" is not for it).
-            val note = e.item?.kind == "note"
-            if (e.item == null || note) DropdownMenuItem(text = { Text(if (shared) "Stop sharing" else "Share") }, enabled = note || !state.shareAll,
-                onClick = { menu = false; a.setShared(e.id, !shared) })
-            // A retired login while "Use retired logins as decoy" is on: Settings decides.
-            DropdownMenuItem(text = { Text(if (inDecoy) "Remove from decoy" else "Add to decoy") },
+        if (!movable) DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            if (shareItem) DropdownMenuItem(text = { Text(if (shared) "Stop sharing" else "Share") },
+                onClick = { menu = false; a.setShared(e.id, !shared) }, modifier = Modifier.testTag("share-${e.id}"))
+            // A retired login while "Use retired logins as decoy" is on: Settings decides. A file is never in the decoy.
+            if (f == null) DropdownMenuItem(text = { Text(if (inDecoy) "Remove from decoy" else "Add to decoy") },
                 enabled = !(state.decoyRetired && e.retiredAt != 0uL),
                 onClick = { menu = false; a.setInDecoy(e.id, !inDecoy) })
         }
         if (movable && moveTargets != null) DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            // A note in the explorer: Share / Stop sharing above Move to.
-            if (FileTree.isNote(e)) DropdownMenuItem(text = { Text(if (shared) "Stop sharing" else "Share") },
+            // In the explorer: Share / Stop sharing above Move to.
+            if (shareItem) DropdownMenuItem(text = { Text(if (shared) "Stop sharing" else "Share") },
                 onClick = { menu = false; a.setShared(e.id, !shared) }, modifier = Modifier.testTag("share-${e.id}"))
             DropdownMenuItem(text = { Text("Move to", style = MaterialTheme.typography.labelLarge) }, enabled = false, onClick = {},
                 leadingIcon = { Icon(Icons.Folder, contentDescription = null) })
@@ -909,8 +910,10 @@ fun EntryDetail(e: Entry?, state: UiState, a: DesktopActions) {
             }
             if (e.passwordHistory.isNotEmpty()) PasswordHistoryCard(e.passwordHistory, a)
             VCard {
-                SwitchRow("Shared", e.id in state.sharedIds, enabled = !state.shareAll, tag = "shared") { a.setShared(e.id, it) }
-                CardDivider()
+                if (state.sharing.canShare(e.id)) {
+                    SwitchRow("Shared", e.id in state.sharedIds, enabled = !state.sharing.byKind(e.id), tag = "shared") { a.setShared(e.id, it) }
+                    CardDivider()
+                }
                 SwitchRow("Show in decoy", e.id in state.decoyIds, enabled = !(state.decoyRetired && e.retiredAt != 0uL), tag = "decoy") { a.setInDecoy(e.id, it) }
             }
             Hint("The decoy vault opens when any other vault name is typed.", Modifier.padding(horizontal = 4.dp), align = TextAlign.Start)
@@ -1033,7 +1036,14 @@ fun ItemDetail(e: Entry, state: UiState, a: DesktopActions) {
                     SelectionContainer { Text(e.notes, style = MaterialTheme.typography.bodyLarge) }
                 }
             }
-            VCard { SwitchRow("Show in decoy", e.id in state.decoyIds, tag = "decoy") { a.setInDecoy(e.id, it) } }
+            VCard {
+                // As on a login; the item's photos are never shared with it.
+                if (state.sharing.canShare(e.id)) {
+                    SwitchRow("Shared", e.id in state.sharedIds, enabled = !state.sharing.byKind(e.id), tag = "shared") { a.setShared(e.id, it) }
+                    CardDivider()
+                }
+                SwitchRow("Show in decoy", e.id in state.decoyIds, tag = "decoy") { a.setInDecoy(e.id, it) }
+            }
             addedAndUsed(e, state.usedBefore[e.id] ?: 0L)?.let { Hint(it, Modifier.padding(horizontal = 4.dp), align = TextAlign.Start) }
             Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
                 Secondary("Delete", { confirm = true }, icon = Icons.Delete, color = MaterialTheme.colorScheme.error)
@@ -1062,12 +1072,14 @@ fun ItemDetail(e: Entry, state: UiState, a: DesktopActions) {
 }
 
 /**
- * A file: label, file name, size, notes, "Added <date>", and the status
- * line ("On this device", or "Not on this device yet" with Open and Export
- * disabled). Export asks where, with the system's "save as".
+ * A file: label, file name, size, notes, the "Shared" switch, "Added
+ * <date>", and the status line ("On this device", or "Not on this device
+ * yet" with Open and Export disabled). Export asks where, with the system's
+ * "save as". [shared] is null for a file that cannot be shared (a photo
+ * kept with a card or an ID): no switch. [byKind]: the Files switch decides.
  */
 @Composable
-fun FileDetail(e: Entry, here: Boolean, note: String?, a: DesktopActions, usedBefore: Long = 0L) {
+fun FileDetail(e: Entry, here: Boolean, note: String?, a: DesktopActions, usedBefore: Long = 0L, shared: Boolean? = null, byKind: Boolean = false) {
     val f = e.file!!
     val env = LocalEnv.current
     var confirm by remember { mutableStateOf(false) }
@@ -1091,6 +1103,7 @@ fun FileDetail(e: Entry, here: Boolean, note: String?, a: DesktopActions, usedBe
                     SelectionContainer { Text(e.notes, style = MaterialTheme.typography.bodyLarge) }
                 }
             }
+            if (shared != null) VCard { SwitchRow("Shared", shared, enabled = !byKind, tag = "shared") { a.setShared(e.id, it) } }
             addedAndUsed(e, usedBefore)?.let { Hint(it, Modifier.padding(horizontal = 4.dp), align = TextAlign.Start) }
             Column(Modifier.padding(horizontal = 4.dp).semantics(mergeDescendants = true) {}) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1158,22 +1171,23 @@ private const val PEEK_PX = 2 * PEEK_HEIGHT
 
 /** Open: an image, a text or a PDF inside Vulti, from memory. Closing it drops the decrypted bytes. */
 @Composable
-fun PreviewScreen(e: Entry?, preview: FilePreview?, a: DesktopActions) {
-    BarPage(title = e?.file?.label ?: "", leading = { CloseButton("Close") { a.back() } }) {
+fun PreviewScreen(e: Entry?, preview: FilePreview?, a: DesktopActions, title: String? = null) {
+    val label = title ?: e?.file?.label ?: ""
+    BarPage(title = label, leading = { CloseButton("Close") { a.back() } }) {
         when (preview) {
             null -> Waiting()
             is FilePreview.Image -> {
                 val bitmap = remember(preview) {
                     try { org.jetbrains.skia.Image.makeFromEncoded(preview.bytes).toComposeImageBitmap() } catch (t: Throwable) { null }
                 }
-                if (bitmap != null) Image(bitmap, contentDescription = e?.file?.label, Modifier.fillMaxSize().padding(8.dp), contentScale = ContentScale.Fit)
+                if (bitmap != null) Image(bitmap, contentDescription = label, Modifier.fillMaxSize().padding(8.dp), contentScale = ContentScale.Fit)
                 else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Hint(com.vulti.desktop.core.NO_PREVIEW) }
             }
             is FilePreview.Text -> SelectionContainer(Modifier.fillMaxSize()) {
                 Text(preview.text, Modifier.verticalScroll(rememberScrollState()).padding(Gutter),
                     style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace)
             }
-            is FilePreview.Pdf -> PdfPreview(preview.pages, e?.file?.label ?: "")
+            is FilePreview.Pdf -> PdfPreview(preview.pages, label)
         }
     }
 }

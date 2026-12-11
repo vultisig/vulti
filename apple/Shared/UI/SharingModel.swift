@@ -12,7 +12,7 @@ extension AppModel {
     /// shared folder (its card, offers, a `.removed` from its owner).
     func setUpSharing() {
         #if os(macOS)
-        macMember = MacMember(folder: SharedFolder(), main: store.main)
+        macMember = MacMember(folder: SharedFolder(), main: store.main, blobs: store.memberBlobs)
         #endif
         refreshSharing()
     }
@@ -21,6 +21,8 @@ extension AppModel {
     /// comes to the front while locked).
     func refreshSharing() {
         membership = store.member.membership()
+        // A package the AutoFill extension accepted: the files it no longer names go.
+        MemberOps.prune(member: store.member, blobs: store.memberBlobs)
         guard let macMember else { return }
         _ = leftIfRemoved()
         if let key = try? quickKey?.publicKey() { macMember.publishCard(name: Self.accountName, key: key) }
@@ -72,7 +74,7 @@ extension AppModel {
 
     /// Leave (confirmed): the shared logins go from this device.
     func leaveSharing() {
-        if let macMember { macMember.leave() } else { store.member.leave() }
+        if let macMember { macMember.leave() } else { store.member.leave(blobs: store.memberBlobs) }
         Task { await quick?.eraseShared() }
         membership = nil
         sharedSites = nil
@@ -103,6 +105,11 @@ extension AppModel {
                 let outcome = try await ShareGuest.run(qr: qr, identity: identity, name: deviceName,
                                                        locator: BonjourHosts(tailcat: self.tailcatTarget(tailcat)), main: store.main, quick: quick,
                                                        key: key.provider(g), ownKey: ownKey, grant: g,
+                                                       blobs: store.memberBlobs,
+                                                       files: { n, total in Task { @MainActor in
+                    // Shared files come after the logins; one the owner's device lacks is skipped.
+                    self.show(.working(title: "Receiving files", hint: "\(n) / \(total)", done: false), id)
+                } },
                                                        reapprove: { [auth = self.auth] in
                     // The scan's approval no longer works: ask again.
                     g.invalidate()
@@ -204,6 +211,32 @@ extension AppModel {
         }
     }
 
+    // MARK: a file shared with this device
+
+    /// Where a member's shared files are: its `member/blobs/`, or (an
+    /// account on the owner's Mac) the shared folder, read in place.
+    var memberFiles: MemberFiles {
+        MemberFiles(member: store.member, blobs: store.memberBlobs, folder: macMember?.folder)
+    }
+
+    /// The file is on this device (false: "Not on this device yet").
+    func hasSharedFile(_ ref: FileRef) -> Bool { memberFiles.has(ref) }
+
+    /// A shared file a Get found, decrypted: no unlock is needed.
+    func sharedFileData(_ ref: FileRef) async -> Data? {
+        let files = memberFiles
+        do { return try await Task.detached { try files.open(ref) }.value } catch {
+            self.error = FailureText.describe(error)
+            return nil
+        }
+    }
+
+    /// Open: a decrypted copy for Quick Look, as an unlocked vault makes.
+    func sharedPreview(_ ref: FileRef) async -> URL? {
+        guard let data = await sharedFileData(ref) else { return nil }
+        return await previewCopy(data, name: ref.name)
+    }
+
     // MARK: owner (unlocked)
 
     /// Mac: packages for other accounts follow the unlocked vault.
@@ -216,28 +249,54 @@ extension AppModel {
     /// Ids of what members get now (`sharedLogins`).
     var sharedIds: Set<String> { idSets.shared }
 
-    /// The "Shared" switch: marked (or every login shared). A secure note is
-    /// shared one by one, whatever "Share all logins" says (SPEC.md 6.11).
-    func isMarkedShared(_ e: Entry) -> Bool {
-        if Self.isNote(e) { return sharedState.ids.contains(e.id) }
-        return sharedState.all || sharedState.ids.contains(e.id)
+    /// The entry can be shared (`shareableKinds`): it gets a Share control.
+    /// Not a login with only a passkey or a one-time code, a retired entry,
+    /// or a photo kept with a card or an ID.
+    func canShare(_ e: Entry) -> Bool { shareable[e.id] != nil }
+
+    /// The entry's whole kind is switched on in Settings, Sharing: it is
+    /// shared whatever `ids` says, and its own control is on and disabled.
+    func kindShared(_ e: Entry) -> Bool {
+        shareable[e.id].map { ShareOps.isOn(sharedState, kind: $0) } ?? false
     }
 
-    /// A secure note: the one kind of item that can be shared.
-    static func isNote(_ e: Entry) -> Bool { e.item?.kind == "note" }
+    /// The "Shared" switch: marked, or its kind switched on.
+    func isMarkedShared(_ e: Entry) -> Bool {
+        kindShared(e) || (canShare(e) && sharedState.ids.contains(e.id))
+    }
 
     func setShared(_ e: Entry, _ on: Bool) {
-        guard let device, e.file == nil, e.item == nil || Self.isNote(e), Self.isNote(e) || !sharedState.all else { return }
+        guard let device, canShare(e), !kindShared(e) else { return }
         Task {
             do { try await device.setShared(e.id, on) } catch { self.error = FailureText.describe(error) }
         }
     }
 
-    func setShareAll(_ on: Bool) {
+    /// A whole kind's switch in the Sharing pane (`shareKinds()`).
+    func setShareKind(_ kind: String, _ on: Bool) {
         guard let device else { return }
         Task {
-            do { try await device.setShareAll(on) } catch { self.error = FailureText.describe(error) }
+            do { try await device.setShareKind(kind, on) } catch { self.error = FailureText.describe(error) }
         }
+    }
+
+    /// Everything: every kind's switch at once.
+    func setShareEverything(_ on: Bool) {
+        guard let device else { return }
+        Task {
+            do { try await device.setShareEverything(on) } catch { self.error = FailureText.describe(error) }
+        }
+    }
+
+    /// The Sharing pane's rows: each kind with its entries that can be
+    /// shared, A to Z by title, and how many of them are shared.
+    func shareRows() -> [ShareKindRow] { ShareOps.rows(contents, shareable: shareable, shared: sharedIds) }
+
+    /// The quiet line under Settings' Sharing row: "Off" while nobody is
+    /// shared with, else "<p> people · <n> shared".
+    var sharingSummary: String {
+        let p = sharedState.members.count
+        return p == 0 ? "Off" : "\(p == 1 ? "1 person" : "\(p) people") · \(sharedIds.count) shared"
     }
 
     func removeMember(_ m: SharedMember) {
@@ -290,7 +349,8 @@ extension AppModel {
                     progress: { p in Task { @MainActor in
                         guard id == self.flow else { return }
                         self.shareSend = p
-                        self.show(.working(title: p.receiving ? "Sending to \(p.name)" : "Confirm on \(p.name)", hint: nil, done: false), id)
+                        let title = p.files ? "Sending files to \(p.name)" : p.receiving ? "Sending to \(p.name)" : "Confirm on \(p.name)"
+                        self.show(.working(title: title, hint: nil, done: false), id)
                     } },
                     ask: { name in try await self.askShare(name, id) })
                 guard id == self.flow else { return }

@@ -138,6 +138,7 @@ fn restore_brings_back_a_lost_log_and_its_files_after_a_reshare() {
         blob: id.clone(),
         key,
         folder: String::new(),
+        chunk: 0,
     });
     save(&vault, &u, &mut log, &f);
     let got = u.reconcile(&vault, &mut log, 11, &mut OsRng).unwrap();

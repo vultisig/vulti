@@ -722,7 +722,8 @@ class QuickTier(
     /**
      * The unlocked vault's "with me" list: the sites in the last package
      * taken, names only, one per site, and with [notes] the shared notes'
-     * titles after them. One key operation, under an approval still in its
+     * titles after them, then the shared cards, IDs, Wi-Fi networks and SSH
+     * keys by title and the shared files by label. One key operation, under an approval still in its
      * window (the unlock's). Null: no package kept.
      */
     fun sharedSites(notes: Boolean = false): List<String>? {
@@ -733,8 +734,27 @@ class QuickTier(
         // The sites, then ([notes]) the shared notes by title.
         return p.logins.filter { !it.deleted && it.file == null && it.host.isNotEmpty() }
             .map { siteKey(it.host) ?: it.host.lowercase() }.toSortedSet().toList() +
-            (if (notes) p.logins.filter { !it.deleted && it.item?.kind == "note" }.map { Items.title(it.item!!) }.sorted() else emptyList())
+            (if (notes) p.logins.filter { !it.deleted && it.item?.kind == "note" }.map { Items.title(it.item!!) }.sorted() +
+                p.logins.filter { !it.deleted && it.item != null && it.item?.kind != "note" }.map { Items.title(it.item!!) }.sorted() +
+                p.logins.filter { !it.deleted }.mapNotNull { it.file?.label }.sorted() else emptyList())
     }
+
+    /**
+     * Opening a file shared with this device (APP-PROTOCOL.md "Files for a
+     * member"), under the approval of the Get that found it: no key
+     * operation, the key is in [ref] (`FoundLogin.fileRef`). [blob]: where
+     * the copy is, `member/blobs/` unless given (an account on a computer
+     * reads the shared folder in place). Null: "Not on this device yet" (no
+     * copy, or one that is not the blob [ref] names).
+     */
+    fun openSharedFile(ref: FileRef, blob: (String) -> ByteArray? = { vaults.memberBlobs.read(it) }): ByteArray? {
+        if (!vaults.isMember() || !isFileBlobId(ref.blob)) return null
+        val bytes = blob(ref.blob) ?: return null
+        return try { openFile(ref, bytes) } catch (e: VultiException) { null }
+    }
+
+    /** The shared file's blob is on this device ("Open" and "Save…" work). */
+    fun hasSharedFile(ref: FileRef): Boolean = vaults.isMember() && vaults.memberBlobs.has(ref.blob)
 
     /**
      * A member's withdrawn Edit (a remote agent's, before it was delivered):

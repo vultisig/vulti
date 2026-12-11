@@ -1,5 +1,5 @@
-// Sharing chosen logins with other people (docs/APP-PROTOCOL.md "Sharing"):
-// the owner's state and packages, and a member device's membership.
+// Sharing with other people (docs/APP-PROTOCOL.md "Sharing"): the owner's
+// state and packages, and a member device's membership and shared files.
 // The `share` session is in ShareSession.swift, the Mac's shared folder in
 // SharedFolder.swift.
 import CryptoKit
@@ -40,6 +40,66 @@ enum ShareOps {
     /// What is shared now, as a member's `synced` records it: a member
     /// holding this is up to date.
     static func digest(_ c: VaultContents) -> String { sharedDigest(state: state(c), entries: c.entries) }
+
+    /// The blobs of the shared files: the only ones an owner device may
+    /// ever give a member ("Files for a member").
+    static func blobs(_ c: VaultContents) -> [String] { sharedBlobs(state: state(c), entries: c.entries) }
+
+    /// The kinds a whole-kind switch is kept for in `kinds` (`login`'s is `all`).
+    static let otherKinds = ["note", "card", "identity", "wifi", "ssh", "file"]
+
+    /// The switch of `kind` (one of `shareKinds()`).
+    static func isOn(_ state: SharedState, kind: String) -> Bool {
+        kind == "login" ? state.all : state.kinds.contains(kind)
+    }
+
+    /// Switches a whole kind. `ids` is never touched, so the entries chosen
+    /// one by one are shared again once the switch goes off.
+    static func switched(_ state: SharedState, kind: String, on: Bool) -> SharedState {
+        var s = state
+        if kind == "login" {
+            s.all = on
+        } else {
+            s.kinds.removeAll { $0 == kind }
+            if on { s.kinds.append(kind) }
+        }
+        return s
+    }
+
+    /// Everything: on exactly when every kind's switch is on.
+    static func everything(_ state: SharedState) -> Bool {
+        state.all && otherKinds.allSatisfy(state.kinds.contains)
+    }
+
+    /// Everything on or off. Strings in `kinds` this version does not know stay.
+    static func everything(_ state: SharedState, on: Bool) -> SharedState {
+        var s = state
+        s.all = on
+        if on {
+            s.kinds += otherKinds.filter { !s.kinds.contains($0) }
+        } else {
+            s.kinds.removeAll(where: otherKinds.contains)
+        }
+        return s
+    }
+
+    /// The Sharing pane's rows, in the order of `shareKinds()`: each kind
+    /// with the vault's entries of it that can be shared (`shareableKinds`,
+    /// given the entries whole), A to Z by title, and how many of them
+    /// members get now (`sharedLogins`).
+    static func rows(_ c: VaultContents, shareable: [String: String]? = nil, shared: Set<String>? = nil) -> [ShareKindRow] {
+        let kinds = shareable ?? shareableKinds(entries: c.entries)
+        let got = shared ?? Set(logins(c).map(\.id))
+        var byKind: [String: [Entry]] = [:]
+        for e in c.entries { if let k = kinds[e.id] { byKind[k, default: []].append(e) } }
+        return shareKinds().map { k in
+            let entries = (byKind[k.kind] ?? []).sorted {
+                let order = EntryList.title($0).localizedCaseInsensitiveCompare(EntryList.title($1))
+                return order != .orderedSame ? order == .orderedAscending : $0.username < $1.username
+            }
+            return ShareKindRow(kind: k, entries: entries, shared: entries.filter { got.contains($0.id) }.count)
+        }
+    }
 
     /// Marks entry `id` as shared, or unmarks it. Ids are never pruned.
     static func marked(_ state: SharedState, id: String, on: Bool) -> SharedState {
@@ -93,6 +153,18 @@ enum ShareOps {
         for k in main?.peerKeys() ?? [] where !keys.contains(k) { keys.append(k) }
         return Array(keys.prefix(8))
     }
+}
+
+/// One kind in the Sharing pane (docs/APP-UI.md "Settings, Sharing").
+struct ShareKindRow: Identifiable {
+    let kind: ShareKind
+    /// The vault's entries of this kind that can be shared, A to Z.
+    let entries: [Entry]
+    /// How many of them members get now.
+    let shared: Int
+    var id: String { kind.kind }
+    /// "<n> of <m> shared", or "None yet" with none of the kind.
+    var count: String { entries.isEmpty ? "None yet" : "\(shared) of \(entries.count) shared" }
 }
 
 enum ShareError: Error, LocalizedError, Equatable {
@@ -213,9 +285,16 @@ extension SharedContainer {
         inboxItems(limit: limit).map { ($0.url, Data($0.item.dropFirst(8))) }
     }
 
-    /// Leaving: the membership, the published vault, the quick store and
-    /// the inbox go. The device is back to having no vault.
-    func leave() {
+    /// Written when a package was accepted where the shared files' blobs
+    /// cannot be reached (the AutoFill extension): the blob ids that package
+    /// names, for the app to drop the others (`MemberOps.prune`).
+    var keepBlobsURL: URL { dir.appendingPathComponent("blobs.keep") }
+
+    /// Leaving: the membership, the published vault, the quick store, the
+    /// shared files (`blobs`: this device's `member/blobs/`) and the inbox
+    /// go. The device is back to having no vault of theirs; its own vault
+    /// and its own blob store are untouched.
+    func leave(blobs: BlobStore?) {
         wipe()
         try? FileManager.default.removeItem(at: membershipURL)
         try? FileManager.default.removeItem(at: packageURL)
@@ -223,6 +302,8 @@ extension SharedContainer {
         try? FileManager.default.removeItem(at: updatedURL)
         // And the files dropped between this device and the owner.
         try? FileManager.default.removeItem(at: dir.appendingPathComponent("drops", isDirectory: true))
+        try? FileManager.default.removeItem(at: keepBlobsURL)
+        blobs?.keepOnly([])
     }
 }
 
@@ -256,30 +337,93 @@ enum MemberOps {
 
     /// Step 3, after the quick store was rebuilt from `entries` under the
     /// same approval: publish the vault (Add seals with it), keep the
-    /// package and store the membership, all in the `member` folder.
-    static func commit(_ a: Accepted, member: SharedContainer) throws {
+    /// package and store the membership, all in the `member` folder. Then
+    /// every blob in `member/blobs/` (`blobs`) that no file in the package
+    /// names goes ("Files for a member"); where that folder cannot be
+    /// reached (nil: the AutoFill extension, which has only the shared
+    /// container), the ids to keep are left for the app (`prune`).
+    static func commit(_ a: Accepted, member: SharedContainer, blobs: BlobStore?) throws {
         try member.publish(a.vault)
         try a.sealed.write(to: member.packageURL, options: [.atomic, .completeFileProtectionUnlessOpen])
         try member.saveMembership(a.membership)
         // The owner's devices, as the member's peers: its locked saves seal their note to each.
         member.setPeerKeys(a.noteKeys)
+        let named = Set(a.entries.compactMap { $0.file?.blob })
+        if let blobs {
+            blobs.keepOnly(named)
+            try? FileManager.default.removeItem(at: member.keepBlobsURL)
+        } else if let keep = try? JSONSerialization.data(withJSONObject: named.sorted()) {
+            try? keep.write(to: member.keepBlobsURL, options: [.atomic, .completeFileProtectionUnlessOpen])
+        }
+    }
+
+    /// The app, for a package the AutoFill extension accepted: the blobs
+    /// that package does not name go now.
+    static func prune(member: SharedContainer, blobs: BlobStore) {
+        guard let data = try? Data(contentsOf: member.keepBlobsURL) else { return }
+        if let keep = (try? JSONSerialization.jsonObject(with: data)) as? [String] { blobs.keepOnly(Set(keep)) }
+        try? FileManager.default.removeItem(at: member.keepBlobsURL)
     }
 
     /// The whole of it, for a quick tier the caller holds.
-    static func accept(_ a: Accepted, member: SharedContainer, quick: QuickTier, grant: AuthGrant) async throws {
+    static func accept(_ a: Accepted, member: SharedContainer, quick: QuickTier, grant: AuthGrant,
+                       blobs: BlobStore?) async throws {
         try await quick.rebuildShared(entries: a.entries, grant: grant)
-        try commit(a, member: member)
+        try commit(a, member: member, blobs: blobs)
     }
 
-    /// The sites in the last package taken, for the unlocked vault's "with
-    /// me" list: names only, one per site, then the shared notes by title.
-    /// Opening it is one key operation.
+    /// What is in the last package taken, for the unlocked vault's "with
+    /// me" list: names only. One per site, then the shared notes by title,
+    /// then the cards, IDs, Wi-Fi networks and SSH keys by title, then the
+    /// files by label. Opening it is one key operation.
     static func sites(member: SharedContainer, key: DeviceKeyProvider) throws -> [String]? {
         guard let m = member.membership(), let sealed = member.package() else { return nil }
         let p = try openSharePackage(key: key, ownKey: m.key, sealed: sealed)
-        let hosts = p.logins.filter { !$0.deleted && $0.file == nil && !$0.host.isEmpty }
+        let live = p.logins.filter { !$0.deleted }
+        let hosts = live.filter { $0.file == nil && $0.item == nil && !$0.host.isEmpty }
             .map { (try? normalizeHost(host: $0.host)) ?? $0.host.lowercased() }
-        let notes = p.logins.compactMap { e in e.item.flatMap { !e.deleted && $0.kind == "note" ? Items.title($0) : nil } }
-        return Array(Set(hosts)).sorted() + notes.sorted()
+        func items(_ kind: String) -> [String] {
+            live.compactMap { e in e.item.flatMap { $0.kind == kind ? Items.title($0) : nil } }.sorted(by: byName)
+        }
+        let others = ["card", "identity", "wifi", "ssh"].flatMap(items)
+        let files = live.compactMap { $0.file?.label }.sorted(by: byName)
+        return Array(Set(hosts)).sorted() + items("note") + others + files
+    }
+
+    private static func byName(_ a: String, _ b: String) -> Bool {
+        a.localizedCaseInsensitiveCompare(b) == .orderedAscending
+    }
+}
+
+/// A member opening a file someone shared with it (docs/APP-PROTOCOL.md
+/// "Files for a member"). A phone holds the blob in `member/blobs/`; an
+/// account on the owner's computer reads it in place in the shared folder.
+struct MemberFiles: Sendable {
+    let member: SharedContainer
+    /// This device's `member/blobs/`.
+    let blobs: BlobStore
+    /// Mac: the shared folder, for an account the owner's account shares with.
+    var folder: SharedFolder? = nil
+
+    /// The blob is here, as far as can be told without reading it.
+    func has(_ ref: FileRef) -> Bool {
+        if let m = member.membership(), let owner = m.owner, let folder {
+            return folder.hasBlob(ref.blob, mark: m.mark, owner: owner)
+        }
+        return blobs.has(ref.blob)
+    }
+
+    /// The file, decrypted. `FileError.notHere` with no copy of its blob,
+    /// or one that is not the blob the file names.
+    func open(_ ref: FileRef) throws -> Data {
+        MemberOps.prune(member: member, blobs: blobs)
+        let blob: Data?
+        if let m = member.membership(), let owner = m.owner, let folder {
+            blob = folder.blob(ref.blob, mark: m.mark, owner: owner)
+        } else {
+            blob = blobs.read(ref.blob)
+        }
+        guard let blob, let data = try? openFile(file: ref, blob: blob) else { throw FileError.notHere }
+        return data
     }
 }

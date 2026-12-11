@@ -192,7 +192,7 @@ fun SitePage(host: String, state: UiState, a: DesktopActions) {
               items(group.size, key = { group[it].id }) { i ->
                 val logins = group
                 val e = logins[i]
-                val shared = e.passkey == null && e.id in state.sharedIds
+                val shared = e.id in state.sharedIds
                 val inDecoy = e.id in state.decoyIds
                 val top = if (i == 0) 16.dp else 0.dp
                 val bottom = if (i == logins.lastIndex) 16.dp else 0.dp

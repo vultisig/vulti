@@ -32,6 +32,7 @@ fn file(id: &str, label: &str, name: &str) -> Entry {
             blob: "ab".repeat(32),
             key: "secret-blob-key".into(),
             folder: String::new(),
+            chunk: 0,
         }),
         ..entry(id, "", "", "")
     }

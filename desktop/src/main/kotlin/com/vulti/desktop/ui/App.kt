@@ -176,8 +176,9 @@ private fun Screens(state: UiState, a: DesktopActions) {
             is Screen.Detail -> {
                 val e = state.entries.firstOrNull { it.id == s.id }
                 when {
-                    e?.file != null -> FileDetail(e, e.file!!.blob in state.held, s.note, a, state.usedBefore[e.id] ?: 0L)
-                    e?.item?.kind == "note" -> NoteScreen(s, e, e.id in state.decoyIds, a, shared = e.id in state.sharedIds)
+                    e?.file != null -> FileDetail(e, e.file!!.blob in state.held, s.note, a, state.usedBefore[e.id] ?: 0L,
+                        shared = if (state.sharing.canShare(e.id)) e.id in state.sharedIds else null, byKind = state.sharing.byKind(e.id))
+                    e?.item?.kind == "note" -> NoteScreen(s, e, e.id in state.decoyIds, a, shared = e.id in state.sharedIds, byKind = state.sharing.byKind(e.id))
                     e?.item != null -> ItemDetail(e, state, a)
                     else -> EntryDetail(e, state, a)
                 }
@@ -194,10 +195,12 @@ private fun Screens(state: UiState, a: DesktopActions) {
                 }
             }
             is Screen.AddFile -> FileForm(s, null, s.name, s.size, s.tooLarge, state.formError, a, locked = s.locked)
-            is Screen.Preview -> PreviewScreen(state.entries.firstOrNull { it.id == s.id }, state.preview, a)
+            is Screen.Preview -> PreviewScreen(state.entries.firstOrNull { it.id == s.id }, state.preview, a, s.title)
             Screen.Pending -> PendingList(state, a)
             is Screen.Site -> SitePage(s.host, state, a)
             Screen.Settings -> SettingsScreen(state, a)
+            Screen.SharingPane -> SharingPaneScreen(state, a)
+            is Screen.SharingKind -> SharingKindScreen(s.kind, state, a)
             Screen.Rename -> RenameScreen(state.formError, state.twoDevices, a, state.oneDevice)
             is Screen.AddCode -> AddCodeScreen(s.totp, state.entries, a, state.recent)
             Screen.KeyForm -> KeyFormScreen(state.formError, a, one = state.oneStep != null, pictureOffered = state.keyPictureOffered)
@@ -390,7 +393,7 @@ private fun AskingOverlay(reason: String) {
 fun search(state: UiState, a: DesktopActions, bus: UiBus) {
     when (state.screen) {
         Screen.VaultList -> {}
-        is Screen.Detail, is Screen.Site, is Screen.Preview, Screen.Pending, Screen.Settings, is Screen.AddCode,
+        is Screen.Detail, is Screen.Site, is Screen.Preview, Screen.Pending, Screen.Settings, Screen.SharingPane, is Screen.SharingKind, is Screen.AddCode,
         Screen.Health, Screen.Activity, Screen.Backup -> a.done()
         else -> return
     }

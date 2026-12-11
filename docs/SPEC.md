@@ -1041,9 +1041,11 @@ file's length plus 40 bytes.
 file name, media type, size, blob id and key (hex). The label is what the
 user calls the file and is the only part an edit changes, with the notes.
 Host, username and password are empty and `quick` is false. The entry is
-sealed, authenticated, synced and reconciled exactly like a login, so the
-key to a file is readable only by an unlocked session. A record without the
-field reads as a login.
+sealed, authenticated, synced and reconciled exactly like a login, so on
+the owner's devices the key to a file is readable only by an unlocked
+session. The one way a file's key leaves the vault is by the owner sharing
+that file (6.11): the share package then carries the key to the member. A
+record without the field reads as a login.
 
 **Opening.** `open_file(file, blob)` first checks that the blob's hash is
 the entry's blob id, then decrypts, then checks the length against
@@ -1074,6 +1076,13 @@ withhold one. A device can therefore hold a file's entry without its blob.
 The entry is then shown as not on this device yet, until the device links
 with one that has it. If the only device holding a blob is lost before it
 links with another, the file is lost (issue 23).
+
+**A shared file** (6.11). A member is given the blob too, by an unlocked
+device of the owner only, and only a blob that `shared_blobs` names: over
+the `share` session and automatic sync with the same three messages, and
+through the shared folder to another account on the same computer. The
+member keeps it apart from any blobs of its own vault and drops it when
+the file is no longer in the package it holds, or when it leaves.
 
 **Locked devices.** In the core a file sealed with `VaultPublic::seal_entry`
 is a proposal. It has no site, so it never matches an existing entry, and
@@ -1155,35 +1164,68 @@ test feeds a JPEG with GPS EXIF, XMP, IPTC, MPF and a comment to
 Android decode and re-encode, and the pickers and cameras, have not been
 run on a device. **[unverified]**
 
-### 6.11 Sharing chosen logins with other people
+### 6.11 Sharing with other people
 
 Sources: `crates/vulti-core/src/share.rs`, `seal.rs` (`open_with_x`),
 `sync.rs` (`accepted_entry_id`), `pairing.rs` (`Purpose::Share`);
 `crates/vulti-ffi/src/lib.rs` (`SharedState`, `SharedMember`,
-`SharePackage`, `shared_entry`, `shared_logins`, `seal_share_package`,
-`open_share_package`); `docs/APP-PROTOCOL.md` "Sharing". Tests:
-`tests/share.rs`, both smoke tests.
+`SharePackage`, `shared_entry`, `share_kinds`, `shareable_kinds`,
+`shared_logins`, `shared_blobs`, `shared_digest`, `seal_share_package`,
+`open_share_package`), `crates/vulti-core/src/quick.rs` (`shared_item`,
+`from_share`); `docs/APP-PROTOCOL.md` "Sharing". Tests: `tests/share.rs`,
+`tests/quick_items.rs`, `crates/vulti-ffi/src/shared_tests.rs`, both smoke
+tests.
 
 **Who is who.** The **owner** is the person whose devices hold the vault. A
 **member** is someone the owner shares with: another person's phone, or
 another account on the owner's Mac. A member device has its own hardware
 device key (the quick-tier kind) and nothing else of the vault's.
 
+**What can be shared.** Anything in the vault: logins, secure notes,
+cards, IDs, Wi-Fi networks, SSH keys and files (`share_kinds`). Each is
+chosen entry by entry, or its whole kind is switched on, which covers the
+entries of that kind added later too. There is one shared set: every member
+gets the same. Never shared (`shareable_kinds` leaves them out): a deleted
+or retired entry, a login without a password (a passkey or a one-time code
+alone), an item of a kind this version does not know, and a photo kept
+with a card or an ID.
+
 **What the owner keeps.** One record in the vault log, stored and synced
-like the decoy record and never shown as an entry: whether everything is
-shared, the ids of the entries marked as
-shared, and the members (name,
-kind, device key public half; for a phone its identity key; for a Mac
-account its user id). Only an unlocked session can write it, so only two of
-the owner's devices together can change what is shared or with whom.
+like the decoy record and never shown as an entry: whether every login is
+shared (`all`), which other kinds are shared whole (`kinds`), the ids of
+the entries marked as shared, and the members (name, kind, device key
+public half; for a phone its identity key; for a Mac account its user id).
+Each part carries the time it last changed, a kind like a marked entry, so
+two devices' changes merge: the later one wins, a tie goes to not shared.
+Only an unlocked session can write it, so only two of the owner's devices
+together can change what is shared or with whom. A device from before
+kinds does not know them: it drops them from a record it rewrites, so the
+kind switches hold only once every device of the owner has this version.
 
 **What a member gets.** A package: the vault's public material, the
 identity keys of the owner's devices, the owner's name, a sequence number,
-and the shared logins (site, username, password and notes; no one-time
-codes, no files), and the secure notes marked shared one by one (title and
-text only; "share everything" never includes a note). Notes give way to size: when the package would pass its
-cap (384 KiB before sealing) with them, it goes without any. The shared digest counts a login's notes only
-when it has some. A login with only a code is left out: a code needs two of
+and what is shared (`shared_logins`), each entry cut down to what a locked
+Get on the owner's own device shows of it, never more:
+
+- a login: site, username, password and notes; no one-time code, no login
+  page, no password history;
+- a secure note: title and text;
+- a card: its name, cardholder, number and expiry. Never the CVV or the
+  PIN, and no piece of the CVV (6.24);
+- an ID, a Wi-Fi network, an SSH key: the fields of 6.25, so an SSH key is
+  its public key only, never the private key or its passphrase;
+- a file: its label, name, type, size, blob id and **key**. The file's
+  blob follows separately (6.10). This is the one place a file's key
+  leaves the vault, and only for a file the owner chose to share.
+
+An item goes without its notes (a note's text is its notes), its folder
+and its photos. Notes give way to size: when the package would pass its
+cap (384 KiB before sealing), logins go without their notes, then the
+shared secure notes stay behind; items and files are small and always go.
+The shared digest (`shared_digest`) covers exactly this; for a vault that
+shares only logins and notes it is what it was before the other kinds
+could be shared, so its members stay up to date across the update. It
+counts a login's notes only when it has some. A login with only a code is left out: a code needs two of
 the owner's devices (6.23). A login that has a code carries only that
 fact (`owner_code`), so the member can say a code is needed; inside the
 core it rides as a marker code with no secret, which can never make a code. The member can ask the owner for the current code (6.30).
@@ -1195,14 +1237,23 @@ opening tries both points with that x; the wrong one fails authentication.
 Opening is one device-key operation, so one approval.
 
 **What a member can do.** It rebuilds its own quick store from the package
-under its own device key, so it can Get one site at a time and Fill, like
-any locked device with a main vault. It can Add: it seals a login to the
-vault's entry key like any locked device. It has no key share, so it cannot
-unlock, list, read notes or files, or sign a retirement. It cannot edit or
-delete: its saves are proposals (6.6), so a new login becomes an entry and
-a change to an existing one waits for the owner. A shared note's Edit names
-the note by its id and waits for the owner the same way; the owner takes it
-in only while that note is still shared.
+under its own device key, so it can Get one site or one name at a time and
+Fill, like any locked device with a main vault. Its store holds the shared
+cards, IDs, Wi-Fi networks, SSH keys and notes as an owner's does (a card
+with no CVV piece), and a shared file under its label with its whole
+reference, so the member opens the blob it was given with one approval and
+no unlock (`FoundLogin.file_ref`). Only entries opened from a share package
+are kept that way: a vault's own quick store, and a device package, still
+hold a file's label and name and never its key. It can Add: it seals a
+login to the vault's entry key like any locked device. It has no key share,
+so it cannot unlock, list, read anything that is not shared, or sign a
+retirement. It cannot edit or delete: its saves are proposals (6.6), so a
+new login becomes an entry and a change to an existing one waits for the
+owner. A shared note's Edit names the note by its id and waits for the
+owner the same way; the owner takes it in only while that note is still
+shared, by itself or with all notes. Cards, IDs, Wi-Fi networks, SSH keys
+and files are **view only** for a member: it has no Edit for them and the
+owner takes in no change to one.
 
 **A member's saves.** The owner's device adds the proposal to the log and,
 unless everything is shared, adds the id the entry will have
@@ -1231,8 +1282,11 @@ is small. A member account pins the owner by that file ownership when it
 first accepts.
 
 **Removing a member** stops packages and, on its next contact, makes the
-member's device drop what it holds. It cannot take back what the member
-already saw (issue 25).
+member's device drop what it holds, the shared files' blobs with it. It
+cannot take back what the member already saw (issue 25): a password, a
+card number, or a file whose blob and key it already received. Stopping
+the sharing of one entry works the same way: the next package leaves it
+out and the member's device then drops it.
 
 **The decoy vault** has the same controls and its own record, so the two
 still look alike.
@@ -1579,10 +1633,10 @@ field from the decoy's copy, since files never go there.
   the quick store, one site per approval (8.5). Both would put card numbers
   within reach of one device and one approval.
 
-**Sharing and the decoy.** `shared_logins` never returns an item, so items
-never reach a member (members fill from a host-keyed quick store and cannot
-unlock). The Android engine also refuses to mark one shared. An item can be
-in the decoy vault like a login: `mirror` compares and copies the item.
+**Sharing and the decoy.** An item can be shared like a login (6.11):
+`shared_logins` gives a member what a locked Get shows of it (6.24, 6.25)
+and no more, and a member can only look at it. An item can be in the decoy
+vault like a login: `mirror` compares and copies the item.
 
 ### 6.17 Backup and export
 
@@ -2438,7 +2492,8 @@ the CVV, so its "code" is the value itself, and each device keeps only
 its piece. The Get sends the piece on; the other device shows **Show
 CVV** and joins it with its own. The PIN is never in the quick store or
 the package. Browser fill and system AutoFill lookups (`find`) never
-return cards; only Get does.
+return cards; only Get does. A card shared with a member (6.11) is its
+name, cardholder, number and expiry: no CVV, no piece of it, no PIN.
 
 **Fill, unlocked only.** A card form (number, expiry or month and year,
 CVV, cardholder) is offered the open vault's cards after one user check.
@@ -2455,7 +2510,8 @@ SSH key's private key and passphrase never go in: they need an unlock.
 Like a login's password, a Wi-Fi password is whole there, sealed to the
 device's quick key. Browser fill and system AutoFill lookups (`find`)
 never return items; only Get does. An item opened on any device is marked
-Recent in the store, as a login is.
+Recent in the store, as a login is. These same fields are what a member is
+given of a shared item (6.11).
 
 ### 6.26 Changes from the other devices, while locked
 
@@ -2956,7 +3012,7 @@ All serialised objects are JSON via serde unless stated.
 | `VaultLog` | record id → sealed record (hex); record id → the batch that retires it; batches of record ids signed with ECDSA P-384 and ML-DSA-65 | No (ciphertext only) | Plain file | Yes, via summary/delta |
 | Sealed record | `0x03 || R (49) || ML-KEM ciphertext (1088) || ChaCha20-Poly1305 ciphertext` of the entry JSON (6.1) | No | In the vault log | Yes |
 | Entry JSON (inside a record) | id, host, username, password, notes, quick, created_at, updated_at, deleted, for a file `file` = {label, name, mime, size, blob, key}, for an item `item` = {kind, title, fields: {key: value}, a note's folder when set}, optionally `login_url` (6.20) | Yes | Only inside a sealed record, or in memory while unlocked | Only as ciphertext |
-| Blob | `nonce (24) || XChaCha20-Poly1305 ciphertext` of one file | No without its entry | One file per blob, named by blob id, in a directory shared by the device's vaults | Yes, by blob id over the link |
+| Blob | `nonce (24) || XChaCha20-Poly1305 ciphertext` of one file | No without its entry (the owner's unlocked session, or a member the file is shared with, 6.11) | One file per blob, named by blob id, in a directory shared by the device's vaults | Yes, by blob id over the link |
 | `ActivityBox` | magic `VAB3`, decoy entry key, salt, 64 marks, 128 cells of two hybrid-sealed halves (6.19); always 364,261 bytes | No without the vault key | Plain file beside the main vault's files (iPhone: in the App Group container) | No |
 | Activity record | an entry (id `vulti-activity-<device>`) whose notes hold the newest events, padded to one length | Yes | Inside a sealed record in the vault log | Only as ciphertext |
 | `QuickStore` | tag (hex) → nonce‖ciphertext (hex), for host slots, name slots and decoys alike | No without the device key | Plain file on one device (iPhone: in the App Group container shared with AutoFill) | No |
@@ -3029,7 +3085,8 @@ which is the authoritative list. By area:
 - **Files and items**: `seal_file`, `open_file`, `file_blob_id`,
   `is_file_blob_id`, `max_file_size`, `max_blob_size`, `item_kinds`,
   `item_title`, `item_search_text`, `wifi_qr`.
-- **Sharing and device packages**: `shared_entry`, `shared_logins`,
+- **Sharing and device packages**: `shared_entry`, `share_kinds`,
+  `shareable_kinds`, `shared_logins`, `shared_blobs`,
   `shared_digest`, `accepted_entry_id`, `seal_share_package`,
   `open_share_package`, `seal_device_package`, `open_device_package`.
 - **Emergency key**: `emergency_device_id`, `emergency_members`,
@@ -3355,10 +3412,12 @@ independently audited.
   naming the server in the ask for clients that do not send its key.
 - Showing the pairing code or the roster fingerprint (issue 19).
 - Files in the quick tier (6.10).
-- Card AutoFill on iOS or Android; sharing items (6.16). CSV and credential-exchange import skip
+- Card AutoFill on iOS or Android (6.16). CSV and credential-exchange import skip
   cards and IDs.
-- Sharing: a member of two vaults; sharing files or notes; a member editing
-  or deleting (6.11).
+- Sharing: a member of two vaults; different sets for different members; a
+  member editing a shared card, ID, Wi-Fi network, SSH key or file, or
+  deleting anything; sharing a card's CVV or PIN, an SSH private key, a
+  passkey, a one-time code or a photo kept with a card or an ID (6.11).
 - Per platform: what each app does not offer is listed in `docs/APP-UI.md`
   "Where each feature exists". In short, what the operating system does
   not offer: passkeys on Windows, Linux and Android before 14; credential
@@ -3474,7 +3533,9 @@ referred to elsewhere as "decision N".
   in memory in one piece.
 - **16. Files saved by a locked device are accepted as new entries**
   without asking, as logins for new sites are (decision 3).
-- **17. Files are not in the quick tier.**
+- **17. Files are not in the quick tier.** A vault's own quick store holds
+  a file's label and name only. The exception is a file shared with a
+  member (decision 22): the member's store holds its key.
 - **18. Members add without asking.** A member's new login becomes an entry
   and is shared at once (issue 28). A member's change to an existing login
   waits for the owner.
@@ -3487,6 +3548,13 @@ referred to elsewhere as "decision N".
   for a second device at the end of setup, and the list's footer offers
   Add device at every unlock with a key. The picture key is read from an
   image, not by the camera. Backups are not made automatically.
+- **22. Anything can be shared, one set for everyone** (6.11). Logins,
+  notes, cards, IDs, Wi-Fi networks, SSH keys and files, entry by entry or
+  a whole kind at once; every member gets the same set. A member can change
+  logins and notes (as proposals) and only look at the rest. A member gets
+  no more of an item than a locked Get shows: never a CVV, a PIN or an SSH
+  private key. A shared file's key and blob go to the member, so a file,
+  once received, cannot be taken back (issue 25).
 
 ## 13. Known issues
 
@@ -3659,7 +3727,10 @@ the author's judgement. Numbers are referred to elsewhere as "issue N".
     their device to drop what it holds the next time it is in contact; a
     phone that never scans again, or a modified app, keeps everything.
     Passwords that were shared with someone who is removed should be
-    changed. One site per approval protects a member's device if it is
+    changed. The same holds for everything else that can be shared (card
+    numbers, Wi-Fi passwords, notes), and a shared file most of all: the
+    member has its blob and its key, so a file it already received stays
+    readable to it after it is removed or the file is no longer shared. One site per approval protects a member's device if it is
     stolen; it is not a limit on the member.
 - **26. A member's device key is the quick-tier key.** (`DeviceKeys.swift`,
     `Keys.kt`.) It is used for key agreement both on points hashed from

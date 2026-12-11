@@ -157,6 +157,7 @@ final class AppModel: ObservableObject {
         // Once per change, not per list row: with a big vault each is a pass over every entry.
         didSet {
             idSets = (shared: Set(ShareOps.logins(contents).map(\.id)), decoy: Set(contents.decoy?.shown ?? []))
+            shareable = shareableKinds(entries: contents.entries)
             contentsVersion &+= 1
         }
     }
@@ -164,6 +165,9 @@ final class AppModel: ObservableObject {
     private(set) var contentsVersion = 0
     /// The shared and the decoy entry ids of `contents` (`sharedIds`, `decoyIds`).
     private(set) var idSets: (shared: Set<String>, decoy: Set<String>) = ([], [])
+    /// Entry id -> its kind, for every entry of `contents` that can be
+    /// shared (`shareableKinds`); one that is absent gets no Share control.
+    private(set) var shareable: [String: String] = [:]
     /// Blob ids of files that have not reached this device yet.
     @Published private(set) var missingBlobs: Set<String> = []
     /// A quick-store rebuild has been running for over a second: the first
@@ -741,7 +745,8 @@ final class AppModel: ObservableObject {
         ShareOps.ownNoteKey = try? quickKey?.publicKey()
         if let quickKey {
             quick = QuickTier(url: store.quickURL, sharedURL: store.member.quickURL, key: quickKey, auth: auth,
-                              throttle: GetThrottle(secrets: store.quickSecrets), activity: store.main)
+                              throttle: GetThrottle(secrets: store.quickSecrets), activity: store.main,
+                              memberBlobs: store.memberBlobs)
             // Signing with another device needs no unlock: the kept share, one user check.
             let tier = quick
             SshAsks.shared.useShare { reason in
@@ -2513,16 +2518,21 @@ final class AppModel: ObservableObject {
 
     /// Open: a decrypted copy in the app's temporary directory, for Quick Look.
     func preview(_ e: Entry) async -> URL? {
-        guard let file = e.file, let data = await fileData(e) else { return nil }
+        guard let file = e.file, let data = await fileData(e), let url = await previewCopy(data, name: file.name) else { return nil }
+        // Locked meanwhile: nothing decrypted stays behind.
+        guard device != nil else { Self.clearPreviews(); return nil }
+        return url
+    }
+
+    /// The decrypted copy Quick Look shows, gone when the preview closes.
+    func previewCopy(_ data: Data, name: String) async -> URL? {
         let folder = Self.previewDir.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let url = folder.appendingPathComponent(VaultFiles.safeName(file.name))
+        let url = folder.appendingPathComponent(VaultFiles.safeName(name))
         do {
             try await Task.detached {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 try data.write(to: url, options: [.atomic, .completeFileProtection])
             }.value
-            // Locked meanwhile: nothing decrypted stays behind.
-            guard device != nil else { Self.clearPreviews(); return nil }
             return url
         } catch {
             self.error = FailureText.describe(error)

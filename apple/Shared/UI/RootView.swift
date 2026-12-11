@@ -1,5 +1,6 @@
 // Every screen of docs/APP-UI.md, the same code on Mac and iPhone.
 import Combine
+import QuickLook
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -672,7 +673,7 @@ struct LockedHome: View {
                         ScrollView {
                         VStack(spacing: 12) {
                             // One login: its card. Several: their usernames, each opening its card.
-                            FoundLogins(logins: creds, unlock: { model.askUnlock() },
+                            FoundLogins(model: model, logins: creds, unlock: { model.askUnlock() },
                                         edit: { openEdit($0) }, copied: { model.copiedLocked($0) })
                                 .id(creds)
                                 .environment(\.oneDeviceMain, model.mainOneDevice)
@@ -937,6 +938,123 @@ struct FileCard: View {
     }
 }
 
+/// A file someone shared with this device, found by Get (docs/APP-UI.md
+/// "A shared file"): its label, file name, type and size, and Open and
+/// Save… where the device's own file says "Unlock to open". While the file
+/// itself has not arrived both are disabled under "Not on this device
+/// yet"; the card looks again by itself until it has.
+struct SharedFileCard: View {
+    @ObservedObject var model: AppModel
+    let label: String
+    let file: FileRef
+    @State private var here = false
+    @State private var busy = false
+    @State private var noPreview = false
+    @State private var previewURL: URL?
+    @State private var exported: ExportedFile?
+    @State private var exporting = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Text(label).font(.headline).foregroundStyle(Palette.primary)
+                DecoyLabel(text: "shared", spoken: "Shared", color: Palette.shared)
+                Spacer()
+            }
+            .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 8)
+            Label(file.name, systemImage: "doc")
+                .font(.body)
+                .foregroundStyle(Palette.onSurface)
+                .lineLimit(1)
+                .padding(.horizontal, 18)
+            Text(EntryList.fileSummary(file))
+                .font(.caption).foregroundStyle(Palette.onSurfaceVariant)
+                .padding(.horizontal, 18).padding(.top, 2).padding(.bottom, 12)
+            if !here {
+                Text("Not on this device yet. It arrives when \(model.membership?.from ?? "the owner") has Vulti open")
+                    .font(.callout).foregroundStyle(Palette.onSurfaceVariant)
+                    .padding(.horizontal, 18).padding(.bottom, 12)
+            } else if noPreview {
+                Text("No preview. Use Save…")
+                    .font(.callout).foregroundStyle(Palette.onSurfaceVariant)
+                    .padding(.horizontal, 18).padding(.bottom, 12)
+            }
+            Divider().overlay(Palette.outlineVariant).padding(.horizontal, 18)
+            HStack(spacing: 0) {
+                action("Open", "eye", open)
+                Divider().overlay(Palette.outlineVariant).frame(height: 28)
+                action("Save…", "square.and.arrow.down", save)
+            }
+            .disabled(!here || busy)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 16))
+        .contentShape(Rectangle())
+        .onTapGesture {}
+        .task(id: file.blob) {
+            let files = model.memberFiles, file = self.file
+            while !Task.isCancelled {
+                here = await Task.detached { files.has(file) }.value
+                if here { return }
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+            }
+        }
+        .quickLookPreview($previewURL)
+        .onChange(of: previewURL) { _, now in
+            // The preview closed: its decrypted copy goes.
+            if now == nil { AppModel.clearPreviews() }
+        }
+        .fileExporter(isPresented: $exporting, document: exported, contentType: .data, defaultFilename: file.name) { _ in
+            exported = nil
+        }
+    }
+
+    private func action(_ title: String, _ symbol: String, _ run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            Label(title, systemImage: symbol)
+                .font(.body.weight(.semibold))
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.press)
+        .foregroundStyle(here && !busy ? Palette.primary : Palette.onSurfaceVariant)
+    }
+
+    /// Open: inside Vulti, as an unlocked vault shows a file.
+    private func open() {
+        busy = true
+        noPreview = false
+        Task {
+            let url = await model.sharedPreview(file)
+            busy = false
+            guard let url else { here = model.hasSharedFile(file); return }
+            #if os(iOS)
+            // Quick Look cannot show it: no decrypted copy stays.
+            guard QLPreviewController.canPreview(url as NSURL) else {
+                AppModel.clearPreviews()
+                noPreview = true
+                return
+            }
+            #endif
+            previewURL = url
+        }
+    }
+
+    /// Save…: the system's "save as", as Export on a file's detail.
+    private func save() {
+        busy = true
+        Task {
+            if let data = await model.sharedFileData(file) {
+                exported = ExportedFile(data: data)
+                exporting = true
+            } else {
+                here = model.hasSharedFile(file)
+            }
+            busy = false
+        }
+    }
+}
+
 /// One Get result, as on Android: the site, then username and password,
 /// each a small label over its value with icon buttons on the right.
 /// Edit (locked) proposes a new username, password or notes; it joins the
@@ -945,6 +1063,7 @@ struct FileCard: View {
 /// usernames (the site too when they differ, a line for a 2FA code, never
 /// the code itself), each opening its card, with a way back to the list.
 struct FoundLogins: View {
+    let model: AppModel
     let logins: [FoundLogin]
     let unlock: () -> Void
     let edit: (FoundLogin) -> Void
@@ -972,12 +1091,16 @@ struct FoundLogins: View {
     }
 
     @ViewBuilder private func card(_ c: FoundLogin) -> some View {
-        if let name = c.file {
+        if let ref = c.fileRef {
+            // A file someone shared with this device: opened here, with no unlock.
+            SharedFileCard(model: model, label: c.site, file: ref)
+        } else if let name = c.file {
             FileCard(label: c.site, fileName: name, unlock: unlock)
         } else if let k = c.card {
             PaymentCardView(login: c, card: k)
         } else if let item = c.item {
             // A note someone shared with this device: its Edit goes to them.
+            // A shared ID, Wi-Fi network or SSH key is view only.
             FoundItemView(login: c, item: item,
                           onEdit: c.shared && item.kind == "note" && !c.id.isEmpty ? { edit(c) } : nil)
         } else {
@@ -1065,6 +1188,7 @@ struct PaymentCardView: View {
                 Image(systemName: "creditcard").foregroundStyle(Palette.primary)
                 Text(login.site).font(.headline).foregroundStyle(Palette.primary)
                 if login.recent { RecentMark() }
+                if login.shared { DecoyLabel(text: "shared", spoken: "Shared", color: Palette.shared) }
                 Spacer()
             }
             .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 2)

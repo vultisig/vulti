@@ -999,7 +999,13 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_second_factor_methods(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_share_kinds(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_share_status_entry(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_shareable_kinds(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_shared_blobs(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_shared_digest(
     ): Int
@@ -1896,7 +1902,13 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_second_factor_methods(uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_share_kinds(uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_share_status_entry(`status`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_shareable_kinds(`entries`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_shared_blobs(`state`: RustBuffer.ByValue,`entries`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_shared_digest(`state`: RustBuffer.ByValue,`entries`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -2402,16 +2414,25 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_second_factor_methods() and 0xFFFF) != 63372) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_func_share_kinds() and 0xFFFF) != 53935) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_func_share_status_entry() and 0xFFFF) != 28987) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_func_shared_digest() and 0xFFFF) != 43467) {
+    if ((lib.uniffi_vulti_ffi_checksum_func_shareable_kinds() and 0xFFFF) != 4412) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_func_shared_entry() and 0xFFFF) != 37330) {
+    if ((lib.uniffi_vulti_ffi_checksum_func_shared_blobs() and 0xFFFF) != 54006) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_vulti_ffi_checksum_func_shared_logins() and 0xFFFF) != 38137) {
+    if ((lib.uniffi_vulti_ffi_checksum_func_shared_digest() and 0xFFFF) != 59434) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_shared_entry() and 0xFFFF) != 46953) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_shared_logins() and 0xFFFF) != 40908) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_spare_key_id() and 0xFFFF) != 37785) {
@@ -12491,7 +12512,7 @@ data class FoundLogin (
     /**
      * Set when this is a file (from `find_with_files`): its file name. Then
      * `site` is the file's label, there is no username or password, and
-     * opening it needs a full unlock.
+     * opening it needs a full unlock, unless `file_ref` is set.
      */
     var `file`: kotlin.String? = null 
     , 
@@ -12533,10 +12554,20 @@ data class FoundLogin (
     var `item`: FoundItem? = null 
     , 
     /**
-     * A shared secure note's entry id on a member (empty otherwise): a
-     * locked Edit of it names the note (`note_edit`).
+     * On a member, the entry id of a shared note, card, ID, Wi-Fi network,
+     * SSH key or file (empty otherwise, and for every login): a locked Edit
+     * of a note names the note by it (`note_edit`).
      */
     var `id`: kotlin.String = "" 
+    , 
+    /**
+     * A file shared with this device (SPEC.md 6.11): its whole reference,
+     * key included. Open it with `open_file(file_ref, blob)`, the blob from
+     * the member's own blobs (`file_ref.blob`). Set only by a store, or
+     * entries, that came from a share package; `None` for a vault's own
+     * file, which still needs a full unlock, and from a device package.
+     */
+    var `fileRef`: FileRef? = null 
     
 ){
     
@@ -12565,6 +12596,7 @@ public object FfiConverterTypeFoundLogin: FfiConverterRustBuffer<FoundLogin> {
             FfiConverterOptionalTypeFoundCard.read(buf),
             FfiConverterOptionalTypeFoundItem.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterOptionalTypeFileRef.read(buf),
         )
     }
 
@@ -12580,7 +12612,8 @@ public object FfiConverterTypeFoundLogin: FfiConverterRustBuffer<FoundLogin> {
             FfiConverterBoolean.allocationSize(value.`ownerCode`) +
             FfiConverterOptionalTypeFoundCard.allocationSize(value.`card`) +
             FfiConverterOptionalTypeFoundItem.allocationSize(value.`item`) +
-            FfiConverterString.allocationSize(value.`id`)
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterOptionalTypeFileRef.allocationSize(value.`fileRef`)
     )
 
     override fun write(value: FoundLogin, buf: ByteBuffer) {
@@ -12596,6 +12629,7 @@ public object FfiConverterTypeFoundLogin: FfiConverterRustBuffer<FoundLogin> {
             FfiConverterOptionalTypeFoundCard.write(value.`card`, buf)
             FfiConverterOptionalTypeFoundItem.write(value.`item`, buf)
             FfiConverterString.write(value.`id`, buf)
+            FfiConverterOptionalTypeFileRef.write(value.`fileRef`, buf)
     }
 }
 
@@ -14229,6 +14263,64 @@ public object FfiConverterTypeSecondFactor: FfiConverterRustBuffer<SecondFactor>
 
 
 /**
+ * One row of the Sharing pane's "What they get" (`share_kinds()`).
+ */
+data class ShareKind (
+    /**
+     * "login", "note", "card", "identity", "wifi", "ssh" or "file": what
+     * `shareable_kinds` gives an entry, and (but "login") what goes into
+     * `SharedState.kinds`.
+     */
+    var `kind`: kotlin.String
+    , 
+    /**
+     * "Login", "Secure note", "Card", "ID", "Wi-Fi", "SSH key", "File".
+     */
+    var `name`: kotlin.String
+    , 
+    /**
+     * The row's words: "Logins", "Notes", "Cards", "IDs", "Wi-Fi",
+     * "SSH keys", "Files".
+     */
+    var `plural`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeShareKind: FfiConverterRustBuffer<ShareKind> {
+    override fun read(buf: ByteBuffer): ShareKind {
+        return ShareKind(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ShareKind) = (
+            FfiConverterString.allocationSize(value.`kind`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterString.allocationSize(value.`plural`)
+    )
+
+    override fun write(value: ShareKind, buf: ByteBuffer) {
+            FfiConverterString.write(value.`kind`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterString.write(value.`plural`, buf)
+    }
+}
+
+
+
+/**
  * What a member receives: enough to look the shared logins up and to save
  * new ones, and nothing that can unlock.
  */
@@ -14262,8 +14354,14 @@ data class SharePackage (
     var `seq`: kotlin.ULong
     , 
     /**
-     * The shared logins: `id`, `host`, `username`, `password` and `totp`
-     * are carried; everything else is blank, `quick` is true.
+     * What is shared (`shared_logins`). Of a login `id`, `host`,
+     * `username`, `password`, `notes` and `owner_code` are carried; of a
+     * note its `id`, title and text; of a card, ID, Wi-Fi network or SSH
+     * key its `id` and `item`; of a file its `id` and `file` (with the
+     * key). Everything else is blank. Opened, every entry has `quick`
+     * true: give them as they are to `QuickStore.rebuild` and
+     * `quick_find_in_entries`, which keep a file's key only for entries
+     * like these, and never to a vault log.
      */
     var `logins`: List<Entry>
     , 
@@ -14520,7 +14618,8 @@ public object FfiConverterTypeSharedMember: FfiConverterRustBuffer<SharedMember>
  */
 data class SharedState (
     /**
-     * Share every login, now and later, whatever `ids` says.
+     * Share every login, now and later, whatever `ids` says: the switch
+     * for the kind "login" (`share_kinds()`).
      */
     var `all`: kotlin.Boolean
     , 
@@ -14539,7 +14638,7 @@ data class SharedState (
     /**
      * The record this state was read from. Not for the app to read or
      * change: copy the state from `VaultContents.shared`, change `all`,
-     * `codes`, `ids` or `members`, and give it to `shared_entry`, which works out
+     * `kinds`, `ids` or `members`, and give it to `shared_entry`, which works out
      * from this what changed. Empty for a vault that never shared.
      */
     var `base`: kotlin.String = "" 
@@ -14550,6 +14649,15 @@ data class SharedState (
      * Last, so positional constructors keep working.
      */
     var `codes`: kotlin.Boolean = true 
+    , 
+    /**
+     * The kinds shared whole, now and later, whatever `ids` says: any of
+     * "note", "card", "identity", "wifi", "ssh", "file" (`share_kinds()`
+     * but "login", whose switch is `all`). Any order; a kind this version
+     * does not know is kept and shares nothing. Empty on a vault that
+     * never switched one on.
+     */
+    var `kinds`: List<kotlin.String> = listOf() 
     
 ){
     
@@ -14573,6 +14681,7 @@ public object FfiConverterTypeSharedState: FfiConverterRustBuffer<SharedState> {
             FfiConverterULong.read(buf),
             FfiConverterString.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterSequenceString.read(buf),
         )
     }
 
@@ -14583,7 +14692,8 @@ public object FfiConverterTypeSharedState: FfiConverterRustBuffer<SharedState> {
             FfiConverterULong.allocationSize(value.`createdAt`) +
             FfiConverterULong.allocationSize(value.`updatedAt`) +
             FfiConverterString.allocationSize(value.`base`) +
-            FfiConverterBoolean.allocationSize(value.`codes`)
+            FfiConverterBoolean.allocationSize(value.`codes`) +
+            FfiConverterSequenceString.allocationSize(value.`kinds`)
     )
 
     override fun write(value: SharedState, buf: ByteBuffer) {
@@ -14594,6 +14704,7 @@ public object FfiConverterTypeSharedState: FfiConverterRustBuffer<SharedState> {
             FfiConverterULong.write(value.`updatedAt`, buf)
             FfiConverterString.write(value.`base`, buf)
             FfiConverterBoolean.write(value.`codes`, buf)
+            FfiConverterSequenceString.write(value.`kinds`, buf)
     }
 }
 
@@ -17139,6 +17250,34 @@ public object FfiConverterSequenceTypeRecentUse: FfiConverterRustBuffer<List<Rec
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeShareKind: FfiConverterRustBuffer<List<ShareKind>> {
+    override fun read(buf: ByteBuffer): List<ShareKind> {
+        val len = buf.getInt()
+        return List<ShareKind>(len) {
+            FfiConverterTypeShareKind.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<ShareKind>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeShareKind.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<ShareKind>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeShareKind.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeShareStatus: FfiConverterRustBuffer<List<ShareStatus>> {
     override fun read(buf: ByteBuffer): List<ShareStatus> {
         val len = buf.getInt()
@@ -19113,6 +19252,21 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
+         * The kinds of entry that can be shared, in the Sharing pane's order:
+         * logins, then notes, cards, IDs, Wi-Fi and SSH keys (named as
+         * `item_kinds()` names them), then files.
+         */ fun `shareKinds`(): List<ShareKind> {
+            return FfiConverterSequenceTypeShareKind.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_share_kinds(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
          * The record that stores `status` in the vault: save it like any edited
          * entry (seal with a newer `updated_at`, add, reconcile).
          */
@@ -19129,10 +19283,49 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
+         * For every entry that can be shared, its share kind by entry id: "login",
+         * "note", "card", "identity", "wifi", "ssh" or "file" (`share_kinds()`).
+         * An entry that is not in the answer can never be shared, so it gets no
+         * Share control and counts in no kind: a deleted or retired entry, a login
+         * without a password (a passkey or a one-time code alone), an item of a
+         * kind this version does not know, and a file that is a photo of a card or
+         * an ID (named in an item's photos). Give it the vault's entries
+         * (`VaultContents.entries`): a photo is known only from its item.
+         */ fun `shareableKinds`(`entries`: List<Entry>): Map<kotlin.String, kotlin.String> {
+            return FfiConverterMapStringString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_shareable_kinds(
+    
+        
+        FfiConverterSequenceTypeEntry.lower(`entries`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The blob ids of the files members are given (`shared_logins`), sorted,
+         * each once. The only blobs an owner device may give a member, and only
+         * while unlocked (APP-PROTOCOL.md "Sharing", "Files for a member").
+         */ fun `sharedBlobs`(`state`: SharedState, `entries`: List<Entry>): List<kotlin.String> {
+            return FfiConverterSequenceString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_shared_blobs(
+    
+        
+        FfiConverterTypeSharedState.lower(`state`),
+        FfiConverterSequenceTypeEntry.lower(`entries`),_status)
+}
+    )
+    }
+    
+
+        /**
          * A fingerprint of exactly what members are given: it changes when a
-         * shared login is added, removed or changed, and at no other time. Compare
+         * shared entry is added, removed or changed, and at no other time. Compare
          * it with `SharedMember.synced` to say whether a member is up to date.
-         * 64 lowercase hex characters.
+         * 64 lowercase hex characters. A vault that shares only logins and notes
+         * has the digest it had before the other kinds could be shared.
          */ fun `sharedDigest`(`state`: SharedState, `entries`: List<Entry>): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCall() { _status ->
@@ -19155,7 +19348,7 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
          * Only what differs from the state as it was read is recorded as changed,
          * at `updated_at`. When another of the owner's devices changed the record
          * at the same time, `reconcile` keeps both changes: the later one wins
-         * for each login mark, each member and `all`.
+         * for each entry's mark, each kind, each member and `all`.
          */
     @Throws(VultiException::class) fun `sharedEntry`(`state`: SharedState): Entry {
             return FfiConverterTypeEntry.lift(
@@ -19170,11 +19363,24 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
-         * What goes to members: every login when `state.all`, otherwise those in
-         * `state.ids`, and the secure notes in `state.ids` (shared one by one,
-         * never by `all`). Never a file or another item (card, ID, ...), never a
-         * login without a password, and never a one-time code. A note goes as its
-         * title and text only. Sorted by id. Every platform must use this.
+         * What goes to members (SPEC.md 6.11), sorted by id. An entry goes when it
+         * is in `state.ids` or its kind is shared whole (`state.all` for logins,
+         * `state.kinds` for the rest), as:
+         *
+         * - a login (never one without a password): site, username, password and
+         * notes; never a one-time code (`owner_code` says it has one), the login
+         * page or the password history;
+         * - a secure note: its title and text only;
+         * - a card: `item` with its title and only `cardholder`, `number` and
+         * `expiry`. Never the CVV or the PIN;
+         * - an ID, a Wi-Fi network, an SSH key: `item` with its title and only the
+         * fields a locked Get shows (an SSH key is its public key only);
+         * - a file: `file` with its label, name, type, size, blob id and key, and
+         * nothing else. Never a photo of a card or an ID.
+         *
+         * An item goes without its entry's notes (a note's text is its notes), its
+         * folder and its photos. Nothing deleted goes, and no retired item or
+         * file. Every platform must use this.
          */ fun `sharedLogins`(`state`: SharedState, `entries`: List<Entry>): List<Entry> {
             return FfiConverterSequenceTypeEntry.lift(
     uniffiRustCall() { _status ->

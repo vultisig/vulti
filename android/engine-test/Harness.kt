@@ -206,6 +206,13 @@ class MemoryStore : DeviceStore {
     private val dropsRoot = java.nio.file.Files.createTempDirectory("vulti-drops").toFile().also { it.deleteOnExit() }
     override fun dropsDir() = java.io.File(dropsRoot, "drops")
     override fun memberDropsDir() = java.io.File(dropsRoot, "member")
+
+    /** member/blobs/: the files shared with this device. */
+    val memberBlobs = ConcurrentHashMap<String, ByteArray>()
+    override fun memberBlobs() = memberBlobs.keys.toList()
+    override fun readMemberBlob(id: String) = memberBlobs[id]
+    override fun writeMemberBlob(id: String, blob: ByteArray) { memberBlobs[id] = blob }
+    override fun deleteMemberBlob(name: String) { memberBlobs.remove(name) }
 }
 
 var failures = 0

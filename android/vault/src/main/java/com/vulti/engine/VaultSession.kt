@@ -647,12 +647,38 @@ class VaultSession(
     /** What this vault shares and with whom; a vault that never shared shares nothing. */
     fun sharedState(): SharedState = contents.shared ?: SharedState(false, emptyList(), emptyList(), 0u, 0u)
 
-    /** Ids of what members get: always `sharedLogins` (no files, nothing without a password or a code). */
     /** The shared logins that have a one-time code, as (host, username): what a member may ask for (SPEC.md 6.30). */
     fun sharedCodeLogins(): List<Pair<String, String>> =
         sharedLogins(sharedState(), contents.entries).filter { it.ownerCode }.map { it.host to it.username }
 
+    /** Ids of what members get, of any kind: always `sharedLogins`. */
     fun sharedIds(): Set<String> = sharedLogins(sharedState(), contents.entries).map { it.id }.toSet()
+
+    /**
+     * "Files for a member": the blob [id] for a member, only while unlocked,
+     * only if it is in `sharedBlobs` of the state and entries now, and only
+     * if this device holds it. Null: `blob_none`.
+     */
+    fun memberBlob(id: String): ByteArray? {
+        val shared = synchronized(lock) {
+            if (isLocked) return null
+            val c = contents
+            sharedBlobsOf?.takeIf { it.first === c }?.second
+                ?: sharedBlobs(sharedState(), c.entries).toSet().also { sharedBlobsOf = c to it }
+        }
+        return if (id in shared) blobs.read(id) else null
+    }
+    /** `sharedBlobs` of the contents it was made from: a member asks for up to 64 at a time. */
+    private var sharedBlobsOf: Pair<VaultContents, Set<String>>? = null
+
+    /**
+     * The shared files' blobs this device holds, by id: what the shared
+     * folder gets for an account on this computer. Empty while locked.
+     */
+    fun heldSharedBlobs(): List<String> {
+        val ids = synchronized(lock) { if (isLocked) return emptyList() else sharedBlobs(sharedState(), contents.entries) }
+        return ids.filter { blobs.has(it) }
+    }
 
     /**
      * `sharedDigest` of what members get now: the same value [sealShare]
@@ -674,12 +700,12 @@ class VaultSession(
 
     /**
      * Share / Stop sharing, the "Shared" switch. `ids` may name entries that do
-     * not exist; it is never pruned. A login, or a secure note (shared one by
-     * one); not for files or other items.
+     * not exist; it is never pruned. Any entry `shareableKinds` names: a
+     * login, note, card, ID, Wi-Fi network, SSH key or file. Not a photo kept
+     * with a card or an ID, a login without a password, or a retired entry.
      */
     fun setShared(e: Entry, on: Boolean): Boolean {
-        if (e.file != null) throw ProtocolException("a file cannot be shared")
-        if (e.item != null && e.item?.kind != "note") throw ProtocolException("an item cannot be shared")
+        if (on && e.id !in shareableKinds(contents.entries)) throw ProtocolException("cannot be shared")
         return mutate {
             saveShared { s ->
                 val ids = if (on) (s.ids + e.id).distinct() else s.ids - e.id
@@ -688,8 +714,28 @@ class VaultSession(
         }
     }
 
-    /** Share all logins. */
-    fun setShareAll(on: Boolean): Boolean = mutate { saveShared { s -> if (s.all == on) null else s.copy(all = on) } }
+    /** The Logins switch: `all`. */
+    fun setShareAll(on: Boolean): Boolean = setShareKind("login", on)
+
+    /**
+     * A kind's switch in the Sharing pane: `all` for "login", else the kind's
+     * string in `kinds`. `ids` is never touched, so the entries chosen one by
+     * one are shared again once the switch is off.
+     */
+    fun setShareKind(kind: String, on: Boolean): Boolean = mutate {
+        saveShared { s ->
+            if (kind == "login") { if (s.all == on) null else s.copy(all = on) }
+            else (if (on) (s.kinds + kind).distinct() else s.kinds - kind).let { kinds -> if (kinds == s.kinds) null else s.copy(kinds = kinds) }
+        }
+    }
+
+    /** Everything: Logins and the six other kinds on, or all of them off. Strings in `kinds` that are none of the six stay. */
+    fun setShareEverything(on: Boolean): Boolean = mutate {
+        saveShared { s ->
+            val kinds = if (on) (s.kinds + Sharing.WHOLE).distinct() else s.kinds - Sharing.WHOLE.toSet()
+            if (s.all == on && kinds == s.kinds) null else s.copy(all = on, kinds = kinds)
+        }
+    }
 
     /** A new phone after Share: a member with the same identity is replaced. Members of every kind stay otherwise. */
     fun addMember(m: SharedMember): Boolean = mutate {
@@ -757,8 +803,11 @@ class VaultSession(
      */
     fun sharePackage(member: SharedMember, from: String, after: Long = 0): ByteArray = sealShare(member, from, after).bytes
 
-    /** A sealed package with its `seq` and the `sharedDigest` it was built from (a member's `synced`, a Mac member's `sent`). */
-    class SealedShare(val bytes: ByteArray, val seq: Long, val digest: String, val version: Long = 0)
+    /**
+     * A sealed package with its `seq` and the `sharedDigest` it was built from (a member's `synced`, a Mac member's `sent`),
+     * and [blobs]: `sharedBlobs` of the same state and entries (`share_package`'s `blobs`).
+     */
+    class SealedShare(val bytes: ByteArray, val seq: Long, val digest: String, val version: Long = 0, val blobs: List<String> = emptyList())
 
     /**
      * [sharePackage], and what the owner records about it: both from the same
@@ -774,7 +823,7 @@ class VaultSession(
         val roster = slot.state!!.roster.map { (id, key) -> id.toUByte() to key }.toMap()
         val seq = maxOf(clock(), after + 1)
         val pkg = SharePackage(vaultBytes, roster, from, member.id, seq.toULong(), sharedLogins(state, entries), version, noteKeys(ownKey))
-        return SealedShare(sealSharePackage(member.key, pkg), seq, sharedDigest(state, entries), version.toLong())
+        return SealedShare(sealSharePackage(member.key, pkg), seq, sharedDigest(state, entries), version.toLong(), sharedBlobs(state, entries))
     }
 
     /** The main vault's drops; null in the decoy and for a vault that is not the main one. */

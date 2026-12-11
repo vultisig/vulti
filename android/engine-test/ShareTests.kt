@@ -37,8 +37,9 @@ fun shareTest(net: LocalNet) {
         a.vault!!.contents.shared!!.createdAt > 0u, "share: Share marks a login; the state is created at the first change")
     check(eventually { b.vault!!.sharedIds() == setOf(bank.id) } && a.entries().none { it.id == "vulti-shared" },
         "share: the state syncs to the other phone, and is never an entry")
-    check(throws<ProtocolException> { a.vault!!.setShared(a.entry(paper.id)!!, true) } && a.vault!!.sharedIds() == setOf(bank.id),
-        "share: a file cannot be shared")
+    check(throws<ProtocolException> { a.vault!!.setShared(a.entry(wiki.id)!!, true) } && a.vault!!.sharedIds() == setOf(bank.id) &&
+        wiki.id !in shareableKinds(a.entries()) && shareableKinds(a.entries())[paper.id] == "file" && shareableKinds(a.entries())[bank.id] == "login",
+        "share: a login without a password can never be shared (not in shareableKinds); a file and a login can")
     check(!a.vault!!.setShared(a.entry(bank.id)!!, true), "share: marking twice changes nothing")
     // A Mac account member, as the Mac would add it (written from the document); any public key stands in for its device key.
     val macMember = SharedMember(newEntryId(), "Guest account", "mac", WindowKey(1).publicKey, ByteArray(0), 502u, nowSeconds().toULong())
@@ -92,14 +93,14 @@ fun shareTest(net: LocalNet) {
     m.biometrics()
     check(m.quick.lookup("mail.example").isEmpty(), "share: and not one that is not shared")
     m.biometrics()
-    check(m.quick.find("paper").isEmpty() && run { m.biometrics(); m.quick.find("wiki").isEmpty() }, "share: never a file, nor a login without a password")
+    check(m.quick.find("paper").isEmpty() && run { m.biometrics(); m.quick.find("wiki").isEmpty() }, "share: not a file that is not shared, nor a login without a password")
     check(throws<NotApprovedException> { m.quick.lookup("bank.com") }, "share: each Get needs its own approval, as on any device")
 
     // ---- Share all, and an update only on the next scan ----
     check(a.vault!!.currentSharedDigest() == phoneMember.synced && eventually { b.vault!!.currentSharedDigest() == phoneMember.synced },
         "share: the digest the list compares with is the member's synced on both owner phones: Up to date")
     check(a.vault!!.setShareAll(true) && a.vault!!.sharedIds() == setOf(bank.id, mail.id, a.entries().first { it.host == "carrier.example" }.id),
-        "share: Share all logins shares every login with a password (no file, no note-only)")
+        "share: the Logins switch shares every login with a password (no file, no note-only)")
     check(a.vault!!.currentSharedDigest() != phoneMember.synced, "share: once more is shared, that member has an update waiting")
     m.biometrics()
     check(m.quick.lookup("mail.example").isEmpty(), "share: the member has nothing new before it scans again")
@@ -160,6 +161,8 @@ fun shareTest(net: LocalNet) {
     check(eventually { a.entry(note.id)?.let { it.item?.title == "Beach house" && it.notes == "Gate code 9000" } == true },
         "share: Update sets the note's title and text")
     check(a.vault!!.setShared(a.entry(note.id)!!, false) && note.id !in a.vault!!.sharedIds(), "share: Stop sharing the note")
+
+    shareAnythingTest(net, a, b, m)
 
     // ---- a package sealed for one member does not open on another ----
     val other = Device("Pixel Q", net)
@@ -273,6 +276,7 @@ fun shareTest(net: LocalNet) {
     check(!m.vaults.isMember() && m.store.shared == null && m.store.sharedQuick == null && m.store.pkg == null &&
         m.store.inboxCount == 0 && m.store.membership == null,
         "share: and leaves: no membership, published vault, quick store or inbox")
+    check(m.store.memberBlobs.isEmpty(), "share: nor a shared file's blob")
     m.biometrics()
     check(m.quick.lookup("bank.com").isEmpty(), "share: Get finds nothing after leaving")
     check(a.vault!!.sharedState().members.any { it.id == macMember.id && it.kind == "mac" && it.uid == 502u && it.key.contentEquals(macMember.key) && it.identity.isEmpty() },
@@ -296,6 +300,14 @@ fun shareTest(net: LocalNet) {
     check(n.quick.lookup("mail.example").map { it.password } == listOf("m41l") && run { n.biometrics(); n.quick.lookup("bank.com").isEmpty() },
         "share: and gets what the decoy shares")
     check(a.vault!!.sharedState().members.map { it.name } == listOf("Pixel N"), "share: the decoy's members are its own")
+    // The decoy shares anything too, with the same switches, on what it holds; it holds no file.
+    val decoyRows = Sharing.view(a.vault!!.contents.shared, a.entries()).rows
+    check(decoyRows.map { it.plural } == listOf("Logins", "Notes", "Cards", "IDs", "Wi-Fi", "SSH keys", "Files") &&
+        decoyRows.first { it.kind == "login" }.line == "1 of 1 shared" && decoyRows.first { it.kind == "file" }.line == "None yet",
+        "any: the decoy's Sharing pane has the same rows; its Files row reads None yet (${decoyRows.map { it.line }})")
+    check(a.vault!!.setShareEverything(true) && Sharing.everything(a.vault!!.sharedState()) && a.vault!!.sealShare(a.vault!!.sharedState().members[0], "x").blobs.isEmpty(),
+        "any: Everything works inside the decoy, on its own state; no blob is shared")
+    check(a.vault!!.setShareEverything(false) && a.vault!!.sharedIds() == setOf(mail.id), "any: and off again: back to what the decoy marked")
     a.lock(); b.lock()
     check(unlockBoth(a, b, "home") && eventually { a.vault!!.ready } && !a.vault!!.isDecoy, "share: the real vault once more")
     val after = a.vault!!.sharedState()
@@ -672,6 +684,31 @@ fun autoSyncTest(net: LocalNet) {
     check(m.vaults.unsyncedCount() == 0 && m.store.noteCount == 0, "auto: delivered by itself, its note went with it")
     check(m.approvals == 3, "auto: M was never asked for anything by automatic sync (${m.approvals} approvals, all its own Gets and Adds)")
 
+    // ---- a shared file's blob comes by itself ("Files for a member") ----
+    val manualBytes = randomBytes(300_000)
+    val manual = a.vault!!.addFile("manual", "manual.pdf", "application/pdf", manualBytes, "")
+    val ledger = a.vault!!.addFile("ledger", "ledger.txt", "text/plain", "not shared".toByteArray(), "")
+    a.vault!!.setShared(manual, true)
+    check(eventually { m.store.memberBlobs.keys == setOf(manual.file!!.blob) } && m.store.blobs.isEmpty(),
+        "auto: a newly shared file's blob reaches M with no scan, into member/blobs and not its own blob store")
+    settled { m.store.waitingShare }
+    m.biometrics()
+    val gotManual = m.quick.find("manual").singleOrNull()
+    check(gotManual != null && gotManual.shared && gotManual.id == manual.id && gotManual.file == "manual.pdf" && gotManual.fileRef != null &&
+        m.quick.openSharedFile(gotManual.fileRef!!)?.contentEquals(manualBytes) == true,
+        "auto: M's next Get finds the shared file and opens it to the same bytes, with no unlock")
+    m.biometrics()
+    check(m.quick.find("ledger").isEmpty() && ledger.file!!.blob !in m.store.memberBlobs.keys, "auto: a file that is not shared never reaches M")
+    m.quick.settled()
+    a.vault!!.setShared(a.entry(manual.id)!!, false)
+    check(eventually { m.store.waitingShare != null }, "auto: Stop sharing the file sends M a new package")
+    settled { m.store.waitingShare }
+    check(m.store.memberBlobs.size == 1, "auto: a stored package deletes nothing yet")
+    m.biometrics()
+    check(m.quick.find("manual").isEmpty() && run { m.quick.settled(); m.store.memberBlobs.isEmpty() },
+        "auto: the Get that opens it no longer finds the file, and its blob is deleted")
+    a.vault!!.delete(a.entry(manual.id)!!); a.vault!!.delete(a.entry(ledger.id)!!)
+
     // ---- a member asks for a code (SPEC.md 6.30) ----
     val askTotp = parseOtpauth("otpauth://totp/Asked:ask?secret=JBSWY3DPEHPK3PXP&issuer=Asked")
     check(codeToSend(askTotp, 1_000_000_047L) == GivenCode(totpCode(askTotp, 1_000_000_047uL).code, totpCode(askTotp, 1_000_000_050uL).code,
@@ -822,4 +859,139 @@ fun autoSyncTest(net: LocalNet) {
     listOf(a, b, c, m, s).forEach { it.auto.stop() }
     a.lock(); b.lock()
     check(eventually { net.autoAds.isEmpty() }, "auto: in the background nothing advertises")
+}
+
+/**
+ * "Share anything" (SPEC.md 6.11, decision 22): every kind by id and by its
+ * switch, cut down to what a member may have; a shared file's blob over the
+ * `share` session. [a] and [b] are unlocked, [m] is a phone member; all of
+ * it is undone at the end.
+ */
+fun shareAnythingTest(net: LocalNet, a: Device, b: Device, m: Device) {
+    val v = a.vault!!
+    val before = v.sharedState()
+    val card = v.addItem("card", "Visa Gold", mapOf("cardholder" to "A Owner", "number" to "4111 1111 1111 1111", "expiry" to "08/29",
+        "cvv" to "123", "pin" to "4321"), "card notes stay")
+    val passport = v.addItem("identity", "", mapOf("document" to "Passport", "name" to "Alice Smith", "number" to "PA1234567", "issuer" to "New Zealand"), "")
+    val wifi = v.addItem("wifi", "", mapOf("ssid" to "Homenet", "password" to "correct horse"), "")
+    val ssh = v.addItem("ssh", "buildbox", mapOf("private_key" to "-----BEGIN OPENSSH PRIVATE KEY-----\nb3Blbn\n-----END OPENSSH PRIVATE KEY-----\n",
+        "public_key" to "ssh-ed25519 AAAAC3NzaC1 alice@pixel", "passphrase" to "hunter2"), "")
+    val alarm = v.addItem("note", "Alarm", emptyMap(), "code 1")
+    val leaseBytes = randomBytes(600_000) // three pieces
+    val lease = v.addFile("lease", "lease.pdf", "application/pdf", leaseBytes, "")
+    val diary = v.addFile("diary", "diary.txt", "text/plain", "private".toByteArray(), "")
+    val each = listOf(card, passport, wifi, ssh, alarm, lease)
+    val kindOf = shareableKinds(a.entries())
+    check(each.map { kindOf[it.id] } == listOf("card", "identity", "wifi", "ssh", "note", "file") && kindOf[diary.id] == "file",
+        "any: shareableKinds names the kind of every entry that can be shared")
+    check(Sharing.KINDS.map { "${it.kind} ${it.name} ${it.plural}" } == listOf("login Login Logins", "note Secure note Notes", "card Card Cards",
+        "identity ID IDs", "wifi Wi-Fi Wi-Fi", "ssh SSH key SSH keys", "file File Files"), "any: the seven kinds, in the pane's order")
+
+    // ---- entry by entry ----
+    check(each.all { v.setShared(a.entry(it.id)!!, true) } && v.sharedIds().containsAll(each.map { it.id }) && diary.id !in v.sharedIds(),
+        "any: Share marks a card, an ID, a Wi-Fi network, an SSH key, a note and a file")
+    val out = sharedLogins(v.sharedState(), a.entries()).associateBy { it.id }
+    check(out[card.id]!!.item!!.fields.keys == setOf("cardholder", "number", "expiry") && out[card.id]!!.notes.isEmpty() && out[card.id]!!.totp == null &&
+        out[ssh.id]!!.item!!.fields.keys == setOf("public_key") && out[wifi.id]!!.item!!.fields.keys == setOf("ssid", "password") &&
+        out[lease.id]!!.file!!.let { it.blob == lease.file!!.blob && it.key.contentEquals(lease.file!!.key) },
+        "any: a card goes without its CVV, PIN and notes, an SSH key as its public key only, a file with its key")
+    val member = v.sharedState().members.first { it.id == m.vaults.membership()!!.member }
+    check(v.sealShare(member, "Owner A").blobs == listOf(lease.file!!.blob) && v.heldSharedBlobs() == listOf(lease.file!!.blob),
+        "any: sharedBlobs is the shared file's blob, and not the other file's")
+    check(v.memberBlob(lease.file!!.blob) != null && v.memberBlob(diary.file!!.blob) == null && v.memberBlob("../../x") == null,
+        "any: an owner device gives a member only a blob that is shared now")
+    val rowsById = Sharing.view(v.contents.shared, a.entries())
+    check(rowsById.rows.first { it.kind == "file" }.line == "1 of 3 shared" && rowsById.rows.first { it.kind == "card" }.line == "1 of 1 shared" &&
+        !rowsById.everything && rowsById.canShare(diary.id) && !rowsById.byKind(lease.id) && rowsById.rows.none { it.on },
+        "any: the pane counts n of m per kind (${rowsById.rows.map { it.line }})")
+
+    a.sendSteps.clear(); m.shareSteps.clear()
+    val (h1, g1, _) = shareWith(a, m, answer = null)
+    check(h1 is Outcome.SharedWith && g1 is Outcome.SharedBy, "any: the member scans again ($h1 / $g1)")
+    check(m.store.memberBlobs.keys == setOf(lease.file!!.blob) && m.store.blobs.isEmpty(),
+        "any: the shared file's blob came over the share session, into member/blobs and not the phone's own blob store")
+    check(m.shareSteps.last().let { it.files && it.done == 1 && it.total == 1 } && a.sendSteps.last().let { it.files && it.done == 1 && it.total == 1 },
+        "any: both pictures count the files after the logins (${m.shareSteps.lastOrNull()} / ${a.sendSteps.lastOrNull()})")
+    fun get(q: String): List<FoundLogin> { m.biometrics(); return m.quick.find(q) }
+    val gCard = get("visa gold").singleOrNull()
+    check(gCard != null && gCard.shared && gCard.id == card.id && gCard.totp == null && gCard.card?.number?.filter(Char::isDigit) == "4111111111111111" &&
+        gCard.card?.holder == "A Owner" && gCard.card?.expiry == "08/29" && gCard.item?.fields.orEmpty().keys.none { it == "cvv" || it == "pin" } &&
+        get("card").any { it.id == card.id },
+        "any: the member's Get finds the card by its name and by \"card\": holder, number, expiry, no CVV piece, no PIN")
+    val gId = get("passport").singleOrNull(); val gWifi = get("homenet").singleOrNull(); val gSsh = get("buildbox").singleOrNull(); val gNote = get("alarm").singleOrNull()
+    check(gId?.id == passport.id && gId.item?.fields?.get("number") == "PA1234567" && gWifi?.id == wifi.id && gWifi.item?.fields?.get("password") == "correct horse" &&
+        gSsh?.id == ssh.id && gSsh.item?.fields?.keys == setOf("public_key") && gNote?.id == alarm.id && gNote.notes == "code 1" &&
+        listOf(gId, gWifi, gSsh, gNote).all { it!!.shared },
+        "any: and the ID, the Wi-Fi network (with its password), the SSH key (public key only) and the note, each with its id")
+    check(get("wifi").any { it.id == wifi.id } && get("ssh").any { it.id == ssh.id } && get("id").any { it.id == passport.id },
+        "any: the other items are found by their kind's word too")
+    val gFile = get("lease").singleOrNull()
+    check(gFile != null && gFile.shared && gFile.id == lease.id && gFile.file == "lease.pdf" && gFile.fileRef?.blob == lease.file!!.blob &&
+        m.quick.hasSharedFile(gFile.fileRef!!) && m.quick.openSharedFile(gFile.fileRef!!)?.contentEquals(leaseBytes) == true,
+        "any: Get finds the shared file by its label and opens it to the same bytes, with no unlock")
+    check(get("diary").isEmpty(), "any: the file that is not shared is not found")
+    m.biometrics()
+    val withMe = m.quick.sharedSites(notes = true)!!
+    check(withMe.containsAll(listOf("Alarm", "Visa Gold", "Homenet", "buildbox", "lease")) && withMe.last() == "lease" && "diary" !in withMe,
+        "any: with me lists the sites, then the notes, the other items and the files by name ($withMe)")
+
+    // ---- on the wire: a member written from the document asks for blobs ----
+    val doc = DocMember("Doc Files")
+    a.qrs.clear(); a.asked.clear()
+    val hDoc = a.hostShare()
+    val qrDoc = a.qrs.next()
+    val ok = thread { a.asked.next(); a.engine.answerShare(true) }
+    val asks = listOf(diary.file!!.blob, lease.file!!.blob, "../../x", "0".repeat(64))
+    check(doc.scan(net.advertised.getValue("Owner A"), qrDoc, want = asks) == "share_package" && hDoc.next() is Outcome.SharedWith,
+        "any: a phone written from the document joins and asks for four blobs")
+    ok.join()
+    check(doc.blobs == listOf(lease.file!!.blob), "any: share_package carries blobs: the shared file's id, in the clear")
+    check(doc.answers.keys.toList() == asks && doc.answers[lease.file!!.blob]?.let { fileBlobId(it) == lease.file!!.blob } == true &&
+        doc.answers[diary.file!!.blob] == null && doc.answers["../../x"] == null && doc.answers["0".repeat(64)] == null,
+        "any: answered in the order asked: the shared blob whole, blob_none for one that is not shared, not a blob id or not held")
+    val docFile = doc.logins.single { it.file != null }
+    check(docFile.quick && openFile(docFile.file!!, doc.answers[lease.file!!.blob]!!).contentEquals(leaseBytes) &&
+        doc.logins.none { it.item?.fields?.keys.orEmpty().any { k -> k in setOf("cvv", "pin", "private_key", "passphrase") } },
+        "any: the package's file opens that blob; no item in it has a CVV, PIN or private key")
+    v.removeMember(v.sharedState().members.first { it.name == "Doc Files" }.id)
+
+    // ---- Leave removes every blob ----
+    val f = Device("Pixel F", net)
+    val (hf, gf, _) = shareWith(a, f)
+    check(hf is Outcome.SharedWith && gf is Outcome.SharedBy && f.store.memberBlobs.keys == setOf(lease.file!!.blob), "any: a new phone gets the file with the rest ($hf / $gf)")
+    f.vaults.leave()
+    check(f.store.memberBlobs.isEmpty() && !f.vaults.isMember(), "any: Leave deletes every shared file's blob")
+    v.removeMember(v.sharedState().members.first { it.name == "Pixel F" }.id)
+
+    // ---- a whole kind, and Everything ----
+    each.forEach { v.setShared(a.entry(it.id)!!, false) }
+    check(each.none { it.id in v.sharedIds() }, "any: Stop sharing each: none of them is shared")
+    check(v.setShared(a.entry(alarm.id)!!, true), "any: the note alone, chosen one by one")
+    check(listOf("card", "identity", "wifi", "ssh", "file").all { v.setShareKind(it, true) } && !v.setShareKind("file", true) &&
+        v.sharedIds().containsAll(listOf(card.id, passport.id, wifi.id, ssh.id, lease.id, diary.id)) && v.sharedState().ids.let { alarm.id in it && card.id !in it },
+        "any: a kind's switch shares every entry of the kind, the other file too, and leaves ids alone")
+    val later = v.addItem("wifi", "", mapOf("ssid" to "Cabin", "password" to "pw"), "")
+    val view = Sharing.view(v.contents.shared, a.entries())
+    check(later.id in v.sharedIds() && view.byKind(later.id) && !view.byKind(alarm.id) && view.rows.first { it.kind == "wifi" }.let { it.on && it.line == "2 of 2 shared" } &&
+        view.rows.first { it.kind == "file" }.line == "3 of 3 shared" && !view.everything,
+        "any: an entry added later is shared by its kind's switch (${view.rows.map { it.line }})")
+    check(eventually { b.vault!!.sharedIds() == v.sharedIds() && b.vault!!.sharedState().kinds.toSet() == v.sharedState().kinds.toSet() },
+        "any: the kind switches sync to the other owner phone")
+    check(v.setShareEverything(true) && Sharing.everything(v.sharedState()) && v.sharedState().all && v.sharedState().kinds.toSet() == Sharing.WHOLE.toSet() &&
+        !v.setShareEverything(true), "any: Everything turns Logins and the six kinds on")
+    check(v.setShareKind("note", false) && !Sharing.everything(v.sharedState()) && alarm.id in v.sharedIds(),
+        "any: one kind off: Everything is off, and the note chosen one by one is still shared")
+    check(v.setShareEverything(false) && !v.sharedState().all && v.sharedState().kinds.isEmpty() &&
+        v.sharedIds() == before.let { s -> sharedLogins(s, a.entries()).map { it.id }.toSet() } + alarm.id,
+        "any: Everything off: back to what was chosen one by one")
+
+    // ---- un-sharing a file: the member's blob goes with its next accepted package ----
+    check(m.store.memberBlobs.size == 1, "any: the member still holds the blob until then")
+    val (h2, g2, _) = shareWith(a, m, answer = null)
+    check(h2 is Outcome.SharedWith && g2 is Outcome.SharedBy && m.store.memberBlobs.isEmpty() && get("lease").isEmpty() && get("visa gold").isEmpty() &&
+        get("alarm").size == 1, "any: the next package leaves the file out; the member deletes its blob and finds only what is still shared")
+    v.setShared(a.entry(alarm.id)!!, false)
+    (each + diary + later).forEach { v.delete(a.entry(it.id)!!) }
+    check(v.sharedIds() == sharedLogins(before, a.entries()).map { it.id }.toSet(), "any: all undone: shared as before")
+    shareWith(a, m, answer = null)
 }

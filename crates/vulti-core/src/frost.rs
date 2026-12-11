@@ -219,9 +219,8 @@ fn commitment(bytes: &[u8]) -> Result<frost::round1::SigningCommitments> {
     if bytes.len() != 64 {
         return Err(Error::SignFailed);
     }
-    let point = |b: &[u8]| {
-        frost::round1::NonceCommitment::deserialize(b).map_err(|_| Error::SignFailed)
-    };
+    let point =
+        |b: &[u8]| frost::round1::NonceCommitment::deserialize(b).map_err(|_| Error::SignFailed);
     Ok(frost::round1::SigningCommitments::new(
         point(&bytes[..32])?,
         point(&bytes[32..])?,

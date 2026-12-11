@@ -105,6 +105,13 @@ class MemoryStore : DeviceStore {
     override fun writeBlob(id: String, blob: ByteArray) { blobs[id] = blob }
     override fun deleteBlob(id: String) { blobs.remove(id) }
     override fun deleteAllBlobs() { blobs.clear() }
+
+    /** member/blobs/: the files shared with this device. */
+    val memberBlobs = ConcurrentHashMap<String, ByteArray>()
+    override fun memberBlobs() = memberBlobs.keys.toList()
+    override fun readMemberBlob(id: String) = memberBlobs[id]
+    override fun writeMemberBlob(id: String, blob: ByteArray) { memberBlobs[id] = blob }
+    override fun deleteMemberBlob(name: String) { memberBlobs.remove(name) }
 }
 
 /**

@@ -151,6 +151,8 @@ struct FileDetail: View {
             if !entry.notes.isEmpty {
                 Section { Text(entry.notes).textSelection(.enabled) }
             }
+            // Not on a photo kept with a card or an ID.
+            if model.canShare(entry) { SharedSwitch(model: model, entry: entry) }
             if entry.createdAt > 0 || (model.usedBefore[entry.id] ?? 0) > 0 {
                 Section {
                     Text(Dates.addedAndUsed(entry.createdAt, model.usedBefore[entry.id]))

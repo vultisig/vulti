@@ -788,6 +788,10 @@ struct PendingPackages: Sendable {
     let main: SharedContainer
     /// This device's quick key, public half.
     let ownKey: @Sendable () throws -> Data
+    /// This device's `member/blobs/`: accepting a share package drops the
+    /// blobs it no longer names. nil where it cannot be reached (the
+    /// AutoFill extension): the app drops them (`MemberOps.prune`).
+    var memberBlobs: BlobStore? = nil
 
     var isWaiting: Bool {
         FileManager.default.fileExists(atPath: main.devicePackageURL.path)
@@ -834,7 +838,7 @@ struct PendingPackages: Sendable {
     }
 
     private func member(key: DeviceKeyProvider) -> QuickRefresh? {
-        let member = main.member
+        let member = main.member, blobs = memberBlobs
         guard let sealed = member.pending()?.sealed else { return nil }
         let drop = { try? FileManager.default.removeItem(at: member.pendingURL) }
         guard let m = member.membership() else { drop(); return nil }
@@ -846,7 +850,7 @@ struct PendingPackages: Sendable {
                 return nil
             }
             return QuickRefresh(entries: a.entries, commit: {
-                try MemberOps.commit(a, member: member)
+                try MemberOps.commit(a, member: member, blobs: blobs)
                 drop()
             }, shared: true)
         } catch VultiError.DeviceKey(let why) {
@@ -1783,7 +1787,7 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
                 lastDigest.value = sealed.digest
                 waiting.value = (waiting.value ?? []) + [(sealed.digest, sealed.version)]
                 send(["t": "share_package", "package": Wire.b64(sealed.bytes),
-                      "version": sealed.version, "seq": sealed.seq])
+                      "version": sealed.version, "seq": sealed.seq, "blobs": sealed.blobs])
             } catch {
                 Log.net("auto: share package: \(error)")
                 session.close()
@@ -1800,9 +1804,13 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         asks.take(sh["asks"], member: memberId, name: member.name, session: asking, allowed: allowed)
         // Files dropped to this member, and the ones it drops to the vault ("Drops").
         let drops = device.dropPeer(ch, member: memberId)
+        // The shared files' blobs it asks for ("Files for a member"): only
+        // those shared now and only while unlocked; `blob_none` otherwise.
+        let pieces = BlobPieces(channel: ch, pieceGap: timing.pieceGap, read: { device.sharedBlob($0) }, store: { _, _ in })
         session.start(handle: { [weak self] m in
             if drops?.handle(m) == true { return true }
             if asks.ownerReceived(m, session: asking, member: memberId, name: member.name, allowed: allowed) { return true }
+            if m.t == "blob_want" { return await pieces.handle(m) }
             guard m.t == "share_done" else { return true }
             var w = waiting.value ?? []
             guard !w.isEmpty else { return true }
@@ -1816,6 +1824,7 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
             return true
         }, end: { [weak self] in
             asks.unregisterOwner(asking)
+            pieces.stop()
             device.unwatch(watch)
             drops?.closed()
             self?.drop(token)
@@ -1856,6 +1865,9 @@ struct AutoSyncContext: @unchecked Sendable {
     /// The device's blob store: a locked device answers `blob_want` from it
     /// and keeps the blobs of the copies it carries there.
     var blobs: BlobStore? = nil
+    /// This device's `member/blobs/`: where a member keeps the blobs of the
+    /// files shared with it, apart from its own.
+    var memberBlobs: BlobStore? = nil
     /// This device hosts while locked: whether it has a session with device
     /// `id` that way (nil: it does not host).
     var lockedSession: (@Sendable (UInt8) -> Bool)? = nil
@@ -2238,6 +2250,22 @@ final class AutoSyncGuest: @unchecked Sendable {
         let host = ch.session.peerIdentity()
         // Files dropped between this device and the owner ("Drops").
         let drops = DropHub.member(member).register(channel: ch, ownKey: m.key)
+        // The shared files' blobs, asked for on this session and kept in
+        // `member/blobs/` ("Files for a member"). `owed`: the packages not
+        // yet answered with `share_done`, which goes once every id asked
+        // for has arrived, failed its check or been answered `blob_none`.
+        let memberBlobs = ctx.memberBlobs
+        let pieces = BlobPieces(channel: ch, pieceGap: timing.pieceGap, read: { _ in nil }, store: { blob, id in
+            do { try memberBlobs?.write(id, blob) } catch { Log.net("auto: blob: \(error)") }
+        })
+        let owed = Box<Int>()
+        let settle: @Sendable () -> Void = {
+            guard pieces.waiting == 0, let n = owed.value, n > 0 else { return }
+            owed.value = 0
+            for _ in 0..<n { session.send(["t": "share_done"]) }
+            member.noteUpdated()
+            events(.updated)
+        }
         session.start(handle: { msg in
             if drops?.handle(msg) == true { return true }
             // The owner device's tailcat address comes on its first message:
@@ -2279,12 +2307,26 @@ final class AutoSyncGuest: @unchecked Sendable {
                 let version = (msg["version"] as? NSNumber)?.uint64Value ?? 0
                 let seq = (msg["seq"] as? NSNumber)?.uint64Value ?? 0
                 do { try member.storePending(sealed, version: version, seq: seq) } catch { return false }
-                session.send(["t": "share_done"])
-                member.noteUpdated()
-                events(.updated)
+                // Its blobs, whether or not the package was stored (it may be
+                // one this device has, with a blob still missing). A host
+                // from before this names none.
+                if let memberBlobs, let ids = msg["blobs"] as? [Any] {
+                    MemberOps.prune(member: member, blobs: memberBlobs)
+                    // At most 4096 from one host: more than a package can name.
+                    pieces.want(memberBlobs.missing(ids.prefix(4096).compactMap { $0 as? String }.filter { isFileBlobId(id: $0) }))
+                }
+                owed.value = (owed.value ?? 0) + 1
+                settle()
                 return true
+            case "blob", "blob_none":
+                _ = await pieces.handle(msg)
+                settle()
+                return true
+            case "blob_want":
+                // A member holds no blob of the owner's: `blob_none` for each.
+                return await pieces.handle(msg)
             case "share_removed":
-                member.leave()
+                member.leave(blobs: memberBlobs)
                 events(.removed)
                 return false
             case "share_denied":
@@ -2295,6 +2337,7 @@ final class AutoSyncGuest: @unchecked Sendable {
         }, end: { [weak self] in
             asks.unregisterMember(asking)
             drops?.closed()
+            pieces.stop()
             self?.drop(token)
         })
         drops?.opened()

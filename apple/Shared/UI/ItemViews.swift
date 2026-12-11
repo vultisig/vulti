@@ -716,6 +716,8 @@ struct ItemDetail: View {
             if !entry.notes.isEmpty {
                 Section(item.kind == "note" ? "Text" : "Notes") { Text(entry.notes).textSelection(.enabled) }
             }
+            // As on a login; the item's photos are never shared with it.
+            if model.canShare(entry) { SharedSwitch(model: model, entry: entry) }
             Section {
                 Toggle("Show in decoy", isOn: Binding(get: { model.decoyIds.contains(entry.id) },
                                                       set: { model.setDecoy(entry, $0) }))

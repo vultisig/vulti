@@ -36,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.runtime.collectAsState
 import com.vulti.desktop.core.PICTURE_KEY_HINT
 import androidx.compose.runtime.getValue
@@ -68,6 +69,7 @@ import com.vulti.desktop.core.TWO_DEVICES_LINE
 import com.vulti.desktop.core.Screen
 import com.vulti.desktop.core.SharedFolder
 import com.vulti.desktop.core.UiState
+import com.vulti.desktop.core.sharedFileWaiting
 import com.vulti.engine.UnsyncedChange
 import com.vulti.engine.fullSite
 import com.vulti.engine.newsLabel
@@ -194,7 +196,12 @@ fun LockedHome(s: Screen.Home, state: UiState, a: DesktopActions) {
                                     }
                                 }
                                 val file = one.file
-                                if (file != null) FileCard(one.site, file) { a.startUnlock() } else LoginCard(one, a)
+                                val ref = one.fileRef
+                                when {
+                                    one.shared && ref != null -> SharedFileCard(one, ref, state.sharedBy ?: "", a)
+                                    file != null -> FileCard(one.site, file) { a.startUnlock() }
+                                    else -> LoginCard(one, a)
+                                }
                             } else {
                                 FoundList(logins) { picked = it }
                             }
@@ -459,6 +466,8 @@ private fun PaymentCard(c: FoundLogin, card: uniffi.vulti_ffi.FoundCard, a: Desk
             Text(c.site, Modifier.padding(start = 8.dp).weight(1f, fill = false), style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.primary)
             if (c.recent) RecentMark(Modifier.padding(start = 6.dp))
+            // A card someone shared with this computer: looked at only, and it came without its CVV.
+            if (c.shared) Box(Modifier.padding(start = 8.dp)) { RowLabel(SHARED) }
         }
         if (card.holder.isNotEmpty()) {
             ValueRow("Cardholder", card.holder, secret = false, a)
@@ -507,7 +516,8 @@ private fun FoundItemCard(c: FoundLogin, item: uniffi.vulti_ffi.FoundItem, a: De
             if (rows.isNotEmpty()) CardDivider()
             ValueRow(if (item.kind == "note") "Note" else "Notes", c.notes, secret = false, a)
         }
-        if (item.kind == "ssh") {
+        // A shared SSH key came without its private key: nothing an unlock here could show.
+        if (item.kind == "ssh" && !c.shared) {
             if (rows.isNotEmpty()) CardDivider()
             Column(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 10.dp)) {
                 Text("Private key", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -613,6 +623,47 @@ private fun FileCard(label: String, fileName: String, unlock: () -> Unit) {
             Icon(Icons.Lock, contentDescription = null, Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Text("Unlock to open", style = MaterialTheme.typography.titleSmall)
+        }
+    }
+}
+
+/**
+ * A file someone shared with this computer (docs/APP-UI.md "A shared
+ * file"): its label with the "shared" pill, the file name, its type and
+ * size, and Open and Save…, with no unlock and no Edit. Until the file
+ * itself has arrived both are disabled under [sharedFileWaiting]; the line
+ * and the buttons change by themselves when it does.
+ */
+@Composable
+private fun SharedFileCard(c: FoundLogin, ref: uniffi.vulti_ffi.FileRef, owner: String, a: DesktopActions) {
+    val env = LocalEnv.current
+    var here by remember(ref.blob) { mutableStateOf(a.sharedFileHere(ref)) }
+    if (!here) LaunchedEffect(ref.blob) {
+        while (!here) { kotlinx.coroutines.delay(1_000); here = a.sharedFileHere(ref) }
+    }
+    VCard(Modifier.testTag("sharedFile")) {
+        Row(Modifier.padding(start = Gutter, end = Gutter, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(c.site, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            Box(Modifier.padding(start = 8.dp)) { RowLabel(SHARED) }
+        }
+        Row(Modifier.padding(horizontal = Gutter, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.File, contentDescription = null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(10.dp))
+            Column {
+                Text(ref.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+                Text(com.vulti.engine.fileLine(ref), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (!here) Hint(sharedFileWaiting(owner), Modifier.padding(start = Gutter, end = Gutter, bottom = 10.dp), align = TextAlign.Start)
+        CardDivider()
+        Row(Modifier.fillMaxWidth()) {
+            TextButton(onClick = { a.openSharedFile(ref) }, enabled = here, modifier = Modifier.weight(1f).heightIn(min = 44.dp).testTag("sharedFileOpen")) {
+                Text("Open", style = MaterialTheme.typography.titleSmall)
+            }
+            TextButton(onClick = { env.saveFile("Export", ref.name)?.let { a.exportSharedFile(ref, it) } }, enabled = here,
+                modifier = Modifier.weight(1f).heightIn(min = 44.dp).testTag("sharedFileSave")) {
+                Text("Save…", style = MaterialTheme.typography.titleSmall)
+            }
         }
     }
 }

@@ -1689,9 +1689,25 @@ RustBuffer uniffi_vulti_ffi_fn_func_second_factor_methods(RustCallStatus *_Nonnu
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SHARE_KINDS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SHARE_KINDS
+RustBuffer uniffi_vulti_ffi_fn_func_share_kinds(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SHARE_STATUS_ENTRY
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SHARE_STATUS_ENTRY
 RustBuffer uniffi_vulti_ffi_fn_func_share_status_entry(RustBuffer status, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SHAREABLE_KINDS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SHAREABLE_KINDS
+RustBuffer uniffi_vulti_ffi_fn_func_shareable_kinds(RustBuffer entries, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SHARED_BLOBS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SHARED_BLOBS
+RustBuffer uniffi_vulti_ffi_fn_func_shared_blobs(RustBuffer state, RustBuffer entries, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SHARED_DIGEST
@@ -2765,9 +2781,27 @@ uint16_t uniffi_vulti_ffi_checksum_func_second_factor_methods(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SHARE_KINDS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SHARE_KINDS
+uint16_t uniffi_vulti_ffi_checksum_func_share_kinds(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SHARE_STATUS_ENTRY
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SHARE_STATUS_ENTRY
 uint16_t uniffi_vulti_ffi_checksum_func_share_status_entry(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SHAREABLE_KINDS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SHAREABLE_KINDS
+uint16_t uniffi_vulti_ffi_checksum_func_shareable_kinds(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SHARED_BLOBS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SHARED_BLOBS
+uint16_t uniffi_vulti_ffi_checksum_func_shared_blobs(void
     
 );
 #endif

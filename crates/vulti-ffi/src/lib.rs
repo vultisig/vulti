@@ -656,7 +656,7 @@ pub struct FoundLogin {
     pub totp: Option<Totp>,
     /// Set when this is a file (from `find_with_files`): its file name. Then
     /// `site` is the file's label, there is no username or password, and
-    /// opening it needs a full unlock.
+    /// opening it needs a full unlock, unless `file_ref` is set.
     #[uniffi(default = None)]
     pub file: Option<String>,
     /// The login's notes.
@@ -684,10 +684,18 @@ pub struct FoundLogin {
     /// passphrase.
     #[uniffi(default = None)]
     pub item: Option<FoundItem>,
-    /// A shared secure note's entry id on a member (empty otherwise): a
-    /// locked Edit of it names the note (`note_edit`).
+    /// On a member, the entry id of a shared note, card, ID, Wi-Fi network,
+    /// SSH key or file (empty otherwise, and for every login): a locked Edit
+    /// of a note names the note by it (`note_edit`).
     #[uniffi(default = "")]
     pub id: String,
+    /// A file shared with this device (SPEC.md 6.11): its whole reference,
+    /// key included. Open it with `open_file(file_ref, blob)`, the blob from
+    /// the member's own blobs (`file_ref.blob`). Set only by a store, or
+    /// entries, that came from a share package; `None` for a vault's own
+    /// file, which still needs a full unlock, and from a device package.
+    #[uniffi(default = None)]
+    pub file_ref: Option<FileRef>,
 }
 
 /// What a locked Get shows of an item that is not a card: its kind
@@ -765,6 +773,7 @@ fn found_out(c: vulti_core::quick::Found) -> FoundLogin {
             fields: i.fields.into_iter().collect(),
         }),
         id: c.id,
+        file_ref: c.file_ref.map(Into::into),
     }
 }
 
@@ -3295,12 +3304,19 @@ impl UnlockedVault {
         let Ok(save) = self.0.open_entry(&sealed) else {
             return false;
         };
-        // A note Edit: only of a note that is shared, one by one.
+        // A note Edit: only of a note that is shared, one by one or with
+        // all notes.
         if let Some(id) = vulti_core::sync::note_edit(&save) {
-            return shared.ids.iter().any(|s| s == id)
+            return (shared.ids.iter().any(|s| s == id)
+                || shared.kinds.iter().any(|k| k == "note"))
                 && entries.iter().any(|e| {
                     e.id == id && !e.deleted && e.item.as_ref().is_some_and(|i| i.kind == "note")
                 });
+        }
+        // Nothing else that is not a login: a member never adds an item or
+        // a file.
+        if save.file.is_some() || save.item.is_some() {
+            return false;
         }
         if shared.all {
             return true;
@@ -3448,6 +3464,7 @@ impl UnlockedVault {
         let shared = shared.and_then(|e| {
             let note = SharedNote::read(&e.notes)?;
             let base = serde_json::to_string(&note).ok()?;
+            let kinds = note.shared_kinds();
             let mut members: Vec<SharedMember> =
                 note.members.into_iter().map(SharedMember::from).collect();
             for m in &mut members {
@@ -3456,6 +3473,7 @@ impl UnlockedVault {
             Some(SharedState {
                 all: note.all,
                 codes: !note.codes_off,
+                kinds,
                 ids: note.ids,
                 members,
                 created_at: e.created_at,
@@ -4222,7 +4240,7 @@ const MAX_SHARE_PACKAGE: usize = 384 * 1024;
 
 /// The sharing record's notes. Several of the owner's devices write this
 /// record, sometimes at once, so every part of it carries the time it was
-/// last changed (`all_at`, `codes_at`, `marks`, `gone`, a member's `at`) and two
+/// last changed (`all_at`, `codes_at`, `marks`, `kinds`, `gone`, a member's `at`) and two
 /// versions merge part by part (`SharedNote::join`): a login shared on one
 /// device and a member added on another both survive. `all`, `ids` and
 /// `members` are what the parts add up to. A member's status is not kept
@@ -4252,6 +4270,11 @@ struct SharedNote {
     /// later than this.
     #[serde(default)]
     gone: BTreeMap<String, u64>,
+    /// Every kind ever shared whole (`SharedState.kinds`): on or off, and
+    /// since when. Absent on a record from before kinds, and left out while
+    /// empty, so such a record is written as it was.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    kinds: BTreeMap<String, Mark>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -4296,9 +4319,18 @@ impl SharedNote {
         self
     }
 
+    /// The kinds shared whole, sorted.
+    fn shared_kinds(&self) -> Vec<String> {
+        self.kinds
+            .iter()
+            .filter(|(_, m)| m.on)
+            .map(|(k, _)| k.clone())
+            .collect()
+    }
+
     /// The latest time any part changed.
     fn latest(&self) -> u64 {
-        let marks = self.marks.values().map(|m| m.at);
+        let marks = self.marks.values().chain(self.kinds.values()).map(|m| m.at);
         let gone = self.gone.values().copied();
         let members = self.members.iter().map(|m| m.at);
         marks
@@ -4328,6 +4360,16 @@ impl SharedNote {
             }
         }
         self.ids = state.ids;
+        for (kind, mark) in self.kinds.iter_mut() {
+            if mark.on && !state.kinds.contains(kind) {
+                *mark = Mark { on: false, at };
+            }
+        }
+        for kind in &state.kinds {
+            if !self.kinds.get(kind).is_some_and(|m| m.on) {
+                self.kinds.insert(kind.clone(), Mark { on: true, at });
+            }
+        }
         let old = std::mem::take(&mut self.members);
         for m in &old {
             if !state.members.iter().any(|n| n.id == m.id) {
@@ -4364,6 +4406,12 @@ impl SharedNote {
         }
         for (id, theirs) in &other.marks {
             let ours = self.marks.entry(id.clone()).or_insert(*theirs);
+            if (theirs.at, !theirs.on) > (ours.at, !ours.on) {
+                *ours = *theirs;
+            }
+        }
+        for (kind, theirs) in &other.kinds {
+            let ours = self.kinds.entry(kind.clone()).or_insert(*theirs);
             if (theirs.at, !theirs.on) > (ours.at, !ours.on) {
                 *ours = *theirs;
             }
@@ -4553,7 +4601,8 @@ impl From<SharedMember> for MemberNote {
 /// the apps never see as an entry), so it syncs between the owner's devices.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct SharedState {
-    /// Share every login, now and later, whatever `ids` says.
+    /// Share every login, now and later, whatever `ids` says: the switch
+    /// for the kind "login" (`share_kinds()`).
     pub all: bool,
     /// Ids of the entries marked as shared. May name entries that do not
     /// exist (deleted, or a member's save that has not been accepted yet).
@@ -4563,7 +4612,7 @@ pub struct SharedState {
     pub updated_at: u64,
     /// The record this state was read from. Not for the app to read or
     /// change: copy the state from `VaultContents.shared`, change `all`,
-    /// `codes`, `ids` or `members`, and give it to `shared_entry`, which works out
+    /// `kinds`, `ids` or `members`, and give it to `shared_entry`, which works out
     /// from this what changed. Empty for a vault that never shared.
     #[uniffi(default = "")]
     pub base: String,
@@ -4572,6 +4621,115 @@ pub struct SharedState {
     /// Last, so positional constructors keep working.
     #[uniffi(default = true)]
     pub codes: bool,
+    /// The kinds shared whole, now and later, whatever `ids` says: any of
+    /// "note", "card", "identity", "wifi", "ssh", "file" (`share_kinds()`
+    /// but "login", whose switch is `all`). Any order; a kind this version
+    /// does not know is kept and shares nothing. Empty on a vault that
+    /// never switched one on.
+    #[uniffi(default = [])]
+    pub kinds: Vec<String>,
+}
+
+/// One row of the Sharing pane's "What they get" (`share_kinds()`).
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ShareKind {
+    /// "login", "note", "card", "identity", "wifi", "ssh" or "file": what
+    /// `shareable_kinds` gives an entry, and (but "login") what goes into
+    /// `SharedState.kinds`.
+    pub kind: String,
+    /// "Login", "Secure note", "Card", "ID", "Wi-Fi", "SSH key", "File".
+    pub name: String,
+    /// The row's words: "Logins", "Notes", "Cards", "IDs", "Wi-Fi",
+    /// "SSH keys", "Files".
+    pub plural: String,
+}
+
+/// The kinds of entry that can be shared, in the Sharing pane's order:
+/// logins, then notes, cards, IDs, Wi-Fi and SSH keys (named as
+/// `item_kinds()` names them), then files.
+#[uniffi::export]
+pub fn share_kinds() -> Vec<ShareKind> {
+    let kind = |kind: &str, name: &str, plural: &str| ShareKind {
+        kind: kind.into(),
+        name: name.into(),
+        plural: plural.into(),
+    };
+    let item = |k: &str| {
+        let known = vulti_core::item::kind(k);
+        kind(
+            k,
+            known.map_or(k, |i| i.name),
+            known.map_or(k, |i| i.plural),
+        )
+    };
+    vec![
+        kind("login", "Login", "Logins"),
+        item("note"),
+        item("card"),
+        item("identity"),
+        item("wifi"),
+        item("ssh"),
+        kind("file", "File", "Files"),
+    ]
+}
+
+/// The folder every platform keeps the photos of cards and IDs in.
+const SCANS_FOLDER: &str = "Scans";
+
+/// The entry ids named in some live item's photos: files that are a photo
+/// of a card or an ID. They belong to that item and are never shared.
+fn photo_ids(entries: &[Entry]) -> std::collections::BTreeSet<String> {
+    entries
+        .iter()
+        .filter(|e| !e.deleted)
+        .filter_map(|e| e.item.as_ref())
+        .flat_map(|i| vulti_core::item::Item::from(i.clone()).photos())
+        .collect()
+}
+
+/// The share kind of an entry that is not deleted (`share_kinds()`), or
+/// `None` when it can never be shared: a login without a password (a
+/// passkey or a code alone), an item of a kind this version does not know,
+/// a photo of a card or an ID (`photos`: `photo_ids`), any file in the
+/// "Scans" folder.
+fn share_kind(e: &Entry, photos: &std::collections::BTreeSet<String>) -> Option<&'static str> {
+    if e.deleted {
+        return None;
+    }
+    if let Some(it) = &e.item {
+        return ["note", "card", "identity", "wifi", "ssh"]
+            .into_iter()
+            .find(|k| *k == it.kind);
+    }
+    if let Some(f) = &e.file {
+        // Every platform saves a photo into "Scans" before the item that
+        // names it, and a failed save can leave one behind: nothing in that
+        // folder is ever shared, named by an item yet or not.
+        let scan = f.folder == SCANS_FOLDER
+            || f.folder
+                .strip_prefix(SCANS_FOLDER)
+                .is_some_and(|r| r.starts_with('/'));
+        return (!scan && !photos.contains(&e.id)).then_some("file");
+    }
+    (!e.password.is_empty()).then_some("login")
+}
+
+/// For every entry that can be shared, its share kind by entry id: "login",
+/// "note", "card", "identity", "wifi", "ssh" or "file" (`share_kinds()`).
+/// An entry that is not in the answer can never be shared, so it gets no
+/// Share control and counts in no kind: a deleted or retired entry, a login
+/// without a password (a passkey or a one-time code alone), an item of a
+/// kind this version does not know, and a file that is a photo of a card or
+/// an ID (named in an item's photos). Give it the vault's entries
+/// (`VaultContents.entries`): a photo is known only from its item.
+#[uniffi::export]
+pub fn shareable_kinds(entries: Vec<Entry>) -> HashMap<String, String> {
+    let photos = photo_ids(&entries);
+    entries
+        .iter()
+        .filter(|e| e.retired_at == 0)
+        .filter_map(|e| Some((e.id.clone(), share_kind(e, &photos)?.to_owned())))
+        .collect()
 }
 
 /// The record that stores `state` in the vault. Take the state from
@@ -4582,7 +4740,7 @@ pub struct SharedState {
 /// Only what differs from the state as it was read is recorded as changed,
 /// at `updated_at`. When another of the owner's devices changed the record
 /// at the same time, `reconcile` keeps both changes: the later one wins
-/// for each login mark, each member and `all`.
+/// for each entry's mark, each kind, each member and `all`.
 #[uniffi::export]
 pub fn shared_entry(state: SharedState) -> Result<Entry> {
     let base = SharedNote::read(&state.base).unwrap_or_default();
@@ -4601,72 +4759,144 @@ pub fn shared_entry(state: SharedState) -> Result<Entry> {
     })
 }
 
-/// What goes to members: every login when `state.all`, otherwise those in
-/// `state.ids`, and the secure notes in `state.ids` (shared one by one,
-/// never by `all`). Never a file or another item (card, ID, ...), never a
-/// login without a password, and never a one-time code. A note goes as its
-/// title and text only. Sorted by id. Every platform must use this.
+/// What goes to members (SPEC.md 6.11), sorted by id. An entry goes when it
+/// is in `state.ids` or its kind is shared whole (`state.all` for logins,
+/// `state.kinds` for the rest), as:
+///
+/// - a login (never one without a password): site, username, password and
+///   notes; never a one-time code (`owner_code` says it has one), the login
+///   page or the password history;
+/// - a secure note: its title and text only;
+/// - a card: `item` with its title and only `cardholder`, `number` and
+///   `expiry`. Never the CVV or the PIN;
+/// - an ID, a Wi-Fi network, an SSH key: `item` with its title and only the
+///   fields a locked Get shows (an SSH key is its public key only);
+/// - a file: `file` with its label, name, type, size, blob id and key, and
+///   nothing else. Never a photo of a card or an ID.
+///
+/// An item goes without its entry's notes (a note's text is its notes), its
+/// folder and its photos. Nothing deleted goes, and no retired item or
+/// file. Every platform must use this.
 #[uniffi::export]
 pub fn shared_logins(state: SharedState, entries: Vec<Entry>) -> Vec<Entry> {
     let ids: std::collections::BTreeSet<&str> = state.ids.iter().map(String::as_str).collect();
-    let mut out: Vec<Entry> = entries
-        .iter()
-        .filter(|e| !e.deleted && e.retired_at == 0 && ids.contains(e.id.as_str()))
-        .filter_map(|e| {
-            let it = e.item.as_ref().filter(|i| i.kind == "note")?;
-            Some(Entry {
-                id: e.id.clone(),
-                notes: e.notes.clone(),
-                created_at: e.created_at,
-                updated_at: e.updated_at,
-                item: Some(Item {
-                    kind: "note".to_owned(),
-                    title: it.title.clone(),
-                    fields: HashMap::new(),
-                    folder: String::new(),
-                }),
-                ..Entry::default()
-            })
-        })
-        .collect();
-    out.extend(
-        entries
-            .into_iter()
-            .filter(|e| {
-                !e.deleted && e.file.is_none() && e.item.is_none() && !e.password.is_empty()
-            })
-            .filter(|e| state.all || ids.contains(e.id.as_str()))
+    let photos = photo_ids(&entries);
+    let mut out: Vec<Entry> = Vec::new();
+    for e in entries {
+        let Some(kind) = share_kind(&e, &photos) else {
+            continue;
+        };
+        let whole = match kind {
+            "login" => state.all,
+            k => state.kinds.iter().any(|s| s == k),
+        };
+        if !(whole || ids.contains(e.id.as_str())) {
+            continue;
+        }
+        if kind == "login" {
             // Members get the current password only: no login page, and never
             // a one-time code. A code shows only with two of the owner's own
             // devices (SPEC.md 6.23), so a member's one device cannot have both
             // factors; a code-only login is not shared at all.
             // Only that it has one goes: the member shows "a code is needed".
-            .map(|e| Entry {
+            out.push(Entry {
                 password_history: Vec::new(),
                 login_url: None,
                 owner_code: e.totp.is_some(),
                 totp: None,
                 ..e
-            }),
-    );
+            });
+            continue;
+        }
+        if e.retired_at != 0 {
+            continue;
+        }
+        let base = Entry {
+            id: e.id.clone(),
+            created_at: e.created_at,
+            updated_at: e.updated_at,
+            ..Entry::default()
+        };
+        if kind == "file" {
+            out.push(Entry {
+                file: e.file.map(|f| FileRef {
+                    folder: String::new(),
+                    ..f
+                }),
+                ..base
+            });
+            continue;
+        }
+        let Some(item) = e
+            .item
+            .map(vulti_core::item::Item::from)
+            .and_then(|i| vulti_core::quick::shared_item(&i))
+        else {
+            continue;
+        };
+        out.push(Entry {
+            notes: if kind == "note" {
+                e.notes
+            } else {
+                String::new()
+            },
+            item: Some(item.into()),
+            ..base
+        });
+    }
     out.sort_by(|a, b| a.id.cmp(&b.id));
     out
 }
 
+/// The blob ids of the files members are given (`shared_logins`), sorted,
+/// each once. The only blobs an owner device may give a member, and only
+/// while unlocked (APP-PROTOCOL.md "Sharing", "Files for a member").
+#[uniffi::export]
+pub fn shared_blobs(state: SharedState, entries: Vec<Entry>) -> Vec<String> {
+    let blobs: std::collections::BTreeSet<String> = shared_logins(state, entries)
+        .into_iter()
+        .filter_map(|e| e.file.map(|f| f.blob))
+        .collect();
+    blobs.into_iter().collect()
+}
+
 /// A fingerprint of exactly what members are given: it changes when a
-/// shared login is added, removed or changed, and at no other time. Compare
+/// shared entry is added, removed or changed, and at no other time. Compare
 /// it with `SharedMember.synced` to say whether a member is up to date.
-/// 64 lowercase hex characters.
+/// 64 lowercase hex characters. A vault that shares only logins and notes
+/// has the digest it had before the other kinds could be shared.
 #[uniffi::export]
 pub fn shared_digest(state: SharedState, entries: Vec<Entry>) -> String {
     let mut parts: Vec<Vec<u8>> = Vec::new();
     for e in shared_logins(state, entries) {
-        // A note: its title and text. A login never has an item.
+        if let Some(f) = e.file {
+            parts.push(e.id.into_bytes());
+            parts.push(b"file".to_vec());
+            parts.push(f.label.into_bytes());
+            parts.push(f.name.into_bytes());
+            parts.push(f.mime.into_bytes());
+            parts.push(f.size.to_string().into_bytes());
+            parts.push(f.blob.into_bytes());
+            parts.push(f.key.into_bytes());
+            continue;
+        }
+        // A note: its title and text. Another item: its kind, its title and
+        // its fields in key order. A login never has an item.
         if let Some(it) = e.item {
             parts.push(e.id.into_bytes());
-            parts.push(b"note".to_vec());
+            if it.kind == "note" {
+                parts.push(b"note".to_vec());
+                parts.push(it.title.into_bytes());
+                parts.push(e.notes.into_bytes());
+                continue;
+            }
+            parts.push(it.kind.into_bytes());
             parts.push(it.title.into_bytes());
-            parts.push(e.notes.into_bytes());
+            let fields: BTreeMap<String, String> = it.fields.into_iter().collect();
+            for (k, v) in fields {
+                parts.push(k.into_bytes());
+                parts.push(v.into_bytes());
+            }
             continue;
         }
         parts.push(e.id.into_bytes());
@@ -4762,8 +4992,14 @@ pub struct SharePackage {
     /// Unix seconds when the package was made: the tie-break between two
     /// packages of the same `version`.
     pub seq: u64,
-    /// The shared logins: `id`, `host`, `username`, `password` and `totp`
-    /// are carried; everything else is blank, `quick` is true.
+    /// What is shared (`shared_logins`). Of a login `id`, `host`,
+    /// `username`, `password`, `notes` and `owner_code` are carried; of a
+    /// note its `id`, title and text; of a card, ID, Wi-Fi network or SSH
+    /// key its `id` and `item`; of a file its `id` and `file` (with the
+    /// key). Everything else is blank. Opened, every entry has `quick`
+    /// true: give them as they are to `QuickStore.rebuild` and
+    /// `quick_find_in_entries`, which keep a file's key only for entries
+    /// like these, and never to a vault log.
     pub logins: Vec<Entry>,
     /// `VaultLog.version()` of the owner's copy it was made from (0: an
     /// older owner app). A member keeps the package with the highest
@@ -4827,6 +5063,36 @@ struct LoginNote {
     /// notes, which keeps only logins with a password, leaves it out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     title: Option<String>,
+    /// Set for a shared card, ID, Wi-Fi network or SSH key. Then host,
+    /// username, password and notes are empty and there is no `title` (a
+    /// member from before these turns any `title` into a note), so that
+    /// member, which keeps what has a password and lists what has a site,
+    /// leaves it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    item: Option<PackageItem>,
+    /// Set for a shared file; the rest as for `item`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    file: Option<PackageFile>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct PackageItem {
+    kind: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    title: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    fields: BTreeMap<String, String>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct PackageFile {
+    label: String,
+    name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    mime: String,
+    size: u64,
+    blob: String,
+    key: String,
 }
 
 fn hex_of(bytes: &[u8]) -> String {
@@ -4881,15 +5147,54 @@ pub fn seal_share_package(member_key: Vec<u8>, package: SharePackage) -> Result<
         logins: package
             .logins
             .into_iter()
-            .map(|e| LoginNote {
-                id: e.id,
-                host: e.host,
-                username: e.username,
-                password: e.password,
-                totp: e.totp.map(Into::into),
-                owner_code: e.owner_code,
-                notes: e.notes,
-                title: e.item.filter(|i| i.kind == "note").map(|i| i.title),
+            .map(|e| {
+                // A card, ID, Wi-Fi network, SSH key or file: that alone.
+                let item = e.item.as_ref().filter(|i| i.kind != "note");
+                if item.is_some() || e.file.is_some() {
+                    return LoginNote {
+                        id: e.id,
+                        host: String::new(),
+                        username: String::new(),
+                        password: String::new(),
+                        totp: None,
+                        owner_code: false,
+                        notes: String::new(),
+                        title: None,
+                        item: item.map(|i| PackageItem {
+                            kind: i.kind.clone(),
+                            title: i.title.clone(),
+                            fields: i
+                                .fields
+                                .iter()
+                                .filter(|(_, v)| !v.is_empty())
+                                .map(|(k, v)| (k.clone(), v.clone()))
+                                .collect(),
+                        }),
+                        file: match (item, e.file) {
+                            (None, Some(f)) => Some(PackageFile {
+                                label: f.label,
+                                name: f.name,
+                                mime: f.mime,
+                                size: f.size,
+                                blob: f.blob,
+                                key: f.key,
+                            }),
+                            _ => None,
+                        },
+                    };
+                }
+                LoginNote {
+                    id: e.id,
+                    host: e.host,
+                    username: e.username,
+                    password: e.password,
+                    totp: e.totp.map(Into::into),
+                    owner_code: e.owner_code,
+                    notes: e.notes,
+                    title: e.item.map(|i| i.title),
+                    item: None,
+                    file: None,
+                }
             })
             .collect(),
     };
@@ -4897,7 +5202,8 @@ pub fn seal_share_package(member_key: Vec<u8>, package: SharePackage) -> Result<
     // Notes go with the logins; when they would make the package too big,
     // the logins go without them rather than not at all. A secure note is
     // its text, so it goes whole or not at all: then the shared notes stay
-    // behind too.
+    // behind too. Cards, IDs, Wi-Fi, SSH keys and files (a file is only its
+    // reference here) are small and always go.
     let mut note = note;
     if plain.len() > MAX_SHARE_PACKAGE {
         note.logins
@@ -4962,22 +5268,51 @@ pub fn open_share_package(
         logins: note
             .logins
             .into_iter()
+            // A file whose blob id is not one names no blob: left out.
+            .filter(|l| {
+                l.file
+                    .as_ref()
+                    .is_none_or(|f| vulti_core::blob::is_blob_id(&f.blob))
+            })
             .map(|l| Entry {
                 id: l.id,
                 host: l.host,
                 username: l.username,
                 password: l.password,
+                // On an item or a file this is also what says it came from
+                // a share package: `QuickStore.rebuild` then keeps its id,
+                // and a file's key (`FoundLogin.file_ref`).
                 quick: true,
                 created_at: note.seq,
                 updated_at: note.seq,
                 totp: l.totp.map(Into::into),
                 owner_code: l.owner_code,
                 notes: l.notes,
-                item: l.title.map(|title| Item {
-                    kind: "note".to_owned(),
-                    title,
-                    fields: HashMap::new(),
+                item: match (l.title, l.item) {
+                    (Some(title), _) => Some(Item {
+                        kind: "note".to_owned(),
+                        title,
+                        fields: HashMap::new(),
+                        folder: String::new(),
+                    }),
+                    (None, Some(i)) => Some(Item {
+                        kind: i.kind,
+                        title: i.title,
+                        fields: i.fields.into_iter().collect(),
+                        folder: String::new(),
+                    }),
+                    (None, None) => None,
+                },
+                file: l.file.map(|f| FileRef {
+                    label: f.label,
+                    name: f.name,
+                    mime: f.mime,
+                    size: f.size,
+                    blob: f.blob,
+                    key: f.key,
                     folder: String::new(),
+                    // A shared file is one whole blob, never sealed in chunks.
+                    chunk: 0,
                 }),
                 ..Entry::default()
             })

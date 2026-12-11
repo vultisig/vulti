@@ -87,7 +87,7 @@ struct VaultList: View {
         }
         // Inside a pill's set a retired login counts by its kind (the decoy shows it).
         return model.contents.entries.filter { e in
-            FileTree.folder(e) == nil && (ids.map { $0.contains(e.id) && f.matches(EntryList.unretired(e)) } ?? f.matches(e))
+            (pill == .shared || FileTree.folder(e) == nil) && (ids.map { $0.contains(e.id) && f.matches(EntryList.unretired(e)) } ?? f.matches(e))
         }.count
     }
     private var visible: [Entry] { list.visible }
@@ -99,9 +99,12 @@ struct VaultList: View {
                                 mode: mode, used: model.recentUsed)
         return cache.rows(key) {
             // Files and notes live in the explorer; this side holds
-            // everything else. A search here still finds notes.
+            // everything else. A search here still finds notes, and `shared`
+            // lists what other people get of every kind, files and notes too.
             let searching = !query.trimmingCharacters(in: .whitespaces).isEmpty
-            let entries = model.contents.entries.filter { $0.file == nil && (searching || !FileTree.isNote($0)) }
+            let entries = model.contents.entries.filter {
+                pill == .shared || ($0.file == nil && (searching || !FileTree.isNote($0)))
+            }
             let hasFiles = EntryFilter.offered(entries)
             let all = EntryList.visible(entries, query: query, sort: sort, filter: hasFiles ? filter : .all)
             let shown: [Entry] = switch pill {
@@ -125,7 +128,7 @@ struct VaultList: View {
     /// The "with me" sites the search leaves.
     private var sharedSites: [String] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        return (model.sharedSites ?? []).filter { q.isEmpty || $0.contains(q) }
+        return (model.sharedSites ?? []).filter { q.isEmpty || $0.lowercased().contains(q) }
     }
 
     private var deleteTitle: String {
@@ -140,8 +143,9 @@ struct VaultList: View {
         return (n == 1 ? "Its 1 item moves" : "Its \(n) items move") + " to \(up). Nothing is deleted."
     }
 
-    /// "with me": one row per site, nothing to open; who shared them and
-    /// Leave under them.
+    /// "with me": one row per site, then per shared note, card, ID, Wi-Fi
+    /// network, SSH key and file, names only, nothing to open; who shared
+    /// them and Leave under them.
     @ViewBuilder private var sharedWithMe: some View {
         if let m = model.membership {
             Section {
@@ -150,7 +154,7 @@ struct VaultList: View {
                 } else if model.sharedSites != nil, sharedSites.isEmpty {
                     Text(query.isEmpty ? "Nothing shared yet" : "None found").foregroundStyle(.secondary)
                 }
-                ForEach(sharedSites, id: \.self) { Text($0) }
+                ForEach(Array(sharedSites.enumerated()), id: \.offset) { Text($0.element) }
             } footer: {
                 LeaveSharing(model: model, from: m.from)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -194,16 +198,14 @@ struct VaultList: View {
         }
     }
 
-    /// Share / Stop sharing, for a login. Disabled while every login is shared.
-    /// Not for a passkey: shared logins do not carry passkeys. Of the items
-    /// only a secure note is shared, one by one ("Share all logins" is not
-    /// for it); files never are.
+    /// Share / Stop sharing, for every entry that can be shared
+    /// (`shareableKinds`): a login, note, card, ID, Wi-Fi network, SSH key
+    /// or file. Neither while its kind is switched on in Settings, Sharing:
+    /// it is shared anyway.
     @ViewBuilder private func shareButton(_ e: Entry) -> some View {
-        let note = AppModel.isNote(e)
-        if e.file == nil && e.passkey == nil && (e.item == nil || note) {
+        if model.canShare(e), !model.kindShared(e) {
             let on = model.isMarkedShared(e)
             Button(on ? "Stop sharing" : "Share") { model.setShared(e, !on) }
-                .disabled(model.sharedState.all && !note)
         }
     }
 
@@ -1028,13 +1030,7 @@ struct EntryDetail: View {
             if !entry.passwordHistory.isEmpty {
                 PasswordHistorySection(history: entry.passwordHistory)
             }
-            if entry.passkey == nil {
-                Section {
-                    Toggle("Shared", isOn: Binding(get: { model.isMarkedShared(entry) },
-                                                   set: { model.setShared(entry, $0) }))
-                        .disabled(model.sharedState.all)
-                }
-            }
+            if model.canShare(entry) { SharedSwitch(model: model, entry: entry) }
             Section {
                 Toggle("Show in decoy", isOn: Binding(get: { model.decoyIds.contains(entry.id) },
                                                       set: { model.setDecoy(entry, $0) }))
@@ -1759,9 +1755,18 @@ struct SettingsView: View {
                 SshAgentSection()
                 #endif
                 BreachCheckSection(health: model.health)
-                SharingSection(model: model) {
-                    dismiss()
-                    model.shareWithPhone()
+                Section {
+                    NavigationLink {
+                        SharingPane(model: model) {
+                            dismiss()
+                            model.shareWithPhone()
+                        }
+                        .vultiTheme()
+                    } label: {
+                        Label {
+                            SettingText(title: "Sharing", detail: model.sharingSummary)
+                        } icon: { Image(systemName: "person.2") }
+                    }
                 }
                 // The same in the decoy vault, on its own record.
                 Section {
@@ -2023,48 +2028,120 @@ struct SettingText: View {
     }
 }
 
-/// Settings, Sharing (docs/APP-UI.md "Sharing"): Share all logins, Share
-/// 2FA codes, who it
-/// is shared with (Remove), Show share code, and on a Mac the other
-/// accounts. The same in the decoy vault, on what it holds.
-struct SharingSection: View {
+/// The "Shared" switch on an entry's detail (docs/APP-UI.md "Sharing"):
+/// on and disabled while the entry's kind is switched on in Settings.
+struct SharedSwitch: View {
+    @ObservedObject var model: AppModel
+    let entry: Entry
+
+    var body: some View {
+        Section {
+            Toggle("Shared", isOn: Binding(get: { model.isMarkedShared(entry) },
+                                           set: { model.setShared(entry, $0) }))
+                .disabled(model.kindShared(entry))
+        }
+    }
+}
+
+/// Settings, Sharing (docs/APP-UI.md "Sharing"): its own pane. Show share
+/// code, who it is shared with (Remove) and on a Mac the other accounts;
+/// then what they get: Everything, and a switch per kind with "<n> of <m>
+/// shared", each row opening that kind's list. The same in the decoy
+/// vault, on what it holds.
+struct SharingPane: View {
     @ObservedObject var model: AppModel
     let sharePhone: () -> Void
     @State private var removing: SharedMember?
 
     var body: some View {
-        // One section: what is shared, who gets it, and how to add someone.
-        Section {
-            Toggle("Share all logins", isOn: Binding(get: { model.sharedState.all }, set: { model.setShareAll($0) }))
-            SharedWithRows(model: model) { removing = $0 }
+        let state = model.sharedState
+        Form { Group {
+            Section {
+                Button("Show share code", action: sharePhone)
+            }
+            Section("Shared with") { SharedWithRows(model: model) { removing = $0 } }
             #if os(macOS)
-            // Other accounts on this Mac that have opened Vulti and do not get it yet.
-            let accounts = model.shareAccounts.filter { c in !model.sharedState.members.contains { $0.name == c.name && $0.kind == "mac" } }
-            ForEach(accounts) { card in
-                HStack {
-                    SettingText(title: card.name, detail: "Account here")
-                    Spacer()
-                    Button("Share") { model.shareWithAccount(card) }.vultiLink()
+            Section("Other accounts on this computer") {
+                // Those that have opened Vulti and do not get it yet.
+                let accounts = model.shareAccounts.filter { c in !state.members.contains { $0.name == c.name && $0.kind == "mac" } }
+                ForEach(accounts) { card in
+                    HStack {
+                        SettingText(title: card.name, detail: "Account here")
+                        Spacer()
+                        Button("Share") { model.shareWithAccount(card) }.vultiLink()
+                    }
+                }
+                if accounts.isEmpty {
+                    Text("No other account on this device has opened Vulti").foregroundStyle(.secondary)
                 }
             }
-            if accounts.isEmpty {
-                Text("No other account on this device has opened Vulti").foregroundStyle(.secondary)
-            }
             #endif
-            Button("Show share code", action: sharePhone)
-        } header: {
-            Text("Sharing")
-        } footer: {
-            Text("They can look up, update and add to what you share. They can't unlock or see anything else.")
-        }
+            Section {
+                Toggle("Everything", isOn: Binding(get: { ShareOps.everything(state) },
+                                                   set: { model.setShareEverything($0) }))
+                ForEach(model.shareRows()) { row in
+                    HStack {
+                        NavigationLink {
+                            ShareKindList(model: model, kind: row.kind).vultiTheme()
+                        } label: {
+                            SettingText(title: row.kind.plural, detail: row.count)
+                        }
+                        Toggle(row.kind.plural, isOn: Binding(get: { ShareOps.isOn(state, kind: row.kind.kind) },
+                                                              set: { model.setShareKind(row.kind.kind, $0) }))
+                            .labelsHidden()
+                    }
+                }
+            } header: {
+                Text("What they get")
+            } footer: {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Cards go without their CVV and PIN, and SSH keys without the private key. One-time codes stay with you. Photos on a card or ID are not shared.")
+                    Text("They can look up, update and add to logins and notes, and only look at the rest. They can't unlock or see anything else.")
+                }
+            }
+        }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
+        .formStyle(.grouped)
+        .navigationTitle("Sharing")
         .onAppear { model.refreshShareAccounts() }
         .confirmationDialog(removing.map { "Stop sharing with \($0.name)?" } ?? "",
                             isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                             titleVisibility: .visible, presenting: removing) { m in
             Button("Remove", role: .destructive) { model.removeMember(m) }
         } message: { _ in
-            Text("Their device deletes what you shared next time it connects to an unlocked device of yours. Anything they copied stays, so change those passwords if it matters.")
+            Text("Their device deletes what you shared next time it connects to an unlocked device of yours. Anything they copied or saved stays, files too, so change those passwords if it matters.")
         }
+    }
+}
+
+/// One kind's list in the Sharing pane: every entry of the kind that can
+/// be shared, A to Z, each with its "Shared" switch. While the kind's own
+/// switch is on they all show on and disabled.
+struct ShareKindList: View {
+    @ObservedObject var model: AppModel
+    let kind: ShareKind
+
+    var body: some View {
+        let entries = model.shareRows().first { $0.id == kind.kind }?.entries ?? []
+        let whole = ShareOps.isOn(model.sharedState, kind: kind.kind)
+        Form { Group {
+            Section {
+                if entries.isEmpty { Text("None yet").foregroundStyle(.secondary) }
+                ForEach(entries, id: \.id) { e in
+                    Toggle(isOn: Binding(get: { model.isMarkedShared(e) }, set: { model.setShared(e, $0) })) {
+                        if e.file == nil && e.item == nil {
+                            SettingText(title: Sites.shown(e.host), detail: e.username)
+                        } else {
+                            Text(EntryList.title(e))
+                        }
+                    }
+                    .disabled(whole)
+                }
+            } header: {
+                if whole && !entries.isEmpty { Text("Turn off \(kind.plural) to choose one by one").textCase(nil) }
+            }
+        }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
+        .formStyle(.grouped)
+        .navigationTitle(kind.plural)
     }
 }
 

@@ -115,7 +115,7 @@ private val Help.panels: List<HelpPanel>
             HelpPanel("Hold Get while locked to find only what the decoy shows.", Sketch::decoyGet),
         )
         Help.SHARING -> listOf(
-            HelpPanel("Choose what to share with Share, or Share all in Settings.", Sketch::sharedRows),
+            HelpPanel("Choose what to share with Share, or by kind in Settings, under Sharing.", Sketch::sharedRows),
             HelpPanel("To add someone, click Show share code. They scan it with their device. Or share with another account here in Settings.",
                 Sketch::shareScan),
             HelpPanel("They can look up, update and add to what you share. They can't unlock or see anything else.", Sketch::shareLimits),

@@ -3,12 +3,14 @@
 // everything goes through Platform.sharedDir, which any account can write.
 // So who owns a file (Accounts.ownerOf) is the only thing trusted about it: a
 // file is used only if it is a regular file (not a link), at most 1 MiB, and
-// owned by the account it must come from.
+// owned by the account it must come from. The one kind of file that may be
+// larger is a shared file's blob: at most maxBlobSize(), with the same checks.
 //
 //   people/<uid>.json             card, owned by <uid>
 //   shares/<uid>/<mark>.bin       package for account <uid>, owned by the owner
 //   shares/<uid>/<mark>.removed   empty: <uid> was removed, owned by the owner
 //   shares/<uid>/<mark>.seen      {"v":1,"seq","at"}: what <uid> took, owned by <uid>
+//   shares/<uid>/<mark>.blobs/<blob id>   a shared file's blob for <uid>, owned by the owner
 //   inbox/<mark>/<random>.bin     one save, owned by a member account
 package com.vulti.desktop.core
 
@@ -25,6 +27,9 @@ import com.vulti.engine.vaultMark
 import com.vulti.engine.bytes
 import com.vulti.engine.nowSeconds
 import uniffi.vulti_ffi.SharedMember
+import uniffi.vulti_ffi.fileBlobId
+import uniffi.vulti_ffi.isFileBlobId
+import uniffi.vulti_ffi.maxBlobSize
 import java.nio.ByteBuffer
 import java.nio.file.Files
 import java.nio.file.LinkOption
@@ -46,6 +51,8 @@ class SharedFolder(val root: Path, private val accounts: Accounts) {
     fun packageFile(uid: Long, mark: String): Path = shares(uid).resolve("$mark.bin")
     fun removedFile(uid: Long, mark: String): Path = shares(uid).resolve("$mark.removed")
     fun seenFile(uid: Long, mark: String): Path = shares(uid).resolve("$mark.seen")
+    /** The blobs of the files shared with account [uid] ("Files for a member"): one file per blob, named by its id. */
+    fun blobsDir(uid: Long, mark: String): Path = shares(uid).resolve("$mark.blobs")
 
     // ------------------------------------------------------------ reading
 
@@ -57,20 +64,22 @@ class SharedFolder(val root: Path, private val accounts: Accounts) {
 
     /**
      * A file's owner and bytes, if it is a regular file (not a link) of at
-     * most 1 MiB. The JVM cannot fstat what it opened, so the file is looked
+     * most [max] bytes: 1 MiB for every file but a shared file's blob. The
+     * JVM cannot fstat what it opened, so the file is looked
      * at before and after the read and must be the same one both times (its
      * file key, size and time, and its owner): a file swapped in between is
      * not used.
      */
-    fun readAny(p: Path): Pair<Long, ByteArray>? {
+    fun readAny(p: Path, max: Int = MAX_FILE): Pair<Long, ByteArray>? {
         val before = attrs(p) ?: return null
-        if (!before.isRegularFile || before.size() > MAX_FILE) return null
+        if (!before.isRegularFile || before.size() > max) return null
         val owner = accounts.ownerOf(p) ?: return null
         val data = try {
             Files.newByteChannel(p, setOf(StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)).use { ch ->
-                val buf = ByteBuffer.allocate(MAX_FILE + 1)
+                // One byte more than it said it holds: a file that grew meanwhile is not used.
+                val buf = ByteBuffer.allocate(before.size().toInt() + 1)
                 while (buf.hasRemaining() && ch.read(buf) >= 0) {}
-                if (buf.position() > MAX_FILE) return null
+                if (buf.position() > max) return null
                 buf.array().copyOf(buf.position())
             }
         } catch (e: Exception) {
@@ -161,10 +170,41 @@ class SharedFolder(val root: Path, private val accounts: Accounts) {
         if (read(r, uid) != null) remove(r)
     }
 
-    /** [member] was removed: its package goes and the `.removed` file says so. */
+    /**
+     * "Files for a member": account [member]'s `<mark>.blobs/` brought in
+     * line with [ids] (`sharedBlobs` that this device holds). Each blob that
+     * is not there yet is written (to a temporary name there, then renamed
+     * to its id); every other file in the directory is deleted. [blob]
+     * gives a blob's bytes; one it cannot give is left for a later time.
+     */
+    fun keepBlobs(member: Long, mark: String, ids: List<String>, blob: (String) -> ByteArray?) {
+        val dir = blobsDir(member, mark)
+        val want = ids.filter { isFileBlobId(it) }.toSet()
+        val there = names(dir)
+        if (want.isEmpty() && there.isEmpty()) return
+        // This account's own regular file under its blob id is the blob: it was written whole and renamed.
+        val have = there.filter { n -> n in want && attrs(dir.resolve(n))?.isRegularFile == true && accounts.ownerOf(dir.resolve(n)) == uid }.toSet()
+        there.filter { it !in have }.forEach { remove(dir.resolve(it)) }
+        for (id in want - have) {
+            val bytes = blob(id)?.takeIf { it.size.toULong() <= maxBlobSize() } ?: continue
+            write(bytes, dir.resolve(id))
+        }
+    }
+
+    /** [member]'s `<mark>.blobs/` directory goes, with every file in it. */
+    fun removeBlobs(member: Long, mark: String) {
+        val dir = blobsDir(member, mark)
+        val a = attrs(dir) ?: return
+        if (!a.isDirectory || a.isSymbolicLink) return
+        names(dir).forEach { remove(dir.resolve(it)) }
+        remove(dir)
+    }
+
+    /** [member] was removed: its package and its blobs go and the `.removed` file says so. */
     fun removeMember(member: Long, mark: String) {
         val p = packageFile(member, mark)
         if (read(p, uid) != null) remove(p)
+        removeBlobs(member, mark)
         try { write(ByteArray(0), removedFile(member, mark)) } catch (e: Exception) { log.warning("share: removed: ${e::class.java.simpleName}") }
     }
 
@@ -228,6 +268,26 @@ class SharedFolder(val root: Path, private val accounts: Accounts) {
 
     /** The package from [owner], if there is one that counts. */
     fun packageFrom(mark: String, owner: Long): ByteArray? = read(packageFile(uid, mark), owner)
+
+    /**
+     * A shared file's blob, read in place: `shares/<own uid>/<mark>.blobs/<id>`
+     * counts only if it is a regular file, not a link, owned by [owner], at
+     * most `maxBlobSize()` bytes, and its hash is its name. The caller knows
+     * [id] from the package it last accepted. Null: "Not on this device yet".
+     */
+    fun blobFrom(mark: String, owner: Long, id: String): ByteArray? {
+        if (!isMark(mark) || !isFileBlobId(id)) return null
+        val bytes = readAny(blobsDir(uid, mark).resolve(id), maxBlobSize().toInt())?.takeIf { it.first == owner }?.second ?: return null
+        return bytes.takeIf { fileBlobId(it) == id }
+    }
+
+    /** That blob's file is there and may be the one (owner, kind and size; its hash is checked when it is read). */
+    fun hasBlobFrom(mark: String, owner: Long, id: String): Boolean {
+        if (!isMark(mark) || !isFileBlobId(id)) return false
+        val p = blobsDir(uid, mark).resolve(id)
+        val a = attrs(p) ?: return false
+        return a.isRegularFile && a.size().toULong() <= maxBlobSize() && accounts.ownerOf(p) == owner
+    }
 
     /** The owner removed this account. */
     fun isRemoved(mark: String, owner: Long): Boolean = read(removedFile(uid, mark), owner) != null
@@ -304,7 +364,10 @@ class FolderOwner(val folder: SharedFolder, private val from: String, private va
             val state = session.sharedState()
             val macs = state.members.filter { it.kind == "mac" }
             val digest = uniffi.vulti_ffi.sharedDigest(state, session.contents.entries)
+            // The shared files' blobs this device holds, before the package that names them.
+            val blobs = if (macs.isEmpty()) emptyList() else session.heldSharedBlobs()
             for (m in macs) {
+                try { folder.keepBlobs(m.uid.toLong(), mark, blobs) { session.blobFor(it) } } catch (e: Exception) { log.warning("share: blobs: ${e::class.java.simpleName}") }
                 if (!folder.hasPackage(m.uid.toLong(), mark) || m.sent != digest) {
                     val sealed = session.sealShare(m, from, after = m.sentSeq.toLong(), ownKey = try { ownKey?.invoke() } catch (_: Exception) { null })
                     folder.writePackage(sealed.bytes, m.uid.toLong(), mark)
@@ -417,6 +480,22 @@ class FolderMember(val folder: SharedFolder, private val vaults: Vaults, private
     fun leave() {
         vaults.leave()
         opened = null
+    }
+
+    /**
+     * A shared file's blob, read in place in the owner's folder (this account
+     * copies none): for [QuickTier.openSharedFile]. [id] is the `blob` of a
+     * file the Get found in the package last accepted.
+     */
+    fun blob(id: String): ByteArray? {
+        val m = vaults.membership() ?: return null
+        return folder.blobFrom(m.mark, m.owner ?: return null, id)
+    }
+
+    /** The file is there: Open and Save… are offered. */
+    fun hasBlob(id: String): Boolean {
+        val m = vaults.membership() ?: return false
+        return folder.hasBlobFrom(m.mark, m.owner ?: return false, id)
     }
 
     /**

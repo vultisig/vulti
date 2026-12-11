@@ -41,6 +41,21 @@ final class BlobStore: @unchecked Sendable {
     var all: [String] {
         ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).filter { isFileBlobId(id: $0) }.sorted()
     }
+
+    /// The blobs of the files someone shared with this device
+    /// (docs/APP-PROTOCOL.md "Files for a member"): `member/blobs/` beside
+    /// this store, never in it. The device's own vault never reads or
+    /// deletes there.
+    var member: BlobStore {
+        BlobStore(dir: dir.deletingLastPathComponent().appendingPathComponent("member/blobs", isDirectory: true))
+    }
+
+    /// Deletes every file here whose name is not in `ids`.
+    func keepOnly(_ ids: Set<String>) {
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [] where !ids.contains(name) {
+            try? FileManager.default.removeItem(at: dir.appendingPathComponent(name))
+        }
+    }
 }
 
 /// Entry operations for files (docs/APP-PROTOCOL.md "Files").

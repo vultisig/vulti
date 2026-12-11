@@ -345,6 +345,36 @@ let memberStore = try QuickStore.rebuild(key: memberKey, entries: opened.logins,
 let shopFound = try memberStore.get(key: memberKey, host: "shop.example").map(\.password)
 let bankFound = try memberStore.get(key: memberKey, host: "bank.example")
 check(shopFound == ["pw-shop"] && bankFound.isEmpty, "the member looks up shared logins only")
+// Sharing anything: a card and a file by their kinds' switches; the member
+// finds both, the card without its CVV and PIN, the file with its key.
+let shBlob = try sealFile(plaintext: Data("deed".utf8))
+let shCard = Entry(id: "c1", host: "", username: "", password: "", notes: "", quick: false, createdAt: now, updatedAt: now, deleted: false,
+                   item: Item(kind: "card", title: "Visa", fields: ["cardholder": "Kim", "number": "4111111111111111", "expiry": "12/30", "cvv": "737", "pin": "9876"]))
+let shFile = Entry(id: "f1", host: "", username: "", password: "", notes: "", quick: false, createdAt: now, updatedAt: now, deleted: false,
+                   file: FileRef(label: "Deed", name: "deed.pdf", mime: "application/pdf", size: 4, blob: shBlob.blobId, key: shBlob.key))
+let shEntries = [sharedLogin, shCard, shFile]
+check(shareKinds().map(\.kind) == ["login", "note", "card", "identity", "wifi", "ssh", "file"], "the kinds that can be shared, in order")
+check(shareableKinds(entries: shEntries) == ["s1": "login", "c1": "card", "f1": "file"], "each entry's share kind")
+var byKind = sharedState
+byKind.kinds = ["card", "file"]
+check(byKind.codes && sharedState.kinds.isEmpty, "a state built the old way shares no kinds")
+let shSent = sharedLogins(state: byKind, entries: shEntries)
+check(shSent.map(\.id) == ["c1", "f1", "s1"] && shSent[0].item?.fields.keys.sorted() == ["cardholder", "expiry", "number"],
+      "a card goes without its CVV and PIN")
+check(sharedBlobs(state: byKind, entries: shEntries) == [shBlob.blobId] && sharedBlobs(state: sharedState, entries: shEntries).isEmpty,
+      "the shared files' blobs")
+check(sharedDigest(state: byKind, entries: shEntries) != sharedDigest(state: sharedState, entries: shEntries), "sharing a kind is a change for members")
+let shOpened = try openSharePackage(key: memberKey, ownKey: memberPublic, sealed: try sealSharePackage(memberKey: memberPublic, package:
+    SharePackage(vault: try vault.toBytes(), roster: [:], from: "Test Mac", member: "m1", seq: now + 10, logins: shSent))).logins
+let shStore = try QuickStore.rebuild(key: memberKey, entries: shOpened, decoys: 0)
+let shFoundCard = try shStore.findWithFiles(key: memberKey, query: "visa")
+check(shFoundCard.count == 1 && shFoundCard[0].card?.number == "4111111111111111" && shFoundCard[0].totp == nil && shFoundCard[0].id == "c1",
+      "the member's Get finds the shared card")
+let shFoundFile = try shStore.findWithFiles(key: memberKey, query: "deed")
+check(shFoundFile.count == 1 && shFoundFile[0].file == "deed.pdf" && shFoundFile[0].id == "f1", "the member's Get finds the shared file")
+check(try openFile(file: shFoundFile[0].fileRef!, blob: shBlob.blob) == Data("deed".utf8), "and opens it with the reference it was given")
+let ownFile = try QuickStore.rebuild(key: memberKey, entries: shEntries, decoys: 0).findWithFiles(key: memberKey, query: "deed")
+check(ownFile.count == 1 && ownFile[0].fileRef == nil, "a vault's own store never holds a file's key")
 // The member saves a login; the owner knows its id before accepting it.
 let memberSave = try Vault.fromBytes(bytes: opened.vault).sealEntry(entry: Entry(
     id: "x", host: "new.example", username: "kim", password: "pw-new", notes: "", quick: true, createdAt: now, updatedAt: now, deleted: false))

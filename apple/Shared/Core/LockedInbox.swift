@@ -690,13 +690,23 @@ final class BlobPieces: @unchecked Sendable {
     private var sending = false
     private var stopped = false
     private var sender: Task<Void, Never>?
+    /// A piece or a `blob_none` went out (`answered`: that id is done).
+    private let sent: (@Sendable (_ answered: Bool) -> Void)?
 
     init(channel: SecureChannel, pieceGap: TimeInterval = 0, read: @escaping @Sendable (String) -> Data?,
-         store: @escaping @Sendable (Data, String) async -> Void) {
+         store: @escaping @Sendable (Data, String) async -> Void,
+         sent: (@Sendable (_ answered: Bool) -> Void)? = nil) {
         self.channel = channel
         self.pieceGap = pieceGap
         self.read = read
         self.store = store
+        self.sent = sent
+    }
+
+    /// Never answers with a blob: every id asked gets `blob_none` (a
+    /// session that gives no blobs), and nothing received is kept.
+    static func none(channel: SecureChannel) -> BlobPieces {
+        BlobPieces(channel: channel, read: { _ in nil }, store: { _, _ in })
     }
 
     /// Asks for `ids` not yet asked for in this session (64 per message).
@@ -751,7 +761,7 @@ final class BlobPieces: @unchecked Sendable {
     private func wanted(_ m: JSON) {
         guard let ids = m["ids"] as? [Any] else { return }
         let start: Bool = lock.withLock {
-            toSend.append(contentsOf: ids.map { $0 as? String ?? "" })
+            toSend.append(contentsOf: ids.prefix(4096).map { $0 as? String ?? "" })
             if sending || stopped { return false }
             sending = true
             return true
@@ -771,6 +781,7 @@ final class BlobPieces: @unchecked Sendable {
             do {
                 guard isFileBlobId(id: id), let blob = read(id), !blob.isEmpty else {
                     try channel.send(["t": "blob_none", "id": id])
+                    sent?(true)
                     continue
                 }
                 var offset = 0, seq = 0
@@ -781,6 +792,7 @@ final class BlobPieces: @unchecked Sendable {
                                                    "data": blob.subdata(in: offset..<end)])
                     offset = end
                     seq += 1
+                    sent?(offset == blob.count)
                     if pieceGap > 0 { try await Task.sleep(nanoseconds: UInt64(pieceGap * 1_000_000_000)) }
                 }
             } catch {
@@ -1291,12 +1303,16 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
         }
         if !ids.isEmpty { held["asks"] = ids }
         if drops != nil { held["drops"] = true }
+        // A locked device never gives a member a blob: each id asked gets `blob_none`.
+        let noBlobs = BlobPieces.none(channel: ch)
         session.start(handle: { m in
             if drops?.handle(m) == true { return true }
+            if m.t == "blob_want" { return await noBlobs.handle(m) }
             asks.ownerReceived(m, session: asking, member: member.id, name: name, allowed: allowed)
             return true
         }, end: {
             asks.unregisterOwner(asking)
+            noBlobs.stop()
             drops?.closed()
         })
         session.send(held)

@@ -469,6 +469,9 @@ final class VaultStore: @unchecked Sendable {
     /// The encrypted files of every vault on this device, by blob id.
     /// Always in the app's own directory, never the shared container.
     let blobs: BlobStore
+    /// The blobs of the files someone shared with this device, apart from
+    /// its own (`member/blobs/`, in the app's own directory too).
+    var memberBlobs: BlobStore { blobs.member }
 
     init(dir: URL, secrets: SecretStore, shared: SharedContainer? = nil, quickSecrets: SecretStore? = nil) {
         self.dir = dir

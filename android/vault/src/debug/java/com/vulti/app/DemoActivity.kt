@@ -97,6 +97,8 @@ class DemoActivity : ComponentActivity(), Detached {
         when (val s = state.screen) {
             is Screen.Preview -> { stack.addLast(Screen.VaultList); stack.addLast(Screen.Detail(s.id)) }
             is Screen.Detail, is Screen.Edit, is Screen.AddFile, Screen.Pending, Screen.SettingsPage -> stack.addLast(Screen.VaultList)
+            Screen.SharingPage -> { stack.addLast(Screen.VaultList); stack.addLast(Screen.SettingsPage) }
+            is Screen.SharingKind -> { stack.addLast(Screen.VaultList); stack.addLast(Screen.SettingsPage); stack.addLast(Screen.SharingPage) }
             is Screen.ShareCode, is Screen.ShareAsk -> { stack.addLast(Screen.VaultList); stack.addLast(Screen.SettingsPage) }
             is Screen.AddLocked, is Screen.AddItemLocked, is Screen.Unsynced -> stack.addLast(Screen.Home())
             else -> {}
@@ -195,11 +197,19 @@ class DemoActivity : ComponentActivity(), Detached {
         override fun setDecoyOnly(on: Boolean) { state = state.copy(decoyOnly = on, sharedOnly = if (on) false else state.sharedOnly) }
         override fun setSharedOnly(on: Boolean) { state = state.copy(sharedOnly = on, decoyOnly = if (on) false else state.decoyOnly) }
         override fun setShared(id: String, on: Boolean) {
-            state = state.copy(sharedIds = if (on) state.sharedIds + id else state.sharedIds - id, openDialog = null)
+            val old = state.sharing.state ?: demoShared()
+            state = sharing(state, old.copy(ids = if (on) (old.ids + id).distinct() else old.ids - id)).copy(openDialog = null)
         }
-        override fun setShareAll(on: Boolean) {
-            state = state.copy(shareAll = on, sharedIds = if (on) state.entries.filter { it.file == null }.map { it.id }.toSet() else DEMO_SHARED)
+        override fun setShareKind(kind: String, on: Boolean) {
+            val old = state.sharing.state ?: demoShared()
+            state = sharing(state, if (kind == "login") old.copy(all = on) else old.copy(kinds = if (on) (old.kinds + kind).distinct() else old.kinds - kind))
         }
+        override fun setShareEverything(on: Boolean) {
+            val old = state.sharing.state ?: demoShared()
+            state = sharing(state, old.copy(all = on, kinds = if (on) com.vulti.engine.Sharing.WHOLE else emptyList()))
+        }
+        override fun openSharing() = push(Screen.SharingPage)
+        override fun openSharingKind(kind: String) = push(Screen.SharingKind(kind))
         override fun removeMember(id: String) { state = state.copy(members = state.members.filter { it.id != id }, openDialog = null) }
         override fun startShare() = push(Screen.ShareCode(DEMO_SHARE_QR))
         override fun answerShare(share: Boolean) {
@@ -225,6 +235,11 @@ class DemoActivity : ComponentActivity(), Detached {
 
         /** The logins shared in the demo: one also in the decoy. */
         private val DEMO_SHARED = setOf("e3", "e5", "e12")
+        private fun demoShared(ids: Set<String> = DEMO_SHARED, all: Boolean = false) =
+            uniffi.vulti_ffi.SharedState(all, ids.toList(), emptyList(), 0u, 0u)
+        /** [u] with what [shared] shares of its entries, as the core works it out. */
+        private fun sharing(u: UiState, shared: uniffi.vulti_ffi.SharedState): UiState =
+            com.vulti.engine.Sharing.view(shared, u.entries).let { u.copy(sharing = it, sharedIds = it.shared) }
 
         fun fakeMembers(): List<SharedMember> = listOf(
             // Up to date, 2 hours ago; an older set, 3 days ago; added but never connected.
@@ -314,8 +329,8 @@ class DemoActivity : ComponentActivity(), Detached {
             linkedTo = "Sam's MacBook Air", syncedAtMs = System.currentTimeMillis() - 4 * 60_000,
             hasMain = true, vaultName = "main", keyStorage = "StrongBox",
             decoyIds = setOf("e4", "e12"),
-            sharedIds = DEMO_SHARED, members = fakeMembers(), sharedDigest = DEMO_DIGEST,
-        )
+            members = fakeMembers(), sharedDigest = DEMO_DIGEST,
+        ).let { sharing(it, demoShared()) }
 
         fun demoState(name: String): UiState {
             val u = unlocked()
@@ -409,14 +424,15 @@ class DemoActivity : ComponentActivity(), Detached {
                 "preview-pdf" -> previewScreen("f1")
                 // Sharing (APP-UI.md "Sharing"). The owner:
                 "list-shared" -> u.copy(sharedOnly = true)
-                "list-shared-none" -> u.copy(sharedOnly = true, sharedIds = emptySet())
+                "list-shared-none" -> sharing(u, demoShared(emptySet())).copy(sharedOnly = true)
                 "list-shared-nobody" -> u.copy(sharedOnly = true, members = emptyList())
-                "list-shared-all" -> u.copy(sharedOnly = true, shareAll = true, sharedIds = fakeEntries().map { it.id }.toSet())
+                "list-shared-all" -> sharing(u, demoShared(all = true)).copy(sharedOnly = true)
                 "detail-shared" -> u.copy(screen = Screen.Detail("e12"))
-                "detail-shared-all" -> u.copy(screen = Screen.Detail("e1"), shareAll = true, sharedIds = fakeEntries().map { it.id }.toSet())
-                "settings-sharing" -> u.copy(screen = Screen.SettingsPage)
-                "settings-sharing-none" -> u.copy(screen = Screen.SettingsPage, members = emptyList(), sharedIds = emptySet())
-                "settings-remove-member" -> u.copy(screen = Screen.SettingsPage, openDialog = "remove-member")
+                "detail-shared-all" -> sharing(u, demoShared(all = true)).copy(screen = Screen.Detail("e1"))
+                "settings-sharing" -> u.copy(screen = Screen.SharingPage)
+                "settings-sharing-none" -> sharing(u, demoShared(emptySet())).copy(screen = Screen.SharingPage, members = emptyList())
+                "settings-sharing-kind" -> u.copy(screen = Screen.SharingKind("login"))
+                "settings-remove-member" -> u.copy(screen = Screen.SharingPage, openDialog = "remove-member")
                 "share-code" -> u.copy(screen = Screen.ShareCode(DEMO_SHARE_QR))
                 "share-code-nowifi" -> u.copy(screen = Screen.ShareCode(DEMO_SHARE_QR), onWifi = false)
                 "share-ask" -> u.copy(screen = Screen.ShareAsk("Pat's Pixel"))

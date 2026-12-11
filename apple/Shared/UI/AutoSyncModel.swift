@@ -111,6 +111,7 @@ extension AppModel {
             let locked = state.unlocked == nil ? state.lockedHost : nil
             return AutoSyncContext(identity: identity, name: name, main: main, ownKey: ownKey, unlocked: state.unlocked,
                                    tailcat: node?.address, tailcatAt: node?.addressAt ?? 0, blobs: blobs,
+                                   memberBlobs: blobs.member,
                                    lockedSession: locked.map { lh in { id in lh.hasSession(with: id) } })
         }, events: { [weak self] e in
             Task { @MainActor in self?.autoSynced(e) }
@@ -229,6 +230,8 @@ extension AppModel {
 
     /// iPhone: the app is in the foreground again.
     func cameToForeground() {
+        // A package the AutoFill extension accepted meanwhile: the files it no longer names go.
+        MemberOps.prune(member: store.member, blobs: store.memberBlobs)
         if autoSync.browser == nil { startAutoSync() }
         sendCodesOut()
         remindAboutInbox()

@@ -367,6 +367,28 @@ class FileStore(context: Context) : DeviceStore {
     override fun dropsDir(): File = File(dir, "drops")
     override fun memberDropsDir(): File = File(memberDir, "drops")
 
+    // The files shared with this device ("Files for a member"): member/blobs/,
+    // in the app's own container like the blob store, and never mixed with it.
+    private val memberBlobsDir = File(memberDir, "blobs")
+
+    override fun memberBlobs(): List<String> = memberBlobsDir.listFiles().orEmpty().filter { it.isFile }.map { it.name }
+
+    override fun readMemberBlob(id: String): ByteArray? {
+        require(isFileBlobId(id)) { "not a blob id" }
+        return File(memberBlobsDir, id).takeIf { it.isFile }?.readBytes()
+    }
+
+    override fun writeMemberBlob(id: String, blob: ByteArray) {
+        require(isFileBlobId(id)) { "not a blob id" }
+        memberBlobsDir.mkdirs()
+        write(File(memberBlobsDir, id), blob)
+    }
+
+    /** Only a name its own listing gave, or a blob id: never a path. */
+    override fun deleteMemberBlob(name: String) {
+        memberBlobsDir.listFiles().orEmpty().firstOrNull { it.isFile && it.name == name }?.delete()
+    }
+
     companion object {
         /**
          * The daily reminder (APP-PROTOCOL.md "Daily reminder"): when each save

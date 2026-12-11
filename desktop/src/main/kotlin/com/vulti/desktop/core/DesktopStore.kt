@@ -296,6 +296,30 @@ class DesktopStore(val dir: Path) : DeviceStore {
     override fun dropsDir(): java.io.File = dir.resolve("drops").toFile()
     override fun memberDropsDir(): java.io.File = memberDir.resolve("drops").toFile()
 
+    // The files shared with this account by a phone's share code ("Files for
+    // a member"): member/blobs/, never mixed with the blob store. An account
+    // another account here shares with keeps none: it reads the shared folder.
+    private val memberBlobsDir = memberDir.resolve("blobs")
+
+    override fun memberBlobs(): List<String> = files(memberBlobsDir).map { it.fileName.toString() }
+
+    override fun readMemberBlob(id: String): ByteArray? {
+        require(isFileBlobId(id)) { "not a blob id" }
+        return read(memberBlobsDir.resolve(id))
+    }
+
+    override fun writeMemberBlob(id: String, blob: ByteArray) {
+        require(isFileBlobId(id)) { "not a blob id" }
+        Fs.ensureDir(memberDir)
+        Fs.ensureDir(memberBlobsDir)
+        Fs.writeAtomic(memberBlobsDir.resolve(id), blob)
+    }
+
+    /** Only a name its own listing gave, or a blob id: never a path. */
+    override fun deleteMemberBlob(name: String) {
+        files(memberBlobsDir).firstOrNull { it.fileName.toString() == name }?.let { Files.deleteIfExists(it) }
+    }
+
     companion object {
         /** An inbox item's unsynced note: the item's name with this after it. */
         private const val NOTE = ".note"

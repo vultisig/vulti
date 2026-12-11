@@ -54,6 +54,9 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import com.vulti.engine.Items
+import com.vulti.engine.shownSite
+import uniffi.vulti_ffi.Entry
 import uniffi.vulti_ffi.SharedMember
 import uniffi.vulti_ffi.activityMaxShown
 
@@ -120,8 +123,9 @@ internal fun SettingsScreen(state: UiState, a: Actions) {
             SectionHeader("AutoFill")
             AutofillRow()
             BreachCheckRow(state.breachCheck, a)
-            SharingSection(state, a)
             DecoySection(state, a)
+            SectionHeader("Sharing")
+            SharingRow(state, a)
             SectionHeader("This vault")
             ListItem(
                 headlineContent = { Text("Name") },
@@ -247,35 +251,113 @@ private fun DecoySection(state: UiState, a: Actions) {
     )
 }
 
-/** Settings, Sharing (APP-UI.md "Sharing"): the same in the decoy vault, on what the decoy holds. */
+/** Under the Settings row's title: "Off" while nobody is shared with, else "2 people · 41 shared". */
+internal fun sharingLine(people: Int, shared: Int): String =
+    if (people == 0) "Off" else "$people ${if (people == 1) "person" else "people"} · $shared shared"
+
+/** Settings, Sharing: one row that opens the Sharing pane (APP-UI.md "Sharing"). The same in the decoy vault. */
 @Composable
-private fun SharingSection(state: UiState, a: Actions) {
-    var removing by remember { mutableStateOf(if (state.openDialog == "remove-member") state.members.firstOrNull() else null) }
-    SectionHeader("Sharing")
+private fun SharingRow(state: UiState, a: Actions) {
     ListItem(
-        headlineContent = { Text("Share all logins") },
-        trailingContent = { Switch(checked = state.shareAll, onCheckedChange = null) },
-        modifier = Modifier.selectable(selected = state.shareAll, role = Role.Switch) { a.setShareAll(!state.shareAll) }.padding(horizontal = 8.dp),
+        headlineContent = { Text("Sharing") },
+        supportingContent = { Text(sharingLine(state.members.size, state.sharedIds.size)) },
+        modifier = Modifier.clickable { a.openSharing() }.padding(horizontal = 8.dp),
     )
-    // No "Share 2FA codes": a code shows only with two of your own devices,
-    // so members get passwords only (SPEC.md 6.23).
-    // One list: what is shared, who gets it, and how to add someone.
-    MemberRows(state.members, state.sharedDigest) { m -> removing = m }
-    ShowShareCode(a)
-    Text("They can look up, update and add to what you share. They can't unlock or see anything else.",
-        Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/**
+ * The Sharing pane (APP-UI.md "Sharing", **Settings, Sharing**): who it is
+ * shared with, then what they get: Everything, and a row and a switch per
+ * kind. The same in the decoy vault, on what the decoy holds.
+ */
+@Composable
+internal fun SharingPane(state: UiState, a: Actions) {
+    var removing by remember { mutableStateOf(if (state.openDialog == "remove-member") state.members.firstOrNull() else null) }
+    val view = state.sharing
+    Scaffold(topBar = { TopAppBar(title = { Text("Sharing") }, navigationIcon = { BackArrow(a) }) }) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+            ShowShareCode(a)
+            SectionHeader("Shared with")
+            MemberRows(state.members, state.sharedDigest) { m -> removing = m }
+            SectionHeader("What they get")
+            ListItem(
+                headlineContent = { Text("Everything") },
+                trailingContent = { Switch(checked = view.everything, onCheckedChange = null) },
+                modifier = Modifier.selectable(selected = view.everything, role = Role.Switch) { a.setShareEverything(!view.everything) }.padding(horizontal = 8.dp),
+            )
+            // A row opens the kind's list; its switch shares the whole kind, now and later.
+            view.rows.forEach { row ->
+                ListItem(
+                    headlineContent = { Text(row.plural) },
+                    supportingContent = { Text(row.line) },
+                    trailingContent = {
+                        Switch(checked = row.on, onCheckedChange = { a.setShareKind(row.kind, it) },
+                            modifier = Modifier.semantics { contentDescription = "Share all ${row.plural}" })
+                    },
+                    modifier = Modifier.clickable { a.openSharingKind(row.kind) }.padding(horizontal = 8.dp),
+                )
+            }
+            // No switch for one-time codes: a code shows only with two of your own devices (SPEC.md 6.23).
+            for (line in listOf(
+                "Cards go without their CVV and PIN, and SSH keys without the private key. One-time codes stay with you. Photos on a card or ID are not shared.",
+                "They can look up, update and add to logins and notes, and only look at the rest. They can't unlock or see anything else.")) {
+                Text(line, Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
     removing?.let { m ->
         AlertDialog(
             onDismissRequest = { removing = null },
             title = { Text("Stop sharing with ${m.name}?") },
-            text = { Text("Their device deletes what you shared next time it connects to an unlocked device of yours. Anything they copied stays, so change those passwords if it matters.") },
+            text = { Text("Their device deletes what you shared next time it connects to an unlocked device of yours. Anything they copied or saved stays, files too, so change those passwords if it matters.") },
             confirmButton = {
                 TextButton(onClick = { removing = null; a.removeMember(m.id) },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Remove") }
             },
             dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } },
         )
+    }
+}
+
+/** An entry in a kind's list: a login by its site (its username under it), a file by its label, an item by its title. */
+internal fun shareTitle(e: Entry): String = e.file?.label ?: e.item?.let { Items.title(it) } ?: shownSite(e.host)
+
+/**
+ * A kind's list in the Sharing pane, titled with its plural name: every
+ * entry of the kind that can be shared, A to Z, with a switch each, the same
+ * as that entry's "Shared" switch. While the kind's switch is on they all
+ * show on and disabled.
+ */
+@Composable
+internal fun SharingKindList(kind: String, state: UiState, a: Actions) {
+    val view = state.sharing
+    val row = view.rows.firstOrNull { it.kind == kind }
+    val plural = row?.plural ?: ""
+    val whole = row?.on == true
+    val entries = remember(state.entries, view, kind) {
+        state.entries.filter { view.kinds[it.id] == kind }
+            .sortedWith(compareBy<Entry, String>(String.CASE_INSENSITIVE_ORDER) { shareTitle(it) }.thenBy { it.username.lowercase() })
+    }
+    Scaffold(topBar = { TopAppBar(title = { Text(plural) }, navigationIcon = { BackArrow(a) }) }) { padding ->
+        LazyColumn(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding), contentPadding = PaddingValues(bottom = 24.dp)) {
+            if (entries.isEmpty()) item {
+                Text("None yet", Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else if (whole) item {
+                Text("Turn off $plural to choose one by one", Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            items(entries, key = { it.id }) { e ->
+                val shared = whole || e.id in state.sharedIds
+                ListItem(
+                    headlineContent = { Text(shareTitle(e).ifEmpty { dash }) },
+                    supportingContent = if (kind == "login" && e.username.isNotEmpty()) ({ Text(e.username) }) else null,
+                    trailingContent = { Switch(checked = shared, onCheckedChange = null, enabled = !whole) },
+                    modifier = Modifier.selectable(selected = shared, enabled = !whole, role = Role.Switch) { a.setShared(e.id, !shared) }.padding(horizontal = 8.dp),
+                )
+            }
+        }
     }
 }
 

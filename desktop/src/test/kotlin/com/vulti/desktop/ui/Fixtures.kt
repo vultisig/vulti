@@ -79,9 +79,18 @@ object Fixtures {
 
     private fun counts(list: List<Entry>) = Kind.entries.associateWith { k -> list.count(k::matches) }
 
+    /** What the Sharing pane and every "Shared" control read, as the model makes it: [ids] marked one by one, [kinds] switched on whole ("login": Logins). */
+    fun sharing(ids: Collection<String>, kinds: List<String> = emptyList()): com.vulti.engine.Sharing.View =
+        com.vulti.engine.Sharing.view(uniffi.vulti_ffi.SharedState("login" in kinds, ids.toList(), emptyList(), 0u, 0u, kinds = kinds - "login"), entries)
+
+    /** [state] with [kinds] switched on in Settings, Sharing. */
+    fun withKinds(state: UiState, kinds: List<String>): UiState =
+        sharing(setOf("a1", "a2"), kinds).let { state.copy(sharing = it, sharedIds = it.shared) }
+
     /** The unlocked list as the model would publish it. */
     fun unlocked(pill: Pill = Pill.ALL, query: String = "", kind: Kind = Kind.ALL, screen: Screen = Screen.VaultList): UiState {
-        val shared = setOf("a1", "a2")
+        val view = sharing(setOf("a1", "a2"))
+        val shared = view.shared
         val decoy = setOf("a2", "a4")
         val only = when (pill) { Pill.ALL -> null; Pill.SHARED -> shared; Pill.DECOY -> decoy }
         // Files are on the Files side: the Passwords side's rows, counts and filter leave them out.
@@ -91,7 +100,7 @@ object Fixtures {
             screen = screen, hasMain = true, unlocked = true, entries = entries,
             visible = visibleEntries(logins, query, Sort.NAME, kind, only), pending = pending, fileFolders = setOf("Home"),
             linkedTo = "Example-Phone", syncedAtMs = NOW - 120_000, query = query, kind = kind, kindCounts = counts(inPill),
-            hasFiles = true, pill = pill, sharedIds = shared, decoyIds = decoy, members = members,
+            hasFiles = true, pill = pill, sharedIds = shared, sharing = view, decoyIds = decoy, members = members,
             shareAccounts = listOf(AccountRow(1002, "Jordan Example")), accountSharing = true, accountLabel = "Windows account",
             devices = listOf(
                 DeviceRow(1, "EXAMPLE-PC", NOW - 60_000, true),
@@ -207,8 +216,10 @@ object Fixtures {
         "53-help-unlocking" to locked.copy(help = Help.UNLOCKING),
         "54-help-locked" to locked.copy(help = Help.LOCKED),
         "55-help-import" to unlocked().copy(help = Help.IMPORT),
-        "56-settings-share-all" to unlocked(screen = Screen.Settings).copy(shareAll = true, sharedIds = entries.filter { it.file == null }.map { it.id }.toSet(),
+        "56-sharing-logins-on" to withKinds(unlocked(screen = Screen.SharingPane), listOf("login")).copy(
             members = emptyList(), shareAccounts = emptyList(), keyStorage = "Software (system keyring)", accountLabel = "Linux account"),
+        "56b-sharing" to unlocked(screen = Screen.SharingPane),
+        "56c-sharing-kind" to withKinds(unlocked(screen = Screen.SharingKind("login")), listOf("login")),
         "57-settings-reminder-off" to unlocked(screen = Screen.Settings).copy(remindUnsynced = false),
         "58-key-form" to emptyTwoDevices(Screen.KeyForm),
         "59-key-form-error" to emptyTwoDevices(Screen.KeyForm).copy(formError = "Use something other than the vault's name"),
@@ -352,7 +363,15 @@ class FakeActions(initial: UiState) : DesktopActions {
     override fun deleteFolder(path: String) = note("deleteFolder:$path")
     override fun moveFile(id: String, folder: String) = note("moveFile:$id:$folder")
     override fun setShared(id: String, on: Boolean) = note("setShared:$id:$on")
-    override fun setShareAll(on: Boolean) = note("setShareAll:$on")
+    override fun setShareKind(kind: String, on: Boolean) = note("setShareKind:$kind:$on")
+    override fun setShareEverything(on: Boolean) = note("setShareEverything:$on")
+    override fun openSharing() = note("openSharing")
+    override fun openSharingKind(kind: String) = note("openSharingKind:$kind")
+    override fun sharedFileHere(ref: uniffi.vulti_ffi.FileRef): Boolean = ref.blob in sharedFilesHere
+    /** Blob ids of the shared files that have arrived. */
+    var sharedFilesHere: Set<String> = emptySet()
+    override fun openSharedFile(ref: uniffi.vulti_ffi.FileRef) = note("openSharedFile:${ref.blob}")
+    override fun exportSharedFile(ref: uniffi.vulti_ffi.FileRef, target: Path) = note("exportSharedFile:${ref.blob}")
     override fun setDecoyRetired(on: Boolean) = note("setDecoyRetired:$on")
     override fun removeMember(id: String) = note("removeMember:$id")
     override fun shareWithAccount(uid: Long) = note("shareWithAccount")

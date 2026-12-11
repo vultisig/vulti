@@ -406,9 +406,16 @@ class DocMember(val name: String) {
     var roster: List<ByteArray>? = null
     var vault: ByteArray? = null
     var logins: List<Entry> = emptyList()
+    /** The last `share_package`'s `blobs`; null: it had none. */
+    var blobs: List<String>? = null
+    /** What came for each id of a `blob_want`: the blob's bytes, or null for `blob_none`. */
+    val answers = LinkedHashMap<String, ByteArray?>()
 
-    /** One session. Returns the answer's type ("share_package", "share_denied", "share_removed"). */
-    fun scan(address: InetSocketAddress, qr: String, saves: List<ByteArray> = emptyList()): String {
+    /**
+     * One session. Returns the answer's type ("share_package", "share_denied", "share_removed").
+     * [want]: ids it asks for with `blob_want` after the package, before `share_done` (step 4).
+     */
+    fun scan(address: InetSocketAddress, qr: String, saves: List<ByteArray> = emptyList(), want: List<String> = emptyList()): String {
         val responder = SessionResponder(qr, identity, roster)
         val c = FrameConnection.connect(address)
         try {
@@ -430,6 +437,22 @@ class DocMember(val name: String) {
                         if (member.isEmpty() || (pkg.member == member && pkg.seq.toLong() > seq)) {
                             member = pkg.member; seq = pkg.seq.toLong(); vault = pkg.vault
                             roster = pkg.roster.toSortedMap().values.toList(); logins = pkg.logins
+                        }
+                        blobs = (m["blobs"] as? List<*>)?.map { it as String }
+                        answers.clear()
+                        if (want.isNotEmpty()) send(mapOf("t" to "blob_want", "ids" to want))
+                        val parts = java.io.ByteArrayOutputStream()
+                        while (answers.size < want.size) {
+                            val g = c.receive()
+                            if (g.type != "s") continue
+                            val b = Json.parseObject(String(session.open(g.bytes("c"))))
+                            when (b.type) {
+                                "blob_none" -> answers[b["id"] as String] = null
+                                "blob" -> {
+                                    parts.write(B64.decode(b["data"] as String))
+                                    if (b["last"] == true) { answers[b["id"] as String] = parts.toByteArray(); parts.reset() }
+                                }
+                            }
                         }
                         send(mapOf("t" to "share_done"))
                         return "share_package"

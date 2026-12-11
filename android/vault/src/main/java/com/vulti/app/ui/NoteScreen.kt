@@ -50,9 +50,12 @@ import com.vulti.notes.NoteMarkdown
 import kotlinx.coroutines.delay
 import uniffi.vulti_ffi.Entry
 
-/** [e]: the note, or null for a new one. [shared]: other people get it (SPEC.md 6.11), shared one by one from the menu. */
+/**
+ * [e]: the note, or null for a new one. [shared]: other people get it (SPEC.md 6.11), from the menu;
+ * [shareAll]: Notes is switched on in Settings, Sharing, so it is shared anyway and the menu's Shared is disabled.
+ */
 @Composable
-internal fun NoteScreen(key: Screen, e: Entry?, inDecoy: Boolean, a: Actions, shared: Boolean = false) {
+internal fun NoteScreen(key: Screen, e: Entry?, inDecoy: Boolean, a: Actions, shared: Boolean = false, shareAll: Boolean = false) {
     var id by remember(key) { mutableStateOf(e?.id) }
     var value by remember(key) {
         val start = NoteMarkdown.opening(e?.item?.title ?: "", e?.notes ?: "")
@@ -113,7 +116,7 @@ internal fun NoteScreen(key: Screen, e: Entry?, inDecoy: Boolean, a: Actions, sh
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(text = { Text(if (inDecoy) "✓ Show in decoy" else "Show in decoy") },
                                 onClick = { menu = false; id?.let { a.setInDecoy(it, !inDecoy) } })
-                            DropdownMenuItem(text = { Text(if (shared) "✓ Shared" else "Shared") },
+                            DropdownMenuItem(text = { Text(if (shared) "✓ Shared" else "Shared") }, enabled = !shareAll,
                                 onClick = { menu = false; id?.let { a.setShared(it, !shared) } })
                             DropdownMenuItem(text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
                                 onClick = { menu = false; confirmDelete = true })
