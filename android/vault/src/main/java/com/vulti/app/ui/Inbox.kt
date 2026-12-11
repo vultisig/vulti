@@ -130,7 +130,8 @@ private fun DropRow(f: InboxFile, state: DropState?, canSaveToVault: Boolean, a:
             Column(Modifier.weight(1f)) {
                 Text(f.name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-                Text(listOf(fileSize(f.size), "from ${f.from}", ago(f.atMs)).joinToString(" · "),
+                Text(if (taking && state?.far == true) "${fileSize(f.size)} · Not on the same Wi-Fi: slower"
+                    else listOf(fileSize(f.size), "from ${f.from}", ago(f.atMs)).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

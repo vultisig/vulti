@@ -524,7 +524,8 @@ struct InboxFileRow: View {
     private var detail: String {
         let size = EntryList.fileSize(ref.size)
         if taking && !here {
-            return hub.isComing(file.id) ? "\(Int(progress * 100))% of \(size)" : "Waiting for \(file.ticket.from)"
+            guard hub.isComing(file.id) else { return "Waiting for \(file.ticket.from)" }
+            return "\(Int(progress * 100))% of \(size)" + (hub.isFar(file.id) ? " · Not on the same Wi-Fi: slower" : "")
         }
         return "\(size) · from \(file.ticket.from)"
     }

@@ -549,7 +549,8 @@ class CodeImportView(
 }
 
 /** A drop here: [have] whole on this phone; [taking] being taken; [progress] 0 to 1. */
-data class DropState(val have: Boolean, val taking: Boolean, val progress: Float)
+/** [far]: it comes from a device that is not on this network. */
+data class DropState(val have: Boolean, val taking: Boolean, val progress: Float, val far: Boolean = false)
 
 /** A drop from another device, its ticket opened: what the Inbox shows. Not a data class: names are never logged. */
 class InboxFile(val id: String, val name: String, val mime: String, val size: Long, val from: String, val atMs: Long) {

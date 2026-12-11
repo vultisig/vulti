@@ -501,6 +501,9 @@ class DropHub(val store: DropStore, private val peerKeys: () -> List<ByteArray>)
     /** A drop being taken has a session to come from right now. */
     fun isComing(id: String): Boolean = synchronized(lock) { id in claims }
 
+    /** A drop being taken comes over tailcat, not the local network: slower. */
+    fun isFar(id: String): Boolean = synchronized(lock) { claims[id]?.local == false }
+
     internal fun wantedNow(): List<Pair<String, Long>> = synchronized(lock) { wanted.map { it.key to it.value } }
 
     /**

@@ -3923,7 +3923,7 @@ class Controller private constructor(context: Context) {
         val hubs = dropHubs()
         val all = hubs.flatMap { h -> h.store.all().map { it to h } }
         val states = all.associate { (d, h) ->
-            d.id to com.vulti.app.ui.DropState(d.have, h.isTaking(d.id), if (d.have) 1f else h.store.progress(d.id).toFloat())
+            d.id to com.vulti.app.ui.DropState(d.have, h.isTaking(d.id), if (d.have) 1f else h.store.progress(d.id).toFloat(), h.isFar(d.id))
         }
         val n = all.count { !it.first.mine }
         if (n != dropCount || states != dropStates) { dropCount = n; dropStates = states; data() }

@@ -2108,8 +2108,10 @@ locked.
     is waiting to join your vault."
   - **Drops**: one row a drop from another device, newest first: the file's
     name, then "<size> · from <device> · <when>". **Get** takes it from a
-    device that has it and shows how far it is (a percentage and a bar);
-    once it is here, **Open** on Apple (inside Vulti) and **Save** on
+    device that has it and shows how far it is (a percentage and a bar),
+    with "Not on the same Wi-Fi: slower" while it comes over tailcat (a
+    session over the local network takes the drop over as soon as there
+    is one); once it is here, **Open** on Apple (inside Vulti) and **Save** on
     Android (the system "save as"). The row's menu: **Save…** (Apple),
     **Save to vault** (a file of 16 MB at most, on a device with a vault of
     its own: unlocked it is added at once, locked it is a locked save after

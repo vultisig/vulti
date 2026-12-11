@@ -139,6 +139,9 @@ final class DropHub: @unchecked Sendable {
     /// A drop being taken has a session to come from right now.
     func isComing(_ id: String) -> Bool { lock.withLock { claims[id] != nil } }
 
+    /// A drop being taken comes over tailcat, not the local network: slower.
+    func isFar(_ id: String) -> Bool { lock.withLock { claims[id].flatMap { peers[$0] }.map { !$0.local } ?? false } }
+
     fileprivate func wantedNow() -> [(id: String, from: UInt64)] {
         lock.withLock { wanted.map { ($0.key, $0.value) } }
     }
