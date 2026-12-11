@@ -116,6 +116,8 @@ extension SharedContainer {
         } else if let old {
             for k in ["seen", "mine", "news", "newsAt"] { if let v = old[k] { j[k] = v } }
         }
+        // What it had stays until said again (`noteHave`, at each change): it still has all of it.
+        if let old { for k in ["have", "from"] { if let v = old[k] { j[k] = v } } }
         // The vault's phone members stay until the unlocked vault lists them again ("A member, while locked").
         if let m = old?["members"] { j["members"] = m }
         // And the shared logins with a code, for a member's ask ("A member asking for a code").
@@ -158,6 +160,23 @@ extension SharedContainer {
     func seenAndMine() -> (seen: UInt64, mine: [String])? {
         guard let j = rosterJSON(), let seen = (j["seen"] as? NSNumber)?.uint64Value, seen > 0 else { return nil }
         return (seen, ((j["mine"] as? [Any]) ?? []).compactMap { $0 as? String })
+    }
+
+    /// What the open main vault holds now, as tags (`NewsTag.have`): said
+    /// with `seen`, so a change this device lacks is counted for it even
+    /// when it was made before `seen` and joined the vault after.
+    func noteHave(_ tags: [String], from: UInt64) {
+        guard var j = rosterJSON(), j["seen"] != nil, from > 0 else { return }
+        if (j["have"] as? [String]) == tags, (j["from"] as? NSNumber)?.uint64Value == from { return }
+        j["have"] = tags
+        j["from"] = Int(from)
+        writeRosterJSON(j)
+    }
+
+    /// This device's ask: `seenAndMine` and what it had. Nil: not known.
+    func ownAsk(key: Data) -> RelayAsk? {
+        guard let j = rosterJSON() else { return nil }
+        return RelayAsk.said(j, key: key)
     }
 
     /// An unlocked device's count of changes since `seenAndMine`, for the locked home.
@@ -1153,6 +1172,15 @@ func newsFor(_ c: VaultContents, seen: UInt64, mine: [String]) -> Int {
         + c.pending.filter { $0.savedAt > seen && !mineSet.contains($0.record) }.count
 }
 
+/// The same for a device that said what it had (`RelayAsk.have`): what it
+/// lacks, whenever it was made. `mine`: all of its own saves, when the ask
+/// carries only the newest.
+func newsFor(_ c: VaultContents, _ ask: RelayAsk, mine all: [String]? = nil) -> Int {
+    guard ask.from > 0 else { return newsFor(c, seen: ask.seen, mine: all ?? ask.mine) }
+    let mine = Set(all ?? ask.mine)
+    return c.entries.filter { ask.isNew($0, mine: mine) }.count + c.pending.filter { ask.isNew($0, mine: mine) }.count
+}
+
 /// What `newsFor` counts, as notes for the locked device's home, and the
 /// logins used on the other devices since `seen` (SPEC.md 6.26): site,
 /// username, what happened and when; never a password. Changes first, each
@@ -1163,7 +1191,20 @@ enum NewsNotes {
 
     static func of(_ c: VaultContents, seen: UInt64, mine: [String]) -> [UnsyncedNote] {
         let mineSet = Set(mine)
-        let changed = c.entries.filter { $0.isLive && $0.updatedAt > seen && !mineSet.contains($0.id) }
+        return of(c, seen: seen, mine: mineSet, entry: { $0.isLive && $0.updatedAt > seen && !mineSet.contains($0.id) },
+                  pending: { $0.savedAt > seen && !mineSet.contains($0.record) })
+    }
+
+    /// The same for a device that said what it had: what it lacks, whenever it was made.
+    /// `mine`: all of the device's own saves, when the ask carries only the newest.
+    static func of(_ c: VaultContents, _ ask: RelayAsk, mine all: [String]? = nil) -> [UnsyncedNote] {
+        let mineSet = Set(all ?? ask.mine)
+        return of(c, seen: ask.seen, mine: mineSet, entry: { ask.isNew($0, mine: mineSet) }, pending: { ask.isNew($0, mine: mineSet) })
+    }
+
+    private static func of(_ c: VaultContents, seen: UInt64, mine mineSet: Set<String>, entry: (Entry) -> Bool,
+                           pending: (PendingSave) -> Bool) -> [UnsyncedNote] {
+        let changed = c.entries.filter(entry)
         var changes = changed.map { e -> UnsyncedNote in
             var n = SharedContainer.note(e)
             // Made before `seen` and changed since: an edit, whatever it is.
@@ -1172,7 +1213,7 @@ enum NewsNotes {
             return n
         }
         // A save waiting for review there: a member's edit, a locked device's change to a login.
-        changes += c.pending.filter { $0.savedAt > seen && !mineSet.contains($0.record) }.map {
+        changes += c.pending.filter(pending).map {
             UnsyncedNote(site: Sites.lookupHost($0.host) ?? $0.host, username: $0.username, kind: "review", at: $0.savedAt)
         }
         changes.sort { $0.at > $1.at }
@@ -1224,7 +1265,7 @@ enum NewsNotes {
         let others = main.peerKeys().filter { k in k != own && !asks.contains { $0.key == k } }
             .compactMap { RelayAsk(key: $0, seen: since, mine: []) }
         let made = (asks + others).suffix(RelayAsk.limit).map { a in
-            (ask: a, news: newsFor(c, seen: a.seen, mine: a.mine), notes: of(c, seen: a.seen, mine: a.mine))
+            (ask: a, news: newsFor(c, a), notes: of(c, a))
         }
         let sig = made.map { "\(SharedContainer.keyId($0.ask.key))\u{2}\($0.ask.seen)\u{2}\($0.news)\u{2}\(signature($0.notes))" }
             .joined(separator: "\u{3}")
@@ -1441,7 +1482,9 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         let asks = Box<[RelayAsk]>()
         asks.value = RelayAsk.parse(dh["asks"]).filter { $0.key != key }
         // Kept, so this device has a list ready for each of them after it locks too.
-        if let seenAt, let own = RelayAsk(key: key, seen: seenAt, mine: mine) { device.rememberAsks([own], direct: true) }
+        // With what it said it had, a change it lacks counts whenever it was made.
+        let guestAsk = RelayAsk.said(dh, key: key)
+        if let guestAsk { device.rememberAsks([guestAsk], direct: true) }
         device.rememberAsks(asks.value ?? [], direct: false)
         // 2. Its locked saves join the log, as at an unlock.
         try await takeSaves(dh)
@@ -1497,14 +1540,19 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
             var listed: [UnsyncedNote] = []
             if let t = took.value, t > 0 { news["took"] = t }
             if let seenAt {
-                news["news"] = newsFor(contents, seen: seenAt, mine: mine)
-                listed = NewsNotes.of(contents, seen: seenAt, mine: mine)
+                if let a = guestAsk, a.from > 0 {
+                    news["news"] = newsFor(contents, a, mine: mine)
+                    listed = NewsNotes.of(contents, a, mine: mine)
+                } else {
+                    news["news"] = newsFor(contents, seen: seenAt, mine: mine)
+                    listed = NewsNotes.of(contents, seen: seenAt, mine: mine)
+                }
                 news["changesSig"] = NewsNotes.signature(listed)
             }
             let notes = listed
             // The same for each device the guest asked for, sealed to that device's key.
             let relayed = (asks.value ?? []).map { a in
-                (ask: a, news: newsFor(contents, seen: a.seen, mine: a.mine), notes: NewsNotes.of(contents, seen: a.seen, mine: a.mine))
+                (ask: a, news: newsFor(contents, a), notes: NewsNotes.of(contents, a))
             }
             if !relayed.isEmpty {
                 news["relaySig"] = relayed.map {
@@ -2014,6 +2062,8 @@ final class AutoSyncGuest: @unchecked Sendable {
         dh["batch"] = 1
         let seenNow = main.seenAndMine()
         if let s = seenNow { dh["seen"] = Int(s.seen); dh["mine"] = s.mine }
+        // And what it had then, so a change that joined the vault late is counted for it.
+        if let a = main.ownAsk(key: ctx.ownKey), a.from > 0 { dh["have"] = a.have; dh["from"] = Int(a.from) }
         // What the other locked devices last saw, for an unlocked host to answer; and the lists
         // carried for them, for a locked one ("Changes by way of a locked device").
         dh.merge(sync.helloRelay()) { a, _ in a }

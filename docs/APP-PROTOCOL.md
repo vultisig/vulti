@@ -1902,8 +1902,12 @@ device's next unlock.
    and `name`, `notes` and `keys` too. A device from before this sends none of the three;
    missing means empty. `seen` and `mine` (SPEC.md 6.26): when it last
    saved its main vault, and the ids its locked saves since will have (at
-   most 256); left out when not known. `asks` and `relay`: "Changes by
-   way of a locked device".
+   most 256); left out when not known. The copies it holds of other
+   devices' and members' saves count among them: each is in `mine` from
+   when it is kept. With them `"have":["<tag>",...],"from":<Unix seconds>`
+   when known: what it had when its vault was last open (SPEC.md 6.26, at
+   most 512 tags). `asks` and `relay`: "Changes by way of a locked
+   device".
 2. H takes in the saves (`VaultLog.add`, then reconcile, as when an inbox
    is merged on unlock) and the guest deletes them once H answers. If the
    take-in itself fails (the vault locked meanwhile, or its save failed),
@@ -1946,7 +1950,10 @@ device's next unlock.
    sealed, so a host may resend one it already sent.) When the hello had
    `seen`, both carry `"news":<n>`, the count of `changed_since(entries,
    seen, mine)` over the vault plus the pending saves whose `saved_at`
-   is after `seen` and whose `record` is not in `mine` (SPEC.md 6.26); the
+   is after `seen` and whose `record` is not in `mine` (SPEC.md 6.26); when
+   the hello had `from`, the entries and pending saves changed after
+   `from` whose tag is not in `have`, less `mine`, so a change made before
+   `seen` that the guest never had is counted. The
    guest keeps it for its locked home. With `news` both carry
    `"changes":["<b64 sealUnsyncedNote(key, note)>",...]`: what those
    changes are, then what was used on the other devices since `seen`
@@ -2082,14 +2089,16 @@ count or list what changed. An unlocked device can, for the device's
 `seen` and `mine` (SPEC.md 6.26). So locked devices pass those up to an
 unlocked one and its answer back down.
 
-- **Ask.** `{"key":"<b64 X9.63 quick device key>","seen":<Unix seconds>,"mine":["<id>",...]}`:
-  what a locked device last saw, as its `device_hello` says it (`mine`
-  cut to its newest 128). A device keeps the asks of the vault's other
+- **Ask.** `{"key":"<b64 X9.63 quick device key>","seen":<Unix seconds>,"mine":["<id>",...],"have":["<tag>",...],"from":<Unix seconds>}`:
+  what a locked device last saw and had, as its `device_hello` says it
+  (`mine` its newest 512; `have` and `from` left out when not known, and
+  dropped when `from` is after `seen`). A device keeps the asks of the vault's other
   locked devices beside its main vault, going with it (at most 8, the
   oldest dropped; never its own). One the device said itself (its
   `device_hello`, or `seen` and `mine` in its `inbox`) replaces the one
   kept; one passed on replaces it only with a later `seen`, or the same
-  `seen` and more ids.
+  `seen` and more ids, or the same `seen` and a `from` where the one kept
+  has none.
 - **List.** `{"to":"<key id>","seen":<the ask's>,"at":<Unix seconds>,"news":<n>,"changes":["<b64 sealUnsyncedNote(that key, note)>",...],"ats":[<Unix seconds>,...],"n":<count>}`:
   an unlocked device's answer to an ask, `news` and `changes` exactly as
   it would send that device in a `device_package`, made at `at` by its
@@ -2108,7 +2117,7 @@ Where they go:
 
 1. `device_hello` and `inbox` carry `"asks":[<ask>,...]`, the asks kept,
    and `"relay":[<list>,...]`, the lists carried. `inbox` also carries the
-   sender's own `"seen"` and `"mine"` (its key is the first of `keys`).
+   sender's own `"seen"` and `"mine"`, with `"have"` and `"from"` when known (its key is the first of `keys`).
    After the first message of a session each goes again only when it
    changed. `device_more` carries `asks` when they changed since the
    hello, with no saves if none are new; a host from before ignores it.

@@ -363,6 +363,9 @@ final class UnlockedDevice: @unchecked Sendable {
         guard start else { return }
         store.main.keepMembers(KeptMember.of(c))
         store.main.keepCodeLogins(CodeAsks.codeLogins(c))
+        // What this device has now: said when it is locked, so what it lacks is counted for it (SPEC.md 6.26).
+        let had = NewsTag.have(c, now: VaultOps.now())
+        store.main.noteHave(had.tags, from: had.from)
         // Records that came in the locked role around the unlock: into the open vault.
         if store.main.inboxLogExists { Task.detached { [weak self] in await self?.drainInboxLog() } }
         let boxes = store.main.peerBoxes()

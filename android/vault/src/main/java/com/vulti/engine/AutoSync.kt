@@ -305,8 +305,7 @@ class AutoSync(
                 val others = vaults.peerKeys().filter { k -> !k.contentEquals(own) && asks.none { it.key.contentEquals(k) } }
                     .map { RelayAsk(it, since, emptyList()) }
                 val made = (asks + others).takeLast(Vaults.MAX_PEERS).map { a ->
-                    val mine = a.mine.toSet()
-                    Triple(a, newsFor(c, a.seen, mine), newsNotesFor(c, a.seen, mine))
+                    Triple(a, newsFor(c, a), newsNotesFor(c, a))
                 }
                 val sig = made.joinToString("\u0003") { (a, n, l) -> "${a.id}\u0002${a.seen}\u0002$n\u0002${noteSig(l)}" }
                 if (sig == listsSig) return
@@ -347,6 +346,8 @@ class AutoSync(
             if (!vaults.isMain(s.vaultBytes)) return
             // With the shared logins that have a code, so a locked device takes a member's ask for one (SPEC.md 6.30).
             vaults.keepMembers(s.vaultBytes, keptMembers(s), codeLoginHashes(s))
+            // What this device has now: said when it is locked, so what it lacks is counted for it (SPEC.md 6.26).
+            NewsTag.have(s.contents, nowSeconds()).let { (tags, from) -> vaults.noteHave(s.vaultBytes, tags, from) }
             // The others' activity boxes, passed here while locked: into the vault (each read once while it is the same).
             vaults.peerBoxes().forEach { (id, b) -> s.takeActivityBox(b.box, id) }
             val carried = vaults.memberSaves()
@@ -897,9 +898,8 @@ class AutoSync(
             // asks it carries, and the lists: one for this device shows on its locked home.
             val theirs = (m["key"] as? String)?.let { try { B64.decode(it) } catch (_: ProtocolException) { null } } ?: keys.firstOrNull()
             val newsCame = try {
-                val at = (m["seen"] as? Number)?.takeIf { it !is Double }?.toLong()
-                if (theirs != null && Vaults.isDeviceKey(theirs) && at != null && at > 0) {
-                    vaults.rememberAsks(listOf(RelayAsk(theirs, at, strings(m["mine"]))), direct = true, own = own)
+                if (theirs != null && Vaults.isDeviceKey(theirs)) {
+                    RelayAsk.said(m, theirs)?.let { vaults.rememberAsks(listOf(it), direct = true, own = own) }
                 }
                 vaults.rememberAsks(RelayAsk.parse(m["asks"]).filter { theirs == null || !it.key.contentEquals(theirs) }, direct = false, own = own)
                 val lists = vaults.takeLists(RelayList.parse(m["relay"]), own)
@@ -936,9 +936,8 @@ class AutoSync(
 
         /** This device's own ask as `inbox` says it (`seen`, `mine`; its key is the first of `keys`). */
         private fun ownAsk(): Pair<Map<String, Any?>, String> {
-            val s = (try { vaults.seenAndMine() } catch (_: Exception) { null }) ?: return emptyMap<String, Any?>() to ""
-            val mine = s.second.takeLast(MINE_RELAYED)
-            return mapOf("seen" to s.first, "mine" to mine) to "${s.first}:${mine.size}"
+            val a = (try { ownKey()?.let { vaults.ownAsk(it) } } catch (_: Exception) { null }) ?: return emptyMap<String, Any?>() to ""
+            return a.said() to "${a.seen}:${a.mine.size}:${a.from}:${a.have.size}:${a.have.firstOrNull() ?: ""}"
         }
 
         /** The first message's fields (`device_hello`), sent whatever they hold, with the ids of the saves in it. */
@@ -1101,6 +1100,11 @@ class AutoSync(
      * the pending saves made since (a member's edit, another locked device's
      * save), less [mine], its own.
      */
+    private fun newsFor(c: VaultContents, ask: RelayAsk, mine: Set<String> = ask.mine.toSet()): Long =
+        // It said what it had: what it lacks, whenever it was made.
+        if (ask.from > 0) (c.entries.count { ask.isNew(it, mine) } + c.pending.count { ask.isNew(it, mine) }).toLong()
+        else newsFor(c, ask.seen, mine)
+
     private fun newsFor(c: VaultContents, seen: Long, mine: Set<String>): Long {
         val entries = changedSince(c.entries, seen.coerceAtLeast(0).toULong(), mine.toList()).toLong()
         val pending = c.pending.count { it.savedAt.toLong() > seen && it.record !in mine }
@@ -1683,6 +1687,8 @@ class AutoSync(
         private var answered = false
         /** The guest's `seen` and `mine` (SPEC.md 6.26); null: it sent none (a device from before this). */
         private var seen: Pair<Long, Set<String>>? = null
+        /** The guest's ask as its hello said it, with what it had. */
+        private var guestAsk: RelayAsk? = null
         private var lastNews: Map<String, Any?>? = null
         /**
          * The guest's batch last taken in (`batch` of its hello or `device_more`), said back as
@@ -1762,11 +1768,13 @@ class AutoSync(
             (h["seen"] as? Number)?.takeIf { it !is Double }?.toLong()?.let { at ->
                 seen = at to strings(h["mine"]).take(MINE_KEPT).toSet()
             }
+            // With what it said it had, a change it lacks counts whenever it was made.
+            guestAsk = RelayAsk.said(h, k)
             // What the other locked devices the guest met last saw: each gets a list of its own,
             // which the guest carries to it ("Changes by way of a locked device").
             asks = RelayAsk.parse(h["asks"]).filter { !it.key.contentEquals(k) }
             // Kept, so this device has a list ready for each of them after it locks too.
-            seen?.let { (at, mine) -> if (at > 0) keepAsks(session, listOf(RelayAsk(k, at, mine.toList())), direct = true) }
+            guestAsk?.let { keepAsks(session, listOf(it), direct = true) }
             keepAsks(session, asks, direct = false)
             flushEarly()
             // Not taken in (the vault locked, or its save failed): no answer, so the guest keeps them.
@@ -1837,16 +1845,21 @@ class AutoSync(
             // And the vault's phone members, public keys only, so the guest lets them in while locked.
             // What those changes are, and what was used on the other devices: sealed to its key as each
             // message goes (a seal is never the same twice, so what is compared is the list itself).
-            val notes = seen?.let { (at, mine) -> try { newsNotesFor(session.contents, at, mine) } catch (_: Exception) { null } }
+            val notes = seen?.let { (at, mine) ->
+                try { guestAsk?.takeIf { it.from > 0 }?.let { newsNotesFor(session.contents, it, mine) } ?: newsNotesFor(session.contents, at, mine) }
+                catch (_: Exception) { null }
+            }
             // The same for each device the guest asked for, sealed to that device's key.
             val relayed = asks.mapNotNull { a ->
                 try {
-                    val mine = a.mine.toSet()
-                    Triple(a, newsFor(session.contents, a.seen, mine), newsNotesFor(session.contents, a.seen, mine))
+                    Triple(a, newsFor(session.contents, a), newsNotesFor(session.contents, a))
                 } catch (_: Exception) { null }
             }
             fun sig(l: List<UnsyncedNote>) = l.joinToString("\u0001") { "${it.kind}\u0000${it.site}\u0000${it.username}\u0000${it.at}" }
-            val news = (seen?.let { (at, mine) -> try { mapOf("news" to newsFor(session.contents, at, mine)) } catch (_: Exception) { null } } ?: emptyMap()) +
+            val news = (seen?.let { (at, mine) ->
+                try { mapOf("news" to (guestAsk?.takeIf { it.from > 0 }?.let { newsFor(session.contents, it, mine) } ?: newsFor(session.contents, at, mine))) }
+                catch (_: Exception) { null }
+            } ?: emptyMap()) +
                 (if (relayed.isEmpty()) emptyMap() else mapOf("relaySig" to relayed.joinToString("\u0003") { (a, n, l) -> "${a.id}\u0002${a.seen}\u0002$n\u0002${sig(l)}" })) +
                 (if (tookBatch > 0) mapOf("took" to tookBatch) else emptyMap()) +
                 (if (notes == null) emptyMap() else mapOf("changesSig" to notes.joinToString("\u0001") { "${it.kind}\u0000${it.site}\u0000${it.username}\u0000${it.at}" })) +
@@ -2155,7 +2168,9 @@ class AutoSync(
             // When this device last saved the vault, and its own saves since: the host counts what is new to it (SPEC.md 6.26).
             val seenNow = vaults.seenAndMine()
             helloSeen = seenNow?.first
-            val seen = seenNow?.let { (at, mine) -> mapOf("seen" to at, "mine" to mine) } ?: emptyMap()
+            // And what it had then, so a change that joined the vault late is counted for it.
+            val had = vaults.ownAsk(deviceKey!!())?.takeIf { it.from > 0 }?.let { mapOf("have" to it.have.toList(), "from" to it.from) } ?: emptyMap()
+            val seen = (seenNow?.let { (at, mine) -> mapOf("seen" to at, "mine" to mine) } ?: emptyMap()) + had
             // Each batch of saves has a number; the host's answer names the last one it took.
             send(mapOf("t" to "device_hello", "key" to B64.encode(deviceKey!!()), "seq" to vaults.deviceSeq(), "batch" to batch) + (first - "t") + seen)
             // What this device holds of the log: the host sends what it lacks, into the inbox log.

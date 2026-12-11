@@ -27,29 +27,97 @@ import Network
 /// it tells an unlocked one: its quick key, when it last saved the main
 /// vault, and the ids of its own locked saves since (SPEC.md 6.26).
 struct RelayAsk: Equatable, Sendable {
-    /// The most ids of its own saves an ask carries: the newest.
-    static let mineKept = 128
+    /// The most ids an ask carries of the saves the device holds: the newest.
+    static let mineKept = SharedContainer.mineKept
     static let limit = 8
 
     var key: Data
     var seen: UInt64
     var mine: [String]
+    /// What it had when it last saved the vault (`NewsTag`): a tag for each
+    /// entry and pending save changed after `from`. A change after `from`
+    /// with no tag here is new to it, whenever it was made. `from` 0: not
+    /// said, and what is new is what changed after `seen`.
+    var have: [String] = []
+    var from: UInt64 = 0
 
-    init?(key: Data, seen: UInt64, mine: [String]) {
+    init?(key: Data, seen: UInt64, mine: [String], have: [String] = [], from: UInt64 = 0) {
         guard ShareOps.isDeviceKey(key), seen > 0 else { return nil }
         self.key = key
         self.seen = seen
         self.mine = Array(mine.filter { !$0.isEmpty && $0.count <= 128 }.suffix(Self.mineKept))
+        if from > 0, from <= seen {
+            self.from = from
+            self.have = Array(have.filter(NewsTag.isTag).prefix(NewsTag.kept))
+        }
     }
 
-    var json: JSON { ["key": Wire.b64(key), "seen": Int(seen), "mine": mine] }
+    /// `seen`, `mine` and, when said, `have` and `from`: beside a key in an ask, or in a hello.
+    var said: JSON {
+        var j: JSON = ["seen": Int(seen), "mine": mine]
+        if from > 0 { j["have"] = have; j["from"] = Int(from) }
+        return j
+    }
+
+    var json: JSON { said.merging(["key": Wire.b64(key)]) { a, _ in a } }
+
+    /// `said`, read back with the key it came with.
+    static func said(_ j: JSON, key: Data) -> RelayAsk? {
+        guard let seen = (j["seen"] as? NSNumber)?.uint64Value else { return nil }
+        return RelayAsk(key: key, seen: seen, mine: ((j["mine"] as? [Any]) ?? []).compactMap { $0 as? String },
+                        have: ((j["have"] as? [Any]) ?? []).compactMap { $0 as? String },
+                        from: (j["from"] as? NSNumber)?.uint64Value ?? 0)
+    }
 
     static func parse(_ any: Any?) -> [RelayAsk] {
         ((any as? [Any]) ?? []).prefix(limit).compactMap { a -> RelayAsk? in
-            guard let j = a as? JSON, let k = (j["key"] as? String).flatMap({ Data(base64Encoded: $0) }),
-                  let seen = (j["seen"] as? NSNumber)?.uint64Value else { return nil }
-            return RelayAsk(key: k, seen: seen, mine: ((j["mine"] as? [Any]) ?? []).compactMap { $0 as? String })
+            guard let j = a as? JSON, let k = (j["key"] as? String).flatMap({ Data(base64Encoded: $0) }) else { return nil }
+            return said(j, key: k)
         }
+    }
+
+    /// Is this entry new to the device: changed after what it said it had, and not its own.
+    func isNew(_ e: Entry, mine: Set<String>) -> Bool {
+        guard e.isLive, !mine.contains(e.id) else { return false }
+        return from > 0 ? e.updatedAt > from && !have.contains(NewsTag.of(e)) : e.updatedAt > seen
+    }
+
+    /// The same for a save waiting for review.
+    func isNew(_ p: PendingSave, mine: Set<String>) -> Bool {
+        guard !mine.contains(p.record) else { return false }
+        return from > 0 ? p.savedAt > from && !have.contains(NewsTag.of(p)) : p.savedAt > seen
+    }
+}
+
+/// What a device has, said without saying what it is (SPEC.md 6.26): eight
+/// hex characters for each entry as it stands (its id and when it last
+/// changed) and each save waiting for review. A device says the tags of
+/// what it had when it last saved its vault; a change with no tag there is
+/// new to it, even one made before then that reached the vault later.
+enum NewsTag {
+    /// The most tags said: the newest changes.
+    static let kept = 512
+    /// How far back they go when there are fewer.
+    static let reach: UInt64 = 30 * 86_400
+
+    static func isTag(_ s: String) -> Bool { s.utf8.count == 8 && s.utf8.allSatisfy { ($0 >= 48 && $0 <= 57) || ($0 >= 97 && $0 <= 102) } }
+
+    private static func tag(_ s: String) -> String { String(Wire.hex(Data(SHA256.hash(data: Data(s.utf8)))).prefix(8)) }
+    static func of(_ e: Entry) -> String { tag("\(e.id):\(e.updatedAt)") }
+    static func of(_ p: PendingSave) -> String { tag("p:\(p.record)") }
+
+    /// The tags of what `c` holds that changed in the last `reach`, at most
+    /// `kept` (the newest), and the time they go back to: everything `c`
+    /// holds that changed after it has a tag.
+    static func have(_ c: VaultContents, now: UInt64) -> (tags: [String], from: UInt64) {
+        let since = max(1, now > reach ? now - reach : 1)
+        var all = c.entries.filter { $0.isLive && $0.updatedAt > since }.map { (at: $0.updatedAt, tag: of($0)) }
+        all += c.pending.filter { $0.savedAt > since }.map { (at: $0.savedAt, tag: of($0)) }
+        all.sort { $0.at > $1.at }
+        guard all.count > kept else { return (all.map(\.tag), since) }
+        // Too many: back to the oldest kept, and nothing at that very second is claimed.
+        let from = all[kept - 1].at
+        return (all.filter { $0.at > from }.map(\.tag), from)
     }
 }
 
@@ -279,7 +347,9 @@ extension SharedContainer {
             for a in new {
                 if let i = asks.firstIndex(where: { $0.key == a.key }) {
                     let had = asks[i]
-                    guard direct || a.seen > had.seen || (a.seen == had.seen && a.mine.count > had.mine.count) else { continue }
+                    // The same `seen` and more ids, or what it had where the one kept does not say.
+                    guard direct || a.seen > had.seen
+                        || (a.seen == had.seen && (a.mine.count > had.mine.count || (a.from > 0 && had.from == 0))) else { continue }
                     asks.remove(at: i)
                 }
                 asks.append(a)
@@ -528,6 +598,10 @@ extension SharedContainer {
             let blob = member.isEmpty && isFileBlobId(id: blob) ? blob : ""
             writeMeta(InboxMeta(blob: blob, carried: true, member: member), for: url)
             writePeerNotes(notes, for: url)
+            // Held here, it shows as unsynced: never also among the changes from the
+            // other devices once one of them has taken it in (SPEC.md 6.26).
+            let save = Data(item.dropFirst(prefix.count))
+            noteMine([acceptedEntryId(sealed: save), Self.recordId(save)])
             if let noteKey, let mine = notes[Self.keyId(noteKey)].flatMap({ Data(base64Encoded: $0) }) {
                 do {
                     try mine.write(to: Self.noteURL(url), options: [.atomic, .completeFileProtectionUnlessOpen])
@@ -815,9 +889,8 @@ final class LockedInboxSync: @unchecked Sendable {
 
     /// This device's own ask as `inbox` says it (`seen`, `mine`; its key is the first of `keys`).
     private func ownAsk() -> (fields: JSON, sig: String) {
-        guard let s = main.seenAndMine() else { return ([:], "") }
-        let mine = Array(s.mine.suffix(RelayAsk.mineKept))
-        return (["seen": Int(s.seen), "mine": mine], "\(s.seen):\(mine.count)")
+        guard let key = noteKey, let a = main.ownAsk(key: key) else { return ([:], "") }
+        return (a.said, "\(a.seen):\(a.mine.count):\(a.from):\(a.have.count):\(a.have.first ?? "")")
     }
 
     /// One message's worth of `entries`, oldest first: at most
@@ -904,8 +977,7 @@ final class LockedInboxSync: @unchecked Sendable {
         // an inbox's `keys`), the asks it carries, and the lists: one for
         // this device shows on its locked home.
         let theirs = ((m["key"] as? String) ?? (m["keys"] as? [Any])?.first as? String).flatMap { Data(base64Encoded: $0) }
-        if let k = theirs, let seen = (m["seen"] as? NSNumber)?.uint64Value,
-           let ask = RelayAsk(key: k, seen: seen, mine: ((m["mine"] as? [Any]) ?? []).compactMap { $0 as? String }) {
+        if let k = theirs, let ask = RelayAsk.said(m, key: k) {
             main.rememberAsks([ask], direct: true, own: noteKey)
         }
         main.rememberAsks(RelayAsk.parse(m["asks"]).filter { $0.key != theirs }, direct: false, own: noteKey)

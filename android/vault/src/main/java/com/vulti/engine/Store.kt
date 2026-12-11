@@ -372,6 +372,15 @@ data class MainRoster(
     val newsAt: Long = 0,
     /** When each of [tcs] was first used by its device (`tcs_at`). */
     val tcsAt: Map<Int, Long> = emptyMap(),
+    /**
+     * What the main vault held when this device last had it open
+     * ([NewsTag.have]): a tag for each entry and pending save changed after
+     * [from]. Said with [seen], so a change this device lacks is counted
+     * for it even when it was made before [seen] and joined the vault
+     * after. [from] 0: not known.
+     */
+    val have: List<String> = emptyList(),
+    val from: Long = 0,
 ) {
     fun toBytes(): ByteArray = Json.write(mapOf(
         "v" to 1,
@@ -384,6 +393,7 @@ data class MainRoster(
         (if (news >= 0) mapOf("news" to news) else emptyMap()) +
         (if (newsNotes.isEmpty()) emptyMap() else mapOf("changes" to newsNotes)) +
         (if (newsAt > 0) mapOf("newsAt" to newsAt) else emptyMap()) +
+        (if (from > 0) mapOf("have" to have, "from" to from) else emptyMap()) +
         (if (codeLogins.isEmpty()) emptyMap() else mapOf("codeLogins" to codeLogins))).toByteArray(Charsets.UTF_8)
 
     /** This device's id in the roster, or null. */
@@ -405,7 +415,9 @@ data class MainRoster(
                 (j["codeLogins"] as? List<*>).orEmpty().filterIsInstance<String>().filter { it.length == 64 }.take(MAX_CODE_LOGINS),
                 (j["changes"] as? List<*>).orEmpty().filterIsInstance<String>().filter { it.length <= MAX_NEWS_NOTE }.take(NEWS_NOTES_KEPT),
                 (j["newsAt"] as? Number)?.toLong() ?: 0L,
-                Tailcat.parseAt(j["tcs_at"]))
+                Tailcat.parseAt(j["tcs_at"]),
+                (j["have"] as? List<*>).orEmpty().filterIsInstance<String>().filter(NewsTag::isTag).take(NewsTag.KEPT),
+                (j["from"] as? Number)?.toLong() ?: 0L)
         } catch (e: Exception) { null }
 
         /** Write [roster] beside the main vault if [vault] is the main vault and it changed. */
@@ -421,8 +433,9 @@ data class MainRoster(
                 val (merged, mergedAt) = Tailcat.merge(oldTcs, oldAt, tcs, tcsAt) { true } ?: (oldTcs to oldAt)
                 // The main vault was saved: this device has seen it all now (SPEC.md 6.26), so the
                 // time moves on and its own saves and the count from another device are done with.
+                // What it had stays until said again ([Vaults.noteHave], at each change): it still has all of it.
                 files.saveMainRoster(MainRoster(roster, old?.seq ?: 0, merged, old?.members.orEmpty(), seen = nowSeconds(),
-                    codeLogins = old?.codeLogins.orEmpty(), tcsAt = mergedAt).toBytes())
+                    codeLogins = old?.codeLogins.orEmpty(), tcsAt = mergedAt, have = old?.have.orEmpty(), from = old?.from ?: 0).toBytes())
             }
         }
     }
@@ -437,27 +450,89 @@ const val MAX_NEWS_NOTE = 4096
 /** How many ids of its own locked saves a device keeps ([MainRoster.mine]): two per save. */
 const val MINE_KEPT = 512
 
-/** The most ids of its own saves an ask carries ([RelayAsk]): the newest. */
-const val MINE_RELAYED = 128
+/** The most ids an ask carries of the saves the device holds ([RelayAsk]): the newest. */
+const val MINE_RELAYED = MINE_KEPT
+
+/**
+ * What a device has, said without saying what it is (SPEC.md 6.26): eight
+ * hex characters for each entry as it stands (its id and when it last
+ * changed) and each save waiting for review. A device says the tags of what
+ * it had when it last saved its vault; a change with no tag there is new to
+ * it, even one made before then that reached the vault later.
+ */
+object NewsTag {
+    /** The most tags said: the newest changes. */
+    const val KEPT = 512
+    /** How far back they go when there are fewer. */
+    const val REACH_S = 30L * 86_400
+
+    fun isTag(s: String): Boolean = s.length == 8 && s.all { it in '0'..'9' || it in 'a'..'f' }
+
+    private fun tag(s: String): String = hex(java.security.MessageDigest.getInstance("SHA-256").digest(s.toByteArray(Charsets.UTF_8))).take(8)
+    fun of(e: Entry): String = tag("${e.id}:${e.updatedAt}")
+    fun of(p: PendingSave): String = tag("p:${p.record}")
+
+    /**
+     * The tags of what [c] holds that changed in the last [REACH_S], at most
+     * [KEPT] (the newest), and the time they go back to: everything [c]
+     * holds that changed after it has a tag.
+     */
+    fun have(c: VaultContents, now: Long): Pair<List<String>, Long> {
+        val since = (now - REACH_S).coerceAtLeast(1)
+        val all = (c.entries.filter { !it.deleted && it.retiredAt == 0uL && it.updatedAt.toLong() > since }.map { it.updatedAt.toLong() to of(it) } +
+            c.pending.filter { it.savedAt.toLong() > since }.map { it.savedAt.toLong() to of(it) }).sortedByDescending { it.first }
+        if (all.size <= KEPT) return all.map { it.second } to since
+        // Too many: back to the oldest kept, and nothing at that very second is claimed.
+        val from = all[KEPT - 1].first
+        return all.filter { it.first > from }.map { it.second } to from
+    }
+}
 
 /**
  * What a locked device of the vault last saw, as it or a device that met it
  * tells an unlocked one (APP-PROTOCOL "Changes by way of a locked device"):
- * its quick key, when it last saved the main vault, and the ids of its own
- * locked saves since (SPEC.md 6.26).
+ * its quick key, when it last saved the main vault, the ids of the saves it
+ * holds since (SPEC.md 6.26), and what it had then ([have], from [from];
+ * [from] 0: not said, and what is new is what changed after [seen]).
  */
-class RelayAsk(val key: ByteArray, val seen: Long, mine: List<String>) {
+class RelayAsk(val key: ByteArray, val seen: Long, mine: List<String>, have: List<String> = emptyList(), from: Long = 0) {
     val mine: List<String> = mine.filter { it.isNotEmpty() && it.length <= 128 }.takeLast(MINE_RELAYED)
+    val from: Long = if (from in 1..seen) from else 0
+    val have: Set<String> = if (this.from > 0) have.filter(NewsTag::isTag).take(NewsTag.KEPT).toCollection(LinkedHashSet()) else emptySet()
     val id: String get() = Vaults.keyId(key)
-    fun toJson(): Map<String, Any?> = mapOf("key" to B64.encode(key), "seen" to seen, "mine" to mine)
+
+    /** `seen`, `mine` and, when said, `have` and `from`: beside a key in an ask, or in a hello. */
+    fun said(): Map<String, Any?> = mapOf("seen" to seen, "mine" to mine) +
+        (if (from > 0) mapOf("have" to have.toList(), "from" to from) else emptyMap())
+
+    fun toJson(): Map<String, Any?> = mapOf("key" to B64.encode(key)) + said()
+
+    /** Is this entry new to the device: changed after what it said it had, and not its own ([mine]: all of them). */
+    fun isNew(e: Entry, mine: Set<String>): Boolean {
+        if (e.deleted || e.retiredAt != 0uL || e.id in mine) return false
+        return if (from > 0) e.updatedAt.toLong() > from && NewsTag.of(e) !in have else e.updatedAt.toLong() > seen
+    }
+
+    /** The same for a save waiting for review. */
+    fun isNew(p: PendingSave, mine: Set<String>): Boolean {
+        if (p.record in mine) return false
+        return if (from > 0) p.savedAt.toLong() > from && NewsTag.of(p) !in have else p.savedAt.toLong() > seen
+    }
 
     companion object {
+        /** [said], read back with the key it came with. */
+        fun said(j: Map<*, *>, key: ByteArray): RelayAsk? {
+            val seen = (j["seen"] as? Number)?.takeIf { it !is Double }?.toLong()?.takeIf { it > 0 } ?: return null
+            return RelayAsk(key, seen, (j["mine"] as? List<*>).orEmpty().filterIsInstance<String>(),
+                (j["have"] as? List<*>).orEmpty().filterIsInstance<String>(),
+                (j["from"] as? Number)?.takeIf { it !is Double }?.toLong() ?: 0L)
+        }
+
         fun parse(v: Any?): List<RelayAsk> = (v as? List<*>).orEmpty().take(Vaults.MAX_PEERS).mapNotNull { a ->
             val j = a as? Map<*, *> ?: return@mapNotNull null
             val k = (j["key"] as? String)?.let { try { B64.decode(it) } catch (_: Exception) { null } }
                 ?.takeIf { Vaults.isDeviceKey(it) } ?: return@mapNotNull null
-            val seen = (j["seen"] as? Number)?.takeIf { it !is Double }?.toLong()?.takeIf { it > 0 } ?: return@mapNotNull null
-            RelayAsk(k, seen, (j["mine"] as? List<*>).orEmpty().filterIsInstance<String>())
+            said(j, k)
         }
     }
 }
@@ -1533,12 +1608,35 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
      * a pending save, among the changes from the other devices (SPEC.md
      * 6.26). At most [MINE_KEPT], newest last.
      */
-    private fun noteMine(vault: ByteArray, sealedEntry: ByteArray) = synchronized(files) {
-        if (files.loadMain()?.contentEquals(vault) != true) return@synchronized
+    private fun noteMine(vault: ByteArray, sealedEntry: ByteArray) = noteMine(vault, listOf(sealedEntry))
+
+    /**
+     * The same for several, and for the copies held of other devices' and
+     * members' saves: held here, a save shows as unsynced, never also among
+     * the changes from the other devices once one of them has taken it in.
+     */
+    private fun noteMine(vault: ByteArray, sealed: List<ByteArray>) = synchronized(files) {
+        if (sealed.isEmpty() || files.loadMain()?.contentEquals(vault) != true) return@synchronized
         val r = files.loadMainRoster()?.let { MainRoster.fromBytes(it) } ?: return@synchronized
-        val ids = listOfNotNull(try { acceptedEntryId(sealedEntry) } catch (e: Exception) { null }, recordId(sealedEntry))
+        if (r.seen <= 0) return@synchronized
+        val ids = sealed.flatMap { listOfNotNull(try { acceptedEntryId(it) } catch (e: Exception) { null }, recordId(it)) }
         files.saveMainRoster(r.copy(mine = (r.mine - ids.toSet() + ids).takeLast(MINE_KEPT)).toBytes())
     }
+
+    /**
+     * What the open main vault holds now, as tags ([NewsTag.have]): said
+     * with `seen`, so a change this device lacks is counted for it even when
+     * it was made before `seen` and joined the vault after.
+     */
+    fun noteHave(vault: ByteArray, tags: List<String>, from: Long) = synchronized(files) {
+        if (from <= 0 || files.loadMain()?.contentEquals(vault) != true) return@synchronized
+        val r = files.loadMainRoster()?.let { MainRoster.fromBytes(it) } ?: return@synchronized
+        if (r.seen <= 0 || (r.have == tags && r.from == from)) return@synchronized
+        files.saveMainRoster(r.copy(have = tags, from = from).toBytes())
+    }
+
+    /** This device's ask: [seenAndMine] and what it had. Null: not known. */
+    fun ownAsk(key: ByteArray): RelayAsk? = mainRoster()?.takeIf { it.seen > 0 }?.let { RelayAsk(key, it.seen, it.mine, it.have, it.from) }
 
     /** For `device_hello` (SPEC.md 6.26): when this device last saved the main vault, and its locked saves since. Null: not known. */
     fun seenAndMine(): Pair<Long, List<String>>? = mainRoster()?.takeIf { it.seen > 0 }?.let { it.seen to it.mine }
@@ -1758,6 +1856,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         // At most [MAX_SHARE_SAVES] kept for one member, however often it comes: it cannot fill the device.
         val held = files.inboxMeta().values.count { InboxMeta.from(it)?.member == member }
         var kept = 0
+        val keptSaves = ArrayList<ByteArray>()
         val mine = ownKey?.let(::keyId)
         for ((save, notes) in saves.take(MAX_SHARE_SAVES)) {
             if (held + kept >= MAX_SHARE_SAVES) break
@@ -1769,8 +1868,10 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
                 ?.takeIf { it.isNotEmpty() && it.size <= MAX_NOTE }
             files.addInbox(item, forMe ?: note(), InboxMeta("", true, member).toBytes(),
                 if (clean.isEmpty()) null else Json.write(clean).toByteArray(Charsets.UTF_8))
+            keptSaves += save
             kept++
         }
+        noteMine(main, keptSaves)
         kept
     }
 
@@ -1938,7 +2039,9 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         var asks = relayAsks(own)
         for (a in add) {
             val had = asks.firstOrNull { it.key.contentEquals(a.key) }
-            if (had != null && !(direct || a.seen > had.seen || (a.seen == had.seen && a.mine.size > had.mine.size))) continue
+            // The same `seen` and more ids, or what it had where the one kept does not say.
+            if (had != null && !(direct || a.seen > had.seen ||
+                    (a.seen == had.seen && (a.mine.size > had.mine.size || (a.from > 0 && had.from == 0L))))) continue
             asks = asks.filter { it !== had } + a
         }
         asks = asks.takeLast(MAX_PEERS)
@@ -2070,6 +2173,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         have.addAll(readDone())
         val mine = ownKey?.let(::keyId)
         val wanted = ArrayList<String>()
+        val keptSaves = ArrayList<ByteArray>()
         for ((i, save) in saves.take(MAX_SHARE_SAVES).withIndex()) {
             val (item, blob, notes) = save
             if (!item.startsWith(mark) || item.size <= mark.size || item.size > MAX_SHARE_SAVE + mark.size) continue
@@ -2081,8 +2185,10 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
                 ?.takeIf { it.isNotEmpty() && it.size <= MAX_NOTE }
             files.addInbox(item, forMe ?: note(), InboxMeta(b, true, member).toBytes(),
                 if (kept.isEmpty()) null else Json.write(kept).toByteArray(Charsets.UTF_8))
+            keptSaves += item.copyOfRange(mark.size, item.size)
             if (b.isNotEmpty()) wanted += b
         }
+        noteMine(main, keptSaves)
         wanted
     }
 
@@ -2616,15 +2722,19 @@ private fun newsNote(e: Entry, kind: String, at: ULong): UnsyncedNote {
  * (SPEC.md 6.26). Changes first, each part newest first. The device's own
  * saves ([mine]) are in neither.
  */
-fun newsNotesFor(c: VaultContents, seen: Long, mine: Set<String>): List<UnsyncedNote> {
-    val at = seen.coerceAtLeast(0).toULong()
+fun newsNotesFor(c: VaultContents, seen: Long, mine: Set<String>): List<UnsyncedNote> =
+    newsNotesFor(c, RelayAsk(ByteArray(0), seen, emptyList()), mine)
+
+/** The same for a device that said what it had ([RelayAsk.have]): what it lacks, whenever it was made. [mine]: all of its own saves. */
+fun newsNotesFor(c: VaultContents, ask: RelayAsk, mine: Set<String> = ask.mine.toSet()): List<UnsyncedNote> {
+    val at = ask.seen.coerceAtLeast(0).toULong()
     fun live(e: Entry) = !e.deleted && e.retiredAt == 0uL
-    val changed = c.entries.filter { live(it) && it.updatedAt > at && it.id !in mine }
+    val changed = c.entries.filter { ask.isNew(it, mine) }
     val changes = (changed.map { e ->
         // Made before `seen` and changed since: an edit, whatever it is.
         val kind = if (e.createdAt <= at) "edit" else if (e.file != null) "file" else if (e.passkey != null) "passkey" else "add"
         newsNote(e, kind, e.updatedAt)
-    } + c.pending.filter { it.savedAt > at && it.record !in mine }.map {
+    } + c.pending.filter { ask.isNew(it, mine) }.map {
         // A save waiting for review there: a member's edit, a locked device's change to a login.
         UnsyncedNote(siteKey(it.host) ?: it.host, it.username, "review", it.savedAt)
     }).sortedByDescending { it.at }

@@ -2484,6 +2484,27 @@ not in `mine`. A deletion is not counted, nor a change in the same second
 as `seen`. Saving the main vault (an unlock) moves `seen` to now and
 clears `mine` and `news`.
 
+**A change that joins the vault late.** A change can be made before
+`seen` and reach the vault after it: a member's save, or a locked
+device's, taken in by another device later; a change made on a device
+that was away. By its time alone it would never be counted. So the device
+also says what it has. While its main vault is open it keeps, beside
+`seen`, `have` and `from`: a tag for each entry not deleted and each
+pending save changed after `from`, eight hex characters of SHA-256 over
+`<entry id>:<updated_at>` (a pending save: `p:<record>`); `from` is 30
+days back, or the time of the oldest tag kept when there are more than
+512 (the newest are kept, and none at that very second). A tag says
+nothing of the entry to a device that does not hold it. The hello carries
+them with `seen`, and the count is then: the entries not deleted changed
+after `from` whose tag is not in `have`, less `mine`, plus the pending
+saves likewise. A hello with no `from` is counted by `seen` as above.
+
+**Never on two lines.** A save a locked device holds, its own or a copy
+it carries for another device or a member, shows on its locked home as
+unsynced. Each goes into `mine` when it is kept, so once another device
+has taken it into the vault it is not also counted there among the
+changes from the other devices.
+
 **What the changes are.** With the count the unlocked host sends
 `changes`: one note per change it counted, and one per login used on the
 other devices since `seen` that did not change (`VaultContents.lastUsed`,

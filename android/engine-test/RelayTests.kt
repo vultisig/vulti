@@ -123,11 +123,45 @@ fun relayTest(net: LocalNet) {
         "relay: that session ended, and the next one offers the copy again (${c.vaults.unsyncedCount()})")
     listOf(a, b, c).forEach { it.auto.stop() }
     Thread.sleep(300)
+    // The copy C holds shows there as unsynced: it is among C's own, so no device counts it for C again.
+    val holding = c.vaults.ownAsk(own)!!
+    check(holding.mine.size == 2, "relay: the copy C holds is among the saves it says are its own (${holding.mine.size})")
 
     // ---- an inbox log that cannot be read goes at the unlock, and does not stop it ----
     c.store.inboxLog = byteArrayOf(1, 2, 3)
     check(unlockBoth(a, c, "relay") && eventually { c.vault!!.ready } && c.store.inboxLog == null,
         "relay: C unlocks with an inbox log that cannot be read, and it is gone")
     check(eventually { c.entries().any { it.host == "retry.example" } }, "relay: and the copy C carried is in the vault")
+    val retried = a.vault!!.contents.entries.first { it.host == "retry.example" }
+    check(!holding.isNew(retried, holding.mine.toSet()) && RelayAsk(own, holding.seen, emptyList()).isNew(retried, emptySet()),
+        "relay: once it is in the vault it is no change from another device for C, which showed it as unsynced")
     c.lock(); a.lock()
+
+    // ---- a change made before B last saved its vault, which B never had, is news to B ----
+    check(unlockBoth(a, b, "relay") && eventually { a.vault!!.ready && b.vault!!.ready }, "relay: A and B unlock again")
+    b.lock()
+    val late = a.vault!!.add("late.example", "l", "l4te", "")
+    Thread.sleep(1_100)
+    // B opens its vault again with C, which never had the change either, and saves it.
+    check(unlockBoth(c, b, "relay") && eventually { b.vault!!.ready }, "relay: B unlocks with C, A's change not there")
+    b.vault!!.add("after.example", "m", "aft3r", "")
+    check(b.entry(late.id) == null, "relay: B does not have A's change")
+    val said = b.vaults.ownAsk(b.key.publicKey)!!
+    check(said.seen > late.updatedAt.toLong() && said.from in 1..said.seen && said.have.isNotEmpty(),
+        "relay: B saved its vault after the change was made, and says what it has (${said.have.size} since ${said.from})")
+    check(said.isNew(late, emptySet()) && !RelayAsk(b.key.publicKey, said.seen, emptyList()).isNew(late, emptySet()),
+        "relay: the change is new to B by what it has, though not by when it was made")
+    b.lock(); c.lock()
+    a.auto.start(); b.auto.start()
+    check(eventually { b.vaults.news() == 1 && b.vaults.newsNotes().size == 1 },
+        "relay: B is told of the change it never had, made before it last saved its vault (${b.vaults.news()}, ${b.vaults.newsNotes().size})")
+    b.biometrics()
+    val lateList = b.quick.news()
+    check(lateList.changes.map { it.username } == listOf("l"), "relay: and lists it (${lateList.changes.map { it.username }})")
+    listOf(a, b).forEach { it.auto.stop() }
+    Thread.sleep(300)
+    a.lock()
+    // Too many to say: the newest, back to the oldest of them, and nothing older is claimed.
+    check(NewsTag.isTag(said.have.first()) && !NewsTag.isTag("xyz") && RelayAsk(own, 10, emptyList(), listOf("0011aabb"), 11).from == 0L,
+        "relay: a tag is eight hex characters, and what a device had never reaches past when it last saved")
 }

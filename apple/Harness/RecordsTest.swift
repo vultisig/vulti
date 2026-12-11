@@ -464,10 +464,32 @@ extension RecordsTest {
 
         // ---- every device locked: the Mac made its list before it locked, and hands it over locked ----
         try await a.host.save(EntryList.new(site: "standing.example", username: "s", password: "st4nding"))
+        // ---- a change made before a device last saved its vault, which it never had, is news by what it says it has ----
+        let cNow = await a.host.session.contents
+        if let st = cNow.entries.first(where: { $0.host == "standing.example" && !$0.deleted }) {
+            var without = cNow
+            without.entries.removeAll { $0.id == st.id }
+            let had = NewsTag.have(without, now: VaultOps.now())
+            let later = st.updatedAt + 100
+            if let byTime = RelayAsk(key: androidKey, seen: later, mine: []),
+               let byHave = RelayAsk(key: androidKey, seen: later, mine: [], have: had.tags, from: had.from) {
+                check(newsFor(cNow, byTime) == 0 && NewsNotes.of(cNow, byTime).filter { $0.kind != "used" }.isEmpty,
+                      "late: by when it was made, the change is not news to a device that saved its vault after")
+                check(newsFor(cNow, byHave) == 1 && NewsNotes.of(cNow, byHave).filter { $0.kind != "used" }.map(\.username) == ["s"],
+                      "late: by what the device says it has, it is: one change, listed (\(newsFor(cNow, byHave)))")
+                check(newsFor(cNow, byHave, mine: [st.id]) == 0, "late: unless it is the device's own")
+                check(RelayAsk.parse([byHave.json]).first == byHave && byHave.from > 0 && !byHave.have.isEmpty,
+                      "late: an ask says what the device has, and reads back the same")
+            } else { check(false, "late: the asks are made") }
+            check(RelayAsk(key: androidKey, seen: 10, mine: [], have: ["0011aabb"], from: 11)?.from == 0 && !NewsTag.isTag("xyz"),
+                  "late: what a device had never reaches past when it last saved, and a tag is eight hex characters")
+        } else { check(false, "late: the Mac has the login it just saved") }
         a.host.lock()
         a.server.stop()
         try mac.reload()
         let macKey = try mac.key.publicKey()
+        check((mac.store.main.ownAsk(key: macKey)?.from ?? 0) > 0 && mac.store.main.ownAsk(key: macKey)?.have.isEmpty == false,
+              "late: the Mac, locked, says what it had when its vault was last open (\(mac.store.main.ownAsk(key: macKey)?.have.count ?? -1))")
         check(mac.store.main.relayLists(own: macKey).contains { $0.to == SharedContainer.keyId(androidKey) },
               "relay: the Mac, locked, holds a list for the Android (\(mac.store.main.relayLists(own: macKey).count))")
         let (mh, mAt) = try await LockedInboxTest.lockedHost(mac)
@@ -529,6 +551,11 @@ extension RecordsTest {
         let (ag4, _) = LockedInboxTest.lockedGuest(android)
         await ag4.connect(pAt3)
         check(await eventually { LockedInboxTest.carried(android).count == 1 }, "relay: the next session offers the copy again")
+        // Held here it shows as unsynced: it is among the Android's own, so no device counts it for the Android again.
+        let heldIds = android.store.main.inboxEntries(limit: Int.max).filter(\.meta.carried).map { acceptedEntryId(sealed: Data($0.item.dropFirst(8))) }
+        let saysOwn = Set(android.store.main.seenAndMine()?.mine ?? [])
+        check(heldIds.count == 1 && heldIds.allSatisfy(saysOwn.contains),
+              "relay: the copy it holds is among the saves it says are its own (\(saysOwn.count))")
         ag4.closeAll()
         ph3.stop()
 
