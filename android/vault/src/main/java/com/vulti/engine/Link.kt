@@ -40,6 +40,8 @@ interface LinkListener {
      * ([Link.moving]): the screen stays on and auto-lock waits meanwhile.
      */
     fun onMoving(peerName: String, moving: Boolean) {}
+    /** How the link goes changed ([Link.route]): a link over tailcat or iroh starts through a relay and may go direct, or back. */
+    fun onRoute(peerName: String) {}
 }
 
 /**
@@ -163,8 +165,12 @@ class Link internal constructor(
     /** This device's piece of a code, to the linked device (SPEC.md 6.23). */
     fun sendCodePiece(m: Map<String, Any?>) { if (linked) events.put(CodePieceOut(m)) }
 
-    /** How the link goes, for the status line: "tailcat", or "Wi-Fi" for anything on the local network. */
+    /** Which transport carries the link, for the log: "Wi-Fi", "tailcat" or "iroh". */
     val way: String get() = channel.conn.wayName
+    /** How the link goes, for the status line: "local", "direct" or "relay". */
+    val route: String get() = channel.conn.routeName
+    private var toldRoute: String? = null
+    private var toldDirect: Boolean? = null
 
     /** Getting the vault from the other side: [have] of [total] changes to its log (records, and the retirements that come before them). */
     data class Fetch(val have: Int, val total: Int)
@@ -236,10 +242,15 @@ class Link internal constructor(
                 }
                 if (!linked) return
                 noteMoving()
+                route.let { r -> if (r != toldRoute) { val first = toldRoute == null; toldRoute = r; if (!first) listeners.forEach { it.onRoute(peerName) } } }
                 val now = System.currentTimeMillis()
                 // By arrival, not handling: frames queued behind a long reconcile are not silence.
                 if (now - maxOf(lastReceived, channel.lastReceived) >= deadMs) { end("timeout"); return }
-                if (now - channel.lastSent >= pingMs) send(mapOf("t" to "ping"))
+                // The side that knows how the link goes says so at once when it changes: a `ping` carries it.
+                val d = if (channel.conn.tellsRoute) channel.conn.direct else null
+                val turned = d != null && d != toldDirect
+                if (turned) toldDirect = d
+                if (turned || now - channel.lastSent >= pingMs) send(mapOf("t" to "ping"))
             }
         } catch (e: RemoteError) {
             end("peer error: ${e.reason}")

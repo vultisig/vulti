@@ -554,9 +554,12 @@ Unlock: Add vault takes its place (Apple devices and Android).
 - **Unsynced changes**: above the Get field, only while this device holds
   saves made while locked that have not joined their vault yet: a quiet
   amber label, "1 unsynced change" / "3 unsynced changes". With none
-  waiting, the same place shows "Synced <time>" (quiet grey) after an
+  waiting, the same place shows "Synced <time> (local)", "(direct)" or
+  "(relay)" (quiet grey) after an
   automatic sync while locked with an unlocked device (Apple devices):
-  its answer, or its `sync_none`. Two locked devices swapping copies
+  its answer, or its `sync_none`, and how that session went, as the link
+  status says it (a short session over tailcat or iroh has usually not
+  left the relay yet). Two locked devices swapping copies
   change the count only, never this line: nothing reached a vault. It counts the
   inbox items for the main vault and, on a member, the saves waiting for
   the owner of the shared logins. The count needs no key and is read again
@@ -857,12 +860,17 @@ Unlock: Add vault takes its place (Apple devices and Android).
   while the vault holds one), **All** (default). A code saved alone is
   under 2FA only; Passwords never shows a file or an item.
 - **Link status**, always visible, small: a green dot and "Linked to
-  <device name> by Wi-Fi" or "Linked to <device name> by tailcat" (how
-  the link goes: "Wi-Fi" is any connection on the local network or over
-  Tailscale; "by iroh" for a link that iroh carries,
-  APP-PROTOCOL.md "Over iroh"), or a grey dot and "Not linked". With links to two devices
-  the Apple apps name both ("Linked to A, B by Wi-Fi", or "Linked to A by
-  tailcat, B by Wi-Fi" when they differ); Android and the desktop app
+  <device name> (local)", "(direct)" or "(relay)", or a grey dot and "Not
+  linked". How the link goes: "local" is any connection on the local
+  network; "direct" is one over tailcat or iroh that goes straight
+  between the two devices; "relay" is one that goes through a relay, and
+  what a tailcat or iroh link says until it is known. Such a link starts
+  through a relay and may go direct, or back, at any time: the line
+  follows within a few seconds. Which of tailcat and iroh carries it is
+  not said here (Settings, "On trial", counts them; APP-PROTOCOL.md "How a
+  link goes"). With links to two devices
+  the Apple apps name both ("Linked to A, B (local)", or "Linked to A
+  (relay), B (local)" when they differ); Android and the desktop app
   name the first. **Opened with a key** (every vault opened with an
   emergency key: a one-device vault at every unlock, SPEC.md 6.27, or any
   vault after a recovery): the footer says instead "Opened with your key"

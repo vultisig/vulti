@@ -412,6 +412,7 @@ class Controller private constructor(context: Context) {
             link.listeners.add(object : LinkListener {
                 override fun onFetch(peerName: String, fetch: Link.Fetch?) = data()
                 override fun onMoving(peerName: String, moving: Boolean) = syncMoved()
+                override fun onRoute(peerName: String) = data()
                 override fun onLinkState(linked: Boolean, peerName: String, syncedAtMs: Long) {
                     data()
                     val me = deviceId
@@ -484,8 +485,8 @@ class Controller private constructor(context: Context) {
     /** A QR session comes first: automatic connections wait while one runs. */
     private fun qrRunning(on: Boolean) = auto { it.paused = on; if (!on) it.refresh() }
 
-    /** The linked device's name and how the link goes ("Linked to <name> by Wi-Fi" / "by tailcat"): the unlock's link or one automatic sync made. */
-    fun linkedTo(): String? = (listOfNotNull(link) + autoLinks).firstOrNull { it.linked }?.let { "${it.peerName} by ${it.way}" }
+    /** The linked device's name and how the link goes ("Linked to <name> (local)" / "(direct)" / "(relay)"): the unlock's link or one automatic sync made. */
+    fun linkedTo(): String? = (listOfNotNull(link) + autoLinks).firstOrNull { it.linked }?.let { "${it.peerName} (${it.route})" }
 
     /** Getting the vault's records from a linked device: the progress bar, with that device's name. */
     fun fetching(): Fetching? = (listOfNotNull(link) + autoLinks).firstNotNullOfOrNull { l ->
@@ -2220,6 +2221,7 @@ class Controller private constructor(context: Context) {
         l.listeners.add(object : LinkListener {
             override fun onFetch(peerName: String, fetch: Link.Fetch?) = data()
             override fun onMoving(peerName: String, moving: Boolean) = syncMoved()
+            override fun onRoute(peerName: String) = data()
             override fun onLinkState(linked: Boolean, peerName: String, syncedAtMs: Long) {
                 data()
                 // Synced: record it in the vault for the other devices' Settings.

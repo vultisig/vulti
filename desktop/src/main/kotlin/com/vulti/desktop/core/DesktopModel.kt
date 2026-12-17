@@ -531,7 +531,7 @@ class DesktopModel(
             pending = contents.pending,
             ready = v?.ready ?: true,
             linkedTo = links.firstOrNull { it.linked }?.let { linkName(v, it) },
-            linkedBy = links.firstOrNull { it.linked }?.way,
+            linkedBy = links.firstOrNull { it.linked }?.route,
             syncedAtMs = links.maxOfOrNull { it.syncedAtMs } ?: 0,
             fetching = links.firstNotNullOfOrNull { l -> l.fetch?.takeIf { l.linked }?.let { Fetching(it.have, it.total, linkName(v, l)) } },
             query = query,
@@ -2235,6 +2235,7 @@ class DesktopModel(
     private fun watchLink(session: VaultSession, l: Link) {
         l.listeners.add(object : LinkListener {
             override fun onFetch(peerName: String, fetch: Link.Fetch?) = onMain { publish() }
+            override fun onRoute(peerName: String) = onMain { publish() }
             override fun onLinkState(linked: Boolean, peerName: String, syncedAtMs: Long) {
                 onMain { publish() }
                 // Synced: this computer's record in the vault, for the other devices' Settings.

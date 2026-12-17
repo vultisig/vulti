@@ -96,8 +96,13 @@ enum IrohTest {
         let pair = try await TailcatTest.unlockOverTailcat(host: m, hostNode: nodeA, guest: p, guestNode: nodeB, vault: vault)
         check(await settled(pair.pair), "both unlocked and linked over iroh alone")
         print("     unlock and first sync took \(String(format: "%.1f", Date().timeIntervalSince(t2))) s")
-        check(pair.pair.host.state.linkedLine == "\(p.name) by iroh" && pair.pair.guest.state.linkedLine == "\(m.name) by iroh",
-              "the status line says how: \"Linked to \(pair.pair.host.state.linkedLine ?? "-")\"")
+        func remote(_ line: String?, _ name: String) -> Bool { line == "\(name) (direct)" || line == "\(name) (relay)" }
+        check(remote(pair.pair.host.state.linkedLine, p.name) && remote(pair.pair.guest.state.linkedLine, m.name),
+              "the status line says how, never which of the two carries it: \"Linked to \(pair.pair.host.state.linkedLine ?? "-")\"")
+        let wentDirect = await eventually(12) {
+            pair.pair.host.state.linkedLine == "\(p.name) (direct)" && pair.pair.guest.state.linkedLine == "\(m.name) (direct)"
+        }
+        check(wentDirect, "on one network the iroh link goes direct, and both lines follow: \"Linked to \(pair.pair.guest.state.linkedLine ?? "-")\"")
         try await pair.pair.host.save(EntryList.new(site: "iroh-unlock.example", username: "una", password: "pw-u"))
         let reached = await settled(pair.pair)
         let guestHosts = await AutoSyncTest.hosts(pair.pair.guest)

@@ -1882,6 +1882,9 @@ final class AutoSyncGuest: @unchecked Sendable {
         /// An owner device took a device package (or there was nothing new,
         /// or the host is another vault: the same on screen).
         case synced
+        /// How the session that then reports `synced` went: "local", "direct"
+        /// or "relay", for the locked screen's "Synced <time>" line.
+        case route(String)
         /// A member's shared logins were brought up to date (the same
         /// whether or not anything changed).
         case updated
@@ -2046,7 +2049,7 @@ final class AutoSyncGuest: @unchecked Sendable {
             for (k, v) in unlocked.tailcatFields(own: ctx.tailcat, at: ctx.tailcatAt, to: host) { hello[k] = v }
             try ch.send(hello)
             let first = try await withTimeout(15) { try await ch.next { _ in true } }
-            if first.t == "sync_none" { ch.closeSoon(); events(.synced); return }
+            if first.t == "sync_none" { ch.closeSoon(); events(.route(ch.conn.stream.routeName)); events(.synced); return }
             unlocked.rememberTailcat(first["tc"] as? String, at: Tailcat.stamp(first), for: host)
             unlocked.hearTailcats(first)
             ch.mailbox.putBack(first)
@@ -2124,7 +2127,7 @@ final class AutoSyncGuest: @unchecked Sendable {
                 CodePieces.shared.handle(m) { session.send($0) }
                 return true
             case "sync_none":
-                events(.synced)
+                events(.route(session.channel.conn.stream.routeName)); events(.synced)
                 return false
             case "inbox":
                 // A locked host: its tailcat address comes with its inbox.
@@ -2185,9 +2188,9 @@ final class AutoSyncGuest: @unchecked Sendable {
                 // The lists it made for the other locked devices this one told it of: carried to them.
                 main.takeLists(RelayList.parse(m["relay"]), own: ctx.ownKey)
                 // A new count alone (a pending save came) is not answered again.
-                if m.t == "device_same", !first, m["news"] != nil { events(.synced); return true }
+                if m.t == "device_same", !first, m["news"] != nil { events(.route(session.channel.conn.stream.routeName)); events(.synced); return true }
                 session.send(["t": "device_done"])
-                events(.synced)
+                events(.route(session.channel.conn.stream.routeName)); events(.synced)
                 return true
             default:
                 return true

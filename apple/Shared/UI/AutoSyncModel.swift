@@ -240,6 +240,8 @@ extension AppModel {
     /// What a guest session reported: only the usual lines change.
     private func autoSynced(_ e: AutoSyncGuest.Event) {
         switch e {
+        case .route(let how):
+            lockedSyncRoute = how
         case .synced:
             autoSync.restarts = 0
             lockedSync = Date()

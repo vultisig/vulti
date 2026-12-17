@@ -155,8 +155,8 @@ fun tailcatTest() {
         (o1 as? Outcome.SetupHosted)?.vault?.lock()
         outs.forEach { (it as? Outcome.SetupDone)?.vault?.lock() }
         val t4 = System.currentTimeMillis()
-        check(unlockBoth(w1, w2, "wifi") && w1.link?.way == "Wi-Fi" && w2.link?.way == "Wi-Fi",
-            "tailcat: with the local network and tailcat both open, the unlock's link is by Wi-Fi (${System.currentTimeMillis() - t4} ms; ${w1.link?.way} / ${w2.link?.way})")
+        check(unlockBoth(w1, w2, "wifi") && w1.link?.route == "local" && w2.link?.route == "local",
+            "tailcat: with the local network and tailcat both open, the unlock's link is local (${System.currentTimeMillis() - t4} ms; ${w1.link?.route} / ${w2.link?.route})")
         w1.lock(); w2.lock()
     }
 

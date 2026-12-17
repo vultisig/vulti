@@ -293,6 +293,12 @@ internal class IrohConnection(
 ) : Transport {
     override val viaTailcat: Boolean get() = true
     override val viaIroh: Boolean get() = true
+    /** iroh knows on both sides, at any moment. Never asked of a connection that has been freed. */
+    private val freeLock = Any()
+    private var freed = false
+    override val direct: Boolean? get() = synchronized(freeLock) {
+        if (freed || closed.get()) null else Iroh.lib.vn_conn_is_direct(handle) != 0.toByte()
+    }
     private val closed = AtomicBoolean(false)
     @Volatile private var readTimeoutMs = 0
     private val readLock = Any()
@@ -355,7 +361,10 @@ internal class IrohConnection(
         // Ends a read or write that is waiting; then, with nothing inside a call, the connection is freed.
         try { Iroh.lib.vn_conn_close(handle) } catch (_: Throwable) {}
         Thread({
-            synchronized(readLock) { synchronized(writeLock) { try { Iroh.lib.vn_conn_free(handle) } catch (_: Throwable) {} } }
+            synchronized(readLock) { synchronized(writeLock) { synchronized(freeLock) {
+                freed = true
+                try { Iroh.lib.vn_conn_free(handle) } catch (_: Throwable) {}
+            } } }
             node.release()
             try { onClose() } catch (_: Throwable) {}
         }, "iroh-close").apply { isDaemon = true }.start()

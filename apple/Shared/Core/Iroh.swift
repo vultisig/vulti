@@ -296,6 +296,8 @@ extension Iroh {
 final class IrohStream: ByteStream, @unchecked Sendable {
     let viaTailcat = true
     let viaIroh = true
+    /// iroh knows on both sides, at any moment.
+    var direct: Bool? { vn_conn_is_direct(conn.p) }
     private let conn: IrohEndpoint.Conn
     private let lock = NSLock()
     private var buffer = Data()

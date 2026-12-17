@@ -637,6 +637,8 @@ final class AppModel: ObservableObject {
     let autoSync = AutoSyncState()
     /// Locked owner device: when it last synced automatically ("Synced <time>").
     @Published var lockedSync: Date?
+    /// And how that sync went: "local", "direct" or "relay".
+    @Published var lockedSyncRoute: String?
     /// Member: when its shared logins were last brought up to date ("Updated <time>").
     @Published var memberUpdated: Date?
     /// The unlock host keeps listening (and advertising) while its link is

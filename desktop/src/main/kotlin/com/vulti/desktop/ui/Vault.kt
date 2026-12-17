@@ -804,7 +804,7 @@ private fun LinkStatus(linkedTo: String?, linkedBy: String?, syncedAtMs: Long, w
                 modifier = Modifier.clickable(onClickLabel = "Show the code your other device scans") { a.showLinkCode() }.testTag("linkStatus")) {
                 Box(Modifier.size(8.dp).clip(CircleShape).background(if (linkedTo != null) linkedGreen else MaterialTheme.colorScheme.outline))
                 Spacer(Modifier.width(6.dp))
-                Text(linkedTo?.let { "Linked to $it" + (linkedBy?.let { by -> " by $by" } ?: "") } ?: "Not linked", style = MaterialTheme.typography.labelLarge)
+                Text(linkedTo?.let { "Linked to $it" + (linkedBy?.let { by -> " ($by)" } ?: "") } ?: "Not linked", style = MaterialTheme.typography.labelLarge)
             }
             if (syncedAtMs > 0) Text("Synced ${timeOf(syncedAtMs)}", style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)

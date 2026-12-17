@@ -210,7 +210,7 @@ struct Lattice: View {
     }
 }
 
-/// Green dot "Linked to <name> by Wi-Fi" (or "by tailcat") or grey dot
+/// Green dot "Linked to <name> (local)" (or "(direct)", "(relay)") or grey dot
 /// "Not linked", and "Synced <time>".
 struct LinkStatus: View {
     let linkedTo: String?

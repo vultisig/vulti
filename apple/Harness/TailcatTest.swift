@@ -112,8 +112,14 @@ enum TailcatTest {
         let pair = try await unlockOverTailcat(host: m, hostNode: nodeA, guest: p, guestNode: nodeB)
         check(pair.qrTailcat == addrA, "an unlock QR carries the host's address too")
         check(await settled(pair.pair), "both unlocked and linked over tailcat alone")
-        check(pair.pair.host.state.linkedLine == "\(p.name) by tailcat" && pair.pair.guest.state.linkedLine == "\(m.name) by tailcat",
-              "the status line says how: \"Linked to \(pair.pair.host.state.linkedLine ?? "-")\"")
+        // Off the local network: direct or through a relay, never local. The guest dialed, so it knows first.
+        func remote(_ line: String?, _ name: String) -> Bool { line == "\(name) (direct)" || line == "\(name) (relay)" }
+        check(remote(pair.pair.host.state.linkedLine, p.name) && remote(pair.pair.guest.state.linkedLine, m.name),
+              "the status line says how: \"Linked to \(pair.pair.host.state.linkedLine ?? "-")\", \"Linked to \(pair.pair.guest.state.linkedLine ?? "-")\"")
+        let wentDirect = await eventually(TailcatStream.routeChecks.reduce(0, +) + 8) { pair.pair.guest.state.linkedLine == "\(m.name) (direct)" }
+        check(wentDirect, "on one network the tailcat link goes direct, and the line follows: \"Linked to \(pair.pair.guest.state.linkedLine ?? "-")\"")
+        let hostTold = await eventually(8) { pair.pair.host.state.linkedLine == "\(p.name) (direct)" }
+        check(hostTold, "the host, which tailcat does not tell, has it from the guest's ping: \"Linked to \(pair.pair.host.state.linkedLine ?? "-")\"")
         check(try m.load(vault)!.tcs.all == [2: addrB], "the host learned the guest's address from its `partial`")
         try await pair.pair.host.save(EntryList.new(site: "tc-unlock.example", username: "una", password: "pw-u"))
         let reached = await settled(pair.pair)
@@ -172,6 +178,8 @@ enum TailcatTest {
         lockedDialer.round()
         check(await eventually(30) { lockedEvents.count(.synced) >= 1 && lockedGuest.openSessions == 1 },
               "the locked phone dials the Mac and gets its device package (or device_same)")
+        check(lockedEvents.count(.route("relay")) + lockedEvents.count(.route("direct")) >= 1 && lockedEvents.count(.route("local")) == 0,
+              "and how it went is told for the locked screen's \"Synced\" line: direct or relay, never local")
         check(await eventually { autoHost.hasSession(with: 2) }, "the host has the device session")
         lockedDialer.round()
         await lockedGuest.connect(ep(localPort))

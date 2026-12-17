@@ -415,6 +415,9 @@ final class Link: @unchecked Sendable {
         do { try await session.store(blob: blob, id: id) } catch { Log.net("link: could not store a blob: \(error)") }
     }
 
+    /// What this side last told the other of `ByteStream.direct`. Only the timer loop touches it.
+    private var toldDirect: Bool?
+
     private func timerLoop() async {
         while isOpen {
             try? await Task.sleep(nanoseconds: UInt64(timing.tick * 1_000_000_000))
@@ -425,7 +428,11 @@ final class Link: @unchecked Sendable {
                 finish(.lost)
                 return
             }
-            if !pausePings, now.timeIntervalSince(channel.lastSent) >= timing.ping {
+            // The side that knows how the link goes says so at once when it changes: a `ping` carries it.
+            let stream = channel.conn.stream
+            let turned = !pausePings && stream.tellsRoute && stream.direct != nil && stream.direct != toldDirect
+            if turned { toldDirect = stream.direct }
+            if !pausePings, turned || now.timeIntervalSince(channel.lastSent) >= timing.ping {
                 do { try channel.send(["t": "ping"]) } catch { finish(.lost); return }
             }
         }

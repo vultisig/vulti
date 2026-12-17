@@ -900,6 +900,7 @@ enum AutoSyncTest {
             let (g, ev) = guest(android)
             await g.connect(e)
             check(await eventually { ev.count(.synced) == 1 }, "Bonjour: a locked device syncs with the host it found")
+            check(ev.count(.route("local")) == 1, "and its \"Synced\" line says local")
             g.closeAll()
         } else {
             print("note Bonjour browsing found nothing here (found=\(found)); the rest connects directly")

@@ -132,6 +132,17 @@ interface Transport : AutoCloseable {
     val viaTailcat: Boolean get() = false
     /** And of those two, over iroh (Iroh.kt). */
     val viaIroh: Boolean get() = false
+    /**
+     * Over tailcat or iroh: the bytes now go straight between the two devices
+     * (true) or through a relay (false). It changes while the connection
+     * lives. Null: not known on this side, which is a tailcat connection this
+     * device accepted until its dialer has said ([told]).
+     */
+    val direct: Boolean? get() = null
+    /** This side knows [direct] and the other cannot (tailcat's dialer): it says so in its `ping`s. */
+    val tellsRoute: Boolean get() = false
+    /** The other side's word on [direct], from its `ping`. */
+    fun told(direct: Boolean) {}
 }
 
 /** A [Transport] over a TCP socket. */
@@ -151,8 +162,17 @@ class FrameConnection(private val transport: Transport) : AutoCloseable {
     val viaTailcat: Boolean get() = transport.viaTailcat
     /** And of those two, over iroh. */
     val viaIroh: Boolean get() = transport.viaIroh
-    /** How the connection goes, as the app says it: "Wi-Fi" (the local network), "tailcat" or "iroh". */
+    /** Which transport carries it, as the log and the trial's counts say it: "Wi-Fi" (the local network), "tailcat" or "iroh". */
     val wayName: String get() = if (viaIroh) "iroh" else if (viaTailcat) "tailcat" else "Wi-Fi"
+    val direct: Boolean? get() = transport.direct
+    val tellsRoute: Boolean get() = transport.tellsRoute
+    fun told(direct: Boolean) = transport.told(direct)
+    /**
+     * How the connection goes, as the status line says it: "local" (the local
+     * network), "direct" (tailcat or iroh, device to device) or "relay"
+     * (through a relay; also while it is not yet known).
+     */
+    val routeName: String get() = if (!viaTailcat) "local" else if (direct == true) "direct" else "relay"
 
     private val input = DataInputStream(transport.input.buffered())
     private val output = DataOutputStream(transport.output.buffered())
@@ -324,8 +344,10 @@ class Channel(
     /** Seal and send one inner message. Sealing order = sending order. */
     fun send(inner: JsonObject) {
         synchronized(sendLock) {
-            val m = extraOnNext?.let { inner + it } ?: inner
+            var m = extraOnNext?.let { inner + it } ?: inner
             extraOnNext = null
+            // A `ping` from the side that knows says how the connection goes.
+            if (m["t"] == "ping" && conn.tellsRoute) conn.direct?.let { m = m + ("direct" to it) }
             if (conn.peerReadsRaw) {
                 conn.sendRaw(session.seal(RawFrames.plain(if (conn.peerPacks) RawFrames.packed(m) else m)))
             } else {
@@ -348,6 +370,7 @@ class Channel(
                 throw ProtocolException("bad inner JSON")
             }
             if (inner.type == "error") throw RemoteError(inner["reason"] as? String ?: "")
+            if (inner.type == "ping") (inner["direct"] as? Boolean)?.let { conn.told(it) }
             inner
         }
         "error" -> throw RemoteError(frame["reason"] as? String ?: "")

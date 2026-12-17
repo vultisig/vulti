@@ -46,7 +46,7 @@ struct UnsyncedLabel: View {
             .transition(.opacity)
         } else if model.hasMain, let at = model.lockedSync {
             // Nothing waiting: the last automatic sync while locked, in the same place.
-            Hint("Synced \(at.formatted(date: .omitted, time: .shortened))")
+            Hint("Synced \(at.formatted(date: .omitted, time: .shortened))" + (model.lockedSyncRoute.map { " (\($0))" } ?? ""))
                 .frame(minHeight: 32)
                 .transition(.opacity)
         }

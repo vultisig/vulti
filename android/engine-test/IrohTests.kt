@@ -135,8 +135,11 @@ fun irohTest() {
     val oh = h.next(); val og = g.next()
     check(a.adopt(oh) && b.adopt(og), "iroh: unlock, both unlocked and linked (${System.currentTimeMillis() - t5} ms; $oh / $og)")
     if (a.vault == null || b.vault == null) return
-    check(a.link?.way in setOf("iroh", "tailcat") && b.link?.way == a.link?.way,
-        "iroh: the link says how it goes: \"by ${a.link?.way}\" on both")
+    check(a.link?.way in setOf("iroh", "tailcat") && b.link?.way == a.link?.way, "iroh: both ends are carried by ${a.link?.way}")
+    check(a.link?.route in setOf("direct", "relay") && b.link?.route in setOf("direct", "relay"),
+        "iroh: the link says how it goes, never which of the two carries it: (${a.link?.route}) / (${b.link?.route})")
+    if (a.link?.way == "iroh") check(eventually(12_000) { a.link?.route == "direct" && b.link?.route == "direct" },
+        "iroh: on one network the link goes direct, and both ends say so: (${a.link?.route}) / (${b.link?.route})")
     val e1 = a.vault!!.add("both.example", "u", "thr0ugh", "")
     check(eventually(20_000) { b.entry(e1.id)?.password == "thr0ugh" }, "iroh: the link syncs")
     println("      " + NetTrial.line(NetTrial.Way.IROH) + "; " + NetTrial.line(NetTrial.Way.TAILCAT))

@@ -617,6 +617,18 @@ as linked and keep their lists identical:
   in turn cause a push or a `changed`).
 - Every 20 s of silence each side sends `{"t":"ping"}`. A side that has
   received nothing for 50 s treats the link as lost.
+- **How a link goes.** The apps say "local" (the local network),
+  "direct" (over tailcat or iroh, straight between the two devices) or
+  "relay" (through a relay), and follow it as it changes. iroh tells
+  both ends. tailcat tells only the end that dialed, which asks it 1, 4
+  and 10 s after the dial and every 15 s after that (the same ask has
+  tailcat look for a direct path); that end adds `"direct": true` or
+  `false` to each `ping` it sends, on any session, and on a link sends
+  one at once when the answer changes; the end that accepted takes its
+  word. Until it has one it says "relay", which is
+  how every tailcat connection starts. A `ping` without the field, or
+  the field on any other connection, changes nothing. It is a word for
+  the screen only: nothing is decided by it.
 - When a device locks (button, idle timeout, app closed or backgrounded on
   a phone), it sends `{"t":"bye"}` and closes. The other device stays
   unlocked until its own lock, and shows that it is no longer linked.

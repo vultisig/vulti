@@ -843,7 +843,6 @@ final class TailcatNode: @unchecked Sendable {
         switch result {
         case .success(let (client, conn)):
             if Task.isCancelled { TC.close(conn); TC.closeLater(client); throw ProtocolError.cancelled }
-            Self.logPath(client)
             return FramedConnection(stream: TailcatStream(conn: conn, owner: client))
         case .failure(let e):
             Log.net("tailcat: dial failed (\(TC.describe(e)))")
@@ -851,30 +850,6 @@ final class TailcatNode: @unchecked Sendable {
         }
         #else
         throw ProtocolError.noHub
-        #endif
-    }
-}
-
-extension TailcatNode {
-    /// Debug builds: which way a dialed connection goes (direct or through
-    /// a relay) and its latency, now and a little later, in the log. Never
-    /// the endpoint itself.
-    static func logPath(_ client: UInt64) {
-        #if DEBUG && canImport(CTailcat)
-        let t = Thread {
-            for wait in [0.0, 5, 15] {
-                Thread.sleep(forTimeInterval: wait)
-                guard let token = try? TC.Token(seconds: 5) else { return }
-                defer { token.close() }
-                guard let text = try? TC.string({ tc_client_disco_ping(client, token.handle, $0, $1) }),
-                      let j = try? Wire.parse(Data(text.utf8)) else { Log.net("tailcat path: no answer to a ping"); return }
-                let ms = Int(((j["latency"] as? Double) ?? 0) * 1000)
-                let direct = !((j["endpoint"] as? String) ?? "").isEmpty
-                Log.net("tailcat path: " + (direct ? "direct" : "relay \(j["derp_region_code"] as? String ?? "?")") + ", \(ms) ms")
-            }
-        }
-        t.name = "vulti.tailcat.path"
-        t.start()
         #endif
     }
 }
@@ -967,6 +942,16 @@ enum TC {
 /// closing retires the handle (and the dialing client), which interrupts both.
 final class TailcatStream: ByteStream, @unchecked Sendable {
     let viaTailcat = true
+    /// Only the dialer can ask tailcat how the connection goes (`watchRoute`);
+    /// the accepting side has the dialer's word, from its `ping`s.
+    var direct: Bool? { lock.withLock { route } }
+    var tellsRoute: Bool { owner != nil }
+    func told(direct: Bool) { if owner == nil { lock.withLock { route = direct } } }
+    private var route: Bool?
+    /// How often the dialer asks: soon after the dial, when the direct
+    /// path is usually found, then now and then.
+    static let routeChecks: [Double] = [1, 3, 6]
+    static let routeEvery: Double = 15
     private let conn: UInt64
     /// The client that dialed it, closed with it (nil: accepted by our server).
     private let owner: UInt64?
@@ -983,6 +968,35 @@ final class TailcatStream: ByteStream, @unchecked Sendable {
         let t = Thread { [weak self] in self?.readLoop() }
         t.name = "vulti.tailcat.read"
         t.start()
+        if let owner { watchRoute(owner) }
+    }
+
+    /// Asks tailcat, for as long as the connection lives, whether it goes
+    /// direct or through a relay (the same ping also has tailcat look for
+    /// a direct path). Never the endpoint itself, in the log or anywhere.
+    private func watchRoute(_ client: UInt64) {
+        #if canImport(CTailcat)
+        let t = Thread { [weak self] in
+            var n = 0
+            while true {
+                Thread.sleep(forTimeInterval: n < Self.routeChecks.count ? Self.routeChecks[n] : Self.routeEvery)
+                n += 1
+                guard let self, !self.lock.withLock({ self.closed }) else { return }
+                guard let token = try? TC.Token(seconds: 5) else { return }
+                let text = try? TC.string({ tc_client_disco_ping(client, token.handle, $0, $1) })
+                token.close()
+                guard let text, let j = try? Wire.parse(Data(text.utf8)) else { continue }
+                let now = !((j["endpoint"] as? String) ?? "").isEmpty
+                let was: Bool? = self.lock.withLock { let was = self.route; self.route = now; return was }
+                if was != now {
+                    Log.net("tailcat path: " + (now ? "direct" : "relay \(j["derp_region_code"] as? String ?? "?")")
+                        + ", \(Int(((j["latency"] as? Double) ?? 0) * 1000)) ms")
+                }
+            }
+        }
+        t.name = "vulti.tailcat.path"
+        t.start()
+        #endif
     }
 
     var peerName: String { "tailcat" }

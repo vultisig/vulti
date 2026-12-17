@@ -19,12 +19,29 @@ protocol ByteStream: AnyObject, Sendable {
     var viaTailcat: Bool { get }
     /// It goes over iroh (on trial: Iroh.swift).
     var viaIroh: Bool { get }
+    /// Over tailcat or iroh: the bytes now go straight between the two
+    /// devices (true) or through a relay (false). It changes while the
+    /// connection lives. nil: not known on this side, which is a tailcat
+    /// connection this device accepted until its dialer has said (`told`).
+    var direct: Bool? { get }
+    /// This side knows `direct` and the other cannot (tailcat's dialer):
+    /// it says so in its `ping`s.
+    var tellsRoute: Bool { get }
+    /// The other side's word on `direct`, from its `ping`.
+    func told(direct: Bool)
 }
 
 extension ByteStream {
     var viaIroh: Bool { false }
-    /// How the connection goes, as the status line and the log say it.
+    var direct: Bool? { nil }
+    var tellsRoute: Bool { false }
+    func told(direct: Bool) {}
+    /// Which transport carries it, as the log and the trial's counts say it.
     var wayName: String { viaIroh ? "iroh" : viaTailcat ? "tailcat" : "Wi-Fi" }
+    /// How the connection goes, as the status line says it: "local" (the
+    /// local network), "direct" (tailcat or iroh, device to device) or
+    /// "relay" (through a relay; also while it is not yet known).
+    var routeName: String { !viaTailcat ? "local" : direct == true ? "direct" : "relay" }
 }
 
 /// A local TCP connection (Network framework).
@@ -201,6 +218,7 @@ final class SecureChannel: @unchecked Sendable {
                         let plain = try session.open(ciphertext: try outer.bytes("c"))
                         let inner = wasRaw ? try Wire.unpacked(try Wire.parseRawPlain(plain)) : try Wire.parse(plain)
                         Log.net("<- \(inner.t), \(plain.count) bytes")
+                        if inner.t == "ping", let d = inner["direct"] as? Bool { conn.stream.told(direct: d) }
                         mailbox.push(inner)
                     case "error":
                         // Accept a plain error too: a host answers an unknown session in the clear.
@@ -220,6 +238,9 @@ final class SecureChannel: @unchecked Sendable {
 
     /// Seals and queues one inner message. Seal order equals send order.
     func send(_ inner: JSON) throws {
+        var inner = inner
+        // A `ping` from the side that knows says how the connection goes.
+        if inner.t == "ping", conn.stream.tellsRoute, let d = conn.stream.direct { inner["direct"] = d }
         sendLock.lock()
         defer { sendLock.unlock() }
         let plain = try sealAndQueue(inner, tracked: false).bytes

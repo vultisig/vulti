@@ -586,7 +586,7 @@ data class UiState(
     val ready: Boolean = true,
     /** The linked device's name ("Linked to <name>", green dot), or null ("Not linked", grey dot). */
     val linkedTo: String? = null,
-    /** How that link goes: "Wi-Fi" or "tailcat" ("Linked to <name> by tailcat"). */
+    /** How that link goes: "local", "direct" or "relay" ("Linked to <name> (relay)"). */
     val linkedBy: String? = null,
     /** When the last delta came over the link ("Synced <time>"), 0 = never. */
     val syncedAtMs: Long = 0,

@@ -53,6 +53,7 @@ internal interface TcLib : Library {
     fun tc_conn_write(conn: Long, token: Long, buffer: Pointer, length: SizeT, count: Pointer, error: PointerByReference?): Int
     fun tc_conn_close_write(conn: Long, token: Long, error: PointerByReference?): Int
     fun tc_info(resource: Long, token: Long, out: PointerByReference, error: PointerByReference?): Int
+    fun tc_client_disco_ping(client: Long, token: Long, out: PointerByReference, error: PointerByReference?): Int
     fun tc_key_generate(out: PointerByReference, error: PointerByReference?): Int
 }
 
@@ -248,6 +249,21 @@ object Tailcat {
         return out.value
     }
 
+    /**
+     * Whether [client]'s connection goes direct (true) or through a relay,
+     * asked of tailcat within [ms]; null with no answer. The same ping has
+     * tailcat look for a direct path.
+     */
+    internal fun direct(client: Long, ms: Long = 5_000): Boolean? {
+        val t = try { token(ms) } catch (_: Throwable) { return null }
+        return try {
+            val out = PointerByReference()
+            val (status, _) = call { lib.tc_client_disco_ping(client, t, out, it) }
+            val text = take(out)
+            if (status != 0 || text == null) null else !(Json.parseObject(text)["endpoint"] as? String).isNullOrEmpty()
+        } catch (_: Throwable) { null } finally { close(t) }
+    }
+
     internal fun info(handle: Long): JsonObject {
         val out = PointerByReference()
         check("info") { lib.tc_info(handle, NO_CANCEL, out, it) }
@@ -260,6 +276,9 @@ object Tailcat {
  * each), as for a socket. Closing it also closes [owner] (the client that
  * dialed it), which owns it.
  */
+internal val ROUTE_CHECKS_MS = listOf(1_000L, 3_000L, 6_000L)
+internal const val ROUTE_EVERY_MS = 15_000L
+
 internal class TailcatConnection(
     private val handle: Long,
     private val owner: Long = 0L,
@@ -267,12 +286,33 @@ internal class TailcatConnection(
     private val onClose: () -> Unit = {},
 ) : Transport {
     override val viaTailcat: Boolean get() = true
+    /** Only the dialer can ask tailcat how the connection goes; the accepting side has the dialer's word, from its `ping`s. */
+    @Volatile private var route: Boolean? = null
+    override val direct: Boolean? get() = route
+    override val tellsRoute: Boolean get() = owner != 0L
+    override fun told(direct: Boolean) { if (owner == 0L) route = direct }
     private val closed = AtomicBoolean(false)
     @Volatile private var readTimeoutMs = 0
     private val readLock = Any()
     private val writeLock = Any()
     private val readBuf = Memory(16_384)
     private val writeBuf = Memory(16_384)
+
+    init {
+        // The dialer asks for as long as the connection lives: soon after the dial, when the direct
+        // path is usually found, then now and then.
+        if (owner != 0L) kotlin.concurrent.thread(name = "vulti-tailcat-path", isDaemon = true) {
+            var n = 0
+            while (!closed.get()) {
+                try { Thread.sleep(ROUTE_CHECKS_MS.getOrElse(n) { ROUTE_EVERY_MS }) } catch (_: InterruptedException) { return@thread }
+                n++
+                if (closed.get()) return@thread
+                val now = Tailcat.direct(owner) ?: continue
+                if (now != route) System.err.println("[vulti] net: tailcat path: " + if (now) "direct" else "relay")
+                route = now
+            }
+        }
+    }
     private val readCount = Memory(Native.SIZE_T_SIZE.toLong())
     private val writeCount = Memory(Native.SIZE_T_SIZE.toLong())
     private var eof = false

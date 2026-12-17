@@ -18,7 +18,7 @@ final class UnlockedDevice: @unchecked Sendable {
         /// Name of the linked device, nil when not linked.
         var linkedTo: String?
         /// `linkedTo` with how each link goes, for the status line:
-        /// "Pixel by tailcat", "Pixel, iPhone by Wi-Fi", "Pixel by tailcat,
+        /// "Pixel (relay)", "Pixel, iPhone (local)", "Pixel (direct),
         /// iPhone by Wi-Fi". Nil when not linked.
         var linkedLine: String?
         var lastSync: Date?
@@ -49,6 +49,7 @@ final class UnlockedDevice: @unchecked Sendable {
     /// Open links by the other device's id: the unlock's, and automatic
     /// links with the vault's other unlocked devices.
     private var links: [UInt8: Link] = [:]
+    private var routeWatch = false
     /// Called after every change of contents (automatic sync sessions send
     /// new packages from here).
     private var watchers: [UUID: @Sendable (VaultContents) -> Void] = [:]
@@ -223,19 +224,49 @@ final class UnlockedDevice: @unchecked Sendable {
             Task.detached { try? await session.reconcileIfNeeded() }
         })
         if doEmit { emit() }
+        watchRoutes()
     }
 
-    /// The names with how each link goes ("by Wi-Fi" for anything on the
-    /// local network, "by tailcat"); said once when all go the same way.
+    /// The names with how each link goes: "(local)" on the local network,
+    /// "(direct)" device to device over tailcat or iroh, "(relay)" through
+    /// a relay. Said once when all go the same way.
     private static func linkLine(_ links: [UInt8: Link]) -> String? {
         let all = links.sorted { $0.key < $1.key }
-            .map { (name: $0.value.peerName, way: $0.value.channel.conn.stream.wayName) }
+            .map { (name: $0.value.peerName, way: $0.value.channel.conn.stream.routeName) }
         guard let first = all.first else { return nil }
         if all.allSatisfy({ $0.way == first.way }) {
-            return all.map(\.name).joined(separator: ", ") + " by " + first.way
+            return all.map(\.name).joined(separator: ", ") + " (" + first.way + ")"
         }
-        return all.map { "\($0.name) by \($0.way)" }.joined(separator: ", ")
+        return all.map { "\($0.name) (\($0.way))" }.joined(separator: ", ")
     }
+
+    /// A link over tailcat or iroh starts through a relay and may go direct
+    /// (or back) at any time: the line is read again every few seconds
+    /// while there is a link.
+    private func watchRoutes() {
+        let start = lock.withLock { () -> Bool in
+            if routeWatch { return false }
+            routeWatch = true
+            return true
+        }
+        guard start else { return }
+        Task.detached { [weak self] in
+            while true {
+                try? await Task.sleep(nanoseconds: UInt64(Self.routeTick * 1_000_000_000))
+                guard let self else { return }
+                let changed: Bool? = self.lock.withLock {
+                    if self.links.isEmpty { self.routeWatch = false; return nil }
+                    let line = Self.linkLine(self.links)
+                    if line == self._state.linkedLine { return false }
+                    self._state.linkedLine = line
+                    return true
+                }
+                guard let changed else { return }
+                if changed { self.emit() }
+            }
+        }
+    }
+    static let routeTick: Double = 2
 
     private static func linkNames(_ links: [UInt8: Link]) -> String? {
         let names = links.sorted { $0.key < $1.key }.map(\.value.peerName)
