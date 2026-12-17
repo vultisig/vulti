@@ -314,7 +314,7 @@ enum Log {
         }
     }
     #if DEBUG
-    private static let debugLog = OSLog(subsystem: "com.vulti.net", category: "net")
+    private static let debugLog = OSLog(subsystem: "org.vulti.net", category: "net")
     #endif
     /// The time of day to the millisecond, for the stderr line (the system log has its own).
     private static func stamp() -> String {
@@ -327,7 +327,7 @@ enum Log {
         guard enabled else { return }
         FileHandle.standardError.write(Data("[vulti] \(stamp()) \(s)\n".utf8))
         // Debug builds: also in the system log, so a running app can be read
-        // (`log show --predicate 'subsystem == "com.vulti.net"'`).
+        // (`log show --predicate 'subsystem == "org.vulti.net"'`).
         #if DEBUG
         os_log("%{public}@", log: debugLog, type: .default, s)
         #endif

@@ -194,7 +194,7 @@ enum MacPlatform {
 
     static var info: PlatformInfo {
         let dir = VaultStore.appSupport()
-        let secrets = KeychainStore(service: "com.vulti.mac")
+        let secrets = KeychainStore(service: "org.vulti.mac")
         // As on the iPhone, the main vault's files and the quick key go
         // where the AutoFill extension can read them (MacShared.swift).
         var shared: SharedContainer?

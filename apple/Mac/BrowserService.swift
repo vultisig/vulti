@@ -18,9 +18,9 @@ final class BrowserService {
     /// extension ids (allowed_extensions), not origins.
     static let firefoxExtensionId = "vulti@vulti.app"
     static let helperName = "vulti-native-host"
-    static let helperIdentifier = "com.vulti.native-host"
+    static let helperIdentifier = "org.vulti.native-host"
     /// The Safari web extension (VultiSafari.appex in PlugIns).
-    static let safariIdentifier = "com.vulti.mac.safari"
+    static let safariIdentifier = "org.vulti.mac.safari"
 
     private let model: AppModel
     private var bridge: BrowserBridge?

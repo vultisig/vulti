@@ -9,10 +9,10 @@ struct ExtensionEnvironment {
     let quick: QuickTier?
 
     init() {
-        shared = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.com.vulti.shared")
+        shared = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.org.vulti.shared")
             .map { SharedContainer(dir: $0) }
         let group = Bundle.main.object(forInfoDictionaryKey: "VultiSharedKeychainGroup") as? String
-        let secrets = KeychainStore(service: "com.vulti.shared", accessGroup: group)
+        let secrets = KeychainStore(service: "org.vulti.shared", accessGroup: group)
         if let shared, let key = QuickKeyLoader.load(secrets, create: false) {
             quick = QuickTier(url: shared.quickURL, sharedURL: shared.member.quickURL, key: key, auth: DeviceOwnerAuthenticator(),
                               throttle: GetThrottle(secrets: secrets), activity: shared)

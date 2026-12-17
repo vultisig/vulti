@@ -3240,7 +3240,7 @@ add-on in Firefox until a signed build exists).
 **iOS AutoFill** (`apple/AutoFill/`). Fill is Face ID, then one exact lookup
 for the site the system reports. Save needs iOS 26.2 or later and is a locked
 save queued for the app. The extension shares the quick store (App Group
-`group.com.vulti.shared`) and the device key (a shared keychain group) with
+`group.org.vulti.shared`) and the device key (a shared keychain group) with
 the app. The key share stays in the app's own keychain group, so the
 extension cannot take part in an unlock.
 

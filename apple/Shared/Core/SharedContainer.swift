@@ -335,7 +335,7 @@ extension SharedContainer {
         #if os(macOS)
         MacShared.appGroup.map { $0 + ".codes-out" }
         #else
-        "group.com.vulti.shared.codes-out"
+        "group.org.vulti.shared.codes-out"
         #endif
     }
 

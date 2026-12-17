@@ -23,7 +23,7 @@ struct VultiPhoneApp: App {
 enum PhonePlatform {
     /// Shared with the AutoFill extension: the quick store file and its
     /// device key.
-    static let appGroup = "group.com.vulti.shared"
+    static let appGroup = "group.org.vulti.shared"
 
     static var sharedKeychainGroup: String? {
         Bundle.main.object(forInfoDictionaryKey: "VultiSharedKeychainGroup") as? String
@@ -34,11 +34,11 @@ enum PhonePlatform {
         let shared = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup)
             .map { SharedContainer(dir: $0) }
         let quickSecrets: SecretStore = sharedKeychainGroup.map {
-            KeychainStore(service: "com.vulti.shared", accessGroup: $0)
-        } ?? KeychainStore(service: "com.vulti.phone")
+            KeychainStore(service: "org.vulti.shared", accessGroup: $0)
+        } ?? KeychainStore(service: "org.vulti.phone")
         return PlatformInfo(isMac: false,
                             deviceName: UIDevice.current.name,
-                            store: VaultStore(dir: dir, secrets: KeychainStore(service: "com.vulti.phone"),
+                            store: VaultStore(dir: dir, secrets: KeychainStore(service: "org.vulti.phone"),
                                               shared: shared, quickSecrets: quickSecrets))
     }
 

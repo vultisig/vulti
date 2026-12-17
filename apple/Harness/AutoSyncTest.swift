@@ -374,7 +374,7 @@ enum AutoSyncTest {
 
         // The AutoFill extension's handoff through the shared container.
         let box = SharedContainer(dir: tmp.appendingPathComponent("codes-out", isDirectory: true))
-        let name = "com.vulti.harness.codes-out.\(UUID().uuidString)"
+        let name = "org.vulti.harness.codes-out.\(UUID().uuidString)"
         let posted = Box<Int>()
         posted.value = 0
         let watch = SharedContainer.watchCodesOut(name) { posted.value = (posted.value ?? 0) + 1 }

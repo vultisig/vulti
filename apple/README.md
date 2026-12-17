@@ -9,14 +9,14 @@ docs/APP-UI.md; the design is docs/SPEC.md.
 
 | Target | Platform | Bundle id | What |
 |---|---|---|---|
-| `Vulti` | macOS 14+ | `com.vulti.mac` | The Mac app. Bundles `vulti-native-host` and `VultiMacAutoFill`. |
-| `VultiNativeHost` | macOS tool | `com.vulti.native-host` | The browser native-messaging helper, in `Vulti.app/Contents/MacOS`. |
-| `VultiMCP` | macOS tool | `com.vulti.mcp` | `vulti-mcp`, the MCP server for AI agents (password rotation, docs/SPEC.md 6.22), in `Vulti.app/Contents/MacOS`: relays stdio JSON-RPC to the app. |
-| `VultiMacAutoFill` | macOS 14+ | `com.vulti.mac.autofill` | AutoFill credential provider for Safari and apps: passwords, passkeys, one-time codes; also Passwords > Export to app (macOS 26+). |
-| `VultiPhone` | iOS 17+ | `com.vulti.phone` | The iPhone app. Embeds `VultiAutoFill` and `VultiShare`. |
-| `VultiAutoFill` | iOS 17+ | `com.vulti.phone.autofill` | AutoFill credential provider: passwords, passkeys, one-time codes (password Save on iOS 26.2+). |
-| `VultiShare` | iOS 17+ | `com.vulti.phone.share` | The share sheet's Vulti action for one web address: Get, or New login. |
-| `VultiHarness` | macOS tool | `com.vulti.harness` | Loopback test of every engine. |
+| `Vulti` | macOS 14+ | `org.vulti.mac` | The Mac app. Bundles `vulti-native-host` and `VultiMacAutoFill`. |
+| `VultiNativeHost` | macOS tool | `org.vulti.native-host` | The browser native-messaging helper, in `Vulti.app/Contents/MacOS`. |
+| `VultiMCP` | macOS tool | `org.vulti.mcp` | `vulti-mcp`, the MCP server for AI agents (password rotation, docs/SPEC.md 6.22), in `Vulti.app/Contents/MacOS`: relays stdio JSON-RPC to the app. |
+| `VultiMacAutoFill` | macOS 14+ | `org.vulti.mac.autofill` | AutoFill credential provider for Safari and apps: passwords, passkeys, one-time codes; also Passwords > Export to app (macOS 26+). |
+| `VultiPhone` | iOS 17+ | `org.vulti.phone` | The iPhone app. Embeds `VultiAutoFill` and `VultiShare`. |
+| `VultiAutoFill` | iOS 17+ | `org.vulti.phone.autofill` | AutoFill credential provider: passwords, passkeys, one-time codes (password Save on iOS 26.2+). |
+| `VultiShare` | iOS 17+ | `org.vulti.phone.share` | The share sheet's Vulti action for one web address: Get, or New login. |
+| `VultiHarness` | macOS tool | `org.vulti.harness` | Loopback test of every engine. |
 
 The Rust core is linked from `../bindings/ios/VultiFFI.xcframework`, and
 `../bindings/swift/vulti_ffi.swift` is compiled in place. Rebuild both
@@ -176,8 +176,8 @@ needed. This replaces the development host of
 
 **iPhone AutoFill.** Settings > General > AutoFill & Passwords: turn on
 Vulti. In a login form choose Vulti: Face ID, then the login for that site.
-The extension shares the quick store (App Group `group.com.vulti.shared`)
-and the quick device key (keychain group `<team>.com.vulti.shared`) with
+The extension shares the quick store (App Group `group.org.vulti.shared`)
+and the quick device key (keychain group `<team>.org.vulti.shared`) with
 the app; the key share stays in the app's own storage, so the extension
 cannot take part in an unlock.
 

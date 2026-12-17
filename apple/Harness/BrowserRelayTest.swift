@@ -52,7 +52,7 @@ enum BrowserRelayTest {
         // no team is only checked by path, as in an ad-hoc build of the app.
         let team = signingTeam(of: helper)
         let bridge = BrowserBridge(path: socket,
-                                   check: PeerCheck(executable: helper, identifier: "com.vulti.native-host", teamId: team),
+                                   check: PeerCheck(executable: helper, identifier: "org.vulti.native-host", teamId: team),
                                    actions: TestActions())
         try bridge.start()
         defer { bridge.stop() }
@@ -87,7 +87,7 @@ enum BrowserRelayTest {
 
         // The right path but the wrong team.
         let strict = BrowserBridge(path: socket + "2",
-                                   check: PeerCheck(executable: helper, identifier: "com.vulti.native-host", teamId: "AAAAAAAAAA"),
+                                   check: PeerCheck(executable: helper, identifier: "org.vulti.native-host", teamId: "AAAAAAAAAA"),
                                    actions: TestActions())
         try strict.start()
         defer { strict.stop() }

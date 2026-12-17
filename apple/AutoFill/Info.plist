@@ -50,6 +50,6 @@
 	<key>NSFaceIDUsageDescription</key>
 	<string>Vulti checks it is you before filling a login.</string>
 	<key>VultiSharedKeychainGroup</key>
-	<string>$(AppIdentifierPrefix)com.vulti.shared</string>
+	<string>$(AppIdentifierPrefix)org.vulti.shared</string>
 </dict>
 </plist>

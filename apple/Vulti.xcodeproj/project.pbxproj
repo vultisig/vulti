@@ -703,7 +703,7 @@
 		FAA7E8350A9CF236BF2B2093 /* HealthTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthTest.swift; sourceTree = "<group>"; };
 		FB97C666B272F95947D5CC07 /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
 		FBA89FA5210A77DD21C990E2 /* EmergencyModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmergencyModel.swift; sourceTree = "<group>"; };
-		"TEMP_15BD0B58-6178-4626-97F7-A1004903BDD2" /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
+		"TEMP_5B3CC161-CF88-4601-B220-E854731DA757" /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1072,10 +1072,10 @@
 			name = Frameworks;
 			sourceTree = "<group>";
 		};
-		"TEMP_73334C0F-C71E-452F-B2BF-BDA561AF4A95" /* apple */ = {
+		"TEMP_D49DB44A-EBD6-4B42-8126-B945CD9F0CD1" /* apple */ = {
 			isa = PBXGroup;
 			children = (
-				"TEMP_15BD0B58-6178-4626-97F7-A1004903BDD2" /* Signing.xcconfig */,
+				"TEMP_5B3CC161-CF88-4601-B220-E854731DA757" /* Signing.xcconfig */,
 			);
 			path = apple;
 			sourceTree = "<group>";
@@ -1955,7 +1955,7 @@
 					"@executable_path/../Frameworks",
 					"@executable_path/../../../../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.vulti.mac.autofill;
+				PRODUCT_BUNDLE_IDENTIFIER = org.vulti.mac.autofill;
 				PRODUCT_NAME = VultiMacAutoFill;
 				SDKROOT = macosx;
 			};
@@ -1977,7 +1977,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.vulti.phone.share;
+				PRODUCT_BUNDLE_IDENTIFIER = org.vulti.phone.share;
 				PRODUCT_NAME = VultiShare;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = 1;
@@ -2003,7 +2003,7 @@
 					"@executable_path/../Frameworks",
 					"@executable_path/../../../../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.vulti.mac.autofill;
+				PRODUCT_BUNDLE_IDENTIFIER = org.vulti.mac.autofill;
 				PRODUCT_NAME = VultiMacAutoFill;
 				SDKROOT = macosx;
 			};
@@ -2025,7 +2025,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.vulti.phone.autofill;
+				PRODUCT_BUNDLE_IDENTIFIER = org.vulti.phone.autofill;
 				PRODUCT_NAME = VultiAutoFill;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = 1;
@@ -2044,7 +2044,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.vulti.mcp;
+				PRODUCT_BUNDLE_IDENTIFIER = org.vulti.mcp;
 				PRODUCT_NAME = "vulti-mcp";
 				SDKROOT = macosx;
 				SKIP_INSTALL = YES;
@@ -2053,7 +2053,7 @@
 		};
 		3A16D7EBB2A71D89182318EA /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_15BD0B58-6178-4626-97F7-A1004903BDD2" /* Signing.xcconfig */;
+			baseConfigurationReference = "TEMP_5B3CC161-CF88-4601-B220-E854731DA757" /* Signing.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -2135,7 +2135,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.vulti.phone.autofill;
+				PRODUCT_BUNDLE_IDENTIFIER = org.vulti.phone.autofill;
 				PRODUCT_NAME = VultiAutoFill;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = 1;
@@ -2157,7 +2157,7 @@
 					"@executable_path/../Frameworks",
 					"@executable_path/../../../../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.vulti.mac.safari;
+				PRODUCT_BUNDLE_IDENTIFIER = org.vulti.mac.safari;
 				PRODUCT_NAME = VultiSafari;
 				SDKROOT = macosx;
 			};
@@ -2178,7 +2178,7 @@
 					"@executable_path/../Frameworks",
 					"@executable_path/../../../../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.vulti.mac.safari;
+				PRODUCT_BUNDLE_IDENTIFIER = org.vulti.mac.safari;
 				PRODUCT_NAME = VultiSafari;
 				SDKROOT = macosx;
 			};
@@ -2205,7 +2205,7 @@
 				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64_x86_64-simulator";
 				"OTHER_LDFLAGS[sdk=iphoneos*]" = "$(inherited) -ltailcat_ios";
 				"OTHER_LDFLAGS[sdk=iphonesimulator*]" = "$(inherited) -ltailcat_iossim";
-				PRODUCT_BUNDLE_IDENTIFIER = com.vulti.phone;
+				PRODUCT_BUNDLE_IDENTIFIER = org.vulti.phone;
 				PRODUCT_NAME = VultiPhone;
 				SDKROOT = iphoneos;
 				"SWIFT_INCLUDE_PATHS[sdk=iphoneos*]" = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64/Headers";
@@ -2230,7 +2230,7 @@
 				);
 				LIBRARY_SEARCH_PATHS = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64";
 				OTHER_LDFLAGS = "$(inherited) -ltailcat_macos";
-				PRODUCT_BUNDLE_IDENTIFIER = com.vulti.harness;
+				PRODUCT_BUNDLE_IDENTIFIER = org.vulti.harness;
 				PRODUCT_NAME = VultiHarness;
 				SDKROOT = macosx;
 				SWIFT_INCLUDE_PATHS = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64/Headers";
@@ -2239,7 +2239,7 @@
 		};
 		81C5E8B40BA23C221F5F35AC /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_15BD0B58-6178-4626-97F7-A1004903BDD2" /* Signing.xcconfig */;
+			baseConfigurationReference = "TEMP_5B3CC161-CF88-4601-B220-E854731DA757" /* Signing.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -2314,7 +2314,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.vulti.phone.share;
+				PRODUCT_BUNDLE_IDENTIFIER = org.vulti.phone.share;
 				PRODUCT_NAME = VultiShare;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = 1;
@@ -2342,7 +2342,7 @@
 				);
 				LIBRARY_SEARCH_PATHS = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64";
 				OTHER_LDFLAGS = "$(inherited) -ltailcat_macos";
-				PRODUCT_BUNDLE_IDENTIFIER = com.vulti.mac;
+				PRODUCT_BUNDLE_IDENTIFIER = org.vulti.mac;
 				PRODUCT_NAME = Vulti;
 				SDKROOT = macosx;
 				SWIFT_INCLUDE_PATHS = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64/Headers";
@@ -2370,7 +2370,7 @@
 				);
 				LIBRARY_SEARCH_PATHS = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64";
 				OTHER_LDFLAGS = "$(inherited) -ltailcat_macos";
-				PRODUCT_BUNDLE_IDENTIFIER = com.vulti.mac;
+				PRODUCT_BUNDLE_IDENTIFIER = org.vulti.mac;
 				PRODUCT_NAME = Vulti;
 				SDKROOT = macosx;
 				SWIFT_INCLUDE_PATHS = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64/Headers";
@@ -2389,7 +2389,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "com.vulti.native-host";
+				PRODUCT_BUNDLE_IDENTIFIER = "org.vulti.native-host";
 				PRODUCT_NAME = "vulti-native-host";
 				SDKROOT = macosx;
 				SKIP_INSTALL = YES;
@@ -2408,7 +2408,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "com.vulti.native-host";
+				PRODUCT_BUNDLE_IDENTIFIER = "org.vulti.native-host";
 				PRODUCT_NAME = "vulti-native-host";
 				SDKROOT = macosx;
 				SKIP_INSTALL = YES;
@@ -2436,7 +2436,7 @@
 				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64_x86_64-simulator";
 				"OTHER_LDFLAGS[sdk=iphoneos*]" = "$(inherited) -ltailcat_ios";
 				"OTHER_LDFLAGS[sdk=iphonesimulator*]" = "$(inherited) -ltailcat_iossim";
-				PRODUCT_BUNDLE_IDENTIFIER = com.vulti.phone;
+				PRODUCT_BUNDLE_IDENTIFIER = org.vulti.phone;
 				PRODUCT_NAME = VultiPhone;
 				SDKROOT = iphoneos;
 				"SWIFT_INCLUDE_PATHS[sdk=iphoneos*]" = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64/Headers";
@@ -2457,7 +2457,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.vulti.mcp;
+				PRODUCT_BUNDLE_IDENTIFIER = org.vulti.mcp;
 				PRODUCT_NAME = "vulti-mcp";
 				SDKROOT = macosx;
 				SKIP_INSTALL = YES;
@@ -2480,7 +2480,7 @@
 				);
 				LIBRARY_SEARCH_PATHS = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64";
 				OTHER_LDFLAGS = "$(inherited) -ltailcat_macos";
-				PRODUCT_BUNDLE_IDENTIFIER = com.vulti.harness;
+				PRODUCT_BUNDLE_IDENTIFIER = org.vulti.harness;
 				PRODUCT_NAME = VultiHarness;
 				SDKROOT = macosx;
 				SWIFT_INCLUDE_PATHS = "$(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64/Headers";

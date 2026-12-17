@@ -41,7 +41,7 @@
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
 			<key>CFBundleURLName</key>
-			<string>com.vulti.otpauth</string>
+			<string>org.vulti.otpauth</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>otpauth</string>
@@ -77,6 +77,6 @@
 		<string>UIInterfaceOrientationPortrait</string>
 	</array>
 	<key>VultiSharedKeychainGroup</key>
-	<string>$(AppIdentifierPrefix)com.vulti.shared</string>
+	<string>$(AppIdentifierPrefix)org.vulti.shared</string>
 </dict>
 </plist>

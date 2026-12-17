@@ -328,7 +328,7 @@ enum AgentTest {
         let w = World()
         let agent = agent(w)
         let bridge = BrowserBridge(path: socket,
-                                   check: PeerCheck(executable: helper, identifier: "com.vulti.mcp", teamId: signingTeam(of: helper))) {
+                                   check: PeerCheck(executable: helper, identifier: "org.vulti.mcp", teamId: signingTeam(of: helper))) {
             await AgentMCP.handle($0, agent)
         }
         try bridge.start()

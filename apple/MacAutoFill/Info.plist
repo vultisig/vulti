@@ -46,8 +46,8 @@
 		<string>$(PRODUCT_MODULE_NAME).CredentialProviderViewController</string>
 	</dict>
 	<key>VultiAppGroup</key>
-	<string>$(AppIdentifierPrefix)com.vulti.shared</string>
+	<string>$(AppIdentifierPrefix)org.vulti.shared</string>
 	<key>VultiSharedKeychainGroup</key>
-	<string>$(AppIdentifierPrefix)com.vulti.shared</string>
+	<string>$(AppIdentifierPrefix)org.vulti.shared</string>
 </dict>
 </plist>

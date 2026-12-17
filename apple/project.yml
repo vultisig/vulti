@@ -1,6 +1,6 @@
 name: Vulti
 options:
-  bundleIdPrefix: com.vulti
+  bundleIdPrefix: org.vulti
   deploymentTarget:
     macOS: "14.0"
     iOS: "17.0"
@@ -92,15 +92,15 @@ targets:
         # otpauth:// setup links: lists Vulti under "Set Up Codes In"
         # (System Settings > AutoFill & Passwords > Verification Codes).
         CFBundleURLTypes:
-          - CFBundleURLName: com.vulti.otpauth
+          - CFBundleURLName: org.vulti.otpauth
             CFBundleTypeRole: Editor
             CFBundleURLSchemes: [otpauth]
         # Shared with the AutoFill extension (Shared/Core/MacShared.swift).
-        VultiAppGroup: $(AppIdentifierPrefix)com.vulti.shared
-        VultiSharedKeychainGroup: $(AppIdentifierPrefix)com.vulti.shared
+        VultiAppGroup: $(AppIdentifierPrefix)org.vulti.shared
+        VultiSharedKeychainGroup: $(AppIdentifierPrefix)org.vulti.shared
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.vulti.mac
+        PRODUCT_BUNDLE_IDENTIFIER: org.vulti.mac
         # tailcat (../bindings/ios/CTailcat.xcframework, scripts/build-tailcat.sh
         # apple), linked from its slice directly: as a framework dependency its
         # module.modulemap and VultiFFI's would both be copied to include/.
@@ -157,7 +157,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         ITSAppUsesNonExemptEncryption: true
-        VultiSharedKeychainGroup: $(AppIdentifierPrefix)com.vulti.shared
+        VultiSharedKeychainGroup: $(AppIdentifierPrefix)org.vulti.shared
         CFBundleDisplayName: Vulti
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
@@ -184,12 +184,12 @@ targets:
         # otpauth:// setup links: lists Vulti under "Set Up Codes In"
         # (Settings > General > AutoFill & Passwords > Verification Codes).
         CFBundleURLTypes:
-          - CFBundleURLName: com.vulti.otpauth
+          - CFBundleURLName: org.vulti.otpauth
             CFBundleTypeRole: Editor
             CFBundleURLSchemes: [otpauth]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.vulti.phone
+        PRODUCT_BUNDLE_IDENTIFIER: org.vulti.phone
         # tailcat: as for the Mac (see the Vulti target), per SDK.
         "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64
         "SWIFT_INCLUDE_PATHS[sdk=iphoneos*]": $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64/Headers
@@ -230,7 +230,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDisplayName: Vulti
         NSFaceIDUsageDescription: Vulti checks it is you before filling a login.
-        VultiSharedKeychainGroup: $(AppIdentifierPrefix)com.vulti.shared
+        VultiSharedKeychainGroup: $(AppIdentifierPrefix)org.vulti.shared
         NSExtension:
           NSExtensionPointIdentifier: com.apple.authentication-services-credential-provider-ui
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).CredentialProviderViewController
@@ -247,7 +247,7 @@ targets:
               SupportedCredentialExchangeVersions: ["1.0"]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.vulti.phone.autofill
+        PRODUCT_BUNDLE_IDENTIFIER: org.vulti.phone.autofill
         PRODUCT_NAME: VultiAutoFill
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_ENTITLEMENTS: AutoFill/AutoFill.entitlements
@@ -282,7 +282,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDisplayName: Vulti
         NSFaceIDUsageDescription: Vulti checks it is you before showing a login.
-        VultiSharedKeychainGroup: $(AppIdentifierPrefix)com.vulti.shared
+        VultiSharedKeychainGroup: $(AppIdentifierPrefix)org.vulti.shared
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
@@ -292,7 +292,7 @@ targets:
               NSExtensionActivationSupportsWebURLWithMaxCount: 1
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.vulti.phone.share
+        PRODUCT_BUNDLE_IDENTIFIER: org.vulti.phone.share
         PRODUCT_NAME: VultiShare
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_ENTITLEMENTS: ShareAction/ShareAction.entitlements
@@ -324,8 +324,8 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDisplayName: Vulti
-        VultiAppGroup: $(AppIdentifierPrefix)com.vulti.shared
-        VultiSharedKeychainGroup: $(AppIdentifierPrefix)com.vulti.shared
+        VultiAppGroup: $(AppIdentifierPrefix)org.vulti.shared
+        VultiSharedKeychainGroup: $(AppIdentifierPrefix)org.vulti.shared
         NSExtension:
           NSExtensionPointIdentifier: com.apple.authentication-services-credential-provider-ui
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).CredentialProviderViewController
@@ -340,7 +340,7 @@ targets:
               SupportedCredentialExchangeVersions: ["1.0"]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.vulti.mac.autofill
+        PRODUCT_BUNDLE_IDENTIFIER: org.vulti.mac.autofill
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         PRODUCT_NAME: VultiMacAutoFill
         CODE_SIGN_STYLE: Automatic
@@ -364,7 +364,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDisplayName: Vulti
-        VultiAppGroup: $(AppIdentifierPrefix)com.vulti.shared
+        VultiAppGroup: $(AppIdentifierPrefix)org.vulti.shared
         NSExtension:
           NSExtensionPointIdentifier: com.apple.Safari.web-extension
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SafariWebExtensionHandler
@@ -377,7 +377,7 @@ targets:
           rsync -a --exclude .DS_Store "${SRCROOT}/../extension/" "$dst/"
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.vulti.mac.safari
+        PRODUCT_BUNDLE_IDENTIFIER: org.vulti.mac.safari
         PRODUCT_NAME: VultiSafari
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_ENTITLEMENTS: SafariExtension/SafariExtension.entitlements
@@ -394,7 +394,7 @@ targets:
     settings:
       base:
         PRODUCT_NAME: vulti-native-host
-        PRODUCT_BUNDLE_IDENTIFIER: com.vulti.native-host
+        PRODUCT_BUNDLE_IDENTIFIER: org.vulti.native-host
         CODE_SIGN_STYLE: Automatic
         ENABLE_HARDENED_RUNTIME: YES
         GENERATE_INFOPLIST_FILE: YES
@@ -410,7 +410,7 @@ targets:
     settings:
       base:
         PRODUCT_NAME: vulti-mcp
-        PRODUCT_BUNDLE_IDENTIFIER: com.vulti.mcp
+        PRODUCT_BUNDLE_IDENTIFIER: org.vulti.mcp
         CODE_SIGN_STYLE: Automatic
         ENABLE_HARDENED_RUNTIME: YES
         GENERATE_INFOPLIST_FILE: YES
@@ -436,7 +436,7 @@ targets:
     settings:
       base:
         PRODUCT_NAME: VultiHarness
-        PRODUCT_BUNDLE_IDENTIFIER: com.vulti.harness
+        PRODUCT_BUNDLE_IDENTIFIER: org.vulti.harness
         # tailcat: as for the Mac app.
         LIBRARY_SEARCH_PATHS: $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64
         SWIFT_INCLUDE_PATHS: $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64/Headers
