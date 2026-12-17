@@ -197,9 +197,11 @@ object NetTrial {
     /**
      * [FIRST]: connected first. [ALSO]: connected within the grace after the
      * other. [LATE]: still not connected when the grace ended. [FAILED]: its
-     * dial failed.
+     * dial failed in a race the other won. A dial neither way got through
+     * (the other device is away) is not counted at all. Kept under "lost":
+     * the "failed" of the first trial builds counted those too.
      */
-    enum class Outcome(val key: String) { FIRST("first"), ALSO("also"), LATE("late"), FAILED("failed") }
+    enum class Outcome(val key: String) { FIRST("first"), ALSO("also"), LATE("late"), FAILED("lost") }
 
     /** Where the numbers are kept: the app gives one that lasts (its settings); without one they last as long as the process. */
     interface Counts {

@@ -737,8 +737,8 @@ class TailcatNode private constructor(private val files: DeviceStore, private va
             val winner = b ?: a
             val conn = winner.second
             if (conn == null) {
-                // Stopped by its caller: nothing to count.
-                if (!cancelled) NetTrial.Way.values().forEach { NetTrial.count(it, NetTrial.Outcome.FAILED) }
+                // Neither got through (or its caller stopped it): the other device is away, which
+                // says nothing of either way. Nothing is counted.
                 return null
             }
             won = true

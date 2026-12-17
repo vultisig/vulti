@@ -708,7 +708,8 @@ final class TailcatNode: @unchecked Sendable {
 
     /// Dials both ways at once: the first to connect is the connection.
     /// The other is given `Iroh.raceGrace` more seconds, only to be counted
-    /// (`NetTrial`), and closed. Fails when both have failed.
+    /// (`NetTrial`), and closed. Fails when both have failed, which counts
+    /// nothing: the other device is away, and that says nothing of either way.
     private func race(tailcat tc: String, iroh vn: String, port: UInt16, timeout: Double) async throws -> FramedConnection {
         let started = Date()
         let first = OneShot<FramedConnection>()
@@ -719,9 +720,10 @@ final class TailcatNode: @unchecked Sendable {
                     let conn = try await dial()
                     let ms = Int(Date().timeIntervalSince(started) * 1000)
                     switch state.connected() {
-                    case .first:
+                    case .first(let otherFailed):
                         Log.net("any network: \(way.rawValue) connected first, \(ms) ms")
                         NetTrial.count(way, .first)
+                        if otherFailed { NetTrial.count(way == .iroh ? .tailcat : .iroh, .failed) }
                         first.resolve(conn)
                     case .second:
                         Log.net("any network: \(way.rawValue) connected too, \(ms) ms")
@@ -732,11 +734,10 @@ final class TailcatNode: @unchecked Sendable {
                     }
                 } catch {
                     switch state.failed() {
-                    case .alone: NetTrial.count(way, .failed)
+                    // Counted only if the other connects (`connected`).
+                    case .alone: break
                     case .afterWinner(let late): NetTrial.count(way, late ? .late : .failed)
-                    case .both:
-                        NetTrial.count(way, .failed)
-                        first.fail(error)
+                    case .both: first.fail(error)
                     case .unwanted: break
                     }
                 }
@@ -765,7 +766,7 @@ final class TailcatNode: @unchecked Sendable {
 
     /// What a race's two dials have come to so far.
     private final class RaceState: @unchecked Sendable {
-        enum Connected { case first, second, unwanted }
+        enum Connected { case first(otherFailed: Bool), second, unwanted }
         enum Failed { case alone, afterWinner(late: Bool), both, unwanted }
         private let lock = NSLock()
         private var won = false, lost = false, abandoned = false, grace = true
@@ -774,7 +775,7 @@ final class TailcatNode: @unchecked Sendable {
                 if abandoned { return .unwanted }
                 if won { return .second }
                 won = true
-                return .first
+                return .first(otherFailed: lost)
             }
         }
         func failed() -> Failed {

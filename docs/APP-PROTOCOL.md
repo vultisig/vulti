@@ -308,7 +308,9 @@ tailcat part of an address, as any app from before iroh.
   both on, both operators do.
 - **Counted.** Each device counts, for the dials that went both ways,
   which connected first and what became of the other (connected too, too
-  slow, failed): numbers only, on that device, shown in Settings.
+  slow, failed): numbers only, on that device, shown in Settings. A dial
+  that got through neither way counts nothing: the other device is away
+  (its app closed, or off the network), which says nothing of either.
 - **Tests.** `VultiHarness --iroh`, and `VultiHarness --net-bench 8` for
   tailcat, iroh and both side by side; `android/engine-test/run.sh iroh`
   for the Android engine (on the JVM).
