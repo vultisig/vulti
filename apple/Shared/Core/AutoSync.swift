@@ -885,10 +885,14 @@ final class KeptSession: @unchecked Sendable {
 
     var isOpen: Bool { lock.withLock { !ended } }
 
+    private var shownName: String?
+    private var toldDirect: Bool?
+
     /// Whom the session is with, once known: the Inbox's "Connection" lines show it while it is open.
     func shown(as name: String) {
         guard !name.isEmpty, isOpen else { return }
-        Connections.shared.set(self, name: name, way: channel.conn.stream.wayName)
+        lock.withLock { shownName = name }
+        Connections.shared.set(self, name: name, way: channel.conn.stream.routeName)
         if !isOpen { Connections.shared.remove(self) }
     }
 
@@ -914,7 +918,18 @@ final class KeptSession: @unchecked Sendable {
                 guard self.isOpen else { return }
                 let now = Date()
                 if now.timeIntervalSince(self.channel.lastReceived) >= self.timing.lost { self.finish(bye: false); return }
-                if now.timeIntervalSince(self.channel.lastSent) >= self.timing.ping { self.send(["t": "ping"]) }
+                // How the session goes may have changed: the Inbox's row follows, and the side that knows says so.
+                let stream = self.channel.conn.stream
+                if let name = self.lock.withLock({ self.shownName }) {
+                    Connections.shared.set(self, name: name, way: stream.routeName)
+                    if !self.isOpen { Connections.shared.remove(self); return }
+                }
+                let turned: Bool = self.lock.withLock {
+                    guard stream.tellsRoute, let d = stream.direct, d != self.toldDirect else { return false }
+                    self.toldDirect = d
+                    return true
+                }
+                if turned || now.timeIntervalSince(self.channel.lastSent) >= self.timing.ping { self.send(["t": "ping"]) }
             }
         }
         lock.withLock { tasks = [reader, timers] }

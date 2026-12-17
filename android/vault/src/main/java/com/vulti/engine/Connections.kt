@@ -8,18 +8,19 @@ import java.util.concurrent.CopyOnWriteArrayList
  * connection goes. Memory only: what the Inbox's "Connection" lines show.
  */
 object Connections {
-    /** [way]: "Wi-Fi" (the local network), "tailcat" or "iroh". */
+    /** [way]: how it goes now ([FrameConnection.routeName]): "local", "direct" or "relay". The session says again when it changes. */
     data class Peer(val name: String, val way: String)
 
     private val open = java.util.IdentityHashMap<Any, Peer>()
     /** Told (any thread) whenever a session opens, ends or is named. */
     val listeners = CopyOnWriteArrayList<() -> Unit>()
 
-    /** One line a device, by name; a device reached two ways is said once, the local network first. */
+    /** One line a device, by name; a device reached two ways is said once: local before direct before relay. */
     fun now(): List<Peer> {
         val all = synchronized(open) { open.values.toList() }
         val byName = LinkedHashMap<String, Peer>()
-        for (p in all) if (byName[p.name] == null || p.way == "Wi-Fi") byName[p.name] = p
+        fun rank(way: String) = if (way == "local") 0 else if (way == "direct") 1 else 2
+        for (p in all) if (byName[p.name]?.let { rank(p.way) < rank(it.way) } != false) byName[p.name] = p
         return byName.values.sortedBy { it.name.lowercase() }
     }
 

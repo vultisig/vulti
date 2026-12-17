@@ -133,7 +133,7 @@ struct InboxSheet: View {
                         Image(systemName: "circle.fill").font(.system(size: 8)).foregroundStyle(Palette.primary)
                         Text(p.name).font(.headline).foregroundStyle(Palette.onSurface).lineLimit(1)
                         Spacer(minLength: 8)
-                        Text("Connected by \(p.way)").font(.callout).foregroundStyle(Palette.onSurfaceVariant)
+                        Text("Connected (\(p.way))").font(.callout).foregroundStyle(Palette.onSurfaceVariant)
                     }
                     .padding(.horizontal, 16).padding(.vertical, 12)
                     .accessibilityElement(children: .combine)

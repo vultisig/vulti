@@ -125,7 +125,7 @@ final class Link: @unchecked Sendable {
         onEnd = end
         let open = !ended
         lock.unlock()
-        if open { Connections.shared.set(self, name: peerName, way: channel.conn.stream.wayName) }
+        if open { Connections.shared.set(self, name: peerName, way: channel.conn.stream.routeName) }
         let reader = Task.detached { [weak self] in
             guard let self else { return }
             await self.readLoop()
@@ -430,6 +430,9 @@ final class Link: @unchecked Sendable {
             }
             // The side that knows how the link goes says so at once when it changes: a `ping` carries it.
             let stream = channel.conn.stream
+            // And the Inbox's row follows (nothing is told unless it changed).
+            Connections.shared.set(self, name: peerName, way: stream.routeName)
+            if !isOpen { Connections.shared.remove(self); return }
             let turned = !pausePings && stream.tellsRoute && stream.direct != nil && stream.direct != toldDirect
             if turned { toldDirect = stream.direct }
             if !pausePings, turned || now.timeIntervalSince(channel.lastSent) >= timing.ping {

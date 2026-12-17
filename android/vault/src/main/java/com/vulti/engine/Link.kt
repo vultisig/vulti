@@ -219,7 +219,7 @@ class Link internal constructor(
             // Step 6: initial sync, both directions at once.
             send(mapOf("t" to "summary", "summary" to vault.summary()))
             lastReceived = System.currentTimeMillis()
-            if (linked) Connections.set(this, peerName, way)
+            if (linked) Connections.set(this, peerName, route)
             pending.forEach { handle(it) }
             while (linked) {
                 val ev = events.poll(1, TimeUnit.SECONDS)
@@ -242,6 +242,7 @@ class Link internal constructor(
                 }
                 if (!linked) return
                 noteMoving()
+                Connections.set(this, peerName, route) // the Inbox's row follows; nothing is told unless it changed
                 route.let { r -> if (r != toldRoute) { val first = toldRoute == null; toldRoute = r; if (!first) listeners.forEach { it.onRoute(peerName) } } }
                 val now = System.currentTimeMillis()
                 // By arrival, not handling: frames queued behind a long reconcile are not silence.

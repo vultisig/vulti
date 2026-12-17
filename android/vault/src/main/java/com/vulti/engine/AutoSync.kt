@@ -787,9 +787,12 @@ class AutoSync(
         /** Blobs in and out ([BlobPipe]), for a session that carries them. */
         protected open val pipe: BlobPipe? = null
         /** Whom the session is with, once known: the Inbox's "Connection" lines show it while it is open. */
+        @Volatile private var shownName: String? = null
+        private var toldDirect: Boolean? = null
         protected fun shown(name: String) {
             if (!open) return
-            Connections.set(this, name, ch.conn.wayName)
+            shownName = name
+            Connections.set(this, name, ch.conn.routeName)
             if (!open) Connections.remove(this)
         }
 
@@ -831,7 +834,12 @@ class AutoSync(
                     if (!open) break
                     val now = System.currentTimeMillis()
                     if (now - maxOf(lastReceived, ch.lastReceived) >= config.deadMs) { lost = true; open = false; break }
-                    if (now - ch.lastSent >= config.pingMs) send(mapOf("t" to "ping"))
+                    // How the session goes may have changed: the Inbox's row follows, and the side that knows says so.
+                    shownName?.let { Connections.set(this, it, ch.conn.routeName) }
+                    val d = if (ch.conn.tellsRoute) ch.conn.direct else null
+                    val turned = d != null && d != toldDirect
+                    if (turned) toldDirect = d
+                    if (turned || now - ch.lastSent >= config.pingMs) send(mapOf("t" to "ping"))
                 }
             } catch (e: Exception) {
                 lost = true

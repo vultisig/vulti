@@ -652,9 +652,9 @@ Unlock: Add vault takes its place (Apple devices and Android).
     anything in either part: Unlock and Scan (the home screen's own).
   - **Connection**: one row for each device of the vault, and each person
     it shares with, that a session is open with right now: a dot, the
-    name, and "Connected by Wi-Fi" (anything on the local network), "by
-    tailcat" or "by iroh". A device reached two ways is one row, the local
-    network first. The rows follow the sessions while the Inbox is open.
+    name, and "Connected (local)", "(direct)" or "(relay)", as the link
+    status says it and following the session the same way. A device
+    reached two ways is one row: local before direct before relay. The rows follow the sessions while the Inbox is open.
     With none: "Not connected to another device." and "Devices connect
     when Vulti is open on both." Under the rows, "Last synced <time>."
     after a sync (Apple: an automatic sync while locked; Android: the

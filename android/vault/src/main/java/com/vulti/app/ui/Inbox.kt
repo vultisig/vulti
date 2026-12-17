@@ -108,7 +108,7 @@ internal fun InboxScreen(arrived: NewsList, waiting: UnsyncedList, connections: 
                         Spacer(Modifier.width(12.dp))
                         Text(p.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("Connected by ${p.way}", Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyMedium,
+                        Text("Connected (${p.way})", Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }

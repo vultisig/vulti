@@ -8,7 +8,8 @@ final class Connections: @unchecked Sendable {
 
     struct Peer: Equatable, Sendable {
         let name: String
-        /// "Wi-Fi" (the local network), "tailcat" or "iroh".
+        /// How it goes now (`ByteStream.routeName`): "local", "direct" or
+        /// "relay". The session says again when it changes.
         let way: String
     }
 
@@ -16,11 +17,12 @@ final class Connections: @unchecked Sendable {
     private var open: [ObjectIdentifier: Peer] = [:]
     private var watchers: [UUID: @Sendable () -> Void] = [:]
 
-    /// One line a device, by name; a device reached two ways is said once, the local network first.
+    /// One line a device, by name; a device reached two ways is said once: local before direct before relay.
     var now: [Peer] {
         let all = lock.withLock { Array(open.values) }
         var byName: [String: Peer] = [:]
-        for p in all where byName[p.name] == nil || p.way == "Wi-Fi" { byName[p.name] = p }
+        func rank(_ way: String) -> Int { way == "local" ? 0 : way == "direct" ? 1 : 2 }
+        for p in all where byName[p.name].map({ rank(p.way) < rank($0.way) }) ?? true { byName[p.name] = p }
         return byName.values.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
