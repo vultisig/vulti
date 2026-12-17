@@ -414,7 +414,9 @@ at the end); a two-device setup has two steps. The vault's devices come in
 id order, and in Add device the new device last. A step is done (a gold
 tick, the device's name and "Joined") once that device joins; the new
 device in Add device only once the key pieces are handed out ("Added";
-until then "Receiving its key pieces"). The first step not done is the one
+until then "Receiving its key pieces", and on the new device itself, while
+the vault's records come in more than one part, "Receiving the vault, part
+2 of 5"). The first step not done is the one
 under way: its number in a gold ring, "Waiting to join" and a small
 spinner; later steps are grey. Before it joins a device goes by its place
 ("Second device", "Third device") or "New device", so the lost device's

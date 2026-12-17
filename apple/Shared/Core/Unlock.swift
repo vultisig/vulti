@@ -477,6 +477,7 @@ enum EndUnlocked {
     static func sendLog(_ ch: SecureChannel, log: VaultLog) {
         guard let empty = try? VaultLog().summary(),
               let parts = try? log.deltaPartsFor(theirSummary: empty, maxBytes: UInt64(Wire.maxFrame / 2)) else { return }
-        for part in parts { try? ch.send(["t": "log", "delta": Wire.b64(part)]) }
+        // The bytes themselves: a raw frame carries them as they are, packed (a third of the base64 of the JSON).
+        for part in parts { try? ch.send(["t": "log", "delta": part, "of": parts.count]) }
     }
 }

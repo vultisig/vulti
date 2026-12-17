@@ -211,6 +211,10 @@ enum EmergencyTest {
         check(try decoyAdd.map(FailureText.describe) == "Could not add the device" && n1.slotFiles.isEmpty
               && p.load("family vault")!.share.epoch() == 2, "Add device from the decoy vault saves nothing")
         let id = try await addWithKey(p, survivor, n1)
+        // The key stands in for the other device: the new device counts two steps, itself last.
+        let steps = lastSteps.value ?? []
+        check(steps.count == 2 && steps.allSatisfy { $0.state == .done } && steps.last?.detail == "Added",
+              "with the key, the new device shows two steps and both end done (\(steps))")
         let added = try n1.load("family vault")!
         let phone = try p.load("family vault")!
         check(id == 1 && added.deviceId == 1 && phone.roster[1] == n1.pin && added.roster == phone.roster,
@@ -450,6 +454,7 @@ enum EmergencyTest {
             hooks.key = { shown.resolve($0) }
             let opened = Box<Reopened>()
             hooks.opened = { opened.value = $0 }
+            hooks.progress = { lastSteps.value = $0.steps }
             let v = try await AddDeviceGuest.join(qr: s.qr, name: s.vaultName, slot: f.slot, decoySlot: f.decoySlot,
                                                   store: newDevice.store, identity: newDevice.identity, locator: loc,
                                                   existing: f.vault, hooks: hooks)

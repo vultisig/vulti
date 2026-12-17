@@ -29,6 +29,14 @@ enum JoinStepsTest {
               "add device: joined but not yet given its key pieces is still under way")
         check(joinedNew.completed().steps[2] == S(title: "iPhone", detail: "Added", state: .done) && joinedNew.completed().stepsDone == 3,
               "add device: done once the key pieces are handed out")
+        // The new device while the vault's records arrive; with the key, two steps.
+        var receiving = joinedNew
+        receiving.received = .init(got: 2, of: 5)
+        check(receiving.steps[2].detail == "Receiving the vault, part 2 of 5" && receiving.completed() == joinedNew.completed(),
+              "add device: the new device counts the vault's parts, and the count goes when it is done")
+        let keyed = JoinProgress(joined: [3: "Pixel", 1: "Mac"], newcomer: 1, devices: 2, members: [1, 3])
+        check(keyed.steps.map(\.title) == ["Pixel", "Mac"] && keyed.stepsDone == 1,
+              "add device with the key: the host and the new device, no step for a device that never joins")
 
         // Export emergency key, Rename vault: every device of the vault, by the names it keeps, in id order.
         let run = JoinProgress(devices: 2, members: [1, 3], known: [1: "Mac", 3: "Pixel"]).with(3, "Pixel")

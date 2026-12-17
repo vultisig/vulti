@@ -966,9 +966,11 @@ the new device pins the session):
 7. Every device calls `reshareFinalize(id, public_shares, [h, s], dealings,
    shares)`; S,N→H `{"t":"ready","vault_key":...}`, which must equal the
    vault key.
-8. H→N `{"t":"log","delta":"<b64>"}`, zero or more: the vault's records,
+8. H→N `{"t":"log","delta":"<b64>","of":<how many parts>}`, zero or more: the vault's records,
    `VaultLog.deltaPartsFor(VaultLog().summary(), max)` of the host's saved
-   log, each part under half a frame. Then H→N
+   log, each part under half a frame (`delta` goes raw and packed to a
+   device that reads that, "Raw sealed frames"; `of` is for the new
+   device's step, and an older host sends none). Then H→N
    `{"t":"vault","vault":...,"decoy":...}` as in setup. N applies each part
    to an empty log (`apply(vault, part)`, which needs no unlock; a part that
    does not apply is left out, and the next link brings it), saves its new

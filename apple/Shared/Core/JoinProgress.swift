@@ -23,6 +23,15 @@ struct JoinProgress: Equatable, Sendable {
     /// run that needs all of them (Export emergency key, Rename vault).
     /// Never set in Add device, whose lost device's name is not shown.
     var known: [UInt8: String] = [:]
+    /// The new device, while the vault's records come in from the host:
+    /// how many of the parts have arrived. Nil from a host that sends no
+    /// count, and once the run is complete.
+    var received: Received?
+
+    struct Received: Equatable, Sendable {
+        var got: Int
+        var of: Int
+    }
 
     /// The steps of a run that needs every device of the vault: its
     /// devices, by the names it keeps.
@@ -69,6 +78,7 @@ struct JoinProgress: Equatable, Sendable {
     func completed() -> JoinProgress {
         var p = self
         p.complete = true
+        p.received = nil
         return p
     }
 
@@ -100,7 +110,10 @@ struct JoinProgress: Equatable, Sendable {
             let detail: String
             switch state {
             case .done: detail = isNew ? "Added" : "Joined"
-            case .now: detail = name != nil ? "Receiving its key pieces" : "Waiting to join"
+            case .now:
+                if name == nil { detail = "Waiting to join" }
+                else if isNew, let r = received { detail = "Receiving the vault, part \(r.got) of \(r.of)" }
+                else { detail = "Receiving its key pieces" }
             case .next: detail = ""
             }
             return Step(title: title, detail: detail, state: state)

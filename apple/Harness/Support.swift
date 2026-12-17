@@ -299,6 +299,8 @@ func openedView(_ o: Reopened?) -> OpenedView? {
 
 /// The last run's, host first, then the others in scan order; nil where it was left locked.
 let lastOpened = Box<[OpenedView?]>()
+/// The joining steps the new device showed last in `EmergencyTest.addWithKeyShown`.
+let lastSteps = Box<[JoinProgress.Step]>()
 
 /// A login in the main vault, on the Mac and the phone, for the sections that start from a bare setup.
 func seed() async throws {

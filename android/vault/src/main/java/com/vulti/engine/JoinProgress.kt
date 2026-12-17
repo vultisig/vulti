@@ -23,6 +23,12 @@ data class JoinProgress(
      * in Add device, whose lost device's name is not shown.
      */
     val known: Map<Int, String> = emptyMap(),
+    /**
+     * The new device, while the vault's records come in from the host: how
+     * many of the parts have arrived (got, of). Null from a host that sends
+     * no count, and once the run is complete.
+     */
+    val received: Pair<Int, Int>? = null,
 ) {
     /** A line is filled when both ends have joined, the new device's once the run is complete. */
     fun edge(a: Int, b: Int): Boolean {
@@ -36,7 +42,7 @@ data class JoinProgress(
 
     fun merging(names: Map<Int, String>) = copy(joined = joined + names)
 
-    fun completed() = copy(complete = true)
+    fun completed() = copy(complete = true, received = null)
 
     /** Every device taking part has joined: the rest of the run is under way. */
     fun allJoined(): JoinProgress = merging((members.ifEmpty { (1..devices).toList() }).filter { it !in joined }.associateWith { known[it] ?: roleName(it) })
@@ -69,7 +75,11 @@ data class JoinProgress(
             val title = name ?: known[id] ?: if (isNew) "New device" else places[minOf(i, 2)]
             val detail = when (state) {
                 Step.State.DONE -> if (isNew) "Added" else "Joined"
-                Step.State.NOW -> if (name != null) "Receiving its key pieces" else "Waiting to join"
+                Step.State.NOW -> when {
+                    name == null -> "Waiting to join"
+                    isNew && received != null -> "Receiving the vault, part ${received.first} of ${received.second}"
+                    else -> "Receiving its key pieces"
+                }
                 Step.State.NEXT -> ""
             }
             Step(title, detail, state)

@@ -132,6 +132,9 @@ fun runAll() {
         !JoinProgress(mapOf(1 to "a", 2 to "b", 3 to "c"), newcomer = 3).edge(1, 3) &&
         JoinProgress(mapOf(1 to "a", 2 to "b", 3 to "c"), newcomer = 3).edge(1, 2) && !JoinProgress(mapOf(1 to "a")).edge(1, 2),
         "join picture: received names cleaned; the new device's lines only when complete")
+    check(JoinProgress(mapOf(1 to "a", 2 to "b", 3 to "c"), newcomer = 3, received = 2 to 5).let {
+        it.steps()[2].detail == "Receiving the vault, part 2 of 5" && it.completed().received == null && it.completed().steps()[2].detail == "Added" },
+        "join steps: the new device counts the vault's parts, and the count goes when it is done")
     val mainA = a.stored("Main ")
     val mainB = b.stored("main")
     check(mainA != null && mainB != null && mainA.deviceId == 2 &&

@@ -404,7 +404,10 @@ enum AddDeviceGuest {
             if let existing, one || withKey || !Pin.same(roster[existing.deviceId], myIdentity)
                 || existing.roster.id(of: ch.session.peerIdentity()) != h { refused = true }
             let other = withKey ? keyId : thirdId(h, me)
-            join = join.merging(JoinProgress.parse(rosterMsg["names"]).filter { $0.key != me }).with(h, nil).with(other, nil)
+            join = join.merging(JoinProgress.parse(rosterMsg["names"]).filter { $0.key != me }).with(h, nil)
+            // With the key the run has two steps, the host and this device:
+            // the key stands in for the other device, which never joins.
+            if withKey { join.devices = 2; join.members = [h, me].sorted() } else { join = join.with(other, nil) }
             hooks.progress(join)
 
             // 4. Peer link to the other device that has the vault.
@@ -451,7 +454,18 @@ enum AddDeviceGuest {
             try ch.send(["t": "ready", "vault_key": Wire.b64(share.vaultPublicKey())])
 
             // 8. The vault: save it, then say so.
-            let vaultMsg = try await ch.next("vault")
+            // The vault's records come first, as `log` parts: counted as they arrive, for the steps.
+            var parts: [JSON] = []
+            var got = try await ch.next { $0.t == "log" || $0.t == "vault" }
+            while got.t == "log" {
+                parts.append(got)
+                if let of = (got["of"] as? NSNumber)?.intValue, of > 1, parts.count <= of {
+                    join.received = .init(got: parts.count, of: of)
+                    hooks.progress(join)
+                }
+                got = try await ch.next { $0.t == "log" || $0.t == "vault" }
+            }
+            let vaultMsg = got
             let vault = try Vault.fromBytes(bytes: try vaultMsg.bytes("vault"))
             let decoy = vaultMsg["decoy"] == nil ? nil : try Vault.fromBytes(bytes: try vaultMsg.bytes("decoy"))
             if let existing {
@@ -463,7 +477,6 @@ enum AddDeviceGuest {
                 guard try vault.unlockChallenge() == (try existing.vault.unlockChallenge()) else {
                     throw VaultNameError.alreadySetUp
                 }
-                _ = ch.drain("log")
                 try store.reshared(existing, share: share, roster: roster, pending: [])
                 guard var now = try store.load(existing.slot, name: existing.name) else { throw VaultNameError.missing }
                 now.decoySlot = existing.decoySlot
@@ -486,7 +499,7 @@ enum AddDeviceGuest {
             // The vault's records from the host, sent before `vault`: the vault opens here with its
             // passwords. Parts that do not apply are left out: the next link brings what is missing.
             let log = VaultLog()
-            for part in ch.drain("log") {
+            for part in parts {
                 guard let delta = try? part.bytes("delta") else { continue }
                 _ = try? log.apply(vault: vault, delta: delta)
             }

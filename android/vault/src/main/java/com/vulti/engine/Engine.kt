@@ -1151,7 +1151,8 @@ class Engine(
          */
         private fun sendLog(g: Guest, state: VaultState) {
             val parts = try { VaultLog.fromBytes(state.log).deltaPartsFor(VaultLog().summary(), (MAX_FRAME / 2).toULong()) } catch (_: Exception) { return }
-            for (part in parts) g.send(mapOf("t" to "log", "delta" to B64.encode(part)))
+            // The bytes themselves: a raw frame carries them as they are, packed (a third of the base64 of the JSON).
+            for (part in parts) g.send(mapOf("t" to "log", "delta" to part, "of" to parts.size))
         }
 
         /**
@@ -1213,6 +1214,8 @@ class Engine(
             var donePartial: ByteArray? = null
             /** Add device, the new device: the vault's records the host sent (`log` parts), to save with the vault. */
             val logParts = mutableListOf<ByteArray>()
+            /** A `log` part arrived: how many so far, of how many (only from a host that says). */
+            var onLogPart: (Int, Int) -> Unit = { _, _ -> }
             var peer: SecureSession? = null
             /** Relayed link-handshake messages (`m` objects) not yet consumed. */
             val peerInbox = ArrayDeque<JsonObject>()
@@ -1307,6 +1310,8 @@ class Engine(
                         // Add device: the vault's records, so the new device opens with its passwords.
                         if (role != Role.NEW_PHONE || vault != null) throw ProtocolException("unexpected log")
                         logParts += m.bytes("delta")
+                        val of = (m["of"] as? Number)?.toInt() ?: 0
+                        if (of > 1 && logParts.size <= of) onLogPart(logParts.size, of)
                     }
                     "add_commit" -> {
                         if (role != Role.SURVIVOR) throw ProtocolException("unexpected add_commit")
@@ -1691,8 +1696,12 @@ class Engine(
             // Two keys after a recovery in a two-device vault (the third id has no device).
             if (roster.values.map { Pins.deviceOf(it) }.toSet().size != roster.size) throw ProtocolException("roster keys are not distinct")
             val oldPublic = s.publicShares!!
-            join = join.merging(s.rosterNames - me).with(h, null).with(other, null)
+            join = join.merging(s.rosterNames - me).with(h, null)
+            // With the key the run has two steps, the host and this device: the key stands in for the other device, which never joins.
+            join = if (s.emergency) join.copy(devices = 2, members = listOf(h, me).sorted()) else join.with(other, null)
             listener.onJoin(join)
+            // The vault's records, counted as they arrive, for the steps.
+            s.onLogPart = { got, of -> join = join.copy(received = got to of); listener.onJoin(join) }
 
             // A one-device vault becomes a two-device vault (1, 2 and a new key), in this one step.
             val one = s.oneDevice

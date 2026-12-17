@@ -797,6 +797,9 @@ fun emergencyTest(net: LocalNet) {
     // ---- Add device with the emergency key: only b is left ----
     val n = Device("Pixel Replacement", net)
     val (step, aH, aN) = addWithKey(b, qr2, pass2, n, "main")
+    // The key stands in for the other device: the new device counts two steps, itself last.
+    check(n.joins.last().steps().let { st -> st.size == 2 && st.all { it.state == JoinProgress.Step.State.DONE } && st.last().detail == "Added" },
+        "add device with the key: the new device shows two steps and both end done (${n.joins.last().steps()})")
     check(step == 2 && aH == Outcome.AddedDevice(1) && aN == Outcome.AddedHere(1),
         "add device with the key: no first code, the new device takes the lower free id ($step / $aH / $aN)")
     val sN = n.stored("main")!!
