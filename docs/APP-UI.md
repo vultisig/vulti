@@ -1423,7 +1423,8 @@ title is its first line with words, without the marks. A note from before
 
 - Auto-lock: 1 / 5 (default) / 15 minutes.
 - **AutoFill**: **Safari and apps** (turn on Vulti in AutoFill & Passwords;
-  a click or tap opens those system settings, `ASSettingsHelper`).
+  its title in gold; a click or tap opens those system settings,
+  `ASSettingsHelper`).
   On the Mac also the browser extension, from inside the app with nothing to
   download (see "Browser extension (Mac)" below).
 - Password health: **Check for breached passwords** (see "Password health").

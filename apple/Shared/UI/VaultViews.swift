@@ -1760,10 +1760,11 @@ struct SettingsView: View {
                         Button {
                             ASSettingsHelper.openCredentialProviderAppSettings { _ in }
                         } label: {
+                            // Gold, as every link is, so it reads as one to click.
                             Label {
                                 SettingText(title: "Safari and apps",
-                                            detail: "Turn on Vulti in \(HelpTopic.autofillSettings).")
-                            } icon: { Image(systemName: "key.viewfinder") }
+                                            detail: "Turn on Vulti in \(HelpTopic.autofillSettings).", link: true)
+                            } icon: { Image(systemName: "key.viewfinder").foregroundStyle(Palette.primary) }
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -2042,9 +2043,11 @@ struct SshAgentSection: View {
 struct SettingText: View {
     let title: String
     let detail: String
+    /// A row that opens something: its title in gold.
+    var link = false
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title)
+            Text(title).foregroundStyle(link ? Palette.primary : Color.primary)
             Text(detail).font(.caption).foregroundStyle(.secondary)
         }
     }
