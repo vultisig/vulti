@@ -280,6 +280,41 @@ fn replacing_a_device_keeps_the_ssh_key_and_ends_the_old_share() {
     assert!(verifies(&key.public_key, &data, &signature));
     assert!(sign(&old[&2], &new[&3], &key.key_id, &data).is_err());
     assert!(sign(&new[&1], &old[&2], &key.key_id, &data).is_err());
+
+    // The new device 2 has a hardware key of its own. It and device 3 keep
+    // their new shares and sign locked; what the old device 2 kept, from
+    // before the change, signs with neither.
+    let keep = |share: &KeyShare| {
+        let k = vulti_core::quick::SoftwareDeviceKey::generate(&mut OsRng);
+        let public = k.public_key().unwrap().to_sec1_bytes().to_vec();
+        let sealed = share.ssh_sealed_share(public.clone()).unwrap();
+        ssh_open_share(Arc::new(HardwareKey(k)), public, sealed).unwrap()
+    };
+    let (stale, mac, phone) = (keep(&old[&2]), keep(&new[&2]), keep(&new[&3]));
+    assert_eq!((stale.epoch(), mac.epoch(), phone.epoch()), (0, 1, 1));
+    assert_eq!(mac.public_key(key.key_id.clone()).unwrap(), key.public_key);
+    let kept_sign = |asker: &SshShare, other: &SshShare| {
+        let session = asker.sign(key.key_id.clone())?;
+        let answer = other.cosign(
+            key.key_id.clone(),
+            data.clone(),
+            asker.device_id(),
+            session.commitment(),
+        )?;
+        session.finish(data.clone(), other.device_id(), answer)
+    };
+    assert!(verifies(
+        &key.public_key,
+        &data,
+        &kept_sign(&mac, &phone).unwrap()
+    ));
+    assert!(verifies(
+        &key.public_key,
+        &data,
+        &kept_sign(&phone, &mac).unwrap()
+    ));
+    assert!(kept_sign(&stale, &phone).is_err());
+    assert!(kept_sign(&phone, &stale).is_err());
 }
 
 #[test]
