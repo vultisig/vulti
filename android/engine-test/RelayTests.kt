@@ -140,6 +140,8 @@ fun relayTest(net: LocalNet) {
     check(unlockBoth(a, c, "relay") && eventually { c.vault!!.ready } && c.store.inboxLog == null,
         "relay: C unlocks with an inbox log that cannot be read, and it is gone")
     check(eventually { c.entries().any { it.host == "retry.example" } }, "relay: and the copy C carried is in the vault")
+    // A has it a moment after C: wait for it there too, not only on C.
+    check(eventually { a.vault!!.contents.entries.any { it.host == "retry.example" } }, "relay: and in A's vault, over the link")
     val retried = a.vault!!.contents.entries.first { it.host == "retry.example" }
     check(!holding.isNew(retried, holding.mine.toSet()) && RelayAsk(own, holding.seen, emptyList()).isNew(retried, emptySet()),
         "relay: once it is in the vault it is no change from another device for C, which showed it as unsynced")
