@@ -1456,7 +1456,8 @@ title is its first line with words, without the marks. A note from before
 - **On trial** (every app, in a build with iroh): a switch **Use iroh as well as tailcat**, on
   by default, a setting of the device read at launch, and under it one
   line each for iroh and tailcat with this device's counts ("iroh: first
-  14, also connected 2, too slow 0, failed 0"). Footer: "Between networks,
+  14, also connected 2, too slow 0, failed 0"; "failed" is a dial that
+  failed while the other way connected, never one neither got through). Footer: "Between networks,
   Vulti tries both and uses the first to connect. Close and open Vulti
   after changing this." (APP-PROTOCOL.md "Over iroh".)
 - This vault: its name, one row per device of the vault (its name, and

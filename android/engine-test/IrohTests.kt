@@ -91,11 +91,19 @@ fun irohTest() {
         val irohWins = nodeB.dial(Iroh.join(deadTc, vnA)!!, Tailcat.QR_PORT, 25_000)
         check(irohWins?.viaIroh == true, "iroh: tailcat down, the dial gets through over iroh (${System.currentTimeMillis() - t2} ms)")
         irohWins?.close()
+        // The loser is counted when it fails or when the grace ends, whichever is first.
+        fun lost(w: NetTrial.Way) = NetTrial.counted(w, NetTrial.Outcome.FAILED) + NetTrial.counted(w, NetTrial.Outcome.LATE)
+        check(eventually(Iroh.RACE_GRACE_MS + 3_000) { lost(NetTrial.Way.TAILCAT) == 1 } && lost(NetTrial.Way.IROH) == 0,
+            "iroh: and tailcat is counted as failed or too slow (${NetTrial.line(NetTrial.Way.TAILCAT)})")
         val t3 = System.currentTimeMillis()
         val tailcatWins = nodeB.dial(Iroh.join(tcA, deadVn)!!, Tailcat.QR_PORT, 25_000)
         check(tailcatWins != null && !tailcatWins.viaIroh, "iroh: iroh down, the dial gets through over tailcat (${System.currentTimeMillis() - t3} ms)")
         tailcatWins?.close()
+        check(eventually(Iroh.RACE_GRACE_MS + 3_000) { lost(NetTrial.Way.IROH) == 1 },
+            "iroh: and iroh is counted as failed or too slow (${NetTrial.line(NetTrial.Way.IROH)})")
+        val before = NetTrial.line(NetTrial.Way.IROH) + NetTrial.line(NetTrial.Way.TAILCAT)
         check(nodeB.dial(Iroh.join(deadTc, deadVn)!!, Tailcat.QR_PORT, 6_000) == null, "iroh: both down, the dial fails")
+        check(NetTrial.line(NetTrial.Way.IROH) + NetTrial.line(NetTrial.Way.TAILCAT) == before, "iroh: and nothing is counted, the device is away")
     }
     serving.close()
     held.forEach { it.close() }

@@ -185,13 +185,22 @@ enum IrohTest {
         check(irohWins?.stream.viaIroh == true,
               "tailcat down: the dial gets through over iroh (\(String(format: "%.2f", Date().timeIntervalSince(t1))) s)")
         irohWins?.close()
+        // The loser is counted when it fails or when the grace ends, whichever is first.
+        func lost(_ w: NetTrial.Way) -> Int { NetTrial.counted(w, .failed) + NetTrial.counted(w, .late) }
+        let lostTC = await eventually(Iroh.raceGrace + 2) { lost(.tailcat) == 1 }
+        check(lostTC && lost(.iroh) == 0, "and tailcat is counted as failed or too slow (\(NetTrial.line(.tailcat)))")
         let t2 = Date()
         let tailcatWins = try? await guest.dial(Iroh.join(tailcat: liveTC, iroh: deadVN)!, port: Tailcat.qrPort, timeout: Tailcat.qrDialTimeout)
         check(tailcatWins != nil && tailcatWins?.stream.viaIroh == false,
               "iroh down: the dial gets through over tailcat (\(String(format: "%.2f", Date().timeIntervalSince(t2))) s)")
         tailcatWins?.close()
+        let lostVN = await eventually(Iroh.raceGrace + 2) { lost(.iroh) == 1 }
+        check(lostVN, "and iroh is counted as failed or too slow (\(NetTrial.line(.iroh)))")
+        let before = NetTrial.line(.iroh) + NetTrial.line(.tailcat)
         let neither = try? await guest.dial(Iroh.join(tailcat: deadTC, iroh: deadVN)!, port: Tailcat.qrPort, timeout: 6)
         check(neither == nil, "both down: the dial fails")
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        check(NetTrial.line(.iroh) + NetTrial.line(.tailcat) == before, "and nothing is counted: the device is away")
     }
 
     // MARK: tailcat, iroh and both side by side

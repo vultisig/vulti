@@ -123,8 +123,11 @@ enum NetTrial {
     enum Way: String, CaseIterable { case tailcat, iroh }
     /// `first`: connected first. `also`: connected within the grace after
     /// the other. `late`: still not connected when the grace ended.
-    /// `failed`: its dial failed.
-    enum Outcome: String, CaseIterable { case first, also, late, failed }
+    /// `failed`: its dial failed in a race the other won. A dial neither
+    /// way got through (the other device is away) is not counted at all.
+    /// Kept under "lost": the "failed" of the first trial builds counted
+    /// those too.
+    enum Outcome: String, CaseIterable { case first, also, late, failed = "lost" }
 
     private static func key(_ way: Way, _ outcome: Outcome) -> String { "net.trial.\(way.rawValue).\(outcome.rawValue)" }
 
