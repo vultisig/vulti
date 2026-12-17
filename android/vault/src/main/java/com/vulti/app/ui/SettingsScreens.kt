@@ -283,48 +283,37 @@ private fun SharingRow(state: UiState, a: Actions) {
  */
 @Composable
 internal fun SharingPane(state: UiState, a: Actions) {
-    var removing by remember { mutableStateOf(if (state.openDialog == "remove-member") state.members.firstOrNull() else null) }
     val view = state.sharing
     Scaffold(topBar = { TopAppBar(title = { Text("Sharing") }, navigationIcon = { BackArrow(a) }) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             ShowShareCode(a)
             SectionHeader("Shared with")
-            MemberRows(state.members, state.memberDigests, open = { a.openSharingMember(it.id) }) { m -> removing = m }
+            MemberRows(state.members, state.memberDigests, open = { a.openSharingMember(it.id) })
             SectionHeader(if (state.members.any { it.own }) "What they get by default" else "What they get")
             ShareChoice(view, everything = { a.setShareEverything(it) }, kind = { k, on -> a.setShareKind(k, on) }, open = { a.openSharingKind(it) })
         }
-    }
-    removing?.let { m ->
-        AlertDialog(
-            onDismissRequest = { removing = null },
-            title = { Text("Stop sharing with ${m.name}?") },
-            text = { Text("Their device deletes what you shared next time it connects to an unlocked device of yours. Anything they copied or saved stays, files too, so change those passwords if it matters.") },
-            confirmButton = {
-                TextButton(onClick = { removing = null; a.removeMember(m.id) },
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Remove") }
-            },
-            dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } },
-        )
     }
 }
 
 /**
  * "What they get": Everything, and a row and a switch per kind (a row opens the kind's list; its
- * switch shares the whole kind, now and later). For the default or one member's own choice.
+ * switch shares the whole kind, now and later). For the default or one member's own choice;
+ * [locked]: a member on the default, its switches greyed out.
  */
 @Composable
-private fun ShareChoice(view: com.vulti.engine.Sharing.View, everything: (Boolean) -> Unit, kind: (String, Boolean) -> Unit, open: (String) -> Unit) {
+private fun ShareChoice(view: com.vulti.engine.Sharing.View, everything: (Boolean) -> Unit, kind: (String, Boolean) -> Unit, open: (String) -> Unit,
+                        locked: Boolean = false) {
     ListItem(
         headlineContent = { Text("Everything") },
-        trailingContent = { Switch(checked = view.everything, onCheckedChange = null) },
-        modifier = Modifier.selectable(selected = view.everything, role = Role.Switch) { everything(!view.everything) }.padding(horizontal = 8.dp),
+        trailingContent = { Switch(checked = view.everything, onCheckedChange = null, enabled = !locked) },
+        modifier = Modifier.selectable(selected = view.everything, enabled = !locked, role = Role.Switch) { everything(!view.everything) }.padding(horizontal = 8.dp),
     )
     view.rows.forEach { row ->
         ListItem(
             headlineContent = { Text(row.plural) },
             supportingContent = { Text(row.line) },
             trailingContent = {
-                Switch(checked = row.on, onCheckedChange = { kind(row.kind, it) },
+                Switch(checked = row.on, onCheckedChange = { kind(row.kind, it) }, enabled = !locked,
                     modifier = Modifier.semantics { contentDescription = "Share all ${row.plural}" })
             },
             modifier = Modifier.clickable { open(row.kind) }.padding(horizontal = 8.dp),
@@ -346,6 +335,7 @@ private fun ShareChoice(view: com.vulti.engine.Sharing.View, everything: (Boolea
 @Composable
 internal fun MemberSharePage(member: String, state: UiState, a: Actions) {
     val m = state.members.firstOrNull { it.id == member }
+    var removing by remember { mutableStateOf(state.openDialog == "remove-member") }
     Scaffold(topBar = { TopAppBar(title = { Text(m?.name ?: "Sharing") }, navigationIcon = { BackArrow(a) }) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             if (m == null) {
@@ -361,13 +351,30 @@ internal fun MemberSharePage(member: String, state: UiState, a: Actions) {
             )
             Text(memberLine(m, state.memberDigests[m.id] ?: "", ::ago), Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // On the default: what it gets now, greyed out.
             val view = state.memberSharing
-            if (m.own && view != null) {
+            if (view != null) {
                 SectionHeader("What ${m.name} gets")
                 ShareChoice(view, everything = { a.setMemberShareKind(member, null, it) }, kind = { k, on -> a.setMemberShareKind(member, k, on) },
-                    open = { a.openMemberKind(member, it) })
+                    open = { a.openMemberKind(member, it) }, locked = !m.own)
             }
+            ListItem(
+                headlineContent = { Text("Remove", color = MaterialTheme.colorScheme.error) },
+                modifier = Modifier.clickable(role = Role.Button) { removing = true }.padding(horizontal = 8.dp).padding(top = 16.dp),
+            )
         }
+    }
+    if (removing && m != null) {
+        AlertDialog(
+            onDismissRequest = { removing = false },
+            title = { Text("Stop sharing with ${m.name}?") },
+            text = { Text("Their device deletes what you shared next time it connects to an unlocked device of yours. Anything they copied or saved stays, files too, so change those passwords if it matters.") },
+            confirmButton = {
+                TextButton(onClick = { removing = false; a.removeMember(m.id); a.back() },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Remove") }
+            },
+            dismissButton = { TextButton(onClick = { removing = false }) { Text("Cancel") } },
+        )
     }
 }
 
@@ -387,6 +394,8 @@ internal fun SharingKindList(kind: String, state: UiState, a: Actions, member: S
     val row = view.rows.firstOrNull { it.kind == kind }
     val plural = row?.plural ?: ""
     val whole = row?.on == true
+    // A member on the default: greyed out.
+    val locked = member != null && state.members.firstOrNull { it.id == member }?.own != true
     val entries = remember(state.entries, view, kind) {
         state.entries.filter { view.kinds[it.id] == kind }
             .sortedWith(compareBy<Entry, String>(String.CASE_INSENSITIVE_ORDER) { shareTitle(it) }.thenBy { it.username.lowercase() })
@@ -396,7 +405,7 @@ internal fun SharingKindList(kind: String, state: UiState, a: Actions, member: S
             if (entries.isEmpty()) item {
                 Text("None yet", Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else if (whole) item {
+            } else if (whole && !locked) item {
                 Text("Turn off $plural to choose one by one", Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -405,8 +414,8 @@ internal fun SharingKindList(kind: String, state: UiState, a: Actions, member: S
                 ListItem(
                     headlineContent = { Text(shareTitle(e).ifEmpty { dash }) },
                     supportingContent = if (kind == "login" && e.username.isNotEmpty()) ({ Text(e.username) }) else null,
-                    trailingContent = { Switch(checked = shared, onCheckedChange = null, enabled = !whole) },
-                    modifier = Modifier.selectable(selected = shared, enabled = !whole, role = Role.Switch) {
+                    trailingContent = { Switch(checked = shared, onCheckedChange = null, enabled = !whole && !locked) },
+                    modifier = Modifier.selectable(selected = shared, enabled = !whole && !locked, role = Role.Switch) {
                         if (member != null) a.setMemberShared(member, e.id, !shared) else a.setShared(e.id, !shared)
                     }.padding(horizontal = 8.dp),
                 )
@@ -422,12 +431,11 @@ internal fun ago(ms: Long): String =
 
 /**
  * "Shared with": one row per phone or Mac account, its name and then
- * "Phone · Up to date · Last connected 2 hours ago". [remove]: Settings'
- * Remove on each row (null on the shared filter). Nobody: "Not shared with anyone yet".
+ * "Phone · Up to date · Last connected 2 hours ago". [open]: Settings',
+ * each row opens the member's page (where Remove is). Nobody: "Not shared with anyone yet".
  */
 @Composable
-internal fun MemberRows(members: List<SharedMember>, digests: Map<String, String>, open: ((SharedMember) -> Unit)? = null,
-                        remove: ((SharedMember) -> Unit)? = null) {
+internal fun MemberRows(members: List<SharedMember>, digests: Map<String, String>, open: ((SharedMember) -> Unit)? = null) {
     if (members.isEmpty()) {
         Text(NOT_SHARED_YET, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -437,10 +445,6 @@ internal fun MemberRows(members: List<SharedMember>, digests: Map<String, String
         ListItem(
             headlineContent = { Text(m.name) },
             supportingContent = { Text(memberLine(m, digests[m.id] ?: "", ::ago)) },
-            trailingContent = remove?.let { r -> {
-                TextButton(onClick = { r(m) },
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Remove") }
-            } },
             modifier = (if (open != null) Modifier.clickable { open(m) } else Modifier).padding(horizontal = 8.dp),
         )
     }

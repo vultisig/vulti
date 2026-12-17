@@ -6,6 +6,7 @@ package com.vulti.desktop.ui
 
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.filterToOne
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -280,15 +281,23 @@ class UiFlowTest {
             onNodeWithTag("member-m1").performClick()
             assertEquals(listOf("openSharingMember:m1"), fake.calls)
         }
-        uiTest(Fixtures.unlocked(screen = Screen.SharingMember("m1")), height = 2400) { fake ->
-            onNodeWithTag("sameAsEveryone").assertIsSelected().performClick()
-            onAllNodesWithTag("shareEverything").assertCountEquals(0)
-            assertEquals(listOf("setOwnChoice:m1:false"), fake.calls)
-        }
         val base = Fixtures.unlocked(screen = Screen.SharingMember("m1"))
+        // On the default: what it gets, greyed out; Remove is here, not on the pane's rows.
+        uiTest(base.copy(memberSharing = base.sharing), height = 2400) { fake ->
+            onNodeWithTag("shareEverything").assertIsNotEnabled()
+            onNodeWithTag("shareSwitch-file", useUnmergedTree = true).assertIsNotEnabled()
+            onNodeWithTag("sameAsEveryone").assertIsSelected().performClick()
+            onNodeWithTag("removeMember").performClick(); mainClock.advanceTimeBy(300)
+            onAllNodesWithText("Remove", useUnmergedTree = true).filterToOne(!hasAnyAncestor(hasTestTag("removeMember"))).performClick()
+            assertEquals(listOf("setOwnChoice:m1:false", "removeMember:m1", "back"), fake.calls)
+        }
+        uiTest(Fixtures.unlocked(screen = Screen.SharingPane), height = 2400) { _ ->
+            onAllNodesWithText("Remove").assertCountEquals(0)
+        }
         val own = base.copy(members = base.members.map { if (it.id == "m1") it.copy(own = true) else it }, memberSharing = base.sharing)
         uiTest(own, height = 2400) { fake ->
             onNodeWithTag("sameAsEveryone").assertIsNotSelected()
+            onNodeWithTag("shareEverything").assertIsEnabled()
             onNodeWithText("What Sam's phone (example) gets").assertExists()
             onNodeWithTag("shareSwitch-file", useUnmergedTree = true).performClick()
             onNodeWithTag("shareKind-login").performClick()

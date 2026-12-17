@@ -432,7 +432,7 @@ class DemoActivity : ComponentActivity(), Detached {
                 "settings-sharing" -> u.copy(screen = Screen.SharingPage)
                 "settings-sharing-none" -> sharing(u, demoShared(emptySet())).copy(screen = Screen.SharingPage, members = emptyList())
                 "settings-sharing-kind" -> u.copy(screen = Screen.SharingKind("login"))
-                "settings-remove-member" -> u.copy(screen = Screen.SharingPage, openDialog = "remove-member")
+                "settings-remove-member" -> u.copy(screen = Screen.SharingMember(u.members.first().id), openDialog = "remove-member")
                 "share-code" -> u.copy(screen = Screen.ShareCode(DEMO_SHARE_QR))
                 "share-code-nowifi" -> u.copy(screen = Screen.ShareCode(DEMO_SHARE_QR), onWifi = false)
                 "share-ask" -> u.copy(screen = Screen.ShareAsk("Pat's Pixel"))

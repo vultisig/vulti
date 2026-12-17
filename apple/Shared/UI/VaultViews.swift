@@ -2076,7 +2076,6 @@ struct SharedSwitch: View {
 struct SharingPane: View {
     @ObservedObject var model: AppModel
     let sharePhone: () -> Void
-    @State private var removing: SharedMember?
 
     var body: some View {
         let state = model.sharedState
@@ -2084,7 +2083,7 @@ struct SharingPane: View {
             Section {
                 Button("Show share code", action: sharePhone)
             }
-            Section("Shared with") { SharedWithRows(model: model, open: true) { removing = $0 } }
+            Section("Shared with") { SharedWithRows(model: model, open: true) }
             #if os(macOS)
             Section("Other accounts on this computer") {
                 // Those that have opened Vulti and do not get it yet.
@@ -2107,24 +2106,19 @@ struct SharingPane: View {
         .formStyle(.grouped)
         .navigationTitle("Sharing")
         .onAppear { model.refreshShareAccounts() }
-        .confirmationDialog(removing.map { "Stop sharing with \($0.name)?" } ?? "",
-                            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-                            titleVisibility: .visible, presenting: removing) { m in
-            Button("Remove", role: .destructive) { model.removeMember(m) }
-        } message: { _ in
-            Text("Their device deletes what you shared next time it connects to an unlocked device of yours. Anything they copied or saved stays, files too, so change those passwords if it matters.")
-        }
     }
 }
 
 /// One kind's list in the Sharing pane: every entry of the kind that can
 /// be shared, A to Z, each with its "Shared" switch. While the kind's own
-/// switch is on they all show on and disabled.
+/// switch is on they all show on and disabled; `locked` (a member on the
+/// default), all disabled.
 struct ShareKindList: View {
     @ObservedObject var model: AppModel
     let kind: ShareKind
     /// That member's own choice; nil: the default.
     var member: String? = nil
+    var locked = false
 
     var body: some View {
         let entries = model.shareRows(member: member).first { $0.id == kind.kind }?.entries ?? []
@@ -2141,10 +2135,10 @@ struct ShareKindList: View {
                             Text(EntryList.title(e))
                         }
                     }
-                    .disabled(whole)
+                    .disabled(whole || locked)
                 }
             } header: {
-                if whole && !entries.isEmpty { Text("Turn off \(kind.plural) to choose one by one").textCase(nil) }
+                if whole && !locked && !entries.isEmpty { Text("Turn off \(kind.plural) to choose one by one").textCase(nil) }
             }
         }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
         .formStyle(.grouped)
@@ -2153,13 +2147,12 @@ struct ShareKindList: View {
 }
 
 /// "Shared with" (docs/APP-UI.md "Sharing"): one row per person or device,
-/// from the vault, so every device of the owner shows the same. With
-/// `remove`, each row has Remove (Settings).
+/// from the vault, so every device of the owner shows the same. Remove is
+/// on the member's page.
 struct SharedWithRows: View {
     @ObservedObject var model: AppModel
     /// Each row opens that member's page (`MemberSharePage`): what it gets.
     var open = false
-    var remove: ((SharedMember) -> Void)?
 
     var body: some View {
         let members = model.sharedState.members
@@ -2175,7 +2168,6 @@ struct SharedWithRows: View {
                         text
                     }
                     Spacer()
-                    if let remove { Button("Remove", role: .destructive) { remove(m) }.vultiDestructive() }
                 }
             }
         }
@@ -2194,27 +2186,31 @@ struct SharedWithRows: View {
 
 /// "What they get" (docs/APP-UI.md "Sharing"): Everything, and a switch per
 /// kind with "<n> of <m> shared", each row opening that kind's list. For
-/// the default (`member` nil) or one member's own choice.
+/// the default (`member` nil) or one member's own choice. `locked`: a
+/// member on the default, shown greyed out.
 struct ShareChoiceSection: View {
     @ObservedObject var model: AppModel
     let member: String?
     var title = "What they get"
+    var locked = false
 
     var body: some View {
         let state = ShareOps.state(model.contents, member: member)
         Section {
             Toggle("Everything", isOn: Binding(get: { ShareOps.everything(state) },
                                                set: { model.setShareEverything($0, member: member) }))
+                .disabled(locked)
             ForEach(model.shareRows(member: member)) { row in
                 HStack {
                     NavigationLink {
-                        ShareKindList(model: model, kind: row.kind, member: member).vultiTheme()
+                        ShareKindList(model: model, kind: row.kind, member: member, locked: locked).vultiTheme()
                     } label: {
                         SettingText(title: row.kind.plural, detail: row.count)
                     }
                     Toggle(row.kind.plural, isOn: Binding(get: { ShareOps.isOn(state, kind: row.kind.kind) },
                                                           set: { model.setShareKind(row.kind.kind, $0, member: member) }))
                         .labelsHidden()
+                        .disabled(locked)
                 }
             }
         } header: {
@@ -2234,6 +2230,8 @@ struct ShareChoiceSection: View {
 struct MemberSharePage: View {
     @ObservedObject var model: AppModel
     let memberId: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var removing = false
 
     var body: some View {
         let m = model.sharedState.members.first { $0.id == memberId }
@@ -2247,13 +2245,25 @@ struct MemberSharePage: View {
                 } footer: {
                     Text(SharedWithRows.detail(m, digest: ShareOps.digest(model.contents, member: m.id)))
                 }
-                if m.own { ShareChoiceSection(model: model, member: m.id, title: "What \(m.name) gets") }
+                // On the default: what it gets now, greyed out.
+                ShareChoiceSection(model: model, member: m.id, title: "What \(m.name) gets", locked: !m.own)
+                Section {
+                    Button("Remove", role: .destructive) { removing = true }.vultiDestructive()
+                }
             } else {
                 Text("No longer shared with").foregroundStyle(.secondary)
             }
         }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
         .formStyle(.grouped)
         .navigationTitle(m?.name ?? "Sharing")
+        .confirmationDialog(m.map { "Stop sharing with \($0.name)?" } ?? "", isPresented: $removing, titleVisibility: .visible) {
+            Button("Remove", role: .destructive) {
+                if let m { model.removeMember(m) }
+                dismiss()
+            }
+        } message: {
+            Text("Their device deletes what you shared next time it connects to an unlocked device of yours. Anything they copied or saved stays, files too, so change those passwords if it matters.")
+        }
     }
 }
 
