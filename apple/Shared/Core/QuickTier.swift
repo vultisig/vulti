@@ -435,8 +435,20 @@ actor QuickTier {
     func unsynced(main: SharedContainer) async throws -> UnsyncedList {
         let grant = try await auth.authenticate(reason: "Show unsynced changes")
         defer { grant.invalidate() }
+        return unsynced(main: main, key: key.provider(grant), own: try key.publicKey())
+    }
+
+    /// The Inbox (docs/APP-UI.md "Inbox"): one user check for both lists,
+    /// what arrived from the other devices and what waits for the vault.
+    func inbox(main: SharedContainer) async throws -> InboxList {
+        let grant = try await auth.authenticate(reason: "Open your Inbox")
+        defer { grant.invalidate() }
         let k = key.provider(grant)
         let own = try key.publicKey()
+        return InboxList(arrived: news(main: main, key: k, own: own), waiting: unsynced(main: main, key: k, own: own))
+    }
+
+    private func unsynced(main: SharedContainer, key k: DeviceKeyProvider, own: Data) -> UnsyncedList {
         let mine = main.unsynced(key: k, ownKey: own)
         let theirs = main.member.unsynced(key: k, ownKey: own, shared: true, limit: UnsyncedChange.maxListed - mine.changes.count)
         return UnsyncedList(changes: mine.changes + theirs.changes, more: mine.more + theirs.more)
@@ -450,8 +462,10 @@ actor QuickTier {
     func news(main: SharedContainer) async throws -> NewsList {
         let grant = try await auth.authenticate(reason: "Show changes from your other devices")
         defer { grant.invalidate() }
-        let k = key.provider(grant)
-        let own = try key.publicKey()
+        return news(main: main, key: key.provider(grant), own: try key.publicKey())
+    }
+
+    private func news(main: SharedContainer, key k: DeviceKeyProvider, own: Data) -> NewsList {
         let listed = main.newsNotes().compactMap { try? openUnsyncedNote(key: k, ownKey: own, sealed: $0) }
         // With what the other devices used while locked, told by them: each login once, at its newest use.
         var told: [String: UnsyncedNote] = [:]
@@ -968,6 +982,15 @@ struct UnsyncedList: Identifiable, Equatable, Sendable {
     let changes: [UnsyncedChange]
     /// Further changes, not listed.
     let more: Int
+}
+
+/// The Inbox: what arrived from the other devices, and what waits here for the vault.
+struct InboxList: Identifiable, Equatable, Sendable {
+    let id = UUID()
+    let arrived: NewsList
+    let waiting: UnsyncedList
+
+    static let empty = InboxList(arrived: NewsList(changes: [], used: [], more: 0), waiting: UnsyncedList(changes: [], more: 0))
 }
 
 /// What the locked home's "changes from your other devices" shows.

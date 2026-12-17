@@ -49,6 +49,14 @@ fun relayTest(net: LocalNet) {
     val list = c.quick.news()
     check(list.changes.size == 1 && list.changes[0].kind == "add" && list.changes[0].username == "z",
         "relay: and lists the login added on A (${list.changes.map { "${it.site} ${it.what}" }})")
+    // The Inbox opens both lists under one approval, and says who is connected.
+    c.biometrics()
+    val (arrived, waiting) = c.quick.inbox()
+    check(arrived.changes.map { it.username } == listOf("z") && waiting.changes.isEmpty(),
+        "relay: the Inbox lists what arrived and what waits under one approval (${arrived.changes.size}, ${waiting.changes.size})")
+    check(throws<NotApprovedException> { c.quick.inbox() }, "relay: and needs a new approval the next time")
+    check(eventually { Connections.now().any { it.name == "Relay B" && it.way == "Wi-Fi" } },
+        "relay: the session between two locked phones shows as a connection, by name (${Connections.now()})")
 
     // ---- an older list never replaces a newer one; one for another `seen` is not taken ----
     val own = c.key.publicKey

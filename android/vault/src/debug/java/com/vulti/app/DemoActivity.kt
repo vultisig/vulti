@@ -100,7 +100,7 @@ class DemoActivity : ComponentActivity(), Detached {
             Screen.SharingPage -> { stack.addLast(Screen.VaultList); stack.addLast(Screen.SettingsPage) }
             is Screen.SharingKind -> { stack.addLast(Screen.VaultList); stack.addLast(Screen.SettingsPage); stack.addLast(Screen.SharingPage) }
             is Screen.ShareCode, is Screen.ShareAsk -> { stack.addLast(Screen.VaultList); stack.addLast(Screen.SettingsPage) }
-            is Screen.AddLocked, is Screen.AddItemLocked, is Screen.Unsynced -> stack.addLast(Screen.Home())
+            is Screen.AddLocked, is Screen.AddItemLocked, is Screen.Inbox -> stack.addLast(Screen.Home())
             else -> {}
         }
     }
@@ -132,7 +132,7 @@ class DemoActivity : ComponentActivity(), Detached {
             val found = fakeEntries().filter { it.host == q || it.host.endsWith(".$q") }
             show(if (found.isEmpty()) Screen.Home(notFound = q) else Screen.Home(found = Found(q, found.map { FoundLogin(it.host, it.username, it.password) })))
         }
-        override fun openUnsynced() = push(Screen.Unsynced(fakeUnsynced()))
+        override fun openInbox() = push(fakeInbox())
         override fun openAddLocked(site: String) { stack.clear(); stack.addLast(Screen.Home()); show(Screen.AddLocked(site)) }
         override fun openAddItemLocked(kind: String) { stack.clear(); stack.addLast(Screen.Home()); show(Screen.AddItemLocked(kind)) }
         override fun saveLockedItem(kind: String, title: String, fields: Map<String, String>, notes: String, error: (String) -> Unit,
@@ -372,7 +372,10 @@ class DemoActivity : ComponentActivity(), Detached {
                     FoundLogin("example.com", "sam.rivera@example.com", "Gz7!pQ2#vL9w"), FoundLogin("example.org", "work.account@example.com", "tide-lantern-41")))))
                 "home-none" -> home.copy(screen = Screen.Home(notFound = "shop"))
                 "home-unsynced" -> home.copy(unsynced = 3)
-                "unsynced" -> home.copy(unsynced = 3, sharedBy = "Sam's Pixel", screen = Screen.Unsynced(fakeUnsynced()))
+                "unsynced", "inbox" -> home.copy(unsynced = 3, news = 2, sharedBy = "Sam's Pixel", screen = fakeInbox(),
+                    connections = listOf(com.vulti.engine.Connections.Peer("Sam's iPhone", "Wi-Fi"), com.vulti.engine.Connections.Peer("Sam's Mac", "tailcat")),
+                    syncedAtMs = System.currentTimeMillis() - 4 * 60_000)
+                "inbox-empty" -> home.copy(screen = Screen.Inbox(com.vulti.engine.NewsList(emptyList(), emptyList(), 0), com.vulti.engine.UnsyncedList(emptyList(), 0), true))
                 "home-saved" -> home.copy(screen = Screen.Home(note = "Saved. Joins the vault at next unlock."))
                 "add-locked" -> home.copy(screen = Screen.AddLocked())
                 "add-locked-card" -> home.copy(screen = Screen.AddItemLocked("card"))
@@ -456,6 +459,14 @@ class DemoActivity : ComponentActivity(), Detached {
 }
 
 /** Unsynced changes for the demo: this phone's own and one for the owner of the shared logins. */
+private fun fakeInbox(): Screen.Inbox {
+    val now = System.currentTimeMillis()
+    return Screen.Inbox(com.vulti.engine.NewsList(listOf(
+        com.vulti.engine.UnsyncedChange("mail.example.com", "sam.rivera@example.com", "edit", now - 40 * 60_000, false),
+        com.vulti.engine.UnsyncedChange("travel.example", "sam", "add", now - 2 * 3_600_000, false),
+    ), listOf(com.vulti.engine.UnsyncedChange("news.example", "sam.rivera", "used", now - 20 * 60_000, false)), 0), fakeUnsynced(), true)
+}
+
 private fun fakeUnsynced(): com.vulti.engine.UnsyncedList {
     val now = System.currentTimeMillis()
     return com.vulti.engine.UnsyncedList(listOf(

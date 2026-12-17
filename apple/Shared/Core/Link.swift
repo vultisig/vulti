@@ -123,7 +123,9 @@ final class Link: @unchecked Sendable {
         onSynced = synced
         onFetch = fetch
         onEnd = end
+        let open = !ended
         lock.unlock()
+        if open { Connections.shared.set(self, name: peerName, way: channel.conn.stream.wayName) }
         let reader = Task.detached { [weak self] in
             guard let self else { return }
             await self.readLoop()
@@ -433,6 +435,7 @@ final class Link: @unchecked Sendable {
         lock.lock()
         guard !ended else { lock.unlock(); return }
         ended = true
+        Connections.shared.remove(self)
         let cb = onEnd
         let all = tasks
         if let codeToken { CodePieces.shared.unregister(codeToken) }

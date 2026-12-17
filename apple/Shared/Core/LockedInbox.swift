@@ -985,6 +985,7 @@ final class LockedInboxSync: @unchecked Sendable {
         let done = ((m["done"] as? [Any]) ?? []).prefix(SharedContainer.doneLimit).compactMap { ($0 as? String)?.lowercased() }
             .filter(SharedContainer.isItemHash)
         let from = DeviceNames.clean(m["name"] as? String) ?? ""
+        session.shown(as: from)
         // What the other side last saw (its hello's `key`, or the first of
         // an inbox's `keys`), the asks it carries, and the lists: one for
         // this device shows on its locked home.
@@ -1279,6 +1280,7 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
         // shared with one ("codeLogins"): the session stays open until each
         // is answered here or on another device, or 2 minutes pass.
         let session = KeptSession(channel: ch, timing: timing)
+        session.shown(as: name)
         let asks = CodeAsks.shared
         let asking = asks.registerOwner(member: member.id, send: { session.send($0) }, isOpen: { session.isOpen })
         let codes = main.codeLogins()

@@ -449,6 +449,11 @@ enum AutoSyncTest {
         check(!newsList.changes.contains { $0.site == "auto-inbox.example" } && !newsList.used.contains { $0.site == "auto-inbox.example" },
               "news: its own save is not in the list")
         check(android.auth.count == authBefore + 1, "news: one approval for the list")
+        // The Inbox opens the same list, and what waits here, under one user check.
+        let inbox = try await android.quick.inbox(main: android.store.main)
+        check(inbox.arrived.changes.map(\.site) == newsList.changes.map(\.site) && inbox.waiting.changes.count == android.store.unsyncedCount(),
+              "inbox: one check opens what arrived and what waits (\(inbox.arrived.changes.count), \(inbox.waiting.changes.count))")
+        check(android.auth.count == authBefore + 2, "inbox: one approval for both lists")
         authBefore = android.auth.count
         check(android.store.main.inboxItems().isEmpty, "the inbox items the host took are deleted")
         check(android.store.unsyncedCount() == 0 && UnsyncedTest.files(android.store.main, "note").isEmpty

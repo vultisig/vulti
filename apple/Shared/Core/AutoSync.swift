@@ -885,6 +885,13 @@ final class KeptSession: @unchecked Sendable {
 
     var isOpen: Bool { lock.withLock { !ended } }
 
+    /// Whom the session is with, once known: the Inbox's "Connection" lines show it while it is open.
+    func shown(as name: String) {
+        guard !name.isEmpty, isOpen else { return }
+        Connections.shared.set(self, name: name, way: channel.conn.stream.wayName)
+        if !isOpen { Connections.shared.remove(self) }
+    }
+
     /// `handle` gets every message but `ping` and `bye`; false ends the
     /// session. `end` is called once.
     func start(handle: @escaping @Sendable (JSON) async -> Bool, end: @escaping @Sendable () -> Void) {
@@ -929,6 +936,7 @@ final class KeptSession: @unchecked Sendable {
             onEnd = nil
             return (cb, tasks)
         }
+        Connections.shared.remove(self)
         guard cb != nil || !all.isEmpty else { return }
         if bye { try? channel.send(["t": "bye"]) }
         channel.closeSoon()
@@ -1497,6 +1505,7 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         let took = Box<Int>()
         took.value = (dh["batch"] as? NSNumber)?.intValue ?? 0
         let session = KeptSession(channel: ch, timing: timing)
+        session.shown(as: device.name(of: id))
         // Then the blobs the reconcile left missing, from the guest's blob
         // store, as on a link.
         let vault = device.session
@@ -1749,6 +1758,7 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         let held = min((sh["seq"] as? NSNumber)?.uint64Value ?? 0, VaultOps.now() + 3600)
         let session = KeptSession(channel: ch, timing: timing)
         guard let token = keep(session) else { ch.close(); return }
+        session.shown(as: member.name)
         let device = self.device, from = self.from
         /// `first`'s addresses, on the first message.
         let tcFirst = Box<Bool>()
@@ -2229,6 +2239,7 @@ final class AutoSyncGuest: @unchecked Sendable {
         try ch.send(hello)
         let session = KeptSession(channel: ch, timing: timing)
         guard let token = keep(session, host: ch.session.peerIdentity()) else { ch.close(); return }
+        session.shown(as: m.from)
         let asking = asks.registerMember(send: { session.send($0) }, isOpen: { session.isOpen })
         let delivered = Box<Bool>()
         let events = self.events

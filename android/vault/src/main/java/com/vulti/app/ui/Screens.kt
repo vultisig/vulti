@@ -178,7 +178,7 @@ fun VultiApp(
                     state.hasOwnVault, state.sharedUpdatedMs, state.unsynced, state.noVault, state.getting, state.news)
                 is Screen.CodeAsk -> CodeAskScreen(s, a)
                 is Screen.MemberAsk -> MemberAskScreen(s, a)
-                is Screen.Unsynced -> s.news?.let { NewsScreen(it, a) } ?: UnsyncedScreen(s.list, state.sharedBy, a)
+                is Screen.Inbox -> InboxScreen(s.arrived, s.waiting, state.connections, state.sharedBy, s.locked, state.syncedAtMs, a)
                 is Screen.AddLocked -> EntryForm(s, null, locked = true, s.site, s.username, s.password, a, scanTotp,
                     // Add on a device with its own vault and shared logins: where to save it.
                     saveToChoice = if (!s.edit && state.hasOwnVault) state.sharedBy else null)
@@ -361,7 +361,7 @@ internal fun Secondary(text: String, onClick: () -> Unit, modifier: Modifier = M
 
 /** A word in gold with no outline (the home screen's Scan and Unlock). */
 @Composable
-private fun Word(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null) {
+internal fun Word(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null) {
     val (press, shrink) = rememberPress()
     TextButton(onClick = onClick, interactionSource = press, modifier = shrink.then(modifier.heightIn(min = 48.dp).widthIn(min = 120.dp))) {
         if (icon != null) {
@@ -662,6 +662,8 @@ private fun LockedHome(s: Screen.Home, hasMain: Boolean, a: Actions,
         // Shared logins are not named here: Get just finds them. A phone whose
         // only logins are shared ones has Leave under each Get result.
         LockedHomeContent(s, hasMain, a, if (hasOwnVault) null else sharedBy, leaveOpen, updatedMs, unsynced, noVault, hasOwnVault, getting, news) { usingGet = it }
+        // The Inbox, top right: what arrived, what waits for the vault, and who is connected.
+        if (hasMain && !usingGet) InboxButton(unsynced + news.coerceAtLeast(0), a, Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(4.dp))
     }
 }
 
@@ -1411,24 +1413,24 @@ private fun UnlockButtons(note: String?, a: Actions, addVault: Boolean = false, 
 
 // -------------------------------------------------------- unsynced changes
 
-/** "2 changes from your other devices" (SPEC.md 6.26): under the unsynced label, in its gold; a tap lists them. */
+/** "2 changes from your other devices" (SPEC.md 6.26): under the unsynced label, in its gold; a tap opens the Inbox. */
 @Composable
 private fun NewsLabel(count: Int, a: Actions) {
-    TextButton(onClick = { a.openNews() }, colors = ButtonDefaults.textButtonColors(contentColor = reviewAmber)) {
+    TextButton(onClick = { a.openInbox() }, colors = ButtonDefaults.textButtonColors(contentColor = reviewAmber)) {
         Text(newsLabel(count), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
     }
 }
 
-/** "3 unsynced changes" above the Get field, only while there are some. A tap asks for the user check and opens the list. */
+/** "3 unsynced changes" above the Get field, only while there are some. A tap opens the Inbox. */
 @Composable
 private fun UnsyncedLabel(count: Int, a: Actions) {
-    TextButton(onClick = { a.openUnsynced() }, colors = ButtonDefaults.textButtonColors(contentColor = reviewAmber)) {
+    TextButton(onClick = { a.openInbox() }, colors = ButtonDefaults.textButtonColors(contentColor = reviewAmber)) {
         Text(unsyncedLabel(count), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
     }
 }
 
 /** How this phone's own unsynced changes sync, one short line each, in the order shown. */
-private fun unsyncedOwnLines(carried: Int = 0, of: Int = 0): List<String> = listOf(
+internal fun unsyncedOwnLines(carried: Int = 0, of: Int = 0): List<String> = listOf(
     when (carried) {
         0 -> "Saved on this phone while locked."
         of -> "Saved on other devices while locked. This phone holds them for your vault."
@@ -1439,72 +1441,14 @@ private fun unsyncedOwnLines(carried: Int = 0, of: Int = 0): List<String> = list
 )
 
 /** The same for saves to the logins [from] shares with this phone. */
-private fun unsyncedSharedLines(from: String): List<String> = listOf(
+internal fun unsyncedSharedLines(from: String): List<String> = listOf(
     "Saved for $from.",
     "Sent when $from's device is unlocked nearby, or scan $from's share code.",
 )
 
-/** The list behind the label: what was saved (never a password), then how it syncs. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun UnsyncedScreen(list: UnsyncedList, sharedBy: String?, a: Actions) {
-    val own = list.changes.filter { !it.shared }
-    val shared = list.changes.filter { it.shared }
-    Scaffold(topBar = { TopAppBar(title = { Text("Unsynced changes") }, navigationIcon = { BackArrow(a) }) }) { padding ->
-        Column(
-            Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).verticalScroll(rememberScrollState())
-                .padding(horizontal = Gutter).padding(bottom = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            if (own.isNotEmpty()) {
-                UnsyncedGroup(own, unsyncedOwnLines(own.count { it.carried }, own.size))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Word("Unlock", { a.startUnlock() })
-                    Word("Scan", { a.startScan() }, icon = Icons.QrScan)
-                }
-            }
-            if (shared.isNotEmpty()) {
-                UnsyncedGroup(shared, unsyncedSharedLines(sharedBy ?: "their owner"))
-                if (own.isEmpty()) Word("Scan", { a.startScan() }, icon = Icons.QrScan)
-            }
-            if (list.more > 0) Hint("and ${list.more} more")
-        }
-    }
-}
-
-/** The list behind "changes from your other devices": what changed there, what was used there (never a password), and the unlock. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun NewsScreen(list: com.vulti.engine.NewsList, a: Actions) {
-    Scaffold(topBar = { TopAppBar(title = { Text("From your other devices") }, navigationIcon = { BackArrow(a) }) }) { padding ->
-        Column(
-            Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).verticalScroll(rememberScrollState())
-                .padding(horizontal = Gutter).padding(bottom = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            if (list.changes.isNotEmpty()) {
-                Hint("Changed")
-                UnsyncedGroup(list.changes, emptyList(), quiet = true)
-                if (list.more > 0) Hint("and ${list.more} more")
-            } else if (list.more > 0) Hint(newsLabel(list.more))
-            if (list.used.isNotEmpty()) {
-                Hint("Used")
-                UnsyncedGroup(list.used, emptyList(), quiet = true)
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Hint("These are in your vault on the other devices.")
-                Hint("Unlock to have them here.")
-            }
-            Word("Unlock", { a.startUnlock() })
-        }
-    }
-}
-
 /** [quiet]: already in the vault, on another device: nothing waits, so no amber. */
 @Composable
-private fun UnsyncedGroup(changes: List<UnsyncedChange>, lines: List<String>, quiet: Boolean = false) {
+internal fun UnsyncedGroup(changes: List<UnsyncedChange>, lines: List<String>, quiet: Boolean = false) {
     Card(Modifier.fillMaxWidth().widthIn(max = 480.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
         changes.forEachIndexed { i, c ->

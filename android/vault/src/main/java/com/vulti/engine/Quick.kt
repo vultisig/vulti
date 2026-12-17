@@ -140,6 +140,20 @@ class QuickTier(
      */
     fun unsynced(): UnsyncedList {
         synchronized(this) { takeApproval() }
+        return unsyncedNow()
+    }
+
+    /**
+     * The Inbox (docs/APP-UI.md "Inbox"): what arrived from the other
+     * devices ([news]) and what waits here for the vault ([unsynced]), both
+     * under one approval.
+     */
+    fun inbox(): Pair<NewsList, UnsyncedList> {
+        synchronized(this) { takeApproval() }
+        return newsNow() to unsyncedNow()
+    }
+
+    private fun unsyncedNow(): UnsyncedList {
         val own = publicKey?.invoke() ?: return vaults.unsynced { null }
         val k = Limited(key, MAX_UNSYNCED_LISTED)
         return vaults.unsynced { sealed -> openUnsyncedNote(k, own, sealed) }
@@ -154,6 +168,10 @@ class QuickTier(
      */
     fun news(): NewsList {
         synchronized(this) { takeApproval() }
+        return newsNow()
+    }
+
+    private fun newsNow(): NewsList {
         val sealed = vaults.newsNotes()
         val own = publicKey?.invoke() ?: return NewsList(emptyList(), emptyList(), vaults.news())
         val mine = vaults.useNotes()

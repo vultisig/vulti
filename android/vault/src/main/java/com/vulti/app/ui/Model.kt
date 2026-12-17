@@ -51,6 +51,8 @@ data class UiState(
     val unsynced: Int = 0,
     /** Changes on the other devices this locked phone has not seen yet (SPEC.md 6.26): "2 changes from your other devices". */
     val news: Int = 0,
+    /** The devices and people a session is open with right now: the Inbox's "Connection" lines. */
+    val connections: List<com.vulti.engine.Connections.Peer> = emptyList(),
     /** A quick-store rebuild has run for over a second: the list shows a spinner. */
     val quickBuilding: Boolean = false,
     /** A locked Get is looking up (after the fingerprint): Get shows a spinner. */
@@ -191,10 +193,8 @@ interface Actions {
     /** Save from the locked item form: one user check, then into the main vault's inbox. */
     fun saveLockedItem(kind: String, title: String, fields: Map<String, String>, notes: String, error: (String) -> Unit,
                        photos: List<ScanPhoto> = emptyList()) {}
-    /** The locked home's "unsynced changes" label: one user check, then the list. */
-    fun openUnsynced() {}
-    /** The locked home's "changes from your other devices": one user check, then the list (none here: the unlock). */
-    fun openNews() {}
+    /** The tray, or either line of the locked home: the Inbox (one user check when it has a list to open). */
+    fun openInbox() {}
     /** Locked Edit of a Get result: username, password and notes, held for approval at the next unlock. */
     fun editLocked(login: FoundLogin)
     /** Edit on a secure note someone shared with this device: its form; Save goes to the owner. */

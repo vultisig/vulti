@@ -232,10 +232,11 @@ final class AppModel: ObservableObject {
     /// What those changes are, and what was used there: how many notes this device keeps for the list (no key).
     @Published private(set) var newsNotes = 0
     /// Records from the other devices wait here for the unlock (the inbox log), with no count or list for them.
-    /// The list behind "changes from your other devices", while its sheet is open. Memory only.
-    @Published var newsList: NewsList?
-    /// The list behind the label, while its sheet is open. Memory only.
-    @Published var unsyncedList: UnsyncedList?
+    /// The Inbox, while its sheet is open (docs/APP-UI.md "Inbox"). Memory only.
+    @Published var inboxList: InboxList?
+    /// The devices and people a session is open with right now (`Connections`).
+    @Published private(set) var connections: [Connections.Peer] = []
+    private var connectionsWatch: UUID?
     /// An Add form to show (prefilled).
     @Published var draft: AddDraft?
     @Published var error: String? {
@@ -1353,8 +1354,7 @@ final class AppModel: ObservableObject {
         twoDeviceVault = stored.isTwoDevice
         oneDeviceVault = stored.isOneDevice
         notice = nil
-        unsyncedList = nil
-        newsList = nil
+        inboxList = nil
         refreshUnsynced()
         lastActivity = Date()
         refresh()
@@ -1450,8 +1450,7 @@ final class AppModel: ObservableObject {
         cancelDraft()
         emergencyShare = nil
         openedWithEmergency = false
-        unsyncedList = nil
-        newsList = nil
+        inboxList = nil
         refreshUnsynced()
         keyUnsaved = false
         twoDeviceVault = false
@@ -1576,8 +1575,7 @@ final class AppModel: ObservableObject {
     func backgrounded() {
         if sshAsk != nil { answerSsh(.decline) }
         SshAsks.shared.endAllowances()
-        unsyncedList = nil
-        newsList = nil
+        inboxList = nil
         stopAutoSync()
         if midFlow { return }
         if device != nil { lock() }
@@ -1647,36 +1645,37 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// A tap on "changes from your other devices": one user check, then
-    /// the list. With no list here (the count came from an earlier version,
-    /// or records came with no list yet) there is nothing to open: the tap
-    /// does nothing, and never starts an unlock nobody asked for.
-    func showNews() {
-        guard let quick, newsNotes > 0 else { return }
-        guard newsList == nil else { return }
-        let main = store.main
-        Task {
-            do {
-                let list = try await quick.news(main: main)
-                // Only on the screen it was asked from.
-                if screen == .locked { newsList = list }
-            } catch is AuthCancelled {
-            } catch {
-                self.error = FailureText.describe(error)
+    /// What the tray counts: saves waiting for the vault, and changes that arrived from the other devices.
+    var inboxCount: Int { unsyncedCount + newsCount }
+
+    /// Keeps `connections` in step with the sessions open, from the first call on.
+    func watchConnections() {
+        guard connectionsWatch == nil else { return }
+        connectionsWatch = Connections.shared.watch { [weak self] in
+            Task { @MainActor in
+                let now = Connections.shared.now
+                if self?.connections != now { self?.connections = now }
             }
-            refreshUnsynced()
         }
+        connections = Connections.shared.now
     }
 
-    /// A tap on the label: one user check, then the list.
-    func showUnsynced() {
-        guard let quick, unsyncedList == nil else { return }
-        let main = store.main
+    /// A tap on the tray or on either line of the locked home: the Inbox.
+    /// One user check when there is a list to open; none to see only the connections.
+    func showInbox() {
+        guard inboxList == nil else { return }
+        watchConnections()
+        guard let quick, unsyncedCount > 0 || newsNotes > 0 else {
+            // A count with no list to open (records came before their list): said as a count.
+            inboxList = InboxList(arrived: NewsList(changes: [], used: [], more: newsCount), waiting: InboxList.empty.waiting)
+            return
+        }
+        let main = store.main, from = screen
         Task {
             do {
-                let list = try await quick.unsynced(main: main)
+                let list = try await quick.inbox(main: main)
                 // Only on the screen it was asked from.
-                if screen == .locked { unsyncedList = list }
+                if screen == from { inboxList = list }
             } catch is AuthCancelled {
             } catch {
                 self.error = FailureText.describe(error)

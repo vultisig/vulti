@@ -154,9 +154,9 @@ sealed class Screen {
      * saved here and has not joined its vault, and how it syncs. Not a data
      * class: the sites must never be logged.
      */
-    class Unsynced(val list: UnsyncedList,
-                   /** Instead: the list behind "changes from your other devices" (what changed there, what was used there). */
-                   val news: com.vulti.engine.NewsList? = null) : Screen() { override fun toString() = "Unsynced" }
+    class Inbox(val arrived: com.vulti.engine.NewsList, val waiting: UnsyncedList,
+                /** Opened from the locked home. */
+                val locked: Boolean) : Screen() { override fun toString() = "Inbox" }
     // Unlocked
     object VaultList : Screen()
     /** [note]: one line under a file's buttons ("No preview. Use Export"). */
@@ -3842,7 +3842,7 @@ class Controller private constructor(context: Context) {
             // The key goes with the screen, except while Save to Files' "save as" dialog is in front.
             is Screen.EmergencyKeyCode, is Screen.KeyPicture, is Screen.CheckKey, is Screen.CheckPassphrase, Screen.AddVault ->
                 if (inSystemDialog) inSystemDialog = false else home()
-            is Screen.Home, is Screen.Unsynced -> { stack.clear(); show(Screen.Home()) }
+            is Screen.Home, is Screen.Inbox -> { stack.clear(); show(Screen.Home()) }
             else -> {}
         }
     }
@@ -3872,43 +3872,38 @@ class Controller private constructor(context: Context) {
     /** "2 changes from your other devices" on the locked home: counted by an unlocked device of the vault. */
     @Volatile var newsCount = 0
 
-    /**
-     * A tap on "changes from your other devices": one user check, then the
-     * list. With no list here (an earlier version told the count), the unlock.
-     */
-    fun openNews() {
-        val u = ui ?: return
-        if (vault != null) return
-        // No list here (the count came from an earlier version, or records came with no list yet):
-        // nothing to open, so the tap does nothing, and never starts an unlock nobody asked for.
-        if (try { vaults.newsNotes().isEmpty() && vaults.newsUses().isEmpty() } catch (e: Exception) { true }) return
-        u.authenticate("Show changes from your other devices") { ok ->
-            if (!ok) return@authenticate
-            quick.approved()
-            io.execute {
-                try {
-                    val list = quick.news()
-                    onMain { if (screen is Screen.Home) push(Screen.Unsynced(UnsyncedList(emptyList(), 0), list)) }
-                } catch (e: Exception) {
-                    Log.w(TAG, "news: ${e::class.java.simpleName}")
-                }
-            }
-        }
+    init {
+        // A session opened, ended or was named: the Inbox's "Connection" lines follow.
+        com.vulti.engine.Connections.listeners.add { data() }
     }
 
-    /** A tap on the label: one user check, then the list. */
-    fun openUnsynced() {
+    /**
+     * A tap on the tray or on either line of the locked home: the Inbox
+     * (docs/APP-UI.md "Inbox"). One user check when there is a list to open;
+     * none to see only who is connected.
+     */
+    fun openInbox() {
         val u = ui ?: return
-        if (vault != null) return
-        u.authenticate("Show unsynced changes") { ok ->
+        val from = screen
+        if (from !is Screen.Home && from != Screen.VaultList) return
+        val locked = vault == null
+        val empty = UnsyncedList(emptyList(), 0)
+        val listed = locked && (unsyncedCount > 0 ||
+            try { vaults.newsNotes().isNotEmpty() || vaults.newsUses().isNotEmpty() } catch (e: Exception) { false })
+        if (!listed) {
+            // A count with no list to open (records came before their list) is said as a count.
+            push(Screen.Inbox(com.vulti.engine.NewsList(emptyList(), emptyList(), if (locked) newsCount.coerceAtLeast(0) else 0), empty, locked))
+            return
+        }
+        u.authenticate("Open your Inbox") { ok ->
             if (!ok) return@authenticate
             quick.approved()
             io.execute {
                 try {
-                    val list = quick.unsynced()
-                    onMain { if (screen is Screen.Home) push(Screen.Unsynced(list)) }
+                    val (arrived, waiting) = quick.inbox()
+                    onMain { if (screen === from) push(Screen.Inbox(arrived, waiting, locked)) }
                 } catch (e: Exception) {
-                    Log.w(TAG, "unsynced: ${e::class.java.simpleName}")
+                    Log.w(TAG, "inbox: ${e::class.java.simpleName}")
                 }
             }
         }

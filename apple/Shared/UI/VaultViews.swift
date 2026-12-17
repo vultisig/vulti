@@ -615,6 +615,8 @@ struct VaultList: View {
                         .accessibilityLabel("Show")
                     }
                     }
+                    // The Inbox: here, who is connected (nothing waits in an unlocked vault).
+                    InboxButton(model: model).vultiAction()
                     Button { settings = true } label: { Image(systemName: "gearshape") }
                         .vultiAction()
                         .accessibilityLabel("Settings")
@@ -650,6 +652,7 @@ struct VaultList: View {
             ItemForm(model: model, kind: k, editing: nil) { id in path = [id] }.vultiTheme()
         }
         .sheet(isPresented: $settings) { SettingsView(model: model).vultiTheme() }
+        .sheet(item: $model.inboxList) { InboxSheet(model: model, list: $0).vultiTheme() }
         .sheet(item: $naming) { FolderNameSheet(model: model, naming: $0).vultiTheme() }
         .confirmationDialog(deleteTitle, isPresented: Binding(get: { deletingFolder != nil },
                                                               set: { if !$0 { deletingFolder = nil } }),

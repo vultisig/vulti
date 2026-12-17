@@ -213,6 +213,7 @@ class Link internal constructor(
             // Step 6: initial sync, both directions at once.
             send(mapOf("t" to "summary", "summary" to vault.summary()))
             lastReceived = System.currentTimeMillis()
+            if (linked) Connections.set(this, peerName, way)
             pending.forEach { handle(it) }
             while (linked) {
                 val ev = events.poll(1, TimeUnit.SECONDS)
@@ -396,6 +397,7 @@ class Link internal constructor(
     private fun end(reason: String) {
         if (!linked) return
         linked = false
+        Connections.remove(this)
         endReason = reason
         SyncTrace.say { "link down: device $peerId after ${(System.currentTimeMillis() - startedAt) / 1000} s: ${reason.take(60)}" }
         vault.listeners.remove(vaultListener)

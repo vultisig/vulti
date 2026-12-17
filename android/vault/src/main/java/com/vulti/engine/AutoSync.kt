@@ -786,6 +786,12 @@ class AutoSync(
         protected open fun onTick() {}
         /** Blobs in and out ([BlobPipe]), for a session that carries them. */
         protected open val pipe: BlobPipe? = null
+        /** Whom the session is with, once known: the Inbox's "Connection" lines show it while it is open. */
+        protected fun shown(name: String) {
+            if (!open) return
+            Connections.set(this, name, ch.conn.wayName)
+            if (!open) Connections.remove(this)
+        }
 
         fun run() {
             var lastReceived = System.currentTimeMillis()
@@ -832,6 +838,7 @@ class AutoSync(
                 note("session: ${e::class.java.simpleName}")
             } finally {
                 open = false
+                Connections.remove(this)
                 codeSessions.remove(this)
                 // Answers and pieces queued before the session ended here (a decline just as a member's hold ends) still go.
                 val rest = ArrayList<Any>()
@@ -866,7 +873,9 @@ class AutoSync(
      * hashes the other side has (sent by it or to it), [doneSent] the done
      * hashes it has been told.
      */
-    private inner class Carrier(val pipe: BlobPipe) {
+    private inner class Carrier(val pipe: BlobPipe,
+                                /** Told the other side's name, once its message says it. */
+                                val named: (String) -> Unit = {}) {
         private val known = HashSet<String>()
         private val doneSent = HashSet<String>()
         /** The asks and lists last sent ([Vaults.relayFields]), and this device's own ask. */
@@ -888,6 +897,7 @@ class AutoSync(
             val blobs = strings(m["blobs"])
             saves.forEach { known.add(Vaults.itemHash(it)) }
             val from = (m["name"] as? String)?.trim()?.take(64)?.ifEmpty { null } ?: "another device"
+            named(from)
             val own = ownKey()
             // The keys first: this device's next saves are noted for them too.
             val keys = (m["keys"] as? List<*>).orEmpty().take(Vaults.MAX_PEERS + 1).mapNotNull { k ->
@@ -1607,7 +1617,7 @@ class AutoSync(
     private inner class LockedHost(ch: Channel, q: LinkedBlockingQueue<Any>) : Conn(ch, q) {
         override val ownDevices = true
         override val pipe = BlobPipe(::send, { vaults.blobs.read(it) }, { id, b -> vaults.blobs.write(id, b) })
-        private val carrier = Carrier(pipe)
+        private val carrier = Carrier(pipe) { shown(it) }
         private val records = lockedRecords(::send)
         private val boxes = lockedBoxes(::send) { rosterAndMe()?.second }
         private var greeted = false
@@ -1667,6 +1677,7 @@ class AutoSync(
             val key = try { m.bytes("key") } catch (_: Exception) { ByteArray(0) }
             if (m["member"] != member.id || !key.contentEquals(member.key)) { finish(mapOf("t" to "sync_none")); return }
             name = (m["name"] as? String)?.trim()?.take(64)?.ifEmpty { null } ?: "a member"
+            shown(name)
             val kept = try {
                 // `notes` beside `saves`: the member's notes for the owner's devices; the one for this device lists the save here.
                 vaults.keepMemberSaves(Vaults.memberSavesWithNotes(m["saves"], m["notes"]), member.id, ownKey()) { carriedNote(name) }
@@ -1735,6 +1746,7 @@ class AutoSync(
                     // Its quick key joins the main vault's peers: the share packages this device seals name it ([VaultSession.sealShare]).
                     try { if (vaults.isMain(session.vaultBytes)) vaults.rememberPeerKeys(listOf(k), ownKey()) } catch (_: Exception) {}
                     hello = m
+                    shown(peerName(state, gid))
                     serveHello()
                 }
                 "device_more" -> {
@@ -1937,6 +1949,7 @@ class AutoSync(
                 finish(mapOf("t" to "share_removed")); return
             }
             member = known
+            shown(known.name)
             // Not taken in (the vault locked, or its save failed): no package, so the member keeps its saves.
             try { session.takeIn(decodeAll(h["saves"]).filter { it.size <= MAX_SHARE_SAVE }, from = known.name, memberId = known.id) } catch (_: Exception) { finish(); return }
             sendShare(heldSeq(h))
@@ -2159,7 +2172,7 @@ class AutoSync(
     private inner class DeviceGuest(ch: Channel, q: LinkedBlockingQueue<Any>, val main: ByteArray, val myId: Int, val hostId: Int) : Conn(ch, q) {
         override val ownDevices = true
         override val pipe = BlobPipe(::send, { vaults.blobs.read(it) }, { id, b -> vaults.blobs.write(id, b) })
-        private val carrier = Carrier(pipe)
+        private val carrier = Carrier(pipe) { shown(it) }
         private val records = lockedRecords(::send)
         private val boxes = lockedBoxes(::send) { myId }
         private var sentIds: List<String>? = null
@@ -2345,6 +2358,7 @@ class AutoSync(
                 // A locked owner device keeps a copy; this device keeps its own until an unlocked one takes them.
                 // Holding an ask of ours, it stays open for the answer.
                 "share_held" -> {
+                    shown(m.from)
                     held = (msg["asks"] as? List<*>).orEmpty().filterIsInstance<String>().filter { myAskOpen(it) }
                     if (held.isEmpty()) finish()
                 }
@@ -2355,6 +2369,7 @@ class AutoSync(
                     listener.onNoLongerShared()
                 }
                 "share_package" -> {
+                    shown(m.from)
                     vaults.storeWaitingShare(msg.bytes("package"), number(msg["version"]), number(msg["seq"]))
                     sentIds?.let { vaults.removeInbox(it) }
                     sentIds = null

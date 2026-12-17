@@ -766,8 +766,18 @@ struct LockedHome: View {
         .animation(.smooth(duration: 0.25), value: model.unsyncedCount)
         .animation(.smooth(duration: 0.2), value: hidePlus)
         .padding()
-        .sheet(item: $model.unsyncedList) { UnsyncedSheet(model: model, list: $0).vultiTheme() }
-        .sheet(item: $model.newsList) { NewsSheet(model: model, list: $0).vultiTheme() }
+        // The Inbox, top right: what arrived, what waits for the vault, and who is connected.
+        .overlay(alignment: .topTrailing) {
+            if (model.hasMain || model.membership != nil) && !usingGet {
+                InboxButton(model: model)
+                    .foregroundStyle(Palette.onSurfaceVariant)
+                    .buttonStyle(.press)
+                    .padding(.top, 6)
+                    .padding(.trailing, 10)
+                    .transition(.opacity)
+            }
+        }
+        .sheet(item: $model.inboxList) { InboxSheet(model: model, list: $0).vultiTheme() }
         // A card, ID, Wi-Fi network, note or SSH key from +: the item form, saved into the inbox.
         .sheet(item: $addingItem) { k in
             ItemForm(model: model, kind: k, editing: nil, locked: true).vultiTheme()

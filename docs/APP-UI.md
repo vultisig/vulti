@@ -25,6 +25,7 @@ Everything below is on every platform except:
 | Passkeys | Windows, Linux; Android before 14 |
 | Share sheet | Mac, Windows, Linux |
 | Take Photo | Mac (Continuity Camera instead) |
+| Inbox (the tray, and its Connection lines) | Windows, Linux (the two lists open as their own screens) |
 | Agent access (an AI agent changes passwords) | iPhone, Android |
 | SSH agent, and **New key on this Mac** | everything but the Mac |
 | SSH keys two devices sign with: making one, and answering an ask | Android, Windows, Linux (not built yet) |
@@ -562,8 +563,10 @@ Unlock: Add vault takes its place (Apple devices and Android).
   when the app comes to the front, after a locked save, after every
   unlock, lock and share scan, and when automatic sync hands the saves
   over: the label goes by itself, with nothing done here. The daily
-  reminder counts the same saves (on an owner device). A tap asks for
-  one user check ("Show unsynced changes", the same check as Get) and then lists them, newest
+  reminder counts the same saves (on an owner device). A tap opens the
+  Inbox (below), which lists them under "Waiting for your vault" (Windows
+  and Linux: one user check, "Show unsynced changes", then a screen of
+  its own), newest
   first: the site, the username if any, "Added" / "Edited" / "Passkey
   added", and when; a dropped file shows its label, its file name and "File
   added". A copy this device carries for another locked device of the
@@ -588,9 +591,7 @@ Unlock: Add vault takes its place (Apple devices and Android).
   device is unlocked nearby, or scan <name>'s share code." (a Mac or desktop
   account, whose saves go through the shared folder: "<name> gets them at
   their next unlock."). Automatic sync has no switch, so the lines do not
-  change. The list is gone when the app goes to the background. Mac and
-  iPhone: a sheet with Done; Android, Windows and Linux: a screen with a
-  back arrow.
+  change. The list is gone when the app goes to the background.
 - **Changes from the other devices**: under the unsynced label, while
   locked, when an automatic sync has said how many entries the other
   devices added or changed since this device last saved its vault, and how
@@ -610,12 +611,14 @@ Unlock: Add vault takes its place (Apple devices and Android).
   that had the vault unlocked keeps the lists for the others after it
   locks, so the count and the list also come from a locked device
   (APP-PROTOCOL "Lists kept for the other devices"). Hidden while
-  Get lists results. A tap asks for one user check ("Show changes from
-  your other devices") and lists them, titled "From your other devices":
-  under "Changed", each change newest first as a row of the unsynced list
+  Get lists results. A tap opens the Inbox (below), which lists them
+  under "Arrived" (Windows and Linux: one user check, "Show changes from
+  your other devices", then a screen titled "From your other devices",
+  with "Changed" and "Used" above the two groups):
+  each change newest first as a row of the unsynced list
   (site, username, "Added" / "Edited" / "Passkey added" / "File added" /
   "Waiting for review", and when; quiet grey, since nothing waits), then
-  "and N more" for those counted and not listed; under "Used", the logins
+  "and N more" for those counted and not listed; under "Used there", the logins
   used on the other devices since this one last had the vault and not
   changed (site, username, "Used", when), without the ones used here while
   locked. A login used on another device while that device was locked is
@@ -623,11 +626,41 @@ Unlock: Add vault takes its place (Apple devices and Android).
   "Uses told by a locked device"). Never a password. Then "These are in your vault on the other
   devices." and "Unlock to have them here.", with Unlock. At most 30
   changes and 20 uses. With no list on the device (the count came from an
-  earlier version) the tap does nothing: it never starts the unlock and
-  shows no other screen. Mac and iPhone: a sheet
-  with Done; Android, Windows and Linux: a screen with a back arrow. The
+  earlier version) the Inbox says the count alone ("2 changes from your
+  other devices") and asks for no user check; on Windows and Linux the tap
+  does nothing. It never starts the unlock. The
   list is gone when the app goes to the background; the unlock saves the
   vault and the line and the list go.
+- **Inbox** (Mac, iPhone, Android): a tray at the top right of the locked
+  home (on a device with a vault of its own, or with logins shared with
+  it; hidden while Get is in use) and of the unlocked list, before
+  Settings. On the locked home it carries a number while something waits:
+  the unsynced changes plus the changes from the other devices. A tap on
+  it, or on either line above, opens the Inbox: one user check ("Open
+  your Inbox", the same check as Get) when there is a list to open, none
+  when there is nothing to list. Three parts, each under its heading:
+  - **Arrived**: what the other devices changed or used since this device
+    last had the vault, as described above. With nothing: "Nothing new
+    from your other devices." (unlocked: "Everything from your other
+    devices is in your vault.").
+  - **Waiting for your vault**: the unsynced changes, as described above,
+    with their lines. With nothing: "Nothing waiting. Saves made while
+    locked wait here until they are in your vault." While locked, with
+    anything in either part: Unlock and Scan (the home screen's own).
+  - **Connection**: one row for each device of the vault, and each person
+    it shares with, that a session is open with right now: a dot, the
+    name, and "Connected by Wi-Fi" (anything on the local network), "by
+    tailcat" or "by iroh". A device reached two ways is one row, the local
+    network first. The rows follow the sessions while the Inbox is open.
+    With none: "Not connected to another device." and "Devices connect
+    when Vulti is open on both." Under the rows, "Last synced <time>."
+    after a sync (Apple: an automatic sync while locked; Android: the
+    last change that came over a link). A locked device knows another
+    only by the name it says in the session, so a row can come a moment
+    after the session opens.
+  Mac and iPhone: a sheet with Done; Android: a screen with a back arrow.
+  It is gone when the app goes to the background, and at every lock and
+  unlock.
 - **Unlock** (host the QR for another device) and **Scan** (scan another
   device's QR, with the camera; a computer without one can take a picture
   or the clipboard). Mac, Windows and Linux: Unlock and Scan side by side,
