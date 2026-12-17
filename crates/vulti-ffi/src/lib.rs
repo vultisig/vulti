@@ -4147,7 +4147,11 @@ fn join_marks(ours: &mut BTreeMap<String, Mark>, theirs: &BTreeMap<String, Mark>
 
 /// The keys whose mark is on, sorted.
 fn marked_on(marks: &BTreeMap<String, Mark>) -> Vec<String> {
-    marks.iter().filter(|(_, m)| m.on).map(|(k, _)| k.clone()).collect()
+    marks
+        .iter()
+        .filter(|(_, m)| m.on)
+        .map(|(k, _)| k.clone())
+        .collect()
 }
 
 /// A member's own choice of what it gets, instead of the default
@@ -4307,7 +4311,10 @@ impl SharedNote {
             .map(|m| {
                 let prev = old.iter().find(|o| o.id == m.id);
                 // Its own choice, each part timed as the default's are.
-                let own = prev.map(|o| o.own.clone()).unwrap_or_default().changed_to(&m, at);
+                let own = prev
+                    .map(|o| o.own.clone())
+                    .unwrap_or_default()
+                    .changed_to(&m, at);
                 let mut new = MemberNote::from(m);
                 new.own = own;
                 // Unchanged: its old time. A new key or name is a change made
@@ -4584,7 +4591,12 @@ pub fn member_share(state: SharedState, member_id: String) -> SharedState {
         return state;
     };
     let (all, ids, kinds) = (m.own_all, m.own_ids.clone(), m.own_kinds.clone());
-    SharedState { all, ids, kinds, ..state }
+    SharedState {
+        all,
+        ids,
+        kinds,
+        ..state
+    }
 }
 
 /// `state` with member `member_id` given its own choice (`on`), starting as
@@ -4613,7 +4625,11 @@ pub fn share_own_choice(mut state: SharedState, member_id: String, on: bool) -> 
 /// had none. Unchanged when the member is not in `state`. Save it with
 /// `shared_entry`.
 #[uniffi::export]
-pub fn set_member_share(mut state: SharedState, member_id: String, share: SharedState) -> SharedState {
+pub fn set_member_share(
+    mut state: SharedState,
+    member_id: String,
+    share: SharedState,
+) -> SharedState {
     if let Some(m) = state.members.iter_mut().find(|m| m.id == member_id) {
         m.own = true;
         m.own_all = share.all;
@@ -4629,7 +4645,11 @@ pub fn set_member_share(mut state: SharedState, member_id: String, share: Shared
 /// `member_id` empty or not a member: the default. Unchanged state means
 /// nothing to save.
 #[uniffi::export]
-pub fn share_member_saves(mut state: SharedState, member_id: String, accepted: Vec<String>) -> SharedState {
+pub fn share_member_saves(
+    mut state: SharedState,
+    member_id: String,
+    accepted: Vec<String>,
+) -> SharedState {
     let add = |all: bool, ids: &mut Vec<String>| {
         if !all {
             for id in &accepted {
@@ -4639,7 +4659,11 @@ pub fn share_member_saves(mut state: SharedState, member_id: String, accepted: V
             }
         }
     };
-    match state.members.iter_mut().find(|m| m.id == member_id && m.own) {
+    match state
+        .members
+        .iter_mut()
+        .find(|m| m.id == member_id && m.own)
+    {
         Some(m) => add(m.own_all, &mut m.own_ids),
         None => add(state.all, &mut state.ids),
     }
