@@ -168,13 +168,16 @@ impl DeviceKeyProvider for HardwareKey {
     }
 }
 
+/// A device's hardware key, its public key, and its share of the root sealed to it.
+type KeptShare = (Arc<HardwareKey>, Vec<u8>, Vec<u8>);
+
 #[test]
 fn locked_devices_sign_with_their_kept_shares() {
     let shares = setup();
     let key = shares[&1].ssh_new_key().unwrap();
     let data = login(&key.public_key);
     // Each device keeps its share of the root sealed to its own hardware key.
-    let kept: BTreeMap<u8, (Arc<HardwareKey>, Vec<u8>, Vec<u8>)> = [1u8, 2]
+    let kept: BTreeMap<u8, KeptShare> = [1u8, 2]
         .into_iter()
         .map(|id| {
             let k = vulti_core::quick::SoftwareDeviceKey::generate(&mut OsRng);
