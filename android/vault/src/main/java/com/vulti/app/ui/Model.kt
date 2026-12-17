@@ -85,10 +85,12 @@ data class UiState(
      * and its own controls are disabled.
      */
     val sharing: com.vulti.engine.Sharing.View = com.vulti.engine.Sharing.View(emptyMap(), emptySet(), null),
+    /** On a member's page and its kind lists: what that member gets. */
+    val memberSharing: com.vulti.engine.Sharing.View? = null,
     /** "Shared with" (the shared filter and Settings), each with its `lastSeen` and `synced`. */
     val members: List<SharedMember> = emptyList(),
-    /** `sharedDigest` of what members get now: compared with each member's `synced` for its status. */
-    val sharedDigest: String = "",
+    /** `sharedDigest` of what each member gets now, by member id: compared with its `synced` for its status. */
+    val memberDigests: Map<String, String> = emptyMap(),
     /** This phone is a member: whose logins it holds ("with me", and Leave). */
     val sharedBy: String? = null,
     /** A member: when its owner's logins last came, by a scan or automatic sync (ms; 0 = not known): "Updated <time>". */
@@ -234,6 +236,16 @@ interface Actions {
     fun openSharing() {}
     /** The Sharing pane, a kind's row: that kind's list. */
     fun openSharingKind(kind: String) {}
+    /** A member's page, a kind's row: that kind's list in its own choice. */
+    fun openMemberKind(member: String, kind: String) {}
+    /** "Shared with", a member's row: its page. */
+    fun openSharingMember(member: String) {}
+    /** A member's page: "Same as everyone else" ([same]), or its own choice. */
+    fun setOwnChoice(member: String, same: Boolean) {}
+    /** A member's page: a kind's switch (null [kind]: Everything), in its own choice. */
+    fun setMemberShareKind(member: String, kind: String?, on: Boolean) {}
+    /** A member's kind list: an entry's switch, in its own choice. */
+    fun setMemberShared(member: String, id: String, on: Boolean) {}
     /** Settings, Activity. */
     fun openActivity() {}
     /** Settings, Backup and export. */
@@ -503,7 +515,7 @@ const val NOT_SHARED_YET = "Not shared with anyone yet"
  * 2 hours ago". [ago] words a time in ms ("2 hours ago").
  */
 fun memberLine(m: SharedMember, digest: String, ago: (Long) -> String): String =
-    (if (m.kind == "mac") "Account here" else "Device") + " · " + ShareStatus.of(m, digest).label + " · " +
+    (if (m.kind == "mac") "Account here" else "Device") + (if (m.own) " · Own choice" else "") + " · " + ShareStatus.of(m, digest).label + " · " +
         if (m.lastSeen == 0uL) "Never connected" else "Last connected " + ago(m.lastSeen.toLong() * 1000)
 
 /** One row of Settings, Activity: what happened ([activityLine]), on which device, when. */

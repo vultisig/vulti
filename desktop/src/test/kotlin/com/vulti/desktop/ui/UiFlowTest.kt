@@ -273,6 +273,33 @@ class UiFlowTest {
         }
     }
 
+    /** A member's row opens its page: Same as everyone else on, nothing more; off, its own "What <name> gets". */
+    @Test
+    fun aMemberGetsTheDefaultOrItsOwnChoice() {
+        uiTest(Fixtures.unlocked(screen = Screen.SharingPane), height = 2400) { fake ->
+            onNodeWithTag("member-m1").performClick()
+            assertEquals(listOf("openSharingMember:m1"), fake.calls)
+        }
+        uiTest(Fixtures.unlocked(screen = Screen.SharingMember("m1")), height = 2400) { fake ->
+            onNodeWithTag("sameAsEveryone").assertIsSelected().performClick()
+            onAllNodesWithTag("shareEverything").assertCountEquals(0)
+            assertEquals(listOf("setOwnChoice:m1:false"), fake.calls)
+        }
+        val base = Fixtures.unlocked(screen = Screen.SharingMember("m1"))
+        val own = base.copy(members = base.members.map { if (it.id == "m1") it.copy(own = true) else it }, memberSharing = base.sharing)
+        uiTest(own, height = 2400) { fake ->
+            onNodeWithTag("sameAsEveryone").assertIsNotSelected()
+            onNodeWithText("What Sam's phone (example) gets").assertExists()
+            onNodeWithTag("shareSwitch-file", useUnmergedTree = true).performClick()
+            onNodeWithTag("shareKind-login").performClick()
+            assertEquals(listOf("setMemberShareKind:m1:file:true", "openMemberKind:m1:login"), fake.calls)
+        }
+        uiTest(own.copy(screen = Screen.SharingPane), height = 2400) { _ ->
+            onNodeWithText("What they get by default").assertExists()
+            onNodeWithTag("member-m1").assert(hasText("Own choice", substring = true))
+        }
+    }
+
     /** A kind's list: a switch per entry, the entry's own "Shared"; all on and disabled while the kind is on. */
     @Test
     fun sharingKindList() {

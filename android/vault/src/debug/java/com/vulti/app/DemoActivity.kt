@@ -329,7 +329,7 @@ class DemoActivity : ComponentActivity(), Detached {
             linkedTo = "Sam's MacBook Air", syncedAtMs = System.currentTimeMillis() - 4 * 60_000,
             hasMain = true, vaultName = "main", keyStorage = "StrongBox",
             decoyIds = setOf("e4", "e12"),
-            members = fakeMembers(), sharedDigest = DEMO_DIGEST,
+            members = fakeMembers(), memberDigests = fakeMembers().associate { it.id to DEMO_DIGEST },
         ).let { sharing(it, demoShared()) }
 
         fun demoState(name: String): UiState {

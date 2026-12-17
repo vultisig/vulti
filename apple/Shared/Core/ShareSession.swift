@@ -86,7 +86,7 @@ enum ShareHost {
                       Pin.same(m.identity, peer), m.key == key || ShareOps.isDeviceKey(key) {
                 let saves = ((hello["saves"] as? [Any]) ?? []).prefix(ShareOps.maxSaves)
                     .compactMap { ($0 as? String).flatMap { Data(base64Encoded: $0) } }
-                try await device.takeIn(saves, from: m.name)
+                try await device.takeIn(saves, from: m.name, memberId: m.id)
                 // The same device with a new quick key (Android moved it out of
                 // StrongBox): the package is sealed to the new one.
                 member = m.key == key ? m : (try await device.updateMemberKey(m.id, key) ?? m)
@@ -104,7 +104,7 @@ enum ShareHost {
             // while unlocked; anything else gets `blob_none`.
             let moved = Box<Date>(), asked = Box<Int>(), answered = Box<Int>()
             let shownName = member.name
-            let pieces = BlobPieces(channel: ch, read: { device.sharedBlob($0) }, store: { _, _ in }, sent: { done in
+            let pieces = BlobPieces(channel: ch, read: { device.sharedBlob($0, member: member.id) }, store: { _, _ in }, sent: { done in
                 moved.value = Date()
                 guard done else { return }
                 let n = (answered.value ?? 0) + 1

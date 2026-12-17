@@ -364,6 +364,27 @@ enum ShareTest {
         check(upd.asked == nil && !again.joined && m1.store.member.membership()!.seq > m1Ship!.seq,
               "a member's scan: no question, \"Updated\", a newer package")
         check(try await found(m1, "share-b.example").map(\.username) == ["ben"], "the member now Gets it")
+
+        // One member's own choice (Same as everyone else off): starts as the default, then its own.
+        try await owner.setOwnChoice(m1Member.id, true)
+        try await owner.setShared(eb.id, false, member: m1Member.id)
+        let ownContents = await owner.session.contents
+        check(ShareOps.state(ownContents).members.first?.own == true
+              && ShareOps.logins(ownContents).contains { $0.id == eb.id }
+              && !ShareOps.logins(ownContents, member: m1Member.id).contains { $0.id == eb.id }
+              && ShareOps.digest(ownContents, member: m1Member.id) != ShareOps.digest(ownContents),
+              "own: taken out of the member's own choice only: the default keeps it, the member has its own digest")
+        let ownScan = try await scan(owner, identity: mac.identity, m1)
+        guard case .success(.updated) = ownScan.guest else { check(false, "own: the member's scan updates (\(ownScan.guest))"); return }
+        let ownB = try await found(m1, "share-b.example"), ownA = try await found(m1, "share-a.example")
+        check(ownB.isEmpty && ownA.map(\.password) == ["a-pw"],
+              "own: after its scan the member no longer Gets it, and still Gets the rest")
+        let ownAfter = await owner.session.contents
+        check(ShareOps.state(ownAfter).members.first?.synced == ShareOps.digest(ownAfter, member: m1Member.id),
+              "own: up to date against its own choice")
+        try await owner.setOwnChoice(m1Member.id, false)
+        _ = try await scan(owner, identity: mac.identity, m1)
+        check(try await found(m1, "share-b.example").map(\.username) == ["ben"], "own: Same as everyone else on again: it Gets it again")
         let updContents = await owner.session.contents
         let updated = ShareOps.state(updContents).members.first!
         check(updated.synced == ShareOps.digest(updContents) && updated.lastSeen >= waiting.lastSeen,

@@ -4283,6 +4283,102 @@ struct Mark {
     at: u64,
 }
 
+/// `marks` made to say `want` is on and nothing else is, each change timed `at`.
+fn set_marks(marks: &mut BTreeMap<String, Mark>, want: &[String], at: u64) {
+    for (key, mark) in marks.iter_mut() {
+        if mark.on && !want.contains(key) {
+            *mark = Mark { on: false, at };
+        }
+    }
+    for key in want {
+        if !marks.get(key).is_some_and(|m| m.on) {
+            marks.insert(key.clone(), Mark { on: true, at });
+        }
+    }
+}
+
+/// For each key the later mark, whichever side it is on. A tie goes to off.
+fn join_marks(ours: &mut BTreeMap<String, Mark>, theirs: &BTreeMap<String, Mark>) {
+    for (key, t) in theirs {
+        let o = ours.entry(key.clone()).or_insert(*t);
+        if (t.at, !t.on) > (o.at, !o.on) {
+            *o = *t;
+        }
+    }
+}
+
+/// The keys whose mark is on, sorted.
+fn marked_on(marks: &BTreeMap<String, Mark>) -> Vec<String> {
+    marks.iter().filter(|(_, m)| m.on).map(|(k, _)| k.clone()).collect()
+}
+
+/// A member's own choice of what it gets, instead of the default
+/// (`SharedMember.own`). Every part carries the time it last changed, as the
+/// default's do, so two of the owner's devices' changes merge. The choice
+/// is kept while `on` is off, so switching it back on finds it as it was
+/// left only if nothing else changed it; the apps copy the default in
+/// (`share_own_choice`). Left out of the record while empty, so a member
+/// that never had one is written as before.
+#[derive(Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct OwnNote {
+    #[serde(default)]
+    on: bool,
+    #[serde(default)]
+    on_at: u64,
+    #[serde(default)]
+    all: bool,
+    #[serde(default)]
+    all_at: u64,
+    #[serde(default)]
+    marks: BTreeMap<String, Mark>,
+    #[serde(default)]
+    kinds: BTreeMap<String, Mark>,
+}
+
+impl OwnNote {
+    fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    fn latest(&self) -> u64 {
+        self.marks
+            .values()
+            .chain(self.kinds.values())
+            .map(|m| m.at)
+            .fold(self.on_at.max(self.all_at), u64::max)
+    }
+
+    /// `self` with what `m`'s own fields changed, each change timed `at`.
+    fn changed_to(mut self, m: &SharedMember, at: u64) -> Self {
+        if m.own != self.on {
+            self.on = m.own;
+            self.on_at = at;
+        }
+        if m.own_all != self.all {
+            self.all = m.own_all;
+            self.all_at = at;
+        }
+        set_marks(&mut self.marks, &m.own_ids, at);
+        set_marks(&mut self.kinds, &m.own_kinds, at);
+        self
+    }
+
+    /// Part by part, the later change. Ties go to not shared (and to no own choice).
+    fn join(mut self, other: &Self) -> Self {
+        if (other.on_at, !other.on) > (self.on_at, !self.on) {
+            self.on = other.on;
+            self.on_at = other.on_at;
+        }
+        if (other.all_at, !other.all) > (self.all_at, !self.all) {
+            self.all = other.all;
+            self.all_at = other.all_at;
+        }
+        join_marks(&mut self.marks, &other.marks);
+        join_marks(&mut self.kinds, &other.kinds);
+        self
+    }
+}
+
 impl SharedNote {
     /// The note of a sharing record; `None` if it does not parse. A record
     /// from before the parts were timed reads as all of them at time 0.
@@ -4332,7 +4428,7 @@ impl SharedNote {
     fn latest(&self) -> u64 {
         let marks = self.marks.values().chain(self.kinds.values()).map(|m| m.at);
         let gone = self.gone.values().copied();
-        let members = self.members.iter().map(|m| m.at);
+        let members = self.members.iter().map(|m| m.at.max(m.own.latest()));
         marks
             .chain(gone)
             .chain(members)
@@ -4360,16 +4456,7 @@ impl SharedNote {
             }
         }
         self.ids = state.ids;
-        for (kind, mark) in self.kinds.iter_mut() {
-            if mark.on && !state.kinds.contains(kind) {
-                *mark = Mark { on: false, at };
-            }
-        }
-        for kind in &state.kinds {
-            if !self.kinds.get(kind).is_some_and(|m| m.on) {
-                self.kinds.insert(kind.clone(), Mark { on: true, at });
-            }
-        }
+        set_marks(&mut self.kinds, &state.kinds, at);
         let old = std::mem::take(&mut self.members);
         for m in &old {
             if !state.members.iter().any(|n| n.id == m.id) {
@@ -4380,10 +4467,14 @@ impl SharedNote {
             .members
             .into_iter()
             .map(|m| {
+                let prev = old.iter().find(|o| o.id == m.id);
+                // Its own choice, each part timed as the default's are.
+                let own = prev.map(|o| o.own.clone()).unwrap_or_default().changed_to(&m, at);
                 let mut new = MemberNote::from(m);
+                new.own = own;
                 // Unchanged: its old time. A new key or name is a change made
                 // now, so it wins over another device's copy of the member.
-                new.at = match old.iter().find(|o| o.id == new.id) {
+                new.at = match prev {
                     Some(o) if o.key == new.key && o.name == new.name => o.at,
                     _ => at,
                 };
@@ -4404,18 +4495,8 @@ impl SharedNote {
             self.codes_off = other.codes_off;
             self.codes_at = other.codes_at;
         }
-        for (id, theirs) in &other.marks {
-            let ours = self.marks.entry(id.clone()).or_insert(*theirs);
-            if (theirs.at, !theirs.on) > (ours.at, !ours.on) {
-                *ours = *theirs;
-            }
-        }
-        for (kind, theirs) in &other.kinds {
-            let ours = self.kinds.entry(kind.clone()).or_insert(*theirs);
-            if (theirs.at, !theirs.on) > (ours.at, !ours.on) {
-                *ours = *theirs;
-            }
-        }
+        join_marks(&mut self.marks, &other.marks);
+        join_marks(&mut self.kinds, &other.kinds);
         for (id, at) in &other.gone {
             let ours = self.gone.entry(id.clone()).or_insert(*at);
             *ours = (*ours).max(*at);
@@ -4433,6 +4514,7 @@ impl SharedNote {
                     };
                     kept.take_status(ours);
                     kept.take_status(theirs);
+                    kept.own = ours.own.clone().join(&theirs.own);
                     *ours = kept;
                 }
             }
@@ -4499,6 +4581,9 @@ struct MemberNote {
     /// When the member was added.
     #[serde(default)]
     at: u64,
+    /// What it gets instead of the default, if anything (`OwnNote`).
+    #[serde(default, skip_serializing_if = "OwnNote::is_empty")]
+    own: OwnNote,
 }
 
 impl MemberNote {
@@ -4556,11 +4641,29 @@ pub struct SharedMember {
     /// member keeps the newest content, whoever sent last.
     #[uniffi(default = 0)]
     pub synced_version: u64,
+    /// This member gets its own choice (`own_all`, `own_ids`, `own_kinds`)
+    /// instead of the default (`SharedState.all`, `ids`, `kinds`). Read what
+    /// a member gets with `member_share`; switch it with `share_own_choice`
+    /// and change it with `set_member_share`.
+    #[uniffi(default = false)]
+    pub own: bool,
+    /// Its own choice, as `SharedState.all`, `ids` and `kinds` are for the
+    /// default. Kept while `own` is off, and then unused.
+    #[uniffi(default = false)]
+    pub own_all: bool,
+    #[uniffi(default = [])]
+    pub own_ids: Vec<String>,
+    #[uniffi(default = [])]
+    pub own_kinds: Vec<String>,
 }
 
 impl From<MemberNote> for SharedMember {
     fn from(m: MemberNote) -> Self {
         Self {
+            own: m.own.on,
+            own_all: m.own.all,
+            own_ids: marked_on(&m.own.marks),
+            own_kinds: marked_on(&m.own.kinds),
             id: m.id,
             name: m.name,
             kind: m.kind,
@@ -4593,6 +4696,7 @@ impl From<SharedMember> for MemberNote {
             sent_seq: m.sent_seq,
             synced_version: m.synced_version,
             at: 0,
+            own: OwnNote::default(),
         }
     }
 }
@@ -4628,6 +4732,80 @@ pub struct SharedState {
     /// never switched one on.
     #[uniffi(default = [])]
     pub kinds: Vec<String>,
+}
+
+/// What member `member_id` gets: `state` with its `all`, `ids` and `kinds`
+/// replaced by the member's own choice when it has one (`SharedMember.own`),
+/// else `state` as it is (the default). Give the answer, not `state`, to
+/// `shared_logins`, `shared_blobs` and `shared_digest` for anything about
+/// one member: its package, its files, whether it is up to date. A member
+/// not in `state` gets the default.
+#[uniffi::export]
+pub fn member_share(state: SharedState, member_id: String) -> SharedState {
+    let Some(m) = state.members.iter().find(|m| m.id == member_id && m.own) else {
+        return state;
+    };
+    let (all, ids, kinds) = (m.own_all, m.own_ids.clone(), m.own_kinds.clone());
+    SharedState { all, ids, kinds, ..state }
+}
+
+/// `state` with member `member_id` given its own choice (`on`), starting as
+/// a copy of the default, or back on the default (`!on`). Unchanged when
+/// the member is not in `state` or already is as asked. Save it with
+/// `shared_entry`.
+#[uniffi::export]
+pub fn share_own_choice(mut state: SharedState, member_id: String, on: bool) -> SharedState {
+    let (all, ids, kinds) = (state.all, state.ids.clone(), state.kinds.clone());
+    if let Some(m) = state.members.iter_mut().find(|m| m.id == member_id) {
+        if m.own != on {
+            m.own = on;
+            if on {
+                m.own_all = all;
+                m.own_ids = ids;
+                m.own_kinds = kinds;
+            }
+        }
+    }
+    state
+}
+
+/// `state` with member `member_id`'s own choice set to `share`'s `all`,
+/// `ids` and `kinds`: take `member_share`, change it as the default is
+/// changed, and give it back here. Gives the member its own choice if it
+/// had none. Unchanged when the member is not in `state`. Save it with
+/// `shared_entry`.
+#[uniffi::export]
+pub fn set_member_share(mut state: SharedState, member_id: String, share: SharedState) -> SharedState {
+    if let Some(m) = state.members.iter_mut().find(|m| m.id == member_id) {
+        m.own = true;
+        m.own_all = share.all;
+        m.own_ids = share.ids;
+        m.own_kinds = share.kinds;
+    }
+    state
+}
+
+/// `state` with a member's taken saves shared with it: their accepted ids
+/// (`accepted_entry_id`) join the member's own choice when it has one (unless
+/// it gets every login), else the default (unless every login is shared).
+/// `member_id` empty or not a member: the default. Unchanged state means
+/// nothing to save.
+#[uniffi::export]
+pub fn share_member_saves(mut state: SharedState, member_id: String, accepted: Vec<String>) -> SharedState {
+    let add = |all: bool, ids: &mut Vec<String>| {
+        if !all {
+            for id in &accepted {
+                if !ids.contains(id) {
+                    ids.push(id.clone());
+                }
+            }
+        }
+    };
+    match state.members.iter_mut().find(|m| m.id == member_id && m.own) {
+        Some(m) => add(m.own_all, &mut m.own_ids),
+        None => add(state.all, &mut state.ids),
+    }
+    state
 }
 
 /// One row of the Sharing pane's "What they get" (`share_kinds()`).
@@ -6742,6 +6920,10 @@ mod share_status_tests {
 
     fn member(id: &str) -> SharedMember {
         SharedMember {
+            own: false,
+            own_all: false,
+            own_ids: vec![],
+            own_kinds: vec![],
             id: id.into(),
             name: "M".into(),
             kind: "phone".into(),
@@ -6792,6 +6974,10 @@ mod share_status_tests {
         assert_eq!(m, m2);
         // The sharing record's own values (an older app) count too.
         let mut legacy = SharedMember {
+            own: false,
+            own_all: false,
+            own_ids: vec![],
+            own_kinds: vec![],
             last_seen: 30,
             synced: "legacy".into(),
             ..member("m")
@@ -6842,6 +7028,10 @@ mod share_status_tests {
     fn a_devices_record_beats_the_sharing_records_copy_on_a_tie() {
         // The sharing record still says "old" at the same time a device recorded "new".
         let mut m = SharedMember {
+            own: false,
+            own_all: false,
+            own_ids: vec![],
+            own_kinds: vec![],
             last_seen: 10,
             synced: "zzz-old".into(),
             ..member("m")

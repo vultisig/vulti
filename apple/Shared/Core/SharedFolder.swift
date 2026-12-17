@@ -297,13 +297,13 @@ struct SharedFolder: Sendable {
     }
 
     /// The saves in `inbox/<mark>/` owned by one of `members`.
-    func inbox(mark: String, from members: Set<UInt32>) -> [(url: URL, save: Data)] {
+    func inbox(mark: String, from members: Set<UInt32>) -> [(url: URL, save: Data, owner: UInt32)] {
         let dir = inbox(mark)
         return names(dir).filter { $0.hasSuffix(".bin") && !$0.hasPrefix(".") }.sorted().compactMap { name in
             let url = dir.appendingPathComponent(name)
             guard let r = readAny(url), members.contains(r.owner), !r.data.isEmpty,
                   r.data.count <= ShareOps.maxSave else { return nil }
-            return (url, r.data)
+            return (url, r.data, r.owner)
         }
     }
 

@@ -504,14 +504,14 @@ private fun SharedHeader(state: UiState, a: DesktopActions) {
 
 /** The "Shared with" rows: the name, then "Phone · Up to date · Last connected 2 h ago". [remove]: Settings' Remove. */
 @Composable
-fun MemberRows(members: List<SharedRow>, remove: ((SharedRow) -> Unit)?, env: UiEnv) {
+fun MemberRows(members: List<SharedRow>, remove: ((SharedRow) -> Unit)?, env: UiEnv, open: ((SharedRow) -> Unit)? = null) {
     if (members.isEmpty()) {
         Hint(NOT_SHARED_YET, Modifier.fillMaxWidth().padding(Gutter), align = TextAlign.Start)
         return
     }
     members.forEachIndexed { i, m ->
         if (i > 0) CardDivider()
-        SettingRow(m.name, m.line { ago(it, env.now()) }) {
+        SettingRow(m.name, m.line { ago(it, env.now()) }, if (open != null) Modifier.clickable { open(m) }.testTag("member-${m.id}") else Modifier) {
             if (remove != null) Small("Remove", { remove(m) }, color = MaterialTheme.colorScheme.error)
         }
     }

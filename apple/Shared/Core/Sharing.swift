@@ -34,16 +34,37 @@ enum ShareOps {
         return try sharedEntry(state: s)
     }
 
-    /// What members get: always `sharedLogins`.
-    static func logins(_ c: VaultContents) -> [Entry] { sharedLogins(state: state(c), entries: c.entries) }
+    /// What `member` gets (`memberShare`): its own choice if it has one,
+    /// else the default. nil: the default.
+    static func state(_ c: VaultContents, member: String?) -> SharedState {
+        member.map { memberShare(state: state(c), memberId: $0) } ?? state(c)
+    }
 
-    /// What is shared now, as a member's `synced` records it: a member
-    /// holding this is up to date.
-    static func digest(_ c: VaultContents) -> String { sharedDigest(state: state(c), entries: c.entries) }
+    /// What `member` gets, or with nil what the default gives: always `sharedLogins`.
+    static func logins(_ c: VaultContents, member: String? = nil) -> [Entry] {
+        sharedLogins(state: state(c, member: member), entries: c.entries)
+    }
 
-    /// The blobs of the shared files: the only ones an owner device may
-    /// ever give a member ("Files for a member").
-    static func blobs(_ c: VaultContents) -> [String] { sharedBlobs(state: state(c), entries: c.entries) }
+    /// What `member` is given now, as its `synced` records it: a member
+    /// holding this is up to date. nil: the default's.
+    static func digest(_ c: VaultContents, member: String? = nil) -> String {
+        sharedDigest(state: state(c, member: member), entries: c.entries)
+    }
+
+    /// The blobs of the files `member` is given: the only ones an owner
+    /// device may ever give it ("Files for a member"). nil: the default's.
+    static func blobs(_ c: VaultContents, member: String? = nil) -> [String] {
+        sharedBlobs(state: state(c, member: member), entries: c.entries)
+    }
+
+    /// Everything given to anyone: the default and every member's own choice.
+    static func anyLogins(_ c: VaultContents) -> [Entry] {
+        var seen = Set<String>(), out: [Entry] = []
+        for m in [nil] + state(c).members.filter(\.own).map({ Optional($0.id) }) {
+            for e in logins(c, member: m) where seen.insert(e.id).inserted { out.append(e) }
+        }
+        return out
+    }
 
     /// The kinds a whole-kind switch is kept for in `kinds` (`login`'s is `all`).
     static let otherKinds = ["note", "card", "identity", "wifi", "ssh", "file"]
@@ -139,7 +160,7 @@ enum ShareOps {
                         from: String, seq: UInt64, version: UInt64 = 0, noteKeys: [Data] = []) throws -> Data {
         try sealSharePackage(memberKey: member.key, package: SharePackage(
             vault: try vault.toBytes(), roster: roster, from: from, member: member.id, seq: seq,
-            logins: logins(c), version: version, noteKeys: noteKeys))
+            logins: logins(c, member: member.id), version: version, noteKeys: noteKeys))
     }
 
     /// This device's quick key (public half), set once the app has it: an

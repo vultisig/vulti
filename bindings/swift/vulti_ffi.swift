@@ -9738,6 +9738,20 @@ public struct SharedMember: Equatable, Hashable {
      * member keeps the newest content, whoever sent last.
      */
     public var syncedVersion: UInt64
+    /**
+     * This member gets its own choice (`own_all`, `own_ids`, `own_kinds`)
+     * instead of the default (`SharedState.all`, `ids`, `kinds`). Read what
+     * a member gets with `member_share`; switch it with `share_own_choice`
+     * and change it with `set_member_share`.
+     */
+    public var own: Bool
+    /**
+     * Its own choice, as `SharedState.all`, `ids` and `kinds` are for the
+     * default. Kept while `own` is off, and then unused.
+     */
+    public var ownAll: Bool
+    public var ownIds: [String]
+    public var ownKinds: [String]
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -9778,7 +9792,17 @@ public struct SharedMember: Equatable, Hashable {
          * The `version` of the package behind `synced` (0: not known). Between
          * devices' records, the highest one says what the member holds: a
          * member keeps the newest content, whoever sent last.
-         */syncedVersion: UInt64 = UInt64(0)) {
+         */syncedVersion: UInt64 = UInt64(0), 
+        /**
+         * This member gets its own choice (`own_all`, `own_ids`, `own_kinds`)
+         * instead of the default (`SharedState.all`, `ids`, `kinds`). Read what
+         * a member gets with `member_share`; switch it with `share_own_choice`
+         * and change it with `set_member_share`.
+         */own: Bool = false, 
+        /**
+         * Its own choice, as `SharedState.all`, `ids` and `kinds` are for the
+         * default. Kept while `own` is off, and then unused.
+         */ownAll: Bool = false, ownIds: [String] = [], ownKinds: [String] = []) {
         self.id = id
         self.name = name
         self.kind = kind
@@ -9791,6 +9815,10 @@ public struct SharedMember: Equatable, Hashable {
         self.sent = sent
         self.sentSeq = sentSeq
         self.syncedVersion = syncedVersion
+        self.own = own
+        self.ownAll = ownAll
+        self.ownIds = ownIds
+        self.ownKinds = ownKinds
     }
 
     
@@ -9820,7 +9848,11 @@ public struct FfiConverterTypeSharedMember: FfiConverterRustBuffer {
                 synced: FfiConverterString.read(from: &buf), 
                 sent: FfiConverterString.read(from: &buf), 
                 sentSeq: FfiConverterUInt64.read(from: &buf), 
-                syncedVersion: FfiConverterUInt64.read(from: &buf)
+                syncedVersion: FfiConverterUInt64.read(from: &buf), 
+                own: FfiConverterBool.read(from: &buf), 
+                ownAll: FfiConverterBool.read(from: &buf), 
+                ownIds: FfiConverterSequenceString.read(from: &buf), 
+                ownKinds: FfiConverterSequenceString.read(from: &buf)
         )
     }
 
@@ -9837,6 +9869,10 @@ public struct FfiConverterTypeSharedMember: FfiConverterRustBuffer {
         FfiConverterString.write(value.sent, into: &buf)
         FfiConverterUInt64.write(value.sentSeq, into: &buf)
         FfiConverterUInt64.write(value.syncedVersion, into: &buf)
+        FfiConverterBool.write(value.own, into: &buf)
+        FfiConverterBool.write(value.ownAll, into: &buf)
+        FfiConverterSequenceString.write(value.ownIds, into: &buf)
+        FfiConverterSequenceString.write(value.ownKinds, into: &buf)
     }
 }
 
@@ -13463,6 +13499,23 @@ public func maxFileSize() -> UInt64  {
 })
 }
 /**
+ * What member `member_id` gets: `state` with its `all`, `ids` and `kinds`
+ * replaced by the member's own choice when it has one (`SharedMember.own`),
+ * else `state` as it is (the default). Give the answer, not `state`, to
+ * `shared_logins`, `shared_blobs` and `shared_digest` for anything about
+ * one member: its package, its files, whether it is up to date. A member
+ * not in `state` gets the default.
+ */
+public func memberShare(state: SharedState, memberId: String) -> SharedState  {
+    return try!  FfiConverterTypeSharedState_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_member_share(
+        FfiConverterTypeSharedState_lower(state),
+        FfiConverterString.lower(memberId),uniffiCallStatus
+    )
+})
+}
+/**
  * The shortest emergency-key passphrase, in characters after trimming.
  */
 public func minPassphraseLength() -> UInt32  {
@@ -14130,6 +14183,23 @@ public func secondFactorMethods() -> [String]  {
 })
 }
 /**
+ * `state` with member `member_id`'s own choice set to `share`'s `all`,
+ * `ids` and `kinds`: take `member_share`, change it as the default is
+ * changed, and give it back here. Gives the member its own choice if it
+ * had none. Unchanged when the member is not in `state`. Save it with
+ * `shared_entry`.
+ */
+public func setMemberShare(state: SharedState, memberId: String, share: SharedState) -> SharedState  {
+    return try!  FfiConverterTypeSharedState_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_set_member_share(
+        FfiConverterTypeSharedState_lower(state),
+        FfiConverterString.lower(memberId),
+        FfiConverterTypeSharedState_lower(share),uniffiCallStatus
+    )
+})
+}
+/**
  * The kinds of entry that can be shared, in the Sharing pane's order:
  * logins, then notes, cards, IDs, Wi-Fi and SSH keys (named as
  * `item_kinds()` names them), then files.
@@ -14138,6 +14208,39 @@ public func shareKinds() -> [ShareKind]  {
     return try!  FfiConverterSequenceTypeShareKind.lift(try! rustCall() {
         uniffiCallStatus in
     uniffi_vulti_ffi_fn_func_share_kinds(uniffiCallStatus
+    )
+})
+}
+/**
+ * `state` with a member's taken saves shared with it: their accepted ids
+ * (`accepted_entry_id`) join the member's own choice when it has one (unless
+ * it gets every login), else the default (unless every login is shared).
+ * `member_id` empty or not a member: the default. Unchanged state means
+ * nothing to save.
+ */
+public func shareMemberSaves(state: SharedState, memberId: String, accepted: [String]) -> SharedState  {
+    return try!  FfiConverterTypeSharedState_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_share_member_saves(
+        FfiConverterTypeSharedState_lower(state),
+        FfiConverterString.lower(memberId),
+        FfiConverterSequenceString.lower(accepted),uniffiCallStatus
+    )
+})
+}
+/**
+ * `state` with member `member_id` given its own choice (`on`), starting as
+ * a copy of the default, or back on the default (`!on`). Unchanged when
+ * the member is not in `state` or already is as asked. Save it with
+ * `shared_entry`.
+ */
+public func shareOwnChoice(state: SharedState, memberId: String, on: Bool) -> SharedState  {
+    return try!  FfiConverterTypeSharedState_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_share_own_choice(
+        FfiConverterTypeSharedState_lower(state),
+        FfiConverterString.lower(memberId),
+        FfiConverterBool.lower(on),uniffiCallStatus
     )
 })
 }
@@ -14833,6 +14936,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_max_file_size() != 47553) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_func_member_share() != 65007) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_func_min_passphrase_length() != 237) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -14983,7 +15089,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_second_factor_methods() != 63372) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_func_set_member_share() != 61824) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_func_share_kinds() != 53935) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_share_member_saves() != 52028) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_share_own_choice() != 48486) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_share_status_entry() != 28987) {

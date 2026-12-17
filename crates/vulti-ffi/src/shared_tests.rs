@@ -79,6 +79,10 @@ impl Pair {
 
 fn member(id: &str) -> SharedMember {
     SharedMember {
+        own: false,
+        own_all: false,
+        own_ids: vec![],
+        own_kinds: vec![],
         id: id.into(),
         name: format!("phone {id}"),
         kind: "phone".into(),
@@ -1518,4 +1522,113 @@ fn a_member_never_adds_a_file_or_an_item() {
     assert!(!allowed(file_entry("fresh", "Mine", 'c')));
     // A new login still goes to the owner for review.
     assert!(allowed(login_entry("fresh", "example.com")));
+}
+
+fn own_of(s: &SharedState, id: &str) -> (bool, bool, Vec<String>, Vec<String>) {
+    let m = s.members.iter().find(|m| m.id == id).unwrap();
+    (m.own, m.own_all, m.own_ids.clone(), m.own_kinds.clone())
+}
+
+#[test]
+fn a_member_gets_the_default_until_it_has_its_own_choice() {
+    let mut state = sharing(true, &["note"], &["card"]);
+    state.members = vec![member("m1"), member("m2")];
+    let all = everything();
+    // The default, for both.
+    let m1 = member_share(state.clone(), "m1".into());
+    assert_eq!((m1.all, &m1.ids, &m1.kinds), (true, &state.ids, &state.kinds));
+    assert_eq!(
+        shared_digest(member_share(state.clone(), "m1".into()), all.clone()),
+        shared_digest(state.clone(), all.clone())
+    );
+
+    // m1 gets its own: a copy of the default first, the same digest.
+    let state = share_own_choice(state, "m1".into(), true);
+    assert_eq!(own_of(&state, "m1"), (true, true, vec!["note".into()], vec!["card".into()]));
+    assert_eq!(
+        shared_digest(member_share(state.clone(), "m1".into()), all.clone()),
+        shared_digest(state.clone(), all.clone())
+    );
+
+    // Then only the note: m1 gets that, m2 still the default.
+    let mut mine = member_share(state.clone(), "m1".into());
+    mine.all = false;
+    mine.kinds.clear();
+    let state = set_member_share(state, "m1".into(), mine);
+    assert_eq!(ids_of(&shared_logins(member_share(state.clone(), "m1".into()), all.clone())), ["note"]);
+    let m2 = shared_logins(member_share(state.clone(), "m2".into()), all.clone());
+    assert!(m2.len() > 1 && ids_of(&m2).contains(&"note"));
+    assert_eq!(m2, shared_logins(state.clone(), all.clone()));
+    assert_ne!(
+        shared_digest(member_share(state.clone(), "m1".into()), all.clone()),
+        shared_digest(state.clone(), all.clone())
+    );
+    // An unknown member, and m1 back on the default: the default.
+    assert_eq!(member_share(state.clone(), "nobody".into()), state);
+    let back = share_own_choice(state, "m1".into(), false);
+    assert_eq!(member_share(back.clone(), "m1".into()).ids, back.ids);
+}
+
+#[test]
+fn own_choices_are_kept_in_the_record_and_merge_between_two_devices() {
+    let p = Pair::new();
+    p.change(&p.a, 100, |s| {
+        s.all = true;
+        s.members = vec![member("m1"), member("m2")];
+    });
+    p.sync(101);
+    // A record whose members never had an own choice is written as before.
+    let raw = p.read(&p.a, 102).base;
+    assert!(!raw.contains("\"own\""));
+
+    // A gives m1 only login-1; B, later, turns m2's on with cards.
+    p.change(&p.a, 200, |s| {
+        *s = set_member_share(s.clone(), "m1".into(), sharing(false, &["login-1"], &[]));
+    });
+    p.change(&p.b, 210, |s| {
+        *s = share_own_choice(s.clone(), "m2".into(), true);
+        let mut m = member_share(s.clone(), "m2".into());
+        m.kinds.push("card".into());
+        *s = set_member_share(s.clone(), "m2".into(), m);
+    });
+    p.sync(211);
+    let s = p.settled(212);
+    assert_eq!(own_of(&s, "m1"), (true, false, vec!["login-1".into()], vec![]));
+    assert_eq!(own_of(&s, "m2"), (true, true, vec![], vec!["card".into()]));
+    assert!(s.all, "the default is untouched");
+
+    // Both change m1 at once: A adds login-2, B (later) turns it off.
+    p.change(&p.a, 300, |s| {
+        let mut m = member_share(s.clone(), "m1".into());
+        m.ids.push("login-2".into());
+        *s = set_member_share(s.clone(), "m1".into(), m);
+    });
+    p.change(&p.b, 310, |s| *s = share_own_choice(s.clone(), "m1".into(), false));
+    p.sync(311);
+    let s = p.settled(312);
+    let (on, _, ids, _) = own_of(&s, "m1");
+    assert!(!on, "the later switch wins");
+    assert_eq!(ids, ["login-1", "login-2"], "and the earlier change to its choice is kept");
+    assert_eq!(member_share(s.clone(), "m1".into()).ids, s.ids);
+
+    // A removed member's choice goes with it.
+    p.change(&p.a, 400, |s| s.members.retain(|m| m.id != "m2"));
+    p.sync(401);
+    assert!(p.settled(402).members.iter().all(|m| m.id != "m2"));
+}
+
+#[test]
+fn a_members_saves_join_its_own_choice_or_else_the_default() {
+    let mut state = sharing(false, &["a"], &[]);
+    state.members = vec![member("m1"), member("m2")];
+    let state = set_member_share(state, "m1".into(), sharing(false, &["b"], &[]));
+    let s = share_member_saves(state.clone(), "m1".into(), vec!["new".into()]);
+    assert_eq!(own_of(&s, "m1").2, ["b", "new"]);
+    assert_eq!(s.ids, ["a"], "not the default");
+    let s = share_member_saves(state.clone(), "m2".into(), vec!["new".into()]);
+    assert_eq!(s.ids, ["a", "new"]);
+    let s = share_member_saves(state.clone(), String::new(), vec!["new".into(), "a".into()]);
+    assert_eq!(s.ids, ["a", "new"]);
+    let all = set_member_share(state.clone(), "m1".into(), sharing(true, &[], &[]));
+    assert_eq!(share_member_saves(all.clone(), "m1".into(), vec!["new".into()]), all);
 }

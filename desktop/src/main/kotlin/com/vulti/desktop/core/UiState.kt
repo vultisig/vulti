@@ -255,7 +255,13 @@ sealed class Screen {
      * entry's "Shared" switch). While the kind's switch is on they all show
      * on and disabled under [chooseOneByOne]. None: "None yet".
      */
-    data class SharingKind(val kind: String) : Screen()
+    data class SharingKind(val kind: String, val member: String? = null) : Screen()
+
+    /**
+     * One member, from Sharing's "Shared with": "Same as everyone else" (the default), or off, its
+     * own choice of what it gets ([UiState.memberSharing]), starting as a copy of the default.
+     */
+    data class SharingMember(val member: String) : Screen()
 
     /**
      * Rename vault: "New name" and "New name again" (dots), the warning
@@ -509,10 +515,12 @@ enum class ShareStatus(val label: String) {
  * [kind] is "Device" or "Account here"; [lastSeenMs] 0 = never connected.
  * The same on every device of the owner (it comes from the vault).
  */
-data class SharedRow(val id: String, val name: String, val kind: String, val status: ShareStatus, val lastSeenMs: Long) {
-    /** "Device · Up to date · Last connected 2 h ago"; [ago] words a time ("2 h ago"). */
+data class SharedRow(val id: String, val name: String, val kind: String, val status: ShareStatus, val lastSeenMs: Long,
+                     /** It gets its own choice, not the default. */
+                     val own: Boolean = false) {
+    /** "Device · Own choice · Up to date · Last connected 2 h ago"; [ago] words a time ("2 h ago"). */
     fun line(ago: (Long) -> String): String =
-        "$kind · ${status.label} · " + if (lastSeenMs == 0L) "Never connected" else "Last connected ${ago(lastSeenMs)}"
+        "$kind${if (own) " · Own choice" else ""} · ${status.label} · " + if (lastSeenMs == 0L) "Never connected" else "Last connected ${ago(lastSeenMs)}"
 }
 
 /** Settings, Sharing, Share with a <OS> account: another account here that opened Vulti and has no vault. */
@@ -608,6 +616,8 @@ data class UiState(
      * on it is shared anyway and its own controls are disabled.
      */
     val sharing: com.vulti.engine.Sharing.View = com.vulti.engine.Sharing.View(emptyMap(), emptySet(), null),
+    /** On a member's page and its kind lists: what that member gets. */
+    val memberSharing: com.vulti.engine.Sharing.View? = null,
     /** "Shared with": the unlocked vault's members. */
     val members: List<SharedRow> = emptyList(),
     /** Other accounts here to share with (Settings, Sharing). */
@@ -953,6 +963,15 @@ interface DesktopActions {
     /** Settings, Sharing: its pane; and a kind's list in it. */
     fun openSharing()
     fun openSharingKind(kind: String)
+    /** "Shared with", a member's row: its page; there, a kind's row: that kind's list in its own choice. */
+    fun openSharingMember(member: String) {}
+    fun openMemberKind(member: String, kind: String) {}
+    /** A member's page: "Same as everyone else" ([same]), or its own choice. */
+    fun setOwnChoice(member: String, same: Boolean) {}
+    /** A member's page: a kind's switch (null [kind]: Everything), in its own choice. */
+    fun setMemberShareKind(member: String, kind: String?, on: Boolean) {}
+    /** A member's kind list: an entry's switch, in its own choice. */
+    fun setMemberShared(member: String, id: String, on: Boolean) {}
     /** Remove (confirmed) a member: a phone, or an account here (its package goes and it is told). */
     fun removeMember(id: String)
     /** Share with an account here: it becomes a member and gets its package. */

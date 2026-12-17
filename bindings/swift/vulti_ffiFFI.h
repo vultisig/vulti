@@ -1435,6 +1435,11 @@ uint64_t uniffi_vulti_ffi_fn_func_max_file_size(RustCallStatus *_Nonnull out_sta
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_MEMBER_SHARE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_MEMBER_SHARE
+RustBuffer uniffi_vulti_ffi_fn_func_member_share(RustBuffer state, RustBuffer member_id, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_MIN_PASSPHRASE_LENGTH
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_MIN_PASSPHRASE_LENGTH
 uint32_t uniffi_vulti_ffi_fn_func_min_passphrase_length(RustCallStatus *_Nonnull out_status
@@ -1689,10 +1694,25 @@ RustBuffer uniffi_vulti_ffi_fn_func_second_factor_methods(RustCallStatus *_Nonnu
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SET_MEMBER_SHARE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SET_MEMBER_SHARE
+RustBuffer uniffi_vulti_ffi_fn_func_set_member_share(RustBuffer state, RustBuffer member_id, RustBuffer share, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SHARE_KINDS
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SHARE_KINDS
 RustBuffer uniffi_vulti_ffi_fn_func_share_kinds(RustCallStatus *_Nonnull out_status
     
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SHARE_MEMBER_SAVES
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SHARE_MEMBER_SAVES
+RustBuffer uniffi_vulti_ffi_fn_func_share_member_saves(RustBuffer state, RustBuffer member_id, RustBuffer accepted, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SHARE_OWN_CHOICE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SHARE_OWN_CHOICE
+RustBuffer uniffi_vulti_ffi_fn_func_share_own_choice(RustBuffer state, RustBuffer member_id, int8_t on, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SHARE_STATUS_ENTRY
@@ -2481,6 +2501,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_max_file_size(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_MEMBER_SHARE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_MEMBER_SHARE
+uint16_t uniffi_vulti_ffi_checksum_func_member_share(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_MIN_PASSPHRASE_LENGTH
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_MIN_PASSPHRASE_LENGTH
 uint16_t uniffi_vulti_ffi_checksum_func_min_passphrase_length(void
@@ -2781,9 +2807,27 @@ uint16_t uniffi_vulti_ffi_checksum_func_second_factor_methods(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SET_MEMBER_SHARE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SET_MEMBER_SHARE
+uint16_t uniffi_vulti_ffi_checksum_func_set_member_share(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SHARE_KINDS
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SHARE_KINDS
 uint16_t uniffi_vulti_ffi_checksum_func_share_kinds(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SHARE_MEMBER_SAVES
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SHARE_MEMBER_SAVES
+uint16_t uniffi_vulti_ffi_checksum_func_share_member_saves(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SHARE_OWN_CHOICE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SHARE_OWN_CHOICE
+uint16_t uniffi_vulti_ffi_checksum_func_share_own_choice(void
     
 );
 #endif

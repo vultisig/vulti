@@ -1583,14 +1583,32 @@ in the vault's log by saving `sharedEntry(state)` like an edited entry
 has `shared == null`; treat that as `all = false`, no kinds, no ids, no
 members, and create it (`createdAt = now`) on the first change.
 
+**Default, then per member.** `all`, `kinds` and `ids` are the default:
+what every member gets unless it has its own choice. A member with `own`
+on gets `own_all`, `own_kinds` and `own_ids` instead, the same three parts
+for it alone. Every app reads what one member gets with
+`memberShare(state, memberId)` and gives that, never `state`, to
+`sharedLogins`, `sharedBlobs` and `sharedDigest` for anything about that
+member: its package, the files it may fetch, its `synced` and `sent`
+(Up to date). `shareOwnChoice(state, id, on)` switches a member's own
+choice on (starting as a copy of the default) or off;
+`setMemberShare(state, id, share)` writes a changed `memberShare` back as
+its own choice. A member's saves are shared with it
+(`shareMemberSaves(state, memberId, acceptedIds)`): into its own choice
+when it has one, else the default, as before. A save whose member is not
+known (a locked device carrying it) goes to the default.
+
 Two of the owner's devices may change the state before they have synced.
 Neither change is lost: the record keeps, for each part, the time it last
 changed (`all`; `codes`; each kind ever switched, on or off; each id ever
 marked, shared or not; each member added or removed), and `reconcile`
 merges the versions it finds, part by part, the later change winning. A
-tie goes to not shared. A device from before kinds drops them from a
+tie goes to not shared. A member's own choice is merged the same way,
+part by part (its switch, its `all`, each kind and each id), apart from the
+member itself. A device from before kinds drops them from a
 record it rewrites, so the kind switches hold only once all of the owner's
-devices have this version. For this to work:
+devices have this version; a device from before per-member choices drops
+them the same way. For this to work:
 
 - Always start from `VaultContents.shared` and keep its `base` field as
   it is (it is the record the state was read from; `sharedEntry` compares

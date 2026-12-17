@@ -256,41 +256,55 @@ extension AppModel {
 
     /// The entry's whole kind is switched on in Settings, Sharing: it is
     /// shared whatever `ids` says, and its own control is on and disabled.
-    func kindShared(_ e: Entry) -> Bool {
-        shareable[e.id].map { ShareOps.isOn(sharedState, kind: $0) } ?? false
+    func kindShared(_ e: Entry, member: String? = nil) -> Bool {
+        let s = ShareOps.state(contents, member: member)
+        return shareable[e.id].map { ShareOps.isOn(s, kind: $0) } ?? false
     }
 
-    /// The "Shared" switch: marked, or its kind switched on.
-    func isMarkedShared(_ e: Entry) -> Bool {
-        kindShared(e) || (canShare(e) && sharedState.ids.contains(e.id))
+    /// The "Shared" switch: marked, or its kind switched on. `member`: in
+    /// that member's own choice; nil: the default.
+    func isMarkedShared(_ e: Entry, member: String? = nil) -> Bool {
+        kindShared(e, member: member) || (canShare(e) && ShareOps.state(contents, member: member).ids.contains(e.id))
     }
 
-    func setShared(_ e: Entry, _ on: Bool) {
-        guard let device, canShare(e), !kindShared(e) else { return }
+    func setShared(_ e: Entry, _ on: Bool, member: String? = nil) {
+        guard let device, canShare(e), !kindShared(e, member: member) else { return }
         Task {
-            do { try await device.setShared(e.id, on) } catch { self.error = FailureText.describe(error) }
+            do { try await device.setShared(e.id, on, member: member) } catch { self.error = FailureText.describe(error) }
         }
     }
 
     /// A whole kind's switch in the Sharing pane (`shareKinds()`).
-    func setShareKind(_ kind: String, _ on: Bool) {
+    func setShareKind(_ kind: String, _ on: Bool, member: String? = nil) {
         guard let device else { return }
         Task {
-            do { try await device.setShareKind(kind, on) } catch { self.error = FailureText.describe(error) }
+            do { try await device.setShareKind(kind, on, member: member) } catch { self.error = FailureText.describe(error) }
         }
     }
 
     /// Everything: every kind's switch at once.
-    func setShareEverything(_ on: Bool) {
+    func setShareEverything(_ on: Bool, member: String? = nil) {
         guard let device else { return }
         Task {
-            do { try await device.setShareEverything(on) } catch { self.error = FailureText.describe(error) }
+            do { try await device.setShareEverything(on, member: member) } catch { self.error = FailureText.describe(error) }
+        }
+    }
+
+    /// A member's "Same as everyone else" off: its own choice, starting as the default.
+    func setOwnChoice(_ m: SharedMember, _ on: Bool) {
+        guard let device else { return }
+        Task {
+            do { try await device.setOwnChoice(m.id, on) } catch { self.error = FailureText.describe(error) }
         }
     }
 
     /// The Sharing pane's rows: each kind with its entries that can be
-    /// shared, A to Z by title, and how many of them are shared.
-    func shareRows() -> [ShareKindRow] { ShareOps.rows(contents, shareable: shareable, shared: sharedIds) }
+    /// shared, A to Z by title, and how many of them are shared (with
+    /// `member`, or by default).
+    func shareRows(member: String? = nil) -> [ShareKindRow] {
+        let shared = member == nil ? sharedIds : Set(ShareOps.logins(contents, member: member).map(\.id))
+        return ShareOps.rows(contents, shareable: shareable, shared: shared)
+    }
 
     /// The quiet line under Settings' Sharing row: "Off" while nobody is
     /// shared with, else "<p> people · <n> shared".

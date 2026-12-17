@@ -227,7 +227,7 @@ internal fun VaultList(state: UiState, a: Actions) {
                         Column {
                             ShowShareCode(a)
                             SectionHeader("Shared with")
-                            MemberRows(state.members, state.sharedDigest)
+                            MemberRows(state.members, state.memberDigests)
                             HorizontalDivider(Modifier.padding(top = 8.dp))
                         }
                     }

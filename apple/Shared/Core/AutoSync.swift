@@ -1750,7 +1750,7 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         let saves = ((sh["saves"] as? [Any]) ?? []).prefix(ShareOps.maxSaves)
             .compactMap { ($0 as? String).flatMap { Data(base64Encoded: $0) } }
         try await whenReconciled()
-        try await device.takeIn(saves)
+        try await device.takeIn(saves, from: member.name, memberId: memberId)
         let held = min((sh["seq"] as? NSNumber)?.uint64Value ?? 0, VaultOps.now() + 3600)
         let session = KeptSession(channel: ch, timing: timing)
         guard let token = keep(session) else { ch.close(); return }
@@ -1780,7 +1780,7 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
                 session.close()
                 return
             }
-            let digest = ShareOps.digest(contents)
+            let digest = ShareOps.digest(contents, member: m.id)
             if lastDigest.value == digest { return }
             do {
                 let sealed = try await device.session.sealShare(for: m, from: from, after: held)
@@ -1799,14 +1799,14 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         let asks = CodeAsks.shared
         let asking = asks.registerOwner(member: memberId, send: send, isOpen: { session.isOpen })
         let allowed: (String, String) -> Bool = { h, u in
-            !device.isLocked && CodeAsks.sharedWithCode(device.state.contents, host: h, username: u)
+            !device.isLocked && CodeAsks.sharedWithCode(device.state.contents, host: h, username: u, member: memberId)
         }
         asks.take(sh["asks"], member: memberId, name: member.name, session: asking, allowed: allowed)
         // Files dropped to this member, and the ones it drops to the vault ("Drops").
         let drops = device.dropPeer(ch, member: memberId)
         // The shared files' blobs it asks for ("Files for a member"): only
         // those shared now and only while unlocked; `blob_none` otherwise.
-        let pieces = BlobPieces(channel: ch, pieceGap: timing.pieceGap, read: { device.sharedBlob($0) }, store: { _, _ in })
+        let pieces = BlobPieces(channel: ch, pieceGap: timing.pieceGap, read: { device.sharedBlob($0, member: memberId) }, store: { _, _ in })
         session.start(handle: { [weak self] m in
             if drops?.handle(m) == true { return true }
             if asks.ownerReceived(m, session: asking, member: memberId, name: member.name, allowed: allowed) { return true }

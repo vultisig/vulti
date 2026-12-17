@@ -170,8 +170,20 @@ never shared, and neither are the photos kept with a card or an ID.
   41 shared". The pane, top to bottom:
   1. **Show share code** (the same button), the **Shared with** rows (the
      same rows, each with **Remove**) and **Other accounts on this
-     computer**, all as described here.
-  2. **What they get**:
+     computer**, all as described here. A member with its own choice says
+     so in its line: "Device · Own choice · Up to date · …". Tapping a
+     member's row opens **its page**, titled with its name:
+     - a switch **Same as everyone else**, on by default, under it
+       "<name> gets what Sharing chooses by default"; then the member's
+       status line.
+     - Off ("Off: <name> gets only what you choose here"), the page shows
+       **What <name> gets**: Everything, the kind rows and their lists,
+       exactly as below, for this member alone. It starts as a copy of the
+       default; changing it changes nothing for anyone else, and changing
+       the default no longer changes it. On again, the member gets the
+       default (its own choice is kept, unused).
+  2. **What they get** (**What they get by default** once any member has
+     its own choice): what every member without its own choice gets.
      - a switch **Everything**. It is on exactly when Logins and every
        kind below are on. Turning it on turns them all on; turning it off
        turns them all off. Neither forgets what was chosen one by one:

@@ -647,9 +647,24 @@ class VaultSession(
     /** What this vault shares and with whom; a vault that never shared shares nothing. */
     fun sharedState(): SharedState = contents.shared ?: SharedState(false, emptyList(), emptyList(), 0u, 0u)
 
-    /** The shared logins that have a one-time code, as (host, username): what a member may ask for (SPEC.md 6.30). */
-    fun sharedCodeLogins(): List<Pair<String, String>> =
-        sharedLogins(sharedState(), contents.entries).filter { it.ownerCode }.map { it.host to it.username }
+    /** What member [memberId] gets (`memberShare`): its own choice if it has one, else the default. */
+    fun sharedState(memberId: String): SharedState = memberShare(sharedState(), memberId)
+
+    /** What anyone gets: the default and every member's own choice, each entry once. */
+    private fun anyShared(entries: List<Entry>): List<Entry> {
+        val s = sharedState()
+        val seen = HashSet<String>()
+        return (listOf(s) + s.members.filter { it.own }.map { memberShare(s, it.id) })
+            .flatMap { sharedLogins(it, entries) }.filter { seen.add(it.id) }
+    }
+
+    /**
+     * The shared logins that have a one-time code, as (host, username): what a member may ask for (SPEC.md 6.30).
+     * [memberId]: what that member gets; null: what anyone gets.
+     */
+    fun sharedCodeLogins(memberId: String? = null): List<Pair<String, String>> =
+        (if (memberId == null) anyShared(contents.entries) else sharedLogins(sharedState(memberId), contents.entries))
+            .filter { it.ownerCode }.map { it.host to it.username }
 
     /** Ids of what members get, of any kind: always `sharedLogins`. */
     fun sharedIds(): Set<String> = sharedLogins(sharedState(), contents.entries).map { it.id }.toSet()
@@ -659,24 +674,24 @@ class VaultSession(
      * only if it is in `sharedBlobs` of the state and entries now, and only
      * if this device holds it. Null: `blob_none`.
      */
-    fun memberBlob(id: String): ByteArray? {
+    fun memberBlob(id: String, memberId: String): ByteArray? {
         val shared = synchronized(lock) {
             if (isLocked) return null
             val c = contents
-            sharedBlobsOf?.takeIf { it.first === c }?.second
-                ?: sharedBlobs(sharedState(), c.entries).toSet().also { sharedBlobsOf = c to it }
+            sharedBlobsOf?.takeIf { it.first === c && it.second == memberId }?.third
+                ?: sharedBlobs(sharedState(memberId), c.entries).toSet().also { sharedBlobsOf = Triple(c, memberId, it) }
         }
         return if (id in shared) blobs.read(id) else null
     }
-    /** `sharedBlobs` of the contents it was made from: a member asks for up to 64 at a time. */
-    private var sharedBlobsOf: Pair<VaultContents, Set<String>>? = null
+    /** `sharedBlobs` of the contents and member it was made for: a member asks for up to 64 at a time. */
+    private var sharedBlobsOf: Triple<VaultContents, String, Set<String>>? = null
 
     /**
      * The shared files' blobs this device holds, by id: what the shared
      * folder gets for an account on this computer. Empty while locked.
      */
-    fun heldSharedBlobs(): List<String> {
-        val ids = synchronized(lock) { if (isLocked) return emptyList() else sharedBlobs(sharedState(), contents.entries) }
+    fun heldSharedBlobs(memberId: String): List<String> {
+        val ids = synchronized(lock) { if (isLocked) return emptyList() else sharedBlobs(sharedState(memberId), contents.entries) }
         return ids.filter { blobs.has(it) }
     }
 
@@ -684,7 +699,13 @@ class VaultSession(
      * `sharedDigest` of what members get now: the same value [sealShare]
      * records as a member's `synced`. Equal: that member is up to date.
      */
-    fun currentSharedDigest(): String = synchronized(lock) { sharedDigest(sharedState(), contents.entries) }
+    fun currentSharedDigest(memberId: String): String = synchronized(lock) { sharedDigest(sharedState(memberId), contents.entries) }
+
+    /** [currentSharedDigest] of every member, by id: each compared with that member's `synced`. */
+    fun memberDigests(): Map<String, String> = synchronized(lock) {
+        val c = contents
+        sharedState().members.associate { it.id to sharedDigest(sharedState(it.id), c.entries) }
+    }
 
     /**
      * Save a changed state like an edited entry (`updatedAt = max(now, old + 1)`);
@@ -704,10 +725,10 @@ class VaultSession(
      * login, note, card, ID, Wi-Fi network, SSH key or file. Not a photo kept
      * with a card or an ID, a login without a password, or a retired entry.
      */
-    fun setShared(e: Entry, on: Boolean): Boolean {
+    fun setShared(e: Entry, on: Boolean, memberId: String? = null): Boolean {
         if (on && e.id !in shareableKinds(contents.entries)) throw ProtocolException("cannot be shared")
         return mutate {
-            saveShared { s ->
+            saveShareFor(memberId) { s ->
                 val ids = if (on) (s.ids + e.id).distinct() else s.ids - e.id
                 if (ids == s.ids) null else s.copy(ids = ids)
             }
@@ -722,19 +743,33 @@ class VaultSession(
      * string in `kinds`. `ids` is never touched, so the entries chosen one by
      * one are shared again once the switch is off.
      */
-    fun setShareKind(kind: String, on: Boolean): Boolean = mutate {
-        saveShared { s ->
+    fun setShareKind(kind: String, on: Boolean, memberId: String? = null): Boolean = mutate {
+        saveShareFor(memberId) { s ->
             if (kind == "login") { if (s.all == on) null else s.copy(all = on) }
             else (if (on) (s.kinds + kind).distinct() else s.kinds - kind).let { kinds -> if (kinds == s.kinds) null else s.copy(kinds = kinds) }
         }
     }
 
     /** Everything: Logins and the six other kinds on, or all of them off. Strings in `kinds` that are none of the six stay. */
-    fun setShareEverything(on: Boolean): Boolean = mutate {
-        saveShared { s ->
+    fun setShareEverything(on: Boolean, memberId: String? = null): Boolean = mutate {
+        saveShareFor(memberId) { s ->
             val kinds = if (on) (s.kinds + Sharing.WHOLE).distinct() else s.kinds - Sharing.WHOLE.toSet()
             if (s.all == on && kinds == s.kinds) null else s.copy(all = on, kinds = kinds)
         }
+    }
+
+    /** A member's "Same as everyone else" off ([on]): its own choice, starting as the default; on: the default again. */
+    fun setOwnChoice(memberId: String, on: Boolean): Boolean = mutate {
+        saveShared { s -> shareOwnChoice(s, memberId, on).takeIf { it != s } }
+    }
+
+    /**
+     * [saveShared] on what member [memberId] gets (`memberShare`), written back as its own choice
+     * (`setMemberShare`, which gives it one if it had none). Null: the default.
+     */
+    private fun saveShareFor(memberId: String?, next: (SharedState) -> SharedState?) {
+        if (memberId == null) return saveShared(next)
+        saveShared { s -> next(memberShare(s, memberId))?.let { setMemberShare(s, memberId, it) } }
     }
 
     /** A new phone after Share: a member with the same identity is replaced. Members of every kind stay otherwise. */
@@ -763,18 +798,19 @@ class VaultSession(
      * [MAX_SHARE_SAVE] bytes, or one that would change a login that is not
      * shared ([UnlockedVault.memberSaveAllowed]) is not taken.
      */
-    fun takeIn(saves: List<ByteArray>, from: String = ""): Boolean {
+    fun takeIn(saves: List<ByteArray>, from: String = "", memberId: String = ""): Boolean {
         if (saves.isEmpty()) return false
         return mutate {
             val now = contents
-            val state = sharedState()
+            val theirs = if (memberId.isEmpty()) sharedState() else sharedState(memberId)
             val added = saves.take(MAX_SHARE_SAVES).filter { s ->
-                s.size <= MAX_SHARE_SAVE && unlocked.memberSaveAllowed(s, now.entries, state) &&
+                s.size <= MAX_SHARE_SAVE && unlocked.memberSaveAllowed(s, now.entries, theirs) &&
                     try { log.add(s); true } catch (e: VultiException) { false }
             }
             if (added.isNotEmpty()) pendingActivity += activityEvent("saves_taken", "", from, added.size.toUInt(), now())
+            // Shared with that member: its own choice if it has one, else the default (`shareMemberSaves`).
             if (added.isNotEmpty()) saveShared { s ->
-                if (s.all) null else (s.ids + added.map { acceptedEntryId(it) }).distinct().let { ids -> if (ids == s.ids) null else s.copy(ids = ids) }
+                shareMemberSaves(s, memberId, added.map { acceptedEntryId(it) }).takeIf { it != s }
             }
         }
     }
@@ -818,7 +854,7 @@ class VaultSession(
     fun sealShare(member: SharedMember, from: String, after: Long = 0, ownKey: ByteArray? = null): SealedShare {
         val (state, entries, version) = synchronized(lock) {
             if (isLocked) throw LockedException()
-            Triple(sharedState(), contents.entries, log.version())
+            Triple(sharedState(member.id), contents.entries, log.version())
         }
         val roster = slot.state!!.roster.map { (id, key) -> id.toUByte() to key }.toMap()
         val seq = maxOf(clock(), after + 1)

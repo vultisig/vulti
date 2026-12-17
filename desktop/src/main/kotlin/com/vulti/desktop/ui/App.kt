@@ -200,7 +200,8 @@ private fun Screens(state: UiState, a: DesktopActions) {
             is Screen.Site -> SitePage(s.host, state, a)
             Screen.Settings -> SettingsScreen(state, a)
             Screen.SharingPane -> SharingPaneScreen(state, a)
-            is Screen.SharingKind -> SharingKindScreen(s.kind, state, a)
+            is Screen.SharingKind -> SharingKindScreen(s.kind, state, a, s.member)
+            is Screen.SharingMember -> SharingMemberScreen(s.member, state, a)
             Screen.Rename -> RenameScreen(state.formError, state.twoDevices, a, state.oneDevice)
             is Screen.AddCode -> AddCodeScreen(s.totp, state.entries, a, state.recent)
             Screen.KeyForm -> KeyFormScreen(state.formError, a, one = state.oneStep != null, pictureOffered = state.keyPictureOffered)
@@ -393,7 +394,7 @@ private fun AskingOverlay(reason: String) {
 fun search(state: UiState, a: DesktopActions, bus: UiBus) {
     when (state.screen) {
         Screen.VaultList -> {}
-        is Screen.Detail, is Screen.Site, is Screen.Preview, Screen.Pending, Screen.Settings, Screen.SharingPane, is Screen.SharingKind, is Screen.AddCode,
+        is Screen.Detail, is Screen.Site, is Screen.Preview, Screen.Pending, Screen.Settings, Screen.SharingPane, is Screen.SharingKind, is Screen.SharingMember, is Screen.AddCode,
         Screen.Health, Screen.Activity, Screen.Backup -> a.done()
         else -> return
     }

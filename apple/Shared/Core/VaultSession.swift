@@ -247,22 +247,40 @@ actor VaultSession {
         try save(ShareOps.record(s))
     }
 
-    /// Share / Stop sharing for one entry.
-    func setShared(_ id: String, _ on: Bool) throws {
-        try changeShared { $0 = ShareOps.marked($0, id: id, on: on) }
+    /// What `member` gets changed by `change` (nil: the default). A member
+    /// without its own choice is given one (`setMemberShare`).
+    private func changeShare(member: String?, _ change: (SharedState) -> SharedState) throws {
+        guard let member else { return try changeShared { $0 = change($0) } }
+        let mine = ShareOps.state(contents, member: member)
+        let next = change(mine)
+        guard next != mine else { return }
+        try changeShared { $0 = setMemberShare(state: $0, memberId: member, share: next) }
+    }
+
+    /// Share / Stop sharing for one entry, in the default or for `member`.
+    func setShared(_ id: String, _ on: Bool, member: String? = nil) throws {
+        try changeShare(member: member) { ShareOps.marked($0, id: id, on: on) }
     }
 
     /// A whole kind's switch (`shareKinds()`; "login" is every login).
-    func setShareKind(_ kind: String, _ on: Bool) throws {
-        guard ShareOps.isOn(ShareOps.state(contents), kind: kind) != on else { return }
-        try changeShared { $0 = ShareOps.switched($0, kind: kind, on: on) }
+    func setShareKind(_ kind: String, _ on: Bool, member: String? = nil) throws {
+        guard ShareOps.isOn(ShareOps.state(contents, member: member), kind: kind) != on else { return }
+        try changeShare(member: member) { ShareOps.switched($0, kind: kind, on: on) }
     }
 
     /// Everything: every kind's switch at once.
-    func setShareEverything(_ on: Bool) throws {
-        let s = ShareOps.state(contents)
+    func setShareEverything(_ on: Bool, member: String? = nil) throws {
+        let s = ShareOps.state(contents, member: member)
         guard ShareOps.everything(s, on: on) != s else { return }
-        try changeShared { $0 = ShareOps.everything($0, on: on) }
+        try changeShare(member: member) { ShareOps.everything($0, on: on) }
+    }
+
+    /// A member gets its own choice (starting as the default), or the default again.
+    func setOwnChoice(_ member: String, _ on: Bool) throws {
+        let s = ShareOps.state(contents)
+        let next = shareOwnChoice(state: s, memberId: member, on: on)
+        guard next != s else { return }
+        try changeShared { $0 = shareOwnChoice(state: $0, memberId: member, on: on) }
     }
 
     /// Adds a member (a phone with the same identity, or the same Mac
@@ -298,24 +316,24 @@ actor VaultSession {
     }
 
     /// A member's saves (docs/APP-PROTOCOL.md "The owner taking in a
-    /// member's saves"): each joins the log and, unless everything is
-    /// shared, its accepted id is marked as shared; then one reconcile.
-    func takeIn(_ saves: [Data], from member: String = "") throws {
+    /// member's saves"): each joins the log and its accepted id is marked as
+    /// shared with that member (`shareMemberSaves`: its own choice if it has
+    /// one, else the default, unless that shares every login); then one
+    /// reconcile. `memberId` empty: not known, the default.
+    func takeIn(_ saves: [Data], from member: String = "", memberId: String = "") throws {
         let saves = saves.filter { !$0.isEmpty && $0.count <= ShareOps.maxSave }
         guard !saves.isEmpty else { return }
-        var state = ShareOps.state(contents)
+        let state = ShareOps.state(contents)
+        let theirs = ShareOps.state(contents, member: memberId.isEmpty ? nil : memberId)
         let entries = contents.entries
         try mutate { unlocked, stored, store in
-            // A save that would change a login that is not shared is dropped.
-            let saves = saves.filter { unlocked.memberSaveAllowed(sealed: $0, entries: entries, shared: state) }
+            // A save that would change a login that is not shared with it is dropped.
+            let saves = saves.filter { unlocked.memberSaveAllowed(sealed: $0, entries: entries, shared: theirs) }
             guard !saves.isEmpty else { return try VaultOps.reconcile(unlocked, stored, store: store) }
             saves.forEach { stored.log.add(sealed: $0) }
-            guard !state.all else { return try VaultOps.reconcile(unlocked, stored, store: store) }
-            for save in saves {
-                let id = acceptedEntryId(sealed: save)
-                if !state.ids.contains(id) { state.ids.append(id) }
-            }
-            return try VaultOps.save(try ShareOps.record(state), unlocked, stored, store: store)
+            let next = shareMemberSaves(state: state, memberId: memberId, accepted: saves.map { acceptedEntryId(sealed: $0) })
+            guard next != state else { return try VaultOps.reconcile(unlocked, stored, store: store) }
+            return try VaultOps.save(try ShareOps.record(next), unlocked, stored, store: store)
         }
         note(activityEvent(kind: "saves_taken", site: "", name: member, count: UInt32(saves.count), at: VaultOps.now()))
     }
@@ -359,8 +377,8 @@ actor VaultSession {
         let version = stored.log.version()
         let bytes = try ShareOps.package(contents, vault: stored.vault, roster: stored.roster, member: member,
                                          from: from, seq: seq, version: version, noteKeys: ShareOps.noteKeys(main: store?.main))
-        return SealedShare(bytes: bytes, seq: seq, digest: ShareOps.digest(contents), version: version,
-                           blobs: ShareOps.blobs(contents))
+        return SealedShare(bytes: bytes, seq: seq, digest: ShareOps.digest(contents, member: member.id), version: version,
+                           blobs: ShareOps.blobs(contents, member: member.id))
     }
 
     /// A member's tracking (`lastSeen`, `synced`, `syncedVersion`, `sent`,
@@ -409,10 +427,10 @@ actor VaultSession {
             let mark = ShareOps.mark(try stored.vault.toBytes())
             let state = ShareOps.state(contents)
             let macs = state.members.filter { $0.kind == "mac" }
-            let digest = ShareOps.digest(contents)
-            let blobIds = macs.isEmpty ? [] : ShareOps.blobs(contents)
             for m in macs {
-                ctx.folder.keepBlobs(blobIds, member: m.uid, mark: mark) { [store] in store?.blobs.read($0) }
+                // Each member's own: what it gets may differ from the default (`memberShare`).
+                let digest = ShareOps.digest(contents, member: m.id)
+                ctx.folder.keepBlobs(ShareOps.blobs(contents, member: m.id), member: m.uid, mark: mark) { [store] in store?.blobs.read($0) }
                 if !ctx.folder.hasPackage(member: m.uid, mark: mark) || m.sent != digest {
                     let sealed = try sealShare(for: m, from: ctx.from, after: m.sentSeq)
                     try ctx.folder.writePackage(sealed.bytes, member: m.uid, mark: mark)
@@ -456,11 +474,16 @@ actor VaultSession {
     /// deleted. Returns how many.
     @discardableResult func takeInFolder() throws -> Int {
         guard reconciled, let ctx = sharing else { return 0 }
-        let uids = Set(ShareOps.state(contents).members.filter { $0.kind == "mac" }.map(\.uid))
+        let macs = ShareOps.state(contents).members.filter { $0.kind == "mac" }
+        let uids = Set(macs.map(\.uid))
         guard !uids.isEmpty else { return 0 }
         let files = ctx.folder.inbox(mark: ShareOps.mark(try stored.vault.toBytes()), from: uids)
         guard !files.isEmpty else { return 0 }
-        try takeIn(files.map(\.save))
+        // Each account's saves as its own: shared with it (`shareMemberSaves`).
+        for m in macs {
+            let mine = files.filter { $0.owner == m.uid }.map(\.save)
+            if !mine.isEmpty { try takeIn(mine, from: m.name, memberId: m.id) }
+        }
         files.forEach { ctx.folder.remove($0.url) }
         return files.count
     }

@@ -367,6 +367,11 @@ class FakeActions(initial: UiState) : DesktopActions {
     override fun setShareEverything(on: Boolean) = note("setShareEverything:$on")
     override fun openSharing() = note("openSharing")
     override fun openSharingKind(kind: String) = note("openSharingKind:$kind")
+    override fun openSharingMember(member: String) = note("openSharingMember:$member")
+    override fun openMemberKind(member: String, kind: String) = note("openMemberKind:$member:$kind")
+    override fun setOwnChoice(member: String, same: Boolean) = note("setOwnChoice:$member:$same")
+    override fun setMemberShareKind(member: String, kind: String?, on: Boolean) = note("setMemberShareKind:$member:$kind:$on")
+    override fun setMemberShared(member: String, id: String, on: Boolean) = note("setMemberShared:$member:$id:$on")
     override fun sharedFileHere(ref: uniffi.vulti_ffi.FileRef): Boolean = ref.blob in sharedFilesHere
     /** Blob ids of the shared files that have arrived. */
     var sharedFilesHere: Set<String> = emptySet()

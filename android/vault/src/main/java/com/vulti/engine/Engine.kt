@@ -2707,7 +2707,7 @@ class Engine(
                     SharedMember(newEntryId(), name, "phone", key, peer, 0u, nowSeconds().toULong()).also { session.addMember(it) }
                 }
                 known != null && Pins.same(known.identity, peer) -> {
-                    session.takeIn(savesOf(hello), from = known.name)
+                    session.takeIn(savesOf(hello), from = known.name, memberId = known.id)
                     // The same device with a new quick key (moved out of StrongBox): sealed to the new one.
                     if (known.key.contentEquals(key)) known else known.copy(key = key).also { session.updateMemberKey(known.id, key) }
                 }
@@ -2724,7 +2724,7 @@ class Engine(
                 ownKey = try { deviceKey?.invoke() } catch (_: Exception) { null })
             send(mapOf("t" to "share_package", "package" to B64.encode(sealed.bytes), "blobs" to sealed.blobs))
             // "Files for a member": a blob only if it is shared now and the vault is unlocked; `blob_none` otherwise.
-            val pipe = BlobPipe({ send(it) }, { session.memberBlob(it) }, { _, _ -> })
+            val pipe = BlobPipe({ send(it) }, { session.memberBlob(it, member.id) }, { _, _ -> })
             // Each step of progress, each `blob_want` and each piece sent gives a big share the whole wait again.
             var end = System.currentTimeMillis() + config.shareDoneTimeoutMs
             while (true) {

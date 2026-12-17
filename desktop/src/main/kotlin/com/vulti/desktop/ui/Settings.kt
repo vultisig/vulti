@@ -216,7 +216,7 @@ fun SharingPaneScreen(state: UiState, a: DesktopActions) {
             }
             Text("Shared with", Modifier.padding(start = 4.dp, top = 4.dp), style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            VCard { MemberRows(state.members, { removing = it }, env) }
+            VCard { MemberRows(state.members, { removing = it }, env, open = { a.openSharingMember(it.id) }) }
             if (state.accountSharing) {
                 Text("Share with a ${state.accountLabel}", Modifier.padding(start = 4.dp, top = 4.dp), style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -228,23 +228,55 @@ fun SharingPaneScreen(state: UiState, a: DesktopActions) {
                     }
                 }
             }
-            SectionHeader("What they get")
-            VCard {
-                SwitchRow("Everything", state.sharing.everything, tag = "shareEverything") { a.setShareEverything(it) }
-                state.sharing.rows.forEach { r ->
-                    CardDivider()
-                    // The row opens the kind's list; its switch alone turns the whole kind on or off.
-                    SettingRow(r.plural, r.line, Modifier.clickable { a.openSharingKind(r.kind) }.testTag("shareKind-${r.kind}")) {
-                        Switch(checked = r.on, onCheckedChange = { a.setShareKind(r.kind, it) }, modifier = Modifier.testTag("shareSwitch-${r.kind}"))
-                    }
-                }
-            }
-            SHARING_LINES.forEach { Hint(it, Modifier.padding(horizontal = 4.dp), align = TextAlign.Start) }
+            SectionHeader(if (state.members.any { it.own }) "What they get by default" else "What they get")
+            ShareChoice(state.sharing, everything = { a.setShareEverything(it) }, kind = { k, on -> a.setShareKind(k, on) }, open = { a.openSharingKind(it) })
         }
     }
     removing?.let { m ->
         Confirm("Stop sharing with ${m.name}?", removeMemberLine(m.name).removePrefix("Stop sharing with ${m.name}? "), "Remove",
             onConfirm = { removing = null; a.removeMember(m.id) }, onDismiss = { removing = null })
+    }
+}
+
+/**
+ * "What they get": Everything and a row per kind (the row opens the kind's list; its switch alone
+ * turns the whole kind on or off), then the two quiet lines. For the default or a member's own choice.
+ */
+@Composable
+private fun ShareChoice(view: com.vulti.engine.Sharing.View, everything: (Boolean) -> Unit, kind: (String, Boolean) -> Unit, open: (String) -> Unit) {
+    VCard {
+        SwitchRow("Everything", view.everything, tag = "shareEverything") { everything(it) }
+        view.rows.forEach { r ->
+            CardDivider()
+            SettingRow(r.plural, r.line, Modifier.clickable { open(r.kind) }.testTag("shareKind-${r.kind}")) {
+                Switch(checked = r.on, onCheckedChange = { kind(r.kind, it) }, modifier = Modifier.testTag("shareSwitch-${r.kind}"))
+            }
+        }
+    }
+    SHARING_LINES.forEach { Hint(it, Modifier.padding(horizontal = 4.dp), align = TextAlign.Start) }
+}
+
+/** One member (APP-UI.md "Sharing"): "Same as everyone else", or off, its own choice of what it gets. */
+@Composable
+fun SharingMemberScreen(member: String, state: UiState, a: DesktopActions) {
+    val env = LocalEnv.current
+    val m = state.members.firstOrNull { it.id == member }
+    BarPage(title = m?.name ?: "Sharing", leading = { BackArrow(a) }) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Gutter).padding(bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (m == null) { Hint("No longer shared with", Modifier.padding(horizontal = 4.dp, vertical = 8.dp), align = TextAlign.Start); return@Column }
+            VCard {
+                SwitchRow("Same as everyone else", !m.own, tag = "sameAsEveryone",
+                    detail = if (m.own) "Off: ${m.name} gets only what you choose here" else "${m.name} gets what Sharing chooses by default") { a.setOwnChoice(member, it) }
+            }
+            Hint(m.line { ago(it, env.now()) }, Modifier.padding(horizontal = 4.dp), align = TextAlign.Start)
+            val view = state.memberSharing
+            if (m.own && view != null) {
+                SectionHeader("What ${m.name} gets")
+                ShareChoice(view, everything = { a.setMemberShareKind(member, null, it) }, kind = { k, on -> a.setMemberShareKind(member, k, on) },
+                    open = { a.openMemberKind(member, it) })
+            }
+        }
     }
 }
 
@@ -258,8 +290,9 @@ private fun shareTitle(e: Entry): String = e.file?.label ?: e.item?.let { com.vu
  * all show on and disabled, under [chooseOneByOne]. None: "None yet".
  */
 @Composable
-fun SharingKindScreen(kind: String, state: UiState, a: DesktopActions) {
-    val view = state.sharing
+fun SharingKindScreen(kind: String, state: UiState, a: DesktopActions, member: String? = null) {
+    // A member's own choice, or the default.
+    val view = if (member != null) state.memberSharing ?: return else state.sharing
     val row = view.rows.firstOrNull { it.kind == kind }
     val plural = row?.plural ?: ""
     val whole = row?.on == true
@@ -276,8 +309,10 @@ fun SharingKindScreen(kind: String, state: UiState, a: DesktopActions) {
                 VCard {
                     entries.forEachIndexed { i, e ->
                         if (i > 0) CardDivider()
-                        SwitchRow(shareTitle(e).ifEmpty { DASH }, whole || e.id in state.sharedIds, enabled = !whole,
-                            detail = e.username.takeIf { kind == "login" && it.isNotEmpty() }, tag = "shareOne-${e.id}") { a.setShared(e.id, it) }
+                        SwitchRow(shareTitle(e).ifEmpty { DASH }, whole || e.id in view.shared, enabled = !whole,
+                            detail = e.username.takeIf { kind == "login" && it.isNotEmpty() }, tag = "shareOne-${e.id}") {
+                            if (member != null) a.setMemberShared(member, e.id, it) else a.setShared(e.id, it)
+                        }
                     }
                 }
             }

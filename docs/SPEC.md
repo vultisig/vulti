@@ -1184,8 +1184,12 @@ device key (the quick-tier kind) and nothing else of the vault's.
 **What can be shared.** Anything in the vault: logins, secure notes,
 cards, IDs, Wi-Fi networks, SSH keys and files (`share_kinds`). Each is
 chosen entry by entry, or its whole kind is switched on, which covers the
-entries of that kind added later too. There is one shared set: every member
-gets the same. Never shared (`shareable_kinds` leaves them out): a deleted
+entries of that kind added later too. That choice is the default, which
+every member gets; a member can instead have its own choice, made the same
+way for it alone (`member_share`, `share_own_choice`, `set_member_share`).
+Its package, its files and whether it is up to date all follow what it
+gets. A member's own saves are shared with it: in its own choice if it has
+one, else in the default (`share_member_saves`). Never shared (`shareable_kinds` leaves them out): a deleted
 or retired entry, a login without a password (a passkey or a one-time code
 alone), an item of a kind this version does not know, and a photo kept
 with a card or an ID.
@@ -1195,7 +1199,9 @@ like the decoy record and never shown as an entry: whether every login is
 shared (`all`), which other kinds are shared whole (`kinds`), the ids of
 the entries marked as shared, and the members (name, kind, device key
 public half; for a phone its identity key; for a Mac account its user id).
-Each part carries the time it last changed, a kind like a marked entry, so
+Each member may carry its own choice (`own`: on or off, whether every
+login, the kinds, the ids). Each part carries the time it last changed, a
+kind like a marked entry, a member's own choice part by part too, so
 two devices' changes merge: the later one wins, a tie goes to not shared.
 Only an unlocked session can write it, so only two of the owner's devices
 together can change what is shared or with whom. A device from before

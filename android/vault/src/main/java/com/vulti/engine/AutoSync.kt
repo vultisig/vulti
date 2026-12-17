@@ -1933,7 +1933,7 @@ class AutoSync(
          * "Files for a member": a blob only for a member this session knows, only while unlocked and
          * only if it is in `sharedBlobs` now ([VaultSession.memberBlob]); `blob_none` for anything else.
          */
-        override val pipe = BlobPipe(::send, { id -> if (member == null) null else session.memberBlob(id) }, { _, _ -> })
+        override val pipe = BlobPipe(::send, { id -> member?.let { session.memberBlob(id, it.id) } }, { _, _ -> })
         private val vl = object : VaultSession.Listener {
             override fun onContents(contents: VaultContents) { changed() }
         }
@@ -1969,7 +1969,7 @@ class AutoSync(
             }
             member = known
             // Not taken in (the vault locked, or its save failed): no package, so the member keeps its saves.
-            try { session.takeIn(decodeAll(h["saves"]).filter { it.size <= MAX_SHARE_SAVE }) } catch (_: Exception) { finish(); return }
+            try { session.takeIn(decodeAll(h["saves"]).filter { it.size <= MAX_SHARE_SAVE }, from = known.name, memberId = known.id) } catch (_: Exception) { finish(); return }
             sendShare(heldSeq(h))
             // Drops between this device and that member only ("Drops", with a member).
             openDrops(session.dropHub(), ownKey(), known.id)
@@ -1992,7 +1992,7 @@ class AutoSync(
             val mem = member ?: return
             // Removed while connected: told at once.
             if (session.sharedState().members.none { it.id == mem.id }) { finish(mapOf("t" to "share_removed")); return }
-            if (session.currentSharedDigest() != lastDigest) sendShare(lastSeq)
+            if (session.currentSharedDigest(mem.id) != lastDigest) sendShare(lastSeq)
         }
     }
 

@@ -899,6 +899,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_max_file_size(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_member_share(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_min_passphrase_length(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_new_keys_finalize(
@@ -999,7 +1001,13 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_second_factor_methods(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_set_member_share(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_share_kinds(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_share_member_saves(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_share_own_choice(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_share_status_entry(
     ): Int
@@ -1802,6 +1810,8 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_vulti_ffi_fn_func_max_file_size(uniffi_out_err: Pointer, 
     ): Long
+    external fun uniffi_vulti_ffi_fn_func_member_share(`state`: RustBuffer.ByValue,`memberId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_min_passphrase_length(uniffi_out_err: Pointer, 
     ): Int
     external fun uniffi_vulti_ffi_fn_func_new_keys_finalize(`deviceId`: Byte,`oldPublicShares`: RustBuffer.ByValue,`participants`: RustBuffer.ByValue,`dealings`: RustBuffer.ByValue,`sharesForMe`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1902,7 +1912,13 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_second_factor_methods(uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_set_member_share(`state`: RustBuffer.ByValue,`memberId`: RustBuffer.ByValue,`share`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_share_kinds(uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_share_member_saves(`state`: RustBuffer.ByValue,`memberId`: RustBuffer.ByValue,`accepted`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_share_own_choice(`state`: RustBuffer.ByValue,`memberId`: RustBuffer.ByValue,`on`: Byte,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_share_status_entry(`status`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -2264,6 +2280,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_max_file_size() and 0xFFFF) != 47553) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_func_member_share() and 0xFFFF) != 65007) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_func_min_passphrase_length() and 0xFFFF) != 237) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2414,7 +2433,16 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_second_factor_methods() and 0xFFFF) != 63372) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_func_set_member_share() and 0xFFFF) != 61824) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_func_share_kinds() and 0xFFFF) != 53935) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_share_member_saves() and 0xFFFF) != 52028) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_share_own_choice() and 0xFFFF) != 48486) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_share_status_entry() and 0xFFFF) != 28987) {
@@ -14548,6 +14576,24 @@ data class SharedMember (
      * member keeps the newest content, whoever sent last.
      */
     var `syncedVersion`: kotlin.ULong = 0uL 
+    , 
+    /**
+     * This member gets its own choice (`own_all`, `own_ids`, `own_kinds`)
+     * instead of the default (`SharedState.all`, `ids`, `kinds`). Read what
+     * a member gets with `member_share`; switch it with `share_own_choice`
+     * and change it with `set_member_share`.
+     */
+    var `own`: kotlin.Boolean = false 
+    , 
+    /**
+     * Its own choice, as `SharedState.all`, `ids` and `kinds` are for the
+     * default. Kept while `own` is off, and then unused.
+     */
+    var `ownAll`: kotlin.Boolean = false 
+    , 
+    var `ownIds`: List<kotlin.String> = listOf() 
+    , 
+    var `ownKinds`: List<kotlin.String> = listOf() 
     
 ){
     
@@ -14576,6 +14622,10 @@ public object FfiConverterTypeSharedMember: FfiConverterRustBuffer<SharedMember>
             FfiConverterString.read(buf),
             FfiConverterULong.read(buf),
             FfiConverterULong.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceString.read(buf),
         )
     }
 
@@ -14591,7 +14641,11 @@ public object FfiConverterTypeSharedMember: FfiConverterRustBuffer<SharedMember>
             FfiConverterString.allocationSize(value.`synced`) +
             FfiConverterString.allocationSize(value.`sent`) +
             FfiConverterULong.allocationSize(value.`sentSeq`) +
-            FfiConverterULong.allocationSize(value.`syncedVersion`)
+            FfiConverterULong.allocationSize(value.`syncedVersion`) +
+            FfiConverterBoolean.allocationSize(value.`own`) +
+            FfiConverterBoolean.allocationSize(value.`ownAll`) +
+            FfiConverterSequenceString.allocationSize(value.`ownIds`) +
+            FfiConverterSequenceString.allocationSize(value.`ownKinds`)
     )
 
     override fun write(value: SharedMember, buf: ByteBuffer) {
@@ -14607,6 +14661,10 @@ public object FfiConverterTypeSharedMember: FfiConverterRustBuffer<SharedMember>
             FfiConverterString.write(value.`sent`, buf)
             FfiConverterULong.write(value.`sentSeq`, buf)
             FfiConverterULong.write(value.`syncedVersion`, buf)
+            FfiConverterBoolean.write(value.`own`, buf)
+            FfiConverterBoolean.write(value.`ownAll`, buf)
+            FfiConverterSequenceString.write(value.`ownIds`, buf)
+            FfiConverterSequenceString.write(value.`ownKinds`, buf)
     }
 }
 
@@ -18403,6 +18461,26 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
+         * What member `member_id` gets: `state` with its `all`, `ids` and `kinds`
+         * replaced by the member's own choice when it has one (`SharedMember.own`),
+         * else `state` as it is (the default). Give the answer, not `state`, to
+         * `shared_logins`, `shared_blobs` and `shared_digest` for anything about
+         * one member: its package, its files, whether it is up to date. A member
+         * not in `state` gets the default.
+         */ fun `memberShare`(`state`: SharedState, `memberId`: kotlin.String): SharedState {
+            return FfiConverterTypeSharedState.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_member_share(
+    
+        
+        FfiConverterTypeSharedState.lower(`state`),
+        FfiConverterString.lower(`memberId`),_status)
+}
+    )
+    }
+    
+
+        /**
          * The shortest emergency-key passphrase, in characters after trimming.
          */ fun `minPassphraseLength`(): kotlin.UInt {
             return FfiConverterUInt.lift(
@@ -19252,6 +19330,26 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
+         * `state` with member `member_id`'s own choice set to `share`'s `all`,
+         * `ids` and `kinds`: take `member_share`, change it as the default is
+         * changed, and give it back here. Gives the member its own choice if it
+         * had none. Unchanged when the member is not in `state`. Save it with
+         * `shared_entry`.
+         */ fun `setMemberShare`(`state`: SharedState, `memberId`: kotlin.String, `share`: SharedState): SharedState {
+            return FfiConverterTypeSharedState.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_set_member_share(
+    
+        
+        FfiConverterTypeSharedState.lower(`state`),
+        FfiConverterString.lower(`memberId`),
+        FfiConverterTypeSharedState.lower(`share`),_status)
+}
+    )
+    }
+    
+
+        /**
          * The kinds of entry that can be shared, in the Sharing pane's order:
          * logins, then notes, cards, IDs, Wi-Fi and SSH keys (named as
          * `item_kinds()` names them), then files.
@@ -19261,6 +19359,45 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     UniffiLib.uniffi_vulti_ffi_fn_func_share_kinds(
     
         _status)
+}
+    )
+    }
+    
+
+        /**
+         * `state` with a member's taken saves shared with it: their accepted ids
+         * (`accepted_entry_id`) join the member's own choice when it has one (unless
+         * it gets every login), else the default (unless every login is shared).
+         * `member_id` empty or not a member: the default. Unchanged state means
+         * nothing to save.
+         */ fun `shareMemberSaves`(`state`: SharedState, `memberId`: kotlin.String, `accepted`: List<kotlin.String>): SharedState {
+            return FfiConverterTypeSharedState.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_share_member_saves(
+    
+        
+        FfiConverterTypeSharedState.lower(`state`),
+        FfiConverterString.lower(`memberId`),
+        FfiConverterSequenceString.lower(`accepted`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * `state` with member `member_id` given its own choice (`on`), starting as
+         * a copy of the default, or back on the default (`!on`). Unchanged when
+         * the member is not in `state` or already is as asked. Save it with
+         * `shared_entry`.
+         */ fun `shareOwnChoice`(`state`: SharedState, `memberId`: kotlin.String, `on`: kotlin.Boolean): SharedState {
+            return FfiConverterTypeSharedState.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_share_own_choice(
+    
+        
+        FfiConverterTypeSharedState.lower(`state`),
+        FfiConverterString.lower(`memberId`),
+        FfiConverterBoolean.lower(`on`),_status)
 }
     )
     }

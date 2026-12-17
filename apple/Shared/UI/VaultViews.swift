@@ -2084,7 +2084,7 @@ struct SharingPane: View {
             Section {
                 Button("Show share code", action: sharePhone)
             }
-            Section("Shared with") { SharedWithRows(model: model) { removing = $0 } }
+            Section("Shared with") { SharedWithRows(model: model, open: true) { removing = $0 } }
             #if os(macOS)
             Section("Other accounts on this computer") {
                 // Those that have opened Vulti and do not get it yet.
@@ -2101,29 +2101,8 @@ struct SharingPane: View {
                 }
             }
             #endif
-            Section {
-                Toggle("Everything", isOn: Binding(get: { ShareOps.everything(state) },
-                                                   set: { model.setShareEverything($0) }))
-                ForEach(model.shareRows()) { row in
-                    HStack {
-                        NavigationLink {
-                            ShareKindList(model: model, kind: row.kind).vultiTheme()
-                        } label: {
-                            SettingText(title: row.kind.plural, detail: row.count)
-                        }
-                        Toggle(row.kind.plural, isOn: Binding(get: { ShareOps.isOn(state, kind: row.kind.kind) },
-                                                              set: { model.setShareKind(row.kind.kind, $0) }))
-                            .labelsHidden()
-                    }
-                }
-            } header: {
-                Text("What they get")
-            } footer: {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Cards go without their CVV and PIN, and SSH keys without the private key. One-time codes stay with you. Photos on a card or ID are not shared.")
-                    Text("They can look up, update and add to logins and notes, and only look at the rest. They can't unlock or see anything else.")
-                }
-            }
+            ShareChoiceSection(model: model, member: nil,
+                               title: state.members.contains(where: \.own) ? "What they get by default" : "What they get")
         }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
         .formStyle(.grouped)
         .navigationTitle("Sharing")
@@ -2144,15 +2123,18 @@ struct SharingPane: View {
 struct ShareKindList: View {
     @ObservedObject var model: AppModel
     let kind: ShareKind
+    /// That member's own choice; nil: the default.
+    var member: String? = nil
 
     var body: some View {
-        let entries = model.shareRows().first { $0.id == kind.kind }?.entries ?? []
-        let whole = ShareOps.isOn(model.sharedState, kind: kind.kind)
+        let entries = model.shareRows(member: member).first { $0.id == kind.kind }?.entries ?? []
+        let whole = ShareOps.isOn(ShareOps.state(model.contents, member: member), kind: kind.kind)
         Form { Group {
             Section {
                 if entries.isEmpty { Text("None yet").foregroundStyle(.secondary) }
                 ForEach(entries, id: \.id) { e in
-                    Toggle(isOn: Binding(get: { model.isMarkedShared(e) }, set: { model.setShared(e, $0) })) {
+                    Toggle(isOn: Binding(get: { model.isMarkedShared(e, member: member) },
+                                         set: { model.setShared(e, $0, member: member) })) {
                         if e.file == nil && e.item == nil {
                             SettingText(title: Sites.shown(e.host), detail: e.username)
                         } else {
@@ -2175,6 +2157,8 @@ struct ShareKindList: View {
 /// `remove`, each row has Remove (Settings).
 struct SharedWithRows: View {
     @ObservedObject var model: AppModel
+    /// Each row opens that member's page (`MemberSharePage`): what it gets.
+    var open = false
     var remove: ((SharedMember) -> Void)?
 
     var body: some View {
@@ -2182,10 +2166,14 @@ struct SharedWithRows: View {
         if members.isEmpty {
             Text("Not shared with anyone yet").foregroundStyle(.secondary)
         } else {
-            let digest = ShareOps.digest(model.contents)
             ForEach(members, id: \.id) { m in
                 HStack {
-                    SettingText(title: m.name, detail: Self.detail(m, digest: digest))
+                    let text = SettingText(title: m.name, detail: Self.detail(m, digest: ShareOps.digest(model.contents, member: m.id)))
+                    if open {
+                        NavigationLink { MemberSharePage(model: model, memberId: m.id).vultiTheme() } label: { text }
+                    } else {
+                        text
+                    }
                     Spacer()
                     if let remove { Button("Remove", role: .destructive) { remove(m) }.vultiDestructive() }
                 }
@@ -2200,7 +2188,72 @@ struct SharedWithRows: View {
         let status = m.synced.isEmpty ? "Nothing received yet" : m.synced == digest ? "Up to date" : "Update waiting"
         let seen = m.lastSeen == 0 ? "Never connected"
             : "Last connected \(Date(timeIntervalSince1970: TimeInterval(m.lastSeen)).ago)"
-        return "\(kind) · \(status) · \(seen)"
+        return "\(kind)\(m.own ? " · Own choice" : "") · \(status) · \(seen)"
+    }
+}
+
+/// "What they get" (docs/APP-UI.md "Sharing"): Everything, and a switch per
+/// kind with "<n> of <m> shared", each row opening that kind's list. For
+/// the default (`member` nil) or one member's own choice.
+struct ShareChoiceSection: View {
+    @ObservedObject var model: AppModel
+    let member: String?
+    var title = "What they get"
+
+    var body: some View {
+        let state = ShareOps.state(model.contents, member: member)
+        Section {
+            Toggle("Everything", isOn: Binding(get: { ShareOps.everything(state) },
+                                               set: { model.setShareEverything($0, member: member) }))
+            ForEach(model.shareRows(member: member)) { row in
+                HStack {
+                    NavigationLink {
+                        ShareKindList(model: model, kind: row.kind, member: member).vultiTheme()
+                    } label: {
+                        SettingText(title: row.kind.plural, detail: row.count)
+                    }
+                    Toggle(row.kind.plural, isOn: Binding(get: { ShareOps.isOn(state, kind: row.kind.kind) },
+                                                          set: { model.setShareKind(row.kind.kind, $0, member: member) }))
+                        .labelsHidden()
+                }
+            }
+        } header: {
+            Text(title)
+        } footer: {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Cards go without their CVV and PIN, and SSH keys without the private key. One-time codes stay with you. Photos on a card or ID are not shared.")
+                Text("They can look up, update and add to logins and notes, and only look at the rest. They can't unlock or see anything else.")
+            }
+        }
+    }
+}
+
+/// One member, from Sharing's "Shared with": "Same as everyone else" (the
+/// default), or off, its own choice of what it gets, starting as a copy of
+/// the default.
+struct MemberSharePage: View {
+    @ObservedObject var model: AppModel
+    let memberId: String
+
+    var body: some View {
+        let m = model.sharedState.members.first { $0.id == memberId }
+        Form { Group {
+            if let m {
+                Section {
+                    Toggle(isOn: Binding(get: { !m.own }, set: { model.setOwnChoice(m, !$0) })) {
+                        SettingText(title: "Same as everyone else",
+                                    detail: m.own ? "Off: \(m.name) gets only what you choose here" : "\(m.name) gets what Sharing chooses by default")
+                    }
+                } footer: {
+                    Text(SharedWithRows.detail(m, digest: ShareOps.digest(model.contents, member: m.id)))
+                }
+                if m.own { ShareChoiceSection(model: model, member: m.id, title: "What \(m.name) gets") }
+            } else {
+                Text("No longer shared with").foregroundStyle(.secondary)
+            }
+        }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
+        .formStyle(.grouped)
+        .navigationTitle(m?.name ?? "Sharing")
     }
 }
 

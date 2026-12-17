@@ -223,7 +223,8 @@ fun VultiApp(
                 is Screen.AddCode -> AddCodeScreen(s.totp, state.entries, a)
                 Screen.SettingsPage -> SettingsScreen(state, a)
                 Screen.SharingPage -> SharingPane(state, a)
-                is Screen.SharingKind -> SharingKindList(s.kind, state, a)
+                is Screen.SharingKind -> SharingKindList(s.kind, state, a, s.member)
+                is Screen.SharingMember -> MemberSharePage(s.member, state, a)
                 Screen.Health -> HealthScreen(state, a)
                 Screen.ExportKey -> ExportKeyScreen(state.minPassphrase, a)
                 Screen.SaveKey -> ExportKeyScreen(state.minPassphrase, a, setup = true, one = state.oneStep != null,
@@ -257,7 +258,8 @@ private fun screenKey(s: Screen): Any = when (s) {
     is Screen.Detail -> "detail:${s.id}"
     is Screen.Edit -> "edit:${s.id}:${s.kind}"
     is Screen.HelpPage -> "help:${s.kind}:${s.topic}"
-    is Screen.SharingKind -> "sharing:${s.kind}"
+    is Screen.SharingKind -> "sharing:${s.kind}:${s.member ?: ""}"
+    is Screen.SharingMember -> "sharing-member:${s.member}"
     else -> s::class
 }
 

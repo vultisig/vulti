@@ -97,11 +97,11 @@ fun shareTest(net: LocalNet) {
     check(throws<NotApprovedException> { m.quick.lookup("bank.com") }, "share: each Get needs its own approval, as on any device")
 
     // ---- Share all, and an update only on the next scan ----
-    check(a.vault!!.currentSharedDigest() == phoneMember.synced && eventually { b.vault!!.currentSharedDigest() == phoneMember.synced },
+    check(a.vault!!.currentSharedDigest(phoneMember.id) == phoneMember.synced && eventually { b.vault!!.currentSharedDigest(phoneMember.id) == phoneMember.synced },
         "share: the digest the list compares with is the member's synced on both owner phones: Up to date")
     check(a.vault!!.setShareAll(true) && a.vault!!.sharedIds() == setOf(bank.id, mail.id, a.entries().first { it.host == "carrier.example" }.id),
         "share: the Logins switch shares every login with a password (no file, no note-only)")
-    check(a.vault!!.currentSharedDigest() != phoneMember.synced, "share: once more is shared, that member has an update waiting")
+    check(a.vault!!.currentSharedDigest(phoneMember.id) != phoneMember.synced, "share: once more is shared, that member has an update waiting")
     m.biometrics()
     check(m.quick.lookup("mail.example").isEmpty(), "share: the member has nothing new before it scans again")
     val (hu, gu, askedU) = shareWith(b, m, answer = null) // from the other owner phone: the member is known there too
@@ -653,7 +653,7 @@ fun autoSyncTest(net: LocalNet) {
     // The owners' tracking of those updates (one state record, like an edited entry) is in on both
     // first: a state written on B in the same second as A's Share below could win over it.
     val mId = m.vaults.membership()!!.member
-    check(eventually { listOf(a, b).all { d -> d.vault!!.sharedState().members.first { it.id == mId }.synced == d.vault!!.currentSharedDigest() } &&
+    check(eventually { listOf(a, b).all { d -> d.vault!!.sharedState().members.first { it.id == mId }.synced == d.vault!!.currentSharedDigest(mId) } &&
         a.vault!!.contents.shared?.updatedAt == b.vault!!.contents.shared?.updatedAt },
         "auto: both owner phones record M's updates (Up to date) before anything else changes")
     settled { b.vault!!.contents.shared?.updatedAt?.toString()?.toByteArray() } // and no tracking write is still on its way
@@ -673,7 +673,7 @@ fun autoSyncTest(net: LocalNet) {
     check(gotM == listOf(added3.password) && m.store.waitingShare == null,
         "auto: M's next Get opens the waiting package first and finds the newly shared login ($gotM, waiting ${m.store.waitingShare != null})")
     val memberId = m.vaults.membership()!!.member
-    check(eventually { a.vault!!.sharedState().members.first { it.id == memberId }.let { it.lastSeen > 0u && it.synced == a.vault!!.currentSharedDigest() } },
+    check(eventually { a.vault!!.sharedState().members.first { it.id == memberId }.let { it.lastSeen > 0u && it.synced == a.vault!!.currentSharedDigest(memberId) } },
         "auto: the owner records Last connected and Up to date, as for a scan")
     m.biometrics()
     m.quick.saveLocked("member.example", "mm", "m3mber")
@@ -896,14 +896,31 @@ fun shareAnythingTest(net: LocalNet, a: Device, b: Device, m: Device) {
         out[lease.id]!!.file!!.let { it.blob == lease.file!!.blob && it.key.contentEquals(lease.file!!.key) },
         "any: a card goes without its CVV, PIN and notes, an SSH key as its public key only, a file with its key")
     val member = v.sharedState().members.first { it.id == m.vaults.membership()!!.member }
-    check(v.sealShare(member, "Owner A").blobs == listOf(lease.file!!.blob) && v.heldSharedBlobs() == listOf(lease.file!!.blob),
+    check(v.sealShare(member, "Owner A").blobs == listOf(lease.file!!.blob) && v.heldSharedBlobs(member.id) == listOf(lease.file!!.blob),
         "any: sharedBlobs is the shared file's blob, and not the other file's")
-    check(v.memberBlob(lease.file!!.blob) != null && v.memberBlob(diary.file!!.blob) == null && v.memberBlob("../../x") == null,
+    check(v.memberBlob(lease.file!!.blob, member.id) != null && v.memberBlob(diary.file!!.blob, member.id) == null && v.memberBlob("../../x", member.id) == null,
         "any: an owner device gives a member only a blob that is shared now")
     val rowsById = Sharing.view(v.contents.shared, a.entries())
     check(rowsById.rows.first { it.kind == "file" }.line == "1 of 3 shared" && rowsById.rows.first { it.kind == "card" }.line == "1 of 1 shared" &&
         !rowsById.everything && rowsById.canShare(diary.id) && !rowsById.byKind(lease.id) && rowsById.rows.none { it.on },
         "any: the pane counts n of m per kind (${rowsById.rows.map { it.line }})")
+
+    // ---- one member's own choice, then back to the default ----
+    val defaultIds = v.sharedIds()
+    check(v.setOwnChoice(member.id, true) && v.sharedState().members.first { it.id == member.id }.own &&
+        sharedLogins(v.sharedState(member.id), a.entries()).map { it.id }.toSet() == defaultIds,
+        "own: Same as everyone else off: the member's own choice starts as a copy of the default")
+    val ownMember = v.sharedState().members.first { it.id == member.id }
+    check(v.setShared(lease, false, member.id) &&
+        sharedLogins(v.sharedState(member.id), a.entries()).map { it.id }.toSet() == defaultIds - lease.id &&
+        v.sharedIds() == defaultIds && v.memberBlob(lease.file!!.blob, member.id) == null && v.sealShare(ownMember, "Owner A").blobs.isEmpty(),
+        "own: its changes are its own: no lease file for it (${sharedLogins(v.sharedState(member.id), a.entries()).size} of ${defaultIds.size}), the default unchanged")
+    check(v.currentSharedDigest(member.id) != sharedDigest(v.sharedState(), a.entries()) &&
+        eventually { b.vault!!.sharedState().members.first { it.id == member.id }.ownIds == v.sharedState().members.first { it.id == member.id }.ownIds },
+        "own: it has its own digest, and the other owner phone has the same choice")
+    check(v.setOwnChoice(member.id, false) && sharedLogins(v.sharedState(member.id), a.entries()).map { it.id }.toSet() == defaultIds &&
+        v.memberBlob(lease.file!!.blob, member.id) != null,
+        "own: Same as everyone else on again: the default")
 
     a.sendSteps.clear(); m.shareSteps.clear()
     val (h1, g1, _) = shareWith(a, m, answer = null)

@@ -204,7 +204,9 @@ sealed class Screen {
     /** Settings, Sharing: who it is shared with, and what they get (APP-UI.md "Sharing"). */
     object SharingPage : Screen()
     /** The Sharing pane, one kind's list: every entry of [kind] that can be shared, with a switch each. */
-    data class SharingKind(val kind: String) : Screen()
+    data class SharingKind(val kind: String, val member: String? = null) : Screen()
+    /** One member from Sharing's "Shared with": "Same as everyone else", or its own choice. */
+    data class SharingMember(val member: String) : Screen()
     /** Password health: flagged logins grouped by issue (unlocked only). */
     object Health : Screen()
     /** Settings, Export emergency key: Passphrase and Repeat passphrase, then Export. */
@@ -2353,7 +2355,8 @@ class Controller private constructor(context: Context) {
     fun openPending() = push(Screen.Pending)
     fun openSettings() = push(Screen.SettingsPage)
     fun openSharing() = push(Screen.SharingPage)
-    fun openSharingKind(kind: String) = push(Screen.SharingKind(kind))
+    fun openSharingKind(kind: String, member: String? = null) = push(Screen.SharingKind(kind, member))
+    fun openSharingMember(member: String) = push(Screen.SharingMember(member))
     fun openHealth() = push(Screen.Health)
 
     // ------------------------------------------------------------- health
@@ -2560,7 +2563,7 @@ class Controller private constructor(context: Context) {
     private val NOT_SHARING = com.vulti.engine.Sharing.View(emptyMap(), emptySet(), null)
 
     private class Derived(val vault: VaultSession, val contents: VaultContents, val decoyIds: Set<String>,
-                          val sharing: com.vulti.engine.Sharing.View, val sharedDigest: String) {
+                          val sharing: com.vulti.engine.Sharing.View, val memberDigests: Map<String, String>) {
         val sharedIds: Set<String> get() = sharing.shared
     }
     @Volatile private var derived: Derived? = null
@@ -2574,12 +2577,12 @@ class Controller private constructor(context: Context) {
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
             derived?.let { if (it.vault === v) return it }
             io.execute { if (vault === v) { derived(v); data() } }
-            return Derived(v, c, v.decoyIds(), NOT_SHARING, "")
+            return Derived(v, c, v.decoyIds(), NOT_SHARING, emptyMap())
         }
         return Derived(v, c, v.decoyIds(),
             // The whole entries, never a filtered list: a photo is known only from its card or ID.
             try { com.vulti.engine.Sharing.view(c.shared, c.entries) } catch (e: Exception) { NOT_SHARING },
-            try { v.currentSharedDigest() } catch (e: Exception) { "" }).also { derived = it }
+            try { v.memberDigests() } catch (e: Exception) { emptyMap() }).also { derived = it }
     }
 
     /** "Show in decoy", Add to decoy, Remove from decoy. No confirmation. Never for a file. The same in either vault. */
@@ -2717,7 +2720,7 @@ class Controller private constructor(context: Context) {
     fun members(): List<SharedMember> = vault?.sharedState()?.members ?: emptyList()
 
     /** What members get now, as a digest: a member whose `synced` equals it is up to date. "" when locked. */
-    fun sharedDigest(): String = vault?.let { derived(it).sharedDigest } ?: ""
+    fun memberDigests(): Map<String, String> = vault?.let { derived(it).memberDigests } ?: emptyMap()
 
     /** Share / Stop sharing on a row, the "Shared" switch on the detail and in the pane's lists. No confirmation. */
     fun setShared(id: String, on: Boolean) {
@@ -2731,6 +2734,42 @@ class Controller private constructor(context: Context) {
             }
             data()
         }
+    }
+
+    /** A member's page, a "Shared" switch in one of its kind lists: its own choice. */
+    fun setMemberShared(member: String, id: String, on: Boolean) {
+        val v = vault ?: return
+        io.execute {
+            try { v.entry(id)?.let { v.setShared(it, on, member) } } catch (e: Exception) { Log.w(TAG, "share: ${e::class.java.simpleName}") }
+            data()
+        }
+    }
+
+    /** A member's page: a kind's switch (null [kind]: Everything), in its own choice. */
+    fun setMemberShareKind(member: String, kind: String?, on: Boolean) {
+        val v = vault ?: return
+        io.execute {
+            try { if (kind == null) v.setShareEverything(on, member) else v.setShareKind(kind, on, member) }
+            catch (e: Exception) { Log.w(TAG, "share kind: ${e::class.java.simpleName}") }
+            data()
+        }
+    }
+
+    /** A member's "Same as everyone else" ([same]). */
+    fun setOwnChoice(member: String, same: Boolean) {
+        val v = vault ?: return
+        io.execute {
+            try { v.setOwnChoice(member, !same) } catch (e: Exception) { Log.w(TAG, "own choice: ${e::class.java.simpleName}") }
+            data()
+        }
+    }
+
+    /** What member [id] gets, for its page and its kind lists. Null when locked or not a member. */
+    fun memberSharing(id: String): com.vulti.engine.Sharing.View? {
+        val v = vault ?: return null
+        val s = v.sharedState()
+        if (s.members.none { it.id == id }) return null
+        return com.vulti.engine.Sharing.view(uniffi.vulti_ffi.memberShare(s, id), v.contents.entries)
     }
 
     /** A kind's switch in the Sharing pane ("login": Logins). */

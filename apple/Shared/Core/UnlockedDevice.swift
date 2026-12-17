@@ -616,14 +616,17 @@ final class UnlockedDevice: @unchecked Sendable {
 
     // MARK: sharing
 
-    func setShared(_ id: String, _ on: Bool) async throws { try await session.setShared(id, on) }
-    func setShareKind(_ kind: String, _ on: Bool) async throws { try await session.setShareKind(kind, on) }
-    func setShareEverything(_ on: Bool) async throws { try await session.setShareEverything(on) }
+    func setShared(_ id: String, _ on: Bool, member: String? = nil) async throws { try await session.setShared(id, on, member: member) }
+    func setShareKind(_ kind: String, _ on: Bool, member: String? = nil) async throws {
+        try await session.setShareKind(kind, on, member: member)
+    }
+    func setShareEverything(_ on: Bool, member: String? = nil) async throws { try await session.setShareEverything(on, member: member) }
+    func setOwnChoice(_ member: String, _ on: Bool) async throws { try await session.setOwnChoice(member, on) }
     /// A blob for a member, who is given only the shared files' blobs
     /// (`sharedBlobs` of the state and entries now), and only while this
     /// vault is unlocked ("Files for a member"). nil: `blob_none`.
-    func sharedBlob(_ id: String) -> Data? {
-        guard !isLocked, ShareOps.blobs(state.contents).contains(id) else { return nil }
+    func sharedBlob(_ id: String, member: String? = nil) -> Data? {
+        guard !isLocked, ShareOps.blobs(state.contents, member: member).contains(id) else { return nil }
         return session.blob(id)
     }
     @discardableResult func addMember(_ m: SharedMember) async throws -> SharedMember { try await session.addMember(m) }
@@ -639,7 +642,9 @@ final class UnlockedDevice: @unchecked Sendable {
     @discardableResult func updateMemberKey(_ id: String, _ key: Data) async throws -> SharedMember? {
         try await session.updateMemberKey(id, key)
     }
-    func takeIn(_ saves: [Data], from member: String = "") async throws { try await session.takeIn(saves, from: member) }
+    func takeIn(_ saves: [Data], from member: String = "", memberId: String = "") async throws {
+        try await session.takeIn(saves, from: member, memberId: memberId)
+    }
     /// A locked device's inbox (automatic sync).
     @discardableResult func takeInInbox(_ items: [Data]) async throws -> Int { try await session.takeInInbox(items) }
     /// Device `id` sent its own tailcat address (automatic sync; `at`: its `tc_at`).

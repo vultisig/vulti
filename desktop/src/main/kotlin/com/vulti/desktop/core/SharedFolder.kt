@@ -226,7 +226,7 @@ class SharedFolder(val root: Path, private val accounts: Accounts) {
     }
 
     /** A save in the inbox: its file, the save, and its notes for the owner's devices (from `<same>.notes`; maybe none). */
-    data class InboxSave(val file: Path, val save: ByteArray, val notes: Map<String, String>) {
+    data class InboxSave(val file: Path, val save: ByteArray, val notes: Map<String, String>, val owner: Long = -1) {
         /** The save's `.notes` beside it. */
         val notesFile: Path get() = notesFor(file)
     }
@@ -242,7 +242,7 @@ class SharedFolder(val root: Path, private val accounts: Accounts) {
             val notes = read(notesFor(p), owner)?.takeIf { it.size <= MAX_NOTES_FILE }?.let { b ->
                 parse(b)?.let { Vaults.memberNotes(it) }
             }.orEmpty()
-            InboxSave(p, data, notes)
+            InboxSave(p, data, notes, owner)
         }
     }
 
@@ -363,10 +363,11 @@ class FolderOwner(val folder: SharedFolder, private val from: String, private va
             val mark = vaultMark(session.vaultBytes)
             val state = session.sharedState()
             val macs = state.members.filter { it.kind == "mac" }
-            val digest = uniffi.vulti_ffi.sharedDigest(state, session.contents.entries)
-            // The shared files' blobs this device holds, before the package that names them.
-            val blobs = if (macs.isEmpty()) emptyList() else session.heldSharedBlobs()
             for (m in macs) {
+                // Each member's own: what it gets may differ from the default (`memberShare`).
+                val digest = session.currentSharedDigest(m.id)
+                // The shared files' blobs this device holds, before the package that names them.
+                val blobs = session.heldSharedBlobs(m.id)
                 try { folder.keepBlobs(m.uid.toLong(), mark, blobs) { session.blobFor(it) } } catch (e: Exception) { log.warning("share: blobs: ${e::class.java.simpleName}") }
                 if (!folder.hasPackage(m.uid.toLong(), mark) || m.sent != digest) {
                     val sealed = session.sealShare(m, from, after = m.sentSeq.toLong(), ownKey = try { ownKey?.invoke() } catch (_: Exception) { null })
@@ -410,11 +411,16 @@ class FolderOwner(val folder: SharedFolder, private val from: String, private va
 
     /** Every save in `inbox/<mark>/` owned by a current "mac" member is taken in, then deleted. Returns how many. */
     fun takeIn(session: VaultSession): Int {
-        val uids = session.sharedState().members.filter { it.kind == "mac" }.map { it.uid.toLong() }.toSet()
+        val macs = session.sharedState().members.filter { it.kind == "mac" }
+        val uids = macs.map { it.uid.toLong() }.toSet()
         if (uids.isEmpty()) return 0
         val files = folder.inbox(vaultMark(session.vaultBytes), uids)
         if (files.isEmpty()) return 0
-        session.takeIn(files.map { it.save })
+        // Each account's saves as its own: shared with it (`shareMemberSaves`).
+        for (m in macs) {
+            val mine = files.filter { it.owner == m.uid.toLong() }.map { it.save }
+            if (mine.isNotEmpty()) session.takeIn(mine, from = m.name, memberId = m.id)
+        }
         files.forEach { folder.removeSave(it) }
         return files.size
     }

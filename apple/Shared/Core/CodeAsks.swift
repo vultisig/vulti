@@ -324,12 +324,12 @@ final class CodeAsks: @unchecked Sendable {
 
     /// The vault's shared logins with a code (`owner_code`), as `loginHash`.
     static func codeLogins(_ c: VaultContents) -> [String] {
-        ShareOps.logins(c).filter(\.ownerCode).map { loginHash(host: $0.host, username: $0.username) }
+        ShareOps.anyLogins(c).filter(\.ownerCode).map { loginHash(host: $0.host, username: $0.username) }
     }
 
     /// An unlocked vault: whether `username` on `host` is shared with a code.
-    static func sharedWithCode(_ c: VaultContents, host: String, username: String) -> Bool {
-        ShareOps.logins(c).contains { $0.ownerCode && $0.host == host && $0.username == username }
+    static func sharedWithCode(_ c: VaultContents, host: String, username: String, member: String) -> Bool {
+        ShareOps.logins(c, member: member).contains { $0.ownerCode && $0.host == host && $0.username == username }
     }
 
     /// A session with member `member` on this device (an owner device

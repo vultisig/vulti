@@ -296,8 +296,13 @@ class MainActivity : FragmentActivity(), Ui {
             hasOwnVault = facts.hasOwn,
             noVault = v == null && facts.noVault,
             sharing = controller.sharing(),
+            memberSharing = when (val s = controller.screen) {
+                is Screen.SharingMember -> controller.memberSharing(s.member)
+                is Screen.SharingKind -> s.member?.let { controller.memberSharing(it) }
+                else -> null
+            },
             members = controller.members(),
-            sharedDigest = controller.sharedDigest(),
+            memberDigests = controller.memberDigests(),
             sharedBy = controller.sharedBy(),
             sharedUpdatedMs = controller.sharedUpdatedMs(),
             remindUnsynced = controller.remindUnsynced,
@@ -347,7 +352,7 @@ class MainActivity : FragmentActivity(), Ui {
         // (the lists of logins, in the vault and in Settings, are).
         val secret = s is Screen.Home || s is Screen.Unsynced || s is Screen.Inbox || s is Screen.Incoming || s is Screen.AddLocked || s is Screen.AddItemLocked || s is Screen.Detail || s is Screen.Site || s is Screen.Edit ||
             s is Screen.Pending || s is Screen.AddCode || s is Screen.ShowCode || s == Screen.VaultList || s is Screen.AddFile || s is Screen.Preview || s == Screen.Camera ||
-            s == Screen.VaultName || s is Screen.Result || s == Screen.SettingsPage || s == Screen.SharingPage || s is Screen.SharingKind || s == Screen.Health || s == Screen.ActivityPage || s == Screen.BackupPage || s == Screen.ImportPage || s == Screen.CodeImportPage || (s is Screen.Busy && s.hint != null) ||
+            s == Screen.VaultName || s is Screen.Result || s == Screen.SettingsPage || s == Screen.SharingPage || s is Screen.SharingKind || s is Screen.SharingMember || s == Screen.Health || s == Screen.ActivityPage || s == Screen.BackupPage || s == Screen.ImportPage || s == Screen.CodeImportPage || (s is Screen.Busy && s.hint != null) ||
             s == Screen.ExportKey || s is Screen.EmergencyKeyCode || s is Screen.OpenKey || s is Screen.KeyPicture || s is Screen.OpenPicture ||
             s == Screen.AddVault || s == Screen.RenameVault || s == Screen.SaveKey || s is Screen.CheckKey || s is Screen.CheckPassphrase
         if (secret && !BuildConfig.DEBUG) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -519,6 +524,11 @@ class MainActivity : FragmentActivity(), Ui {
         override fun setShareEverything(on: Boolean) = c.setShareEverything(on)
         override fun openSharing() = c.openSharing()
         override fun openSharingKind(kind: String) = c.openSharingKind(kind)
+        override fun openMemberKind(member: String, kind: String) = c.openSharingKind(kind, member)
+        override fun openSharingMember(member: String) = c.openSharingMember(member)
+        override fun setOwnChoice(member: String, same: Boolean) = c.setOwnChoice(member, same)
+        override fun setMemberShareKind(member: String, kind: String?, on: Boolean) = c.setMemberShareKind(member, kind, on)
+        override fun setMemberShared(member: String, id: String, on: Boolean) = c.setMemberShared(member, id, on)
         override fun removeMember(id: String) = c.removeMember(id)
         override fun startShare() = c.startShareHost()
         override fun showLinkCode() = c.startLinkHost()

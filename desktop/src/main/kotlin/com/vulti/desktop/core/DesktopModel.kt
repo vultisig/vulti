@@ -78,6 +78,7 @@ import uniffi.vulti_ffi.SaveResolution
 import uniffi.vulti_ffi.SessionPurpose
 import uniffi.vulti_ffi.SharedMember
 import uniffi.vulti_ffi.sharedDigest
+import uniffi.vulti_ffi.memberShare
 import uniffi.vulti_ffi.Totp
 import uniffi.vulti_ffi.VaultContents
 import uniffi.vulti_ffi.VultiException
@@ -544,6 +545,12 @@ class DesktopModel(
             pill = pill,
             sharedIds = sharedIds,
             sharing = sharing,
+            memberSharing = shared?.let { s ->
+                val id = (screen as? Screen.SharingMember)?.member ?: (screen as? Screen.SharingKind)?.member
+                id?.takeIf { m -> s.members.any { it.id == m } }?.let {
+                    try { com.vulti.engine.Sharing.view(memberShare(s, it), entries) } catch (e: Exception) { null }
+                }
+            },
             members = shared?.let { rows(it, entries) } ?: emptyList(),
             shareAccounts = shareAccounts,
             accountSharing = folder != null,
@@ -650,14 +657,13 @@ class DesktopModel(
 
     /** The "Shared with" rows: each member's status against what is shared now. */
     private fun rows(state: uniffi.vulti_ffi.SharedState, entries: List<uniffi.vulti_ffi.Entry>): List<SharedRow> {
-        val digest = sharedDigest(state, entries)
         return state.members.map { m ->
             val status = when {
                 m.synced.isEmpty() -> ShareStatus.NOTHING_YET
-                m.synced == digest -> ShareStatus.UP_TO_DATE
+                m.synced == sharedDigest(memberShare(state, m.id), entries) -> ShareStatus.UP_TO_DATE
                 else -> ShareStatus.UPDATE_WAITING
             }
-            SharedRow(m.id, m.name, if (m.kind == "mac") "Account here" else "Device", status, m.lastSeen.toLong() * 1000)
+            SharedRow(m.id, m.name, if (m.kind == "mac") "Account here" else "Device", status, m.lastSeen.toLong() * 1000, m.own)
         }
     }
 
@@ -3179,6 +3185,38 @@ class DesktopModel(
 
     override fun openSharing() = onMain { if (vault != null) push(Screen.SharingPane) }
     override fun openSharingKind(kind: String) = onMain { if (vault != null) push(Screen.SharingKind(kind)) }
+    override fun openSharingMember(member: String) = onMain { if (vault != null) push(Screen.SharingMember(member)) }
+    override fun openMemberKind(member: String, kind: String) = onMain { if (vault != null) push(Screen.SharingKind(kind, member)) }
+
+    override fun setOwnChoice(member: String, same: Boolean) {
+        val v = vault ?: return
+        io.execute {
+            try { v.setOwnChoice(member, !same) } catch (e: Exception) { warn("own choice", e) }
+            onMain { publish() }
+        }
+    }
+
+    override fun setMemberShareKind(member: String, kind: String?, on: Boolean) {
+        val v = vault ?: return
+        io.execute {
+            try { if (kind == null) v.setShareEverything(on, member) else v.setShareKind(kind, on, member) } catch (e: Exception) { warn("share kind", e) }
+            onMain { publish() }
+        }
+    }
+
+    override fun setMemberShared(member: String, id: String, on: Boolean) {
+        val v = vault ?: return
+        io.execute {
+            try {
+                val e = v.entry(id) ?: return@execute
+                val kind = uniffi.vulti_ffi.shareableKinds(v.contents.entries)[id] ?: return@execute
+                if (!com.vulti.engine.Sharing.kindOn(memberShare(v.sharedState(), member), kind)) v.setShared(e, on, member)
+            } catch (e: Exception) {
+                warn("share", e)
+            }
+            onMain { publish() }
+        }
+    }
 
     /** Remove: a phone gets "No longer shared" at its next scan; an account here at once, through its `.removed`. */
     override fun removeMember(id: String) {
