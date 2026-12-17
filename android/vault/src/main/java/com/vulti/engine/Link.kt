@@ -65,8 +65,6 @@ class Link internal constructor(
     val peerId: Int = 0,
     /** Inner messages already read off [channel] before the link took it over (automatic sync), handled first. */
     private val pending: List<JsonObject> = emptyList(),
-    /** This device's quick key, public half: with it the link carries drops (APP-PROTOCOL.md "Drops"). */
-    private val ownKey: ByteArray? = null,
 ) {
     private object LocalChanged
     private object Bye
@@ -75,11 +73,6 @@ class Link internal constructor(
     private object SendPiece
     /** A reconcile happened (on any thread): ask for the blobs it left missing. */
     private object AskMissing
-    /** Something of a drop is due to go out. */
-    private object DropDue
-
-    /** This device's side of drops on this link; link thread only. */
-    private var drops: DropPipe? = null
 
     // ---- blobs; all of it is touched by the link thread only ----
     /** Ids asked for on this link, ever: each at most once. */
@@ -220,8 +213,6 @@ class Link internal constructor(
             // Step 6: initial sync, both directions at once.
             send(mapOf("t" to "summary", "summary" to vault.summary()))
             lastReceived = System.currentTimeMillis()
-            drops = vault.dropHub()?.open(::send, ownKey, local = !channel.conn.viaTailcat) { if (linked) events.put(DropDue) }
-            drops?.pump()
             pending.forEach { handle(it) }
             while (linked) {
                 val ev = events.poll(1, TimeUnit.SECONDS)
@@ -235,7 +226,6 @@ class Link internal constructor(
                     LocalChanged -> { fetchProgress(); pushChanges() }
                     SendPiece -> { pieceQueued = false; sendPiece() }
                     AskMissing -> askForMissing()
-                    DropDue -> drops?.pump()
                     is CodePieceOut -> send(ev.m)
                     Bye -> {
                         try { send(mapOf("t" to "bye")) } catch (_: Exception) {}
@@ -274,12 +264,6 @@ class Link internal constructor(
 
     private fun handle(m: JsonObject) {
         if (m.type in DATA) movedAtMs = System.currentTimeMillis()
-        drops?.let { d ->
-            if (d.handle(m)) {
-                if (m.type == "drops") d.peerKey?.let { vault.rememberPeerKey(it, ownKey) }
-                return
-            }
-        }
         when (m.type) {
             // A big vault's delta does not fit one frame: in parts, each a delta of its own.
             "summary" -> {
@@ -389,7 +373,7 @@ class Link internal constructor(
         /** Largest piece of a blob in one `blob` message, in bytes. */
         const val PIECE = 262_144
         /** Messages that carry the vault's data: what [moving] counts. */
-        private val DATA = setOf("delta", "blob", "blob_want", "blob_none", "chunk", "chunk_want", "chunk_list")
+        private val DATA = setOf("delta", "blob", "blob_want", "blob_none")
         /** Nothing has gone or come for this long: the sync has gone quiet. */
         const val QUIET_MS = 5_000L
         /** Most ids in one `blob_want`. */

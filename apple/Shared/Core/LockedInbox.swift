@@ -1217,11 +1217,8 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
             var first = sync.next(always: true) ?? [:]
             for (k, v) in main.tailcatFields(own: tailcat?.address, at: tailcat?.addressAt ?? 0, to: id) { first[k] = v }
             let codes = CodePieces.shared.register(session)
-            // Drops go both ways between two locked devices too ("Drops").
-            let drops = blobs.flatMap { DropHub.of(main: main, blobs: $0).register(channel: ch, ownKey: noteKey) }
             session.start(handle: { m in
                 if CodePieces.shared.handle(m, reply: { session.send($0) }) { return true }
-                if drops?.handle(m) == true { return true }
                 if await records.handle(m) { return true }
                 if await boxes.handle(m) { return true }
                 return await sync.handle(m)
@@ -1230,12 +1227,10 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
                 sync.stop()
                 records.stop()
                 boxes.stop()
-                drops?.closed()
                 self?.lock.withLock { if self?.sessions[id] === session { self?.sessions[id] = nil } }
             })
             session.send(first)
             CodePieces.shared.opened(codes)
-            drops?.opened()
             // A copy from its hello was not kept: it is offered again at the next session.
             if sync.failedCopy { sync.endForRetry(); return }
             // 4. Then the blobs of the copies kept.
@@ -1257,9 +1252,6 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
     /// like this device's own; an unlocked one takes them in through the
     /// member checks. The member keeps its own until then (`share_held`).
     /// Never a package.
-    /// A member's session kept open for drops ends this long after the last list or chunk.
-    static let dropIdle: TimeInterval = 8
-
     private func serveMember(_ ch: SecureChannel, _ member: KeptMember) async throws {
         let sh = try await withTimeout(15) { try await ch.next("share_hello") }
         guard sh["member"] as? String == member.id, (try? sh.bytes("key")) == member.key else {
@@ -1292,36 +1284,24 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
         let codes = main.codeLogins()
         let allowed: (String, String) -> Bool = { h, u in codes.contains(CodeAsks.loginHash(host: h, username: u)) }
         let ids = asks.take(sh["asks"], member: member.id, name: name, session: asking, allowed: allowed)
-        // Drops between this device and that member pass while locked too ("Drops", with a member):
-        // `drops` in the answer says so, and the session then lasts while a list or a chunk moves.
-        let drops = blobs.flatMap { DropHub.of(main: main, blobs: $0).register(channel: ch, ownKey: noteKey, with: member.id) }
-        guard !ids.isEmpty || drops != nil else {
+        guard !ids.isEmpty else {
             asks.unregisterOwner(asking)
             try? ch.send(held)
             ch.closeSoon()
             return
         }
-        if !ids.isEmpty { held["asks"] = ids }
-        if drops != nil { held["drops"] = true }
+        held["asks"] = ids
         // A locked device never gives a member a blob: each id asked gets `blob_none`.
         let noBlobs = BlobPieces.none(channel: ch)
         session.start(handle: { m in
-            if drops?.handle(m) == true { return true }
             if m.t == "blob_want" { return await noBlobs.handle(m) }
             asks.ownerReceived(m, session: asking, member: member.id, name: name, allowed: allowed)
             return true
-        }, end: {
-            asks.unregisterOwner(asking)
-            noBlobs.stop()
-            drops?.closed()
-        })
+        }, end: { asks.unregisterOwner(asking); noBlobs.stop() })
         session.send(held)
-        drops?.opened()
         let started = Date()
-        let idleLimit = LockedSyncHost.dropIdle
         Task.detached {
-            while session.isOpen, (asks.holds(asking) && Date().timeIntervalSince(started) < CodeAsks.lifetime)
-                    || (drops?.idle ?? idleLimit) < idleLimit {
+            while session.isOpen, asks.holds(asking), Date().timeIntervalSince(started) < CodeAsks.lifetime {
                 try? await Task.sleep(nanoseconds: 500_000_000)
             }
             // A last answer goes out before the close.

@@ -34,10 +34,8 @@ fun relayTest(net: LocalNet) {
     // ---- B meets unlocked A, without C: A makes a list for C too ----
     a.auto.start()
     check(eventually { b.vaults.news() == 1 }, "relay: B is told of the login added on A (${b.vaults.news()})")
-    // B also holds the list it made for A while unlocked: it knows A's quick key from the link's `drops`.
-    val forC = { b.vaults.relayLists(null).filter { it.to == Vaults.keyId(c.key.publicKey) } }
-    check(eventually { forC().size == 1 }, "relay: and carries A's list for C (${forC().size} of ${b.vaults.relayLists(null).size})")
-    val carried = forC().first()
+    check(eventually { b.vaults.relayLists(null).size == 1 }, "relay: and carries A's list for C (${b.vaults.relayLists(null).size})")
+    val carried = b.vaults.relayLists(null).first()
     check(carried.to == Vaults.keyId(c.key.publicKey) && carried.news == 1 && carried.changes.size == 1,
         "relay: the list is for C's key: one change (${carried.news}, ${carried.changes.size} notes)")
     a.auto.stop()

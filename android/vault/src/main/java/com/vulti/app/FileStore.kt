@@ -36,6 +36,10 @@ class FileStore(context: Context) : DeviceStore {
         mkdirs()
         // Half-written files from a write that was cut short.
         listFiles().orEmpty().filter { it.name.endsWith(".tmp") }.forEach { it.deleteRecursively() }
+        // Drops were tried in December 2026, after 0.1.12, and removed: the files they left go.
+        File(this, "drops").deleteRecursively()
+        File(this, "member/drops").deleteRecursively()
+        File(context.cacheDir, "incoming").deleteRecursively()
     }
     private val slots = File(dir, "slots")
     private val mainFile = File(dir, "main.vault")
@@ -358,14 +362,7 @@ class FileStore(context: Context) : DeviceStore {
 
     override fun deleteBlob(id: String) { blobFile(id).delete() }
 
-    override fun deleteAllBlobs() {
-        blobsDir.listFiles().orEmpty().forEach { it.delete() }
-        // The vault is gone from this device: its drops go with it.
-        File(dir, "drops").deleteRecursively()
-    }
-
-    override fun dropsDir(): File = File(dir, "drops")
-    override fun memberDropsDir(): File = File(memberDir, "drops")
+    override fun deleteAllBlobs() { blobsDir.listFiles().orEmpty().forEach { it.delete() } }
 
     // The files shared with this device ("Files for a member"): member/blobs/,
     // in the app's own container like the blob store, and never mixed with it.

@@ -699,7 +699,6 @@ fn file_entry(id: &str, label: &str, blob: char) -> Entry {
             blob: blob.to_string().repeat(64),
             key: "ab".repeat(32),
             folder: "Taxes/2025".into(),
-            chunk: 0,
         }),
         ..Entry::default()
     }

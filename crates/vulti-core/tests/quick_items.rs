@@ -238,7 +238,6 @@ fn only_a_shared_file_keeps_its_key_in_a_store() {
             blob: "a".repeat(64),
             key: "cd".repeat(32),
             folder: "Taxes".into(),
-            chunk: 0,
         }),
         ..Entry::default()
     };

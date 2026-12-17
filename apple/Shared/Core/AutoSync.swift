@@ -1646,11 +1646,8 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         }
         let watch = device.watch { _ in coalesce.trigger(); announce.trigger() }
         let codes = CodePieces.shared.register(session)
-        // Drops go both ways on this session too ("Drops").
-        let drops = device.dropPeer(ch)
         session.start(handle: { [weak self] m in
             if CodePieces.shared.handle(m, reply: { session.send($0) }) { return true }
-            if drops?.handle(m) == true { return true }
             if await records.handle(m) { return true }
             if await boxes.handle(m) { return true }
             if await pieces.handle(m) { return true }
@@ -1686,12 +1683,10 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
         }, end: { [weak self] in
             CodePieces.shared.unregister(codes)
             pieces.stop()
-            drops?.closed()
             device.unwatch(watch)
             self?.drop(token)
             self?.lock.withLock { if self?.deviceSessions[id] === session { self?.deviceSessions[id] = nil } }
         })
-        drops?.opened()
         pieces.want(Array(await vault.missing))
         push(true, false)
         answered.value = true
@@ -1802,13 +1797,10 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
             !device.isLocked && CodeAsks.sharedWithCode(device.state.contents, host: h, username: u, member: memberId)
         }
         asks.take(sh["asks"], member: memberId, name: member.name, session: asking, allowed: allowed)
-        // Files dropped to this member, and the ones it drops to the vault ("Drops").
-        let drops = device.dropPeer(ch, member: memberId)
         // The shared files' blobs it asks for ("Files for a member"): only
         // those shared now and only while unlocked; `blob_none` otherwise.
         let pieces = BlobPieces(channel: ch, pieceGap: timing.pieceGap, read: { device.sharedBlob($0, member: memberId) }, store: { _, _ in })
         session.start(handle: { [weak self] m in
-            if drops?.handle(m) == true { return true }
             if asks.ownerReceived(m, session: asking, member: memberId, name: member.name, allowed: allowed) { return true }
             if m.t == "blob_want" { return await pieces.handle(m) }
             guard m.t == "share_done" else { return true }
@@ -1826,10 +1818,8 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
             asks.unregisterOwner(asking)
             pieces.stop()
             device.unwatch(watch)
-            drops?.closed()
             self?.drop(token)
         })
-        drops?.opened()
         coalesce.trigger()
     }
 
@@ -2116,10 +2106,7 @@ final class AutoSyncGuest: @unchecked Sendable {
         // And the activity boxes it holds: the host is sent what it lacks ("Activity while locked").
         let boxes = BoxesExchange.locked(main, send: { session.send($0) }, myId: { me })
         let codes = CodePieces.shared.register(session)
-        // Drops go both ways on this session too ("Drops").
-        let drops = ctx.blobs.flatMap { DropHub.of(main: main, blobs: $0).register(channel: session.channel, ownKey: ctx.ownKey) }
         session.start(handle: { m in
-            if drops?.handle(m) == true { return true }
             if await records.handle(m) { return true }
             if await boxes.handle(m) { return true }
             switch m.t {
@@ -2200,11 +2187,9 @@ final class AutoSyncGuest: @unchecked Sendable {
             sync.stop()
             records.stop()
             boxes.stop()
-            drops?.closed()
             self?.drop(token)
         })
         CodePieces.shared.opened(codes)
-        drops?.opened()
         // An unlocked host: saves made since the hello go as they are made
         // (`device_more`), once it answered the last ones. A locked host
         // swaps inboxes instead (`sync.poll`); an older host ignores it,
@@ -2248,8 +2233,6 @@ final class AutoSyncGuest: @unchecked Sendable {
         let delivered = Box<Bool>()
         let events = self.events
         let host = ch.session.peerIdentity()
-        // Files dropped between this device and the owner ("Drops").
-        let drops = DropHub.member(member).register(channel: ch, ownKey: m.key)
         // The shared files' blobs, asked for on this session and kept in
         // `member/blobs/` ("Files for a member"). `owed`: the packages not
         // yet answered with `share_done`, which goes once every id asked
@@ -2267,7 +2250,6 @@ final class AutoSyncGuest: @unchecked Sendable {
             events(.updated)
         }
         session.start(handle: { msg in
-            if drops?.handle(msg) == true { return true }
             // The owner device's tailcat address comes on its first message:
             // dialed from any network from then on ("A member, while locked").
             if let tc = msg["tc"] as? String { member.rememberMemberTc(tc, at: Tailcat.stamp(msg), identity: host) }
@@ -2284,8 +2266,6 @@ final class AutoSyncGuest: @unchecked Sendable {
                 // own until an unlocked one takes them (`share_package`).
                 // It holds asks of ours: open until they are answered or end.
                 let held = ((msg["asks"] as? [Any]) ?? []).compactMap { $0 as? String }
-                // It passes drops while locked: it ends the session once none moves.
-                if msg["drops"] as? Bool == true { return true }
                 guard asks.anyOpen(held) else { return false }
                 // And any ask made on this session from now on: the owner device holds that one too.
                 let since = Date()
@@ -2336,11 +2316,9 @@ final class AutoSyncGuest: @unchecked Sendable {
             }
         }, end: { [weak self] in
             asks.unregisterMember(asking)
-            drops?.closed()
             pieces.stop()
             self?.drop(token)
         })
-        drops?.opened()
     }
 }
 

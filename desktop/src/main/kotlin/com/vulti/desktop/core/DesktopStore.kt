@@ -287,14 +287,7 @@ class DesktopStore(val dir: Path) : DeviceStore {
 
     override fun deleteBlob(id: String) { Files.deleteIfExists(blob(id)) }
 
-    override fun deleteAllBlobs() {
-        files(blobsDir).forEach { Files.deleteIfExists(it) }
-        // The vault is gone from this device: its drops go with it.
-        dir.resolve("drops").toFile().deleteRecursively()
-    }
-
-    override fun dropsDir(): java.io.File = dir.resolve("drops").toFile()
-    override fun memberDropsDir(): java.io.File = memberDir.resolve("drops").toFile()
+    override fun deleteAllBlobs() { files(blobsDir).forEach { Files.deleteIfExists(it) } }
 
     // The files shared with this account by a phone's share code ("Files for
     // a member"): member/blobs/, never mixed with the blob store. An account

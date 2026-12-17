@@ -2563,8 +2563,7 @@ unlocked one:
   on <the hello's name>". The rest of that save's notes go on with the copy
   as its peer notes, to the vault's other devices. It answers
   `{"t":"share_held"}` and closes, unless the hello carried asks for a
-  code ("A member asking for a code") or it passes drops with the member
-  ("Drops", with a member: `"drops":true`). It never sends a package, and never
+  code ("A member asking for a code"). It never sends a package, and never
   a blob: a `blob_want` from a member gets `blob_none` for each id.
 - **Carrying.** A member's copy travels between locked devices like any
   carried save, with `members` beside `saves` in `device_hello` and
@@ -2575,7 +2574,7 @@ unlocked one:
   At an unlock the device's own member copies wait for the session's first
   reconcile and are then taken in the same way, and settled (done list).
 - **The member** keeps every save until an unlocked owner device takes it
-  (its `share_package`, as before). `share_held` takes none of them; it
+  (its `share_package`, as before). `share_held` only ends the session; it
   sends them again at its next session with any owner device.
 - **Any network.** A member keeps its owner devices' tailcat addresses in
   its membership (`"tcs"`, by device id): the share code's, and the `tc` an
@@ -2821,124 +2820,6 @@ hasn't"). Nothing in it names the vault, a site or a login.
   device itself (not in the vault).
 - A member's inbox does not remind; nor does the decoy, which has none.
 - This is the only notification Vulti sends.
-
-## Drops
-
-A drop hands one file from a device of the vault to its other devices,
-outside the vault: nothing of it is ever in the vault log, and it is
-deleted everywhere once one other device has all of it. Only owner devices
-of the same main vault take part, never a member and never the decoy. A
-device from before this ignores every message here (an unknown `t`).
-
-- **Dropping** (locked or unlocked, after the user chose **Drop** for a
-  file). The device seals the file in chunks (`ChunkSealer`: read
-  `fileChunkSize()` bytes, `seal(chunk, last)`, write the sealed chunk,
-  never the whole file in memory; refuse one over `maxChunkedFileSize()`).
-  The sealed chunks go into the blob store one after another as one file
-  named by the blob id (chunk `i` at `sealedChunkOffset(i)`), the chunk
-  list beside it as `<blob id>.list`. It then writes one **ticket** for
-  every quick device key it knows of the vault's other devices ("Peer
-  keys"): `sealDropTicket(key, DropTicket(file: FileRef(name, mime, size,
-  blob, key, chunk: fileChunkSize()), from: <its device name>, at: now))`,
-  and forgets the file's key: after this the dropping device cannot read
-  the file itself. A device with no peer key cannot drop ("Open Vulti on
-  your other device once first").
-- **Kept**, beside the main vault and going with it, never in a slot:
-  `drops/<blob id>.json`, `{"v":1,"size":<bytes>,"at":<Unix seconds>,
-  "mine":<true on the device that dropped it>,"tickets":{"<key id>":"<b64
-  ticket>",...},"have":<true when every chunk is here>}`, a key id as for
-  peer notes. A device that did not drop it keeps only the ticket under
-  its own key id. And the **gone list**, `drops/gone.json`: the blob ids
-  of drops that are finished, each with when it was added, at most 1024,
-  dropped after 30 days.
-- **Told.** In every session between two owner devices of the same main
-  vault (a link, "A locked device of the vault", "Two locked devices"),
-  each side sends, after the session's first exchange and again when
-  either list changed:
-  `{"t":"drops","key":"<b64 X9.63 of its quick device key>","have":[{"id":"<blob id>","size":<bytes>,"at":<Unix seconds>,"tickets":{"<key id>":"<b64 ticket>",...}},...],"gone":["<blob id>",...]}`.
-  `have` is the drops whose every chunk the sender holds (at most 32, each
-  with at most 16 tickets of at most 2048 characters); `gone` its gone
-  list. The receiver remembers `key` as a peer key (so a later drop has a
-  ticket for that device), and then:
-  - for each id in `gone`: adds it to its own gone list and, unless it
-    holds every chunk of that drop as a taker (`"mine":false`,
-    `"have":true`), deletes the drop's file, chunks, list and tickets;
-  - for each of `have` that passes `isFileBlobId`, is not on its gone list
-    and has a ticket under its own key id: keeps the drop file with that
-    ticket, if it has none. A drop with no ticket for it is ignored.
-- **Taking** (one biometric or passcode approval, locked or unlocked).
-  `openDropTicket(key, own key, blob id, ticket)` gives the file's name,
-  size and key. Then, on a session with a device whose `have` named it:
-  1. `{"t":"chunk_list_want","id":"<blob id>"}`. The answer is
-     `{"t":"chunk_list","id":"<blob id>","list":"<b64 chunk list>"}` (the
-     list attached in a raw frame) or `{"t":"blob_none","id":"<blob id>"}`.
-     The list is kept only if `checkChunkList(id, ticket size, list)`.
-  2. `{"t":"chunk_want","id":"<blob id>","from":<index>,"count":<1 to 16>}`,
-     answered with `count` messages
-     `{"t":"chunk","id":"<blob id>","index":<n>,"data":"<b64 sealed chunk>"}`
-     in order (`data` attached), or one `blob_none` that ends that ask. A
-     chunk is kept only if it was asked for on this session and
-     `checkFileChunk(list, size, index, data)`; it is written at its
-     offset in a `<blob id>.part` file, with the indexes held kept beside
-     it, so a download goes on after a break from where it was, by any
-     session with any device that has the drop.
-  3. The sender answers asks in order and goes on reading between chunks,
-     as for blobs. A taker asks for what its player needs first (a seek
-     asks from that chunk on) and for the rest in order behind it, never
-     more than 32 chunks asked and not yet answered.
-  4. `openFileChunk(file, index, chunk)` reads a chunk for the player or
-     for saving; nothing decrypted is written to storage except where the
-     user saves the file.
-- **Done.** When the taker holds every chunk, the `.part` file becomes the
-  blob (`"have":true`), and it sends `{"t":"drop_done","id":"<blob id>"}`
-  on every session it has, then lists the id in its `gone`. A device that
-  receives `drop_done` for a drop it holds acts as for an id in `gone`. So
-  the dropping device and every other device delete the drop; the taker
-  alone keeps the file, in its Inbox, until the user saves it or deletes
-  it. Each opening there is one approval (the ticket again).
-- **Not taken.** A drop nobody finished is deleted by the device that
-  dropped it 7 days after `at`, and its id goes on the gone list.
-- **Trust.** `drops`, `chunk_list` and `chunk` are taken only inside a
-  session pinned to the vault's roster. Chunks and lists are checked
-  against the blob id, so a device can only withhold them. A device of
-  the vault can say `gone` for a drop it never took: the file is then
-  lost, as it would be had that device taken it.
-- **What shows.** A blob's size, and that a drop is waiting, to anyone who
-  reads the device's files. The name and type are in the ticket only.
-- **With a member.** A drop is between two sides: the vault's own devices
-  (above), or one owner device and one phone member. Never both.
-  - *Owner to member.* The owner's unlocked device seals one ticket, for
-    the member's device key (the `key` of its member record), and keeps
-    the drop with `"with":"<member id>"` in its `drops/<id>.json`.
-  - *Member to owner.* The member seals a ticket for each of the owner's
-    devices' keys it holds (`noteKeys` of its share package) and keeps the
-    drop under its membership folder: `member/drops/`, the sealed files in
-    `member/drops/blobs/`.
-  - *On a session.* The same messages as above pass on the member's
-    automatic-sync session with an unlocked owner device, after
-    `share_hello` was accepted. The owner device lists to that member
-    only the drops with its id in `with`, and only the `gone` ids recorded
-    with it (`{"id","at","with"}` in `gone.json`); it gives chunks only of
-    those; it stores a drop the member lists with that member's id in
-    `with`; and a `gone` id or a `drop_done` from the member acts only on
-    a drop with that id in `with`. The member's side treats every drop in
-    `member/drops/` as between it and the owner. Neither side takes the
-    `key` of a `drops` message on such a session.
-  - A drop with a member is not told to the vault's other devices, and one
-    between the vault's devices is never told to a member.
-  - Removing the member deletes the drops with its id on that device;
-    leaving deletes `member/drops/`.
-  - *A locked owner device.* It knows the member from the roster copy's
-    kept members, and passes drops with it too: its answer is
-    `{"t":"share_held","drops":true}` (with `asks` when it holds any), and
-    the session then carries the same drop messages, the owner side with
-    that member's id as above. The locked device ends the session once no
-    ask is held and 8 seconds passed since a `chunk`, `chunk_want`,
-    `chunk_list` or `chunk_list_want` last went either way (since
-    `share_held`, before the first). A member that reads `"drops":true`
-    does not end the session itself. Without the field (an earlier
-    version, or a device with no blob store) the session ends as before.
-  - Not yet: Mac members, who have no session.
 
 ## Recent
 

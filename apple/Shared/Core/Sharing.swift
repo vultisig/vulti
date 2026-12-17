@@ -321,8 +321,6 @@ extension SharedContainer {
         try? FileManager.default.removeItem(at: packageURL)
         try? FileManager.default.removeItem(at: pendingURL)
         try? FileManager.default.removeItem(at: updatedURL)
-        // And the files dropped between this device and the owner.
-        try? FileManager.default.removeItem(at: dir.appendingPathComponent("drops", isDirectory: true))
         try? FileManager.default.removeItem(at: keepBlobsURL)
         blobs?.keepOnly([])
     }

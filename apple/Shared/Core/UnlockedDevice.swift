@@ -192,7 +192,6 @@ final class UnlockedDevice: @unchecked Sendable {
                     emit doEmit: Bool = true, first: JSON = [:]) {
         let link = Link(channel: channel, session: session, peerId: peerId, peerName: peerName, timing: timing)
         link.firstExtra = first
-        link.drops = dropPeer(channel)
         let old: Link? = lock.withLock {
             if locked { return nil }
             let old = links[peerId]
@@ -293,38 +292,6 @@ final class UnlockedDevice: @unchecked Sendable {
 
     /// This device's quick key, public half.
     private var ownKey: Data? { quick?.ownPublicKey ?? ShareOps.ownNoteKey }
-
-    /// The main vault's drops on this device (docs/APP-PROTOCOL.md "Drops");
-    /// nil in the decoy and for a vault that is not the main one.
-    var dropHub: DropHub? {
-        guard let store, !session.stored.isDecoy, store.isMain(session.stored.vault) else { return nil }
-        return DropHub.of(store)
-    }
-
-    /// This device's side of drops on a session with another device of the vault.
-    /// `member`: the session is with that member's phone, not a device of the vault.
-    func dropPeer(_ channel: SecureChannel, member: String = "") -> DropPeer? {
-        dropHub?.register(channel: channel, ownKey: ownKey, with: member)
-    }
-
-    /// The phone members a file can be dropped to: someone the vault shares logins with.
-    var dropMembers: [SharedMember] {
-        guard dropHub != nil else { return [] }
-        return ShareOps.state(state.contents).members.filter { $0.kind == "phone" && $0.key.count == 65 && KeptMember.isMemberId($0.id) }
-    }
-
-    /// Drops a file to the vault's other devices, or to one member (`to`, a member id).
-    @discardableResult func drop(file url: URL, name: String, mime: String, to: String? = nil) throws -> DropFile {
-        guard let hub = dropHub else { throw FileError.noOtherDevice }
-        return try hub.drop(file: url, name: name, mime: mime, from: self.name(of: session.stored.deviceId), ownKey: ownKey,
-                            to: try dropMember(to))
-    }
-
-    func dropMember(_ id: String?) throws -> (id: String, key: Data)? {
-        guard let id else { return nil }
-        guard let m = dropMembers.first(where: { $0.id == id }) else { throw FileError.noOtherDevice }
-        return (m.id, m.key)
-    }
 
     private let listsQueue = DispatchQueue(label: "vulti.lists")
     /// What the lists last kept were made from (`NewsNotes.standing`). Only on `listsQueue`.
@@ -630,15 +597,7 @@ final class UnlockedDevice: @unchecked Sendable {
         return session.blob(id)
     }
     @discardableResult func addMember(_ m: SharedMember) async throws -> SharedMember { try await session.addMember(m) }
-    func removeMember(_ id: String) async throws {
-        try await session.removeMember(id)
-        // What was dropped to them, or by them, goes with them.
-        if let hub = dropHub {
-            let theirs = hub.store.all().filter { $0.with == id }
-            theirs.forEach { hub.stopTaking($0.id); hub.store.remove($0.id) }
-            if !theirs.isEmpty { hub.changed() }
-        }
-    }
+    func removeMember(_ id: String) async throws { try await session.removeMember(id) }
     @discardableResult func updateMemberKey(_ id: String, _ key: Data) async throws -> SharedMember? {
         try await session.updateMemberKey(id, key)
     }

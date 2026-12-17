@@ -817,166 +817,6 @@ public func FfiConverterTypeActivityBox_lift(_ handle: UInt64) throws -> Activit
 
 
 /**
- * Seals a file a chunk at a time under a fresh random key, so the file is
- * never whole in memory. Needs no vault key.
- */
-public protocol ChunkSealerProtocol: AnyObject, Sendable {
-    
-    /**
-     * After the last chunk. The sealer is used up.
-     */
-    func finish() throws  -> SealedChunks
-    
-    /**
-     * Seal the next chunk. Every chunk but the last is `file_chunk_size()`
-     * bytes; the last is 1 to that many, or empty for an empty file.
-     */
-    func seal(plain: Data, last: Bool) throws  -> Data
-    
-}
-/**
- * Seals a file a chunk at a time under a fresh random key, so the file is
- * never whole in memory. Needs no vault key.
- */
-open class ChunkSealer: ChunkSealerProtocol, @unchecked Sendable {
-    fileprivate let handle: UInt64
-
-    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public struct NoHandle {
-        public init() {}
-    }
-
-    // TODO: We'd like this to be `private` but for Swifty reasons,
-    // we can't implement `FfiConverter` without making this `required` and we can't
-    // make it `required` without making it `public`.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    required public init(unsafeFromHandle handle: UInt64) {
-        self.handle = handle
-    }
-
-    // This constructor can be used to instantiate a fake object.
-    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
-    //
-    // - Warning:
-    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public init(noHandle: NoHandle) {
-        self.handle = 0
-    }
-
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public func uniffiCloneHandle() -> UInt64 {
-        return try! rustCall { uniffi_vulti_ffi_fn_clone_chunksealer(self.handle, $0) }
-    }
-public convenience init() {
-    let handle =
-        try! rustCall() {
-        uniffiCallStatus in
-    uniffi_vulti_ffi_fn_constructor_chunksealer_new(uniffiCallStatus
-    )
-}
-    self.init(unsafeFromHandle: handle)
-}
-
-    deinit {
-        if handle == 0 {
-            // Mock objects have handle=0 don't try to free them
-            return
-        }
-
-        try! rustCall { uniffi_vulti_ffi_fn_free_chunksealer(handle, $0) }
-    }
-
-    
-
-    
-    /**
-     * After the last chunk. The sealer is used up.
-     */
-open func finish()throws  -> SealedChunks  {
-    return try  FfiConverterTypeSealedChunks_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
-        uniffiCallStatus in
-    uniffi_vulti_ffi_fn_method_chunksealer_finish(
-            self.uniffiCloneHandle(),uniffiCallStatus
-    )
-})
-}
-    
-    /**
-     * Seal the next chunk. Every chunk but the last is `file_chunk_size()`
-     * bytes; the last is 1 to that many, or empty for an empty file.
-     */
-open func seal(plain: Data, last: Bool)throws  -> Data  {
-    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
-        uniffiCallStatus in
-    uniffi_vulti_ffi_fn_method_chunksealer_seal(
-            self.uniffiCloneHandle(),
-        FfiConverterData.lower(plain),
-        FfiConverterBool.lower(last),uniffiCallStatus
-    )
-})
-}
-    
-
-    
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeChunkSealer: FfiConverter {
-    typealias FfiType = UInt64
-    typealias SwiftType = ChunkSealer
-
-    public static func lift(_ handle: UInt64) throws -> ChunkSealer {
-        return ChunkSealer(unsafeFromHandle: handle)
-    }
-
-    public static func lower(_ value: ChunkSealer) -> UInt64 {
-        return value.uniffiCloneHandle()
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ChunkSealer {
-        let handle: UInt64 = try readInt(&buf)
-        return try lift(handle)
-    }
-
-    public static func write(_ value: ChunkSealer, into buf: inout [UInt8]) {
-        writeInt(&buf, lower(value))
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeChunkSealer_lift(_ handle: UInt64) throws -> ChunkSealer {
-    return try FfiConverterTypeChunkSealer.lift(handle)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-@Sendable public func FfiConverterTypeChunkSealer_lower(_ value: ChunkSealer) -> UInt64 {
-    return FfiConverterTypeChunkSealer.lower(value)
-}
-
-
-
-
-
-
-/**
  * Implemented by the app on top of the Secure Enclave (Apple) or the
  * hardware Keystore (Android).
  *
@@ -6288,86 +6128,6 @@ public func FfiConverterTypeDeviceUses_lift(_ buf: RustBuffer) throws -> DeviceU
 }
 
 
-/**
- * What a device needs to take a drop (a file handed to the vault's other
- * devices, outside the vault): docs/SPEC.md "Drops".
- */
-public struct DropTicket: Equatable, Hashable {
-    /**
-     * The file, sealed in chunks.
-     */
-    public var file: FileRef
-    /**
-     * The name of the device that dropped it.
-     */
-    public var from: String
-    /**
-     * Unix seconds when it was dropped.
-     */
-    public var at: UInt64
-
-    // Default memberwise initializers are never public by default, so we
-    // declare one manually.
-    public init(
-        /**
-         * The file, sealed in chunks.
-         */file: FileRef, 
-        /**
-         * The name of the device that dropped it.
-         */from: String, 
-        /**
-         * Unix seconds when it was dropped.
-         */at: UInt64) {
-        self.file = file
-        self.from = from
-        self.at = at
-    }
-
-    
-
-    
-}
-
-#if compiler(>=6)
-extension DropTicket: Sendable {}
-#endif
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeDropTicket: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DropTicket {
-        return
-            try DropTicket(
-                file: FfiConverterTypeFileRef.read(from: &buf), 
-                from: FfiConverterString.read(from: &buf), 
-                at: FfiConverterUInt64.read(from: &buf)
-        )
-    }
-
-    public static func write(_ value: DropTicket, into buf: inout [UInt8]) {
-        FfiConverterTypeFileRef.write(value.file, into: &buf)
-        FfiConverterString.write(value.from, into: &buf)
-        FfiConverterUInt64.write(value.at, into: &buf)
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeDropTicket_lift(_ buf: RustBuffer) throws -> DropTicket {
-    return try FfiConverterTypeDropTicket.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-@Sendable public func FfiConverterTypeDropTicket_lower(_ value: DropTicket) -> RustBuffer {
-    return FfiConverterTypeDropTicket.lower(value)
-}
-
-
 public struct Entry: Equatable, Hashable {
     /**
      * Random unique id, stable across edits. Used to merge on sync.
@@ -6819,12 +6579,6 @@ public struct FileRef: Equatable, Hashable {
      * level. Clean a typed one with `folder_path`.
      */
     public var folder: String
-    /**
-     * 0 for a file sealed in one piece (`seal_file`); `file_chunk_size()`
-     * for one sealed in chunks (`ChunkSealer`), which `open_file_chunk`
-     * opens a chunk at a time.
-     */
-    public var chunk: UInt32
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -6851,12 +6605,7 @@ public struct FileRef: Equatable, Hashable {
         /**
          * The folder the file sits in: names joined by "/", empty for the top
          * level. Clean a typed one with `folder_path`.
-         */folder: String = "", 
-        /**
-         * 0 for a file sealed in one piece (`seal_file`); `file_chunk_size()`
-         * for one sealed in chunks (`ChunkSealer`), which `open_file_chunk`
-         * opens a chunk at a time.
-         */chunk: UInt32 = UInt32(0)) {
+         */folder: String = "") {
         self.label = label
         self.name = name
         self.mime = mime
@@ -6864,7 +6613,6 @@ public struct FileRef: Equatable, Hashable {
         self.blob = blob
         self.key = key
         self.folder = folder
-        self.chunk = chunk
     }
 
     
@@ -6889,8 +6637,7 @@ public struct FfiConverterTypeFileRef: FfiConverterRustBuffer {
                 size: FfiConverterUInt64.read(from: &buf), 
                 blob: FfiConverterString.read(from: &buf), 
                 key: FfiConverterString.read(from: &buf), 
-                folder: FfiConverterString.read(from: &buf), 
-                chunk: FfiConverterUInt32.read(from: &buf)
+                folder: FfiConverterString.read(from: &buf)
         )
     }
 
@@ -6902,7 +6649,6 @@ public struct FfiConverterTypeFileRef: FfiConverterRustBuffer {
         FfiConverterString.write(value.blob, into: &buf)
         FfiConverterString.write(value.key, into: &buf)
         FfiConverterString.write(value.folder, into: &buf)
-        FfiConverterUInt32.write(value.chunk, into: &buf)
     }
 }
 
@@ -9130,95 +8876,6 @@ public func FfiConverterTypeScannedQr_lift(_ buf: RustBuffer) throws -> ScannedQ
 #endif
 @Sendable public func FfiConverterTypeScannedQr_lower(_ value: ScannedQr) -> RustBuffer {
     return FfiConverterTypeScannedQr.lower(value)
-}
-
-
-/**
- * Result of `ChunkSealer.finish`.
- */
-public struct SealedChunks: Equatable, Hashable {
-    /**
-     * The chunk list. Keep it with the sealed chunks.
-     */
-    public var list: Data
-    /**
-     * Goes into `FileRef.blob`.
-     */
-    public var blobId: String
-    /**
-     * Goes into `FileRef.key`.
-     */
-    public var key: String
-    /**
-     * The file's length. Goes into `FileRef.size`.
-     */
-    public var size: UInt64
-
-    // Default memberwise initializers are never public by default, so we
-    // declare one manually.
-    public init(
-        /**
-         * The chunk list. Keep it with the sealed chunks.
-         */list: Data, 
-        /**
-         * Goes into `FileRef.blob`.
-         */blobId: String, 
-        /**
-         * Goes into `FileRef.key`.
-         */key: String, 
-        /**
-         * The file's length. Goes into `FileRef.size`.
-         */size: UInt64) {
-        self.list = list
-        self.blobId = blobId
-        self.key = key
-        self.size = size
-    }
-
-    
-
-    
-}
-
-#if compiler(>=6)
-extension SealedChunks: Sendable {}
-#endif
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeSealedChunks: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SealedChunks {
-        return
-            try SealedChunks(
-                list: FfiConverterData.read(from: &buf), 
-                blobId: FfiConverterString.read(from: &buf), 
-                key: FfiConverterString.read(from: &buf), 
-                size: FfiConverterUInt64.read(from: &buf)
-        )
-    }
-
-    public static func write(_ value: SealedChunks, into buf: inout [UInt8]) {
-        FfiConverterData.write(value.list, into: &buf)
-        FfiConverterString.write(value.blobId, into: &buf)
-        FfiConverterString.write(value.key, into: &buf)
-        FfiConverterUInt64.write(value.size, into: &buf)
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeSealedChunks_lift(_ buf: RustBuffer) throws -> SealedChunks {
-    return try FfiConverterTypeSealedChunks.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-@Sendable public func FfiConverterTypeSealedChunks_lower(_ value: SealedChunks) -> RustBuffer {
-    return FfiConverterTypeSealedChunks.lower(value)
 }
 
 
@@ -12955,36 +12612,6 @@ public func changedSince(entries: [Entry], seen: UInt64, mine: [String]) -> UInt
 })
 }
 /**
- * True when `list` is the chunk list of the `size`-byte file that `id`
- * names. Check a list from another device with this before using it.
- */
-public func checkChunkList(id: String, size: UInt64, list: Data) -> Bool  {
-    return try!  FfiConverterBool.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_vulti_ffi_fn_func_check_chunk_list(
-        FfiConverterString.lower(id),
-        FfiConverterUInt64.lower(size),
-        FfiConverterData.lower(list),uniffiCallStatus
-    )
-})
-}
-/**
- * True when `sealed` is chunk `index` of the `size`-byte file with this
- * (checked) chunk list. Needs no key: keep a chunk from another device
- * only if this holds.
- */
-public func checkFileChunk(list: Data, size: UInt64, index: UInt64, sealed: Data) -> Bool  {
-    return try!  FfiConverterBool.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_vulti_ffi_fn_func_check_file_chunk(
-        FfiConverterData.lower(list),
-        FfiConverterUInt64.lower(size),
-        FfiConverterUInt64.lower(index),
-        FfiConverterData.lower(sealed),uniffiCallStatus
-    )
-})
-}
-/**
  * A label as the user or an agent typed it, made one to store: a
  * built-in's key or name in any case gives the built-in; anything else is a
  * custom label, trimmed. `Some("")`: no label. `None`: longer than 24
@@ -13226,27 +12853,6 @@ public func fileBlobId(blob: Data) -> String  {
 })
 }
 /**
- * How many chunks a file of `size` bytes has (at least one).
- */
-public func fileChunkCount(size: UInt64) -> UInt64  {
-    return try!  FfiConverterUInt64.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_vulti_ffi_fn_func_file_chunk_count(
-        FfiConverterUInt64.lower(size),uniffiCallStatus
-    )
-})
-}
-/**
- * Bytes of the file in every chunk but the last.
- */
-public func fileChunkSize() -> UInt32  {
-    return try!  FfiConverterUInt32.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_vulti_ffi_fn_func_file_chunk_size(uniffiCallStatus
-    )
-})
-}
-/**
  * A typed folder path made clean: names trimmed, empty ones and "." /
  * ".." dropped, joined by "/".
  */
@@ -13479,16 +13085,6 @@ public func maxBlobSize() -> UInt64  {
 })
 }
 /**
- * Largest file sealed in chunks, in bytes.
- */
-public func maxChunkedFileSize() -> UInt64  {
-    return try!  FfiConverterUInt64.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_vulti_ffi_fn_func_max_chunked_file_size(uniffiCallStatus
-    )
-})
-}
-/**
  * Largest file the vault takes, in bytes.
  */
 public func maxFileSize() -> UInt64  {
@@ -13611,21 +13207,6 @@ public func openDevicePackage(key: DeviceKeyProvider, ownKey: Data, sealed: Data
 })
 }
 /**
- * Open the ticket of the drop named `blob_id`. One device-key operation,
- * so call it under a user check. Fails for another drop's ticket.
- */
-public func openDropTicket(key: DeviceKeyProvider, ownKey: Data, blobId: String, sealed: Data)throws  -> DropTicket  {
-    return try  FfiConverterTypeDropTicket_lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
-        uniffiCallStatus in
-    uniffi_vulti_ffi_fn_func_open_drop_ticket(
-        FfiConverterTypeDeviceKeyProvider_lower(key),
-        FfiConverterData.lower(ownKey),
-        FfiConverterString.lower(blobId),
-        FfiConverterData.lower(sealed),uniffiCallStatus
-    )
-})
-}
-/**
  * Decrypt the blob a file entry points at. Fails if it is not that blob.
  */
 public func openFile(file: FileRef, blob: Data)throws  -> Data  {
@@ -13634,19 +13215,6 @@ public func openFile(file: FileRef, blob: Data)throws  -> Data  {
     uniffi_vulti_ffi_fn_func_open_file(
         FfiConverterTypeFileRef_lower(file),
         FfiConverterData.lower(blob),uniffiCallStatus
-    )
-})
-}
-/**
- * Decrypt sealed chunk `index` of a file sealed in chunks.
- */
-public func openFileChunk(file: FileRef, index: UInt64, sealed: Data)throws  -> Data  {
-    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
-        uniffiCallStatus in
-    uniffi_vulti_ffi_fn_func_open_file_chunk(
-        FfiConverterTypeFileRef_lower(file),
-        FfiConverterUInt64.lower(index),
-        FfiConverterData.lower(sealed),uniffiCallStatus
     )
 })
 }
@@ -14053,19 +13621,6 @@ public func sealDevicePackage(deviceKey: Data, package: DevicePackage)throws  ->
 })
 }
 /**
- * Seal a drop's ticket to another device's quick key (`device_key`: its
- * public half, X9.63). Needs no user check and no vault key.
- */
-public func sealDropTicket(deviceKey: Data, ticket: DropTicket)throws  -> Data  {
-    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
-        uniffiCallStatus in
-    uniffi_vulti_ffi_fn_func_seal_drop_ticket(
-        FfiConverterData.lower(deviceKey),
-        FfiConverterTypeDropTicket_lower(ticket),uniffiCallStatus
-    )
-})
-}
-/**
  * The code of a one-device vault: share 4 (`share`) and share 5 sealed
  * under the picture's key (`spare`, from `HiddenPicture.seal`), so the
  * code, its passphrase and the picture restore with no device. Same
@@ -14132,31 +13687,6 @@ public func sealUnsyncedNote(deviceKey: Data, note: UnsyncedNote)throws  -> Data
     uniffi_vulti_ffi_fn_func_seal_unsynced_note(
         FfiConverterData.lower(deviceKey),
         FfiConverterTypeUnsyncedNote_lower(note),uniffiCallStatus
-    )
-})
-}
-/**
- * Where sealed chunk `index` starts in a file of the sealed chunks one
- * after another.
- */
-public func sealedChunkOffset(index: UInt64) -> UInt64  {
-    return try!  FfiConverterUInt64.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_vulti_ffi_fn_func_sealed_chunk_offset(
-        FfiConverterUInt64.lower(index),uniffiCallStatus
-    )
-})
-}
-/**
- * The length of sealed chunk `index` of a file of `size` bytes, or 0 when
- * the file has no such chunk.
- */
-public func sealedChunkSize(size: UInt64, index: UInt64) -> UInt64  {
-    return try!  FfiConverterUInt64.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_vulti_ffi_fn_func_sealed_chunk_size(
-        FfiConverterUInt64.lower(size),
-        FfiConverterUInt64.lower(index),uniffiCallStatus
     )
 })
 }
@@ -14804,12 +14334,6 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_changed_since() != 11604) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_func_check_chunk_list() != 11546) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vulti_ffi_checksum_func_check_file_chunk() != 20656) {
-        return InitializationResult.apiChecksumMismatch
-    }
     if (uniffi_vulti_ffi_checksum_func_clean_label() != 2907) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -14865,12 +14389,6 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_file_blob_id() != 50096) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vulti_ffi_checksum_func_file_chunk_count() != 30805) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vulti_ffi_checksum_func_file_chunk_size() != 60262) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_folder_path() != 29870) {
@@ -14930,9 +14448,6 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_max_blob_size() != 36224) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_func_max_chunked_file_size() != 13778) {
-        return InitializationResult.apiChecksumMismatch
-    }
     if (uniffi_vulti_ffi_checksum_func_max_file_size() != 47553) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -14960,13 +14475,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_open_device_package() != 41477) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_func_open_drop_ticket() != 15863) {
-        return InitializationResult.apiChecksumMismatch
-    }
     if (uniffi_vulti_ffi_checksum_func_open_file() != 21268) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vulti_ffi_checksum_func_open_file_chunk() != 15992) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_open_share_package() != 60027) {
@@ -15059,9 +14568,6 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_seal_device_package() != 49486) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vulti_ffi_checksum_func_seal_drop_ticket() != 48506) {
-        return InitializationResult.apiChecksumMismatch
-    }
     if (uniffi_vulti_ffi_checksum_func_seal_emergency_code() != 13826) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -15075,12 +14581,6 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_seal_unsynced_note() != 8486) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vulti_ffi_checksum_func_sealed_chunk_offset() != 49778) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vulti_ffi_checksum_func_sealed_chunk_size() != 42559) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_second_factor_label() != 11053) {
@@ -15219,12 +14719,6 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_activitybox_to_bytes() != 31577) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vulti_ffi_checksum_method_chunksealer_finish() != 60649) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vulti_ffi_checksum_method_chunksealer_seal() != 64803) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_devicekeyprovider_ecdh() != 11916) {
@@ -15516,9 +15010,6 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_constructor_activitybox_new() != 28486) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vulti_ffi_checksum_constructor_chunksealer_new() != 25099) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_constructor_emergencykey_from_picture() != 2369) {

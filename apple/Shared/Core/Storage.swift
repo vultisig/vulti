@@ -479,6 +479,23 @@ final class VaultStore: @unchecked Sendable {
         self.blobs = BlobStore(dir: dir.appendingPathComponent("blobs", isDirectory: true))
         self.main = shared ?? SharedContainer(dir: dir)
         self.quickSecrets = quickSecrets ?? secrets
+        removeOldDrops()
+    }
+
+    /// Drops were tried in December 2026, after 0.1.12, and removed: the files they left go.
+    /// The main vault's were kept among the blobs, named in `drops/`.
+    private func removeOldDrops() {
+        let fm = FileManager.default
+        let mine = main.dir.appendingPathComponent("drops", isDirectory: true)
+        for name in (try? fm.contentsOfDirectory(atPath: mine.path)) ?? [] where name.hasSuffix(".json") {
+            let id = String(name.dropLast(5))
+            for ext in ["", ".list", ".part", ".held"] { try? fm.removeItem(at: blobs.dir.appendingPathComponent(id + ext)) }
+        }
+        for name in (try? fm.contentsOfDirectory(atPath: blobs.dir.path)) ?? [] where name.hasPrefix("drop-") && name.hasSuffix(".tmp") {
+            try? fm.removeItem(at: blobs.dir.appendingPathComponent(name))
+        }
+        try? fm.removeItem(at: mine)
+        try? fm.removeItem(at: main.member.dir.appendingPathComponent("drops", isDirectory: true))
     }
 
     static func appSupport() -> URL {
