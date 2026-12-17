@@ -204,8 +204,6 @@ fun SettingsScreen(state: UiState, a: DesktopActions) {
  */
 @Composable
 fun SharingPaneScreen(state: UiState, a: DesktopActions) {
-    val env = LocalEnv.current
-    var removing by remember { mutableStateOf<SharedRow?>(null) }
     BarPage(title = "Sharing", leading = { BackArrow(a) }) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Gutter).padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -216,7 +214,7 @@ fun SharingPaneScreen(state: UiState, a: DesktopActions) {
             }
             Text("Shared with", Modifier.padding(start = 4.dp, top = 4.dp), style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            VCard { MemberRows(state.members, { removing = it }, env, open = { a.openSharingMember(it.id) }) }
+            VCard { MemberRows(state.members, null, LocalEnv.current, open = { a.openSharingMember(it.id) }) }
             if (state.accountSharing) {
                 Text("Share with a ${state.accountLabel}", Modifier.padding(start = 4.dp, top = 4.dp), style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -232,24 +230,22 @@ fun SharingPaneScreen(state: UiState, a: DesktopActions) {
             ShareChoice(state.sharing, everything = { a.setShareEverything(it) }, kind = { k, on -> a.setShareKind(k, on) }, open = { a.openSharingKind(it) })
         }
     }
-    removing?.let { m ->
-        Confirm("Stop sharing with ${m.name}?", removeMemberLine(m.name).removePrefix("Stop sharing with ${m.name}? "), "Remove",
-            onConfirm = { removing = null; a.removeMember(m.id) }, onDismiss = { removing = null })
-    }
 }
 
 /**
  * "What they get": Everything and a row per kind (the row opens the kind's list; its switch alone
- * turns the whole kind on or off), then the two quiet lines. For the default or a member's own choice.
+ * turns the whole kind on or off), then the two quiet lines. For the default or a member's own choice;
+ * [locked]: a member on the default, its switches greyed out.
  */
 @Composable
-private fun ShareChoice(view: com.vulti.engine.Sharing.View, everything: (Boolean) -> Unit, kind: (String, Boolean) -> Unit, open: (String) -> Unit) {
+private fun ShareChoice(view: com.vulti.engine.Sharing.View, everything: (Boolean) -> Unit, kind: (String, Boolean) -> Unit, open: (String) -> Unit,
+                        locked: Boolean = false) {
     VCard {
-        SwitchRow("Everything", view.everything, tag = "shareEverything") { everything(it) }
+        SwitchRow("Everything", view.everything, enabled = !locked, tag = "shareEverything") { everything(it) }
         view.rows.forEach { r ->
             CardDivider()
             SettingRow(r.plural, r.line, Modifier.clickable { open(r.kind) }.testTag("shareKind-${r.kind}")) {
-                Switch(checked = r.on, onCheckedChange = { kind(r.kind, it) }, modifier = Modifier.testTag("shareSwitch-${r.kind}"))
+                Switch(checked = r.on, onCheckedChange = { kind(r.kind, it) }, enabled = !locked, modifier = Modifier.testTag("shareSwitch-${r.kind}"))
             }
         }
     }
@@ -261,6 +257,7 @@ private fun ShareChoice(view: com.vulti.engine.Sharing.View, everything: (Boolea
 fun SharingMemberScreen(member: String, state: UiState, a: DesktopActions) {
     val env = LocalEnv.current
     val m = state.members.firstOrNull { it.id == member }
+    var removing by remember { mutableStateOf(false) }
     BarPage(title = m?.name ?: "Sharing", leading = { BackArrow(a) }) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Gutter).padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -270,13 +267,21 @@ fun SharingMemberScreen(member: String, state: UiState, a: DesktopActions) {
                     detail = if (m.own) "Off: ${m.name} gets only what you choose here" else "${m.name} gets what Sharing chooses by default") { a.setOwnChoice(member, it) }
             }
             Hint(m.line { ago(it, env.now()) }, Modifier.padding(horizontal = 4.dp), align = TextAlign.Start)
+            // On the default: what it gets now, greyed out.
             val view = state.memberSharing
-            if (m.own && view != null) {
+            if (view != null) {
                 SectionHeader("What ${m.name} gets")
                 ShareChoice(view, everything = { a.setMemberShareKind(member, null, it) }, kind = { k, on -> a.setMemberShareKind(member, k, on) },
-                    open = { a.openMemberKind(member, it) })
+                    open = { a.openMemberKind(member, it) }, locked = !m.own)
+            }
+            VCard {
+                SettingRow("Remove", titleColor = MaterialTheme.colorScheme.error, modifier = Modifier.clickable { removing = true }.testTag("removeMember")) {}
             }
         }
+    }
+    if (removing && m != null) {
+        Confirm("Stop sharing with ${m.name}?", removeMemberLine(m.name).removePrefix("Stop sharing with ${m.name}? "), "Remove",
+            onConfirm = { removing = false; a.removeMember(m.id); a.back() }, onDismiss = { removing = false })
     }
 }
 
@@ -296,6 +301,8 @@ fun SharingKindScreen(kind: String, state: UiState, a: DesktopActions, member: S
     val row = view.rows.firstOrNull { it.kind == kind }
     val plural = row?.plural ?: ""
     val whole = row?.on == true
+    // A member on the default: greyed out.
+    val locked = member != null && state.members.firstOrNull { it.id == member }?.own != true
     val entries = remember(state.entries, view, kind) {
         state.entries.filter { view.kinds[it.id] == kind }
             .sortedWith(compareBy<Entry, String>(String.CASE_INSENSITIVE_ORDER) { shareTitle(it) }.thenBy { it.username.lowercase() })
@@ -305,11 +312,11 @@ fun SharingKindScreen(kind: String, state: UiState, a: DesktopActions, member: S
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (entries.isEmpty()) Hint("None yet", Modifier.padding(horizontal = 4.dp, vertical = 8.dp), align = TextAlign.Start)
             else {
-                if (whole) Hint(chooseOneByOne(plural), Modifier.padding(horizontal = 4.dp), align = TextAlign.Start)
+                if (whole && !locked) Hint(chooseOneByOne(plural), Modifier.padding(horizontal = 4.dp), align = TextAlign.Start)
                 VCard {
                     entries.forEachIndexed { i, e ->
                         if (i > 0) CardDivider()
-                        SwitchRow(shareTitle(e).ifEmpty { DASH }, whole || e.id in view.shared, enabled = !whole,
+                        SwitchRow(shareTitle(e).ifEmpty { DASH }, whole || e.id in view.shared, enabled = !whole && !locked,
                             detail = e.username.takeIf { kind == "login" && it.isNotEmpty() }, tag = "shareOne-${e.id}") {
                             if (member != null) a.setMemberShared(member, e.id, it) else a.setShared(e.id, it)
                         }

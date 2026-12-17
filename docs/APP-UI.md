@@ -166,19 +166,25 @@ never shared, and neither are the photos kept with a card or an ID.
   under Shared with and `n` everything they get, for example "2 people ·
   41 shared". The pane, top to bottom:
   1. **Show share code** (the same button), the **Shared with** rows (the
-     same rows, each with **Remove**) and **Other accounts on this
+     same rows, no button on them) and **Other accounts on this
      computer**, all as described here. A member with its own choice says
      so in its line: "Device · Own choice · Up to date · …". Tapping a
      member's row opens **its page**, titled with its name:
      - a switch **Same as everyone else**, on by default, under it
        "<name> gets what Sharing chooses by default"; then the member's
        status line.
-     - Off ("Off: <name> gets only what you choose here"), the page shows
-       **What <name> gets**: Everything, the kind rows and their lists,
-       exactly as below, for this member alone. It starts as a copy of the
+     - **What <name> gets**: Everything, the kind rows and their lists,
+       exactly as below. While Same as everyone else is on they show the
+       default, greyed out: every switch disabled, the lists still open
+       (their switches greyed out too, and no "Turn off … to choose one by
+       one" line).
+     - Off ("Off: <name> gets only what you choose here"), they turn on,
+       for this member alone. It starts as a copy of the
        default; changing it changes nothing for anyone else, and changing
        the default no longer changes it. On again, the member gets the
        default (its own choice is kept, unused).
+     - Last, **Remove** in red (the confirmation below); after it, back to
+       the pane.
   2. **What they get** (**What they get by default** once any member has
      its own choice): what every member without its own choice gets.
      - a switch **Everything**. It is on exactly when Logins and every
@@ -219,7 +225,7 @@ never shared, and neither are the photos kept with a card or an ID.
     when it runs out; in memory only, gone when both run out ("Expired.", and
     Ask for code again); or "<owner> declined." / "No answer. Ask
     <owner> to open Vulti, then try again."
-  - **Remove** on each row (confirm: "Stop sharing with <name>? Their
+  - **Remove** on the member's page (confirm: "Stop sharing with <name>? Their
     device deletes what you shared next time it connects to an unlocked
     device of yours. Anything they copied or saved stays, files too, so
     change those passwords if it matters."). It leaves at that contact ("No longer shared"; see
