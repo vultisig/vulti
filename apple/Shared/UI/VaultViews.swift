@@ -1,5 +1,6 @@
 // The unlocked vault list, identical on all devices: search, sort, detail,
 // edit, delete, add, pending saves, link status, lock, settings.
+import AuthenticationServices
 import Combine
 import SwiftUI
 import UniformTypeIdentifiers
@@ -1741,10 +1742,17 @@ struct SettingsView: View {
                 Toggle("Remind me about unsynced passwords", isOn: $model.remindUnsynced)
                 Section("AutoFill") {
                     HStack {
-                        Label {
-                            SettingText(title: "Safari and apps",
-                                        detail: "Turn on Vulti in \(HelpTopic.autofillSettings).")
-                        } icon: { Image(systemName: "key.viewfinder") }
+                        // Opens the system's AutoFill & Passwords settings, where Vulti is turned on.
+                        Button {
+                            ASSettingsHelper.openCredentialProviderAppSettings { _ in }
+                        } label: {
+                            Label {
+                                SettingText(title: "Safari and apps",
+                                            detail: "Turn on Vulti in \(HelpTopic.autofillSettings).")
+                            } icon: { Image(systemName: "key.viewfinder") }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                         Spacer()
                         HelpButton(topic: .autofill)
                     }
