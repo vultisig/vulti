@@ -658,12 +658,24 @@ coded:
    `(normalize_host(host), username)`; a proposal whose host is not a valid
    host stands alone.
    - No live entry has that site and username: the newest proposal in the
-     group becomes a new authenticated entry with `updated_at = now` and an
-     id derived from the proposal's record id
-     (`SHA-256("vulti/accepted/v1" || record id)`, first 16 bytes). The id is
-     derived so that two devices accepting the same proposal create the same
-     entry, and so that a locked device cannot pick an id that collides with
-     an existing entry. The proposals in the group are retired. Counted in
+     group becomes a new authenticated entry. A login's id is derived from
+     the login it is for: `SHA-256("vulti/accepted-login/v1" || host || 0x00
+     || username)`, first 16 bytes, with the group's host and username (an
+     Edit's `edit_of`). Two devices that each take in a different locked save
+     for one new login (an Add on one, its "add 2FA code" Edit on another,
+     before either has seen the other's) so write versions of one entry, not
+     two logins. Its `updated_at` and `created_at` are the proposal's own
+     (never later than `now`), so those versions agree and the newer save
+     wins; over a deleted entry with that id, `updated_at` is `max(now,
+     deleted + 1)`. Should a live entry for another login already have that
+     id (one renamed since), and for anything that is not a login (a passkey,
+     item, file or note Edit), the id is derived from the proposal's record
+     id instead (`SHA-256("vulti/accepted/v1" || record id)`, first 16
+     bytes), with `updated_at = now`. Either way a locked device cannot pick
+     an id that collides with an existing entry. `accepted_save_id(entry,
+     sealed)` gives the id ahead of time; the saving device keeps it beside
+     the save and sends it with its copies (APP-PROTOCOL.md "Two locked
+     devices", `ids`). The proposals in the group are retired. Counted in
      `accepted`.
    - One or more live entries match: a proposal whose password already equals
      a matching entry's password is retired. Any other is returned as a
@@ -678,7 +690,8 @@ coded:
   which only the password changes; id, host, notes and the quick flag stay.
   Its `updated_at` is `max(now, current + 1)`. The replaced password goes
   into the entry's password history (6.15).
-- `AddAsNew` writes it as a separate entry (derived id, `updated_at = now`).
+- `AddAsNew` writes it as a separate entry (the id derived from its record
+  id, `updated_at = now`).
 - `Reject` only retires it.
 
 To edit while unlocked: `UnlockedVault::seal_entry` with a newer `updated_at`,
@@ -1263,8 +1276,9 @@ owner takes in no change to one.
 
 **A member's saves.** The owner's device adds the proposal to the log and,
 unless everything is shared, adds the id the entry will have
-(`accepted_entry_id`, the same derivation reconcile uses) to the shared
-ids, so the login is shared from the moment it exists.
+(`UnlockedVault.accepted_id_of`, which opens the save: `accepted_save_id`,
+the same derivation reconcile uses) to the shared ids, so the login is
+shared from the moment it exists.
 
 **Reaching a phone.** A session with the new purpose `share`: the owner's
 unlocked device shows a QR (it carries no vault name), the phone scans. A

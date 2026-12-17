@@ -260,7 +260,7 @@ fun main() {
     check(QuickStore.rebuild(memberKey, shEntries, 0u).findWithFiles(memberKey, "deed").single().fileRef == null,
         "a vault's own store never holds a file's key")
     val memberSave = Vault.fromBytes(opened.vault).sealEntry(Entry("x", "new.example", "kim", "pw-new", "", true, now, now, false))
-    val willBe = acceptedEntryId(memberSave)
+    val willBe = unlocked.acceptedIdOf(memberSave)
     macLog.add(memberSave)
     check(unlocked.reconcile(vault, macLog, now).entries.any { it.id == willBe && it.host == "new.example" },
         "a member's save becomes an entry with the id known in advance")

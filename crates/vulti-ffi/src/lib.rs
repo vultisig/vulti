@@ -3173,6 +3173,17 @@ impl UnlockedVault {
         existing.is_none_or(|e| shared.ids.contains(&e.id))
     }
 
+    /// The id the locked save `sealed` (a member's) will have if it is
+    /// accepted as a new entry (`accepted_save_id`); a save that does not
+    /// open: `accepted_entry_id`. Add it to `SharedState.ids` when taking in
+    /// a member's save, so the login is shared as soon as it exists.
+    pub fn accepted_id_of(&self, sealed: Vec<u8>) -> String {
+        match self.0.open_entry(&sealed) {
+            Ok(e) => vulti_core::sync::accepted_save_id(&e, &sealed),
+            Err(_) => vulti_core::sync::accepted_entry_id(&sealed),
+        }
+    }
+
     /// Seal an authenticated version of an entry. Use for every save, edit
     /// and delete made while unlocked, then `VaultLog.add` it and reconcile.
     pub fn seal_entry(&self, vault: &Vault, entry: Entry) -> Result<Vec<u8>> {
@@ -5013,6 +5024,16 @@ pub fn open_unsynced_note(
 #[uniffi::export]
 pub fn accepted_entry_id(sealed: Vec<u8>) -> String {
     vulti_core::sync::accepted_entry_id(&sealed)
+}
+
+/// The id `entry`, a locked save sealed as `sealed`, will have if it is
+/// accepted as a new entry: a new login's comes from its site and username
+/// (so two devices taking in different saves for one new login make one
+/// entry), anything else's from `accepted_entry_id`. For a device's own
+/// locked saves, where the entry is known.
+#[uniffi::export]
+pub fn accepted_save_id(entry: Entry, sealed: Vec<u8>) -> String {
+    vulti_core::sync::accepted_save_id(&entry.into(), &sealed)
 }
 
 /// What a member receives: enough to look the shared logins up and to save

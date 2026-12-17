@@ -331,7 +331,7 @@ actor VaultSession {
             let saves = saves.filter { unlocked.memberSaveAllowed(sealed: $0, entries: entries, shared: theirs) }
             guard !saves.isEmpty else { return try VaultOps.reconcile(unlocked, stored, store: store) }
             saves.forEach { stored.log.add(sealed: $0) }
-            let next = shareMemberSaves(state: state, memberId: memberId, accepted: saves.map { acceptedEntryId(sealed: $0) })
+            let next = shareMemberSaves(state: state, memberId: memberId, accepted: saves.map { unlocked.acceptedIdOf(sealed: $0) })
             guard next != state else { return try VaultOps.reconcile(unlocked, stored, store: store) }
             return try VaultOps.save(try ShareOps.record(next), unlocked, stored, store: store)
         }

@@ -133,7 +133,8 @@ fun relayTest(net: LocalNet) {
     Thread.sleep(300)
     // The copy C holds shows there as unsynced: it is among C's own, so no device counts it for C again.
     val holding = c.vaults.ownAsk(own)!!
-    check(holding.mine.size == 2, "relay: the copy C holds is among the saves it says are its own (${holding.mine.size})")
+    // Its record's two ids and, as B said, the login's own (from its site and username).
+    check(holding.mine.size == 3, "relay: the copy C holds is among the saves it says are its own (${holding.mine.size})")
 
     // ---- an inbox log that cannot be read goes at the unlock, and does not stop it ----
     c.store.inboxLog = byteArrayOf(1, 2, 3)

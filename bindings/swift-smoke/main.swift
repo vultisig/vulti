@@ -378,7 +378,7 @@ check(ownFile.count == 1 && ownFile[0].fileRef == nil, "a vault's own store neve
 // The member saves a login; the owner knows its id before accepting it.
 let memberSave = try Vault.fromBytes(bytes: opened.vault).sealEntry(entry: Entry(
     id: "x", host: "new.example", username: "kim", password: "pw-new", notes: "", quick: true, createdAt: now, updatedAt: now, deleted: false))
-let willBe = acceptedEntryId(sealed: memberSave)
+let willBe = viaSession.acceptedIdOf(sealed: memberSave)
 macLog.add(sealed: memberSave)
 check(try viaSession.reconcile(vault: vault, log: macLog, now: now).entries.contains { $0.id == willBe && $0.host == "new.example" },
       "a member's save becomes an entry with the id known in advance")

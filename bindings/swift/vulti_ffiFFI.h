@@ -906,6 +906,11 @@ uint64_t uniffi_vulti_ffi_fn_clone_unlockedvault(uint64_t handle, RustCallStatus
 void uniffi_vulti_ffi_fn_free_unlockedvault(uint64_t handle, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_ACCEPTED_ID_OF
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_ACCEPTED_ID_OF
+RustBuffer uniffi_vulti_ffi_fn_method_unlockedvault_accepted_id_of(uint64_t ptr, RustBuffer sealed, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_ADD_ACTIVITY
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_UNLOCKEDVAULT_ADD_ACTIVITY
 int8_t uniffi_vulti_ffi_fn_method_unlockedvault_add_activity(uint64_t ptr, uint64_t vault, uint64_t log, uint8_t device, RustBuffer events, uint64_t now, RustCallStatus *_Nonnull out_status
@@ -1120,6 +1125,11 @@ RustBuffer uniffi_vulti_ffi_fn_method_vaultslot_tag(uint64_t ptr, RustCallStatus
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ACCEPTED_ENTRY_ID
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ACCEPTED_ENTRY_ID
 RustBuffer uniffi_vulti_ffi_fn_func_accepted_entry_id(RustBuffer sealed, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ACCEPTED_SAVE_ID
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ACCEPTED_SAVE_ID
+RustBuffer uniffi_vulti_ffi_fn_func_accepted_save_id(RustBuffer entry, RustBuffer sealed, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ACTIVITY_BOX_CELLS
@@ -2096,6 +2106,12 @@ void ffi_vulti_ffi_rust_future_complete_void(uint64_t handle, RustCallStatus *_N
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ACCEPTED_ENTRY_ID
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ACCEPTED_ENTRY_ID
 uint16_t uniffi_vulti_ffi_checksum_func_accepted_entry_id(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ACCEPTED_SAVE_ID
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ACCEPTED_SAVE_ID
+uint16_t uniffi_vulti_ffi_checksum_func_accepted_save_id(void
     
 );
 #endif
@@ -3320,6 +3336,12 @@ uint16_t uniffi_vulti_ffi_checksum_method_sshsignsession_commitment(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_SSHSIGNSESSION_FINISH
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_SSHSIGNSESSION_FINISH
 uint16_t uniffi_vulti_ffi_checksum_method_sshsignsession_finish(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_ACCEPTED_ID_OF
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_UNLOCKEDVAULT_ACCEPTED_ID_OF
+uint16_t uniffi_vulti_ffi_checksum_method_unlockedvault_accepted_id_of(void
     
 );
 #endif

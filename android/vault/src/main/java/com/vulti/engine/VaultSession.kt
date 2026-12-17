@@ -809,7 +809,7 @@ class VaultSession(
             if (added.isNotEmpty()) pendingActivity += activityEvent("saves_taken", "", from, added.size.toUInt(), now())
             // Shared with that member: its own choice if it has one, else the default (`shareMemberSaves`).
             if (added.isNotEmpty()) saveShared { s ->
-                shareMemberSaves(s, memberId, added.map { acceptedEntryId(it) }).takeIf { it != s }
+                shareMemberSaves(s, memberId, added.map { unlocked.acceptedIdOf(it) }).takeIf { it != s }
             }
         }
     }

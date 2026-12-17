@@ -4176,6 +4176,14 @@ public func FfiConverterTypeSshSignSession_lift(_ handle: UInt64) throws -> SshS
 public protocol UnlockedVaultProtocol: AnyObject, Sendable {
     
     /**
+     * The id the locked save `sealed` (a member's) will have if it is
+     * accepted as a new entry (`accepted_save_id`); a save that does not
+     * open: `accepted_entry_id`. Add it to `SharedState.ids` when taking in
+     * a member's save, so the login is shared as soon as it exists.
+     */
+    func acceptedIdOf(sealed: Data)  -> String
+    
+    /**
      * Adds `events` to this device's activity record in `log` (`device`:
      * this device's id; an event with device 0 gets it). Writes only when
      * something is new; returns true then. Reconcile and persist the log
@@ -4350,6 +4358,22 @@ open class UnlockedVault: UnlockedVaultProtocol, @unchecked Sendable {
 
     
 
+    
+    /**
+     * The id the locked save `sealed` (a member's) will have if it is
+     * accepted as a new entry (`accepted_save_id`); a save that does not
+     * open: `accepted_entry_id`. Add it to `SharedState.ids` when taking in
+     * a member's save, so the login is shared as soon as it exists.
+     */
+open func acceptedIdOf(sealed: Data) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_unlockedvault_accepted_id_of(
+            self.uniffiCloneHandle(),
+        FfiConverterData.lower(sealed),uniffiCallStatus
+    )
+})
+}
     
     /**
      * Adds `events` to this device's activity record in `log` (`device`:
@@ -12486,6 +12510,22 @@ public func acceptedEntryId(sealed: Data) -> String  {
 })
 }
 /**
+ * The id `entry`, a locked save sealed as `sealed`, will have if it is
+ * accepted as a new entry: a new login's comes from its site and username
+ * (so two devices taking in different saves for one new login make one
+ * entry), anything else's from `accepted_entry_id`. For a device's own
+ * locked saves, where the entry is known.
+ */
+public func acceptedSaveId(entry: Entry, sealed: Data) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_accepted_save_id(
+        FfiConverterTypeEntry_lower(entry),
+        FfiConverterData.lower(sealed),uniffiCallStatus
+    )
+})
+}
+/**
  * How many locked events a box keeps.
  */
 public func activityBoxCells() -> UInt32  {
@@ -14304,6 +14344,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_accepted_entry_id() != 247) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_func_accepted_save_id() != 6042) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_func_activity_box_cells() != 30625) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -14914,6 +14957,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_sshsignsession_finish() != 59506) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_unlockedvault_accepted_id_of() != 3099) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_unlockedvault_add_activity() != 18377) {

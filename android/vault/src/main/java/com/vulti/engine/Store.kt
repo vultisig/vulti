@@ -1638,9 +1638,14 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
      * unlocked. [note]: what was saved, sealed to this device's quick key
      * (`sealUnsyncedNote`), for the locked home's list of unsynced changes.
      */
-    fun addToInbox(vault: ByteArray, sealedEntry: ByteArray, note: ByteArray? = null, blob: String = "", peerNotes: ByteArray? = null) {
-        files.addInbox(inboxMark(vault) + sealedEntry, note, if (blob.isEmpty()) null else InboxMeta(blob, false).toBytes(), peerNotes)
-        noteMine(vault, sealedEntry)
+    fun addToInbox(vault: ByteArray, sealedEntry: ByteArray, note: ByteArray? = null, blob: String = "", peerNotes: ByteArray? = null,
+                   entry: Entry? = null) {
+        // A login's future id comes from its site and username (`acceptedSaveId`): kept beside it and sent
+        // with its copies ("ids"), since a device carrying a copy cannot open it.
+        val id = entry?.let { e -> try { acceptedSaveId(e, sealedEntry) } catch (_: Exception) { null } }?.takeIf { it != acceptedEntryId(sealedEntry) } ?: ""
+        files.addInbox(inboxMark(vault) + sealedEntry, note,
+            if (blob.isEmpty() && id.isEmpty()) null else InboxMeta(blob, false, id = id).toBytes(), peerNotes)
+        noteMine(vault, listOf(sealedEntry), listOf(id).filter { it.isNotEmpty() })
     }
 
     /**
@@ -1649,18 +1654,17 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
      * a pending save, among the changes from the other devices (SPEC.md
      * 6.26). At most [MINE_KEPT], newest last.
      */
-    private fun noteMine(vault: ByteArray, sealedEntry: ByteArray) = noteMine(vault, listOf(sealedEntry))
 
     /**
      * The same for several, and for the copies held of other devices' and
      * members' saves: held here, a save shows as unsynced, never also among
      * the changes from the other devices once one of them has taken it in.
      */
-    private fun noteMine(vault: ByteArray, sealed: List<ByteArray>) = synchronized(files) {
+    private fun noteMine(vault: ByteArray, sealed: List<ByteArray>, more: List<String> = emptyList()) = synchronized(files) {
         if (sealed.isEmpty() || files.loadMain()?.contentEquals(vault) != true) return@synchronized
         val r = files.loadMainRoster()?.let { MainRoster.fromBytes(it) } ?: return@synchronized
         if (r.seen <= 0) return@synchronized
-        val ids = sealed.flatMap { listOfNotNull(try { acceptedEntryId(it) } catch (e: Exception) { null }, recordId(it)) }
+        val ids = sealed.flatMap { listOfNotNull(try { acceptedEntryId(it) } catch (e: Exception) { null }, recordId(it)) } + more
         files.saveMainRoster(r.copy(mine = (r.mine - ids.toSet() + ids).takeLast(MINE_KEPT)).toBytes())
     }
 
@@ -2151,7 +2155,8 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
     // ------------------------------------- carrying saves (APP-PROTOCOL "Two locked devices")
 
     /** A main-vault save as it goes out: item id, the whole item, its blob id ("" for none). */
-    class OutSave(val id: String, val item: ByteArray, val blob: String, val notes: Map<String, String> = emptyMap(), val member: String = "") {
+    class OutSave(val id: String, val item: ByteArray, val blob: String, val notes: Map<String, String> = emptyMap(), val member: String = "",
+                  val accepted: String = "") {
         val hash: String get() = itemHash(item)
     }
 
@@ -2207,7 +2212,15 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
      * save still joins the vault only through the member checks.
      */
     fun keepCarried(saves: List<Triple<ByteArray, String, Map<String, String>>>, ownKey: ByteArray?, members: List<String>,
-                    note: () -> ByteArray?): List<String> = synchronized(files) {
+                    note: () -> ByteArray?): List<String> = keepCarried(saves, ownKey, members, emptyList(), note)
+
+    /**
+     * The same, [ids] running beside [saves] too: the id a login save will
+     * have in the vault, as the device that made it said (`acceptedSaveId`;
+     * "" when not said), kept with the copy and among this device's own.
+     */
+    fun keepCarried(saves: List<Triple<ByteArray, String, Map<String, String>>>, ownKey: ByteArray?, members: List<String>,
+                    ids: List<String>, note: () -> ByteArray?): List<String> = synchronized(files) {
         val main = files.loadMain() ?: return@synchronized emptyList()
         val mark = inboxMark(main)
         val have = files.inbox().values.mapTo(HashSet()) { itemHash(it) }
@@ -2215,6 +2228,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         val mine = ownKey?.let(::keyId)
         val wanted = ArrayList<String>()
         val keptSaves = ArrayList<ByteArray>()
+        val keptIds = ArrayList<String>()
         for ((i, save) in saves.take(MAX_SHARE_SAVES).withIndex()) {
             val (item, blob, notes) = save
             if (!item.startsWith(mark) || item.size <= mark.size || item.size > MAX_SHARE_SAVE + mark.size) continue
@@ -2224,12 +2238,14 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
             val kept = cleanNotes(notes)
             val forMe = mine?.let { kept[it] }?.let { try { B64.decode(it) } catch (_: ProtocolException) { null } }
                 ?.takeIf { it.isNotEmpty() && it.size <= MAX_NOTE }
-            files.addInbox(item, forMe ?: note(), InboxMeta(b, true, member).toBytes(),
+            val id = ids.getOrNull(i)?.takeIf { isAcceptedId(it) } ?: ""
+            files.addInbox(item, forMe ?: note(), InboxMeta(b, true, member, id).toBytes(),
                 if (kept.isEmpty()) null else Json.write(kept).toByteArray(Charsets.UTF_8))
             keptSaves += item.copyOfRange(mark.size, item.size)
+            if (id.isNotEmpty()) keptIds += id
             if (b.isNotEmpty()) wanted += b
         }
-        noteMine(main, keptSaves)
+        noteMine(main, keptSaves, keptIds)
         wanted
     }
 
@@ -2542,7 +2558,7 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
             if (out.size >= MAX_SHARE_SAVES || size + encoded > maxEncoded) continue
             size += encoded
             val m = meta[id]?.let { InboxMeta.from(it) }
-            out += OutSave(id, item, m?.blob ?: "", notes, m?.member ?: "")
+            out += OutSave(id, item, m?.blob ?: "", notes, m?.member ?: "", m?.id ?: "")
         }
         out
     }
@@ -2806,18 +2822,22 @@ fun newsLabel(count: Int): String = when {
  * locked devices"): a file save's blob id, and whether the item is a copy
  * carried for another device. JSON `{"blob":"<id>","carried":true}`.
  */
-data class InboxMeta(val blob: String, val carried: Boolean, val member: String = "") {
+data class InboxMeta(val blob: String, val carried: Boolean, val member: String = "", val id: String = "") {
     fun toBytes(): ByteArray = Json.write(mapOf("blob" to blob, "carried" to carried) +
-        (if (member.isEmpty()) emptyMap() else mapOf("member" to member))).toByteArray(Charsets.UTF_8)
+        (if (member.isEmpty()) emptyMap() else mapOf("member" to member)) +
+        (if (id.isEmpty()) emptyMap() else mapOf("id" to id))).toByteArray(Charsets.UTF_8)
 
     companion object {
         fun from(bytes: ByteArray): InboxMeta? = try {
             val o = Json.parseObject(String(bytes, Charsets.UTF_8))
             InboxMeta((o["blob"] as? String)?.takeIf { isFileBlobId(it) } ?: "", o["carried"] == true,
-                (o["member"] as? String)?.takeIf { isMemberId(it) } ?: "")
+                (o["member"] as? String)?.takeIf { isMemberId(it) } ?: "", (o["id"] as? String)?.takeIf { isAcceptedId(it) } ?: "")
         } catch (_: Exception) { null }
     }
 }
+
+/** An entry id a locked save will have (`acceptedSaveId`): 32 lowercase hex characters. */
+fun isAcceptedId(s: String): Boolean = s.length == 32 && s.all { it in '0'..'9' || it in 'a'..'f' }
 
 /** A member id as it may be kept beside an inbox item: 1 to 128 characters, nothing that could make a path. */
 fun isMemberId(s: String): Boolean = s.length in 1..128 && s.all { it.isLetterOrDigit() || it == '-' || it == '_' }

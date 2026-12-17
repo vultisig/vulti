@@ -791,6 +791,8 @@ internal object IntegrityCheckingUniffiLib {
     internal fun ensureInitialized() = Unit
     external fun uniffi_vulti_ffi_checksum_func_accepted_entry_id(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_accepted_save_id(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_activity_box_cells(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_activity_box_size(
@@ -1199,6 +1201,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_sshsignsession_finish(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_method_unlockedvault_accepted_id_of(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_method_unlockedvault_add_activity(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_unlockedvault_backup_header(
@@ -1580,6 +1584,8 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_vulti_ffi_fn_free_unlockedvault(`handle`: Long,uniffi_out_err: Pointer, 
     ): Unit
+    external fun uniffi_vulti_ffi_fn_method_unlockedvault_accepted_id_of(`ptr`: Long,`sealed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_method_unlockedvault_add_activity(`ptr`: Long,`vault`: Long,`log`: Long,`device`: Byte,`events`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
     ): Byte
     external fun uniffi_vulti_ffi_fn_method_unlockedvault_backup_header(`ptr`: Long,`vault`: Long,`share`: Long,`log`: Long,`blobs`: RustBuffer.ByValue,`withFiles`: Byte,`now`: Long,uniffi_out_err: Pointer, 
@@ -1665,6 +1671,8 @@ internal object UniffiLib {
     external fun uniffi_vulti_ffi_fn_method_vaultslot_tag(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_accepted_entry_id(`sealed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_accepted_save_id(`entry`: RustBuffer.ByValue,`sealed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_activity_box_cells(uniffi_out_err: Pointer, 
     ): Int
@@ -2060,6 +2068,9 @@ private fun uniffiCheckContractApiVersion(lib: IntegrityCheckingUniffiLib) {
 @Suppress("UNUSED_PARAMETER")
 private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_accepted_entry_id() and 0xFFFF) != 247) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_accepted_save_id() and 0xFFFF) != 6042) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_activity_box_cells() and 0xFFFF) != 30625) {
@@ -2672,6 +2683,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_sshsignsession_finish() and 0xFFFF) != 59506) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_accepted_id_of() and 0xFFFF) != 3099) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_unlockedvault_add_activity() and 0xFFFF) != 18377) {
@@ -9214,6 +9228,14 @@ public object FfiConverterTypeSshSignSession: FfiConverter<SshSignSession, Long>
 public interface UnlockedVaultInterface {
     
     /**
+     * The id the locked save `sealed` (a member's) will have if it is
+     * accepted as a new entry (`accepted_save_id`); a save that does not
+     * open: `accepted_entry_id`. Add it to `SharedState.ids` when taking in
+     * a member's save, so the login is shared as soon as it exists.
+     */
+    fun `acceptedIdOf`(`sealed`: kotlin.ByteArray): kotlin.String
+    
+    /**
      * Adds `events` to this device's activity record in `log` (`device`:
      * this device's id; an event with device 0 gets it). Writes only when
      * something is new; returns true then. Reconcile and persist the log
@@ -9443,6 +9465,26 @@ open class UnlockedVault: Disposable, AutoCloseable, UnlockedVaultInterface
             }
         }
     }
+
+    
+    /**
+     * The id the locked save `sealed` (a member's) will have if it is
+     * accepted as a new entry (`accepted_save_id`); a save that does not
+     * open: `accepted_entry_id`. Add it to `SharedState.ids` when taking in
+     * a member's save, so the login is shared as soon as it exists.
+     */override fun `acceptedIdOf`(`sealed`: kotlin.ByteArray): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_unlockedvault_accepted_id_of(
+        it,
+        
+        FfiConverterByteArray.lower(`sealed`),_status)
+}
+    }
+    )
+    }
+    
 
     
     /**
@@ -17081,6 +17123,25 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     UniffiLib.uniffi_vulti_ffi_fn_func_accepted_entry_id(
     
         
+        FfiConverterByteArray.lower(`sealed`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The id `entry`, a locked save sealed as `sealed`, will have if it is
+         * accepted as a new entry: a new login's comes from its site and username
+         * (so two devices taking in different saves for one new login make one
+         * entry), anything else's from `accepted_entry_id`. For a device's own
+         * locked saves, where the entry is known.
+         */ fun `acceptedSaveId`(`entry`: Entry, `sealed`: kotlin.ByteArray): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_accepted_save_id(
+    
+        
+        FfiConverterTypeEntry.lower(`entry`),
         FfiConverterByteArray.lower(`sealed`),_status)
 }
     )

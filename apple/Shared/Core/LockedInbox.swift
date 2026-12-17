@@ -8,8 +8,10 @@
 //
 // Wire (inner messages of an automatic session):
 //   device_hello  {"t":"device_hello","key":..,"seq":..,"saves":[b64 item],"blobs":[id or ""],"notes":[{key id: b64 note}],"done":[hash],"keys":[b64 key],"name":"<own name>"}
-//   inbox         {"t":"inbox","saves":[b64 item],"blobs":[id or ""],"notes":[{key id: b64 note}],"members":[member id or ""],"done":[hash],"keys":[b64 key],"name":"<own name>"}
+//   inbox         {"t":"inbox","saves":[b64 item],"blobs":[id or ""],"notes":[{key id: b64 note}],"members":[member id or ""],"ids":[id or ""],"done":[hash],"keys":[b64 key],"name":"<own name>"}
 //   (device_hello carries "members" beside "saves" too: a member's save, carried for it.)
+//   ("ids" beside "saves", in both: a login save's id in the vault, `acceptedSaveId`, as the device
+//   that made it said; a device carrying a copy cannot open it to work it out.)
 //   blob_want / blob / blob_none as on a link ("Blobs over the link").
 import CryptoKit
 import Foundation
@@ -211,6 +213,13 @@ struct InboxMeta: Equatable, Sendable {
     var blob: String = ""
     var carried: Bool = false
     var member: String = ""
+    /// A login save's id in the vault (`acceptedSaveId`), as the device that made it said; "" when not said.
+    var id: String = ""
+
+    /// 32 lowercase hex characters, as an entry id is.
+    static func isAcceptedId(_ s: String) -> Bool {
+        s.count == 32 && s.allSatisfy { ("0"..."9").contains($0) || ("a"..."f").contains($0) }
+    }
 }
 
 /// One inbox item with what is kept beside it.
@@ -512,8 +521,9 @@ extension SharedContainer {
         guard let d = try? Data(contentsOf: Self.metaURL(item)), let j = try? Wire.parse(d) else { return InboxMeta() }
         let blob = j["blob"] as? String ?? ""
         let member = j["member"] as? String ?? ""
+        let id = j["id"] as? String ?? ""
         return InboxMeta(blob: isFileBlobId(id: blob) ? blob : "", carried: j["carried"] as? Bool == true,
-                         member: KeptMember.isMemberId(member) ? member : "")
+                         member: KeptMember.isMemberId(member) ? member : "", id: InboxMeta.isAcceptedId(id) ? id : "")
     }
 
     func writeMeta(_ m: InboxMeta, for item: URL) {
@@ -521,6 +531,7 @@ extension SharedContainer {
         if !m.blob.isEmpty { j["blob"] = m.blob }
         if m.carried { j["carried"] = true }
         if !m.member.isEmpty { j["member"] = m.member }
+        if !m.id.isEmpty { j["id"] = m.id }
         guard !j.isEmpty else { return }
         do {
             try Wire.json(j).write(to: Self.metaURL(item), options: [.atomic, .completeFileProtectionUnlessOpen])
@@ -573,16 +584,17 @@ extension SharedContainer {
     /// member whose save it is ("" for the vault's own devices). True: kept.
     @discardableResult
     func keepCopy(_ item: Data, blob: String, from name: String, noteKey: Data?, notes: [String: String] = [:],
-                  held: Set<String>, member: String = "") -> Bool {
-        tryKeepCopy(item, blob: blob, from: name, noteKey: noteKey, notes: notes, held: held, member: member) == .kept
+                  held: Set<String>, member: String = "", id: String = "") -> Bool {
+        tryKeepCopy(item, blob: blob, from: name, noteKey: noteKey, notes: notes, held: held, member: member, id: id) == .kept
     }
 
     /// What became of a copy offered here: kept, not wanted (held, done, or
     /// not for this vault), or wanted and not written (the storage refused).
     enum CopyKept { case kept, skipped, failed }
 
+    /// `id`: a login save's id in the vault, as the device that made it said (`acceptedSaveId`).
     func tryKeepCopy(_ item: Data, blob: String, from name: String, noteKey: Data?, notes: [String: String] = [:],
-                     held: Set<String>, member: String = "") -> CopyKept {
+                     held: Set<String>, member: String = "", id: String = "") -> CopyKept {
         guard let bytes = vaultBytes() else { return .skipped }
         let prefix = Self.inboxMark(bytes)
         guard item.count > prefix.count, item.prefix(prefix.count) == prefix,
@@ -596,12 +608,13 @@ extension SharedContainer {
             let member = KeptMember.isMemberId(member) ? member : ""
             // A member's save has no file of its own here.
             let blob = member.isEmpty && isFileBlobId(id: blob) ? blob : ""
-            writeMeta(InboxMeta(blob: blob, carried: true, member: member), for: url)
+            let id = InboxMeta.isAcceptedId(id) ? id : ""
+            writeMeta(InboxMeta(blob: blob, carried: true, member: member, id: id), for: url)
             writePeerNotes(notes, for: url)
             // Held here, it shows as unsynced: never also among the changes from the
             // other devices once one of them has taken it in (SPEC.md 6.26).
             let save = Data(item.dropFirst(prefix.count))
-            noteMine([acceptedEntryId(sealed: save), Self.recordId(save)])
+            noteMine([acceptedEntryId(sealed: save), Self.recordId(save)] + (id.isEmpty ? [] : [id]))
             if let noteKey, let mine = notes[Self.keyId(noteKey)].flatMap({ Data(base64Encoded: $0) }) {
                 do {
                     try mine.write(to: Self.noteURL(url), options: [.atomic, .completeFileProtectionUnlessOpen])
@@ -624,7 +637,7 @@ extension SharedContainer {
     /// `saves`, `blobs`, `notes`, `members`, `done` and `keys` as `device_hello` and `inbox` send them.
     func inboxFields(_ entries: [InboxEntry], done: [String], ownKey: Data?) -> JSON {
         ["saves": entries.map { Wire.b64($0.item) }, "blobs": entries.map(\.meta.blob),
-         "notes": entries.map { peerNotes(of: $0.url) }, "members": entries.map(\.meta.member),
+         "notes": entries.map { peerNotes(of: $0.url) }, "members": entries.map(\.meta.member), "ids": entries.map(\.meta.id),
          "done": done, "keys": knownKeys(own: ownKey)]
     }
 
@@ -979,6 +992,8 @@ final class LockedInboxSync: @unchecked Sendable {
         let notes = (m["notes"] as? [Any]) ?? []
         // A member's save, carried for it ("A member, while locked").
         let members = (m["members"] as? [Any]) ?? []
+        // A login save's id in the vault, as the device that made it said.
+        let accepted = (m["ids"] as? [Any]) ?? []
         // Its keys first: this device's own saves are sealed to them from now on.
         main.rememberPeerKeys(((m["keys"] as? [Any]) ?? []).prefix(SharedContainer.peerLimit + 1)
             .compactMap { ($0 as? String).flatMap { Data(base64Encoded: $0) } }, own: noteKey)
@@ -1011,7 +1026,8 @@ final class LockedInboxSync: @unchecked Sendable {
             let blob = i < ids.count ? (ids[i] as? String ?? "") : ""
             let n = SharedContainer.cleanPeerNotes(i < notes.count ? notes[i] : nil)
             let member = i < members.count ? (members[i] as? String ?? "") : ""
-            let kept = main.tryKeepCopy(item, blob: blob, from: from, noteKey: noteKey, notes: n, held: held, member: member)
+            let id = i < accepted.count ? (accepted[i] as? String ?? "") : ""
+            let kept = main.tryKeepCopy(item, blob: blob, from: from, noteKey: noteKey, notes: n, held: held, member: member, id: id)
             if kept == .failed { lock.withLock { copyFailed = true } }
             if kept == .kept {
                 held.insert(SharedContainer.itemHash(item))

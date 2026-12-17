@@ -5,7 +5,7 @@ use vulti_core::pairing::{Initiator, Offer, Purpose, SoftwareIdentity};
 use vulti_core::quick::SoftwareDeviceKey;
 use vulti_core::rng::OsRng;
 use vulti_core::share::{open_with_device, seal_to_device, UnsyncedNote};
-use vulti_core::sync::{accepted_entry_id, VaultLog};
+use vulti_core::sync::{accepted_save_id, VaultLog};
 use vulti_core::Error;
 
 #[test]
@@ -169,7 +169,7 @@ fn the_id_of_an_accepted_proposal_is_known_before_it_is_accepted() {
     // A member saves a login the way any locked device does.
     let entry = login("whatever-the-member-chose", "shop.example", "kim", "pw", 5);
     let sealed = vault.seal_entry(&entry, &mut OsRng).unwrap();
-    let expected = accepted_entry_id(&sealed);
+    let expected = accepted_save_id(&entry, &sealed);
     let mut log = VaultLog::default();
     assert!(log.add(&sealed));
     let got = unlocked

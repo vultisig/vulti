@@ -62,11 +62,15 @@ fn locked_devices_sync_by_union_and_new_logins_are_accepted() {
     let hosts: Vec<_> = got.entries.iter().map(|e| e.host.as_str()).collect();
     assert_eq!(hosts, ["bank.com", "mail.example", "shop.example"]);
     assert_eq!((got.accepted, got.pending.len(), got.dropped), (3, 0, 0));
-    // The ids the locked devices chose are not used.
+    // The ids the locked devices chose are not used; each is dated by its save.
     assert!(got
         .entries
         .iter()
-        .all(|e| e.id.len() == 32 && e.updated_at == NOW && e.created_at == NOW));
+        .zip([10, 11, 12])
+        .all(|(e, at)| e.id.len() == 32
+            && !["a", "b", "c"].contains(&e.id.as_str())
+            && e.updated_at == at
+            && e.created_at == at));
 
     // Idempotent, and two devices accepting independently agree.
     let before = mac.clone();
@@ -1175,4 +1179,180 @@ fn a_packed_summary_and_delta_unpack_to_the_same() {
     let mut loose = delta.clone();
     loose.retired.insert("ab".repeat(32), "cd".repeat(32));
     assert!(loose.pack().is_none());
+}
+
+/// A locked "add 2FA code" Edit: the whole login as the quick store had it,
+/// naming the login by its username, setting only the code.
+fn code_edit(id: &str, host: &str, user: &str, pw: &str, at: u64) -> Entry {
+    Entry {
+        edit_of: Some(user.to_owned()),
+        keeps_password: true,
+        changes: vec!["totp".to_owned()],
+        totp: Some(
+            vulti_core::totp::parse_otpauth("otpauth://totp/x?secret=JBSWY3DPEHPK3PXP").unwrap(),
+        ),
+        ..entry(id, host, user, pw, at)
+    }
+}
+
+#[test]
+fn two_devices_taking_in_one_new_login_s_saves_each_make_one_login() {
+    // A new login saved while locked, then its 2FA code added while still
+    // locked; one device takes in the Add, another the code Edit, each
+    // before it has seen the other's.
+    let (vault, unlocked) = setup();
+    let add = entry("x", "accounts.google.com", "jp", "pw", 10);
+    let code = code_edit("y", "google.com", "jp", "pw", 20);
+    let (mut mac, mut phone) = (VaultLog::default(), VaultLog::default());
+    locked_save(&vault, &mut mac, &add);
+    locked_save(&vault, &mut phone, &code);
+    let on_mac = unlocked
+        .reconcile(&vault, &mut mac, NOW, &mut OsRng)
+        .unwrap();
+    let on_phone = unlocked
+        .reconcile(&vault, &mut phone, NOW + 50, &mut OsRng)
+        .unwrap();
+    assert_eq!((on_mac.accepted, on_phone.accepted), (1, 1));
+    assert_eq!(
+        on_mac.entries[0].id, on_phone.entries[0].id,
+        "one login, whichever device took it in"
+    );
+
+    sync(&vault, &mut mac, &mut phone);
+    for log in [&mut mac, &mut phone] {
+        let got = unlocked
+            .reconcile(&vault, log, NOW + 99, &mut OsRng)
+            .unwrap();
+        assert_eq!(got.entries.len(), 1, "{:?}", got.entries);
+        let e = &got.entries[0];
+        assert!(
+            e.totp.is_some() && e.password == "pw" && e.username == "jp" && e.updated_at == 20,
+            "the newer save, with the code, wins: {e:?}"
+        );
+        assert!(got.pending.is_empty());
+    }
+}
+
+#[test]
+fn a_new_login_s_id_comes_from_its_site_and_username_unless_taken() {
+    let (vault, unlocked) = setup();
+    let first = entry("x", "shop.example", "kim", "pw1", 10);
+    let sealed = vault.seal_entry(&first, &mut OsRng).unwrap();
+    let mut log = VaultLog::default();
+    log.add(&sealed);
+    let got = unlocked
+        .reconcile(&vault, &mut log, NOW, &mut OsRng)
+        .unwrap();
+    let id = got.entries[0].id.clone();
+    assert_eq!(id, vulti_core::sync::accepted_save_id(&first, &sealed));
+    assert_ne!(id, vulti_core::sync::accepted_entry_id(&sealed));
+
+    // Renamed since: another locked save for "kim" is a new login, under its own id.
+    let renamed = Entry {
+        username: "kimberly".into(),
+        updated_at: NOW + 1,
+        ..got.entries[0].clone()
+    };
+    save(&vault, &unlocked, &mut log, &renamed);
+    let again = entry("z", "shop.example", "kim", "pw2", NOW + 2);
+    let sealed2 = vault.seal_entry(&again, &mut OsRng).unwrap();
+    log.add(&sealed2);
+    let got = unlocked
+        .reconcile(&vault, &mut log, NOW + 3, &mut OsRng)
+        .unwrap();
+    assert_eq!(got.entries.len(), 2);
+    let kim = got.entries.iter().find(|e| e.username == "kim").unwrap();
+    assert_eq!(kim.id, vulti_core::sync::accepted_entry_id(&sealed2));
+    assert_eq!(
+        got.entries
+            .iter()
+            .find(|e| e.username == "kimberly")
+            .unwrap()
+            .id,
+        id
+    );
+
+    // Deleted, then saved again while locked with an older clock: it comes back, under the same id.
+    locked_save(
+        &vault,
+        &mut log,
+        &entry("l", "shop.example", "lee", "pw5", 10),
+    );
+    let got = unlocked
+        .reconcile(&vault, &mut log, NOW + 4, &mut OsRng)
+        .unwrap();
+    let lee = got
+        .entries
+        .iter()
+        .find(|e| e.username == "lee")
+        .unwrap()
+        .id
+        .clone();
+    let gone_at = NOW + 10;
+    save(&vault, &unlocked, &mut log, &gone(&lee, gone_at));
+    locked_save(
+        &vault,
+        &mut log,
+        &entry("w", "shop.example", "lee", "pw3", 5),
+    );
+    let got = unlocked
+        .reconcile(&vault, &mut log, NOW + 20, &mut OsRng)
+        .unwrap();
+    let back = got.entries.iter().find(|e| e.username == "lee").unwrap();
+    assert!(
+        back.id == lee && back.password == "pw3" && back.updated_at > gone_at,
+        "{back:?}"
+    );
+    // Tidy for what follows: only kim and kimberly.
+    save(&vault, &unlocked, &mut log, &gone(&lee, NOW + 21));
+
+    // Keep both keeps a pending save apart, under its own id.
+    let pending = entry("v", "shop.example", "kimberly", "pw4", NOW + 21);
+    let before = unlocked
+        .reconcile(&vault, &mut log, NOW + 21, &mut OsRng)
+        .unwrap()
+        .entries
+        .len();
+    let sealed4 = vault.seal_entry(&pending, &mut OsRng).unwrap();
+    log.add(&sealed4);
+    let got = unlocked
+        .reconcile(&vault, &mut log, NOW + 22, &mut OsRng)
+        .unwrap();
+    let p = got.pending[0].record.clone();
+    unlocked
+        .resolve(
+            &vault,
+            &mut log,
+            &p,
+            Resolution::AddAsNew,
+            NOW + 23,
+            &mut OsRng,
+        )
+        .unwrap();
+    let got = unlocked
+        .reconcile(&vault, &mut log, NOW + 24, &mut OsRng)
+        .unwrap();
+    assert_eq!(got.entries.len(), before + 1);
+    assert!(got
+        .entries
+        .iter()
+        .any(|e| e.id == vulti_core::sync::accepted_entry_id(&sealed4)));
+}
+
+#[test]
+fn a_locked_save_dated_ahead_is_dated_now() {
+    let (vault, unlocked) = setup();
+    let mut log = VaultLog::default();
+    locked_save(
+        &vault,
+        &mut log,
+        &entry("x", "shop.example", "kim", "pw", NOW * 50),
+    );
+    let got = unlocked
+        .reconcile(&vault, &mut log, NOW, &mut OsRng)
+        .unwrap();
+    assert_eq!(
+        (got.entries[0].updated_at, got.entries[0].created_at),
+        (NOW, NOW)
+    );
 }

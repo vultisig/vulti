@@ -127,8 +127,10 @@ struct SharedContainer: Sendable {
         let item = inboxURL.appendingPathComponent("\(UUID().uuidString).bin")
         try (Self.inboxMark(bytes) + sealed).write(to: item, options: [.atomic, .completeFileProtectionUnlessOpen])
         // Its future entry id and its record id, so it does not count as a change from the other devices (SPEC.md 6.26).
-        let accepted = acceptedEntryId(sealed: sealed)
-        noteMine([accepted, Self.recordId(sealed)])
+        // A login's comes from its site and username, anything else's from the save.
+        let accepted = acceptedSaveId(entry: entry, sealed: sealed)
+        let own = acceptedEntryId(sealed: sealed)
+        noteMine([accepted, own, Self.recordId(sealed)].reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } })
         // The save stands without its note.
         if let noteKey {
             let note = Self.note(entry)
@@ -142,7 +144,10 @@ struct SharedContainer: Sendable {
         }
         // A file save: its blob id beside it, for another device to ask for
         // (docs/APP-PROTOCOL.md "Two locked devices").
-        if let blob = entry.file?.blob { writeMeta(InboxMeta(blob: blob, carried: false), for: item) }
+        // A login's id beside it too, sent with its copies: a device carrying one cannot open it.
+        let blob = entry.file?.blob ?? ""
+        let id = accepted == own ? "" : accepted
+        if !blob.isEmpty || !id.isEmpty { writeMeta(InboxMeta(blob: blob, carried: false, id: id), for: item) }
         return accepted
     }
 

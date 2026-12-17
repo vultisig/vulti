@@ -1902,7 +1902,7 @@ state)`: false drops it. That is a save that does not open, or one whose
 login (site and `editOf`, or else username) is an existing login that is
 not shared (always true while `state.all`). A member never sees such a
 login, so only a forged save names one. For each save that is kept:
-`VaultLog.add` it and, unless `state.all`, add `acceptedEntryId(save)` to
+`VaultLog.add` it and, unless `state.all`, add `unlocked.acceptedIdOf(save)` to
 `state.ids` and save the state; then reconcile. A save for a new login
 becomes an entry and is shared at once. A save that would change a shared
 login is a pending save like any other.
@@ -2198,7 +2198,12 @@ device's next unlock.
    `saves` is its inbox (at most 256 items, and no more than fit a third
    of a frame with their notes; the rest follow in `device_more`), its
    own saves and those another locked device gave it. `blobs` runs beside `saves`: for a file
-   save, the id of its blob, else `""`. `done` is its list of saves known
+   save, the id of its blob, else `""`. `ids` runs beside `saves` too: for
+   a login save, the id it will have in the vault (`acceptedSaveId`, from
+   its site and username; SPEC.md 5, reconcile), as the device that made it
+   said, else `""`. A device that keeps a copy keeps it beside the copy, in
+   `mine` and in what it passes on (`inbox` carries it too), since it cannot
+   open the save to work it out. Missing means none. `done` is its list of saves known
    to be in the vault ("Two locked devices"); an unlocked host ignores it,
    and `name`, `notes` and `keys` too. A device from before this sends none of the three;
    missing means empty. `seen` and `mine` (SPEC.md 6.26): when it last
@@ -2349,7 +2354,7 @@ nothing is lost if either goes away.
    quick device key: `UnsyncedNote(site: <G's name from device_hello, or
    "another device" when empty>, username: "", kind: "carried", at: now)`
    (a locked device knows no other device's name but this one).
-   H→G `{"t":"inbox","saves":[...],"blobs":[...],"notes":[...],"done":[...],"keys":[...],"name":"<H's device name>"}`
+   H→G `{"t":"inbox","saves":[...],"blobs":[...],"notes":[...],"ids":[...],"done":[...],"keys":[...],"name":"<H's device name>"}`
    with its own inbox, blob ids, notes, done list and keys (its own, then
    its peer keys) in the same form, and its `tc` as on any host's first
    message.

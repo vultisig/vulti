@@ -750,14 +750,45 @@ fn accepted_id(record: &str) -> String {
     hex::encode(&d[..16])
 }
 
+/// The entry id of a new login accepted from a locked save: derived from
+/// the login it is for (its site and username, [`proposal_key`]), not from
+/// the save. Two devices that each take in a different locked save for the
+/// same new login (one an Add, another its "add 2FA code" Edit) then write
+/// versions of one entry, and the newer save wins, instead of each adding
+/// its own copy.
+fn accepted_login_id(key: &(String, String)) -> String {
+    let d = Sha256::new()
+        .chain_update(b"vulti/accepted-login/v1")
+        .chain_update(key.0.as_bytes())
+        .chain_update([0u8])
+        .chain_update(key.1.as_bytes())
+        .finalize();
+    hex::encode(&d[..16])
+}
+
+/// The login a locked save is for, when it becomes a new login by its site
+/// and username ([`accepted_login_id`]): not a passkey, an item, a file or a
+/// note Edit, which stand alone.
+fn new_login_key(proposal: &Entry) -> Option<(String, String)> {
+    if proposal.item.is_some() || proposal.file.is_some() || note_edit(proposal).is_some() {
+        return None;
+    }
+    proposal_key(proposal)
+}
+
 /// The entry a locked save becomes when it is accepted as a new login. A
 /// locked device cannot write history, and its login page is kept only when
 /// it is on the login's own site.
 fn accepted(record: &str, proposal: &Entry, now: u64) -> Entry {
+    accepted_as(accepted_id(record), now, now, proposal)
+}
+
+/// [`accepted`] with its id and times given.
+fn accepted_as(id: String, created_at: u64, updated_at: u64, proposal: &Entry) -> Entry {
     Entry {
-        id: accepted_id(record),
-        created_at: now,
-        updated_at: now,
+        id,
+        created_at,
+        updated_at,
         edit_of: None,
         keeps_password: false,
         changes: Vec::new(),
@@ -773,9 +804,21 @@ fn accepted(record: &str, proposal: &Entry, now: u64) -> Entry {
 
 /// The id the entry will have if this locked save (a sealed proposal) is
 /// accepted as a new entry by [`UnlockedVault::reconcile`] or kept with
-/// [`Resolution::AddAsNew`].
+/// [`Resolution::AddAsNew`]; for a new login, see [`accepted_save_id`].
 pub fn accepted_entry_id(sealed: &[u8]) -> String {
     accepted_id(&record_id(sealed))
+}
+
+/// The id a locked save `entry` (sealed as `sealed`) will have when it is
+/// accepted as a new entry by [`UnlockedVault::reconcile`]: a new login's is
+/// its login's ([`accepted_login_id`]), anything else's its record's
+/// ([`accepted_entry_id`]). (A login whose id an entry for another login
+/// already has, after a rename, gets its record's instead.)
+pub fn accepted_save_id(entry: &Entry, sealed: &[u8]) -> String {
+    match new_login_key(entry) {
+        Some(key) => accepted_login_id(&key),
+        None => accepted_entry_id(sealed),
+    }
 }
 
 struct Scan {
@@ -986,7 +1029,32 @@ impl UnlockedVault {
                 group.sort_by(|a, b| a.rank().cmp(&b.rank()));
                 let chosen = group.last().expect("group is never empty");
                 // An edit whose login is gone is kept as a new login.
-                let entry = accepted(&chosen.record, &chosen.entry, now);
+                let entry = match new_login_key(&chosen.entry) {
+                    // A new login: one entry for its site and username, whichever
+                    // device takes it in. Dated by the save (never later than
+                    // now), so the versions two devices write agree and the
+                    // newer save wins. Over a deleted one it is newer than the
+                    // deletion; an entry for another login with that id (one
+                    // renamed since) is left alone: the save's own id then.
+                    Some(k) => {
+                        let id = accepted_login_id(&k);
+                        if live.iter().any(|e| e.id == id) {
+                            accepted(&chosen.record, &chosen.entry, now)
+                        } else {
+                            let at = chosen.entry.updated_at.min(now);
+                            let at = match dead.iter().find(|e| e.id == id) {
+                                Some(d) if d.updated_at >= at => now.max(d.updated_at + 1),
+                                _ => at,
+                            };
+                            let born = match chosen.entry.created_at {
+                                0 => at,
+                                c => c.min(at),
+                            };
+                            accepted_as(id, born, at, &chosen.entry)
+                        }
+                    }
+                    None => accepted(&chosen.record, &chosen.entry, now),
+                };
                 self.write(vault, log, &entry, rng)?;
                 out.accepted += 1;
                 drop.extend(group.into_iter().map(|v| v.record));

@@ -122,7 +122,8 @@ class QuickTier(
      * for the shared logins, sealed to each of the owner's devices the last
      * package named, so a locked one that keeps the save lists it too.
      */
-    private fun queue(vault: ByteArray, sealedEntry: ByteArray, note: UnsyncedNote, blob: String = "") {
+    /** [entry]: the save as sealed, when it is a login: the id it will have comes from its site and username (`acceptedSaveId`). */
+    private fun queue(vault: ByteArray, sealedEntry: ByteArray, note: UnsyncedNote, blob: String = "", entry: Entry? = null) {
         val peers = try {
             when {
                 publicKey != null && vaults.isMain(vault) -> vaults.sealPeerNotes(note)
@@ -130,7 +131,7 @@ class QuickTier(
                 else -> null
             }
         } catch (_: Exception) { null }
-        vaults.addToInbox(vault, sealedEntry, unsyncedNote(note), blob, peers)
+        vaults.addToInbox(vault, sealedEntry, unsyncedNote(note), blob, peers, entry)
     }
 
     /**
@@ -430,7 +431,7 @@ class QuickTier(
             retiredAt = if (retire) t else 0uL, label = label,
             changes = if (editOf != null) changes else emptyList(), noteLine = if (editOf != null) noteLine else "")
         queue(main, Vault.fromBytes(main).sealEntry(entry),
-            UnsyncedNote(host, username, if (retire) "retire" else if (editOf == null) "add" else "edit", t))
+            UnsyncedNote(host, username, if (retire) "retire" else if (editOf == null) "add" else "edit", t), entry = entry)
         if (retire) return entry
         val quick = if (shared) loadShared() ?: QuickStore() else loadStore()
         // Two operations: the site's slot and its name slot.
@@ -605,8 +606,8 @@ class QuickTier(
         if (password.isEmpty()) return false
         val main = vaults.mainVault() ?: return false
         val t = clockS().toULong()
-        queue(main, Vault.fromBytes(main).sealEntry(Entry(newEntryId(), host, username, password, "", true, t, t, false)),
-            UnsyncedNote(host, username, "add", t))
+        val entry = Entry(newEntryId(), host, username, password, "", true, t, t, false)
+        queue(main, Vault.fromBytes(main).sealEntry(entry), UnsyncedNote(host, username, "add", t), entry = entry)
         return true
     }
 

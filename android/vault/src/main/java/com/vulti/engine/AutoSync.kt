@@ -941,7 +941,13 @@ class AutoSync(
             }.map { members.getOrNull(it) ?: "" }
             var kept = true
             val wanted = try {
-                vaults.keepCarried(withNotes, own, withMembers) { carriedNote(from) }
+                // `ids` too: a login save's id in the vault, as its device said (`acceptedSaveId`).
+                val ids = strings(m["ids"])
+                val withIds = raw.indices.filter { i ->
+                    (raw[i] as? String)?.let { try { B64.decode(it) } catch (_: ProtocolException) { null } }
+                        ?.let { it.isNotEmpty() && it.size <= MAX_SHARE_SAVE + 8 } == true
+                }.map { ids.getOrNull(it) ?: "" }
+                vaults.keepCarried(withNotes, own, withMembers, withIds) { carriedNote(from) }
             } catch (_: Exception) { kept = false; emptyList() }
             pipe.want(wanted.filter { !vaults.blobs.has(it) })
             if (newsCame || try { vaults.unsyncedCount() } catch (_: Exception) { -1 } != before) listener.onDeviceSynced(System.currentTimeMillis())
@@ -999,7 +1005,8 @@ class AutoSync(
             // This device's quick key and those it knows, so the other side notes its saves for all of them.
             val keys = listOfNotNull(ownKey()) + (try { vaults.peerKeys() } catch (_: Exception) { emptyList() })
             return mapOf("t" to "inbox", "saves" to saves.map { B64.encode(it.item) }, "blobs" to saves.map { it.blob },
-                "notes" to saves.map { it.notes }, "members" to saves.map { it.member }, "keys" to keys.map { B64.encode(it) },
+                "notes" to saves.map { it.notes }, "members" to saves.map { it.member }, "ids" to saves.map { it.accepted },
+                "keys" to keys.map { B64.encode(it) },
                 "done" to done, "name" to myName)
         }
     }
