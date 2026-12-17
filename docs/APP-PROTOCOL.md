@@ -253,12 +253,13 @@ tailcat.
 
 ### Over iroh (on trial beside tailcat)
 
-On trial in the Apple apps and the Android app (`apple/Shared/Core/Iroh.swift`;
-`android/vault/.../engine/Iroh.kt`; `crates/vulti-net`, built by
-`scripts/build-vulti-net.sh`): the same connections over iroh as well.
-Nothing above the transport changes. The desktop app shares the Android
-app's engine but ships without the library, so it uses tailcat alone and
-is dialed at the tailcat part of an address, as any app without iroh.
+On trial in every app (`apple/Shared/Core/Iroh.swift`;
+`android/vault/.../engine/Iroh.kt`, the engine the Android and desktop
+apps share; `crates/vulti-net`, built by `scripts/build-vulti-net.sh`):
+the same connections over iroh as well. Nothing above the transport
+changes. A build without the library (the desktop app bundles it only when
+it was built for that system) uses tailcat alone and is dialed at the
+tailcat part of an address, as any app from before iroh.
 
 - **Both at once.** A device listens on tailcat and on iroh, and a dial
   to a device that has both goes both ways at the same time: the first to
@@ -281,18 +282,19 @@ is dialed at the tailcat part of an address, as any app without iroh.
   again then. Its iroh address comes up to 1.5 seconds after its tailcat
   one at a start; later than that the address gains it when it is there.
   An Apple device with only iroh up gives out the bare `vn` address,
-  which only an Apple app with iroh keeps; the Android app always has a
-  tailcat address and gives out the joined one or the tailcat one. This
+  which only an Apple app with iroh keeps; the Android and desktop apps
+  always have a tailcat address and give out the joined one or the tailcat one. This
   rests on tailcat's parser as pinned (`scripts/build-tailcat.sh`):
   `VultiHarness --iroh` and `android/engine-test/run.sh iroh` dial a
   joined address with tailcat itself, as an older app does.
 - **Identity.** A device's iroh key is its own, made at first use and kept
   where its tailcat identity is, never in a vault and never synced: on
-  Android inside the same record (`iroh_key`), which an app without iroh
-  reads as before.
-- **Android.** The endpoint is up while the tailcat server is, or a dial
-  or a dialed connection over iroh is open, and closes with it when idle.
-  iroh does not watch the network there: the app tells it when the phone's
+  Android and the desktop inside the same record (`iroh_key`), which an
+  app without iroh reads as before.
+- **Android and desktop.** The endpoint is up while the tailcat server is,
+  or a dial or a dialed connection over iroh is open, and closes with it
+  when idle. The remote agent uses it too, always on, its counts kept only
+  while it runs. On Android iroh does not watch the network: the app tells it when the phone's
   network changes and when the app comes to the front. At its start the
   app hands the library its context, through which iroh reads the current
   network's name servers; without that it asks public ones.

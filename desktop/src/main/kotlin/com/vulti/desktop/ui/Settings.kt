@@ -106,6 +106,15 @@ fun SettingsScreen(state: UiState, a: DesktopActions) {
             VCard {
                 SwitchRow("Remind me about unsynced passwords", state.remindUnsynced, tag = "remindUnsynced") { a.setRemindUnsynced(it) }
             }
+            // On this computer only, and only in a build with iroh (APP-PROTOCOL.md "Over iroh").
+            state.irohTrial?.let { on ->
+                SectionHeader("On trial")
+                VCard {
+                    SwitchRow("Use iroh as well as tailcat", on, tag = "irohTrial") { a.setIrohTrial(it) }
+                }
+                Text((state.irohLines + "Between networks, Vulti tries both and uses the first to connect. Close and open Vulti after changing this.").joinToString("\n"),
+                    Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SectionHeader("Browsers", Modifier.weight(1f))

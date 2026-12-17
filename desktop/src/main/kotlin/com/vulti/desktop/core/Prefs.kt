@@ -1,7 +1,8 @@
 // Small settings that are not about any vault: the auto-lock time, which
 // help sheets have opened by themselves, the Get rate limit's counts, the
 // daily reminder's switch ("Remind me about unsynced passwords", on by
-// default) and when it last fired, when a member's logins last came. Never
+// default) and when it last fired, when a member's logins last came, the
+// iroh trial's switch and its counts (IrohTrial, below). Never
 // a vault's name, tag or anything that says which vault was opened.
 package com.vulti.desktop.core
 
@@ -50,4 +51,30 @@ object BootClock {
         }
         return System.nanoTime() / 1e9
     }
+}
+
+/**
+ * iroh beside tailcat, on trial (APP-PROTOCOL.md "Over iroh"): this
+ * computer's switch and its count of which of the two connected first, in
+ * its settings; nothing here is in a vault or synced.
+ */
+object IrohTrial {
+    const val OFF = "net.iroh.off"
+
+    /**
+     * When the app starts, before anything connects: the switch as it was
+     * left (a change takes effect here, at the next start) and where the
+     * count is kept.
+     */
+    fun start(prefs: Prefs) {
+        com.vulti.engine.Iroh.off = prefs.bool(OFF)
+        com.vulti.engine.NetTrial.counts = object : com.vulti.engine.NetTrial.Counts {
+            override fun get(key: String): Int = prefs.int(key, 0)
+            @Synchronized override fun add(key: String) = prefs.set(key, prefs.int(key, 0) + 1)
+            @Synchronized override fun clear(keys: List<String>) = keys.forEach { prefs.set(it, null) }
+        }
+    }
+
+    /** The two count lines under the switch. */
+    fun lines(): List<String> = com.vulti.engine.NetTrial.Way.values().reversed().map { com.vulti.engine.NetTrial.line(it) }
 }

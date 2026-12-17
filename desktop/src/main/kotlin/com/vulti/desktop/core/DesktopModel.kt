@@ -408,6 +408,8 @@ class DesktopModel(
         idleTimer = timers.scheduleWithFixedDelay({ onMain { checkIdle() } }, config.idleCheckMs, config.idleCheckMs, TimeUnit.MILLISECONDS)
         if (config.browserBridge) io.execute { startBrowser() }
         checkWifi()
+        // iroh beside tailcat (on trial): the switch as it was left, before the first connection.
+        if (config.engine.tailcat) IrohTrial.start(prefs)
         // This computer's tailcat address, learned once in the background, so the first code can carry it.
         if (config.engine.tailcat) io.execute { try { vaults.tailcat()?.prewarm() } catch (e: Exception) { warn("tailcat", e) } }
         io.execute { refreshSharing() }
@@ -549,6 +551,8 @@ class DesktopModel(
             sharedBy = if (v == null) membership?.from else null,
             sharedUpdatedMs = if (v == null && membership != null) prefs.long(MEMBER_UPDATED, 0) else 0,
             remindUnsynced = prefs.bool(Reminder.PREF, true),
+            irohTrial = if (irohBuilt) !prefs.bool(IrohTrial.OFF) else null,
+            irohLines = if (irohBuilt) IrohTrial.lines() else emptyList(),
             offers = if (v == null && membership == null) offers else emptyList(),
             devices = v?.let { devicesOf(it) } ?: emptyList(),
             // The decoy slot never has the flag, and the decoy vault never shows the line.
@@ -2335,6 +2339,16 @@ class DesktopModel(
 
     /** Tests: the reminder's check now, as the minute's tick would do it. */
     internal fun reminderCheckNow() = io.execute { checkReminder() }
+
+    /** iroh is in this build and this model connects beyond the local network: Settings shows the trial. */
+    private val irohBuilt: Boolean by lazy { config.engine.tailcat && com.vulti.engine.Iroh.available }
+
+    override fun setIrohTrial(on: Boolean) {
+        io.execute {
+            prefs.set(IrohTrial.OFF, if (on) null else true)
+            onMain { publish() }
+        }
+    }
 
     override fun setRemindUnsynced(on: Boolean) {
         io.execute {

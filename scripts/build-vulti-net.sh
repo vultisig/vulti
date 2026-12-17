@@ -10,8 +10,9 @@
 #     each with Headers/ (vulti_net.h and the CVultiNet module map)
 #   scripts/build-vulti-net.sh android   bindings/android/jniLibs/<abi>/libvulti_net.so
 #   scripts/build-vulti-net.sh host      target/vulti-net/lib/libvulti_net.{dylib,so}
-#                                        for the JVM on this machine (the Kotlin
-#                                        engine test)
+#                                        (vulti_net.dll on Windows) for the JVM on
+#                                        this machine: the desktop app, which
+#                                        bundles it, and the Kotlin engine test
 #   scripts/build-vulti-net.sh all       the three above
 #
 # No argument: apple. The crate has its own lock file and target folder
@@ -57,7 +58,7 @@ android() {
 host() {
   cargo build --release --lib --manifest-path "$crate/Cargo.toml"
   mkdir -p target/vulti-net/lib
-  for lib in libvulti_net.dylib libvulti_net.so; do
+  for lib in libvulti_net.dylib libvulti_net.so vulti_net.dll; do
     if [ -f "$crate/target/release/$lib" ]; then
       cp "$crate/target/release/$lib" target/vulti-net/lib/
       echo "target/vulti-net/lib/$lib"

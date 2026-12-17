@@ -103,6 +103,12 @@ jobs:
       - name: libtailcat
         run: sh scripts/build-tailcat.sh host
 
+      # iroh, on trial beside tailcat (docs/APP-PROTOCOL.md "Over iroh"): target/vulti-net/lib,
+      # bundled the same way. The app works without it, so a failure here does not stop the build.
+      - name: libvulti_net
+        continue-on-error: true
+        run: sh scripts/build-vulti-net.sh host
+
       - name: Bindings match the core
         # A UniFFI checksum mismatch would only show at run time.
         if: runner.os == 'Linux' && matrix.jna == 'linux-x86-64'
@@ -217,6 +223,7 @@ jobs:
           mkdir -p "desktop/native/${{ matrix.jna }}"
           cp "target/release/${{ matrix.lib }}" "desktop/native/${{ matrix.jna }}/"
           sh scripts/build-tailcat.sh host
+          sh scripts/build-vulti-net.sh host || echo "no libvulti_net: the agent uses tailcat alone"
 
       - name: Test and pack
         working-directory: desktop

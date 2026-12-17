@@ -10,6 +10,9 @@
 // and libtailcat for this OS from scripts/build-tailcat.sh host (target/tailcat/lib),
 // put on the classpath the same way (bundleTailcat, below). Without it the app
 // works on the local network alone (docs/APP-PROTOCOL.md "Over tailcat").
+// libvulti_net (iroh, on trial beside tailcat: "Over iroh") goes with it, from
+// scripts/build-vulti-net.sh host (target/vulti-net/lib); without it the app
+// uses tailcat alone.
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
 plugins {
@@ -36,8 +39,9 @@ kotlin {
     jvmToolchain(17)
 }
 
-// libtailcat for the OS this builds on, under JNA's resource prefix, named as
-// JNA looks for it (tailcat.dll on Windows). Nothing when it has not been built.
+// libtailcat and libvulti_net for the OS this builds on, under JNA's resource
+// prefix, named as JNA looks for them (tailcat.dll on Windows). Nothing for
+// one that has not been built.
 val bundleTailcat by tasks.registering(Sync::class) {
     val os = System.getProperty("os.name").lowercase()
     val arch = if (System.getProperty("os.arch").lowercase() in listOf("aarch64", "arm64")) "aarch64" else "x86-64"
@@ -49,6 +53,10 @@ val bundleTailcat by tasks.registering(Sync::class) {
     from(rootDir.resolve("../target/tailcat/lib")) {
         include("libtailcat.dylib", "libtailcat.so", "libtailcat.dll")
         rename("libtailcat\\.dll", "tailcat.dll")
+        into(prefix)
+    }
+    from(rootDir.resolve("../target/vulti-net/lib")) {
+        include("libvulti_net.dylib", "libvulti_net.so", "vulti_net.dll")
         into(prefix)
     }
     into(layout.buildDirectory.dir("tailcatNative"))

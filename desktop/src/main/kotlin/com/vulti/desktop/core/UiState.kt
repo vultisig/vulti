@@ -626,6 +626,10 @@ data class UiState(
     val sharedUpdatedMs: Long = 0,
     /** Settings, "Remind me about unsynced passwords" (this computer only, not in the vault). */
     val remindUnsynced: Boolean = true,
+    /** Settings, On trial: "Use iroh as well as tailcat" (this computer only); null: iroh is not in this build, so nothing is shown. */
+    val irohTrial: Boolean? = null,
+    /** Under that switch: this computer's count of which of the two connected first, one line each. */
+    val irohLines: List<String> = emptyList(),
     /** This computer has a vault of its own (beside any shared logins): with [sharedBy], Add offers "Save to". */
     val hasOwnVault: Boolean = false,
     /** Add's "Save to" last chosen: the shared logins rather than this computer's own vault. */
@@ -1040,6 +1044,8 @@ interface DesktopActions {
     fun setAutoLock(minutes: Int)
     /** Settings, "Remind me about unsynced passwords": the daily reminder on this computer. */
     fun setRemindUnsynced(on: Boolean)
+    /** Settings, On trial: "Use iroh as well as tailcat"; it takes effect when the app next starts. */
+    fun setIrohTrial(on: Boolean) {}
     /** Rename on [Screen.Rename]: both names typed. */
     fun renameVault(typed: String, again: String)
     /** Add device: replaces a lost device. */
