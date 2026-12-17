@@ -1,4 +1,4 @@
-//! Times the spike. Two forms:
+//! Times the library by itself. Two forms:
 //!
 //!   bench self [--relay-only] [runs]
 //!       a host and a guest in this process, each a fresh start per run

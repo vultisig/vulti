@@ -19,6 +19,9 @@ the commands.
 | Windows, Linux | yes | yes | 110 (Compose Desktop, JNA, jmdns, dbus-java, PDFBox) | `vulti-relay`, a bundled Java 17 runtime |
 | Browser extension | | | | none: plain JavaScript |
 
+Every app also has libvulti_net (iroh, on trial beside tailcat; its own
+section below), when it was built for that system.
+
 The Rust core (`vulti-ffi`, which wraps `vulti-core`) and libtailcat are the
 same code in every app. Each Apple extension (AutoFill, Share) links its own
 static copy of the core.
@@ -250,6 +253,34 @@ The SSH, SFTP and terminal modules (`gliderssh`, `pkg/sftp`, `kr/fs`,
 `creack/pty`, `u-root`, `go-shlex`) are linked although Vulti does not use
 them. They are dead code unless something calls them, but they add size and
 are worth removing with a build tag if tailcat offers one.
+
+## libvulti_net (Rust, on trial)
+
+`crates/vulti-net`: the same connections as tailcat's over
+[iroh](https://github.com/n0-computer/iroh) 1.7.0 (MIT or Apache-2.0),
+on trial beside it (APP-PROTOCOL.md "Over iroh"). It is a crate of its own
+with its own lock file (`crates/vulti-net/Cargo.lock`), so none of this is
+in the core's `Cargo.lock`, and none of it touches a key or a vault: it
+carries the same sealed frames tailcat does. Added 17 December 2026; not
+yet checked against the vulnerability databases ("Known vulnerabilities"
+covers the lists above only).
+
+iroh is built without its `metrics` and `portmapper` features. About 240
+crates are linked (239 on the Mac, 242 on Android). The ones that matter
+most:
+
+- `iroh`, `iroh-base`, `iroh-relay` 1.7.0, and `noq`, `noq-proto` 1.7.0
+  (iroh's QUIC)
+- TLS: `rustls` 0.23.48 with `ring` 0.17.14, and ML-KEM in the key
+  exchange; relays are checked against `webpki-roots` 1.0.12.
+  `rustls-platform-verifier` 0.7.1 is compiled in through `reqwest` but
+  iroh gives `reqwest` its own TLS settings
+- `tokio` 1.54.1, `hyper` 1.13.1, `reqwest` 0.13.5, `tokio-websockets`
+  0.13.3 (the relay connection)
+- `ed25519-dalek` 3.0.0 (the endpoint's identity)
+- `netwatch` 0.20.3 and `n0-dns-resolver` 0.1.2 (the network's interfaces
+  and name servers); on Android also `jni` and `ndk-context` 0.1.1, for
+  reading the name servers through the app's context
 
 ## Android
 
@@ -554,6 +585,8 @@ the developer's Mac to write bindings/ and is not in any app.
 cargo tree -p vulti-ffi -e normal --prefix none | sort -u
 cargo tree -p vulti-ffi -e normal,build --target all --prefix none | sort -u
 cargo tree -p vulti-relay -e normal --target all --prefix none | sort -u
+# Rust: the crates linked into libvulti_net (its own lock file)
+(cd crates/vulti-net && cargo tree -e normal --prefix none --target all | sort -u)
 # Go: the modules really linked into libtailcat
 go version -m target/tailcat/lib/libtailcat.dylib
 # Android: AndroidX and Kotlin versions in the release APK

@@ -3804,3 +3804,13 @@ the author's judgement. Numbers are referred to elsewhere as "issue N".
     the address is kept in the clear beside the roster of a locked device.
     Not run between two real networks, on an Android device, or on
     Windows and Linux. **[unverified]**
+    On trial beside it, iroh (`docs/APP-PROTOCOL.md` "Over iroh") is a
+    second third party's transport: its relays are run by n0, the company
+    behind iroh, and see what a tailcat relay sees (the two devices' iroh
+    keys, their network addresses, how much they send, never a frame), so
+    with both in use two operators do. n0 offers its public relays free,
+    rate-limited and without a promise of service, for development and
+    hobby use; a release that depends on iroh needs relays of its own or
+    n0's paid ones. A device's iroh address, inside its tailcat address,
+    is kept and passed on wherever that is. The Windows and Linux builds
+    of the library have not been run.

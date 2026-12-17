@@ -1,6 +1,6 @@
-//! Spike: the "any network" transport (docs/APP-PROTOCOL.md "Over tailcat")
-//! on iroh instead of tailcat. Same shape as the tailcat calls the apps
-//! use: one identity per device, an address that names the device and its
+//! The "any network" transport on iroh, on trial beside tailcat
+//! (docs/APP-PROTOCOL.md "Over iroh"). Same shape as the tailcat calls the
+//! apps use: one identity per device, an address that names the device and its
 //! relay, a listener for QR sessions and one for automatic sync, a dial,
 //! and blocking reads and writes. It only carries bytes: the pinned Vulti
 //! session runs inside and nothing is trusted because it came this way.

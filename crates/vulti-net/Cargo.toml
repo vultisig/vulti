@@ -3,10 +3,10 @@ name = "vulti-net"
 version = "0.1.0"
 edition = "2021"
 license = "Apache-2.0"
-description = "Spike: the 'any network' transport on iroh instead of tailcat"
+description = "Vulti's 'any network' transport on iroh, on trial beside tailcat"
 
 # Its own workspace and lock file: iroh's dependency tree stays out of the
-# core's Cargo.lock while this is a spike.
+# core's Cargo.lock.
 [workspace]
 
 [lib]

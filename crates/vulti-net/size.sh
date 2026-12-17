@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the spike as a stripped shared library for this Mac, iPhone and
+# Builds the library as a stripped shared library for this Mac, iPhone and
 # Android arm64 and prints each size beside the libtailcat it would replace
 # (pass the folder of a checkout that has built tailcat; default: the repo
 # this worktree belongs to).

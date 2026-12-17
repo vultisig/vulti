@@ -68,6 +68,11 @@ through generated bindings and does its own transport, storage, keys and UI.
   (`brew install go`). Run it once before building the apps. The Apple
   apps do not link without it; the Android and desktop apps build and
   work without it, over the local network only.
+- iroh, on trial beside tailcat (`scripts/build-vulti-net.sh apple`,
+  `android`, `host`): Rust only, with the NDK and `cargo-ndk` for Android.
+  Run it once before building the apps. The Apple apps do not link without
+  it; the Android and desktop apps build and work without it, over tailcat
+  alone.
 
 `. scripts/env.sh` (from the repo root) puts Rust, JDK 17 and the Android
 SDK/NDK on `PATH`, defaulting to a Homebrew install on Apple silicon; set

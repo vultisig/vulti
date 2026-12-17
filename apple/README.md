@@ -32,6 +32,11 @@ xcframeworks ship a `module.modulemap`, and Xcode would copy the two to the
 same place. The extensions build without it (`canImport(CTailcat)`), as an
 app without the library: no address, everything over the local network.
 
+iroh, on trial beside tailcat (docs/APP-PROTOCOL.md "Over iroh"), is linked
+into the same three the same way, from `../bindings/ios/CVultiNet`
+(`sh ../scripts/build-vulti-net.sh apple`): a static library per SDK with
+its header and module map (`canImport(CVultiNet)`).
+
 ## Layout
 
 - `Shared/Core/`: the engines, with no UI (also built into the harness and
