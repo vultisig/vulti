@@ -1088,6 +1088,18 @@
       "p": "Downloads and every commit are on [GitHub releases](https://github.com/vultisig/vulti/releases)."
      },
      {
+      "h": "0.1.14 · 19 December 2026"
+     },
+     {
+      "ul": [
+       "**A passkey shows with its login:** a passkey for the same site and username as a login is no longer a row of its own. The login has the passkey mark, and its page says **Passkey stored**, with Remove passkey.",
+       "**The camera opens by itself:** when a device shows a code another of your devices must scan, to unlock, rename the vault, add a device or export the emergency key, your other devices on the same network open their camera. An unlocked one locks first. A camera that scanned nothing closes when the code goes away.",
+       "**The Inbox on Windows and Linux,** and on every app the locked home drops its unsynced and other-devices lines: the Inbox badge counts what waits. The Inbox says why a device is not connected.",
+       "A member or agent takes a share code from an owner device it has not met yet, such as one added since it last joined, instead of failing with \"unknown device\".",
+       "Retiring logins in several batches shows as one entry in the vault log."
+      ]
+     },
+     {
       "h": "0.1.13 · 19 December 2026"
      },
      {
