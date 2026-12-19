@@ -620,10 +620,21 @@ $("reveal").addEventListener("click", () => {
 });
 
 $("pending-save").addEventListener("click", async () => {
+  // One save per press: a second one would find the login already saved
+  // and answer "Nothing to save".
+  $("pending-save").disabled = true;
   const reply = await send({ type: "save-pending" });
-  $("pending").hidden = true;
-  if (reply.ok) show($("status"), savedText(reply));
-  else notice(reply.error);
+  $("pending-save").disabled = false;
+  if (reply.ok) {
+    $("pending").hidden = true;
+    notice("");
+    show($("status"), savedText(reply));
+  } else {
+    // Not saved (the user check was cancelled, the app is busy): the offer
+    // stays, to press Save again. Gone only when there is nothing left.
+    if (reply.error === "Nothing to save") $("pending").hidden = true;
+    notice(reply.error);
+  }
 });
 
 $("pending-dismiss").addEventListener("click", async () => {

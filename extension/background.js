@@ -134,7 +134,9 @@ async function getPending(tabId, host) {
   if (!pending) return null;
   // Kept across the site's own hosts: signing in often lands on another one
   // (login.example.com -> app.example.com).
-  if (siteOf(pending.host) !== siteOf(host) || Date.now() - pending.at > PENDING_TTL_MS) {
+  // Its 5 minutes run from the sign-in, or from the popup last offering it:
+  // a login the popup shows with Save is still there when Save is pressed.
+  if (siteOf(pending.host) !== siteOf(host) || Date.now() - Math.max(pending.at, pending.shown || 0) > PENDING_TTL_MS) {
     await clearPending(tabId);
     return null;
   }
@@ -520,6 +522,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === "state") {
       const host = tabHost(tab);
       const pending = host ? await getPending(tab.id, host) : null;
+      // Offered in the popup now: kept long enough to press Save.
+      if (pending) await chrome.storage.session.set({ [pendingKey(tab.id)]: { ...pending, shown: Date.now() } });
       const last = host ? (await chrome.storage.session.get(lastKey(tab.id)))[lastKey(tab.id)] : null;
       const status = await native({ type: "status" });
       return {

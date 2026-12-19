@@ -3201,7 +3201,9 @@ Trust rules as coded in `background.js`:
   tab loads a page, so the content script tells the worker of each page
   load ("page") and the worker puts the "+" back while the tab stays on
   that site (any of its hosts: signing in often moves from one to another);
-  it is saved for the host it was typed on. Saving needs a click in the popup. A form
+  it is saved for the host it was typed on. The 5 minutes start again each
+  time the popup offers the login, so one shown with Save can be saved.
+  Saving needs a click in the popup. A form
   sent with a password Vulti put into that tab (a Get, or a new password
   after the popup's Edit or Add) is not offered: the worker keeps the
   SHA-256 of each such password with its site in `chrome.storage.session`
