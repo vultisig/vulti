@@ -183,7 +183,8 @@ fun OpenKeyScreen(s: Screen.OpenKey, formError: String?, a: DesktopActions) = Ce
  * dialog is Save to Files.
  */
 @Composable
-fun KeyShownScreen(s: Screen.KeyShown, a: DesktopActions, step: com.vulti.desktop.core.OneStep? = null, unconfirmed: String? = null) = CenteredPage {
+fun KeyShownScreen(s: Screen.KeyShown, a: DesktopActions, step: com.vulti.desktop.core.OneStep? = null, unconfirmed: String? = null,
+                   waiting: Boolean = false) = CenteredPage {
     val env = LocalEnv.current
     // A one-device vault (SPEC.md 6.27): the QR code, then the picture key, each with Next.
     val one = step != null
@@ -220,6 +221,8 @@ fun KeyShownScreen(s: Screen.KeyShown, a: DesktopActions, step: com.vulti.deskto
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         // A two-device vault's key must be checked: no Not now.
         if (one) Primary("Next", { a.nextKey() }, Modifier.testTag("nextKey"))
+        // Not every device has the picture yet: no way on, which would cut it off.
+        else if (waiting && s.picture != null) Hint(com.vulti.desktop.core.WAITING_FOR_DEVICES, Modifier.testTag("keyWaiting"))
         else if (s.check) Primary("Check key", { a.checkEmergencyKey() })
         else Primary("Done", { a.done() })
     }
@@ -268,7 +271,8 @@ fun ChoosePictureScreen(s: Screen.ChoosePicture, a: DesktopActions, one: Boolean
  * The picture was made on another device first (docs/APP-PROTOCOL.md "The
  * picture on every device"): "Picture key made on <device>" ("Receiving the
  * picture" while it may still come; the picture, once here, replaces this),
- * then Check key where this device's run ends with the check, else Done.
+ * then Check key where this device's run ends with the check, else Done;
+ * neither while the picture is still coming.
  */
 @Composable
 fun PictureMadeScreen(s: Screen.PictureMade, a: DesktopActions) = CenteredPage {
@@ -276,6 +280,7 @@ fun PictureMadeScreen(s: Screen.PictureMade, a: DesktopActions) = CenteredPage {
         Badge(Icons.Key)
         Guide(pictureMadeOn(s.by), if (s.receiving) RECEIVING_PICTURE else null)
     }
+    if (s.receiving) return@CenteredPage
     if (s.check) Primary("Check key", { a.checkEmergencyKey() }, Modifier.testTag("checkKey"))
     else Primary("Done", { a.done() }, Modifier.testTag("pictureMadeDone"))
 }

@@ -273,6 +273,10 @@ final class AppModel: ObservableObject {
     /// the other devices, which holds `K` (docs/APP-PROTOCOL.md "The picture
     /// on every device"). Ended with the key screens.
     var pictureLink: PictureKeyLink?
+    /// Not every device has the picture yet (APP-PROTOCOL.md "The picture
+    /// on every device"): the key screen has no Done or Check key, since
+    /// leaving closes the connections the picture is going over.
+    var keyWaiting: Bool { pictureLink.map { !$0.settled } ?? false }
     /// Another device made the picture key first (this one dropped `K`): its
     /// name, for "Picture key made on" and the check, which reads a picture.
     @Published var pictureMadeOn: String?

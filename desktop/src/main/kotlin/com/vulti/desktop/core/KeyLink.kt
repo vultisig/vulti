@@ -35,7 +35,16 @@ interface KeyLink : AutoCloseable {
          * last. In memory only.
          */
         fun onPicture(by: String, n: Int, png: ByteArray, pixels: EmergencyImages.Pixels) {}
+        /** Every device has picture [n]: [settled] may have changed. */
+        fun onEverywhere(n: Int) {}
     }
+
+    /**
+     * This device may leave its key screens (Done, Check key): every device
+     * has the picture shown here (`picture_everywhere`), or the connections
+     * are closed. Leaving closes the connections a picture is still going over.
+     */
+    val settled: Boolean
 
     /** This end is the guest's (one connection, to the host). */
     val guest: Boolean
@@ -70,6 +79,10 @@ interface KeyLink : AutoCloseable {
         const val PICTURE_MADE = "picture_made"
         const val PICTURE = "picture"
         const val KEY_CHECKED = "key_checked"
+        /** `{"t":"picture_got","by":"<device name>","n":<n>}`: picture `n` is here, whole and checked (guest to host). */
+        const val PICTURE_GOT = "picture_got"
+        /** `{"t":"picture_everywhere","by":"<host name>","n":<n>}`: every device has picture `n` (host to guests). */
+        const val PICTURE_EVERYWHERE = "picture_everywhere"
         /** The most bytes of the PNG in one `picture` message (the engine's). */
         const val PIECE = com.vulti.engine.PictureLink.PIECE
         /** A picture that grows past this is dropped (the engine's). */
@@ -94,10 +107,10 @@ interface KeyLink : AutoCloseable {
             }
         }
 
-        /** [m]'s type and `by` if it is one of the three messages with a device name in `by`; null for anything else (ignored). */
+        /** [m]'s type and `by` if it is one of the picture messages with a device name in `by`; null for anything else (ignored). */
         fun read(m: JsonObject): Pair<String, String>? {
             val t = m.type
-            if (t != PICTURE_MADE && t != KEY_CHECKED && t != PICTURE) return null
+            if (t != PICTURE_MADE && t != KEY_CHECKED && t != PICTURE && t != PICTURE_GOT && t != PICTURE_EVERYWHERE) return null
             val by = (m["by"] as? String)?.takeIf { it.isNotBlank() } ?: return null
             return t to by
         }
@@ -160,14 +173,14 @@ class HostKeyLink internal constructor(
     /** The guests now: each one's identity and its send. */
     private val guests: () -> List<Pair<Any, (JsonObject) -> Unit>>,
     /** Starts handing every guest's message (its identity, the message) over, on one thread. */
-    private val serve: (onMessage: (Any, JsonObject) -> Unit) -> Unit,
+    private val serve: (onMessage: (Any, JsonObject) -> Unit, onClosed: () -> Unit) -> Unit,
     /** Closes every connection. */
     private val shut: () -> Unit,
     key: HiddenPicture?,
 ) : KeyLink {
     constructor(host: GuestHost, key: HiddenPicture?) : this(
         guests = { host.guests.map { g -> g to { m: JsonObject -> g.send(m) } } },
-        serve = { on -> host.serve(onMessage = { g, m -> on(g, m) }, onClosed = {}) },
+        serve = { on, gone -> host.serve(onMessage = { g, m -> on(g, m) }, onClosed = { gone() }) },
         shut = { host.close() },
         key = key,
     )
@@ -187,6 +200,16 @@ class HostKeyLink internal constructor(
     private var shownN = 0L
     @Volatile private var listener: KeyLink.Listener? = null
     private val assembly = PictureAssembly()
+    /** The highest `n` every device has; each guest's `picture_got`; the guests that made their own; the highest `n` begun from [madeOn]. */
+    private var everywhereN = 0
+    private val gotBy = HashMap<Any, Long>()
+    private val makers = HashSet<Any>()
+    private var pendingN = 0L
+
+    override val settled: Boolean get() = synchronized(lock) {
+        val mine = if (made) sentN else shownN.toInt()
+        closed || (mine > 0 && everywhereN >= mine)
+    }
     /** Sends, in order: this computer's own and those passed on. */
     private val out = Executors.newSingleThreadExecutor { r -> Thread(r, "vulti-picture-send").apply { isDaemon = true } }
     /** Checks a whole picture off the reader's thread, so reading and passing on go on meanwhile. */
@@ -194,13 +217,22 @@ class HostKeyLink internal constructor(
 
     override fun start(listener: KeyLink.Listener) {
         this.listener = listener
-        serve { from, m -> received(from, m, listener) }
+        // A guest gone: counted without it.
+        serve({ from, m -> received(from, m, listener) }, { recount() })
     }
 
     /** Guest [from]'s message [m], on the serve thread. */
     private fun received(from: Any, m: JsonObject, listener: KeyLink.Listener) {
         if (closed) return
         val (t, by) = KeyLink.read(m) ?: return
+        if (t == KeyLink.PICTURE_GOT) {
+            // For the host alone: not passed on.
+            val n = (m["n"] as? Number)?.toLong() ?: return
+            synchronized(lock) { gotBy[from] = maxOf(gotBy[from] ?: 0L, n) }
+            recount()
+            return
+        }
+        if (t == KeyLink.PICTURE_EVERYWHERE) return
         // Passed on, as it came, to every other guest.
         for ((g, send) in guests()) if (g !== from) sendTo(send, m)
         when (t) {
@@ -209,8 +241,10 @@ class HostKeyLink internal constructor(
                 synchronized(lock) {
                     if (madeOn == null) madeOn = by
                     if (!made && !hiding) dropped = true
+                    makers.add(from)
                 }
                 listener.onPictureMade(by)
+                recount()
             }
             else -> listener.onKeyChecked(by)
         }
@@ -222,6 +256,7 @@ class HostKeyLink internal constructor(
             if (made || hiding || closed || !dropped || by != madeOn) return
             key ?: return
         }
+        (m["n"] as? Number)?.toLong()?.let { n -> synchronized(lock) { if (n > pendingN) pendingN = n } }
         val (n, png) = assembly.piece(m) ?: return
         try { checker.execute { check(by, n, png, k) } } catch (_: Exception) {}
     }
@@ -238,7 +273,27 @@ class HostKeyLink internal constructor(
             shownN = n
             listener
         } ?: return
+        recount()
         l.onPicture(by, n.toInt(), png, px)
+    }
+
+    /**
+     * Once every device has the picture shown here (made here, or the one
+     * followed with no later one coming): this computer and each guest still
+     * connected that made none of its own (`picture_got`), `picture_everywhere`
+     * to the guests and [KeyLink.Listener.onEverywhere] here.
+     */
+    fun recount() {
+        val (n, l) = synchronized(lock) {
+            if (closed) return
+            val mine = if (made) sentN else shownN.toInt()
+            if (mine == 0 || mine <= everywhereN || (!made && pendingN > mine)) return
+            if (guests().any { (g, _) -> g !in makers && (gotBy[g] ?: 0L) < mine }) return
+            everywhereN = mine
+            mine to listener
+        }
+        sendAll(mapOf("t" to KeyLink.PICTURE_EVERYWHERE, "by" to "host", "n" to n.toLong()))
+        l?.onEverywhere(n)
     }
 
     private fun sendTo(send: (JsonObject) -> Unit, m: JsonObject) {
@@ -266,7 +321,7 @@ class HostKeyLink internal constructor(
         val pieces = KeyLink.pieces(by, n, png)
         for ((_, send) in guests()) for (p in pieces) sendTo(send, p)
         n
-    }
+    }.also { if (it > 0) recount() }
 
     override fun keyChecked(by: String) = sendAll(KeyLink.keyChecked(by))
 
@@ -291,6 +346,7 @@ class EngineKeyLink(private val link: com.vulti.engine.PictureLink) : KeyLink {
     override val guest: Boolean get() = !link.isHost
     /** A guest's host, for "Make it on <host>" (blank in setup). */
     val hostName: String get() = link.hostName
+    override val settled: Boolean get() = link.settled
 
     override fun start(listener: KeyLink.Listener) = link.start(object : com.vulti.engine.PictureLink.Listener {
         override fun onPictureMade(by: String, dropped: Boolean) = listener.onPictureMade(by)
@@ -298,6 +354,7 @@ class EngineKeyLink(private val link: com.vulti.engine.PictureLink) : KeyLink {
         override fun onClosed() = listener.onClosed()
         override fun onPicture(by: String, n: Int, png: ByteArray, pixels: com.vulti.engine.PictureLink.Pixels) =
             listener.onPicture(by, n, png, EmergencyImages.Pixels(pixels.rgba, pixels.width, pixels.height))
+        override fun onEverywhere(n: Int) = listener.onEverywhere(n)
     }) { png -> EmergencyImages.pixels(png)?.let { com.vulti.engine.PictureLink.Pixels(it.rgba, it.width, it.height) } }
 
     override fun startHiding() { link.startHiding() }

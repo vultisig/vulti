@@ -1279,6 +1279,24 @@ on to every other guest.
   picture). Each device that keeps the "key not checked" flag clears it
   and, if its key screens are still up, shows the check's tick ("Checked
   on <by>").
+- `{"t":"picture_got","by":"<device name>","n":<n>}`: sent by a device
+  once picture `n` came whole and checked (when it shows it). A guest sends
+  it to the host; the host does not pass it on.
+- `{"t":"picture_everywhere","by":"<host name>","n":<n>}`: the host's, to
+  every guest, once every device has picture `n`: the host has it (made
+  it here, as its latest, or shows it, with no later `n` from the maker
+  begun), and every guest still connected has either sent `picture_got`
+  with that `n` or later, or made a picture of its own (`picture_made`).
+  The host counts again whenever one of these changes, a guest's
+  connection closing included, and sends it once per `n`, rising.
+- **Done waits for every device.** Leaving the key screens closes the
+  connections a picture may still be going over, so a picture key screen
+  shows no **Done** or **Check key**, but "Waiting for every device to get
+  this picture", until the device has `picture_everywhere` with the `n` it
+  shows (the host: until its own count says so), or its connections are
+  closed (nothing more can come). "Picture key made on <by>" / "Receiving
+  the picture" has no **Done** or **Check key** either while the picture
+  may still come.
 - After `picture_made`, a device whose key screens end with a check (both
   devices of a two-device setup; a two-device export's host, and its
   guest if the guest made the picture) goes on to the check as usual: the

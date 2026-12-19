@@ -31,6 +31,13 @@ import kotlin.concurrent.thread
  *   replaces it. The received PNG is never kept here.
  * - `{"t":"key_checked","by":"<device name>"}`: [keyChecked], when a check
  *   of the picture key passes here.
+ * - `{"t":"picture_got","by":"<device name>","n":<n>}`: sent once a picture
+ *   that came is whole and checked here (just before [Listener.onPicture]).
+ *   A guest sends it to the host, which does not pass it on.
+ * - `{"t":"picture_everywhere","by":"<host name>","n":<n>}`: the host's, to
+ *   every guest, once every device has picture `n` ([recount]). Until then
+ *   no device leaves the key screens ([settled]): leaving closes the
+ *   connections the picture is still going over.
  *
  * Incoming ones (this device's own never come back) and, on a guest, the
  * connection closing go to the [Listener] given to [start], on the link's
@@ -76,6 +83,8 @@ class PictureLink internal constructor(
          * `picture_made`; each [n] higher than the last. In memory only.
          */
         fun onPicture(by: String, n: Int, png: ByteArray, pixels: Pixels) {}
+        /** Every device has picture [n] (`picture_everywhere`, or on the host its own count): see [settled]. */
+        fun onEverywhere(n: Int) {}
     }
 
     /** A picture's pixels: opaque RGBA, [width] x [height], as `EmergencyKey.fromPicture` reads them. */
@@ -142,6 +151,25 @@ class PictureLink internal constructor(
     private var wholeN = 0L
     /** The highest `n` handed to the listener. */
     private var shownN = 0L
+    /** The highest `n` every device has (`picture_everywhere`, or the host's own count). */
+    private var everywhereN = 0L
+    /** The host: the highest `n` each guest said it has (`picture_got`). */
+    private val gotBy = HashMap<Peer, Long>()
+    /** The host: the guests that made a picture of their own (`picture_made`); theirs is theirs. */
+    private val makers = HashSet<Peer>()
+    /** The host: the highest `n` begun here from the device it follows, shown or not. */
+    private var pendingN = 0L
+
+    /**
+     * This device may leave its key screens (Done, Check key): every device
+     * has the picture shown here (`picture_everywhere` with its `n`), or the
+     * connections are closed, so nothing more can come or go.
+     */
+    val settled: Boolean get() = synchronized(lock) {
+        val mine = if (made) sentN else shownN
+        closed || !peers.any { it.open } || (mine > 0 && everywhereN >= mine)
+    }
+
     /** Checks a whole picture off the reader thread. */
     private val checker = Executors.newSingleThreadExecutor { r -> Thread(r, "vulti-picture-check").apply { isDaemon = true } }
 
@@ -171,8 +199,9 @@ class PictureLink internal constructor(
                 if (m == null) {
                     if (!from.open) continue
                     from.open = false
-                    // A guest's one connection: the picture key goes with it. A host keeps its own.
-                    if (!isHost) {
+                    // A host counts without it; a guest's one connection: the picture key goes with it.
+                    if (isHost) recount()
+                    else {
                         val tell = synchronized(lock) { (!closed).also { closed = true; picture = null; key = null } }
                         asm = null
                         if (tell) listener.onClosed()
@@ -187,6 +216,16 @@ class PictureLink internal constructor(
                         if (isHost) for (p in peers) if (p !== from) sendTo(p, m)
                         piece(by, m)
                     }
+                    "picture_got" -> if (isHost) {
+                        val n = count(m, "n") ?: continue
+                        synchronized(lock) { gotBy[from] = maxOf(gotBy[from] ?: 0L, n) }
+                        recount()
+                    }
+                    "picture_everywhere" -> if (!isHost) {
+                        val n = count(m, "n")?.takeIf { it >= 1 } ?: continue
+                        val l = synchronized(lock) { if (n <= everywhereN) null else { everywhereN = n; listener } }
+                        l?.onEverywhere(n.toInt())
+                    }
                     "picture_made", "key_checked" -> {
                         // The host passes it on, as it came, to every other guest.
                         if (isHost) for (p in peers) if (p !== from) sendTo(p, m)
@@ -195,7 +234,9 @@ class PictureLink internal constructor(
                                 if (madeOn == null) madeOn = by
                                 (!made && !hiding && picture != null).also { if (it) picture = null }
                             }
+                            if (isHost) synchronized(lock) { makers.add(from) }
                             listener.onPictureMade(by, dropped)
+                            recount()
                         } else listener.onKeyChecked(by)
                     }
                     else -> {} // unknown: ignore
@@ -223,7 +264,7 @@ class PictureLink internal constructor(
             ))
         }
         n.toInt()
-    }
+    }.also { if (it > 0) recount() }
 
     /** A whole number in [m] at [k], or null. */
     private fun count(m: JsonObject, k: String): Long? =
@@ -237,6 +278,7 @@ class PictureLink internal constructor(
             key ?: return
         }
         val n = count(m, "n")?.takeIf { it >= 1 } ?: return
+        if (isHost) synchronized(lock) { if (n > pendingN) pendingN = n }
         val seq = count(m, "seq") ?: return
         val last = m["last"] as? Boolean ?: return
         // Only a later picture than the last whole one; one begun replaces any not finished.
@@ -271,7 +313,30 @@ class PictureLink internal constructor(
             shownN = n
             listener
         } ?: return
+        // It is here: the host counts it; a guest tells the host.
+        if (isHost) recount() else broadcast(mapOf("t" to "picture_got", "by" to myName, "n" to n))
         l.onPicture(by, n.toInt(), png, px)
+    }
+
+    /**
+     * The host: once every device has the picture shown here (its own, or
+     * the one it follows, with no later one coming), `picture_everywhere` to
+     * every guest and [Listener.onEverywhere] here. Every device: this one,
+     * each guest still open that made none of its own (`picture_got` with
+     * that `n` or later). Called whenever any of that changes.
+     */
+    private fun recount() {
+        if (!isHost) return
+        val (n, l) = synchronized(lock) {
+            if (ended) return
+            val mine = if (made) sentN else shownN
+            if (mine == 0L || mine <= everywhereN || (!made && pendingN > mine)) return
+            if (peers.any { it.open && it !in makers && (gotBy[it] ?: 0L) < mine }) return
+            everywhereN = mine
+            mine to listener
+        }
+        broadcast(mapOf("t" to "picture_everywhere", "by" to myName, "n" to n))
+        l?.onEverywhere(n.toInt())
     }
 
     /** `hide` starts here: the picture key to hide, or null when it was dropped. */

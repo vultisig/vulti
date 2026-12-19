@@ -186,6 +186,9 @@ extension AppModel {
             endKeyCheck()
             keyPicture = nil
             screen = .finished(title: "Emergency key checked", hint: PictureKeyLink.Copy.checkedOn(by))
+        case .everywhere:
+            // Done or Check key may show now (`keyWaiting`).
+            objectWillChange.send()
         case .closed(let made):
             // K is gone. A picture made here stays on screen, without
             // Choose another picture.

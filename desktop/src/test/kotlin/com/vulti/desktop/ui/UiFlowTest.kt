@@ -593,7 +593,9 @@ class UiFlowTest {
     fun receivedPictureKey() = uiTest(Fixtures.unlocked(screen = Screen.PictureMade("Pixel", check = true, receiving = true))) { fake ->
         onNodeWithText("Picture key made on Pixel").assertExists()
         onNodeWithText("Receiving the picture").assertExists()
-        onNodeWithText("Check key").assertExists()
+        // No way on until the picture is here.
+        onNodeWithText("Check key").assertDoesNotExist()
+        onNodeWithText("Done").assertDoesNotExist()
         // The picture came, whole and checked. Even with `another` left on, a picture made elsewhere has no other.
         fake.state = fake.state.copy(screen = Screen.KeyShown(null, ByteArray(16 * 12 * 4) { -1 }, 16, 12, check = true,
             png = byteArrayOf(1), madeOn = "Pixel"))
@@ -605,6 +607,14 @@ class UiFlowTest {
         onNodeWithText("Receiving the picture").assertDoesNotExist()
         onNodeWithText("Save to Files").assertExists()
         onNodeWithText("Choose another picture").assertDoesNotExist()
+        // Until every device has it: no Check key, the waiting line.
+        fake.state = fake.state.copy(keyWaiting = true)
+        mainClock.advanceTimeBy(300)
+        onNodeWithText("Check key").assertDoesNotExist()
+        onNodeWithText(com.vulti.desktop.core.WAITING_FOR_DEVICES).assertExists()
+        fake.state = fake.state.copy(keyWaiting = false)
+        mainClock.advanceTimeBy(300)
+        onNodeWithText(com.vulti.desktop.core.WAITING_FOR_DEVICES).assertDoesNotExist()
         onNodeWithText("Check key").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         mainClock.advanceTimeBy(300)
         assertTrue("checkEmergencyKey" in fake.calls, "${fake.calls}")
@@ -620,6 +630,7 @@ class UiFlowTest {
         mainClock.advanceTimeBy(300)
         onNodeWithText("Picture key made on Pixel").assertExists()
         onNodeWithText("Receiving the picture").assertDoesNotExist()
+        onNodeWithText("Done").assertExists()
     }
 
     /** Upload a picture's dialog, answered with a made-up image file. */

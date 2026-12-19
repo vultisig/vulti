@@ -250,6 +250,9 @@ final class PictureKeyLink: @unchecked Sendable {
         /// a picture was made here (it stays on screen); otherwise "No
         /// picture was made here".
         case closed(made: Bool)
+        /// Every device has picture `n` (`picture_everywhere`, or the
+        /// host's own count): `settled` may have changed.
+        case everywhere(n: Int)
     }
 
     /// What the screens say (docs/APP-UI.md "Export emergency key").
@@ -302,6 +305,13 @@ final class PictureKeyLink: @unchecked Sendable {
     private var wholeN = 0
     private var droppedN = 0
     private var _received: ReceivedPicture?
+    // Every device has it: the highest `n` all have; the host's count of
+    // each guest's `picture_got`, the guests that made their own, and the
+    // highest `n` begun from the device it follows.
+    private var everywhereN = 0
+    private var gotBy: [ObjectIdentifier: Int] = [:]
+    private var makers: Set<ObjectIdentifier> = []
+    private var pendingN = 0
 
     /// The largest piece of a picture, before base64 (its frame stays well
     /// under `Wire.maxFrame`).
@@ -330,7 +340,7 @@ final class PictureKeyLink: @unchecked Sendable {
             Task.detached { [weak self] in
                 while true {
                     let m: JSON
-                    do { m = try await ch.next { ["picture_made", "picture", "key_checked"].contains($0.t) } } catch {
+                    do { m = try await ch.next { ["picture_made", "picture", "key_checked", "picture_got", "picture_everywhere"].contains($0.t) } } catch {
                         self?.lost(ch)
                         return
                     }
@@ -354,6 +364,16 @@ final class PictureKeyLink: @unchecked Sendable {
     var madeAPicture: Bool { lock.withLock { madeHere } }
     /// The latest picture another device sent, whole and checked.
     var received: ReceivedPicture? { lock.withLock { _received } }
+    /// This device may leave its key screens (Done, Check key): every
+    /// device has the picture shown here (`picture_everywhere` with its
+    /// `n`), or the connections are closed. Leaving closes the connections
+    /// a picture is still going over.
+    var settled: Bool {
+        lock.withLock {
+            let mine = madeHere ? sentN : (_received?.n ?? 0)
+            return _closed || channels.isEmpty || (mine > 0 && everywhereN >= mine)
+        }
+    }
 
     /// Events from here on; those that came before are handed over first.
     func attach(_ h: @escaping @Sendable (Event) -> Void) {
@@ -393,7 +413,10 @@ final class PictureKeyLink: @unchecked Sendable {
             return (true, true, sentN)
         }
         if send { broadcast(["t": "picture_made", "by": name]) }
-        if counts, let png { sendPicture(png, n: n) }
+        if counts, let png {
+            sendPicture(png, n: n)
+            recount()
+        }
         return counts
     }
 
@@ -462,9 +485,25 @@ final class PictureKeyLink: @unchecked Sendable {
         let event: Event?
         var clear: (@Sendable () -> Void)?
         switch m.t {
+        case "picture_got":
+            // For the host alone: not passed on.
+            guard isHost, let n = m["n"] as? Int else { return }
+            lock.withLock { gotBy[ObjectIdentifier(ch), default: 0] = max(gotBy[ObjectIdentifier(ch)] ?? 0, n) }
+            recount()
+            return
+        case "picture_everywhere":
+            guard !isHost, let n = m["n"] as? Int else { return }
+            let fresh: Bool = lock.withLock {
+                guard !ended, n > everywhereN else { return false }
+                everywhereN = n
+                return true
+            }
+            if fresh { report(.everywhere(n: n)) }
+            return
         case "picture_made":
             event = lock.withLock {
                 guard !ended else { return nil }
+                if isHost { makers.insert(ObjectIdentifier(ch)) }
                 let drop = !madeHere && hiding == 0 && _key != nil
                 if drop {
                     // Kept only to check the picture `by` sends.
@@ -495,6 +534,29 @@ final class PictureKeyLink: @unchecked Sendable {
         if isHost { broadcast(m, except: ch) }
         clear?()
         if let event { report(event) }
+        if m.t == "picture_made" { recount() }
+    }
+
+    /// The host: once every device has the picture shown here (made here,
+    /// or the one it follows with no later one coming): this device and
+    /// each guest still connected that made none of its own
+    /// (`picture_got` with that `n` or later), `picture_everywhere` to the
+    /// guests and `.everywhere` here. Called whenever any of that changes.
+    private func recount() {
+        guard isHost else { return }
+        let n: Int? = lock.withLock {
+            guard !ended else { return nil }
+            let mine = madeHere ? sentN : (_received?.n ?? 0)
+            guard mine > 0, mine > everywhereN, madeHere || pendingN <= mine else { return nil }
+            for ch in channels where !makers.contains(ObjectIdentifier(ch)) {
+                if (gotBy[ObjectIdentifier(ch)] ?? 0) < mine { return nil }
+            }
+            everywhereN = mine
+            return mine
+        }
+        guard let n else { return }
+        broadcast(["t": "picture_everywhere", "by": name, "n": n])
+        report(.everywhere(n: n))
     }
 
     /// One piece of a picture another device made. Taken only by a device
@@ -505,6 +567,7 @@ final class PictureKeyLink: @unchecked Sendable {
     private func piece(_ m: JSON, by: String) {
         enum Outcome { case none, dropped(Int), whole(Int, Data, HiddenPicture) }
         let outcome: Outcome = lock.withLock {
+            if isHost, by == _madeOn, let n = m["n"] as? Int, n > pendingN { pendingN = n }
             guard !ended, !madeHere, hiding == 0, let k = checkKey, by == _madeOn,
                   let n = m["n"] as? Int, n > wholeN, n > droppedN else { return .none }
             if let cur = incoming, n < cur.n { return .none }
@@ -551,6 +614,10 @@ final class PictureKeyLink: @unchecked Sendable {
                     return .picture(by: by, n: n)
                 }
                 if let event { self.report(event) }
+                // It is here: the host counts it; a guest tells the host.
+                if case .picture = event {
+                    if self.isHost { self.recount() } else { self.broadcast(["t": "picture_got", "by": self.name, "n": n]) }
+                }
             }
         }
     }
@@ -561,6 +628,7 @@ final class PictureKeyLink: @unchecked Sendable {
         let event: Event? = lock.withLock {
             guard !ended else { return nil }
             channels.removeAll { $0 === ch }
+            gotBy[ObjectIdentifier(ch)] = nil
             guard !isHost, !_closed else { return nil }
             _closed = true
             _key = nil
@@ -569,6 +637,8 @@ final class PictureKeyLink: @unchecked Sendable {
             return .closed(made: madeHere)
         }
         if let event { report(event) }
+        // A host counts without the guest gone.
+        recount()
     }
 
     private func report(_ e: Event) {

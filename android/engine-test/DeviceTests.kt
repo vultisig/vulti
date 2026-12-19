@@ -1091,6 +1091,9 @@ class Heard(private val onChecked: (String) -> Unit = {}) : PictureLink.Listener
     override fun onPictureMade(by: String, dropped: Boolean) { made += by to dropped }
     override fun onKeyChecked(by: String) { checked += by; onChecked(by) }
     override fun onClosed() { closed = true }
+    /** Each `n` every device had (`picture_everywhere`, or the host's own count), in order. */
+    val everywhere = java.util.concurrent.CopyOnWriteArrayList<Int>()
+    override fun onEverywhere(n: Int) { everywhere += n }
 }
 
 /** The picture key's link an outcome carries. */
@@ -1160,11 +1163,15 @@ fun pictureSentTest(net: LocalNet) {
             "picture sent, made on the host: both guests get it whole, byte for byte, as n 1; the maker gets nothing back")
         check(g1.link!!.dropped && g2.link!!.dropped && picturesKey(h1.pictures[0].third, key),
             "picture sent: what came holds the guests' picture key (isKeyOf)")
+        check(eventually(30_000) { listOf(hH, h1, h2).all { it.everywhere == listOf(1) } && listOf(h, g1, g2).all { it.link!!.settled } },
+            "picture sent: once both guests have it (picture_got), the host says picture_everywhere: Done shows on all three")
         // Choose another picture: n + 1 replaces it.
         val png2 = makePicture(h.link, 2)
         check(!png2.contentEquals(png) && eventually(30_000) {
             gotPictures(h1, Triple(a.name, 1, png), Triple(a.name, 2, png2)) && gotPictures(h2, Triple(a.name, 1, png), Triple(a.name, 2, png2))
         }, "picture sent: Choose another picture on the host sends it again as n 2, which the guests show in its place")
+        check(eventually(30_000) { listOf(hH, h1, h2).all { it.everywhere == listOf(1, 2) } && listOf(h, g1, g2).all { it.link!!.settled } },
+            "picture sent: Done waits again, until every device has n 2")
         h.link.close()
         check(eventually { h1.closed && h2.closed }, "picture sent: the host's Done closes both connections")
         g1.link!!.close(); g2.link!!.close()
@@ -1179,6 +1186,8 @@ fun pictureSentTest(net: LocalNet) {
         check(eventually(30_000) { gotPictures(hH, Triple(a.name, 1, png)) && gotPictures(h1, Triple(a.name, 1, png)) } && h2.pictures.isEmpty(),
             "picture sent, made on a guest: the host and, through it, the other guest get it whole as n 1")
         check(picturesKey(hH.pictures[0].third, key) && picturesKey(h1.pictures[0].third, key), "picture sent through the host: it checks against the picture key")
+        check(eventually(30_000) { listOf(hH, h1, h2).all { it.everywhere == listOf(1) } && listOf(h, g1, g2).all { it.link!!.settled } },
+            "picture sent through the host: the maker, a guest, waits too until the host says every device has it")
         val png2 = makePicture(g2.link, 3)
         check(eventually(30_000) { hH.pictures.size == 2 && h1.pictures.size == 2 } &&
             gotPictures(h1, Triple(a.name, 1, png), Triple(a.name, 2, png2)) && gotPictures(hH, Triple(a.name, 1, png), Triple(a.name, 2, png2)),

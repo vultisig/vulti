@@ -137,6 +137,8 @@ data class UiState(
     val checkingKey: Boolean = false,
     /** Export emergency key: the device that did not confirm the key change, for the key screens' line; null: none. */
     val keyUnconfirmed: String? = null,
+    /** Not every device has the picture yet: the key screen has no Done or Check key. */
+    val keyWaiting: Boolean = false,
     /** The key being checked is a picture (else a QR). */
     val checkingPicture: Boolean = true,
     /** Setup with two devices: this device holds the picture key, so the form offers Picture (else the QR code only). */

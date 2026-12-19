@@ -118,6 +118,8 @@ enum EmergencyCopy {
     static let onePictureWarning =
         "With this device, this picture opens the vault, with no passphrase. Keep it off this device, somewhere other than the QR code."
     /// Under the picture when more than one device took part: one picture, the same everywhere.
+    /// In place of Done or Check key until every device has the picture.
+    static let waiting = "Waiting for every device to get this picture"
     static let sameKey = "Do not proceed unless all devices have the same key displayed here"
 }
 
@@ -255,7 +257,10 @@ struct EmergencyPictureScreen: View {
                         .buttonStyle(KeyActionStyle())
                         SaveKeyFileButton(png: picture.png, name: "Picture.png")
                     }
-                    if model.keyCheck != nil {
+                    if model.oneStep != .picture && model.keyWaiting {
+                        // Not every device has the picture yet: no way on, which would cut it off.
+                        Hint(EmergencyCopy.waiting)
+                    } else if model.keyCheck != nil {
                         CheckKeyButtons(model: model)
                     } else {
                         Primary("Done") { model.done() }
@@ -452,8 +457,8 @@ struct CheckKeyButtons: View {
 /// Another device made the picture key first (docs/APP-UI.md "Export
 /// emergency key"): "Picture key made on <device>" / "Receiving the
 /// picture" until that device's picture arrives (then the picture screen
-/// shows it), with Done, or Check key where the run ends with the check (it
-/// reads the saved picture back).
+/// shows it), with no way on; Done, or Check key where the run ends with
+/// the check (it reads the saved picture back), once nothing more can come.
 struct PictureMadeElsewhereView: View {
     @ObservedObject var model: AppModel
     let by: String
@@ -470,7 +475,10 @@ struct PictureMadeElsewhereView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            if model.keyCheck != nil {
+            // No way on while the picture is coming: it replaces this screen.
+            if model.receivingPicture {
+                EmptyView()
+            } else if model.keyCheck != nil {
                 Primary("Check key") { model.startKeyCheck() }
             } else {
                 Primary("Done") { model.done() }

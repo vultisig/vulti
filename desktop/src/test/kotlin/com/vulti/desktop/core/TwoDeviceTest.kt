@@ -929,7 +929,7 @@ class TwoDeviceTest : LoopbackHarness() {
         var from: ((Any, com.vulti.engine.JsonObject) -> Unit)? = null
         var shut = false
         val link = HostKeyLink({ listOf(a to { m: com.vulti.engine.JsonObject -> toA.put(m) }, b to { m: com.vulti.engine.JsonObject -> toB.put(m) }) },
-            { on -> from = on }, { shut = true }, key)
+            { on, _ -> from = on }, { shut = true }, key)
         val events = java.util.concurrent.LinkedBlockingQueue<String>()
         val got = java.util.concurrent.ConcurrentHashMap<Int, ByteArray>()
         link.start(object : KeyLink.Listener {
@@ -997,7 +997,7 @@ class TwoDeviceTest : LoopbackHarness() {
         val toA = java.util.concurrent.LinkedBlockingQueue<com.vulti.engine.JsonObject>()
         val toB = java.util.concurrent.LinkedBlockingQueue<com.vulti.engine.JsonObject>()
         val link = HostKeyLink({ listOf(a to { m: com.vulti.engine.JsonObject -> toA.put(m) }, b to { m: com.vulti.engine.JsonObject -> toB.put(m) }) },
-            {}, {}, key)
+            { _, _ -> }, {}, key)
         link.start(object : KeyLink.Listener {
             override fun onPictureMade(by: String) {}
             override fun onKeyChecked(by: String) {}
@@ -1029,6 +1029,59 @@ class TwoDeviceTest : LoopbackHarness() {
                     assertTrue(out.toByteArray().contentEquals(png), "n = $n whole")
                 }
             }
+        } finally {
+            link.close(); key.destroy()
+        }
+    }
+
+    /**
+     * Not settled until every device has the picture (APP-PROTOCOL.md "The
+     * picture on every device"): the host's own picture `n` = 1 waits for
+     * both guests' `picture_got`; then `picture_everywhere` to both, once,
+     * and Done here. Another picture waits again; a guest gone is counted
+     * without it.
+     */
+    @Test fun theSetupHostLinkWaitsForEveryDevice() {
+        val key = uniffi.vulti_ffi.HiddenPicture()
+        val a = Any(); val b = Any()
+        val toA = java.util.concurrent.LinkedBlockingQueue<com.vulti.engine.JsonObject>()
+        val toB = java.util.concurrent.LinkedBlockingQueue<com.vulti.engine.JsonObject>()
+        var guests = listOf(a, b)
+        var from: ((Any, com.vulti.engine.JsonObject) -> Unit)? = null
+        var gone: (() -> Unit)? = null
+        val link = HostKeyLink({ guests.map { g -> g to { m: com.vulti.engine.JsonObject -> (if (g === a) toA else toB).put(m) } } },
+            { on, off -> from = on; gone = off }, {}, key)
+        val everywhere = java.util.concurrent.LinkedBlockingQueue<Int>()
+        link.start(object : KeyLink.Listener {
+            override fun onPictureMade(by: String) {}
+            override fun onKeyChecked(by: String) {}
+            override fun onEverywhere(n: Int) { everywhere.put(n) }
+        })
+        fun got(g: Any, n: Long) = from!!(g, mapOf("t" to "picture_got", "by" to "G", "n" to n))
+        fun everywhereTo(q: java.util.concurrent.LinkedBlockingQueue<com.vulti.engine.JsonObject>) =
+            q.drainedUntil { it["t"] == "picture_everywhere" }["n"]
+        try {
+            val png = Files.readAllBytes(pictureFile(dir, key, 1))
+            link.startHiding(); link.pictureMade("Desk")
+            assertFalse(link.settled, "no picture yet")
+            assertEquals(1, link.sendPicture("Desk", png))
+            assertFalse(link.settled, "no guest has it")
+            got(a, 1)
+            assertFalse(link.settled, "one guest has it")
+            assertTrue(toB.none { it["t"] == "picture_got" }, "picture_got is not passed on")
+            got(b, 1)
+            assertEquals(1, everywhere.poll(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue(link.settled)
+            assertEquals(1L, everywhereTo(toA)); assertEquals(1L, everywhereTo(toB))
+            // Another picture: waiting again; B leaves, A has it.
+            assertEquals(2, link.sendPicture("Desk", png))
+            assertFalse(link.settled)
+            got(a, 2)
+            assertFalse(link.settled, "B has not got n = 2")
+            guests = listOf(a); gone!!()
+            assertEquals(2, everywhere.poll(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue(link.settled)
+            assertNull(everywhere.poll(300, java.util.concurrent.TimeUnit.MILLISECONDS), "once per n")
         } finally {
             link.close(); key.destroy()
         }

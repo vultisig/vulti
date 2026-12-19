@@ -1639,11 +1639,16 @@ title is its first line with words, without the marks. A note from before
     the picture choice, so the user can pick the picture on any of them
     (start on the Mac, choose from the phone's photos). The first device to
     make a picture sends it to the others: they show "Picture key made on
-    <device>" / "Receiving the picture", then the same picture on the key
+    <device>" / "Receiving the picture" with no **Done** or **Check key**
+    (they come only with the picture, or once nothing more can come), then the same picture on the key
     screen with "Made on <device>", **Save image**, **Save to Files** (and
     Print where the share sheet has it) and **Done** (**Check key** where
     the run ends with the check), without **Choose another picture**. If
     the maker chooses another picture, the others show the new one. On
+    every device the picture's key screen shows "Waiting for every device
+    to get this picture" in place of **Done** or **Check key** until every
+    device has that picture, or the connections closed (APP-PROTOCOL.md
+    "The picture on every device"). On
     every device that took part, the key screen's picture has a second
     warning under the first: "Do not proceed unless all devices have the
     same key displayed here" (not on a one-device vault). The picture key lives only while the devices are connected: a

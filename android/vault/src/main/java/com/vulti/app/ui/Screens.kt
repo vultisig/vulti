@@ -239,7 +239,7 @@ fun VultiApp(
                 is Screen.HelpPage -> HelpScreen(s.kind, s.topic, a)
                 Screen.ImportPage -> ImportScreen(state.importSheet, a)
                 Screen.CodeImportPage -> CodeImportScreen(state.codeImport, state.entries, a)
-                is Screen.KeyPicture -> KeyPictureScreen(s, state.checkingKey, a, state.oneStep, state.keyUnconfirmed)
+                is Screen.KeyPicture -> KeyPictureScreen(s, state.checkingKey, a, state.oneStep, state.keyUnconfirmed, state.keyWaiting)
                 is Screen.PictureMadeOn -> PictureMadeOnScreen(s.by, s.receiving, state.checkingKey, a)
                 is Screen.NoPictureHere -> NoPictureHereScreen(s.hint, a)
                 is Screen.OpenPicture -> OpenPictureScreen(a)
@@ -1557,6 +1557,8 @@ private fun SecretField(value: String, onChange: (String) -> Unit, placeholder: 
 const val PICTURE_WARNING = "With one of your devices, this picture opens the vault. Keep it off your devices."
 const val QR_WARNING = "With its passphrase and one of your devices, this opens the vault. Keep it off your devices."
 const val ONE_QR_WARNING = "With its passphrase and this device, this opens the vault. Print it, or keep it on another screen. Not on this device."
+/** In place of Done or Check key until every device has the picture. */
+const val WAITING_FOR_DEVICES = "Waiting for every device to get this picture"
 /** Under the picture when more than one device took part: one picture, the same everywhere. */
 const val SAME_KEY_WARNING = "Do not proceed unless all devices have the same key displayed here"
 const val ONE_PICTURE_WARNING = "With this device, this picture opens the vault, with no passphrase. Keep it off this device, somewhere other than the QR code."
@@ -1653,7 +1655,7 @@ private fun EmergencyKeyScreen(qr: String, checking: Boolean, a: Actions, one: C
  */
 @Composable
 private fun KeyPictureScreen(s: Screen.KeyPicture, checking: Boolean, a: Actions, one: Controller.OneStep? = null,
-                             unconfirmed: String? = null) = CenteredPage {
+                             unconfirmed: String? = null, waiting: Boolean = false) = CenteredPage {
     val image = s.image
     val choose = "Choose a picture to hide it in"
     if (one != null) Guide("Your picture key", if (image == null) choose else "Your spare, for when the QR code is lost")
@@ -1682,7 +1684,8 @@ private fun KeyPictureScreen(s: Screen.KeyPicture, checking: Boolean, a: Actions
     KeyWarning(if (one != null) ONE_PICTURE_WARNING else PICTURE_WARNING)
     if (one == null) KeyWarning(SAME_KEY_WARNING)
     KeySaveRow(a)
-    if (one != null) Primary("Check both", { a.checkKey() }) else KeyDone(checking, a)
+    // Not every device has the picture yet: no way on, which would cut it off.
+    if (one != null) Primary("Check both", { a.checkKey() }) else if (waiting) Hint(WAITING_FOR_DEVICES) else KeyDone(checking, a)
 }
 
 /** The gallery's thumbnails, made once: fixed pictures, the same on every device, holding nothing secret. */
@@ -1755,13 +1758,14 @@ private fun KeyDone(checking: Boolean, a: Actions) = Column(horizontalAlignment 
  * The picture key was made on another device ([by]) first (APP-PROTOCOL.md
  * "The picture on every device"): Done, or Check key where this run ends
  * with the check (it reads the saved picture back). [receiving]: "Receiving
- * the picture" while the picture may still come; it then replaces this screen.
+ * the picture", and no way on, while the picture may still come; it then
+ * replaces this screen.
  */
 @Composable
 private fun PictureMadeOnScreen(by: String, receiving: Boolean, checking: Boolean, a: Actions) = CenteredPage {
     StatusIcon(Icons.CheckCircle, linkedGreen)
     Guide("Picture key made on $by", if (receiving) "Receiving the picture" else null)
-    KeyDone(checking, a)
+    if (!receiving) KeyDone(checking, a)
 }
 
 /** A guest whose connection closed before a picture key was made anywhere it knows of: Done. */

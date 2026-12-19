@@ -739,6 +739,8 @@ data class UiState(
     val oneStep: OneStep? = null,
     /** Export emergency key: the device that did not confirm the key change, for the key screens' line; null: none. */
     val keyUnconfirmed: String? = null,
+    /** A picture key's devices do not all have the picture yet: the key screen has no Done or Check key ([WAITING_FOR_DEVICES]). */
+    val keyWaiting: Boolean = false,
     /** A one-device vault changed since its last backup, 7 days old or more (or none): the list's top line. */
     val backupDue: Boolean = false,
     /** When the open vault's last backup was saved (unix seconds); null: none. */
@@ -1140,6 +1142,8 @@ fun checkTitle(step: OneStep?) = when (step) {
 fun lastBackupLine(at: Long?) = if (at == null) "No backup yet"
     else "Last backup " + java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(at * 1000))
 const val THREE_DEVICES_LINE = "Recommended. Any two of them open the vault"
+/** In place of Done or Check key until every device has the picture. */
+const val WAITING_FOR_DEVICES = "Waiting for every device to get this picture"
 /** Under the picture when more than one device took part: one picture, the same everywhere. */
 const val SAME_KEY_WARNING = "Do not proceed unless all devices have the same key displayed here"
 const val KEY_PICTURE_WARNING = "With one of your devices, this picture opens the vault. Keep it off your devices."

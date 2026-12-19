@@ -1060,6 +1060,13 @@ class Controller private constructor(context: Context) {
     /** The key screens end with Check key instead of Done. */
     val checkingKey: Boolean get() = checking
 
+    /**
+     * Not every device has the picture yet (APP-PROTOCOL.md "The picture on
+     * every device"): the key screen has no Done or Check key, since leaving
+     * it closes the connections the picture is going over.
+     */
+    val keyWaiting: Boolean get() = pictureLink?.settled == false
+
     /** The key being checked is a picture (else a QR): the check offers its way first. */
     val checkingPicture: Boolean get() = oneStep?.let { it == OneStep.CHECK_PICTURE || it == OneStep.RESTORE_PICTURE }
         ?: (keyScreen is Screen.KeyPicture || keyScreen is Screen.PictureMadeOn)
@@ -1103,6 +1110,7 @@ class Controller private constructor(context: Context) {
             override fun onPictureMade(by: String, dropped: Boolean) = onMain { if (pictureLink === link) pictureMadeElsewhere(by, dropped) }
             override fun onKeyChecked(by: String) = onMain { if (pictureLink === link) keyCheckedElsewhere(by) }
             override fun onClosed() = onMain { if (pictureLink === link) pictureLinkClosed(link) }
+            override fun onEverywhere(n: Int) = data()
             override fun onPicture(by: String, n: Int, png: ByteArray, pixels: com.vulti.engine.PictureLink.Pixels) {
                 // Off main: the picture as a Bitmap, then shown on main.
                 val bmp = try { com.vulti.app.PictureCodec.bitmap(pixels.rgba, pixels.width, pixels.height) } catch (e: Exception) { return }

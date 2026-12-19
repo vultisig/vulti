@@ -331,12 +331,16 @@ enum EmergencyTest {
             check(host.key == nil && lc.key == nil && lb.key != nil && host.madeOn == b.name && lc.madeOn == b.name,
                   "the host and the other guest, with no picture made, drop the picture key: \"\(PictureKeyLink.Copy.madeOn(b.name))\"")
             check(try makePicture(on: lc) == nil && makePicture(on: host) == nil, "and can no longer make a picture")
+            let all1 = await eventually { [ea, eb, ec].allSatisfy { $0.everywhere == [1] } && [host, lb, lc].allSatisfy(\.settled) }
+            check(all1, "every device has picture 1 (picture_got to the host, picture_everywhere from it): Done shows on each")
             // Choose another picture on the maker: picture 2 replaces the first everywhere.
             guard let png2 = try makePicture(on: lb, gallery: 2) else { throw ProtocolError.unexpected("no second picture") }
             let got2 = PictureKeyLink.Event.picture(by: b.name, n: 2)
             let replaced = await eventually { ea.seen == [made, got1, got2] && ec.seen == [made, got1, got2] }
             check(replaced && png2 != png && host.received?.png == png2 && lc.received?.png == png2 && lc.received?.n == 2,
                   "the guest that made it keeps the key: Choose another picture sends picture 2, which replaces the first on the others")
+            let all2 = await eventually { [ea, eb, ec].allSatisfy { $0.everywhere == [1, 2] } && [host, lb, lc].allSatisfy(\.settled) }
+            check(all2, "and Done waits again until every device has picture 2")
             // Pictures that are dropped: out of order, a repeated piece, a
             // corrupt piece, and a whole picture of another key.
             let p3 = PictureKeyLink.pieces(png, by: b.name, n: 3)
@@ -381,6 +385,8 @@ enum EmergencyTest {
             let got2 = PictureKeyLink.Event.picture(by: a.name, n: 2)
             let replaced = await eventually { eb.seen == [made, got, got2] && ec.seen == [made, got, got2] }
             check(replaced && lb.received?.png == png2 && lc.received?.png == png2, "\(typed): the host's second picture replaces it")
+            let all2 = await eventually { [ea, eb, ec].allSatisfy { $0.everywhere.last == 2 } && [host, lb, lc].allSatisfy(\.settled) }
+            check(all2, "\(typed): Done shows on every device once both guests have picture 2")
             host.end()
             _ = await eventually { lb.closed && lc.closed }
             lb.end()

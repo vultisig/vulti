@@ -610,6 +610,7 @@ class DesktopModel(
             mainOneDevice = v == null && hasMain && mainOne,
             oneStep = oneStep,
             keyUnconfirmed = keyUnconfirmed,
+            keyWaiting = pictureLink?.settled == false,
             backupDue = v != null && openOne && !backupLater && try {
                 com.vulti.engine.BackupMark.due(v.slot.state?.backup, entries, System.currentTimeMillis() / 1000)
             } catch (e: Exception) { false },
@@ -1361,6 +1362,7 @@ class DesktopModel(
             override fun onClosed() = onMain { pictureLinkClosed(link) }
             override fun onPicture(by: String, n: Int, png: ByteArray, pixels: EmergencyImages.Pixels) =
                 onMain { pictureArrived(link, by, png, pixels) }
+            override fun onEverywhere(n: Int) = onMain { publish() }
         })
     }
 

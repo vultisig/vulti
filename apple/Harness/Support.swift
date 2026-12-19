@@ -440,7 +440,12 @@ final class LinkEvents: @unchecked Sendable {
         link?.attach { [weak self] e in self?.add(e) }
     }
     private func add(_ e: PictureKeyLink.Event) { lock.withLock { all.append(e) } }
-    var seen: [PictureKeyLink.Event] { lock.withLock { all } }
+    /// Every event but `.everywhere` (its own list: it comes in between).
+    var seen: [PictureKeyLink.Event] {
+        lock.withLock { all.filter { if case .everywhere = $0 { return false } else { return true } } }
+    }
+    /// The `n` of each `.everywhere`, in order.
+    var everywhere: [Int] { lock.withLock { all.compactMap { if case .everywhere(let n) = $0 { return n } else { return nil } } } }
 }
 
 /// The picture screen on a device with the link: `K` hidden in a gallery
