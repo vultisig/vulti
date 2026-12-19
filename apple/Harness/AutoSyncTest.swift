@@ -476,8 +476,8 @@ enum AutoSyncTest {
         try await android.quick.lockedAdd(EntryList.new(site: "auto-inbox.example", username: "ivy", password: "inbox-pw"),
                                           main: android.store.main)
         check(android.store.main.inboxItems().count >= 1, "the locked device has a save waiting in its inbox")
-        check(android.store.main.seenAndMine()?.mine.count == 2,
-              "news: it keeps the id its save will have, and its record id")
+        check(android.store.main.seenAndMine()?.mine.count == 3,
+              "news: it keeps the id its save will have (as a login, and its own), and its record id")
         let unsyncedNow = android.store.unsyncedCount()
         check(unsyncedNow >= 1 && UnsyncedTest.files(android.store.main, "note").count >= 1
               && UnsyncedReminder.plan(android.store.main)?.count == unsyncedNow,
