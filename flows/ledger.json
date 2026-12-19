@@ -1,0 +1,757 @@
+{
+ "checks": {
+  "android.add": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 46.4
+  },
+  "android.backup": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 44.4
+  },
+  "android.codes": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 37.7
+  },
+  "android.emergency": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 196.4
+  },
+  "android.history": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 41.3
+  },
+  "android.item": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 39.6
+  },
+  "android.list": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 36.1
+  },
+  "desktop.agent_rotation": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 1024.4
+  },
+  "desktop.decoy_ui": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 1024.4
+  },
+  "desktop.dropped_files": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 1024.4
+  },
+  "desktop.loopback": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 1024.4
+  },
+  "desktop.one_device": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 1024.4
+  },
+  "desktop.share_code_ui": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 1024.4
+  },
+  "desktop.two_device": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 1024.4
+  },
+  "ext.agent_fill": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.1
+  },
+  "ext.app_missing": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.1
+  },
+  "ext.fill_card": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.1
+  },
+  "ext.generate_and_save_new": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.1
+  },
+  "ext.get_many_then_choose": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.1
+  },
+  "ext.http_page": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.1
+  },
+  "ext.shortcut_many_opens_popup": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.1
+  },
+  "ext.tab_moved": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.1
+  },
+  "sites.login": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 285.5
+  },
+  "sites.otp-setup": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 285.5
+  }
+ },
+ "days": [
+  {
+   "date": "2026-12-19",
+   "manual": [
+    [
+     "install_no_biometrics",
+     "iphone"
+    ],
+    [
+     "install_no_biometrics",
+     "mac"
+    ],
+    [
+     "add_file",
+     "android"
+    ],
+    [
+     "ext_install",
+     "android-browser"
+    ],
+    [
+     "import_bad_file",
+     "linux"
+    ],
+    [
+     "unlock_cancel_auth",
+     "linux"
+    ],
+    [
+     "add_wifi",
+     "android"
+    ],
+    [
+     "auto_lock",
+     "iphone"
+    ],
+    [
+     "unlock_cancel_auth",
+     "windows"
+    ],
+    [
+     "share_wrong_code",
+     "android"
+    ],
+    [
+     "health_review",
+     "android"
+    ],
+    [
+     "auto_lock",
+     "linux"
+    ],
+    [
+     "restore_retired",
+     "mac"
+    ],
+    [
+     "install",
+     "android"
+    ],
+    [
+     "ext_reset_password",
+     "safari-ext-mac"
+    ],
+    [
+     "import_passwords",
+     "windows"
+    ],
+    [
+     "import_passwords",
+     "android"
+    ],
+    [
+     "add_file_too_big",
+     "linux"
+    ],
+    [
+     "add_second_vault",
+     "android"
+    ],
+    [
+     "restore_retired",
+     "iphone"
+    ]
+   ],
+   "pairs": [
+    [
+     "agent_rotate",
+     "windows",
+     "desktop.agent_rotation"
+    ],
+    [
+     "restore_one_device_without_device",
+     "android",
+     "android.backup"
+    ],
+    [
+     "ext_http_page",
+     "safari-ext-mac",
+     "ext.http_page"
+    ],
+    [
+     "add_login",
+     "linux",
+     "android.list"
+    ],
+    [
+     "unlock_qr",
+     "windows",
+     "desktop.one_device"
+    ],
+    [
+     "lose_device",
+     "android",
+     "android.add"
+    ],
+    [
+     "agent_allow",
+     "windows",
+     "desktop.agent_rotation"
+    ],
+    [
+     "unlock_wrong_emergency",
+     "windows",
+     "android.emergency"
+    ],
+    [
+     "add_note",
+     "windows",
+     "android.item"
+    ],
+    [
+     "add_otp",
+     "linux",
+     "android.codes"
+    ],
+    [
+     "edit_login",
+     "linux",
+     "android.history"
+    ],
+    [
+     "unlock_picture_key",
+     "linux",
+     "desktop.one_device"
+    ],
+    [
+     "ext_save_new",
+     "chrome-ext",
+     "sites.login"
+    ],
+    [
+     "ext_fill_2fa",
+     "safari-ext-mac",
+     "ext.get_many_then_choose"
+    ],
+    [
+     "agent_rotation_refused",
+     "linux",
+     "desktop.agent_rotation"
+    ],
+    [
+     "ext_generate",
+     "chrome-ext",
+     "ext.generate_and_save_new"
+    ],
+    [
+     "join_vault",
+     "windows",
+     "desktop.loopback"
+    ],
+    [
+     "agent_rotate",
+     "chrome-ext",
+     "ext.agent_fill"
+    ],
+    [
+     "replace_lost_device",
+     "android",
+     "android.add"
+    ],
+    [
+     "add_file",
+     "linux",
+     "desktop.dropped_files"
+    ],
+    [
+     "unlock_emergency",
+     "android",
+     "android.emergency"
+    ],
+    [
+     "add_login",
+     "android",
+     "android.list"
+    ],
+    [
+     "restore_bad_backup",
+     "linux",
+     "android.backup"
+    ],
+    [
+     "share_with_member",
+     "windows",
+     "desktop.share_code_ui"
+    ],
+    [
+     "add_note",
+     "android",
+     "android.item"
+    ],
+    [
+     "ext_app_missing",
+     "safari-ext-mac",
+     "ext.app_missing"
+    ],
+    [
+     "ext_fill_card",
+     "chrome-ext",
+     "ext.fill_card"
+    ],
+    [
+     "create_two_device",
+     "windows",
+     "desktop.two_device"
+    ],
+    [
+     "add_device",
+     "windows",
+     "android.add"
+    ],
+    [
+     "ext_tab_moved",
+     "safari-ext-mac",
+     "ext.tab_moved"
+    ],
+    [
+     "add_otp",
+     "android",
+     "android.codes"
+    ],
+    [
+     "add_card_scan",
+     "windows",
+     "android.item"
+    ],
+    [
+     "lose_device",
+     "linux",
+     "android.add"
+    ],
+    [
+     "unlock_wrong_emergency",
+     "android",
+     "android.emergency"
+    ],
+    [
+     "unlock_decoy",
+     "linux",
+     "desktop.decoy_ui"
+    ],
+    [
+     "ext_fill_choose",
+     "safari-ext-mac",
+     "ext.shortcut_many_opens_popup"
+    ],
+    [
+     "export_backup",
+     "android",
+     "android.backup"
+    ],
+    [
+     "ext_fill_card",
+     "safari-ext-mac",
+     "ext.fill_card"
+    ],
+    [
+     "ext_add_code",
+     "chrome-ext",
+     "sites.otp-setup"
+    ],
+    [
+     "add_note",
+     "linux",
+     "android.item"
+    ]
+   ],
+   "results": {
+    "android.add": "pass",
+    "android.backup": "pass",
+    "android.codes": "pass",
+    "android.emergency": "pass",
+    "android.history": "pass",
+    "android.item": "pass",
+    "android.list": "pass",
+    "desktop.agent_rotation": "pass",
+    "desktop.decoy_ui": "pass",
+    "desktop.dropped_files": "pass",
+    "desktop.loopback": "pass",
+    "desktop.one_device": "pass",
+    "desktop.share_code_ui": "pass",
+    "desktop.two_device": "pass",
+    "ext.agent_fill": "pass",
+    "ext.app_missing": "pass",
+    "ext.fill_card": "pass",
+    "ext.generate_and_save_new": "pass",
+    "ext.get_many_then_choose": "pass",
+    "ext.http_page": "pass",
+    "ext.shortcut_many_opens_popup": "pass",
+    "ext.tab_moved": "pass",
+    "sites.login": "pass",
+    "sites.otp-setup": "pass"
+   }
+  }
+ ],
+ "manual": {
+  "add_file_too_big|linux": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "note": "Linux UI: 17 MB file refused with 'Too large. 16 MB at most.' Files list stayed empty.",
+   "result": "pass"
+  },
+  "add_file|android": {
+   "history": [
+    [
+     "2026-12-19",
+     "fail"
+    ]
+   ],
+   "last": "2026-12-19",
+   "note": "Not walked: /dev/kvm is absent, so an Android emulator cannot boot. Nested virtualization is not enabled (environment.json is only platform ubuntu).",
+   "result": "fail"
+  },
+  "add_second_vault|android": {
+   "history": [
+    [
+     "2026-12-19",
+     "fail"
+    ]
+   ],
+   "last": "2026-12-19",
+   "note": "Not walked: /dev/kvm is absent, so an Android emulator cannot boot. Nested virtualization is not enabled (environment.json is only platform ubuntu).",
+   "result": "fail"
+  },
+  "add_wifi|android": {
+   "history": [
+    [
+     "2026-12-19",
+     "fail"
+    ]
+   ],
+   "last": "2026-12-19",
+   "note": "Not walked: /dev/kvm is absent, so an Android emulator cannot boot. Nested virtualization is not enabled (environment.json is only platform ubuntu).",
+   "result": "fail"
+  },
+  "auto_lock|linux": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "note": "Linux UI: auto-lock 1 minute; decoy vault locked itself after 70s idle and returned to the locked home.",
+   "result": "pass"
+  },
+  "ext_install|android-browser": {
+   "history": [
+    [
+     "2026-12-19",
+     "fail"
+    ]
+   ],
+   "last": "2026-12-19",
+   "note": "Not walked: /dev/kvm is absent, so Chrome on Android / the autofill service could not be opened.",
+   "result": "fail"
+  },
+  "ext_install|chrome-ext": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "note": "Chrome UI: unpacked Vulti extension popup on https://example.com found the Linux app and offered Search, Get and Add. Get returned None found on the empty vault.",
+   "result": "pass"
+  },
+  "health_review|android": {
+   "history": [
+    [
+     "2026-12-19",
+     "fail"
+    ]
+   ],
+   "last": "2026-12-19",
+   "note": "Not walked: /dev/kvm is absent, so an Android emulator cannot boot. Nested virtualization is not enabled (environment.json is only platform ubuntu).",
+   "result": "fail"
+  },
+  "import_bad_file|linux": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "note": "Linux UI: importing a non-CSV showed 'That CSV has no URL, Username or Password column.' Vault stayed empty.",
+   "result": "pass"
+  },
+  "import_passwords|android": {
+   "history": [
+    [
+     "2026-12-19",
+     "fail"
+    ]
+   ],
+   "last": "2026-12-19",
+   "note": "Not walked: /dev/kvm is absent, so an Android emulator cannot boot. Nested virtualization is not enabled (environment.json is only platform ubuntu).",
+   "result": "fail"
+  },
+  "install|android": {
+   "history": [
+    [
+     "2026-12-19",
+     "fail"
+    ]
+   ],
+   "last": "2026-12-19",
+   "note": "Not walked: /dev/kvm is absent, so an Android emulator cannot boot. Nested virtualization is not enabled (environment.json is only platform ubuntu).",
+   "result": "fail"
+  },
+  "share_wrong_code|android": {
+   "history": [
+    [
+     "2026-12-19",
+     "fail"
+    ]
+   ],
+   "last": "2026-12-19",
+   "note": "Not walked: /dev/kvm is absent, so an Android emulator cannot boot. Nested virtualization is not enabled (environment.json is only platform ubuntu).",
+   "result": "fail"
+  },
+  "unlock_cancel_auth|linux": {
+   "history": [
+    [
+     "2026-12-19",
+     "fail"
+    ]
+   ],
+   "last": "2026-12-19",
+   "note": "Could not cancel: this VM has no logind session, so polkit never showed a dialog. Real Linux platform returned to locked home. VULTI_DEV auto-approves, so cancel could not be exercised.",
+   "result": "fail"
+  }
+ },
+ "version": 1
+}

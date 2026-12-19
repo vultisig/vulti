@@ -70,7 +70,7 @@ object CardForm {
             named(Regex("(^|[^a-z])(cvv|cvc|csc|cvv2|cid)([^a-z]|$)|card.?(security|verification)|card.?code")) -> Kind.CVV
             named(Regex("(exp|expiry|expiration).?(month|mm)|cc.?month|card.?month")) -> Kind.MONTH
             named(Regex("(exp|expiry|expiration).?(year|yy)|cc.?year|card.?year")) -> Kind.YEAR
-            named(Regex("cc.?exp|card.?exp|expiry.?date|expiration.?date")) -> Kind.EXPIRY
+            named(Regex("cc.?exp|card.?exp|expiry.?date|expiration.?date|exp.?date")) -> Kind.EXPIRY
             named(Regex("card.?holder|name.?on.?card|cc.?name|holder.?name")) -> Kind.HOLDER
             else -> null
         }

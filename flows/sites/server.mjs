@@ -127,7 +127,7 @@ function reactify(root) {
 // Wire a submit control: a form submit, a button, Enter, a role=button, a link.
 function wire(root, how, url, extra) {
   const go = () => post(url, { ...collect(root), ...(extra ? extra() : {}) });
-  const form = root.querySelector("form");
+  const form = root.querySelector("form:not([data-newsletter])") || root.querySelector("form");
   if (form) form.addEventListener("submit", (e) => { e.preventDefault(); go(); });
   const btn = root.querySelector("[data-submit]");
   if (btn && how !== "form") btn.addEventListener("click", (e) => { e.preventDefault(); if (!btn.disabled) go(); });
@@ -188,7 +188,12 @@ function loginForm(v, stage, s) {
     return parts.join("") + wrap({ ...v, submit: v.submit === "form" ? "form" : "fetch" }, fields) + '<div id="err"></div>';
   }
   if (stage === "pw") {
-    fields = `<p>Signing in as <b>${esc(s.user)}</b></p>` + pwInput(v, { react }) + submitControl(v);
+    // Account-chooser flows land here with the username already known: show it
+    // read-only so Save can still capture it, as a re-authenticate page does.
+    const known = v.extras.includes("two-accounts") && s.user
+      ? `<label>Email</label><input type="email" name="username" autocomplete="username" data-role="user" value="${esc(s.user)}" readonly>`
+      : `<p>Signing in as <b>${esc(s.user)}</b></p>`;
+    fields = known + pwInput(v, { react }) + submitControl(v);
     return parts.join("") + wrap(v, fields) + '<div id="err"></div>';
   }
   if (v.extras.includes("readonly-user")) {
