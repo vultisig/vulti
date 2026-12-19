@@ -463,18 +463,27 @@ enum ShareTest {
                                                sealed: forM1)) == nil
         check(wrongOpen, "a package sealed for one member does not open on another")
 
-        // Pinning: a member reaches only its own owner's devices.
-        let strangerQR = try SessionInitiator(purpose: .share, identity: SoftwareIdentity()).qr()
-        let shipBefore = m1.store.member.membership()
-        do {
-            _ = try await ShareGuest.run(qr: strangerQR, identity: m1.identity, name: m1.name, locator: FixedHosts(hosts: []),
-                                         main: m1.store.main, quick: m1.quick, key: m1.key.provider(AuthGrant(context: nil)),
-                                         ownKey: try m1.key.publicKey(), grant: AuthGrant(context: nil))
-            check(false, "a member must not reach a different owner")
-        } catch {
-            check((error as? VultiError) == .UnknownDevice && m1.store.member.membership() == shipBefore,
-                  "a member cannot reach a different owner's share QR (\(error))")
-        }
+        // Pinning: a code from an owner device the member does not know
+        // (added or replaced since its package) still works, but gets none
+        // of its saves; the next scan from a device it knows delivers them.
+        // (That such a device can neither remove nor move the member: the
+        // Android engine test, same rule.)
+        let shipBefore = m1.store.member.membership()!
+        var stale = shipBefore
+        let unknownPin = try ownIdentity(identity: SoftwareIdentity())
+        for (id, k) in stale.roster where Pin.same(k, mac.pin) { stale.roster[id] = unknownPin }
+        try m1.store.member.saveMembership(stale)
+        try await m1.quick.lockedAdd(EntryList.new(site: "pinned.example", username: "p", password: "1"), main: m1.store.main)
+        let fromUnknown = try await scan(owner, identity: mac.identity, m1)
+        let restored = m1.store.member.membership()!
+        if case .success = fromUnknown.guest {} else { check(false, "a scan from a device not in the roster (\(fromUnknown.guest))") }
+        check(stale != shipBefore && restored.roster.values.contains { Pin.same($0, mac.pin) } && restored.seq > shipBefore.seq
+              && m1.store.member.queuedSaves().count == 1 && fromUnknown.asked == nil,
+              "a member whose roster lacks the owner's device takes its code, with no question, and gets the new roster; its save waits")
+        _ = try await scan(owner, identity: mac.identity, m1)
+        let delivered = await owner.session.contents.entries.contains { $0.host == "pinned.example" }
+        check(m1.store.member.queuedSaves().isEmpty && delivered,
+              "the next scan, from a device it knows, delivers it")
         // A phone posing as a member with someone else's member id.
         try FileManager.default.createDirectory(at: m2.store.member.dir, withIntermediateDirectories: true)
         try FileManager.default.copyItem(at: m1.store.member.membershipURL, to: m2.store.member.membershipURL)

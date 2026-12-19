@@ -378,6 +378,9 @@ const val MAX_SHARE_SAVES = 256
 /** The largest save an owner takes in (bytes of `Vault.sealEntry`). */
 const val MAX_SHARE_SAVE = 65_536
 /** A setup host's failure line when a guest does not know two-device setup (any device can be that guest). */
+/** [Outcome.Failed]'s reason for a device that is not one this device may reach. */
+const val UNKNOWN_DEVICE = "unknown device"
+
 const val UPDATE_OTHER_DEVICE = "Update Vulti on the other device"
 
 private class CancelledException : ProtocolException("cancelled")
@@ -612,7 +615,7 @@ class Engine(
     }
 
     private fun describe(e: Throwable): String = when (e) {
-        is VultiException.UnknownDevice -> "unknown device"
+        is VultiException.UnknownDevice -> UNKNOWN_DEVICE
         is VultiException.HandshakeFailed -> "handshake failed"
         is VultiException.StaleShare -> STALE_SHARE
         is VultiException -> e.message ?: e::class.java.simpleName
@@ -682,7 +685,7 @@ class Engine(
 
         /** A connection that got the host's `finish`, before it becomes the run's channel. */
         private inner class Opened(val conn: FrameConnection, val session: SecureSession, val name: String)
-        private inner class Failed(val local: Boolean, val error: Exception)
+        private inner class Failed(val local: Boolean, val error: Exception, val way: String? = null)
 
         /**
          * Find the host that owns this QR's session id and open the session,
@@ -719,15 +722,17 @@ class Engine(
                 } catch (e: Exception) { Failed(true, e) } finally { localEnded.countDown() })
             }
             thread(name = "vulti-tailcat-dial", isDaemon = true) {
+                var way: String? = null
                 results.put(try {
                     val c = dial.run() ?: throw ProtocolException("no hub found")
+                    way = c.wayName
                     opening.add(c)
                     try {
                         localEnded.await(maxOf(0L, t0 + config.tailcatHelloHoldMs - System.currentTimeMillis()), TimeUnit.MILLISECONDS)
                         if (cancelled || over.get()) throw CancelledException()
                         Opened(c, handshake(c, qr, sid, allowedPeers), label)
                     } catch (e: Exception) { c.close(); throw e } finally { opening.remove(c) }
-                } catch (e: Exception) { Failed(false, e) })
+                } catch (e: Exception) { Failed(false, e, way) })
             }
             var received = 0
             var tcError: Exception? = null
@@ -744,7 +749,7 @@ class Engine(
                         }
                         is Failed -> {
                             if (r.error !is CancelledException) {
-                                System.err.println("[vulti] open: " + (if (r.local) "local network" else "tailcat") + " failed (${r.error::class.java.simpleName}: ${r.error.message})")
+                                System.err.println("[vulti] open: " + (if (r.local) "local network" else r.way ?: "remote") + " failed (${r.error::class.java.simpleName}: ${r.error.message})")
                             }
                             if (r.local) localError = r.error else tcError = r.error
                             // The host that owns this code refused this device: that is the answer.
@@ -2915,12 +2920,15 @@ class Engine(
             // Nothing names a host before it answers; a member knows its owner's name.
             listener.onFinding(m?.from?.takeIf { it.isNotBlank() } ?: "device")
             listener.onShareProgress(ShareProgress(ShareProgress.Step.FINDING))
-            // Pinning: a member only reaches its own owner's devices.
-            val ch = openShareHost(qr, m?.pinned(), tailcat)
+            // Pinning: a member reaches its owner's devices it knows. A code from one it does not
+            // (added or replaced since its last package) opens as a guest's would: this code was
+            // chosen here, and the package must still name the host. Its saves wait for a known one.
+            val known = m != null && m.roster.values.any { Pins.same(it, offer.identity) }
+            val ch = openShareHost(qr, if (known) m!!.pinned() else null, tailcat)
             listener.onShareProgress(ShareProgress(ShareProgress.Step.WAITING, owner = hostName))
 
             // 1. share_hello, with the inbox when a member.
-            val sending = if (m != null) vaults.sharedSaves() else emptyList()
+            val sending = if (known) vaults.sharedSaves() else emptyList()
             send(mapOf(
                 "t" to "share_hello", "name" to myName, "key" to B64.encode(own),
                 "member" to (m?.member ?: ""), "mark" to (m?.mark ?: ""), "seq" to (m?.seq ?: 0L),
@@ -2933,7 +2941,8 @@ class Engine(
             do { reply = next() } while (reply.type != "share_package" && reply.type != "share_denied" && reply.type != "share_removed")
             when (reply.type) {
                 "share_denied" -> { conn?.close(); return Outcome.NotShared }
-                "share_removed" -> { conn?.close(); vaults.leave(); return Outcome.NoLongerShared }
+                // Only a device it knows may end its membership.
+                "share_removed" -> { conn?.close(); if (m != null && !known) return Outcome.Failed(UNKNOWN_DEVICE); vaults.leave(); return Outcome.NoLongerShared }
             }
 
             val sealed = reply.bytes("package")
@@ -2956,6 +2965,8 @@ class Engine(
             // A package for another vault: the owner chose Share with that vault
             // open, and this device moves to it (its saves for the old one go, as at Leave).
             val moving = m != null && vaultMark(pkg.vault) != m.mark
+            // Only a device it knows may move it.
+            if (moving && !known) { conn?.close(); return Outcome.Failed(UNKNOWN_DEVICE) }
             // 3. The owner took the saves in before it sent the package (not when moving: it ignored them).
             if (!moving) vaults.removeInbox(sending.map { it.first })
             // 4. Accept: its own member id, and newer than what it has; otherwise keep what it has.

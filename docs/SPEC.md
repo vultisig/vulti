@@ -1286,7 +1286,11 @@ new phone is added only after the owner answers "Share with <name>?". A
 phone that is already a member is recognised by its pinned identity key and
 device key, hands over its saves and gets a fresh package with no question.
 A member pins the identity keys of the owner's devices from the package and
-refuses any other host. Updates reach it when it scans again, and by
+sends its saves to no other host. A code from an owner device it does not
+know (added or replaced since its last package) is taken as a new guest's
+would be: the package's roster must name that device, the member's saves
+wait for one it knows, and that device can neither remove the member nor
+move it to another vault. Updates reach it when it scans again, and by
 automatic sync whenever it and an unlocked device of the owner have the app
 open, on the same network or over tailcat (APP-PROTOCOL.md "Automatic
 sync").

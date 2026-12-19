@@ -1944,8 +1944,17 @@ fails tries `readOffer` on the whole text, and purpose `share` starts it
 on the local network only. Transport, `hello` and `finish` are as for every session.
 
 - **Pinning.** The host passes `allowedPeers = null`. A guest that is a
-  member passes the identity keys of its stored `roster`; a guest that is
-  not passes `null`. So a member can only reach its own owner's devices.
+  member passes the identity keys of its stored `roster` when the code's
+  identity key is one of them; a guest that is not, or a member whose
+  roster does not hold the code's device (one added or replaced since its
+  last package), passes `null`. Such a member was given this code on
+  purpose, as a new guest is; the package's roster MUST still hold the
+  host's identity, and its saves wait for a device its roster holds (it
+  sends `saves` and `notes` empty). Such a host cannot end or move its
+  membership: the member takes neither `share_removed` nor a package for
+  another vault from it, and fails with "unknown device", changing nothing.
+  Without this a member whose roster went stale could never get the newer
+  one.
 - The guest asks for biometrics / device passcode once ("Get shared
   logins?"). The only thing that needs it is opening the package and
   rebuilding the quick store in step 4, and the owner may take a while to
@@ -1955,7 +1964,7 @@ on the local network only. Transport, `hello` and `finish` are as for every sess
   again if it is not. The host waits up to 120 s for `share_done`.
 
 1. G→H `{"t":"share_hello","name":"<guest device name>","key":"<b64 X9.63 of the guest's device key>","member":"<member id, or empty>","mark":"<vault mark of the guest's membership, or empty>","holds":"<vault mark of the guest's own main vault, or empty>","seq":<stored seq, or 0>,"saves":["<b64 save>",...],"notes":[{"<key id>":"<b64 note>"},...]}` (`notes` beside `saves`: each save's notes sealed to the owner's devices, `{}` for none; an older member sends none).
-   `saves` is the guest's inbox, at most 256 items; a non-member sends none.
+   `saves` is the guest's inbox, at most 256 items; a non-member, or a member reaching a device its roster does not hold, sends none.
 2. If `member` is not empty and `mark` is not the vault mark of the vault
    the host has unlocked (for example the host is in its decoy vault, the
    guest is a member of the other one, or of another vault on the same

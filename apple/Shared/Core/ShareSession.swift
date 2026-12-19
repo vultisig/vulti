@@ -177,16 +177,19 @@ enum ShareGuest {
         guard info.purpose == .share else { throw ProtocolError.unexpected("not a share QR") }
         let member = main.member
         let membership = member.membership()
-        // A member reaches only its own owner's devices.
-        let pinned = membership.map { m in m.roster.sorted { $0.key < $1.key }.map(\.value) }
-        if let pinned, !pinned.contains(where: { Pin.same($0, info.identity) }) { throw VultiError.UnknownDevice }
+        // A member reaches its owner's devices it knows. A code from one it
+        // does not (added or replaced since its last package) opens as a
+        // guest's would: this code was scanned here, and the package must
+        // still name the host. Its saves wait for a device it knows.
+        let known = membership.map { m in m.roster.values.contains { Pin.same($0, info.identity) } } ?? false
+        let pinned = known ? membership.map { m in m.roster.sorted { $0.key < $1.key }.map(\.value) } : nil
         let responder = try SessionResponder(qr: qr, identity: identity, allowedPeers: pinned)
         let ch = try await HostConnector.connect(locator: locator, sid: info.sessionId,
                                                  response: responder.response(),
                                                  complete: { try responder.complete(finishMessage: $0) })
         do {
             guard Pin.same(ch.session.peerIdentity(), info.identity) else { throw ProtocolError.mismatch("host identity") }
-            let queued = membership == nil ? [] : member.queuedSaves()
+            let queued = known ? member.queuedSaves() : []
             try ch.send(["t": "share_hello", "name": name, "key": Wire.b64(ownKey),
                          "member": membership?.member ?? "", "mark": membership?.mark ?? "",
                          "holds": main.mainMark ?? "", "seq": membership?.seq ?? 0,
@@ -199,6 +202,8 @@ enum ShareGuest {
                 throw ShareError.denied
             case "share_removed":
                 ch.close()
+                // Only a device it knows may end its membership.
+                if membership != nil && !known { throw VultiError.UnknownDevice }
                 if membership != nil {
                     member.leave(blobs: blobs)
                     await quick.eraseShared()
@@ -218,6 +223,10 @@ enum ShareGuest {
                 (useKey, useGrant) = try await reapprove()
                 package = try openSharePackage(key: useKey, ownKey: ownKey, sealed: sealed)
             }
+            // The roster names the host: a code from a device not pinned here is vouched for by nothing else.
+            guard package.roster.values.contains(where: { Pin.same($0, ch.session.peerIdentity()) }) else {
+                throw ProtocolError.mismatch("roster")
+            }
             if package.vault == main.vaultBytes() {
                 try? ch.send(["t": "share_done"])
                 ch.closeSoon()
@@ -227,6 +236,8 @@ enum ShareGuest {
             // vault open, and this device moves to it (its saves for the old
             // one go, as at Leave).
             let moving = membership.map { ShareOps.mark(package.vault) != $0.mark } ?? false
+            // Only a device it knows may move it.
+            if moving && !known { throw VultiError.UnknownDevice }
             if let a = try MemberOps.check(package, sealed: sealed, current: moving ? nil : membership, ownKey: ownKey, owner: nil) {
                 if moving {
                     member.leave(blobs: blobs)

@@ -189,10 +189,35 @@ fun shareTest(net: LocalNet) {
     a.engine.cancel()
     check(hc.next() == Outcome.Cancelled, "share: Cancel on the owner's QR stops it")
 
-    // ---- pinning: a member only reaches its own owner ----
+    // ---- pinning: a device the member does not know gets no saves, and cannot move or remove it ----
+    m.biometrics()
+    m.quick.saveLocked("pinned.example", "p", "1")
+    val heldBefore = m.vaults.membership()!!
     val stranger = net.hub("Stranger Mac")
-    check(m.shareScan(stranger.shareOffer()).next() == Outcome.Failed("unknown device") && stranger.opened.isEmpty() && m.vaults.isMember(),
-        "share: a member cannot reach a different owner: the QR is refused before connecting")
+    val outRemoved = m.shareScan(stranger.shareOffer())
+    val pR = stranger.opened.next()
+    val helloR = stranger.expect(pR, "share_hello")
+    pR.send(mapOf("t" to "share_removed"))
+    check(outRemoved.next() == Outcome.Failed("unknown device") && (helloR["saves"] as List<*>).isEmpty() && helloR.str("member") == heldBefore.member &&
+        m.vaults.isMember() && m.store.inboxCount == 1, "share: a member reaching a device it does not know sends no saves, and its \"removed\" is not taken")
+    val outMove = m.shareScan(stranger.shareOffer())
+    val pM = stranger.opened.next()
+    val helloM = stranger.expect(pM, "share_hello")
+    val otherVault = SharePackage(hub.decoyVault.toBytes(), mapOf(1.toUByte() to ownIdentity(stranger.identity), 2.toUByte() to hub.roster.getValue(2)),
+        stranger.name, heldBefore.member, (nowSeconds() + 10).toULong(), emptyList(), 1u)
+    pM.send(mapOf("t" to "share_package", "package" to B64.encode(sealSharePackage(helloM.bytes("key"), otherVault))))
+    check(outMove.next() == Outcome.Failed("unknown device") && m.vaults.membership()!!.let { it.mark == heldBefore.mark && it.seq == heldBefore.seq } &&
+        m.store.inboxCount == 1, "share: nor can it move the member to another vault")
+
+    // ---- an owner device added or replaced since the member's package: its code still works ----
+    m.store.membership = Membership(heldBefore.member, heldBefore.from, heldBefore.seq, heldBefore.key,
+        heldBefore.roster + (2 to ownIdentity(stranger.identity)), heldBefore.mark, heldBefore.owner, heldBefore.version).toBytes()
+    val (_, stale, _) = shareWith(a, m, answer = null)
+    check(stale is Outcome.SharedBy && stale.updated && m.vaults.membership()!!.roster.getValue(2).contentEquals(ownIdentity(a.identity)) && m.store.inboxCount == 1,
+        "share: a member whose roster lacks the owner's device takes its code, with no question, and gets the new roster; its save waits ($stale)")
+    val (_, known, _) = shareWith(a, m, answer = null)
+    check(known is Outcome.SharedBy && m.store.inboxCount == 0 && eventually { a.entries().any { it.host == "pinned.example" } },
+        "share: the next scan, from a device it knows, delivers the save")
 
     // ---- the test Mac as host; an older package is ignored ----
     a.lock(); b.lock()

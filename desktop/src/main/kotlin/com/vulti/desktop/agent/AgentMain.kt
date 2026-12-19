@@ -9,6 +9,7 @@
 package com.vulti.desktop.agent
 
 import com.vulti.engine.Outcome
+import com.vulti.engine.UNKNOWN_DEVICE
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
@@ -49,7 +50,8 @@ fun main(argv: Array<String>) {
                     is Outcome.SharedBy -> println(if (o.updated) "Updated from ${o.from}." else "Shared by ${o.from}.")
                     Outcome.NotShared -> fail("Not shared.")
                     Outcome.NoLongerShared -> fail("No longer shared: the owner removed this agent.")
-                    is Outcome.Failed -> fail("Failed: ${o.reason}. Is the share code still showing?")
+                    is Outcome.Failed -> fail(if (o.reason == UNKNOWN_DEVICE) "Failed: the share code's device is not one this agent knows as its owner's; nothing was changed."
+                        else "Failed: ${o.reason}. Is the share code still showing?")
                     else -> fail("Failed: $o")
                 }
             }
@@ -102,7 +104,8 @@ private fun joinWithRetry(agent: RemoteAgent, code: String): Outcome {
         var o: Outcome = Outcome.NotShared
         for (attempt in 1..JOIN_TRIES) {
             o = agent.join(code)
-            if (o !is Outcome.Failed || attempt == JOIN_TRIES) break
+            // A device it refused is the answer, not a network problem.
+            if (o !is Outcome.Failed || o.reason == UNKNOWN_DEVICE || attempt == JOIN_TRIES) break
             System.err.println("Could not finish (${o.reason}); trying again (${attempt + 1} of $JOIN_TRIES)…")
             Thread.sleep(3_000)
         }
