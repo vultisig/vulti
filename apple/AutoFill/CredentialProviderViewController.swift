@@ -3,9 +3,9 @@
 // lookup, the login goes back to the system. Save (iOS 26.2+) is the
 // locked Add flow prefilled. Passkeys (iOS 17+): a site's "save a
 // passkey" is the locked Add flow for a new passkey, and sign-in is one
-// Face ID and one lookup for exactly that site. Passkeys are the only
-// thing listed in the system's credential identity store (PasskeyList);
-// passwords and codes stay unlisted, the quick store is blind.
+// Face ID and one lookup for exactly that site. Passkeys, and the sites
+// and names of logins with a code, are what the system's credential
+// identity store lists (PasskeyList); passwords stay unlisted.
 import AuthenticationServices
 import SwiftUI
 

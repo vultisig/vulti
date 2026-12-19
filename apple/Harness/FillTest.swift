@@ -132,6 +132,32 @@ enum FillTest {
                   "the passkey is what gets listed with the system")
         }
 
+        print("-- One-time codes listed with the system")
+        do {
+            func t(_ secret: String, piece: UInt8 = 0, fixed: Bool = false) -> Totp {
+                Totp(secret: secret, issuer: "", account: "", digits: 6, period: 30, algorithm: .sha1,
+                     piece: piece, alone: false, fixed: fixed)
+            }
+            func e(_ host: String, _ user: String, _ totp: Totp?, quick: Bool = true, deleted: Bool = false) -> Entry {
+                var x = Entry(id: UUID().uuidString, host: host, username: user, password: "pw", notes: "", quick: quick,
+                              createdAt: 1, updatedAt: 1, deleted: deleted)
+                x.totp = totp
+                return x
+            }
+            let listed = PasskeyList.codeLogins([
+                e("https://x.com/login", "jp", t("JBSWY3DPEHPK3PXP")),
+                e("x.com", "jp", t("PIECE", piece: 2)),
+                e("bank.com", "jo", t("JBSWY3DPEHPK3PXP", piece: 1)),
+                e("plain.com", "jo", nil),
+                e("shared.com", "jo", t("")),
+                e("card.com", "jo", t("123", fixed: true)),
+                e("away.com", "jo", t("JBSWY3DPEHPK3PXP"), quick: false),
+                e("gone.com", "jo", t("JBSWY3DPEHPK3PXP"), deleted: true),
+            ])
+            check(listed.map { "\($0.host) \($0.username)" } == ["bank.com jo", "x.com jp"],
+                  "codes listed: quick live logins with a code or a piece, each site and name once; no owner marker, CVV, away or deleted")
+        }
+
         print("-- Get rate limit")
         // GetThrottle.swift: 5 misses then one every 10 minutes; 30 finds then
         // one every 2 minutes; the boot clock, so a restart refills nothing.

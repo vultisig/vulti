@@ -1842,7 +1842,9 @@ one device** (off by default: the code shows only with two devices, SPEC.md
 **Remove code**.
 
 A verification-code field (Apple AutoFill, iOS 18 / macOS 15) offers the
-logins with a code. One kept on one device fills. One whose code is split
+logins with a code: the system lists them ("x.com · jo") from what the
+app registered at its last unlock (site and name only), and picking one
+opens Vulti's sheet for that site. One kept on one device fills. One whose code is split
 (this device has only its piece) is offered too: picking it sends the
 piece to the vault's other devices. iPhone: "Asking your other devices…",
 then "Check your other device" / "Press Show code there, then type the

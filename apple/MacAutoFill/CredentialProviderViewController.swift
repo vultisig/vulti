@@ -4,8 +4,9 @@
 // The quick store and its key are shared with the app (MacShared.swift).
 // Passkeys: a site's "save a passkey" is the locked Add flow for a new
 // passkey; sign-in is one Touch ID and one lookup for exactly that site.
-// Passkeys are the only thing listed in the system's credential identity
-// store (PasskeyList); passwords and codes stay unlisted.
+// Passkeys, and the sites and names of logins with a code, are what the
+// system's credential identity store lists (PasskeyList); passwords stay
+// unlisted.
 //
 // It is also what makes Passwords > Export to app list Vulti; the import
 // itself happens in the app (CredentialExchange.swift). macOS gives

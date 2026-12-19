@@ -1406,7 +1406,11 @@ and merged like any entry field.
   live quick passkey; never the key) so the platform offers Vulti when a
   site asks for one. This is a deliberate exception to the blind quick tier,
   chosen for registration and sign-in UX: the operating system learns which
-  sites have a Vulti passkey. Passwords and codes stay unlisted.
+  sites have a Vulti passkey. Codes are listed too (Apple, iOS 18 / macOS
+  15): the site and user name of every live quick login with a code (whole
+  or a piece), never the code or its secret, since a one-time-code field
+  offers only what is listed; the system learns which sites have a code in
+  Vulti. Passwords stay unlisted.
 
 **iPhone and Mac** (`apple/AutoFill`, `apple/MacAutoFill`,
 `Shared/Core/PasskeyList.swift`, `QuickTier.createPasskey` / `passkeys`):

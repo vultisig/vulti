@@ -1,8 +1,10 @@
-// Passkeys are the one thing Vulti lists with the system (SPEC 6.13): the
-// site, credential id, user handle and user name of each passkey in the
-// main vault's quick tier, never its key. That is what makes iOS and macOS
-// offer Vulti when a site asks for a passkey. Passwords and codes stay
-// unlisted: the quick store itself is blind.
+// What Vulti lists with the system (SPEC 6.13): the site, credential id,
+// user handle and user name of each passkey in the main vault's quick
+// tier, never its key; and the site and user name of each quick login
+// with a one-time code, never the code or its secret. That is what makes
+// iOS and macOS offer Vulti when a site asks for a passkey, and on a
+// one-time-code field, where the system offers only what is listed.
+// Passwords stay unlisted: the quick store itself is blind.
 import AuthenticationServices
 import Foundation
 
@@ -19,10 +21,27 @@ enum PasskeyList {
     /// that vault's quick passkeys (an empty vault clears it).
     static func replace(with entries: [Entry]) {
         guard enabled else { return }
-        let list = passkeyIdentities(entries: entries).map(identity)
+        var list: [any ASCredentialIdentity] = passkeyIdentities(entries: entries).map(identity)
+        if #available(iOS 18.0, macOS 15.0, *) {
+            list += codeLogins(entries).map {
+                ASOneTimeCodeCredentialIdentity(serviceIdentifier: ASCredentialServiceIdentifier(identifier: $0.host, type: .domain),
+                                                label: $0.username.isEmpty ? $0.host : $0.username, recordIdentifier: nil)
+            }
+        }
         ASCredentialIdentityStore.shared.replaceCredentialIdentities(list) { ok, error in
             if !ok { Log.net("passkey list not updated: \(error.map { "\($0)" } ?? "store off")") }
         }
+    }
+
+    /// The quick logins a one-time-code field lists: a site, a code
+    /// (whole or this device's piece; not a card's CVV), each site and name once.
+    static func codeLogins(_ entries: [Entry]) -> [(host: String, username: String)] {
+        var seen = Set<String>()
+        return entries
+            .filter { $0.quick && !$0.deleted && !$0.host.isEmpty && ($0.totp.map { !$0.isOwnerMarker && !$0.fixed } ?? false) }
+            .map { (host: Sites.clean($0.host), username: $0.username) }
+            .filter { !$0.host.isEmpty && seen.insert("\($0.host)\n\($0.username)").inserted }
+            .sorted { ($0.host, $0.username) < ($1.host, $1.username) }
     }
 
     /// A passkey just made while locked: listed at once, before any unlock.
