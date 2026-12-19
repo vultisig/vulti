@@ -884,6 +884,9 @@ final class AppModel: ObservableObject {
         startTailcat()
         let (identity, idKind, quickKey, hasMain) = await Task.detached {
             let (id, kind) = IdentityLoader.loadOrCreate(store.secrets)
+            #if os(iOS)
+            IdentityLoader.share(store.secrets, to: store.quickSecrets)
+            #endif
             let qk = QuickKeyLoader.load(store.quickSecrets, create: true)
             store.main.moveMembershipAside()
             return (id, kind, qk, store.hasMain)

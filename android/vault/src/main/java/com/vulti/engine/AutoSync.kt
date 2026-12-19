@@ -679,10 +679,11 @@ class AutoSync(
             ch.startReader()
             val sh = firstInner(ch, q)
             val state = session.slot.state
-            // A scan ask on a connection of its own, from one of the vault's devices: taken, then closed.
-            if (sh != null && isScan(sh) && state != null) {
+            // A scan ask, or a code piece from an AutoFill sheet, on a connection of its own,
+            // from one of the vault's devices: taken, then closed.
+            if (sh != null && (isScan(sh) || sh.type == "code_piece") && state != null) {
                 val gid = state.idOf(result.session.peerIdentity())
-                if (gid != null && gid != state.deviceId) scanMessage(sh)
+                if (gid != null && gid != state.deviceId) { if (sh.type == "code_piece") takeCodePiece(sh) {} else scanMessage(sh) }
                 ch.close(); return
             }
             if (sh == null || sh.type != "sync_hello" || stopped || session.isLocked || state == null) { c.close(); return }
@@ -763,8 +764,8 @@ class AutoSync(
         ch.startReader()
         val sh = firstInner(ch, q)
         // A scan ask on a connection of its own, from one of the vault's devices (not a member): taken, then closed.
-        if (sh != null && isScan(sh)) {
-            if (kept.idOf(result.session.peerIdentity()) != null) scanMessage(sh)
+        if (sh != null && (isScan(sh) || sh.type == "code_piece")) {
+            if (kept.idOf(result.session.peerIdentity()) != null) { if (sh.type == "code_piece") takeCodePiece(sh) {} else scanMessage(sh) }
             ch.close(); return
         }
         if (sh == null || sh.type != "sync_hello" || isStopped()) { c.close(); return }

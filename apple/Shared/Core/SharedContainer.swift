@@ -355,12 +355,19 @@ extension SharedContainer {
     /// Returns how many were left.
     @discardableResult func addCodesOut(_ found: [FoundLogin], now: Date = Date(),
                                         notify: String? = SharedContainer.codesOutNotification) -> Int {
+        addedCodesOut(found, now: now, notify: notify).count
+    }
+
+    /// `addCodesOut`, returning the pieces left (their ids are the ones
+    /// the app sends them with, so a device that got one already drops it).
+    @discardableResult func addedCodesOut(_ found: [FoundLogin], now: Date = Date(),
+                                          notify: String? = SharedContainer.codesOutNotification) -> [CodeOut] {
         let new: [CodeOut] = found.filter { !$0.shared && $0.totp?.isPiece == true }.prefix(CodePieces.maxPerGet).compactMap { f in
             guard let t = f.totp else { return nil }
             let host = t.fixed ? f.site : (Sites.lookupHost(f.site) ?? f.site)
             return CodeOut(id: UUID().uuidString, host: host, username: f.username, totp: t, at: now)
         }
-        guard !new.isEmpty else { return 0 }
+        guard !new.isEmpty else { return [] }
         withCodesOutLock {
             let kept = readCodesOut(now: now)
             writeCodesOut(Array((kept + new).suffix(Self.maxCodesOut)))
@@ -369,7 +376,7 @@ extension SharedContainer {
             CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
                                                  CFNotificationName(name as CFString), nil, nil, true)
         }
-        return new.count
+        return new
     }
 
     /// App: calls `f` (on the main queue) whenever the extension posts

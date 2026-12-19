@@ -53,11 +53,16 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
             // This device's piece of the code: it fills nothing; it goes to
             // the vault's other devices, where the code shows (SPEC.md 6.23).
             if codes, c.totp?.isPiece == true {
-                self.filled(c) {
-                    self.embed(CodeElsewhereView(login: c, phone: true) { [weak self] in
-                        self?.extensionContext.cancelRequest(withError: ASExtensionError(.userCanceled))
-                    })
-                }
+                let quick = self.env.quick, shared = self.env.shared, secrets = self.env.secrets
+                self.embed(CodeElsewhereView(login: c, send: {
+                    if !c.shared { await quick?.used(site: c.site, username: c.username) }
+                    guard let shared else { return 0 }
+                    // Left for the app too (acknowledged sends, devices away now); the same ids.
+                    let outs = shared.addedCodesOut([c])
+                    return await ExtensionPiece.send(outs, main: shared, secrets: secrets)
+                }, done: { [weak self] in
+                    self?.extensionContext.cancelRequest(withError: ASExtensionError(.userCanceled))
+                }))
                 return
             }
             self.filled(c) { self.complete(c, codes: codes) }

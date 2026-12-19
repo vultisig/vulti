@@ -65,6 +65,20 @@ enum FillTest {
                   "code fill: a piece of a code is offered for a code field, and fills nothing (the code shows on another device)")
         }
 
+        // The identity the app copies for the AutoFill code sheet (`IdentityLoader.share`):
+        // the same key loads from the copy; never made there; gone when the app's is.
+        do {
+            let app = MemorySecrets(), ext = MemorySecrets()
+            check(IdentityLoader.load(ext) == nil, "code sheet: no identity until the app shares one, and none is made")
+            let (id, _) = IdentityLoader.loadOrCreate(app)
+            IdentityLoader.share(app, to: ext)
+            check((try? IdentityLoader.load(ext)?.publicKey()) == (try? id.publicKey()),
+                  "code sheet: the shared copy is this device's identity")
+            for a in [IdentityLoader.enclaveAccount, IdentityLoader.softwareAccount, IdentityLoader.pqAccount] { app.delete(a) }
+            IdentityLoader.share(app, to: ext)
+            check(IdentityLoader.load(ext) == nil, "code sheet: the copy goes when the app's identity does")
+        }
+
         // Passkeys in the extensions (SPEC 6.13): saved while locked, signed in
         // with one check, never seen by password fill.
         do {

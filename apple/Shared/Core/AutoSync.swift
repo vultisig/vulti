@@ -3063,8 +3063,9 @@ final class CodePieces: @unchecked Sendable {
         for m in open where ((m["left"] as? NSNumber)?.intValue ?? 0) > 1 { dial(m, host) }
     }
 
-    /// Message types a scan-only connection may carry, as its first message.
-    static let scanOnlyTypes: Set<String> = ["scan_ask", "scan_ask_end"]
+    /// Message types a scan-only connection may carry, as its first message:
+    /// asks to scan, and a piece from an AutoFill code sheet (`ExtensionPiece`).
+    static let scanOnlyTypes: Set<String> = ["scan_ask", "scan_ask_end", "code_piece"]
 
     /// The first message of a scan-only connection, from one of the vault's
     /// own devices: taken as if it came over a session.
@@ -3203,7 +3204,7 @@ final class CodePieces: @unchecked Sendable {
     private func post(id: String, host: String, username: String, totp t: Totp, at: Date, ask: JSON? = nil) -> Bool {
         guard t.isPiece, Date().timeIntervalSince(at) < Self.keepFor else { return false }
         let others = roster().map { r in Set(r.all.subtracting([r.me]).map(Int.init)) } ?? []
-        var m: JSON = ["t": "code_piece", "id": id, "host": host, "username": username, "totp": Self.json(t)]
+        var m = Self.pieceMessage(id: id, host: host, username: username, totp: t)
         if let ask { m["ask"] = ask }
         let open: [Peer] = lock.withLock {
             dropOld(Date())
@@ -3216,6 +3217,11 @@ final class CodePieces: @unchecked Sendable {
     }
 
     private static func key(_ host: String, _ username: String) -> String { host + "\u{0}" + username }
+
+    /// A `code_piece` message.
+    static func pieceMessage(id: String, host: String, username: String, totp t: Totp) -> JSON {
+        ["t": "code_piece", "id": id, "host": host, "username": username, "totp": json(t)]
+    }
 
     /// An incoming `code_piece`; anything malformed is dropped. It shows
     /// here once (`onArrived`). It is acknowledged only once shown or set

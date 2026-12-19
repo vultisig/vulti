@@ -456,6 +456,33 @@ enum AutoSyncTest {
         try await Task.sleep(nanoseconds: 500_000_000)
         check(sentMember && !seen.asked.contains { $0.id == fromMember }, "scan-only: a member's scan ask is not taken")
 
+        // A code piece the same way (the AutoFill code sheet, `ExtensionPiece`): it shows on a
+        // locked and an unlocked host, once; a member's is not taken.
+        do {
+            var piece = try totpFromSecret(secret: "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", issuer: "X", account: "jp")
+            piece.alone = false
+            piece.piece = 1
+            let arrived = Box<[CodePieces.Piece]>()
+            arrived.value = []
+            CodePieces.shared.onArrived { p in arrived.value = (arrived.value ?? []) + [p] }
+            defer { CodePieces.shared.onArrived { _ in } }
+            func codeOnly(_ id: String, _ host: String) -> JSON { CodePieces.pieceMessage(id: id, host: host, username: "jp", totp: piece) }
+            let toLockedId = UUID().uuidString, toUnlockedId = UUID().uuidString, memberId = UUID().uuidString
+            let a = await dial(codeOnly(toLockedId, "x-locked.example"), lockedHost, mac)
+            let b = await dial(codeOnly(toUnlockedId, "x-unlocked.example"), unlockedHost, android)
+            check(a && b, "scan-only: a code piece goes on a connection of its own")
+            check(await eventually(5) {
+                let hosts = (arrived.value ?? []).map(\.host)
+                return hosts.contains("x-locked.example") && hosts.contains("x-unlocked.example")
+            }, "scan-only: a code piece from an AutoFill sheet shows on a locked and an unlocked host")
+            _ = await dial(codeOnly(toLockedId, "x-locked.example"), lockedHost, mac)
+            _ = await dial(codeOnly(memberId, "x-member.example"), unlockedHost, member, pinned: memberPins)
+            try await Task.sleep(nanoseconds: 500_000_000)
+            check((arrived.value ?? []).filter { $0.host == "x-locked.example" }.count == 1
+                  && !(arrived.value ?? []).contains { $0.host == "x-member.example" },
+                  "scan-only: the same piece again shows once, and a member's is not taken")
+        }
+
         // The relay's targets: the own devices' kept addresses, locked (beside the roster) or
         // unlocked (the slot's); a member's owner devices never.
         let kept = "tc" + String(repeating: "k", count: 100)

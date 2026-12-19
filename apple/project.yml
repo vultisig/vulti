@@ -232,6 +232,12 @@ targets:
       - framework: ../bindings/ios/VultiFFI.xcframework
         embed: false
       - sdk: AuthenticationServices.framework
+      # What tailcat and iroh need, as for the app.
+      - sdk: Security.framework
+      - sdk: CoreFoundation.framework
+      - sdk: libresolv.tbd
+      - sdk: SystemConfiguration.framework
+      - sdk: Network.framework
     info:
       path: AutoFill/Info.plist
       properties:
@@ -258,6 +264,14 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.vulti.phone.autofill
         PRODUCT_NAME: VultiAutoFill
+        # tailcat and iroh, as for the app: the code sheet dials the vault's
+        # other devices itself to send a code piece (ExtensionPiece.swift).
+        "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64 $(PROJECT_DIR)/../bindings/ios/CVultiNet/ios
+        "SWIFT_INCLUDE_PATHS[sdk=iphoneos*]": $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64/Headers $(PROJECT_DIR)/../bindings/ios/CVultiNet/ios/Headers
+        "OTHER_LDFLAGS[sdk=iphoneos*]": $(inherited) -ltailcat_ios -lvulti_net
+        "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]": $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64_x86_64-simulator $(PROJECT_DIR)/../bindings/ios/CVultiNet/ios-simulator
+        "SWIFT_INCLUDE_PATHS[sdk=iphonesimulator*]": $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64_x86_64-simulator/Headers $(PROJECT_DIR)/../bindings/ios/CVultiNet/ios-simulator/Headers
+        "OTHER_LDFLAGS[sdk=iphonesimulator*]": $(inherited) -ltailcat_iossim -lvulti_net
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_ENTITLEMENTS: AutoFill/AutoFill.entitlements
         TARGETED_DEVICE_FAMILY: "1"

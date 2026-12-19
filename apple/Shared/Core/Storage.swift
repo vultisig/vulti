@@ -169,6 +169,35 @@ enum IdentityLoader {
     /// same keychain policy as the P-256 key (docs/PQ-HYBRID.md 4).
     static let pqAccount = "identity.pq"
 
+    /// The identity as stored, never made or changed: the AutoFill code
+    /// sheet, from the copy the app keeps in the shared keychain (`share`).
+    /// Nil without a whole identity (key and ML-DSA seed).
+    static func load(_ secrets: SecretStore) -> IdentityKeyProvider? {
+        guard let pq = secrets.get(pqAccount), pq.count == 32 else { return nil }
+        if let blob = secrets.get(enclaveAccount),
+           let key = try? SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: blob) {
+            return EnclaveIdentity(key, pq: pq)
+        }
+        if let raw = secrets.get(softwareAccount),
+           let key = try? P256.Signing.PrivateKey(rawRepresentation: raw) {
+            return SoftwareIdentity(key, pq: pq)
+        }
+        return nil
+    }
+
+    /// iPhone: a copy of the identity in the keychain the extensions share,
+    /// so the AutoFill code sheet can send a code piece to the vault's other
+    /// devices itself while the app is asleep (`ExtensionPiece`). A Secure
+    /// Enclave key's blob works only on this device. Kept the same as the
+    /// app's at each launch; gone when the app's is.
+    static func share(_ from: SecretStore, to: SecretStore) {
+        for a in [enclaveAccount, softwareAccount, pqAccount] {
+            let v = from.get(a)
+            guard v != to.get(a) else { continue }
+            if let v { try? to.set(a, v) } else { to.delete(a) }
+        }
+    }
+
     static func loadOrCreate(_ secrets: SecretStore) -> (IdentityKeyProvider, KeyStorage) {
         if let blob = secrets.get(enclaveAccount),
            let key = try? SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: blob) {

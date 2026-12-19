@@ -2880,6 +2880,16 @@ vault scans; not the new device's, nor with the emergency key) and
   first message from one of the vault's own devices (not a member) takes
   it as from a session and closes; anything else as before. An older host
   closes at the unknown first message.
+- **A code piece the same way.** The AutoFill code sheet (iPhone) has no
+  session and its app is asleep, so it sends this device's piece of a
+  code (`code_piece`, as on a session, with the id it left in the shared
+  container for the app) as the first message of such a connection, over
+  tailcat and iroh to each own device's kept address, all at once, once.
+  It dials with a network identity of its own and proves the device with
+  the device identity the app copies to the keychain its extensions
+  share. A host takes it as from a session (it shows once per id; no
+  acknowledgement goes back), and the app sends the same id again as
+  usual when it next opens, which a device that showed it drops.
 - **Over tailcat and iroh too.** A network may keep devices apart (only
   relayed links get through), so the device also dials each of the
   vault's own devices at the tailcat address it keeps for it (the same

@@ -2515,8 +2515,13 @@ key), so the device already holds both factors, and no piece goes out.
 Locked, they fill a code only when it is kept on one device
 (`wholeCodes` in apple/Mac/BrowserService.swift and the desktop model).
 A system code field (Apple AutoFill) still offers a login whose code is
-split: picking it sends the piece, as a fill does, and says the code shows
-on the other device, to be typed in; nothing is filled.
+split: picking it sends the piece and says the code shows on the other
+device, to be typed in; nothing is filled. On iPhone the sheet sends the
+piece itself, over tailcat and iroh to each own device's kept address
+(docs/APP-PROTOCOL.md, "A code piece the same way"), since the app is
+asleep while another app is open; for that the app keeps a copy of the
+device identity (its Secure Enclave key's blob, usable only on this device,
+and the ML-DSA seed) in the keychain shared with its extensions.
 
 A one-device vault has no other device to send a piece to: its codes show
 only while it is unlocked, unless kept on one device (6.27).

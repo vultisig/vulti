@@ -7,12 +7,15 @@ import SwiftUI
 struct ExtensionEnvironment {
     let shared: SharedContainer?
     let quick: QuickTier?
+    /// The keychain the app shares with its extensions.
+    let secrets: KeychainStore
 
     init() {
         shared = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.org.vulti.shared")
             .map { SharedContainer(dir: $0) }
         let group = Bundle.main.object(forInfoDictionaryKey: "VultiSharedKeychainGroup") as? String
         let secrets = KeychainStore(service: "org.vulti.shared", accessGroup: group)
+        self.secrets = secrets
         if let shared, let key = QuickKeyLoader.load(secrets, create: false) {
             quick = QuickTier(url: shared.quickURL, sharedURL: shared.member.quickURL, key: key, auth: DeviceOwnerAuthenticator(),
                               throttle: GetThrottle(secrets: secrets), activity: shared)
@@ -238,30 +241,31 @@ struct SaveView: View {
 }
 
 /// A code field, and the login picked has only this device's piece of the
-/// code (SPEC.md 6.23): the piece goes to the vault's other devices and the
-/// code shows there, to be typed in. An iPhone's app is asleep while
-/// another app is open, so the piece goes when Vulti next opens here.
+/// code (SPEC.md 6.23): the sheet sends the piece to the vault's other
+/// devices itself (`ExtensionPiece`), and the code shows there, to be typed
+/// in. If no device took it, the app sends it when Vulti next opens here.
 struct CodeElsewhereView: View {
     let login: FoundLogin
-    /// iPhone: Vulti must open here for a moment to send it.
-    let phone: Bool
+    /// Sends the piece; how many devices took it.
+    let send: @Sendable () async -> Int
     let done: () -> Void
+    @State private var took: Int?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("The code shows on your other device").font(.title3.weight(.semibold))
+                Text(took == nil ? "Asking your other devices…" : took! > 0 ? "Check your other device" : "Your other devices didn't answer")
+                    .font(.title3.weight(.semibold))
                 Text(login.username.isEmpty ? login.site : "\(login.site) · \(login.username)")
                     .font(.callout).foregroundStyle(.secondary)
             }
-            VStack(alignment: .leading, spacing: 8) {
-                if phone {
-                    Label("Open Vulti on this iPhone for a moment. That sends the ask.", systemImage: "1.circle")
-                    Label("On your Mac or other phone, press Show code.", systemImage: "2.circle")
-                    Label("Type the code here.", systemImage: "3.circle")
+            Group {
+                if took == nil {
+                    ProgressView()
+                } else if took! > 0 {
+                    Text("Press Show code there, then type the code here.")
                 } else {
-                    Label("Asked. On your other device, press Show code.", systemImage: "1.circle")
-                    Label("Type the code here.", systemImage: "2.circle")
+                    Text("Open Vulti on this iPhone for a moment to ask again. Then press Show code on your other device and type the code here.")
                 }
             }
             .font(.callout)
@@ -270,5 +274,6 @@ struct CodeElsewhereView: View {
                 .buttonStyle(.borderedProminent).controlSize(.large)
         }
         .padding(24)
+        .task { if took == nil { took = await send() } }
     }
 }
