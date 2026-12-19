@@ -1035,10 +1035,14 @@ struct FillMatches: Sendable {
     var similar: [FoundLogin]
 
     /// Only the logins that carry a one-time code, for a code field. A
-    /// piece of a code fills nothing: it needs a second device (SPEC.md 6.23).
+    /// piece of a code is offered too: it fills nothing, but picking it
+    /// sends the piece so the code shows on another device (SPEC.md 6.23).
     var withCodes: FillMatches {
-        FillMatches(exact: exact.filter { $0.totp?.isPiece == false }, similar: similar.filter { $0.totp?.isPiece == false })
+        FillMatches(exact: exact.filter(FillMatches.hasCode), similar: similar.filter(FillMatches.hasCode))
     }
+
+    /// A code or this device's piece of one; not a member's "the owner keeps a code".
+    static func hasCode(_ c: FoundLogin) -> Bool { c.totp.map { !$0.isOwnerMarker } ?? false }
 }
 
 /// How AutoFill names a found login in its list.

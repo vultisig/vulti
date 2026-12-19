@@ -61,8 +61,8 @@ enum FillTest {
             check(OneTimeCode.now(wbc?.exact.first?.totp, at: at59) == "287082", "the filled code is the RFC 6238 code (6 digits)")
             check(OneTimeCode.now(nil) == nil, "no code for a login without one")
             let pp = try await tier.fill(site: "pieces.example")
-            check(pp?.exact.first?.totp?.isPiece == true && pp?.withCodes.exact.isEmpty == true && OneTimeCode.now(piece) == nil,
-                  "code fill: a piece of a code is not offered for a code field (it needs a second device)")
+            check(pp?.exact.first?.totp?.isPiece == true && pp?.withCodes.exact.count == 1 && OneTimeCode.now(piece) == nil,
+                  "code fill: a piece of a code is offered for a code field, and fills nothing (the code shows on another device)")
         }
 
         // Passkeys in the extensions (SPEC 6.13): saved while locked, signed in

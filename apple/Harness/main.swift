@@ -141,7 +141,7 @@ if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.conta
     || CommandLine.arguments.contains("--relay") || CommandLine.arguments.contains("--id-scan")
     || CommandLine.arguments.contains("--decoy-retired") || CommandLine.arguments.contains("--fetch")
     || CommandLine.arguments.contains("--rename") || CommandLine.arguments.contains("--add-device")
-    || CommandLine.arguments.contains("--health") {
+    || CommandLine.arguments.contains("--health") || CommandLine.arguments.contains("--fill") {
     if let i = CommandLine.arguments.firstIndex(of: "--bench") {
         try await BenchTest.run(CommandLine.arguments.dropFirst(i + 1).first.flatMap { Int($0) } ?? 1500)
     }
@@ -159,6 +159,7 @@ if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.conta
         try await ImportTest.run(try await VaultsTest.second())
     }
     if CommandLine.arguments.contains("--long-list") { try await LongListTest.run() }
+    if CommandLine.arguments.contains("--fill") { try await setUp(" Main "); try await FillTest.run() }
     if CommandLine.arguments.contains("--two-device") { try await SetupTest.run(); try await TwoDeviceTest.run() }
     if CommandLine.arguments.contains("--one-device") { try await OneDeviceTest.run() }
     if CommandLine.arguments.contains("--emergency") { try await EmergencyTest.run() }

@@ -60,6 +60,16 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
                 self.extensionContext.cancelRequest(withError: ASExtensionError(.userCanceled))
                 return
             }
+            // This device's piece of the code: it fills nothing; the app sends
+            // it to the vault's other devices, where the code shows (SPEC.md 6.23).
+            if codes, c.totp?.isPiece == true {
+                self.filled(c) {
+                    self.embed(CodeElsewhereView(login: c, phone: false) { [weak self] in
+                        self?.extensionContext.cancelRequest(withError: ASExtensionError(.userCanceled))
+                    })
+                }
+                return
+            }
             self.filled(c) { self.complete(c, codes: codes) }
         }
         embed(fill)
@@ -307,7 +317,7 @@ private struct MacFillView: View {
                 let r = try await quick.find(site: s) ?? []
                 busy = false
                 similar = false
-                found = codes ? r.filter { $0.totp?.isPiece == false } : r
+                found = codes ? r.filter(FillMatches.hasCode) : r
             } catch {
                 // Cancelled or failed: stay, the user can press Get again.
                 busy = false
@@ -436,5 +446,40 @@ private struct MacPasskeySignInView: View {
                 blocked = (error as? GetThrottled)?.errorDescription
             }
         }
+    }
+}
+
+/// A code field, and the login picked has only this device's piece of the
+/// code (SPEC.md 6.23): the piece goes to the vault's other devices and the
+/// code shows there, to be typed in. The Mac app sends it at once.
+private struct CodeElsewhereView: View {
+    let login: FoundLogin
+    /// iPhone: Vulti must open here for a moment to send it.
+    let phone: Bool
+    let done: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("The code shows on your other device").font(.title3.weight(.semibold))
+                Text(login.username.isEmpty ? login.site : "\(login.site) · \(login.username)")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                if phone {
+                    Label("Open Vulti on this iPhone for a moment. That sends the ask.", systemImage: "1.circle")
+                    Label("On your Mac or other phone, press Show code.", systemImage: "2.circle")
+                    Label("Type the code here.", systemImage: "3.circle")
+                } else {
+                    Label("Asked. On your other device, press Show code.", systemImage: "1.circle")
+                    Label("Type the code here.", systemImage: "2.circle")
+                }
+            }
+            .font(.callout)
+            Spacer(minLength: 0)
+            Button(action: done) { Text("OK").frame(maxWidth: .infinity) }
+                .buttonStyle(.borderedProminent).controlSize(.large)
+        }
+        .padding(24)
     }
 }

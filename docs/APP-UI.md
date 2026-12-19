@@ -1841,6 +1841,16 @@ one device** (off by default: the code shows only with two devices, SPEC.md
 6.23; on: the code is whole on every device and fills) and
 **Remove code**.
 
+A verification-code field (Apple AutoFill, iOS 18 / macOS 15) offers the
+logins with a code. One kept on one device fills. One whose code is split
+(this device has only its piece) is offered too: picking it sends the
+piece to the vault's other devices and shows "The code shows on your other
+device", with the steps: iPhone "Open Vulti on this iPhone for a moment.
+That sends the ask." (its app is asleep while another app is open), "On
+your Mac or other phone, press Show code.", "Type the code here."; Mac
+"Asked. On your other device, press Show code.", "Type the code here."
+**OK** closes it.
+
 ## Vault name entry, and the Get limit
 
 A vault name is typed like a password: dots, with an eye button to show

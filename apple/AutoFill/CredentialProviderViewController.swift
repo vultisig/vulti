@@ -50,6 +50,16 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
                 self.extensionContext.cancelRequest(withError: ASExtensionError(.userCanceled))
                 return
             }
+            // This device's piece of the code: it fills nothing; it goes to
+            // the vault's other devices, where the code shows (SPEC.md 6.23).
+            if codes, c.totp?.isPiece == true {
+                self.filled(c) {
+                    self.embed(CodeElsewhereView(login: c, phone: true) { [weak self] in
+                        self?.extensionContext.cancelRequest(withError: ASExtensionError(.userCanceled))
+                    })
+                }
+                return
+            }
             self.filled(c) { self.complete(c, codes: codes) }
         })
         embed(view)
