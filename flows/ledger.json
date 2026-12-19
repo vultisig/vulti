@@ -1,0 +1,528 @@
+{
+ "checks": {
+  "apple.backup": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 6.0
+  },
+  "apple.browser_relay": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 27.9
+  },
+  "apple.decoy_retired": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 45.0
+  },
+  "apple.emergency": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 83.5
+  },
+  "apple.join_steps": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.0
+  },
+  "apple.list": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.3
+  },
+  "apple.one_device": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 32.7
+  },
+  "apple.rename": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 2.6
+  },
+  "apple.ssh": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 2.1
+  },
+  "ext.app_missing": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.3
+  },
+  "ext.change_password": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.3
+  },
+  "ext.fill_card": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.3
+  },
+  "ext.get_many_then_choose": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.3
+  },
+  "ext.get_none": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.3
+  },
+  "ext.get_single": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.3
+  },
+  "ext.save_captured": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.3
+  },
+  "ext.shortcut_many_opens_popup": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.3
+  },
+  "ext.tab_moved": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.3
+  }
+ },
+ "days": [
+  {
+   "date": "2026-12-19",
+   "manual": [
+    [
+     "ext_install",
+     "safari-ext-mac"
+    ],
+    [
+     "ext_add_code",
+     "safari-ext-mac"
+    ],
+    [
+     "install_no_biometrics",
+     "mac"
+    ],
+    [
+     "restore_retired",
+     "iphone"
+    ],
+    [
+     "ext_reset_password",
+     "safari-ext-mac"
+    ]
+   ],
+   "pairs": [
+    [
+     "create_two_device",
+     "mac",
+     "apple.join_steps"
+    ],
+    [
+     "ext_fill_card_locked",
+     "safari-ext-mac",
+     "ext.fill_card"
+    ],
+    [
+     "export_backup",
+     "iphone",
+     "apple.backup"
+    ],
+    [
+     "ext_fill_choose",
+     "safari-ext-mac",
+     "ext.shortcut_many_opens_popup"
+    ],
+    [
+     "ssh_sign",
+     "mac",
+     "apple.ssh"
+    ],
+    [
+     "retire_login",
+     "iphone",
+     "apple.decoy_retired"
+    ],
+    [
+     "ext_install",
+     "safari-ext-mac",
+     "apple.browser_relay"
+    ],
+    [
+     "rename_vault",
+     "iphone",
+     "apple.rename"
+    ],
+    [
+     "create_one_device",
+     "iphone",
+     "apple.one_device"
+    ],
+    [
+     "lose_only_device",
+     "iphone",
+     "apple.backup"
+    ],
+    [
+     "add_login",
+     "iphone",
+     "apple.list"
+    ],
+    [
+     "unlock_emergency",
+     "mac",
+     "apple.emergency"
+    ],
+    [
+     "unlock_wrong_passphrase",
+     "mac",
+     "apple.one_device"
+    ],
+    [
+     "restore_one_device_without_device",
+     "mac",
+     "apple.backup"
+    ],
+    [
+     "unlock_wrong_picture",
+     "iphone",
+     "apple.one_device"
+    ],
+    [
+     "unlock_wrong_passphrase",
+     "iphone",
+     "apple.one_device"
+    ],
+    [
+     "join_words_mismatch",
+     "mac",
+     "apple.join_steps"
+    ],
+    [
+     "unlock_qr",
+     "iphone",
+     "apple.one_device"
+    ],
+    [
+     "restore_one_device_without_device",
+     "iphone",
+     "apple.backup"
+    ],
+    [
+     "lose_everything_two_device",
+     "iphone",
+     "apple.emergency"
+    ],
+    [
+     "lose_everything_two_device",
+     "mac",
+     "apple.emergency"
+    ],
+    [
+     "ext_fill_one",
+     "safari-ext-mac",
+     "ext.get_single"
+    ],
+    [
+     "rename_vault",
+     "mac",
+     "apple.rename"
+    ],
+    [
+     "unlock_qr",
+     "mac",
+     "apple.one_device"
+    ],
+    [
+     "retire_login",
+     "mac",
+     "apple.decoy_retired"
+    ],
+    [
+     "ext_fill_none",
+     "safari-ext-mac",
+     "ext.get_none"
+    ],
+    [
+     "unlock_wrong_picture",
+     "mac",
+     "apple.one_device"
+    ],
+    [
+     "ext_app_missing",
+     "safari-ext-mac",
+     "ext.app_missing"
+    ],
+    [
+     "ext_save_new",
+     "safari-ext-mac",
+     "ext.save_captured"
+    ],
+    [
+     "ext_fill_card",
+     "safari-ext-mac",
+     "ext.fill_card"
+    ],
+    [
+     "create_bad_name",
+     "iphone",
+     "apple.rename"
+    ],
+    [
+     "restore_bad_backup",
+     "iphone",
+     "apple.backup"
+    ],
+    [
+     "ext_change_password",
+     "safari-ext-mac",
+     "ext.change_password"
+    ],
+    [
+     "join_vault",
+     "iphone",
+     "apple.join_steps"
+    ],
+    [
+     "ext_tab_moved",
+     "safari-ext-mac",
+     "ext.tab_moved"
+    ],
+    [
+     "rename_peer_offline",
+     "mac",
+     "apple.rename"
+    ],
+    [
+     "lose_only_device",
+     "mac",
+     "apple.backup"
+    ],
+    [
+     "ext_fill_2fa",
+     "safari-ext-mac",
+     "ext.get_many_then_choose"
+    ],
+    [
+     "make_emergency_key",
+     "iphone",
+     "apple.emergency"
+    ],
+    [
+     "create_two_device",
+     "iphone",
+     "apple.join_steps"
+    ]
+   ],
+   "results": {
+    "apple.backup": "pass",
+    "apple.browser_relay": "pass",
+    "apple.decoy_retired": "pass",
+    "apple.emergency": "pass",
+    "apple.join_steps": "pass",
+    "apple.list": "pass",
+    "apple.one_device": "pass",
+    "apple.rename": "pass",
+    "apple.ssh": "pass",
+    "ext.app_missing": "pass",
+    "ext.change_password": "pass",
+    "ext.fill_card": "pass",
+    "ext.get_many_then_choose": "pass",
+    "ext.get_none": "pass",
+    "ext.get_single": "pass",
+    "ext.save_captured": "pass",
+    "ext.shortcut_many_opens_popup": "pass",
+    "ext.tab_moved": "pass"
+   }
+  }
+ ],
+ "manual": {
+  "ext_add_code|safari-ext-mac": {
+   "history": [
+    [
+     "2026-12-19",
+     "fail"
+    ]
+   ],
+   "last": "2026-12-19",
+   "note": "Blocked: Safari extension cannot be enabled on this unsigned Debug build (see ext_install@safari-ext-mac).",
+   "result": "fail"
+  },
+  "ext_install|safari-ext-mac": {
+   "history": [
+    [
+     "2026-12-19",
+     "fail"
+    ]
+   ],
+   "last": "2026-12-19",
+   "note": "Mac Settings > AutoFill shows Safari extension Add steps, but unsigned Debug VultiSafari.appex is not listed in Safari Settings > Extensions, so the extension never finds the app. No Apple development team on this VM.",
+   "result": "fail"
+  },
+  "ext_reset_password|safari-ext-mac": {
+   "history": [
+    [
+     "2026-12-19",
+     "fail"
+    ]
+   ],
+   "last": "2026-12-19",
+   "note": "Blocked: Safari extension cannot be enabled on this unsigned Debug build (see ext_install@safari-ext-mac).",
+   "result": "fail"
+  },
+  "install_no_biometrics|mac": {
+   "history": [
+    [
+     "2026-12-19",
+     "fail"
+    ]
+   ],
+   "last": "2026-12-19",
+   "note": "Could not exercise: this Mac has a login password. First launch showed How Vulti works, then the normal locked/Add vault home; no 'device lock is needed' path was reachable.",
+   "result": "fail"
+  },
+  "restore_retired|iphone": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "note": "Simulator iPhone 18 Pro, ad-hoc signed build. Created one-device vault e2ephone, added example.com/alice while locked, unlocked with picture key, retired the login, restored it; it returned to the list.",
+   "result": "pass"
+  }
+ },
+ "version": 1
+}

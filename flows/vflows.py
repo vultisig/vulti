@@ -485,8 +485,16 @@ def cmd_daily(args):
             return False
         return not any(skip_reason([c], args, argv) for _, _, argv in commands_for({c: None}, args))
 
-    picked, checks, manual, blocked, stuck = D.pick(ledger, today, rng, runnable, args.runs, args.pairs, args.manual)
-    print(f"# daily {today}: {len(picked)} pairs by {len(checks)} checks, {len(manual)} for a person or agent"
+    platforms = args.platform or None
+    if platforms:
+        unknown = [p for p in platforms if p not in PLATFORMS]
+        if unknown:
+            print(f"unknown platform {', '.join(unknown)}; one of {', '.join(PLATFORMS)}")
+            return 2
+    picked, checks, manual, blocked, stuck = D.pick(
+        ledger, today, rng, runnable, args.runs, args.pairs, args.manual, platforms)
+    scope = f" on {', '.join(platforms)}" if platforms else ""
+    print(f"# daily {today}{scope}: {len(picked)} pairs by {len(checks)} checks, {len(manual)} for a person or agent"
           f"{' (simulated)' if args.simulate else ' (dry run)' if args.dry_run else ''}")
     for action_id, plat, c in picked:
         st = D.state_of(ledger, action_id, plat, today)
@@ -679,6 +687,8 @@ def main():
     d.add_argument("--timeout", type=int, default=1800, help="seconds before one check run is a failure")
     d.add_argument("--full-every", type=int, default=7, help="add the whole-harness runs when none ran for this many days (0: only with --allow-full)")
     d.add_argument("--net-every", type=int, default=7, help="the same for checks that need the internet")
+    d.add_argument("--platform", action="append",
+                   help="limit the day to this surface (repeatable: mac, iphone, safari-ext-mac, ...)")
     r = sub.add_parser("record", help="record a device-level walk of one action on one platform")
     r.add_argument("--action", required=True)
     r.add_argument("--platform", required=True)
