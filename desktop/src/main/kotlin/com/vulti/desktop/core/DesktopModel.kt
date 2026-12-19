@@ -174,6 +174,7 @@ class DesktopModel(
     private var join: com.vulti.engine.JoinProgress? = null
     private var keyStorage: String? = null
     private var keyProblem: String? = null
+    private var userCheckProblem: String? = null
     /** The reason of the user check now open (polkit cannot show it, so the window does). */
     private var asking: String? = null
     /** A locked Get is looking up (UiState.getting). */
@@ -398,6 +399,11 @@ class DesktopModel(
             } catch (e: Exception) {
                 null to "This device cannot keep a device key"
             }
+            val checkProblem = try {
+                platform.userCheck.unavailableReason()
+            } catch (e: Exception) {
+                "This computer cannot confirm it is you"
+            }
             val style = GenStyle(prefs.int("generator.words", 3).coerceIn(2, 5),
                 prefs.bool("generator.digits", true), prefs.bool("generator.special", true))
             saveToShared = prefs.bool("saveTo.shared", false)
@@ -405,6 +411,7 @@ class DesktopModel(
                 hasMain = main
                 keyStorage = storage
                 keyProblem = problem
+                userCheckProblem = checkProblem
                 genStyle = style
                 if (!prefs.bool("help.intro")) { prefs.set("help.intro", true); help = Help.INTRO }
                 show(Screen.Home())
@@ -594,6 +601,7 @@ class DesktopModel(
             deviceId = v?.slot?.state?.deviceId,
             keyStorage = keyStorage,
             keyProblem = keyProblem,
+            userCheckProblem = userCheckProblem,
             browsers = browsers,
             canJoinWifi = wifi != null,
             agentAsk = agentAsk,
@@ -810,7 +818,12 @@ class DesktopModel(
      * is followed by exactly one DeviceKey.authorize, by the caller, at once.
      */
     private fun verify(reason: String): Boolean {
-        onMain { asking = reason; publish() }
+        val blocked = try { platform.userCheck.unavailableReason() } catch (e: Exception) { "This computer cannot confirm it is you" }
+        if (blocked != null) {
+            onMain { userCheckProblem = blocked; error = blocked; publish() }
+            return false
+        }
+        onMain { asking = reason; userCheckProblem = null; publish() }
         return try {
             platform.userCheck.verify(reason)
         } catch (e: Exception) {
@@ -3491,6 +3504,10 @@ class DesktopModel(
         val owner = folderOwner
         if (v != null) io.execute { if (vault === v) { owner?.cameToFront(v); refreshAccounts(v) } }
         else io.execute { refreshSharing() }
+        io.execute {
+            val checkProblem = try { platform.userCheck.unavailableReason() } catch (e: Exception) { userCheckProblem }
+            onMain { if (userCheckProblem != checkProblem) { userCheckProblem = checkProblem; publish() } }
+        }
     }
 
     // ------------------------------------------------- generate password

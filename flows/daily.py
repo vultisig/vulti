@@ -40,13 +40,13 @@ HISTORY = 30  # results kept per check / manual pair
 
 def load(path):
     if os.path.exists(path):
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             return json.load(f)
     return {"version": 1, "checks": {}, "manual": {}, "days": []}
 
 def save(path, ledger):
     tmp = path + ".tmp"
-    with open(tmp, "w") as f:
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump(ledger, f, indent=1, sort_keys=True)
     os.replace(tmp, path)
 
@@ -151,11 +151,16 @@ def route(action_id, plat, rng):
 
 # ------------------------------------------------------------------ the day
 
-def pick(ledger, today, rng, runnable, budget_runs, max_pairs, manual_n):
-    """Choose the day's pairs. runnable(check) -> bool (driver ready, cost allowed)."""
+def pick(ledger, today, rng, runnable, budget_runs, max_pairs, manual_n, platform=None):
+    """Choose the day's pairs. runnable(check) -> bool (driver ready, cost allowed).
+
+    platform: if set, only (action, platform) pairs on that platform.
+    """
     rank = {"never": 0, "fail": 1, "pass": 2}
     auto_q, manual_q, blocked, stuck = [], [], [], []
     for action_id, plat in pairs():
+        if platform and plat != platform:
+            continue
         st = state_of(ledger, action_id, plat, today)
         if st["status"] == "blocked":
             blocked.append((action_id, plat))

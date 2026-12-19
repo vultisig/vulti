@@ -132,7 +132,8 @@ object HelpDone {
     var memory: MutableMap<String, Boolean>? = null
     private val done = androidx.compose.runtime.mutableStateMapOf<Help, Boolean>()
 
-    fun isDone(t: Help): Boolean = done[t] ?: (memory?.get(t.name) ?: runCatching { node.getBoolean(t.name, false) }.getOrDefault(false))
+    fun isDone(t: Help): Boolean = done[t] ?: memory?.let { it[t.name] == true }
+        ?: runCatching { node.getBoolean(t.name, false) }.getOrDefault(false)
     fun set(t: Help) {
         done[t] = true
         memory?.let { it[t.name] = true } ?: runCatching { node.putBoolean(t.name, true); node.flush() }

@@ -1,0 +1,827 @@
+{
+ "checks": {
+  "desktop.agent_rotation": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ],
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 1328.9
+  },
+  "desktop.decoy_ui": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ],
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 1328.9
+  },
+  "desktop.dropped_files": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ],
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 1328.9
+  },
+  "desktop.features": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ],
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 1328.9
+  },
+  "desktop.id_scan_ui": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 1328.9
+  },
+  "desktop.long_list": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ],
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 1328.9
+  },
+  "desktop.loopback": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ],
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 1328.9
+  },
+  "desktop.one_device": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ],
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 1328.9
+  },
+  "desktop.pending": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ],
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 1328.9
+  },
+  "desktop.remote_agent": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 1328.9
+  },
+  "desktop.share_code_ui": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ],
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 1328.9
+  },
+  "desktop.two_device": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ],
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 1328.9
+  },
+  "desktop.ui_flow": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ],
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 1328.9
+  },
+  "desktop.wifi_scan_ui": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ],
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 1328.9
+  },
+  "ext.agent_fill": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.8
+  },
+  "ext.app_missing": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.8
+  },
+  "ext.change_password": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.8
+  },
+  "ext.choice_timeout": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.8
+  },
+  "ext.fill_card": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.8
+  },
+  "ext.generate_and_save_new": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.8
+  },
+  "ext.get_many_then_choose": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.8
+  },
+  "ext.get_single": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.8
+  },
+  "ext.http_page": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.8
+  },
+  "ext.save_captured": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.8
+  },
+  "ext.tab_moved": {
+   "history": [
+    [
+     "2026-12-19",
+     "pass"
+    ]
+   ],
+   "last": "2026-12-19",
+   "last_pass": "2026-12-19",
+   "result": "pass",
+   "seconds": 0.8
+  }
+ },
+ "days": [
+  {
+   "date": "2026-12-19",
+   "manual": [
+    [
+     "install_no_biometrics",
+     "iphone"
+    ],
+    [
+     "install_no_biometrics",
+     "mac"
+    ],
+    [
+     "add_file",
+     "android"
+    ],
+    [
+     "ext_install",
+     "android-browser"
+    ],
+    [
+     "import_bad_file",
+     "linux"
+    ]
+   ],
+   "pairs": [
+    [
+     "agent_rotate",
+     "windows",
+     "desktop.agent_rotation"
+    ],
+    [
+     "ext_http_page",
+     "safari-ext-mac",
+     "ext.http_page"
+    ],
+    [
+     "add_login",
+     "linux",
+     "desktop.ui_flow"
+    ],
+    [
+     "unlock_qr",
+     "windows",
+     "desktop.one_device"
+    ],
+    [
+     "agent_allow",
+     "windows",
+     "desktop.agent_rotation"
+    ],
+    [
+     "edit_login",
+     "linux",
+     "desktop.features"
+    ],
+    [
+     "unlock_picture_key",
+     "linux",
+     "desktop.one_device"
+    ],
+    [
+     "ext_save_new",
+     "chrome-ext",
+     "ext.save_captured"
+    ],
+    [
+     "ext_fill_2fa",
+     "safari-ext-mac",
+     "ext.get_many_then_choose"
+    ],
+    [
+     "decoy_from_retired",
+     "windows",
+     "desktop.decoy_ui"
+    ],
+    [
+     "agent_rotation_refused",
+     "linux",
+     "desktop.agent_rotation"
+    ],
+    [
+     "ext_generate",
+     "chrome-ext",
+     "ext.generate_and_save_new"
+    ],
+    [
+     "join_vault",
+     "windows",
+     "desktop.loopback"
+    ],
+    [
+     "locked_add",
+     "windows",
+     "desktop.pending"
+    ],
+    [
+     "agent_rotate",
+     "chrome-ext",
+     "ext.agent_fill"
+    ],
+    [
+     "add_file",
+     "linux",
+     "desktop.dropped_files"
+    ],
+    [
+     "unlock_merges_pending",
+     "linux",
+     "desktop.pending"
+    ],
+    [
+     "share_with_member",
+     "windows",
+     "desktop.share_code_ui"
+    ],
+    [
+     "ext_app_missing",
+     "safari-ext-mac",
+     "ext.app_missing"
+    ],
+    [
+     "ext_fill_card",
+     "chrome-ext",
+     "ext.fill_card"
+    ],
+    [
+     "create_two_device",
+     "windows",
+     "desktop.two_device"
+    ],
+    [
+     "unlock_pair",
+     "windows",
+     "desktop.two_device"
+    ],
+    [
+     "ext_tab_moved",
+     "safari-ext-mac",
+     "ext.tab_moved"
+    ],
+    [
+     "unlock_decoy",
+     "linux",
+     "desktop.decoy_ui"
+    ],
+    [
+     "ext_fill_choose",
+     "safari-ext-mac",
+     "ext.get_many_then_choose"
+    ],
+    [
+     "ext_fill_card",
+     "safari-ext-mac",
+     "ext.fill_card"
+    ],
+    [
+     "ext_change_password",
+     "chrome-ext",
+     "ext.change_password"
+    ],
+    [
+     "ext_choice_slow",
+     "chrome-ext",
+     "ext.choice_timeout"
+    ],
+    [
+     "create_one_device",
+     "linux",
+     "desktop.one_device"
+    ],
+    [
+     "add_wifi",
+     "windows",
+     "desktop.wifi_scan_ui"
+    ],
+    [
+     "unlock_decoy",
+     "windows",
+     "desktop.decoy_ui"
+    ],
+    [
+     "ext_fill_card_locked",
+     "safari-ext-mac",
+     "ext.fill_card"
+    ],
+    [
+     "create_three_device",
+     "windows",
+     "desktop.loopback"
+    ],
+    [
+     "lock",
+     "windows",
+     "desktop.ui_flow"
+    ],
+    [
+     "ext_fill_one",
+     "safari-ext-mac",
+     "ext.get_single"
+    ],
+    [
+     "create_one_device",
+     "windows",
+     "desktop.one_device"
+    ],
+    [
+     "ext_choice_slow",
+     "safari-ext-mac",
+     "ext.choice_timeout"
+    ],
+    [
+     "locked_get",
+     "windows",
+     "desktop.features"
+    ],
+    [
+     "search_list",
+     "linux",
+     "desktop.long_list"
+    ],
+    [
+     "ext_fill_2fa",
+     "chrome-ext",
+     "ext.get_many_then_choose"
+    ]
+   ],
+   "results": {
+    "desktop.agent_rotation": "pass",
+    "desktop.decoy_ui": "pass",
+    "desktop.dropped_files": "pass",
+    "desktop.features": "pass",
+    "desktop.long_list": "pass",
+    "desktop.loopback": "pass",
+    "desktop.one_device": "pass",
+    "desktop.pending": "pass",
+    "desktop.share_code_ui": "pass",
+    "desktop.two_device": "pass",
+    "desktop.ui_flow": "pass",
+    "desktop.wifi_scan_ui": "pass",
+    "ext.agent_fill": "pass",
+    "ext.app_missing": "pass",
+    "ext.change_password": "pass",
+    "ext.choice_timeout": "pass",
+    "ext.fill_card": "pass",
+    "ext.generate_and_save_new": "pass",
+    "ext.get_many_then_choose": "pass",
+    "ext.get_single": "pass",
+    "ext.http_page": "pass",
+    "ext.save_captured": "pass",
+    "ext.tab_moved": "pass"
+   }
+  },
+  {
+   "date": "2026-12-19",
+   "manual": [
+    [
+     "create_cancel_auth",
+     "windows"
+    ],
+    [
+     "unlock_cancel_auth",
+     "windows"
+    ],
+    [
+     "add_file_too_big",
+     "windows"
+    ],
+    [
+     "add_second_vault",
+     "windows"
+    ],
+    [
+     "health_review",
+     "windows"
+    ]
+   ],
+   "pairs": [
+    [
+     "add_id_scan",
+     "windows",
+     "desktop.id_scan_ui"
+    ],
+    [
+     "agent_allow",
+     "windows",
+     "desktop.remote_agent"
+    ],
+    [
+     "join_vault",
+     "windows",
+     "desktop.loopback"
+    ],
+    [
+     "lock",
+     "windows",
+     "desktop.ui_flow"
+    ],
+    [
+     "share_wrong_code",
+     "windows",
+     "desktop.share_code_ui"
+    ],
+    [
+     "add_wifi",
+     "windows",
+     "desktop.wifi_scan_ui"
+    ],
+    [
+     "add_login",
+     "windows",
+     "desktop.ui_flow"
+    ],
+    [
+     "search_list",
+     "windows",
+     "desktop.long_list"
+    ],
+    [
+     "create_one_device",
+     "windows",
+     "desktop.one_device"
+    ],
+    [
+     "agent_rotation_refused",
+     "windows",
+     "desktop.agent_rotation"
+    ],
+    [
+     "decoy_from_retired",
+     "windows",
+     "desktop.decoy_ui"
+    ],
+    [
+     "unlock_decoy",
+     "windows",
+     "desktop.decoy_ui"
+    ],
+    [
+     "locked_get",
+     "windows",
+     "desktop.features"
+    ],
+    [
+     "unlock_qr",
+     "windows",
+     "desktop.one_device"
+    ],
+    [
+     "unlock_merges_pending",
+     "windows",
+     "desktop.pending"
+    ],
+    [
+     "unlock_pair",
+     "windows",
+     "desktop.two_device"
+    ],
+    [
+     "edit_login",
+     "windows",
+     "desktop.features"
+    ],
+    [
+     "share_with_member",
+     "windows",
+     "desktop.share_code_ui"
+    ],
+    [
+     "locked_add",
+     "windows",
+     "desktop.pending"
+    ],
+    [
+     "create_two_device",
+     "windows",
+     "desktop.two_device"
+    ],
+    [
+     "unlock_picture_key",
+     "windows",
+     "desktop.one_device"
+    ],
+    [
+     "create_three_device",
+     "windows",
+     "desktop.loopback"
+    ],
+    [
+     "add_file",
+     "windows",
+     "desktop.dropped_files"
+    ],
+    [
+     "agent_rotate",
+     "windows",
+     "desktop.agent_rotation"
+    ]
+   ],
+   "results": {
+    "desktop.agent_rotation": "pass",
+    "desktop.decoy_ui": "pass",
+    "desktop.dropped_files": "pass",
+    "desktop.features": "pass",
+    "desktop.id_scan_ui": "pass",
+    "desktop.long_list": "pass",
+    "desktop.loopback": "pass",
+    "desktop.one_device": "pass",
+    "desktop.pending": "pass",
+    "desktop.remote_agent": "pass",
+    "desktop.share_code_ui": "pass",
+    "desktop.two_device": "pass",
+    "desktop.ui_flow": "pass",
+    "desktop.wifi_scan_ui": "pass"
+   }
+  }
+ ],
+ "manual": {
+  "add_file_too_big|windows": {
+   "history": [
+    [
+     "2026-12-19",
+     "fail"
+    ]
+   ],
+   "last": "2026-12-19",
+   "note": "Vault cannot be unlocked without Windows Hello on this Server VM; Add file stays disabled while locked.",
+   "result": "fail"
+  },
+  "add_second_vault|windows": {
+   "history": [
+    [
+     "2026-12-19",
+     "fail"
+    ]
+   ],
+   "last": "2026-12-19",
+   "note": "Vault cannot be created or unlocked without Windows Hello on this Server VM.",
+   "result": "fail"
+  },
+  "create_cancel_auth|windows": {
+   "history": [
+    [
+     "2026-12-19",
+     "fail"
+    ]
+   ],
+   "last": "2026-12-19",
+   "note": "Windows Server 2022 has no Windows Hello PIN. Unlock never reached Create; after the fix the app shows Set up a Windows Hello PIN.",
+   "result": "fail"
+  },
+  "health_review|windows": {
+   "history": [
+    [
+     "2026-12-19",
+     "fail"
+    ]
+   ],
+   "last": "2026-12-19",
+   "note": "Vault cannot be created or unlocked without Windows Hello on this Server VM, so Password health is unreachable.",
+   "result": "fail"
+  },
+  "unlock_cancel_auth|windows": {
+   "history": [
+    [
+     "2026-12-19",
+     "fail"
+    ]
+   ],
+   "last": "2026-12-19",
+   "note": "Cannot create a vault: Windows Hello is unavailable on this Server VM, so there is no Hello prompt to cancel.",
+   "result": "fail"
+  }
+ },
+ "version": 1
+}

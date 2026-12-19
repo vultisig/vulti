@@ -44,6 +44,13 @@ interface UserCheck {
     fun verify(reason: String): Boolean
 
     /**
+     * Why the system cannot ask, as a sentence the UI shows. Null when
+     * [available] is true. Windows: set up a Windows Hello PIN.
+     */
+    fun unavailableReason(): String? =
+        if (available()) null else "This computer cannot confirm it is you"
+
+    /**
      * The app's main window, so the system dialog opens in front of it and
      * belongs to it (Windows Hello needs the HWND). The UI calls it once the
      * window exists. Default: ignored.

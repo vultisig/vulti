@@ -689,6 +689,8 @@ data class UiState(
     val keyStorage: String? = null,
     /** Why this computer cannot keep a device key; shown on the locked home instead of Get. Null: it can. */
     val keyProblem: String? = null,
+    /** Why this computer cannot ask Windows Hello / the account password / polkit. Null: it can. */
+    val userCheckProblem: String? = null,
     /** Browsers the extension host was registered with. */
     val browsers: List<BrowserRow> = emptyList(),
     /** An agent asks which logins it may change (SPEC.md 6.22): the access sheet, over any screen. */
