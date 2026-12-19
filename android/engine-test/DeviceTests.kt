@@ -754,6 +754,9 @@ fun emergencyTest(net: LocalNet) {
     run {
         val r = recoverFromPicture(b, jpegOf(image, 0.7f))
         check(r.vault.entry(kept.id)?.password == "s3cret", "picture: a JPEG copy at quality 0.7 opens it too")
+        // As another device gets and saves a picture made here: a JPEG at quality 0.9.
+        check(recoverFromPicture(b, jpegOf(image, 0.9f)).vault.entry(kept.id)?.password == "s3cret",
+            "picture: as sent to the other devices and saved there (a JPEG at 0.9), it opens the vault")
         r.vault.lock()
         val s = recoverFromPicture(c, jpegOf(hiddenImage(picture, scale = 0.45), 0.6f))
         check(s.vault.entry(kept.id) != null, "picture: and a JPEG copy at 45% size")

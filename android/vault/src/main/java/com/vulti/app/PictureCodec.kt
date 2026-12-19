@@ -28,6 +28,18 @@ object PictureCodec {
         ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
 
     /**
+     * What a picture made here is sent to the other devices as
+     * (APP-PROTOCOL.md "The picture on every device"): a JPEG at quality 90,
+     * a fifth of the PNG or less, which holds the key as well. No EXIF.
+     */
+    fun jpeg(bmp: Bitmap): ByteArray =
+        ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
+
+    /** [bytes] begin as a PNG file does. */
+    fun isPng(bytes: ByteArray): Boolean =
+        bytes.size > 8 && bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() && bytes[2] == 0x4e.toByte() && bytes[3] == 0x47.toByte()
+
+    /**
      * Any image file's pixels as opaque sRGB RGBA, upright (EXIF
      * orientation applied), at most 4096 pixels on the long side. Null if
      * it is not an image.

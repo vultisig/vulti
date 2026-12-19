@@ -159,6 +159,30 @@ object EmergencyImages {
     /** Chunks a saved key may carry: the image and its colour, nothing else (no text, time or software tag). */
     private val KEEP = setOf("IHDR", "PLTE", "IDAT", "IEND", "sRGB", "iCCP", "gAMA", "cHRM")
 
+    /**
+     * What a picture made here is sent to the other devices as
+     * (APP-PROTOCOL.md "The picture on every device"): a JPEG at quality 90,
+     * a fifth of the PNG or less, which holds the key as well.
+     */
+    fun jpeg(img: BufferedImage): ByteArray {
+        val writer = ImageIO.getImageWritersByFormatName("jpeg").next()
+        val params = writer.defaultWriteParam.apply {
+            compressionMode = javax.imageio.ImageWriteParam.MODE_EXPLICIT
+            compressionQuality = 0.9f
+        }
+        val out = ByteArrayOutputStream()
+        ImageIO.createImageOutputStream(out).use { ios ->
+            writer.output = ios
+            writer.write(null, javax.imageio.IIOImage(img, null, null), params)
+        }
+        writer.dispose()
+        return out.toByteArray()
+    }
+
+    /** [bytes] begin as a PNG file does. */
+    fun isPng(bytes: ByteArray): Boolean =
+        bytes.size > 8 && bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() && bytes[2] == 0x4e.toByte() && bytes[3] == 0x47.toByte()
+
     /** [img] as a PNG holding only [KEEP] chunks. */
     fun png(img: BufferedImage): ByteArray {
         val raw = ByteArrayOutputStream().also { ImageIO.write(img, "png", it) }.toByteArray()

@@ -1265,8 +1265,11 @@ on to every other guest.
 - `{"t":"picture","by":"<device name>","n":<1,2,...>,"seq":<0,1,2,...>,"last":<bool>,"data":"<b64 piece>"}`:
   the finished picture, sent by the device that made it right after its
   `picture_made`, and again each time it makes another (**Choose another
-  picture**: `n` + 1). The PNG (as "The picture" below writes it, the
-  same bytes Save to Files would) is cut into pieces of at most 262144
+  picture**: `n` + 1). It goes as a JPEG at quality 0.9 (a fifth of the
+  PNG or less, so far quicker over relayed links; the key survives it, as
+  it survives any such copy, and the receiver checks it does); a receiver
+  saves it as it came, a JPEG (`Picture.jpg` / `picture.jpg`), and the
+  maker its lossless PNG. An older sender's PNG is saved as a PNG. The file is cut into pieces of at most 262144
   bytes, sent in `seq` order with `last` on the final one; the pieces of
   one `n` are never mixed with another's. The host passes each piece on
   to every other guest as it comes, as for `picture_made`. Other messages

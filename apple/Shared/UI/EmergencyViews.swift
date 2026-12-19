@@ -137,8 +137,9 @@ struct Warning: View {
     }
 }
 
-/// The picture as a PNG file for the share sheet (Save Image, Save to
-/// Files, Print): the bytes as made, no metadata.
+/// The picture as a file for the share sheet (Save Image, Save to Files,
+/// Print): the bytes as made, no metadata. A PNG; a picture another device
+/// sent is a JPEG, as it came.
 struct PicturePNG: Transferable {
     let data: Data
     var name = "Picture.png"
@@ -146,8 +147,15 @@ struct PicturePNG: Transferable {
         DataRepresentation(exportedContentType: .png) { $0.data }
             // The system adds ".png" for the type: name it without, or it drops as "Picture.png.png".
             .suggestedFileName { ($0.name as NSString).deletingPathExtension }
+            .exportingCondition { PictureCodec.isPNG($0.data) }
+        DataRepresentation(exportedContentType: .jpeg) { $0.data }
+            .suggestedFileName { ($0.name as NSString).deletingPathExtension }
+            .exportingCondition { !PictureCodec.isPNG($0.data) }
     }
 }
+
+/// The file name for the key picture `data`: "Picture.png", or "Picture.jpg" for a JPEG another device sent.
+func pictureFileName(_ data: Data) -> String { PictureCodec.isPNG(data) ? "Picture.png" : "Picture.jpg" }
 
 extension View {
     /// `keyDraggable` when the PNG was made.
@@ -176,7 +184,8 @@ struct SaveKeyFileButton: View {
     var body: some View {
         Button { saving = true } label: { Label("Save to Files", systemImage: "folder") }
             .buttonStyle(KeyActionStyle())
-            .fileExporter(isPresented: $saving, document: ExportedFile(data: png), contentType: .png, defaultFilename: name) { _ in }
+            .fileExporter(isPresented: $saving, document: ExportedFile(data: png),
+                          contentType: PictureCodec.isPNG(png) ? .png : .jpeg, defaultFilename: name) { _ in }
     }
 }
 
@@ -229,7 +238,7 @@ struct EmergencyPictureScreen: View {
                         .aspectRatio(contentMode: .fit)
                         .frame(maxWidth: KeyArt.side * 1.4, maxHeight: KeyArt.side)
                         .clipShape(RoundedRectangle(cornerRadius: 8))
-                        .keyDraggable(picture.png, name: "Picture.png", preview: Image(decorative: picture.image, scale: 1))
+                        .keyDraggable(picture.png, name: pictureFileName(picture.png), preview: Image(decorative: picture.image, scale: 1))
                         .fullScreenOnTap(Image(decorative: picture.image, scale: 1).resizable().interpolation(.high))
                         .overlay(alignment: .bottomTrailing) {
                             // The same key, in another picture (while it is held here).
@@ -255,7 +264,7 @@ struct EmergencyPictureScreen: View {
                             Label("Save image", systemImage: "square.and.arrow.down")
                         }
                         .buttonStyle(KeyActionStyle())
-                        SaveKeyFileButton(png: picture.png, name: "Picture.png")
+                        SaveKeyFileButton(png: picture.png, name: pictureFileName(picture.png))
                     }
                     if model.oneStep != .picture && model.keyWaiting {
                         // Not every device has the picture yet: no way on, which would cut it off.

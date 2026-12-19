@@ -27,6 +27,23 @@ enum PictureCodec {
         return stripped(out as Data)
     }
 
+    /// What a picture made here is sent to the other devices as
+    /// (APP-PROTOCOL.md "The picture on every device"): a JPEG at quality
+    /// 0.9, a fifth of the PNG or less, which holds the key as well. No
+    /// metadata is added.
+    static func jpeg(_ image: CGImage) -> Data? {
+        let out = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(out, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(dest, image, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        return out as Data
+    }
+
+    /// `data` begins as a PNG file does.
+    static func isPNG(_ data: Data) -> Bool {
+        data.count > 8 && data.prefix(4) == Data([0x89, 0x50, 0x4E, 0x47])
+    }
+
     /// The chunks a PNG of the picture keeps: the image and its colour.
     /// ImageIO adds an `eXIf` chunk on its own; that and any text, time or
     /// other ancillary chunk is dropped.

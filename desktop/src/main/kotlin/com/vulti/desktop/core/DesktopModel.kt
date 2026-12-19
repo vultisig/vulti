@@ -1572,9 +1572,11 @@ class DesktopModel(
                     val m = key.hide(px.rgba, px.width.toUInt(), px.height.toUInt())
                     // The first picture made here: the other devices are told (a failed send is ignored).
                     if (link != null && sent.compareAndSet(false, true)) try { link.pictureMade(by) } catch (_: Exception) {}
-                    // Its file, as Save to Files writes it: each picture made here goes, whole, to the other devices (n = 1, 2, ...).
-                    val png = EmergencyImages.png(EmergencyImages.image(m.rgba, m.width.toInt(), m.height.toInt()))
-                    if (link != null) try { link.sendPicture(by, png) } catch (_: Exception) {}
+                    // Its file, as Save to Files writes it; each picture made here goes, whole, to the other
+                    // devices as a JPEG, a fifth of the size (n = 1, 2, ...).
+                    val img = EmergencyImages.image(m.rgba, m.width.toInt(), m.height.toInt())
+                    val png = EmergencyImages.png(img)
+                    if (link != null) try { link.sendPicture(by, EmergencyImages.jpeg(img)) } catch (_: Exception) {}
                     Screen.KeyShown(null, m.rgba, m.width.toInt(), m.height.toInt(), check = s.check || exportCheck, png = png)
                 }
             } catch (e: VultiException.Other) {

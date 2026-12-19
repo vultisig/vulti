@@ -1747,8 +1747,8 @@ class Controller private constructor(context: Context) {
                 val px = pixels() ?: throw IllegalArgumentException("not a picture")
                 val m = Emergency.hide(key, px.rgba, px.width, px.height)
                 val bmp = com.vulti.app.PictureCodec.bitmap(m.rgba, m.width.toInt(), m.height.toInt())
-                // Its file, as Save to Files writes it: what the other devices are sent.
-                bmp to com.vulti.app.PictureCodec.png(bmp)
+                // Its file, as Save to Files writes it; and the JPEG the other devices are sent (a fifth of the size).
+                Triple(bmp, com.vulti.app.PictureCodec.png(bmp), com.vulti.app.PictureCodec.jpeg(bmp))
             } catch (e: com.vulti.engine.PictureCantHoldException) {
                 Emergency.PICTURE_CANT_HOLD
             } catch (e: IllegalArgumentException) {
@@ -1758,11 +1758,11 @@ class Controller private constructor(context: Context) {
                 Emergency.PICTURE_CANT_HOLD
             }
             onMain {
-                val made = result as? Pair<*, *>
+                val made = result as? Triple<*, *, *>
                 // The first picture made here tells the other devices ("picture_made"); each picture made here
-                // goes to them, whole, right after (n = 1, 2, ...).
+                // goes to them, whole, as a JPEG, right after (n = 1, 2, ...).
                 link?.hidden(made != null)
-                if (made != null) link?.sendPicture(made.second as ByteArray)
+                if (made != null) link?.sendPicture(made.third as ByteArray)
                 if (screen !== hiding) return@onMain
                 if (made != null) {
                     // An export guest of a two-device vault: its run now ends with the check.
@@ -1884,7 +1884,7 @@ class Controller private constructor(context: Context) {
         val s = screen
         if (s !is Screen.EmergencyKeyCode && s !is Screen.KeyPicture) return
         io.execute {
-            val saved = try { saveToGallery(keyImagePng(s), keyImageName(s)) } catch (e: Exception) { false }
+            val saved = try { keyImagePng(s).let { saveToGallery(it, keyImageName(s, it)) } } catch (e: Exception) { false }
             onMain {
                 android.widget.Toast.makeText(app, if (saved) "Saved to your gallery" else "Couldn't save to your gallery",
                     android.widget.Toast.LENGTH_SHORT).show()
@@ -1892,12 +1892,12 @@ class Controller private constructor(context: Context) {
         }
     }
 
-    /** A PNG into the shared Pictures folder (no permission needed from Android 10). */
+    /** A PNG (or a picture another device sent, a JPEG) into the shared Pictures folder (no permission needed from Android 10). */
     private fun saveToGallery(png: ByteArray, name: String): Boolean {
         val resolver = app.contentResolver
         val values = android.content.ContentValues().apply {
             put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name)
-            put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
+            put(android.provider.MediaStore.Images.Media.MIME_TYPE, keyImageType(png))
             put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, android.os.Environment.DIRECTORY_PICTURES)
             put(android.provider.MediaStore.Images.Media.IS_PENDING, 1)
         }
@@ -1933,7 +1933,7 @@ class Controller private constructor(context: Context) {
                 if (png == null || screen !== s) return@onMain
                 keyPng = png
                 inSystemDialog = true
-                if (!u.exportFile(keyImageName(s), "image/png")) { inSystemDialog = false; keyPng = null }
+                if (!u.exportFile(keyImageName(s, png), keyImageType(png))) { inSystemDialog = false; keyPng = null }
             }
         }
     }
@@ -1945,7 +1945,10 @@ class Controller private constructor(context: Context) {
         return com.vulti.app.PictureCodec.png(bmp)
     }
 
-    private fun keyImageName(s: Screen) = if (s is Screen.KeyPicture) "picture.png" else "emergency-key.png"
+    /** A picture another device sent is saved as it came, a JPEG ("picture.jpg"); one made here as its PNG. */
+    private fun keyImageName(s: Screen, bytes: ByteArray) =
+        if (s !is Screen.KeyPicture) "emergency-key.png" else if (com.vulti.app.PictureCodec.isPng(bytes)) "picture.png" else "picture.jpg"
+    private fun keyImageType(bytes: ByteArray) = if (com.vulti.app.PictureCodec.isPng(bytes)) "image/png" else "image/jpeg"
 
     /** A key PNG waiting for Save to Files, and a share copy older builds left in the cache. */
     private fun dropKeyImage() {

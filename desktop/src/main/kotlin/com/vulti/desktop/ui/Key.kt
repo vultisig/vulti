@@ -214,7 +214,13 @@ fun KeyShownScreen(s: Screen.KeyShown, a: DesktopActions, step: com.vulti.deskto
     // The saves beside each other under the key, then the one way on.
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Small("Save to Files", {
-            env.saveFile("Save emergency key", if (s.picture != null) "picture.png" else "emergency-key.png")?.let(a::saveKeyImage)
+            // A picture another device sent is saved as it came, a JPEG.
+            val name = when {
+                s.picture == null -> "emergency-key.png"
+                s.png?.let { com.vulti.desktop.core.EmergencyImages.isPng(it) } == false -> "picture.jpg"
+                else -> "picture.png"
+            }
+            env.saveFile("Save emergency key", name)?.let(a::saveKeyImage)
         })
         if (s.picture != null && s.another && s.madeOn == null) Small("Choose another picture", { a.chooseAnotherPicture() })
     }

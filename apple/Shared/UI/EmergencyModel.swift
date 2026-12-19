@@ -263,7 +263,9 @@ extension AppModel {
                 let picture = try await KeyPicture.hide(key, rgba: rgba, width: width, height: height)
                 // The first picture made here tells the other devices; each
                 // picture made here is sent to them, as Save to Files writes it.
-                let counts = link?.endHiding(made: true, png: picture.png) ?? true
+                // Sent as a JPEG, a fifth of the size; the other devices keep a PNG of it.
+                let sent = link == nil ? nil : await Task.detached(priority: .userInitiated) { PictureCodec.jpeg(picture.image) }.value
+                let counts = link?.endHiding(made: true, png: sent ?? picture.png) ?? true
                 guard counts, id == self.flow, self.screen == .emergencyPicture, self.pictureToHide === key else { return }
                 self.keyPicture = picture
                 // A two-device export's guest: made here, its run ends with the check.
