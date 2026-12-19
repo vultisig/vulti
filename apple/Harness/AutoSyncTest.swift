@@ -133,6 +133,56 @@ enum AutoSyncTest {
     /// A member asking for a code (SPEC.md 6.30), in memory: an unlocked
     /// owner device gives it, or declines; the limits; the answer leaving
     /// the other devices; `next` near a period's end.
+    /// A member's ask passed on (`code_ask_fwd`): the member reaches only
+    /// device 1; device 2 shows the ask at once, device 3 (away) when it
+    /// comes back, and its Send code reaches the member through device 1.
+    static func passedOn() async throws {
+        print("-- a member's ask passed on to the owner's other devices")
+        let code = try totpFromSecret(secret: "JBSWY3DPEHPK3PXP", issuer: "Otp", account: "otto")
+        let net = CodeNet([1, 2, 3])
+        let shared: @Sendable (String, String) -> Bool = { h, u in h == "ask.example" && u == "otto" }
+        for id in [UInt8(1), 2, 3] { net.asks[id]!.allowForwarded(shared) }
+        net.set(3, up: false)
+        let member = CodeAsks(pieces: CodePieces())
+        let to1 = AskPipe(member: member, owner: net.asks[1]!, allowed: shared)
+        let id = member.ask(host: "ask.example", username: "otto")
+        let fwd = net.sent.first { $0["t"] as? String == "code_ask_fwd" }
+        check(fwd?["id"] as? String == id && fwd?["host"] as? String == "ask.example" && fwd?["username"] as? String == "otto"
+              && fwd?["member"] as? String == "Mia" && ((fwd?["left"] as? NSNumber)?.intValue ?? 0) > 100,
+              "passed on: device 1 sends code_ask_fwd {id, host, username, member, left}")
+        check(net.asks[2]!.asks().map(\.id) == [id] && net.asks[2]!.asks()[0].member == "Mia" && net.asks[3]!.asks().isEmpty,
+              "passed on: device 2 shows \"Mia asks for the 2FA code\"; device 3, away, not yet")
+        net.set(3, up: true)
+        net.open(1, 3)
+        check(net.asks[3]!.asks().map(\.id) == [id], "passed on: device 3 shows it when it next connects")
+        let now = Date()
+        check(net.asks[3]!.give(id, totp: code, now: now), "passed on: Send code on device 3")
+        let want = try totpCode(totp: code, unixSeconds: UInt64(now.timeIntervalSince1970))
+        check(member.status(id)?.state == .given && member.status(id)?.code == want.code && to1.sent("code_give").count == 1,
+              "passed on: the code reaches the member through device 1, which holds its session")
+        check(net.asks[1]!.asks().isEmpty && net.asks[2]!.asks().isEmpty, "passed on: and the ask leaves every device")
+        // Passed on again once answered: nothing.
+        net.open(1, 2)
+        check(net.asks[2]!.asks().isEmpty, "passed on: an answered ask is not passed on again")
+
+        // The member gives up (or another device answered it): code_ask_end leaves the passed-on copies too.
+        let id2 = member.ask(host: "ask.example", username: "otto")
+        check(net.asks[2]!.asks().map(\.id) == [id2], "passed on: a second ask, on device 2")
+        net.asks[1]!.ownerReceived(["t": "code_ask_end", "id": id2], session: to1.ownerToken, member: "member-1", name: "Mia", allowed: shared)
+        check(net.asks[2]!.asks().isEmpty && net.asks[3]!.asks().isEmpty, "passed on: ended by the member, it leaves the other devices")
+
+        // A device that does not share that login with a code ignores it.
+        let strict = CodeNet([1, 2])
+        strict.asks[1]!.allowForwarded(shared)
+        strict.asks[2]!.allowForwarded { _, _ in false }
+        let m2 = CodeAsks(pieces: CodePieces())
+        let p2 = AskPipe(member: m2, owner: strict.asks[1]!, allowed: shared)
+        _ = m2.ask(host: "ask.example", username: "otto")
+        check(strict.asks[1]!.asks().count == 1 && strict.asks[2]!.asks().isEmpty,
+              "passed on: a device that does not list the login as shared with a code shows nothing")
+        to1.close(); p2.close()
+    }
+
     static func asks() async throws {
         print("-- a member asking for a code")
         let code = try totpFromSecret(secret: "JBSWY3DPEHPK3PXP", issuer: "Otp", account: "otto")
@@ -174,7 +224,7 @@ enum AutoSyncTest {
               "give: code_give {id, code, until, period}, never the secret")
         check(st?.state == .given && st?.code == want.code && (st?.remaining ?? 0) > 0, "give: the member has the code and its seconds left")
         check(given.value == ["1 ask.example Mia"], "give: the device that made the code records code_given (site, member)")
-        let done = net.sent.first { $0["t"] as? String == "code_ask_done" }
+        let done = net.sent.first { $0["t"] as? String == "code_ask_done" && $0["code"] != nil }
         check(done?["id"] as? String == id && done?["code"] as? String == want.code, "give: code_ask_done goes to the vault's other devices")
         check(net.asks[1]!.asks().isEmpty && net.asks[2]!.asks().isEmpty, "give: answered on one device, the ask leaves the others")
         check(to2.sent("code_ask_end").first?["id"] as? String == id, "give: the member sends code_ask_end on its other owner session")
@@ -324,6 +374,7 @@ enum AutoSyncTest {
     /// extension's handoff through the shared container.
     static func codes() async throws {
         try await asks()
+        try await passedOn()
         print("-- automatic sync: code pieces")
         var t = try totpFromSecret(secret: "JBSWY3DPEHPK3PXP", issuer: "Otp", account: "otto")
         t.piece = 3

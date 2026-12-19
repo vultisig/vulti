@@ -2138,7 +2138,7 @@ final class AutoSyncGuest: @unchecked Sendable {
             if await records.handle(m) { return true }
             if await boxes.handle(m) { return true }
             switch m.t {
-            case "code_piece", "code_piece_ack", "code_ask_done", "ssh_ask", "ssh_signed", "ssh_declined", "ssh_done":
+            case "code_piece", "code_piece_ack", "code_ask_done", "code_ask_fwd", "ssh_ask", "ssh_signed", "ssh_declined", "ssh_done":
                 CodePieces.shared.handle(m) { session.send($0) }
                 return true
             case "sync_none":
@@ -2534,6 +2534,7 @@ final class CodePieces: @unchecked Sendable {
     private let lock = NSLock()
     private var askPieceHandler: (@Sendable (Piece, AskRef) -> Void)?
     private var askDoneHandler: (@Sendable (JSON) -> Void)?
+    private var askFwdHandler: (@Sendable (JSON) -> Void)?
     private struct Peer {
         let send: @Sendable (JSON) -> Void
         let isOpen: @Sendable () -> Bool
@@ -2566,8 +2567,9 @@ final class CodePieces: @unchecked Sendable {
 
     /// A piece sent for a member's ask, and `code_ask_done` from another
     /// device of the vault (`CodeAsks`).
-    func onAsk(piece: @escaping @Sendable (Piece, AskRef) -> Void, done: @escaping @Sendable (JSON) -> Void) {
-        lock.withLock { askPieceHandler = piece; askDoneHandler = done }
+    func onAsk(piece: @escaping @Sendable (Piece, AskRef) -> Void, done: @escaping @Sendable (JSON) -> Void,
+               forwarded: @escaping @Sendable (JSON) -> Void = { _ in }) {
+        lock.withLock { askPieceHandler = piece; askDoneHandler = done; askFwdHandler = forwarded }
     }
 
     /// Every message of this relay that came over a session or link between
@@ -2579,6 +2581,7 @@ final class CodePieces: @unchecked Sendable {
         case "code_piece": received(m, reply: reply)
         case "code_piece_ack": acked(m)
         case "code_ask_done": lock.withLock { askDoneHandler }?(m)
+        case "code_ask_fwd": lock.withLock { askFwdHandler }?(m)
         // An SSH key two devices sign with (SPEC.md 6.31): the same sessions.
         default: return SshAsks.shared.handle(m)
         }
@@ -2598,8 +2601,33 @@ final class CodePieces: @unchecked Sendable {
     /// somewhere (`CodeAsks.lifetime`), so a device that was in the
     /// background or away closes the ask when Vulti opens there.
     func broadcastDone(_ m: JSON, id: String) {
-        lock.withLock { askDone[id] = (m, Date()) }
+        lock.withLock { askDone[id] = (m, Date()); askFwd[id] = nil }
         broadcast(m)
+    }
+
+    /// A member's ask this device took, passed on (`code_ask_fwd`): on
+    /// every session open now, and again on each that opens until it is
+    /// answered (`broadcastDone`) or runs out, so whichever device of the
+    /// owner's is picked up next shows it. `left`: seconds it has left.
+    func broadcastAsk(_ m: JSON, id: String) {
+        let ok: Bool = lock.withLock {
+            guard askDone[id] == nil else { return false }
+            askFwd[id] = (m, Date())
+            return true
+        }
+        if ok { broadcast(Self.withLeft(m, at: Date())) }
+    }
+
+    /// Member asks passed on from here, by ask id (`broadcastAsk`).
+    private var askFwd: [String: (m: JSON, at: Date)] = [:]
+
+    /// `m` with the seconds its ask has left, counted from `at` (when this
+    /// device passed it on, with the `left` it had then).
+    private static func withLeft(_ m: JSON, at: Date) -> JSON {
+        var j = m
+        let left = ((m["left"] as? NSNumber)?.doubleValue ?? CodeAsks.lifetime) - Date().timeIntervalSince(at)
+        j["left"] = max(0, Int(left))
+        return j
     }
 
     /// `code_ask_done` messages sent from here, by ask id, sent again on
@@ -2635,7 +2663,8 @@ final class CodePieces: @unchecked Sendable {
         let (peer, waiting): (Peer?, [JSON]) = lock.withLock {
             dropOld(Date())
             let done = askDone.values.sorted { $0.at < $1.at }.map(\.m)
-            return (sessions[id], pending.values.sorted { $0.at < $1.at }.map(\.m) + done)
+            let fwd = askFwd.values.sorted { $0.at < $1.at }.map { Self.withLeft($0.m, at: $0.at) }
+            return (sessions[id], pending.values.sorted { $0.at < $1.at }.map(\.m) + done + fwd)
         }
         guard let peer, peer.isOpen() else { return }
         for m in waiting { peer.send(m) }
@@ -2647,6 +2676,9 @@ final class CodePieces: @unchecked Sendable {
     private func dropOld(_ now: Date) {
         pending = pending.filter { now.timeIntervalSince($0.value.at) < Self.keepFor }
         askDone = askDone.filter { now.timeIntervalSince($0.value.at) < CodeAsks.lifetime }
+        askFwd = askFwd.filter { v in
+            now.timeIntervalSince(v.value.at) < ((v.value.m["left"] as? NSNumber)?.doubleValue ?? CodeAsks.lifetime)
+        }
     }
 
     /// How many sent pieces some device has not yet shown (the harness).

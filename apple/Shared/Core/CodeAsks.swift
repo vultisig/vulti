@@ -23,6 +23,9 @@
 //   code_ask_end   {"t":"code_ask_end","id"}
 //   code_ask_done  {"t":"code_ask_done","id","code","until","next"?,"period"} or {"t","id","declined":true}
 //   code_piece     ... "ask":{"id","member","agent"?}   (a locked device's Send code: CodePieces)
+//   code_ask_fwd   {"t":"code_ask_fwd","id","host","username","agent"?,"member","left"}
+//                  (an ask taken here, passed on to the vault's other devices,
+//                  so whichever is picked up next shows it)
 import CryptoKit
 import Foundation
 
@@ -41,8 +44,15 @@ final class CodeAsks: @unchecked Sendable {
     init(pieces: CodePieces) {
         self.pieces = pieces
         pieces.onAsk(piece: { [weak self] p, ref in self?.pieceArrived(p, ref) },
-                     done: { [weak self] m in self?.doneArrived(m) })
+                     done: { [weak self] m in self?.doneArrived(m) },
+                     forwarded: { [weak self] m in self?.forwardArrived(m) })
     }
+
+    /// Whether a login is shared with a code, for an ask another device of
+    /// the vault passed on (unlocked: the vault's shared logins; locked: the
+    /// roster copy's "codeLogins"). Unset: none is taken.
+    private var forwardedAllowed: (@Sendable (_ host: String, _ username: String) -> Bool)?
+    func allowForwarded(_ f: (@Sendable (_ host: String, _ username: String) -> Bool)?) { lock.withLock { forwardedAllowed = f } }
 
     private struct Peer {
         let send: @Sendable (JSON) -> Void
@@ -374,7 +384,13 @@ final class CodeAsks: @unchecked Sendable {
             let agent = DeviceNames.clean(o["agent"] as? String)
             let already: Bool = lock.withLock {
                 prune(now)
-                guard let p = pending[id] else { return false }
+                guard var p = pending[id] else { return false }
+                // Passed on by another device (or its piece came): now from the member itself too.
+                if p.memberId.isEmpty, p.host == host, p.username == username {
+                    p = Pending(id: p.id, memberId: member, member: name, agent: p.agent, host: p.host, username: p.username,
+                                at: p.at, theirs: p.theirs, pieceId: p.pieceId, pieceSent: p.pieceSent)
+                    pending[id] = p
+                }
                 guard p.memberId == member else { return true }
                 if let session { holders[id, default: []].insert(session) }
                 ids.append(id)
@@ -399,7 +415,15 @@ final class CodeAsks: @unchecked Sendable {
                 if let session { holders[id, default: []].insert(session) }
                 return true
             }
-            if ok { ids.append(id); new = true }
+            if ok {
+                ids.append(id); new = true
+                // Every other device of the owner's shows it too, now or when it next connects.
+                var fwd: JSON = ["t": "code_ask_fwd", "id": id, "host": host, "username": username, "member": name,
+                                 "left": Int(Self.lifetime)]
+                if let agent { fwd["agent"] = agent }
+                pieces.broadcastAsk(fwd, id: id)
+                lock.withLock { dialHook }?()
+            }
         }
         if new {
             later(Self.lifetime + 0.5) { [weak self] in self?.changed() }
@@ -422,7 +446,12 @@ final class CodeAsks: @unchecked Sendable {
                 guard let p = pending[id], p.memberId == member else { return nil }
                 return drop(id)
             }
-            if let p { settle(p); changed() }
+            if let p {
+                settle(p)
+                // Answered on another device, or given up: it leaves the vault's other devices too.
+                pieces.broadcastDone(["t": "code_ask_done", "id": id], id: id)
+                changed()
+            }
         default:
             return false
         }
@@ -559,6 +588,29 @@ final class CodeAsks: @unchecked Sendable {
             return
         }
         later(Self.lifetime + 0.5) { [weak self] in self?.changed() }
+        changed()
+    }
+
+    /// `code_ask_fwd` from another device of the vault: the member's ask
+    /// waits here too ("<member> asks for the 2FA code"), for the time it has
+    /// left; Send code here answers it through that device.
+    private func forwardArrived(_ m: JSON, now: Date = Date()) {
+        guard let id = m["id"] as? String, (1...64).contains(id.count),
+              let rawHost = m["host"] as? String, let host = Sites.lookupHost(rawHost),
+              let username = m["username"] as? String, username.count <= 512,
+              let name = DeviceNames.clean(m["member"] as? String) else { return }
+        let left = min(Self.lifetime, max(0, (m["left"] as? NSNumber)?.doubleValue ?? 0))
+        guard left > 1, lock.withLock({ forwardedAllowed })?(host, username) == true else { return }
+        let agent = DeviceNames.clean(m["agent"] as? String)
+        let ok: Bool = lock.withLock {
+            prune(now)
+            if finished[id] != nil || pending[id] != nil { return false }
+            pending[id] = Pending(id: id, memberId: "", member: name, agent: agent, host: host, username: username,
+                                  at: now.addingTimeInterval(left - Self.lifetime))
+            return true
+        }
+        guard ok else { return }
+        later(left + 0.5) { [weak self] in self?.changed() }
         changed()
     }
 

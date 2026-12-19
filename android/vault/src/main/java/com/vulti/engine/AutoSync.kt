@@ -651,6 +651,7 @@ class AutoSync(
                     l.onCodePiece = { m, reply -> takeCodePiece(m, reply) }
                     l.onCodeAck = { codeAcked(it) }
                     l.onAskDone = { askDone(it) }
+                    l.onAskFwd = { askForwarded(it) }
                     links.add(l)
                     try { listener.onLink(l) } catch (_: Exception) {}
                     l.start()
@@ -821,6 +822,7 @@ class AutoSync(
                             if (m?.type == "code_piece") { if (ownDevices) takeCodePiece(m) { send(it) } }
                             else if (m?.type == "code_piece_ack") { if (ownDevices) codeAcked(m) }
                             else if (m?.type == "code_ask_done") { if (ownDevices) askDone(m) }
+                            else if (m?.type == "code_ask_fwd") { if (ownDevices) askForwarded(m) }
                             else if (m != null && pipe?.handle(m) != true) handle(m)
                         }
                         is Channel.Closed -> { lost = true; open = false; break }
@@ -1237,17 +1239,80 @@ class AutoSync(
      */
     private val askDoneSent = LinkedHashMap<String, Pair<Long, JsonObject>>()
 
-    /** What goes again on a new session with another device of the vault: pieces, then answered asks. */
+    /**
+     * Members' asks taken here and passed on (`code_ask_fwd`), by id: when,
+     * and the message with the seconds it had left then. Sent again on each
+     * new session with another device of the vault until answered
+     * ([askDoneToOwnDevices]) or run out, so whichever device the owner
+     * picks up next shows the ask. In memory only.
+     */
+    private val askFwdSent = LinkedHashMap<String, Pair<Long, JsonObject>>()
+
+    /** [m] with the seconds its ask has left now, [atMs] being when it was passed on with the `left` it had then. */
+    private fun withLeft(m: JsonObject, atMs: Long): JsonObject {
+        val left = number(m["left"]) * 1000 - (System.currentTimeMillis() - atMs)
+        return m + ("left" to (left / 1000).coerceAtLeast(0))
+    }
+
+    /** What goes again on a new session with another device of the vault: pieces, then answered asks, then asks passed on. */
     private fun resendsWaiting(): List<JsonObject> = codesWaiting() + synchronized(askDoneSent) {
         val now = System.currentTimeMillis()
         askDoneSent.values.removeIf { now - it.first >= ASK_MS }
         askDoneSent.values.map { it.second }
+    } + synchronized(askFwdSent) {
+        val now = System.currentTimeMillis()
+        askFwdSent.values.removeIf { now - it.first >= number(it.second["left"]) * 1000 }
+        askFwdSent.values.map { withLeft(it.second, it.first) }
     }
 
     /** `code_ask_done` for ask [id]: to the vault's other devices now, and again on each new session ([askDoneSent]). */
     private fun askDoneToOwnDevices(id: String, m: JsonObject) {
         synchronized(askDoneSent) { askDoneSent[id] = System.currentTimeMillis() to m }
+        synchronized(askFwdSent) { askFwdSent.remove(id) }
         toOwnDevices(m)
+    }
+
+    /** A member's ask taken here: to the vault's other devices now, and again on each new session ([askFwdSent]). */
+    private fun askToOwnDevices(a: MemberAsk) {
+        val m: JsonObject = mapOf("t" to "code_ask_fwd", "id" to a.id, "host" to a.host, "username" to a.username,
+            "member" to a.member, "left" to ASK_MS / 1000) + (if (a.agent.isEmpty()) emptyMap() else mapOf("agent" to a.agent))
+        synchronized(askDoneSent) { if (a.id in askDoneSent) return }
+        synchronized(askFwdSent) { askFwdSent[a.id] = System.currentTimeMillis() to m }
+        toOwnDevices(m)
+        // The devices not connected now are seen again, so each gets it at once rather than at its next session.
+        if (running) seeAgain()
+    }
+
+    /**
+     * `code_ask_fwd` from another device of the vault: the member's ask waits
+     * here too, for the time it has left, if this device knows the login is
+     * shared with a code. Send code here answers it through that device
+     * (`code_ask_done`, or this device's piece while locked).
+     */
+    private fun askForwarded(m: JsonObject) {
+        val id = (m["id"] as? String)?.takeIf { it.length in 1..64 } ?: return
+        val host = (m["host"] as? String)?.takeIf { it.length in 1..253 } ?: return
+        val username = (m["username"] as? String)?.takeIf { it.length <= 1024 } ?: return
+        val name = (m["member"] as? String)?.trim()?.take(64)?.takeIf { it.isNotEmpty() } ?: return
+        val agent = (m["agent"] as? String)?.trim()?.take(64) ?: ""
+        val leftMs = (number(m["left"]) * 1000).coerceIn(0, ASK_MS)
+        if (leftMs <= 1000) return
+        val norm = try { siteToHost(host) } catch (_: Exception) { null } ?: host
+        val shared = try {
+            val unlocked = session?.takeIf { !it.isLocked }
+            if (unlocked != null) unlocked.sharedCodeLogins().any { (h, u) ->
+                u == username && (h == host || (try { siteToHost(h) } catch (_: Exception) { null } ?: h) == norm)
+            } else vaults.codeLoginKnown(host, username) || vaults.codeLoginKnown(norm, username)
+        } catch (_: Exception) { false }
+        if (!shared) return
+        val now = System.currentTimeMillis()
+        val new = synchronized(asksHeld) {
+            asksDone.values.removeIf { now - it >= ASK_MS }
+            if (id in asksDone || id in asksHeld) return
+            HeldAsk(MemberAsk(id, host, username, name, agent, now - (ASK_MS - leftMs)), "", null).also { asksHeld[id] = it }
+        }
+        note("code ask passed on")
+        try { listener.onCodeAsk(new.ask) } catch (_: Exception) {}
     }
 
     /** Under codesSent's lock. */
@@ -1418,6 +1483,8 @@ class AutoSync(
             HeldAsk(MemberAsk(id, host, username, name, agent, now), memberId, conn).also { asksHeld[id] = it }
         }
         note("code ask taken")
+        // Every other device of the owner's shows it too, now or when it next connects.
+        askToOwnDevices(new.ask)
         try { listener.onCodeAsk(new.ask) } catch (_: Exception) {}
         return id
     }
@@ -1437,6 +1504,8 @@ class AutoSync(
             val h = asksHeld[id]?.takeIf { it.memberId == memberId } ?: return
             asksHeld.remove(id); asksDone[id] = System.currentTimeMillis(); h
         }
+        // Answered on another device, or given up: it leaves the vault's other devices too.
+        askDoneToOwnDevices(id, mapOf("t" to "code_ask_done", "id" to id))
         try { listener.onCodeAskDone(gone.ask.id) } catch (_: Exception) {}
     }
 
@@ -2108,6 +2177,7 @@ class AutoSync(
                 l.onCodePiece = { m, reply -> takeCodePiece(m, reply) }
                     l.onCodeAck = { codeAcked(it) }
                     l.onAskDone = { askDone(it) }
+                    l.onAskFwd = { askForwarded(it) }
                 handedOver = true
                 token = null
                 links.add(l)

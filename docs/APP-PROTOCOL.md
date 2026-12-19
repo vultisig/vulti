@@ -2698,6 +2698,24 @@ sent there since as `code_ask`. A session that ends with such a `code_ask`
 still open (the host had just answered the last ask it held, and closed)
 is started again at once, so its `share_hello` carries the ask.
 
+**Passed on to the owner's other devices.** An owner device that takes
+an ask from the member itself sends
+`{"t":"code_ask_fwd","id","host","username","agent"?,"member":"<name>","left":<seconds>}`
+(`left`: the seconds the ask has left, at most 120) on every session and
+link with the vault's own devices (the ones code pieces use), and again on
+each such session or link that opens while the ask is still open and not
+answered, with `left` counted down; it also connects again at once to each
+device of the vault it sees with no session open. So whichever of the
+owner's devices is picked up next shows the ask, even one the member could
+not reach. A device that gets it takes it for `left` seconds only if it
+knows the login as shared with a code (as for an ask from the member:
+unlocked, `sharedLogins`; locked, `"codeLogins"`), and never twice (the
+same `id` from the member too is the same ask). Its Send code and Decline
+go as below; the device that holds the member's session passes the answer
+on. When the member ends an ask there (`code_ask_end`), that device sends
+`{"t":"code_ask_done","id"}` (no code, no `declined`) to the vault's own
+devices, and they drop it. An older device ignores `code_ask_fwd`.
+
 The device shows the ask first, over anything, until answered: "<member>
 asks for the 2FA code · site · username" (with "<member>'s agent (<agent>)"
 for one from vulti-agent), **Send code** and **Decline**.

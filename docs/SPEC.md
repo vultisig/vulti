@@ -2908,7 +2908,9 @@ save. One that changes more waits as usual, and Update brings its label.
 A member's shared login whose code the owner keeps shows **Ask for code**
 (the app, the browser extension's popup, and vulti-agent's
 `vulti_need_code`). The ask goes to every owner device the member reaches,
-which shows it first: "<member> asks for the 2FA code · site · username",
+and each of those passes it on to the owner's other devices, at once and
+again when one connects while it is open, so whichever device the owner
+picks up next has it. Each shows it first: "<member> asks for the 2FA code · site · username",
 **Send code** or **Decline**. Send code takes one user check; a locked
 device then needs a second of the owner's devices to approve too (it sends
 its piece there, as for Show code), so the rule of 6.23 holds: a code

@@ -823,10 +823,24 @@ fun autoSyncTest(net: LocalNet) {
     listOf(b, c).forEach { it.auto.start() }
     val eleventh = m.auto.askCode("asked.example", "ask")!!
     check(eleventh !in more && eventually { b.codeAsks.any { it.id == eleventh } }, "ask: the 11th reaches B, which has taken fewer")
-    Thread.sleep(1_000)
-    check(a.codeAsks.none { it.id == eleventh }, "ask: A shows at most 10 asks from M an hour")
+    // A takes no more from M this hour, but B passes the ask on to the owner's other devices.
+    check(eventually { a.codeAsks.any { it.id == eleventh && it.member == "Auto M" && it.host == "asked.example" } },
+        "ask, passed on: A, at its 10 from M this hour, still shows the 11th: B passed it on")
     b.auto.declineAsk(eleventh)
     check(eventually { m.auto.myAsk(eleventh)?.state == MyAsk.State.DECLINED }, "ask: B answers it")
+    check(eventually { eleventh in a.asksDone } && a.auto.memberAsks().none { it.id == eleventh }, "ask, passed on: and it leaves A")
+
+    // ---- passed on to a device that was away: it shows the ask when it comes back, and answers it through B ----
+    a.auto.stop()
+    val away = m.auto.askCode("asked.example", "ask")!!
+    check(eventually { b.codeAsks.any { it.id == away } }, "ask, passed on: M's ask reaches B while A is away")
+    Thread.sleep(500)
+    check(a.codeAsks.none { it.id == away }, "ask, passed on: A, away, has not seen it")
+    a.auto.start()
+    check(eventually { a.codeAsks.any { it.id == away } }, "ask, passed on: back within the ask's 2 minutes, A shows it")
+    check(a.auto.declineAsk(away) && eventually { m.auto.myAsk(away)?.state == MyAsk.State.DECLINED },
+        "ask, passed on: A's answer reaches M through B, which holds M's session")
+    check(eventually { away in b.asksDone } && b.auto.memberAsks().none { it.id == away }, "ask, passed on: and the ask leaves B")
 
     c.biometrics()
     c.quick.saveLocked("waits.example", "w", "w8")

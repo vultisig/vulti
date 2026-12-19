@@ -670,6 +670,9 @@ final class AppModel: ObservableObject {
         CodeAsks.shared.watch { [weak self] in Task { @MainActor in self?.codeAsksChanged() } }
         CodeAsks.shared.onAsk { [weak self] in Task { @MainActor in self?.dialOwners() } }
         CodeAsks.shared.onGiven { [weak self] site, member in Task { @MainActor in self?.noteCodeGiven(site: site, member: member) } }
+        // An ask another device of ours passed on: only for a login shared with a code, as the
+        // unlocked vault last listed them beside the roster (kept current while unlocked too).
+        CodeAsks.shared.allowForwarded { h, u in main.codeLogins().contains(CodeAsks.loginHash(host: h, username: u)) }
         // Pieces left by the AutoFill extension: at launch, when it posts, and when the app comes to the front.
         codesOutWatch = SharedContainer.watchCodesOut { [weak self] in
             Task { @MainActor in self?.sendCodesOut() }
