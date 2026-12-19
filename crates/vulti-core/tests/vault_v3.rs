@@ -11,7 +11,7 @@ use vulti_core::activity::{ActivityBox, Event, BOX_SIZE};
 use vulti_core::backup::{self, backup_public};
 use vulti_core::rng::OsRng;
 use vulti_core::sharing::{dkg_deal_on, dkg_finalize, KeyShare};
-use vulti_core::sync::VaultLog;
+use vulti_core::sync::{Delta, VaultLog};
 use vulti_core::unlock::partial_unlock;
 use vulti_core::vault::{UnlockedVault, VaultPublic};
 use vulti_core::{pq_share, Error};
@@ -94,6 +94,105 @@ fn any_two_devices_open_what_the_creator_sealed() {
     let json = serde_json::to_string(&vault).unwrap();
     let back: VaultPublic = serde_json::from_str(&json).unwrap();
     assert!(unlock(&back, &shares[1], &shares[2]).is_ok());
+}
+
+#[test]
+fn many_batches_merge_into_one_and_the_other_devices_follow() {
+    use vulti_core::sync::MERGE_BATCHES;
+    let (shares, k) = setup();
+    let (vault, u) = VaultPublic::create(&shares[0].public.group_public, &k, &mut OsRng).unwrap();
+    let mut mine = VaultLog::default();
+    let mut theirs = VaultLog::default();
+    let mut late = VaultLog::default();
+    // One edit and one reconcile at a time: a batch for each.
+    let edits = MERGE_BATCHES as u64 + 1;
+    for i in 0..=edits {
+        save(&vault, &u, &mut mine, &login("a", "bank.com", "alice", &format!("pw{i}"), 10 + i));
+        u.reconcile(&vault, &mut mine, 100 + i, &mut OsRng).unwrap();
+        if i == 3 {
+            // A device that was last here early on.
+            common::sync(&vault, &mut mine, &mut late);
+        }
+    }
+    assert_eq!(mine.batch_count(), MERGE_BATCHES + 1);
+    common::sync(&vault, &mut mine, &mut theirs);
+    assert_eq!(theirs.batch_count(), MERGE_BATCHES + 1);
+    let before = serde_json::to_vec(&mine).unwrap().len();
+    let retired = |log: &VaultLog| serde_json::to_value(log).unwrap()["retired"].as_object().unwrap().len();
+    assert_eq!(retired(&mine), edits as usize);
+
+    // The next reconcile, with nothing new to retire, signs them all once.
+    let out = u.reconcile(&vault, &mut mine, 500, &mut OsRng).unwrap();
+    assert_eq!(out.entries.len(), 1);
+    assert_eq!(out.entries[0].password, format!("pw{edits}"));
+    assert_eq!(mine.batch_count(), 1);
+    assert_eq!(retired(&mine), edits as usize);
+    let after = serde_json::to_vec(&mine).unwrap().len();
+    assert!(after * 10 < before, "{before} -> {after}");
+    // And again changes nothing.
+    let same = serde_json::to_vec(&mine).unwrap();
+    u.reconcile(&vault, &mut mine, 501, &mut OsRng).unwrap();
+    assert_eq!(serde_json::to_vec(&mine).unwrap(), same);
+
+    // A device that has every retirement is sent nothing, and makes the
+    // same batch at its own reconcile.
+    assert!(mine.delta_for(&theirs.summary()).batches.is_empty());
+    u.reconcile(&vault, &mut theirs, 502, &mut OsRng).unwrap();
+    assert_eq!(theirs.batch_count(), 1);
+    assert_eq!(
+        serde_json::to_value(&theirs).unwrap()["retired"],
+        serde_json::to_value(&mine).unwrap()["retired"]
+    );
+
+    // A device that lacks some takes the merged batch with them, and its
+    // older batches go under it.
+    assert_eq!(late.batch_count(), 3);
+    let delta = mine.delta_for(&late.summary());
+    assert_eq!(delta.batches.len(), 1);
+    // Packed and back, in parts, as a link sends it.
+    for part in delta.split(4096) {
+        late.apply(&vault, &Delta::unpack(&part.pack().unwrap()).unwrap()).unwrap();
+    }
+    assert_eq!(late.batch_count(), 1);
+    assert_eq!(retired(&late), edits as usize);
+    assert_eq!(u.reconcile(&vault, &mut late, 503, &mut OsRng).unwrap().entries[0].password, format!("pw{edits}"));
+
+    // A new device takes the whole log: one batch.
+    let mut new = VaultLog::default();
+    new.apply(&vault, &mine.delta_for(&new.summary())).unwrap();
+    assert_eq!(new.batch_count(), 1);
+}
+
+#[test]
+fn a_retirement_written_into_the_file_is_not_signed_again() {
+    use vulti_core::sync::MERGE_BATCHES;
+    let (shares, k) = setup();
+    let (vault, u) = VaultPublic::create(&shares[0].public.group_public, &k, &mut OsRng).unwrap();
+    let mut mine = VaultLog::default();
+    save(&vault, &u, &mut mine, &login("keep", "mail.com", "bob", "kept", 5));
+    for i in 0..=(MERGE_BATCHES as u64 + 1) {
+        save(&vault, &u, &mut mine, &login("a", "bank.com", "alice", &format!("pw{i}"), 10 + i));
+        u.reconcile(&vault, &mut mine, 100 + i, &mut OsRng).unwrap();
+    }
+    // Someone with the file marks a record retired under a batch of their own making.
+    let mut json = serde_json::to_value(&mine).unwrap();
+    let forged = "ab".repeat(32);
+    let (b, batch) = {
+        let (b, batch) = json["batches"].as_object().unwrap().iter().next().unwrap();
+        (b.clone(), batch.clone())
+    };
+    json["retired"][&forged] = serde_json::Value::String(format!("b:{b}"));
+    let mut bad = batch.clone();
+    bad["ids"].as_array_mut().unwrap().push(serde_json::Value::String(forged.clone()));
+    json["batches"][&b] = bad;
+    let mut tampered: VaultLog = serde_json::from_value(json).unwrap();
+    u.reconcile(&vault, &mut tampered, 600, &mut OsRng).unwrap();
+    // The merged batch does not list it: no other device will take it.
+    let out = serde_json::to_value(&tampered).unwrap();
+    let merged = out["batches"].as_object().unwrap().values().max_by_key(|x| x["ids"].as_array().unwrap().len()).unwrap();
+    assert!(!merged["ids"].as_array().unwrap().iter().any(|i| i == &serde_json::Value::String(forged.clone())));
+    let mut other = VaultLog::default();
+    assert!(other.apply(&vault, &tampered.delta_for(&other.summary())).is_err() || !serde_json::to_value(&other).unwrap()["retired"].as_object().unwrap().contains_key(&forged));
 }
 
 #[test]

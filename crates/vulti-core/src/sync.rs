@@ -42,6 +42,11 @@ fn record_id(sealed: &[u8]) -> String {
 }
 
 const BATCH_DST: &[u8] = b"vulti/retire-batch/v3";
+/// With more batches than this, the next reconcile signs one batch for
+/// every retired record and the others go ([`VaultLog::retire_all`]): a
+/// batch's signatures are 3.4 KB, a record's id in it 32 bytes, and a log
+/// keeps its retirements for good.
+pub const MERGE_BATCHES: usize = 32;
 /// A retirement's value: this prefix and its batch's id.
 const IN_BATCH: &str = "b:";
 
@@ -511,6 +516,29 @@ impl VaultLog {
                 .entry(b.clone())
                 .or_insert_with(|| batch.clone());
         }
+        // A batch that also lists records retired here under a smaller one
+        // (the sender merged its batches): they go under it, so the smaller
+        // ones can go. The bigger batch wins, then the greater id, so two
+        // devices settle on the same one.
+        let mut moved = false;
+        for (b, batch) in &delta.batches {
+            for id in &batch.ids {
+                let Some(now) = self.retired.get(id).and_then(|v| v.strip_prefix(IN_BATCH)) else {
+                    continue;
+                };
+                if now == b {
+                    continue;
+                }
+                let smaller = match self.batches.get(now) {
+                    Some(held) => (held.ids.len(), now) < (batch.ids.len(), b.as_str()),
+                    None => true,
+                };
+                if smaller {
+                    self.retired.insert(id.clone(), format!("{IN_BATCH}{b}"));
+                    moved = true;
+                }
+            }
+        }
         let blobs = delta
             .records
             .iter()
@@ -531,7 +559,57 @@ impl VaultLog {
                 applied.records_added += 1;
             }
         }
+        if moved {
+            self.drop_unnamed_batches();
+        }
         Ok(applied)
+    }
+
+    /// The batches no retirement names go.
+    fn drop_unnamed_batches(&mut self) {
+        let named: BTreeSet<&str> = self
+            .retired
+            .values()
+            .filter_map(|v| v.strip_prefix(IN_BATCH))
+            .collect();
+        let unnamed: Vec<String> = self
+            .batches
+            .keys()
+            .filter(|b| !named.contains(b.as_str()))
+            .cloned()
+            .collect();
+        for b in unnamed {
+            self.batches.remove(&b);
+        }
+    }
+
+    /// How many signed batches the retirements are held under.
+    pub fn batch_count(&self) -> usize {
+        self.batches.len()
+    }
+
+    /// The retired records whose batch is held, lists them and is signed by
+    /// the vault's retire key: what a merged batch may sign again. The log
+    /// is a file anyone on the device can write, so a retirement is signed
+    /// again only when the signature it came with holds.
+    fn proven_retired(&self, vault: &VaultPublic) -> Vec<String> {
+        let mut good: BTreeMap<&str, bool> = BTreeMap::new();
+        self.retired
+            .iter()
+            .filter(|(id, value)| {
+                let Some(b) = value.strip_prefix(IN_BATCH) else {
+                    return false;
+                };
+                let Some(batch) = self.batches.get(b) else {
+                    return false;
+                };
+                batch.ids.binary_search(id).is_ok()
+                    && *good
+                        .entry(b)
+                        .or_insert_with(|| batch.id() == b && batch.verify(vault).is_ok())
+            })
+            .map(|(id, _)| id.clone())
+            .collect()
     }
 
     /// Two-way merge of two local logs. Convenience for tests and for
@@ -541,17 +619,29 @@ impl VaultLog {
     }
 
     /// Retire `ids` with the retire key of `unlocked`: one batch for them
-    /// all.
+    /// all. With more than [`MERGE_BATCHES`] batches held, that one batch
+    /// is for every retired record, `ids` or none with them, and the
+    /// batches it replaces go: the log of a vault in use for years is then
+    /// its records and one signature, not a signature for every save.
+    /// Another device takes the merged batch like any other, with the
+    /// first retirement under it that is new to it ([`Self::apply`]), or
+    /// makes the same one at its own next reconcile (a batch's id is the
+    /// hash of the ids it lists).
     fn retire_all(
         &mut self,
+        vault: &VaultPublic,
         unlocked: &UnlockedVault,
         ids: &[String],
         rng: &mut impl CryptoRng,
     ) -> Result<()> {
-        if ids.is_empty() {
+        let merge = self.batches.len() > MERGE_BATCHES;
+        if ids.is_empty() && !merge {
             return Ok(());
         }
         let mut sorted: Vec<String> = ids.to_vec();
+        if merge {
+            sorted.extend(self.proven_retired(vault));
+        }
         sorted.sort();
         sorted.dedup();
         let RetireSig(ec, pq) = unlocked.sign_retirement(&Batch::message(&sorted), rng)?;
@@ -566,6 +656,9 @@ impl VaultLog {
             self.retired.insert(id.clone(), format!("{IN_BATCH}{b}"));
         }
         self.batches.insert(b, batch);
+        if merge {
+            self.drop_unnamed_batches();
+        }
         Ok(())
     }
 }
@@ -1142,7 +1235,7 @@ impl UnlockedVault {
             }
         }
         let drop: Vec<String> = drop.into_iter().collect();
-        log.retire_all(self, &drop, rng)?;
+        log.retire_all(vault, self, &drop, rng)?;
         live.sort_by(|a, b| (&a.host, &a.username, &a.id).cmp(&(&b.host, &b.username, &b.id)));
         out.pending.sort_by(|a, b| {
             (&a.host, &a.username, a.saved_at, &a.record).cmp(&(
@@ -1275,7 +1368,7 @@ impl UnlockedVault {
                 self.write(vault, log, &entry, rng)?;
             }
         }
-        log.retire_all(self, &[record.to_owned()], rng)?;
+        log.retire_all(vault, self, &[record.to_owned()], rng)?;
         Ok(())
     }
 }
