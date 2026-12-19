@@ -12,6 +12,13 @@ import SwiftUI
 final class CredentialProviderViewController: ASCredentialProviderViewController {
     private lazy var env = ExtensionEnvironment()
 
+    /// A one-time-code field (iOS 26) shows the sheet at the size asked
+    /// for here; with none it is only as tall as its Cancel button.
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        preferredContentSize = CGSize(width: 390, height: 560)
+    }
+
     // MARK: Fill
 
     override func prepareCredentialList(for serviceIdentifiers: [ASCredentialServiceIdentifier]) {

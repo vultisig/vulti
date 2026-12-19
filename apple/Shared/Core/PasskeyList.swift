@@ -28,8 +28,9 @@ enum PasskeyList {
                                                 label: $0.username.isEmpty ? $0.host : $0.username, recordIdentifier: nil)
             }
         }
+        let count = list.count
         ASCredentialIdentityStore.shared.replaceCredentialIdentities(list) { ok, error in
-            if !ok { Log.net("passkey list not updated: \(error.map { "\($0)" } ?? "store off")") }
+            Log.net(ok ? "listed with the system: \(count)" : "passkey list not updated: \(error.map { "\($0)" } ?? "store off")")
         }
     }
 
