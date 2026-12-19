@@ -90,11 +90,12 @@
      {
       "ol": [
        "On one device, choose **Unlock**, type the name and approve. It shows a code.",
-       "On the other, choose **Scan**, scan it and approve."
+       "Your other devices open their camera by themselves, on any network (an unlocked one locks first). Point one at the code and approve. Or choose **Scan**."
       ]
      },
      {
       "ul": [
+       "Renaming the vault, adding a device and exporting the emergency key open the camera the same way.",
        "**Lock** closes the vault. Auto-lock is 1, 5 or 15 minutes.",
        "Phones lock when you leave Vulti. A Mac locks with its screen, on sleep or on a user switch.",
        "For a third device, tap the link status at the bottom of the list.",
@@ -281,7 +282,8 @@
       "ol": [
        "Turn on Vulti in AutoFill & Passwords (Apple) or as the passkey provider (Android).",
        "When a site offers a passkey, choose Vulti and approve.",
-       "To sign in, pick the Vulti passkey and approve."
+       "To sign in, pick the Vulti passkey and approve.",
+       "A passkey for the same site and username as a login shows with that login: the passkey mark in the list, and **Passkey stored** with **Remove passkey** on its page."
       ]
      },
      {
@@ -861,11 +863,11 @@
       "ul": [
        "Nothing to set up. Linked devices sync each change as it happens.",
        "Locked devices still swap waiting saves when Vulti is open on both and they're nearby.",
-       "A locked device lists what your other devices changed and which logins they used (site, username and when, never a password). Tap the list and approve to see it.",
+       "The Inbox on a locked device lists what your other devices changed and which logins they used (site, username and when, never a password). Approve to see it. Its badge counts what waits.",
        "A new device shows “Getting your vault from” the other device, with a progress bar, while its records arrive.",
        "The bottom of the list shows the link and how it goes: \"Linked to MacBook (local)\", \"(direct)\" or \"(relay)\", and the last sync.",
        "On the same network, devices connect directly. Apart, they use tailcat, and iroh beside it: both are tried at once and the first to connect wins. Neither needs an account. Settings, **On trial** turns iroh off and counts which one connected first.",
-       "The **Inbox**, at the top right of the locked home and the list (Mac, iPhone, Android), shows what arrived from your other devices, what waits for your vault, and which devices are connected now."
+       "The **Inbox**, at the top right of the locked home and the list on every app, shows what arrived from your other devices, what waits for your vault, and which devices are connected now, or why one isn't."
       ]
      }
     ],

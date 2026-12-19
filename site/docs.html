@@ -83,7 +83,7 @@
   <div class="body">
     <div>
       <h3>How to use</h3>
-      <ol><li>On one device, choose <b>Unlock</b>, type the name and approve. It shows a code.</li><li>On the other, choose <b>Scan</b>, scan it and approve.</li></ol><ul><li><b>Lock</b> closes the vault. Auto-lock is 1, 5 or 15 minutes.</li><li>Phones lock when you leave Vulti. A Mac locks with its screen, on sleep or on a user switch.</li><li>For a third device, tap the link status at the bottom of the list.</li><li>The devices can be on different networks (see <a href="#sync">Syncing</a>).</li></ul>
+      <ol><li>On one device, choose <b>Unlock</b>, type the name and approve. It shows a code.</li><li>Your other devices open their camera by themselves, on any network (an unlocked one locks first). Point one at the code and approve. Or choose <b>Scan</b>.</li></ol><ul><li>Renaming the vault, adding a device and exporting the emergency key open the camera the same way.</li><li><b>Lock</b> closes the vault. Auto-lock is 1, 5 or 15 minutes.</li><li>Phones lock when you leave Vulti. A Mac locks with its screen, on sleep or on a user switch.</li><li>For a third device, tap the link status at the bottom of the list.</li><li>The devices can be on different networks (see <a href="#sync">Syncing</a>).</li></ul>
     </div>
     <div class="iphone"><picture><source srcset="img/ios-vault-dark.png" media="(prefers-color-scheme: dark)"><img src="img/ios-vault-light.png" alt="The unlocked vault list on an iPhone" width="690" height="1500" loading="lazy"></picture></div>
   </div>
@@ -163,7 +163,7 @@
   <div class="body noimg">
     <div>
       <h3>How to use</h3>
-      <ol><li>Turn on Vulti in AutoFill &amp; Passwords (Apple) or as the passkey provider (Android).</li><li>When a site offers a passkey, choose Vulti and approve.</li><li>To sign in, pick the Vulti passkey and approve.</li></ol><p>Passkeys sync like logins but aren't available on Windows and Linux.</p>
+      <ol><li>Turn on Vulti in AutoFill &amp; Passwords (Apple) or as the passkey provider (Android).</li><li>When a site offers a passkey, choose Vulti and approve.</li><li>To sign in, pick the Vulti passkey and approve.</li><li>A passkey for the same site and username as a login shows with that login: the passkey mark in the list, and <b>Passkey stored</b> with <b>Remove passkey</b> on its page.</li></ol><p>Passkeys sync like logins but aren't available on Windows and Linux.</p>
     </div>
     
   </div>
@@ -420,7 +420,7 @@
   <div class="body noimg">
     <div>
       <h3>How to use</h3>
-      <ul><li>Nothing to set up. Linked devices sync each change as it happens.</li><li>Locked devices still swap waiting saves when Vulti is open on both and they're nearby.</li><li>A locked device lists what your other devices changed and which logins they used (site, username and when, never a password). Tap the list and approve to see it.</li><li>A new device shows “Getting your vault from” the other device, with a progress bar, while its records arrive.</li><li>The bottom of the list shows the link and how it goes: "Linked to MacBook (local)", "(direct)" or "(relay)", and the last sync.</li><li>On the same network, devices connect directly. Apart, they use tailcat, and iroh beside it: both are tried at once and the first to connect wins. Neither needs an account. Settings, <b>On trial</b> turns iroh off and counts which one connected first.</li><li>The <b>Inbox</b>, at the top right of the locked home and the list (Mac, iPhone, Android), shows what arrived from your other devices, what waits for your vault, and which devices are connected now.</li></ul>
+      <ul><li>Nothing to set up. Linked devices sync each change as it happens.</li><li>Locked devices still swap waiting saves when Vulti is open on both and they're nearby.</li><li>The Inbox on a locked device lists what your other devices changed and which logins they used (site, username and when, never a password). Approve to see it. Its badge counts what waits.</li><li>A new device shows “Getting your vault from” the other device, with a progress bar, while its records arrive.</li><li>The bottom of the list shows the link and how it goes: "Linked to MacBook (local)", "(direct)" or "(relay)", and the last sync.</li><li>On the same network, devices connect directly. Apart, they use tailcat, and iroh beside it: both are tried at once and the first to connect wins. Neither needs an account. Settings, <b>On trial</b> turns iroh off and counts which one connected first.</li><li>The <b>Inbox</b>, at the top right of the locked home and the list on every app, shows what arrived from your other devices, what waits for your vault, and which devices are connected now, or why one isn't.</li></ul>
     </div>
     
   </div>
