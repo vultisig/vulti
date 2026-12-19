@@ -23,7 +23,85 @@ enum RecordsTest {
     static func mainLog(_ d: Device) -> Data? { try? Data(contentsOf: d.store.main.mainLogURL) }
     static func has(_ d: UnlockedDevice, _ site: String) async -> Bool { await AutoSyncTest.hosts(d).contains(site) }
 
+    /// `log_more`: after its first summary a side says only the ids that are new, to a side that reads it.
+    static func more() async {
+        print("-- records while locked: log_more")
+        final class Side: @unchecked Sendable {
+            let lock = NSLock()
+            var ids = RecordsExchange.Ids(records: [], retired: [])
+            var out: [JSON] = []
+            var asked: [RecordsExchange.Ids] = []
+            lazy var exchange = RecordsExchange(
+                send: { [unowned self] m in self.lock.withLock { self.out.append(m) } },
+                mine: { [unowned self] in self.lock.withLock { self.ids.summary } },
+                partsFor: { [unowned self] s in
+                    self.lock.withLock { self.asked.append(RecordsExchange.Ids(s)!) }
+                    return [Data(#"{"records":[],"retired":{}}"#.utf8)]
+                },
+                take: { _ in })
+            func sent() -> [JSON] { lock.withLock { defer { out = [] }; return out } }
+        }
+        func id(_ n: Int) -> String { String(format: "%064x", n) }
+        let a = Side(), b = Side()
+        a.ids = .init(records: Set((1...500).map(id)), retired: Set((501...3000).map(id)))
+        b.ids = a.ids
+        await a.exchange.announce()
+        let first = a.sent()
+        check(first.count == 1 && first[0].t == "log_summary" && (first[0]["more"] as? NSNumber)?.intValue == 1,
+              "the first is the whole summary, and says this side reads log_more")
+        _ = await b.exchange.handle(first[0])
+        check(b.sent().map(\.t) == ["records"] && b.asked.last == a.ids, "the other side answers it as before")
+        // Before the other side has said it reads log_more, a change is the whole summary again.
+        a.ids.records.insert(id(4000))
+        await a.exchange.announce()
+        check(a.sent().map(\.t) == ["log_summary"], "to a side that has not said so, a change is the whole summary")
+        await b.exchange.announce()
+        let theirs = b.sent()
+        _ = await a.exchange.handle(theirs[0])
+        _ = a.sent()
+        // A save, and a reconcile that retires a record.
+        a.ids.records.insert(id(4001))
+        a.ids.records.remove(id(7))
+        a.ids.retired.insert(id(7))
+        await a.exchange.announce()
+        let more = a.sent()
+        let said = more.first.flatMap { try? $0.bytes("summary") }.flatMap(RecordsExchange.Ids.init)
+        check(more.count == 1 && more[0].t == "log_more" && said == .init(records: [id(4001)], retired: [id(7)])
+              && (said?.summary?.count ?? .max) < 400,
+              "then a change is only the ids that are new: \(more.first?.t ?? "none"), \(said?.summary?.count ?? -1) bytes")
+        _ = await b.exchange.handle(first[0])
+        _ = b.sent()
+        _ = await b.exchange.handle(more[0])
+        var whole = RecordsExchange.Ids(records: Set((1...500).map(id)), retired: Set((501...3000).map(id)))
+        whole.add(said!)
+        check(b.asked.last == whole && b.sent().isEmpty,
+              "the other side adds them to what it was told, and sends nothing when nothing is lacking")
+        await a.exchange.announce()
+        check(a.sent().isEmpty, "nothing is said when nothing changed")
+        // Another log altogether (an id is gone): the whole summary.
+        a.ids.retired.remove(id(600))
+        await a.exchange.announce()
+        check(a.sent().map(\.t) == ["log_summary"], "a summary that lost an id is said whole")
+        // A side from before: its summary does not say it reads log_more.
+        let c = Side(), old = Side()
+        c.ids = .init(records: [id(1)], retired: [])
+        old.ids = c.ids
+        await old.exchange.announce()
+        var from = old.sent()[0]
+        from["more"] = nil
+        _ = await c.exchange.handle(from)
+        await c.exchange.announce()
+        c.ids.records.insert(id(2))
+        await c.exchange.announce()
+        check(c.sent().map(\.t) == ["records", "log_summary", "log_summary"], "a side from before is always sent the whole summary")
+        // log_more with no summary before it: nothing to add to.
+        let d = Side()
+        _ = await d.exchange.handle(more[0])
+        check(d.asked.isEmpty && d.sent().isEmpty, "log_more with no summary before it is left alone")
+    }
+
     static func run() async throws {
+        await more()
         print("-- records while locked")
         for d in [mac, phone, android] {
             try d.reload()

@@ -1029,7 +1029,43 @@ final class RecordsExchange: @unchecked Sendable {
     private let take: @Sendable (Data) async -> Void
     private let lock = NSLock()
     private var announced: Data?
+    /// The ids of `announced`, read once.
+    private var announcedIds: Ids?
+    /// The other side reads `log_more` (its `log_summary` said so).
+    private var peerReadsMore = false
+    /// What the other side holds, as it has said so far.
+    private var theirs: Ids?
     private var poller: Task<Void, Never>?
+
+    /// A summary as two sets of ids.
+    struct Ids: Equatable {
+        var records: Set<String>
+        var retired: Set<String>
+
+        init?(_ summary: Data) {
+            guard let j = try? Wire.parse(summary) else { return nil }
+            records = Set((j["records"] as? [Any] ?? []).compactMap { $0 as? String })
+            retired = Set((j["retired"] as? [Any] ?? []).compactMap { $0 as? String })
+        }
+
+        init(records: Set<String>, retired: Set<String>) { self.records = records; self.retired = retired }
+
+        var summary: Data? { try? Wire.json(["records": records.sorted(), "retired": retired.sorted()]) }
+        var isEmpty: Bool { records.isEmpty && retired.isEmpty }
+
+        /// What `self` lists that `old` does not; nil when `old` lists an id
+        /// `self` has neither as a record nor as retired (another log).
+        func added(to old: Ids) -> Ids? {
+            let all = records.union(retired)
+            guard old.records.isSubset(of: all), old.retired.isSubset(of: all) else { return nil }
+            return Ids(records: records.subtracting(old.records), retired: retired.subtracting(old.retired))
+        }
+
+        mutating func add(_ more: Ids) {
+            records.formUnion(more.records)
+            retired.formUnion(more.retired)
+        }
+    }
 
     init(send: @escaping @Sendable (JSON) -> Void, mine: @escaping @Sendable () async -> Data?,
          partsFor: @escaping @Sendable (Data) async -> [Data], take: @escaping @Sendable (Data) async -> Void) {
@@ -1051,23 +1087,49 @@ final class RecordsExchange: @unchecked Sendable {
                         })
     }
 
-    /// `log_summary`, when this side's summary changed since it last said it.
+    /// `log_summary`, when this side's summary changed since it last said
+    /// it; to a side that reads it, `log_more` with only the ids that are
+    /// new since (a summary lists every id the log ever held, 230 KB for a
+    /// vault of 1,300 records, and after an unlock it changes many times).
     func announce() async {
         guard let now = await mine() else { return }
-        let fresh: Bool = lock.withLock {
-            if announced == now { return false }
-            announced = now
-            return true
+        let message: JSON? = lock.withLock {
+            if announced == now { return nil }
+            let ids = Ids(now)
+            defer { announced = now; announcedIds = ids }
+            if peerReadsMore, let ids, let old = announcedIds, let added = ids.added(to: old) {
+                guard !added.isEmpty, let summary = added.summary else { return nil }
+                return ["t": "log_more", "summary": summary]
+            }
+            return ["t": "log_summary", "summary": now, Self.moreKey: 1]
         }
-        if fresh { send(["t": "log_summary", "summary": now]) }
+        if let message { send(message) }
     }
+
+    /// In `log_summary`: this side reads `log_more`.
+    static let moreKey = "more"
 
     /// `log_summary` or `records`: handled here (true), else false.
     func handle(_ m: JSON) async -> Bool {
         switch m.t {
         case "log_summary":
-            if let theirs = try? m.bytes("summary") {
-                for part in await partsFor(theirs) { send(["t": "records", "delta": part]) }
+            if let summary = try? m.bytes("summary") {
+                lock.withLock {
+                    theirs = Ids(summary)
+                    peerReadsMore = (m[Self.moreKey] as? NSNumber)?.intValue == 1
+                }
+                for part in await partsFor(summary) { send(["t": "records", "delta": part]) }
+            }
+        case "log_more":
+            // Added to what it said before; with no summary from it yet there is nothing to add to.
+            let all: Data? = lock.withLock {
+                guard var known = theirs, let bytes = try? m.bytes("summary"), let more = Ids(bytes) else { return nil }
+                known.add(more)
+                theirs = known
+                return known.summary
+            }
+            if let all {
+                for part in await partsFor(all) where !Self.isEmpty(part) { send(["t": "records", "delta": part]) }
             }
         case "records":
             // An empty part (nothing lacking) changes nothing: not even a reconcile.

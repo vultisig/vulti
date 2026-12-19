@@ -2576,6 +2576,21 @@ seconds). The other side answers with what that summary lacks:
 `{"t":"records","delta":"<b64 delta part>"}`, one per part of
 `deltaPartsFor(summary, MAX_FRAME / 2)`.
 
+A summary lists every id the log ever held (230 KB for a vault of 1,300
+records), and after an unlock it changes many times. So a `log_summary`
+also carries `"more":1` (this side reads `log_more`), and to a side whose
+`log_summary` said so, a change is sent as
+
+`{"t":"log_more","summary":"<b64 summary of only the ids that are new>"}`
+
+instead: the ids its records and its retirements gained since the last
+`log_summary` or `log_more` it sent on this session. The receiver adds
+them to what that side said before and answers with what the whole now
+lacks, sending nothing when that is nothing; a `log_more` with no
+`log_summary` before it is left alone. A summary that lost an id (another
+log) is sent whole, as is every summary to a side that did not say
+`"more":1` (a device from before this).
+
 A locked side keeps what is new to it in its inbox log; an unlocked host
 applies it to its log (as a link's delta, waiting until its first
 reconcile when the session is not ready yet) and its links pass it on. A

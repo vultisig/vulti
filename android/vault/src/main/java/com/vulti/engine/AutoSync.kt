@@ -1072,20 +1072,62 @@ class AutoSync(
         val take: (ByteArray) -> Unit,
     ) {
         private var announced: ByteArray? = null
+        /** The ids of [announced], read once. */
+        private var announcedIds: SummaryIds? = null
+        /** The other side reads `log_more` (its `log_summary` said so). */
+        private var peerReadsMore = false
+        /** What the other side holds, as it has said so far. */
+        private var theirs: SummaryIds? = null
+        private val state = Any()
 
-        /** `log_summary`, when this side's summary changed since it last said it. */
+        /**
+         * `log_summary`, when this side's summary changed since it last said
+         * it; to a side that reads it, `log_more` with only the ids that are
+         * new since (a summary lists every id the log ever held, 230 KB for a
+         * vault of 1,300 records, and after an unlock it changes many times).
+         */
         fun announce() {
             val now = try { mine() } catch (_: Exception) { null } ?: return
-            if (announced?.contentEquals(now) == true) return
-            announced = now
-            send(mapOf("t" to "log_summary", "summary" to now))
+            val message: JsonObject? = synchronized(state) {
+                if (announced?.contentEquals(now) == true) return@synchronized null
+                val ids = SummaryIds.of(now)
+                val old = announcedIds
+                announced = now
+                announcedIds = ids
+                val added = if (peerReadsMore && ids != null && old != null) ids.addedTo(old) else null
+                when {
+                    added == null -> mapOf("t" to "log_summary", "summary" to now, "more" to 1)
+                    added.isEmpty -> null
+                    else -> mapOf("t" to "log_more", "summary" to added.summary())
+                }
+            }
+            if (message != null) send(message)
         }
 
         /** True when [m] was one of these messages. */
         fun handle(m: JsonObject): Boolean = when (m.type) {
             "log_summary" -> {
-                val theirs = try { m.bytes("summary") } catch (_: Exception) { null }
-                if (theirs != null) (try { partsFor(theirs) } catch (_: Exception) { emptyList() })
+                val summary = try { m.bytes("summary") } catch (_: Exception) { null }
+                if (summary != null) {
+                    synchronized(state) {
+                        theirs = SummaryIds.of(summary)
+                        peerReadsMore = (m["more"] as? Number)?.toInt() == 1
+                    }
+                    (try { partsFor(summary) } catch (_: Exception) { emptyList() })
+                        .forEach { send(mapOf("t" to "records", "delta" to it)) }
+                }
+                true
+            }
+            "log_more" -> {
+                // Added to what it said before; with no summary from it yet there is nothing to add to.
+                val all = synchronized(state) {
+                    val known = theirs
+                    val more = try { SummaryIds.of(m.bytes("summary")) } catch (_: Exception) { null }
+                    if (known == null || more == null) null
+                    else SummaryIds(known.records + more.records, known.retired + more.retired).also { theirs = it }.summary()
+                }
+                if (all != null) (try { partsFor(all) } catch (_: Exception) { emptyList() })
+                    .filter { !SummaryIds.emptyDelta(it) }
                     .forEach { send(mapOf("t" to "records", "delta" to it)) }
                 true
             }
@@ -1097,6 +1139,38 @@ class AutoSync(
             else -> false
         }
     }
+
+    /** A summary as two sets of ids. */
+    internal class SummaryIds(val records: Set<String>, val retired: Set<String>) {
+        val isEmpty: Boolean get() = records.isEmpty() && retired.isEmpty()
+
+        fun summary(): ByteArray =
+            Json.write(mapOf("records" to records.sorted(), "retired" to retired.sorted())).toByteArray()
+
+        /** What this lists that [old] does not; null when [old] lists an id this has neither as a record nor as retired (another log). */
+        fun addedTo(old: SummaryIds): SummaryIds? {
+            val all = records + retired
+            if (!all.containsAll(old.records) || !all.containsAll(old.retired)) return null
+            return SummaryIds(records - old.records, retired - old.retired)
+        }
+
+        companion object {
+            fun of(summary: ByteArray): SummaryIds? = try {
+                val j = Json.parseObject(String(summary))
+                fun ids(key: String) = ((j[key] as? List<*>) ?: emptyList<Any?>()).filterIsInstance<String>().toSet()
+                SummaryIds(ids("records"), ids("retired"))
+            } catch (_: Exception) { null }
+
+            /** `{"records":[],"retired":...}` with nothing in it. */
+            fun emptyDelta(delta: ByteArray): Boolean {
+                if (delta.size > 256) return false
+                val j = try { Json.parseObject(String(delta)) } catch (_: Exception) { return false }
+                fun none(v: Any?) = v == null || (v as? List<*>)?.isEmpty() == true || (v as? Map<*, *>)?.isEmpty() == true
+                return none(j["records"]) && none(j["retired"])
+            }
+        }
+    }
+
 
     /**
      * "Activity while locked" (APP-PROTOCOL): on the same sessions, each side
