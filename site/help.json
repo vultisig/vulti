@@ -1086,6 +1086,29 @@
       "p": "Downloads and every commit are on [GitHub releases](https://github.com/vultisig/vulti/releases)."
      },
      {
+      "h": "0.1.13 · 19 December 2026"
+     },
+     {
+      "ul": [
+       "**Share anything with members:** cards, IDs, Wi-Fi networks, SSH keys and files, not only logins and notes. Settings, Sharing has a switch for each kind, for each entry, or for Everything. Members see these view only: a card without its CVV or PIN, an SSH key's public key only.",
+       "**A default, then a member's own choice.** Tap a member under Sharing to give them something other than what everyone else gets. Remove is on their page.",
+       "**The Inbox:** a tray at the top right of the locked home and the list, on Mac, iPhone and Android. It shows what arrived from your other devices, what waits for your vault, and which devices are connected right now.",
+       "**A second way to connect, on trial:** iroh beside tailcat. Both are tried at once and the first to connect wins. Settings, On trial has a switch and counts for each. iroh uses free public relays for now.",
+       "A link says how it goes: **local**, **direct** or **relay**, and follows it as it changes.",
+       "**SSH agent on the Mac:** SSH keys in the Secure Enclave, and keys that two of your devices sign with together.",
+       "**Add device is faster** over a relay: the vault goes packed, at about a third of the size, and the new device shows each part as it arrives. An add with the emergency key shows two steps.",
+       "The locked home counts a change that joins the vault late, and a save that waits shows on one line.",
+       "Devices and members pass on each other's newest addresses, so a device that moved networks is found again sooner.",
+       "Settings, AutoFill: **Safari and apps** opens the system's AutoFill & Passwords.",
+       "A card or ID scanned while locked keeps its photos.",
+       "Making a picture key, Done and Check key wait until every device has the picture, so pressing Done on one device no longer cuts off the others.",
+       "A new login saved while locked, then given a 2FA code on another device, ends up as one login with the code, not two.",
+       "When a member or agent asks for a 2FA code, every one of your devices shows the ask for two minutes, so the next one you pick up can send it.",
+       "The emergency code is longer: it now carries the vault's signing root. Codes you made before still work.",
+       "The Mac and iPhone apps have a new identity (org.vulti), signed by Vulti Holdings. On a Mac or iPhone that had Vulti before, install the new app and add it to your vault with Add device."
+      ]
+     },
+     {
       "h": "0.1.12 · 7 December 2026"
      },
      {
