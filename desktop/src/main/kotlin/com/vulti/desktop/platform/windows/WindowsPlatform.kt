@@ -68,6 +68,8 @@ class WindowsPlatform : Platform {
 
     override val userCheck: UserCheck = object : GatedUserCheck(gate, { hello.available() }, { hello.verify(it) }) {
         override fun attachWindow(window: java.awt.Window) = hello.attach(window)
+        override fun unavailableReason(): String? =
+            if (available()) null else "Set up a Windows Hello PIN to use Vulti. Open Settings, then Accounts, then Sign-in options."
     }
 
     private val lazyDeviceKey = LazyDeviceKey(window) { WindowsKeys.device(secrets, window) }

@@ -165,6 +165,7 @@ fun LockedHome(s: Screen.Home, state: UiState, a: DesktopActions) {
                         GetRow(site, { site = it }, get, getClicked, getPress, showingResult, usingGet, a, state.getting, state.hasOwnVault)
                     }
                 }
+                state.userCheckProblem?.let { Box(Modifier.widthIn(max = 480.dp).padding(top = 8.dp)) { Warning(it) } }
                 if (problem == null && state.hasMain) {
                     if (showingResult && s.found != null) {
                         // The rest of the height under the field; a click between cards is not a click on empty space.

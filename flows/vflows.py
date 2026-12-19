@@ -9,6 +9,7 @@
   python3 flows/vflows.py plan -p P03 [--platform mac] [--scope journey|explore]
   python3 flows/vflows.py run  -p P03 [--platform mac] [--scope ...] [--allow-full] [--allow-net] [--dry-run]
   python3 flows/vflows.py report                    flows/out/report.html: tree, coverage, personas, graph
+  python3 flows/vflows.py daily [--platform windows]  the day's least-recently-tested actions
 
 Nothing runs a whole harness unless --allow-full; nothing needs the
 internet unless --allow-net; manual checks are listed, never run.
@@ -316,22 +317,31 @@ def driver_ready(driver, args):
         return (True, b) if b else (False, "no VultiHarness build (apple/README.md; or --apple-harness PATH)")
     if driver == "android":
         missing = [t for t in ("kotlinc", "java") if not shutil.which(t)]
-        lib = os.path.join(args.root, "target/debug", "libvulti_ffi.dylib" if sys.platform == "darwin" else "libvulti_ffi.so")
+        lib_name = "libvulti_ffi.dylib" if sys.platform == "darwin" else (
+            "vulti_ffi.dll" if sys.platform == "win32" else "libvulti_ffi.so")
+        lib = os.path.join(args.root, "target/debug", lib_name)
         if missing:
             return False, "needs " + ", ".join(missing)
         if not os.path.exists(lib):
             return False, "needs the host core: cargo build -p vulti-ffi (and scripts/build-vulti-net.sh host)"
         return True, "android/engine-test/run.sh"
     if driver == "desktop":
-        return (True, "desktop/gradlew") if shutil.which("java") else (False, "needs a JDK 17")
+        wrapper = "desktop/gradlew.bat" if sys.platform == "win32" else "desktop/gradlew"
+        return (True, wrapper) if shutil.which("java") else (False, "needs a JDK 17")
     if driver == "extension":
         return (True, "node") if shutil.which("node") else (False, "needs node")
     if driver == "sites":
         if not shutil.which("node"):
             return False, "needs node"
+        pf = os.environ.get("ProgramFiles", r"C:\Program Files")
+        pf86 = os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")
         browsers = [os.environ.get("VULTI_BROWSER"), "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
                     "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser", "/Applications/Chromium.app/Contents/MacOS/Chromium",
-                    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "/usr/bin/google-chrome", "/usr/bin/chromium"]
+                    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "/usr/bin/google-chrome", "/usr/bin/chromium",
+                    os.path.join(pf, "Google", "Chrome", "Application", "chrome.exe"),
+                    os.path.join(pf86, "Google", "Chrome", "Application", "chrome.exe"),
+                    os.path.join(pf86, "Microsoft", "Edge", "Application", "msedge.exe"),
+                    os.path.join(pf, "Microsoft", "Edge", "Application", "msedge.exe")]
         found = next((b for b in browsers if b and os.path.exists(b)), None)
         return (True, found) if found else (False, "needs a Chromium browser (Chrome, Brave, Chromium, Edge) or VULTI_BROWSER")
     return False, "manual"
@@ -351,8 +361,12 @@ def commands_for(wanted, args):
     for c in sorted(by.get("android", [])):
         out.append(("android", [c], [os.path.join(args.root, "android/engine-test/run.sh")] + CHECKS[c]["args"]))
     if by.get("desktop"):
-        argv = ["sh", "-c", '. scripts/env.sh && exec "$@"', "sh",
-                os.path.join(args.root, "desktop/gradlew"), "-p", os.path.join(args.root, "desktop"), "-q", "test"]
+        desktop = os.path.join(args.root, "desktop")
+        if sys.platform == "win32":
+            argv = [os.path.join(desktop, "gradlew.bat"), "-p", desktop, "-q", "test"]
+        else:
+            argv = ["sh", "-c", '. scripts/env.sh && exec "$@"', "sh",
+                    os.path.join(desktop, "gradlew"), "-p", desktop, "-q", "test"]
         for c in sorted(by["desktop"]):
             argv += ["--tests", "*." + CHECKS[c]["args"][0]]
         out.append(("desktop", sorted(by["desktop"]), argv))
@@ -395,6 +409,7 @@ def execute(driver, ids, argv, args, head, dry=False):
     env = dict(os.environ, VULTI_EXTENSION_DIR=os.path.join(args.root, "extension"))
     try:
         p = subprocess.run(argv, cwd=args.root, capture_output=True, text=True, env=env,
+                           encoding="utf-8", errors="replace",
                            timeout=getattr(args, "timeout", None) or None)
         ok, out = p.returncode == 0, p.stdout + p.stderr
     except subprocess.TimeoutExpired as e:
@@ -433,7 +448,7 @@ def cmd_plan(args, run=False):
         os.makedirs(OUT, exist_ok=True)
         stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
         path = os.path.join(OUT, f"run-{persona['id']}-{stamp}.json")
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8") as f:
             json.dump({"persona": persona["id"], "platform": args.platform, "scope": args.scope,
                        "host": pyplatform.platform(), "results": results}, f, indent=1)
         n = {k: sum(r["result"] == k for r in results) for k in ("pass", "fail", "skipped", "manual")}
@@ -485,8 +500,14 @@ def cmd_daily(args):
             return False
         return not any(skip_reason([c], args, argv) for _, _, argv in commands_for({c: None}, args))
 
-    picked, checks, manual, blocked, stuck = D.pick(ledger, today, rng, runnable, args.runs, args.pairs, args.manual)
+    plat = getattr(args, "platform", None)
+    if plat and plat not in PLATFORMS:
+        print(f"unknown platform {plat}; one of {', '.join(PLATFORMS)}")
+        return 2
+    picked, checks, manual, blocked, stuck = D.pick(
+        ledger, today, rng, runnable, args.runs, args.pairs, args.manual, platform=plat)
     print(f"# daily {today}: {len(picked)} pairs by {len(checks)} checks, {len(manual)} for a person or agent"
+          f"{' on ' + plat if plat else ''}"
           f"{' (simulated)' if args.simulate else ' (dry run)' if args.dry_run else ''}")
     for action_id, plat, c in picked:
         st = D.state_of(ledger, action_id, plat, today)
@@ -511,7 +532,7 @@ def cmd_daily(args):
                 D.record_check(ledger, c, today, r["result"], **extra)
 
     # The day's sheet.
-    lines = [f"# Vulti daily exploration, {today}", ""]
+    lines = [f"# Vulti daily exploration, {today}" + (f" ({plat})" if plat else ""), ""]
     fails = [c for c, v in results.items() if v == "fail"]
     lines += [f"Automated: {sum(v == 'pass' for v in results.values())} checks passed, {len(fails)} failed, "
               f"{sum(v == 'skipped' for v in results.values())} skipped.", ""]
@@ -551,7 +572,7 @@ def cmd_daily(args):
     D.save(path, ledger)
     os.makedirs(OUT, exist_ok=True)
     sheet_path = os.path.join(OUT, f"daily-{today}.md")
-    with open(sheet_path, "w") as f:
+    with open(sheet_path, "w", encoding="utf-8") as f:
         f.write(sheet)
     if fails:
         print(f"  FAILED: {', '.join(fails)}")
@@ -637,12 +658,12 @@ def cmd_report(_):
     plats, rows = coverage_rows(None)
     data["coverage"]["ALL"] = {"platforms": plats, "rows": [[a["id"], cells] for a, cells in rows]}
     os.makedirs(OUT, exist_ok=True)
-    with open(os.path.join(HERE, "report.template.html")) as f:
+    with open(os.path.join(HERE, "report.template.html"), encoding="utf-8") as f:
         page = f.read().replace("/*DATA*/null", json.dumps(data, separators=(",", ":")).replace("</", "<\\/"))
     path = os.path.join(OUT, "report.html")
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         f.write(page)
-    with open(os.path.join(OUT, "graph.mmd"), "w") as f:
+    with open(os.path.join(OUT, "graph.mmd"), "w", encoding="utf-8") as f:
         f.write(data["mermaid"] + "\n")
     print(path)
     return 0
@@ -650,6 +671,9 @@ def cmd_report(_):
 # ------------------------------------------------------------------ main
 
 def main():
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("check")
@@ -692,6 +716,7 @@ def main():
         d.add_argument(flag, action="store_true")
     d.add_argument("--apple-harness")
     d.add_argument("--root", default=ROOT)
+    d.add_argument("--platform", help="only (action, platform) pairs on this platform, e.g. windows")
     args = ap.parse_args()
     if getattr(args, "persona", None) and args.persona not in PERSONA_BY_ID:
         ap.error(f"unknown persona {args.persona}; one of {', '.join(PERSONA_BY_ID)}")

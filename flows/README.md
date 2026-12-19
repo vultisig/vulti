@@ -83,6 +83,7 @@ python3 flows/vflows.py tree -p P07 -d 3      # what Ruth could do, three steps 
 python3 flows/vflows.py coverage -p P02       # Tom's actions x his platforms
 python3 flows/vflows.py plan -p P05 --platform windows
 python3 flows/vflows.py run  -p P10 --platform mac --root /Users/dev/vulti
+python3 flows/vflows.py daily --platform windows  # one platform's least-recently-tested actions
 python3 flows/vflows.py report                # flows/out/report.html (serve flows/out: it is ~7 MB)
 node flows/drivers/extension.mjs              # the 22 extension cases alone
 ```

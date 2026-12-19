@@ -77,6 +77,14 @@ class UiFlowTest {
     }
 
     @Test
+    fun lockedHomeAsksForAWindowsHelloPin() = uiTest(
+        Fixtures.locked.copy(userCheckProblem = "Set up a Windows Hello PIN to use Vulti. Open Settings, then Accounts, then Sign-in options.")
+    ) { _ ->
+        onNodeWithText("Set up a Windows Hello PIN to use Vulti. Open Settings, then Accounts, then Sign-in options.").assertExists()
+        onNodeWithText("Unlock").assertExists()
+    }
+
+    @Test
     fun getIsForTheTypedSite() = uiTest(Fixtures.locked) { fake ->
         onNodeWithText("Get").assertIsNotEnabled()
         onNodeWithTag("get").performTextInput("bank")
