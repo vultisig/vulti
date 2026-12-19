@@ -61,8 +61,12 @@ extension AppModel {
         let store = self.store
         let deviceName = platform.deviceName
         let auth = self.auth
+        // The other devices open their scanners (`scan_ask`): sent before the lock, which
+        // closes this device's links.
+        let ask = CodePieces.shared.askScan(for: "export", by: deviceName)
         lock()
         let id = begin()
+        scanAskOut = ask
         screen = .working(title: "", hint: nil, done: false)
         task = Task {
             do {
@@ -80,6 +84,8 @@ extension AppModel {
                     },
                     working: {
                         Task { @MainActor in
+                            // Every device has scanned.
+                            if id == self.flow { self.endScanAsk() }
                             self.show(.working(title: "Making the emergency key", hint: nil, done: false), id)
                         }
                     },

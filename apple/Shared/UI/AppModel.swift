@@ -5,6 +5,9 @@ import Combine
 import Foundation
 import Network
 import UniformTypeIdentifiers
+#if os(iOS)
+import UIKit
+#endif
 
 /// What the app knows about the platform it runs on.
 struct PlatformInfo {
@@ -508,6 +511,65 @@ final class AppModel: ObservableObject {
         codeAsk = CodeAsk(id: p.id, host: p.host, username: p.username, theirs: p.totp, at: p.at)
     }
 
+    // MARK: asks to scan (`scan_ask`)
+
+    /// This device's own ask to scan the code it shows (`scan_ask`), open
+    /// while its run lasts: ended by `endScanAsk`, and by any end of the flow.
+    var scanAskOut: String?
+    /// The ask this device opened its scanner for, and in which flow.
+    private var scanOpenedFor: (id: String, flow: Int)?
+    /// The locked home has something in use (Get typed or showing, a form or
+    /// picker from +): an ask to scan leaves it alone (`LockedHome`).
+    var lockedHomeInUse = false
+
+    /// This device starts showing a code another of the owner's devices
+    /// scans (`what`: unlock, rename, add or export): those devices open
+    /// their scanners. Once per run.
+    func askScan(_ what: String) {
+        guard scanAskOut == nil else { return }
+        scanAskOut = CodePieces.shared.askScan(for: what, by: platform.deviceName)
+    }
+
+    /// The code is no longer shown: the devices that opened their scanners
+    /// for it close them.
+    func endScanAsk() {
+        guard let id = scanAskOut else { return }
+        scanAskOut = nil
+        CodePieces.shared.endScanAsk(id)
+    }
+
+    /// Nothing the user is in the middle of: the locked home, as it is when
+    /// opened (the scanner is opened only where Scan is; an unlocked device
+    /// does not answer another device's code).
+    private var atRestForScan: Bool {
+        #if os(iOS)
+        guard UIApplication.shared.applicationState == .active else { return false }
+        #endif
+        guard screen == .locked, device == nil, !lockedHomeInUse, !checkingKey, !hostingShare else { return false }
+        if draft != nil || fileDraft != nil || importDraft != nil || codeDraft != nil || codeAsk != nil
+            || memberAsk != nil || sshAsk != nil || inboxList != nil || error != nil { return false }
+        #if os(macOS)
+        if agentAsk != nil { return false }
+        #endif
+        return true
+    }
+
+    /// Another device of the owner's shows a code to scan: at rest, the
+    /// scanner opens as Scan opens it. Otherwise nothing.
+    private func scanAsked(_ ask: CodePieces.ScanAsk) {
+        guard atRestForScan else { return }
+        scan()
+        scanOpenedFor = (ask.id, flow)
+    }
+
+    /// That code is no longer shown: the scanner opened for it closes, if
+    /// it is still up and nothing was scanned.
+    private func scanAskEnded(_ id: String) {
+        guard let opened = scanOpenedFor, opened.id == id else { return }
+        scanOpenedFor = nil
+        if screen == .scanning, flow == opened.flow { done() }
+    }
+
     /// The pieces a fill in the AutoFill extension left (SPEC.md 6.23): to
     /// the vault's other devices, as after a Get here.
     func sendCodesOut() {
@@ -692,6 +754,9 @@ final class AppModel: ObservableObject {
         CodePieces.shared.onArrived { [weak self] p in Task { @MainActor in self?.codeArrived(p) } }
         let main = platform.store.main
         CodePieces.shared.useRoster { main.mainRoster().map { ($0.device, Set($0.roster.keys)) } }
+        // Another device of the owner's shows a code to scan: the scanner opens here when at rest.
+        CodePieces.shared.onScanAsk({ [weak self] a in Task { @MainActor in self?.scanAsked(a) } },
+                                    end: { [weak self] id in Task { @MainActor in self?.scanAskEnded(id) } })
         // A member asking for a code (SPEC.md 6.30): owner and member side.
         CodeAsks.shared.watch { [weak self] in Task { @MainActor in self?.codeAsksChanged() } }
         CodeAsks.shared.onAsk { [weak self] in Task { @MainActor in self?.dialOwners() } }
@@ -834,6 +899,7 @@ final class AppModel: ObservableObject {
 
     func stopFlow() {
         flow += 1
+        endScanAsk()
         hostingShare = false
         join = nil
         shareSend = nil
@@ -1243,9 +1309,16 @@ final class AppModel: ObservableObject {
                 _ = try await server.start()
                 let outcome = try await UnlockHost.run(
                     server: server, identity: identity, stored: stored, name: deviceName,
-                    showQR: { qr in Task { @MainActor in self.show(.hosting(qr: qr), id) } },
+                    showQR: { qr in
+                        Task { @MainActor in
+                            self.show(.hosting(qr: qr), id)
+                            // The other devices open their scanners (`scan_ask`).
+                            if id == self.flow { self.askScan("unlock") }
+                        }
+                    },
                     accepted: {
                         Task { @MainActor in
+                            if id == self.flow { self.endScanAsk() }
                             self.show(.working(title: "Approve on your other device", hint: nil, done: false), id)
                         }
                     })
@@ -1549,9 +1622,16 @@ final class AppModel: ObservableObject {
                 _ = try await server.start()
                 let outcome = try await UnlockHost.run(
                     server: server, identity: identity, stored: stored, name: deviceName,
-                    showQR: { qr in Task { @MainActor in self.show(.hosting(qr: qr), id) } },
+                    showQR: { qr in
+                        Task { @MainActor in
+                            self.show(.hosting(qr: qr), id)
+                            // The other devices open their scanners (`scan_ask`).
+                            if id == self.flow { self.askScan("unlock") }
+                        }
+                    },
                     accepted: {
                         Task { @MainActor in
+                            if id == self.flow { self.endScanAsk() }
                             self.show(.working(title: "Approve on your other device", hint: nil, done: false), id)
                         }
                     })
@@ -2676,10 +2756,17 @@ final class AppModel: ObservableObject {
                     server: server, identity: identity, stored: stored, store: store,
                     newName: newName, newSlot: newSlot, name: deviceName,
                     showQR: { phone, qr in
-                        Task { @MainActor in self.show(.setupQR(slot: phone + 1, qr: qr), id) }
+                        Task { @MainActor in
+                            self.show(.setupQR(slot: phone + 1, qr: qr), id)
+                            // The other devices open their scanners (`scan_ask`), once for the run.
+                            if id == self.flow { self.askScan("rename") }
+                        }
                     },
                     committing: {
-                        Task { @MainActor in self.show(.working(title: "Renaming vault", hint: nil, done: false), id) }
+                        Task { @MainActor in
+                            if id == self.flow { self.endScanAsk() }
+                            self.show(.working(title: "Renaming vault", hint: nil, done: false), id)
+                        }
                     },
                     joined: self.joinHook(id))
                 guard id == self.flow else { return }
@@ -2724,8 +2811,12 @@ final class AppModel: ObservableObject {
         let decoyVault = contents.decoy?.vault
         // A two-device vault gets its third device.
         let two = stored.isTwoDevice
+        // The other device that still has the vault opens its scanner (`scan_ask`): sent
+        // before the lock, which closes this device's links.
+        let ask = CodePieces.shared.askScan(for: "add", by: deviceName)
         lock()
         let id = begin()
+        scanAskOut = ask
         screen = .working(title: "", hint: nil, done: false)
         task = Task {
             do {
@@ -2739,7 +2830,11 @@ final class AppModel: ObservableObject {
                     decoyVault: decoyVault, name: deviceName,
                     showQR: { step, qr in
                         let title = step == 1 ? "Scan with your other device" : "Now scan with the new device"
-                        Task { @MainActor in self.show(.showQR(title: title, qr: qr), id) }
+                        Task { @MainActor in
+                            // The other device has scanned: the new device's turn.
+                            if step != 1, id == self.flow { self.endScanAsk() }
+                            self.show(.showQR(title: title, qr: qr), id)
+                        }
                     },
                     working: { title in
                         Task { @MainActor in self.show(.working(title: title, hint: nil, done: false), id) }

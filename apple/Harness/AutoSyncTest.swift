@@ -372,9 +372,53 @@ enum AutoSyncTest {
     /// Codes need two devices (SPEC.md 6.23): a piece is sent until every
     /// other device of the roster has shown it; and the AutoFill
     /// extension's handoff through the shared container.
+    /// What `CodePieces.onScanAsk` gave a device, in order.
+    final class ScanAsksSeen: @unchecked Sendable {
+        private let lock = NSLock()
+        private var asks: [CodePieces.ScanAsk] = []
+        private var ends: [String] = []
+        func ask(_ a: CodePieces.ScanAsk) { lock.withLock { asks.append(a) } }
+        func end(_ id: String) { lock.withLock { ends.append(id) } }
+        var asked: [CodePieces.ScanAsk] { lock.withLock { asks } }
+        var ended: [String] { lock.withLock { ends } }
+    }
+
+    /// A device showing a code the others scan asks them to open their
+    /// scanners (`scan_ask`), and says when it is no longer shown
+    /// (`scan_ask_end`): each id is taken once, sent again with what it has
+    /// left to a device that comes back, and not sent after its end.
+    static func scanAsks() {
+        print("-- automatic sync: asks to scan")
+        let net = CodeNet([1, 2, 3])
+        let seen: [UInt8: ScanAsksSeen] = [1: ScanAsksSeen(), 2: ScanAsksSeen(), 3: ScanAsksSeen()]
+        for (d, s) in seen { net[d].onScanAsk({ s.ask($0) }, end: { s.end($0) }) }
+        net.set(3, up: false)
+        let id = net[1].askScan(for: "export", by: "Mac")
+        let first = seen[2]!.asked
+        check(first.count == 1 && first.first == CodePieces.ScanAsk(id: id, what: "export", by: "Mac", left: 120)
+              && seen[3]!.asked.isEmpty && seen[1]!.asked.isEmpty,
+              "scan ask: reaches the open device once, with what, who and the seconds left ({t, id, for, by, left})")
+        net.open(1, 2)
+        check(seen[2]!.asked.count == 1, "scan ask: sent again on a session that opens, the same id is not taken twice")
+        net.set(3, up: true)
+        net.open(1, 3)
+        check(seen[3]!.asked.count == 1 && seen[3]!.asked.first?.id == id && (seen[3]!.asked.first?.left ?? 0) <= 120,
+              "scan ask: a device back later gets it, with what it has left")
+        net[2].handle(["t": "scan_ask", "id": "late", "for": "unlock", "by": "Mac", "left": 1]) { _ in }
+        net[2].handle(["t": "scan_ask", "id": "odd", "for": "share", "by": "Mac", "left": 60]) { _ in }
+        check(seen[2]!.asked.count == 1, "scan ask: one with a second or less left, or for anything else, is ignored")
+        net[1].endScanAsk(id)
+        check(seen[2]!.ended == [id] && seen[3]!.ended == [id] && net[1].scanAsksOpen == 0,
+              "scan ask: its end reaches every open device (scan_ask_end)")
+        let before = net.sent.filter { $0["t"] as? String == "scan_ask" }.count
+        net.open(1, 2)
+        check(net.sent.filter { $0["t"] as? String == "scan_ask" }.count == before, "scan ask: once ended, not sent again")
+    }
+
     static func codes() async throws {
         try await asks()
         try await passedOn()
+        scanAsks()
         print("-- automatic sync: code pieces")
         var t = try totpFromSecret(secret: "JBSWY3DPEHPK3PXP", issuer: "Otp", account: "otto")
         t.piece = 3
@@ -557,6 +601,16 @@ enum AutoSyncTest {
         let mine = gotCode.first?.totp
         check(mine?.piece == 3 && mine?.alone == false && OneTimeCode.now(mine) == nil,
               "codes: the locked device's package holds its own piece (device 3), which alone gives no code")
+        // An ask to scan goes over the same session, and leaves it open (the locked side's reader).
+        let lockedScan = ScanAsksSeen()
+        CodePieces.shared.onScanAsk({ lockedScan.ask($0) }, end: { lockedScan.end($0) })
+        let lockedAsk = CodePieces.shared.askScan(for: "unlock", by: "Mac")
+        let lockedGot = await eventually { lockedScan.asked.contains { $0.id == lockedAsk } }
+        CodePieces.shared.endScanAsk(lockedAsk)
+        let lockedEnd = await eventually { lockedScan.ended.contains(lockedAsk) }
+        check(lockedGot && lockedEnd && lockedScan.asked.count == 1,
+              "scan ask: over a locked device's session, once, and its end (scan_ask, scan_ask_end)")
+        CodePieces.shared.onScanAsk({ _ in }, end: { _ in })
         let arrived = Box<[CodePieces.Piece]>()
         arrived.value = []
         CodePieces.shared.onArrived { p in arrived.value = (arrived.value ?? []) + [p] }
@@ -848,6 +902,16 @@ enum AutoSyncTest {
         await lg.connect(androidAt)
         check(await eventually { le.count(.linked) == 1 && macAlone.isLinked(to: 3) && c.guest.isLinked(to: 1) },
               "the lower id connects at once and the two unlocked devices link")
+        // An ask to scan goes over a link between unlocked devices too.
+        let linkScan = ScanAsksSeen()
+        CodePieces.shared.onScanAsk({ linkScan.ask($0) }, end: { linkScan.end($0) })
+        let linkAsk = CodePieces.shared.askScan(for: "rename", by: "Mac")
+        let linkScanGot = await eventually { linkScan.asked.contains { $0.id == linkAsk } }
+        CodePieces.shared.endScanAsk(linkAsk)
+        let linkScanEnd = await eventually { linkScan.ended.contains(linkAsk) }
+        check(linkScanGot && linkScanEnd && linkScan.asked.count == 1,
+              "scan ask: over a link, once, and its end (scan_ask, scan_ask_end)")
+        CodePieces.shared.onScanAsk({ _ in }, end: { _ in })
         // Codes need two devices (SPEC.md 6.23): a piece goes over a link between unlocked devices too.
         let linkArrived = Box<[CodePieces.Piece]>()
         linkArrived.value = []

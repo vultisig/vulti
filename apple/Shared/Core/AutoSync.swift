@@ -2209,7 +2209,8 @@ final class AutoSyncGuest: @unchecked Sendable {
             if await records.handle(m) { return true }
             if await boxes.handle(m) { return true }
             switch m.t {
-            case "code_piece", "code_piece_ack", "code_ask_done", "code_ask_fwd", "ssh_ask", "ssh_signed", "ssh_declined", "ssh_done":
+            case "code_piece", "code_piece_ack", "code_ask_done", "code_ask_fwd", "scan_ask", "scan_ask_end",
+                 "ssh_ask", "ssh_signed", "ssh_declined", "ssh_done":
                 CodePieces.shared.handle(m) { session.send($0) }
                 return true
             case "sync_none":
@@ -2675,6 +2676,9 @@ final class CodePieces: @unchecked Sendable {
         case "code_piece_ack": acked(m)
         case "code_ask_done": lock.withLock { askDoneHandler }?(m)
         case "code_ask_fwd": lock.withLock { askFwdHandler }?(m)
+        // Another device of the owner's shows a code these devices scan.
+        case "scan_ask": scanAsked(m)
+        case "scan_ask_end": scanEnded(m)
         // An SSH key two devices sign with (SPEC.md 6.31): the same sessions.
         default: return SshAsks.shared.handle(m)
         }
@@ -2757,7 +2761,9 @@ final class CodePieces: @unchecked Sendable {
             dropOld(Date())
             let done = askDone.values.sorted { $0.at < $1.at }.map(\.m)
             let fwd = askFwd.values.sorted { $0.at < $1.at }.map { Self.withLeft($0.m, at: $0.at) }
-            return (sessions[id], pending.values.sorted { $0.at < $1.at }.map(\.m) + done + fwd)
+            // And this device's own ask to scan its code, while it shows it.
+            let scan = scanOut.values.sorted { $0.at < $1.at }.map { Self.withLeft($0.m, at: $0.at) }
+            return (sessions[id], pending.values.sorted { $0.at < $1.at }.map(\.m) + done + fwd + scan)
         }
         guard let peer, peer.isOpen() else { return }
         for m in waiting { peer.send(m) }
@@ -2772,6 +2778,77 @@ final class CodePieces: @unchecked Sendable {
         askFwd = askFwd.filter { v in
             now.timeIntervalSince(v.value.at) < ((v.value.m["left"] as? NSNumber)?.doubleValue ?? CodeAsks.lifetime)
         }
+        scanOut = scanOut.filter { now.timeIntervalSince($0.value.at) < Self.scanAskLife }
+        scanSeen = scanSeen.filter { now.timeIntervalSince($0.value) < Self.scanAskLife }
+    }
+
+    // MARK: asks to scan (`scan_ask`, docs/APP-PROTOCOL.md)
+
+    /// An ask from another device of the owner's to scan the code it shows
+    /// (`scan_ask`): `what` is unlock, rename, add or export; `by` its name.
+    struct ScanAsk: Sendable, Equatable {
+        let id: String
+        let what: String
+        let by: String
+        let left: Int
+    }
+    /// What a scan ask may be for.
+    static let scanAskKinds: Set<String> = ["unlock", "rename", "add", "export"]
+    /// How long an ask is sent again, and its id remembered where it came.
+    static let scanAskLife: TimeInterval = 120
+    private var scanAskHandler: (@Sendable (ScanAsk) -> Void)?
+    private var scanEndHandler: (@Sendable (String) -> Void)?
+    /// This device's own asks, open while it shows its code, by id.
+    private var scanOut: [String: (m: JSON, at: Date)] = [:]
+    /// Ids of asks that came here, when.
+    private var scanSeen: [String: Date] = [:]
+
+    /// Called (on any thread) for each new ask to scan, once per id, and for
+    /// each `scan_ask_end`.
+    func onScanAsk(_ ask: @escaping @Sendable (ScanAsk) -> Void, end: @escaping @Sendable (String) -> Void) {
+        lock.withLock { scanAskHandler = ask; scanEndHandler = end }
+    }
+
+    /// This device starts showing a code another of the owner's devices
+    /// scans: `scan_ask` on every session and link open now, and again, with
+    /// the seconds it has left, on each that opens until `endScanAsk` or
+    /// `scanAskLife`. Returns the ask's id.
+    @discardableResult func askScan(for what: String, by name: String) -> String {
+        let id = UUID().uuidString
+        let m: JSON = ["t": "scan_ask", "id": id, "for": what, "by": name, "left": Int(Self.scanAskLife)]
+        lock.withLock { scanOut[id] = (m, Date()) }
+        broadcast(m)
+        return id
+    }
+
+    /// The code is no longer shown (scanned, done, cancelled, failed or
+    /// locked): `scan_ask_end` on every session open now; the ask is not
+    /// sent again.
+    func endScanAsk(_ id: String) {
+        let was = lock.withLock { scanOut.removeValue(forKey: id) != nil }
+        if was { broadcast(["t": "scan_ask_end", "id": id]) }
+    }
+
+    /// This device's asks still open (the harness).
+    var scanAsksOpen: Int { lock.withLock { dropOld(Date()); return scanOut.count } }
+
+    private func scanAsked(_ m: JSON) {
+        guard let id = m["id"] as? String, !id.isEmpty, id.count <= 64,
+              let what = m["for"] as? String, Self.scanAskKinds.contains(what),
+              let left = (m["left"] as? NSNumber)?.intValue, left > 1 else { return }
+        let by = String((m["by"] as? String ?? "").prefix(64))
+        let handler: (@Sendable (ScanAsk) -> Void)? = lock.withLock {
+            dropOld(Date())
+            guard scanSeen[id] == nil else { return nil }
+            scanSeen[id] = Date()
+            return scanAskHandler
+        }
+        handler?(ScanAsk(id: id, what: what, by: by, left: min(left, Int(Self.scanAskLife))))
+    }
+
+    private func scanEnded(_ m: JSON) {
+        guard let id = m["id"] as? String, !id.isEmpty else { return }
+        lock.withLock { scanEndHandler }?(id)
     }
 
     /// How many sent pieces some device has not yet shown (the harness).

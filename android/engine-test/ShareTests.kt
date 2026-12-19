@@ -643,6 +643,17 @@ fun autoSyncTest(net: LocalNet) {
         "auto: the automatic link syncs like an unlock's link (Synced <time>)")
     check(eventually { c.deviceSynced > 0 && c.store.devicePackage != null }, "auto: the locked phone reconnected to the new hosts")
 
+    // ---- a code shown for another device: the others' cameras open (scan_ask) ----
+    val scan = a.auto.scanAsk("export", a.name)
+    check(eventually { b.scanAsks.toList() == listOf(Triple(scan, "export", a.name)) },
+        "auto: A shows a code for another device; B, linked, is told to open its camera (scan_ask) (${b.scanAsks})")
+    check(eventually { c.scanAsks.any { it.first == scan } }, "auto: so is C, locked, on a session with A")
+    Thread.sleep(800)
+    check(b.scanAsks.size == 1 && c.scanAsks.count { it.first == scan } == 1 && a.scanAsks.isEmpty(),
+        "auto: each device takes an ask once, and the asking device is not asked")
+    a.auto.scanAskEnd(scan)
+    check(eventually { scan in b.scanEnds }, "auto: A's code is gone (scan_ask_end): B closes the camera it opened")
+
     // ---- a member gets updates without scanning, and its save reaches the owner ----
     val m = Device("Auto M", net, windowMs = 14_000)
     a.vault!!.setShared(a.entry(kept.id)!!, true)

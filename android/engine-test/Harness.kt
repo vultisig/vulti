@@ -348,7 +348,12 @@ class Device(val name: String, net: LocalNet, windowMs: Long = 2_000, val config
         override fun onCodeAskPiece(ask: MemberAsk, piece: Totp) { askPieces.add(ask to piece) }
         override fun onCodeAskDone(id: String) { asksDone.add(id) }
         override fun onCodeAnswer(ask: MyAsk) { answers.add(ask) }
+        override fun onScanAsk(id: String, purpose: String, by: String) { scanAsks.add(Triple(id, purpose, by)) }
+        override fun onScanAskEnd(id: String) { scanEnds.add(id) }
     }, config, { key.publicKey })
+    /** `scan_ask` from another device of the vault (id, what for, by), and `scan_ask_end` ids. */
+    val scanAsks = java.util.concurrent.CopyOnWriteArrayList<Triple<String, String, String>>()
+    val scanEnds = java.util.concurrent.CopyOnWriteArrayList<String>()
     /** Pieces of codes other devices sent after their Get ("Codes need two devices"). */
     val codePieces = java.util.concurrent.CopyOnWriteArrayList<Triple<String, String, Totp>>()
     val codeAsks = java.util.concurrent.CopyOnWriteArrayList<MemberAsk>()

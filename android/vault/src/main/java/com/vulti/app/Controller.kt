@@ -446,6 +446,17 @@ class Controller private constructor(context: Context) {
             onMain { val now = screen; if (now is Screen.MemberAsk && now.ask.id == id && now.code == null) home() }
         }
         override fun onCodeAnswer(ask: MyAsk) { onMain { data() } }
+        // Another device of the vault shows a code for this one (APP-PROTOCOL.md
+        // "Opening the camera on the other devices"): at rest, the camera opens.
+        override fun onScanAsk(id: String, purpose: String, by: String) = onMain {
+            val now = screen
+            // Only the locked home: an open vault does not take a vault's code.
+            if (now is Screen.Home && now.found == null && vault == null) { scanOpenedFor = id; startScan() }
+        }
+        override fun onScanAskEnd(id: String) = onMain {
+            if (scanOpenedFor == id && screen == Screen.Scan) home()
+            if (scanOpenedFor == id) scanOpenedFor = null
+        }
         override fun onDeviceSynced(atMs: Long) {
             updateReminder()
             // The host took the inbox, notes and all: the label follows.
@@ -482,8 +493,30 @@ class Controller private constructor(context: Context) {
         try { body(autoSync) } catch (e: Exception) { Log.w(TAG, "auto: ${e::class.java.simpleName}") }
     }
 
-    /** A QR session comes first: automatic connections wait while one runs. */
-    private fun qrRunning(on: Boolean) = auto { it.paused = on; if (!on) it.refresh() }
+    /** A QR session comes first: automatic connections wait while one runs. Its end ends any camera ask. */
+    private fun qrRunning(on: Boolean) {
+        if (!on) endScanAsk()
+        auto { it.paused = on; if (!on) it.refresh() }
+    }
+
+    /** The `scan_ask` of the code on screen now, while the run lasts; the one this device's camera opened for. */
+    @Volatile private var scanAskId: String? = null
+    private var scanOpenedFor: String? = null
+
+    /**
+     * A code for another of the vault's devices to scan is on screen
+     * ([purpose]: unlock, rename, add, export): the vault's other devices
+     * open their camera (`scan_ask`), once per run.
+     */
+    private fun askScan(purpose: String) {
+        if (scanAskId != null) return
+        scanAskId = ""
+        auto { scanAskId = it.scanAsk(purpose, deviceName) }
+    }
+
+    private fun endScanAsk() {
+        auto { s -> scanAskId?.takeIf { it.isNotEmpty() }?.let { s.scanAskEnd(it) }; scanAskId = null }
+    }
 
     /** The linked device's name and how the link goes ("Linked to <name> (local)" / "(direct)" / "(relay)"): the unlock's link or one automatic sync made. */
     fun linkedTo(): String? = (listOfNotNull(link) + autoLinks).firstOrNull { it.linked }?.let { "${it.peerName} (${it.route})" }
@@ -766,12 +799,15 @@ class Controller private constructor(context: Context) {
             show(Screen.Busy("Adding a device", "Now scan $hostName with the new device"))
         }
         override fun onAddingThisPhone() = show(Screen.Busy("Adding this device"))
-        override fun onAddQr(step: Int, qr: String) =
+        override fun onAddQr(step: Int, qr: String) {
+            // The other device that has the vault scans first: its camera opens.
+            if (step == 1 && !addingWithKey) askScan("add")
             show(Screen.ShowCode(qr, when {
                 step == 1 -> "Scan with your other device"
                 addingWithKey -> "Scan with the new device" // the first code is skipped
                 else -> "Now scan with the new device"
             }))
+        }
         override fun onAddWorking() = show(Screen.Busy("Adding the new device"))
         override fun onJoin(progress: com.vulti.engine.JoinProgress) = onMain {
             val was = join
@@ -780,12 +816,16 @@ class Controller private constructor(context: Context) {
             else if (progress.joined.size > (was?.joined?.size ?: 0)) ui?.feel(Feel.TAP)
             data()
         }
-        override fun onQr(qr: String) = show(Screen.ShowCode(qr))
-        override fun onEmergencyQr(step: Int, qr: String) =
+        override fun onQr(qr: String) { askScan("unlock"); show(Screen.ShowCode(qr)) }
+        override fun onEmergencyQr(step: Int, qr: String) {
+            askScan("export")
             show(Screen.ShowCode(qr, if (step == 1) "Scan with your other device" else "Now scan with your third device"))
+        }
         override fun onEmergencyWorking() = show(Screen.Busy("Making the emergency key"))
-        override fun onRenameQr(step: Int, qr: String) =
+        override fun onRenameQr(step: Int, qr: String) {
+            askScan("rename")
             show(Screen.ShowCode(qr, if (step == 1) "Scan with another device" else "Now scan with the third device"))
+        }
         override fun onRenameCommitting() = show(Screen.Busy("Renaming vault"))
         override fun onSetupQr(step: Int, devices: Int, qr: String) =
             show(Screen.ShowCode(qr, when {
@@ -2879,7 +2919,7 @@ class Controller private constructor(context: Context) {
         push(Screen.Busy())
         qrRunning(true)
         val l = object : EngineListener {
-            override fun onQr(qr: String) = onMain { if (vault === v) show(Screen.ShowCode(qr)) }
+            override fun onQr(qr: String) = onMain { if (vault === v) { askScan("unlock"); show(Screen.ShowCode(qr)) } }
             override fun onGuestConnected() = onMain { if (vault === v) show(Screen.Busy("Approve on your other device")) }
         }
         onWorker {

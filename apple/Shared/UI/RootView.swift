@@ -788,6 +788,9 @@ struct LockedHome: View {
         // + File: the picked file opens the locked file form (as a file shared in while locked).
         .fileImporter(isPresented: $pickingFile, allowedContentTypes: [.item]) { model.pickedFile($0) }
         .onAppear { model.refreshUnsynced() }
+        // Another device's ask to scan opens the scanner only while nothing here is in use.
+        .onChange(of: inUse, initial: true) { _, v in model.lockedHomeInUse = v }
+        .onDisappear { model.lockedHomeInUse = false }
         // How Vulti works: opens by itself the first time, then from the (?) by the description.
         .helpOnce(.howItWorks)
         // A tap on empty space ends the search and brings the buttons back.
@@ -816,6 +819,9 @@ struct LockedHome: View {
     /// Get in use: something typed, a result showing, or (phones only) the
     /// field focused; a Mac field can hold focus from launch.
     private var usingGet: Bool { !site.isEmpty || result != nil || (searching && !model.isMac) }
+
+    /// Get, a form or the file picker in use: not at rest (`AppModel.lockedHomeInUse`).
+    private var inUse: Bool { usingGet || busy || addingItem != nil || editingNote != nil || pickingFile }
 
     /// Whenever Get is in use: only the field, Get and what it found stay.
     private var hideButtons: Bool { usingGet }

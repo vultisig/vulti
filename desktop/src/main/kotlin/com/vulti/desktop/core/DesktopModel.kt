@@ -1949,15 +1949,18 @@ class DesktopModel(
         override fun onAddingThisPhone() = show(Screen.Busy("Adding this device"), id)
         override fun onMakingKey(hostName: String) = show(Screen.Busy("Making an emergency key"), id)
         override fun onAddQr(step: Int, qr: String) = show(Screen.ShowCode(when {
-            step == 1 -> "Scan with your other device"
+            // The other device that has the vault scans first: its camera opens.
+            step == 1 -> { if (!addingWithKey) askScan("add"); "Scan with your other device" }
             addingWithKey -> "Scan with the new device" // with the emergency key, the first code is skipped
             else -> "Now scan with the new device"
         }, qr), id)
         override fun onAddWorking() = show(Screen.Busy("Adding the new device"), id)
-        override fun onEmergencyQr(step: Int, qr: String) =
+        override fun onEmergencyQr(step: Int, qr: String) {
+            askScan("export")
             show(Screen.ShowCode(if (step == 1) "Scan with your other device" else "Now scan with your third device", qr), id)
+        }
         override fun onEmergencyWorking() = show(Screen.Busy("Making the emergency key"), id)
-        override fun onQr(qr: String) = show(Screen.ShowCode("Scan with your other device", qr), id)
+        override fun onQr(qr: String) { askScan("unlock"); show(Screen.ShowCode("Scan with your other device", qr), id) }
         override fun onGuestConnected() = show(Screen.Busy("Approve on your other device"), id)
         override fun onShareAsk(name: String) = show(Screen.ShareAsk(name), id)
         override fun onShareApproval() = shareApproval(id)
@@ -2271,7 +2274,30 @@ class DesktopModel(
     }
 
     /** A QR session comes first: automatic connections wait while one runs. */
-    private fun qrRunning(on: Boolean) = auto { it.paused = on; if (!on) it.refresh() }
+    private fun qrRunning(on: Boolean) {
+        // Its end ends any camera ask.
+        if (!on) endScanAsk()
+        auto { it.paused = on; if (!on) it.refresh() }
+    }
+
+    /** The `scan_ask` of the code on screen now, while the run lasts; the one this computer's camera opened for. */
+    @Volatile private var scanAskId: String? = null
+    private var scanOpenedFor: String? = null
+
+    /**
+     * A code for another of the vault's devices to scan is on screen
+     * ([purpose]: unlock, rename, add, export): the vault's other devices
+     * open their camera (`scan_ask`), once per run.
+     */
+    private fun askScan(purpose: String) {
+        if (scanAskId != null) return
+        scanAskId = ""
+        auto { scanAskId = it.scanAsk(purpose, platform.deviceName) }
+    }
+
+    private fun endScanAsk() {
+        auto { s -> scanAskId?.takeIf { it.isNotEmpty() }?.let { s.scanAskEnd(it) }; scanAskId = null }
+    }
 
     /** Never a prompt, a sound or a notification: only what the screens show anyway. */
     private val autoListener = object : AutoSyncListener {
@@ -2309,6 +2335,17 @@ class DesktopModel(
             if (memberAsk?.ask?.id == id && memberAsk?.code == null) { memberAsk = null; nextAsk() }
         }
         override fun onCodeAnswer(ask: com.vulti.engine.MyAsk) = onMain { publish() }
+        // Another device of the vault shows a code for this one (APP-PROTOCOL.md
+        // "Opening the camera on the other devices"): at rest, the camera opens.
+        override fun onScanAsk(id: String, purpose: String, by: String) = onMain {
+            val now = screen
+            // Only the locked home: an open vault does not take a vault's code.
+            if (now is Screen.Home && now.found == null && vault == null) { scanOpenedFor = id; startScan() }
+        }
+        override fun onScanAskEnd(id: String) = onMain {
+            if (scanOpenedFor == id && screen is Screen.Scan) { stopCamera(); home() }
+            if (scanOpenedFor == id) scanOpenedFor = null
+        }
         /** A member: "Updated <time>", whether or not anything changed. */
         override fun onMemberUpdated(atMs: Long) {
             prefs.set(MEMBER_UPDATED, atMs)
@@ -3810,8 +3847,10 @@ class DesktopModel(
                 val oldSlot = session.slot
                 val move = moves(session, newSlot)
                 val listener = object : RenameListener {
-                    override fun onRenameQr(phone: Int, of: Int, qr: String) =
+                    override fun onRenameQr(phone: Int, of: Int, qr: String) {
+                        askScan("rename")
                         show(Screen.ShowCode(if (phone == 1) "Scan with another device" else "Now scan with the third device", qr), id)
+                    }
                     override fun onCommitting() = show(Screen.Busy("Renaming vault"), id)
                     override fun onJoin(progress: com.vulti.engine.JoinProgress) = showJoin(progress, id)
                 }

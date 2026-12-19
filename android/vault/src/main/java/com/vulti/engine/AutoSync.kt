@@ -86,6 +86,15 @@ interface AutoSyncListener {
     fun onCodeAskDone(id: String) {}
     /** A member: the answer to its ask came ([MyAsk]). */
     fun onCodeAnswer(ask: MyAsk) {}
+    /**
+     * Another device of the vault ([by]) shows a code for this one to scan
+     * ([purpose]: "unlock", "rename", "add" or "export"; APP-PROTOCOL.md
+     * "Opening the camera on the other devices"): open the camera, if the
+     * app is at rest. Each [id] comes once.
+     */
+    fun onScanAsk(id: String, purpose: String, by: String) {}
+    /** That device's code is gone: a camera opened for [id], with nothing scanned, closes. */
+    fun onScanAskEnd(id: String) {}
 }
 
 /** How long a member's ask for a code stays open (SPEC.md 6.30). */
@@ -687,6 +696,7 @@ class AutoSync(
                     l.onCodeAck = { codeAcked(it) }
                     l.onAskDone = { askDone(it) }
                     l.onAskFwd = { askForwarded(it) }
+                    l.onScan = { scanMessage(it) }
                     links.add(l)
                     try { listener.onLink(l) } catch (_: Exception) {}
                     l.start()
@@ -859,6 +869,7 @@ class AutoSync(
                             else if (m?.type == "code_piece_ack") { if (ownDevices) codeAcked(m) }
                             else if (m?.type == "code_ask_done") { if (ownDevices) askDone(m) }
                             else if (m?.type == "code_ask_fwd") { if (ownDevices) askForwarded(m) }
+                            else if (m?.type == "scan_ask" || m?.type == "scan_ask_end") { if (ownDevices) scanMessage(m) }
                             else if (m != null && pipe?.handle(m) != true) handle(m)
                         }
                         is Channel.Closed -> { lost = true; open = false; break }
@@ -1373,6 +1384,52 @@ class AutoSync(
         val now = System.currentTimeMillis()
         askFwdSent.values.removeIf { now - it.first >= number(it.second["left"]) * 1000 }
         askFwdSent.values.map { withLeft(it.second, it.first) }
+    } + synchronized(scanAsksSent) {
+        val now = System.currentTimeMillis()
+        scanAsksSent.values.removeIf { now - it.first >= ASK_MS }
+        scanAsksSent.values.map { withLeft(it.second, it.first) }
+    }
+
+    // Opening the camera on the other devices (APP-PROTOCOL.md): asks sent
+    // from here, sent again on each new session while open; ids taken here.
+    private val scanAsksSent = LinkedHashMap<String, Pair<Long, JsonObject>>()
+    private val scanAsksSeen = LinkedHashMap<String, Long>()
+
+    /**
+     * This device shows a code for another of the vault's devices to scan
+     * ([purpose]: "unlock", "rename", "add" or "export"; [by]: this device's
+     * name): `scan_ask` to the vault's other devices now, and again on each
+     * new session for two minutes or until [scanAskEnd]. Returns its id.
+     */
+    fun scanAsk(purpose: String, by: String): String {
+        val id = java.util.UUID.randomUUID().toString()
+        val m: JsonObject = mapOf("t" to "scan_ask", "id" to id, "for" to purpose, "by" to by, "left" to ASK_MS / 1000)
+        synchronized(scanAsksSent) { scanAsksSent[id] = System.currentTimeMillis() to m }
+        toOwnDevices(m)
+        // The devices not connected now are seen again, so each gets it at once.
+        if (running) seeAgain()
+        return id
+    }
+
+    /** The code of [scanAsk] [id] is gone (scanned through, done, cancelled): `scan_ask_end`, and no more sending it. */
+    fun scanAskEnd(id: String) {
+        val was = synchronized(scanAsksSent) { scanAsksSent.remove(id) } ?: return
+        toOwnDevices(mapOf("t" to "scan_ask_end", "id" to was.second["id"]))
+    }
+
+    /** `scan_ask` or `scan_ask_end` from another device of the vault. */
+    private fun scanMessage(m: JsonObject) {
+        val id = (m["id"] as? String)?.takeIf { it.length in 1..64 } ?: return
+        if (m.type == "scan_ask_end") { try { listener.onScanAskEnd(id) } catch (_: Exception) {}; return }
+        val purpose = (m["for"] as? String)?.takeIf { it in setOf("unlock", "rename", "add", "export") } ?: return
+        val by = (m["by"] as? String)?.trim()?.take(64) ?: ""
+        if (number(m["left"]) <= 1) return
+        val now = System.currentTimeMillis()
+        val fresh = synchronized(scanAsksSent) { id !in scanAsksSent } && synchronized(scanAsksSeen) {
+            scanAsksSeen.values.removeIf { now - it >= ASK_MS }
+            scanAsksSeen.put(id, now) == null
+        }
+        if (fresh) try { listener.onScanAsk(id, purpose, by) } catch (_: Exception) {}
     }
 
     /** `code_ask_done` for ask [id]: to the vault's other devices now, and again on each new session ([askDoneSent]). */
@@ -2290,6 +2347,7 @@ class AutoSync(
                     l.onCodeAck = { codeAcked(it) }
                     l.onAskDone = { askDone(it) }
                     l.onAskFwd = { askForwarded(it) }
+                    l.onScan = { scanMessage(it) }
                 handedOver = true
                 token = null
                 links.add(l)

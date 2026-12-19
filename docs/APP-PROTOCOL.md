@@ -2803,6 +2803,36 @@ An ask with no answer after 2 minutes ends as "no answer".
 Unknown messages are ignored, so an older owner device just never shows
 the ask, and an older member never sends one.
 
+### Opening the camera on the other devices
+
+When a device shows a code that another of the vault's own devices must
+scan, the others open their camera by themselves, so nobody has to go
+looking for Scan. The codes: **Unlock** (a locked device's code, and the
+code an unlocked device hosts from its link status), **Rename vault**,
+**Add device** (the first code, the one the other device that has the
+vault scans; not the new device's, nor with the emergency key) and
+**Export emergency key**.
+
+- When the first such code of a run shows, the device sends
+  `{"t":"scan_ask","id":"<UUID>","for":"unlock"|"rename"|"add"|"export","by":"<device name>","left":<seconds>}`
+  (`left`: at most 120) on every session and link with the vault's own
+  devices (the ones code pieces use), and again on each such session or
+  link that opens while the run lasts, with `left` counted down; it also
+  connects again at once to each device of the vault it sees with no
+  session open. It goes before anything that locks the vault or pauses
+  automatic sync for the run; sessions already open go on.
+- When the run ends (every device scanned and it finished, Cancel, an
+  error, locking), it sends `{"t":"scan_ask_end","id":"<id>"}` the same
+  way and stops sending the ask.
+- A device takes each `id` once, and not one with 1 s or less `left`. If
+  the app is in the foreground and at rest (the locked home screen with
+  nothing open or typed; an open vault does not take a vault's code), it opens the camera as its own
+  **Scan** does; on any other screen it leaves the ask. On `scan_ask_end`,
+  a camera it opened for that `id`, with nothing scanned, closes.
+- The scan itself is unchanged: the user still points the camera at the
+  code and approves as usual. Unknown messages are ignored, so an older
+  device just does not open its camera.
+
 ### SSH asks
 
 An SSH key two devices sign with (SPEC.md 6.31): the device `ssh` runs on
