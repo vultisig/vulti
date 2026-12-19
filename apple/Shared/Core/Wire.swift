@@ -68,6 +68,19 @@ enum Wire {
         return m
     }
 
+    /// What a person is waiting on goes before everything else a channel has
+    /// to send (docs/APP-PROTOCOL.md "Two queues"): a one-time code's or a
+    /// CVV's piece and a member's ask for a code, and the ask to open the
+    /// camera. Everything else is sync, and waits its turn behind them.
+    static let priority: Set<String> = [
+        "code_piece", "code_piece_ack", "code_ask", "code_give", "code_declined", "code_ask_end", "code_ask_done",
+        "code_ask_fwd", "scan_ask", "scan_ask_end",
+    ]
+    static func isPriority(_ m: JSON) -> Bool { priority.contains(m.t) }
+    /// In an automatic-sync host's `offer`: a priority message waits for
+    /// this guest, which then does not hold back to let the host connect first.
+    static let nowKey = "now"
+
     /// A `hello` or `finish` whose sender reads raw sealed frames.
     static func readsRaw(_ m: JSON) -> Bool { (m[rawKey] as? NSNumber)?.intValue == 1 }
 

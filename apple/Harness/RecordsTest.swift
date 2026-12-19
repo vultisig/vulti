@@ -100,7 +100,70 @@ enum RecordsTest {
         check(d.asked.isEmpty && d.sent().isEmpty, "log_more with no summary before it is left alone")
     }
 
+    /// A stream that hands each write to the network only when told to.
+    final class HeldStream: ByteStream, @unchecked Sendable {
+        let viaTailcat = false
+        private let lock = NSLock()
+        private var held: [(Data, @Sendable (Error?) -> Void)] = []
+        private(set) var frames: [Data] = []
+        func start(timeout: Double) async throws {}
+        func write(_ data: Data, final: Bool, completion: @escaping @Sendable (Error?) -> Void) {
+            lock.withLock { held.append((data, completion)) }
+        }
+        func read(_ count: Int) async throws -> Data { try await OneShot<Data>().wait() }
+        func cancel() {}
+        var waiting: Int { lock.withLock { held.count } }
+        /// The oldest write leaves.
+        func release() {
+            let next: (Data, @Sendable (Error?) -> Void)? = lock.withLock {
+                guard !held.isEmpty else { return nil }
+                let n = held.removeFirst()
+                frames.append(n.0)
+                return n
+            }
+            next?.1(nil)
+        }
+        var sent: [Data] { lock.withLock { frames } }
+    }
+
+    /// "Two queues": what a person waits on goes before sync, one frame at a time.
+    static func queues() async throws {
+        print("-- two queues: priority before sync")
+        let a = SoftwareIdentity(), b = SoftwareIdentity()
+        let initiator = try SessionInitiator(purpose: .sync, identity: a)
+        let responder = try SessionResponder(qr: initiator.qr(), identity: b, allowedPeers: nil)
+        let done = try initiator.finish(response: responder.response(), allowedPeers: nil)
+        let reading = try responder.complete(finishMessage: done.finishMessage)
+        let stream = HeldStream()
+        let ch = SecureChannel(conn: FramedConnection(stream: stream), session: done.session, peerName: "test", raw: true, packs: true)
+        try ch.send(["t": "inbox", "n": 1])
+        check(stream.waiting == 1, "with nothing ahead of it a message goes to the network at once")
+        try ch.send(["t": "log_summary", "n": 2])
+        try ch.send(["t": "activity", "n": 3])
+        try ch.send(["t": "code_piece", "n": 4])
+        try ch.send(["t": "records", "n": 5])
+        try ch.send(["t": "scan_ask", "n": 6])
+        check(stream.waiting == 1, "behind a frame still going out, the rest wait: one frame is with the network at a time")
+        for _ in 0..<6 {
+            stream.release()
+            _ = await eventually(2) { stream.waiting == 1 }
+        }
+        _ = await eventually(2) { stream.sent.count == 6 }
+        // Opened in the order they left: seal order is still send order.
+        let order: [String] = stream.sent.compactMap { frame in
+            guard frame.count > 4, let plain = try? reading.open(ciphertext: frame.dropFirst(4)),
+                  let m = try? Wire.parseRawPlain(plain) else { return nil }
+            return m.t
+        }
+        check(order == ["inbox", "code_piece", "scan_ask", "log_summary", "activity", "records"],
+              "a code's piece and an ask to scan go before every sync message that waits: \(order)")
+        try ch.send(["t": "ping"])
+        check(stream.waiting == 1, "and with the queues empty a message goes at once again")
+        ch.close()
+    }
+
     static func run() async throws {
+        try await queues()
         await more()
         print("-- records while locked")
         for d in [mac, phone, android] {

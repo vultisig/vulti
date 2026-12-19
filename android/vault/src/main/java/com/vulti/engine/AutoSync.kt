@@ -525,13 +525,13 @@ class AutoSync(
     private fun memberKey(ownerId: Int) = MEMBER_KEYS + ownerId
 
     /** One round of tailcat dialing per call, until the state changes; each kept device with no link or session is dialed. */
-    private fun startDialing() {
+    private fun startDialing(atOnce: Boolean = false) {
         val node = tc ?: return
         val round = ++dialRound
         val gen = generation
         thread(name = "vulti-auto-dial", isDaemon = true) {
             // A device on the local network is linked there first.
-            val first = System.currentTimeMillis() + config.tailcatHeadStartMs
+            val first = System.currentTimeMillis() + (if (atOnce) 0 else config.tailcatHeadStartMs)
             while (System.currentTimeMillis() < first && running && round == dialRound && gen == generation) Thread.sleep(50)
             while (running && round == dialRound && gen == generation) {
                 // What becomes of each try is told to [Connections], for the Inbox.
@@ -654,7 +654,7 @@ class AutoSync(
             val initiator = SessionInitiator(SessionPurpose.SYNC, identity)
             val qr = initiator.qr()
             val sid = hex(readOffer(qr).sessionId)
-            c.send(mapOf("t" to "offer", "qr" to qr))
+            c.send(mapOf("t" to "offer", "qr" to qr) + (if (priorityWaiting()) mapOf(RawFrames.NOW to 1) else emptyMap()))
             c.setReadTimeout(config.helloTimeoutMs)
             val hello = c.receive()
             // A QR guest trying every host it sees: not this session.
@@ -743,7 +743,7 @@ class AutoSync(
         val initiator = SessionInitiator(SessionPurpose.SYNC, identity)
         val qr = initiator.qr()
         val sid = hex(readOffer(qr).sessionId)
-        c.send(mapOf("t" to "offer", "qr" to qr))
+        c.send(mapOf("t" to "offer", "qr" to qr) + (if (priorityWaiting()) mapOf(RawFrames.NOW to 1) else emptyMap()))
         c.setReadTimeout(config.helloTimeoutMs)
         val hello = c.receive()
         if (hello.type != "hello" || hello["sid"] != sid) {
@@ -829,7 +829,21 @@ class AutoSync(
         private var closing: JsonObject? = null
 
         fun end() { q.put(byeEvent) }
-        fun sendCode(m: CodePiece) { if (open) q.put(m) }
+        /** The session has sent its first messages: a piece may go from any thread. */
+        @Volatile private var begun = false
+        /**
+         * A piece, an answer to an ask or an ask to scan: sent from the
+         * calling thread, so it waits only for the frame going out now
+         * ([Channel.send]) and not behind what this session still has to
+         * read and send. Before the session's first messages it is queued.
+         */
+        fun sendCode(m: CodePiece) {
+            if (!open) return
+            if (!begun) { q.put(m); return }
+            try { ch.send(m.message) } catch (_: Exception) { q.put(m) }
+        }
+        /** A host: what a person waits on goes before the session's own first messages. */
+        protected open val codesFirst = false
         fun changed() { if (open) q.put(changedEvent) }
         protected fun send(m: JsonObject) = ch.send(m)
         /** End the session after [m]. */
@@ -867,9 +881,11 @@ class AutoSync(
             }
             if (ownDevices) codeSessions.add(this)
             try {
+                if (ownDevices && codesFirst) resendsWaiting().forEach { send(it) }
                 begin()
-                // The pieces not yet acknowledged, after this session's first message.
-                if (ownDevices) resendsWaiting().forEach { send(it) }
+                // The pieces not yet acknowledged: after a guest's first messages, which say what the session is.
+                if (ownDevices && !codesFirst) resendsWaiting().forEach { send(it) }
+                begun = true
                 while (open) {
                     // One blob piece per turn, so messages keep being read while a blob goes out.
                     val busy = pipe?.busy == true
@@ -1338,7 +1354,25 @@ class AutoSync(
         // And an unlocked device linked by automatic sync.
         val ls = links.toList()
         ls.forEach { it.sendCodePiece(m.message) }
+        // The devices not connected now are tried at once, not at the next round.
+        dialNow()
         return to.isNotEmpty() || ls.isNotEmpty()
+    }
+
+    /** A piece not yet shown everywhere, or an ask to scan still open, waits to go out. */
+    private fun priorityWaiting(): Boolean =
+        synchronized(codesSent) { dropOldSent(); codesSent.isNotEmpty() } ||
+            synchronized(scanAsksSent) {
+                val now = System.currentTimeMillis()
+                scanAsksSent.values.removeIf { now - it.first >= ASK_MS }
+                scanAsksSent.isNotEmpty()
+            }
+
+    /** Every device of the vault with no session is tried now: seen again on the local network, and dialed with no head start. */
+    private fun dialNow() {
+        if (!running) return
+        try { seeAgain() } catch (_: Exception) {}
+        if (synchronized(lock) { browsing }) startDialing(atOnce = true)
     }
 
     /** A piece sent: its message, when, the devices still to show it ([others]; empty: any acknowledgement ends it). */
@@ -1988,6 +2022,7 @@ class AutoSync(
     /** Host while locked, for another locked device of the vault: each carries the other's saves, and each sends the other the records it lacks. */
     private inner class LockedHost(ch: Channel, q: LinkedBlockingQueue<Any>) : Conn(ch, q) {
         override val ownDevices = true
+        override val codesFirst = true
         override val pipe = BlobPipe(::send, { vaults.blobs.read(it) }, { id, b -> vaults.blobs.write(id, b) })
         private val carrier = Carrier(pipe) { shown(it) }
         private val records = lockedRecords(::send)
@@ -2065,6 +2100,7 @@ class AutoSync(
     /** Host: "A locked device of the vault". */
     private inner class DeviceHost(ch: Channel, q: LinkedBlockingQueue<Any>, val session: VaultSession, val gid: Int, val state: VaultState) : Conn(ch, q) {
         override val ownDevices = true
+        override val codesFirst = true
         override val pipe = BlobPipe(::send, { session.blobFor(it) }, { id, b -> session.storeBlob(id, b) })
         private var key: ByteArray? = null
         /** The guest's `device_hello`, until the vault has its first contents. */
@@ -2402,6 +2438,8 @@ class AutoSync(
                 return
             }
             val qr = offer["qr"] as? String ?: return
+            // A person waits on something this session carries, here or there: no holding back.
+            val urgent = (offer[RawFrames.NOW] as? Number)?.toInt() == 1 || priorityWaiting()
             val info = try { readOffer(qr) } catch (_: VultiException) { return }
             if (info.purpose != SessionPurpose.SYNC) return
             // Both sides pin: a host that is not ours is not even answered.
@@ -2412,7 +2450,7 @@ class AutoSync(
             if (asOwner && unlocked != null) {
                 // Two unlocked devices: the lower id connects; the higher one only if the lower one has not.
                 if (linked.containsKey(hostId)) { SyncTrace.say { "auto: device $hostId is linked already" }; return }
-                if (myId!! > hostId) {
+                if (myId!! > hostId && !urgent) {
                     SyncTrace.say { "auto: device $hostId connects first; waiting ${config.autoYieldMs} ms" }
                     Thread.sleep(config.autoYieldMs)
                     if (linked.containsKey(hostId) || gen != generation) return
@@ -2423,7 +2461,7 @@ class AutoSync(
             } else if (asOwner && deviceKey != null) {
                 // Locked: one session per pair of devices, whichever side hosts; the lower id connects first.
                 if (sessions.containsKey(hostId)) return
-                if (myId!! > hostId) {
+                if (myId!! > hostId && !urgent) {
                     Thread.sleep(config.autoYieldMs)
                     if (sessions.containsKey(hostId) || gen != generation) return
                 }

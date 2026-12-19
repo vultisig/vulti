@@ -318,8 +318,8 @@ class EngineConfig(
      * Off: the local network only, as without the library.
      */
     val tailcat: Boolean = true,
-    /** The local network goes first in automatic sync: a tailcat address is dialed this long after it starts browsing. */
-    val tailcatHeadStartMs: Long = 3_000,
+    /** The local network goes first in automatic sync: a tailcat address is dialed this long after it starts browsing. Short: the device that just opened may be the one a code's piece waits for. */
+    val tailcatHeadStartMs: Long = 1_000,
     /**
      * A guest that scanned a code dials tailcat and searches the local network at once; the `hello` over
      * tailcat waits until this long after the start (less if the local search ends), so that the local

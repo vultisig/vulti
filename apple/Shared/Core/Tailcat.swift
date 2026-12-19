@@ -37,8 +37,9 @@ enum Tailcat {
     /// A dial's next try (after tailcat's own 10 s wait for an answer) only with at least this much of its time left.
     static let retryLeft: Double = 2
     /// The local network goes first in automatic sync: a tailcat address is
-    /// dialed this long after it starts browsing.
-    static let headStart: Double = 3
+    /// dialed this long after it starts browsing. Short: the device that
+    /// just opened may be the one a code's piece waits for.
+    static let headStart: Double = 1
     /// A guest that scanned a code dials tailcat and searches the local
     /// network at once; the `hello` over tailcat waits until this long after
     /// the start (less if the local search ends), so that the local network

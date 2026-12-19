@@ -49,6 +49,16 @@ object RawFrames {
 
     /** In `hello` and `finish`: this side reads packed summaries and deltas (APP-PROTOCOL.md "Packed summaries and deltas"). */
     const val PACK = "pack"
+    /**
+     * What a person is waiting on goes before everything else a channel has
+     * to send (APP-PROTOCOL.md "Two queues"): a one-time code's or a CVV's
+     * piece and a member's ask for a code, and the ask to open the camera.
+     * Everything else is sync, and waits its turn behind them.
+     */
+    val PRIORITY = setOf("code_piece", "code_piece_ack", "code_ask", "code_give", "code_declined", "code_ask_end",
+        "code_ask_done", "code_ask_fwd", "scan_ask", "scan_ask_end")
+    /** In an automatic-sync host's `offer`: a priority message waits for this guest, which then does not hold back to let the host connect first. */
+    const val NOW = "now"
 
     fun readsPacked(m: JsonObject): Boolean = (m[PACK] as? Number)?.toInt() == 1
 
@@ -341,11 +351,35 @@ class Channel(
 
     fun addToNext(fields: JsonObject) { synchronized(sendLock) { extraOnNext = fields } }
 
-    /** Seal and send one inner message. Sealing order = sending order. */
+    /** Senders waiting with a priority message ([RawFrames.PRIORITY]); and one is sealing and writing now. Under [gate]. */
+    private var urgentWaiting = 0
+    private var sending = false
+    private val gate = Object()
+
+    /**
+     * Seal and send one inner message. Sealing order = sending order. One
+     * frame is with the network at a time; of the senders that wait for it,
+     * those with a priority message go before every one with a sync message
+     * (APP-PROTOCOL.md "Two queues").
+     */
     fun send(inner: JsonObject) {
+        val urgent = inner["t"] in RawFrames.PRIORITY
+        synchronized(gate) {
+            if (urgent) urgentWaiting++
+            try {
+                while (sending || (!urgent && urgentWaiting > 0)) gate.wait()
+            } finally {
+                if (urgent) urgentWaiting--
+            }
+            sending = true
+        }
+        try { sendNow(inner, urgent) } finally { synchronized(gate) { sending = false; gate.notifyAll() } }
+    }
+
+    private fun sendNow(inner: JsonObject, urgent: Boolean) {
         synchronized(sendLock) {
-            var m = extraOnNext?.let { inner + it } ?: inner
-            extraOnNext = null
+            // The fields for the next message go with a sync message, which is what reads them.
+            var m = if (urgent) inner else (extraOnNext?.let { inner + it } ?: inner).also { extraOnNext = null }
             // A `ping` from the side that knows says how the connection goes.
             if (m["t"] == "ping" && conn.tellsRoute) conn.direct?.let { m = m + ("direct" to it) }
             if (conn.peerReadsRaw) {

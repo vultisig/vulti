@@ -52,7 +52,10 @@ enum AutoSync {
         let initiator = try SessionInitiator(purpose: .sync, identity: identity)
         let qr = initiator.qr()
         let sid = Wire.hex(try readOffer(qr: qr).sessionId)
-        try conn.send(["t": "offer", "qr": qr])
+        var offer: JSON = ["t": "offer", "qr": qr]
+        // A code's piece or an ask to scan waits here for this guest: it does not hold back for the other side to connect first.
+        if CodePieces.shared.hasWaiting { offer[Wire.nowKey] = 1 }
+        try conn.send(offer)
         let hello = try await withTimeout(15) { try await conn.receive() }
         guard hello.t == "hello", (try hello.string("sid")).lowercased() == sid else {
             conn.sendAndClose(["t": "error", "reason": "unknown session"])
@@ -1784,12 +1787,13 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
             self?.drop(token)
             self?.lock.withLock { if self?.deviceSessions[id] === session { self?.deviceSessions[id] = nil } }
         })
+        // What a person waits on first: before the package, the summary and the boxes.
+        CodePieces.shared.opened(codes)
         pieces.want(Array(await vault.missing))
         push(true, false)
         answered.value = true
         await records.announce()
         boxes.announce()
-        CodePieces.shared.opened(codes)
     }
 
     /// The guest's saves, from its `device_hello` or a later `device_more`:
@@ -2100,10 +2104,12 @@ final class AutoSyncGuest: @unchecked Sendable {
             let host = ch.session.peerIdentity()
             // The session is open: if it is gone when the dialer looks, it ended.
             report?(.ended)
+            // A person waits on something this session carries, here or there: no holding back.
+            let urgent = (offer[Wire.nowKey] as? NSNumber)?.intValue == 1 || CodePieces.shared.hasWaiting
             // Already in a session with that device by the other way: one per pair.
             if isConnected(to: host) { ch.close(); return Self.recheck }
             if let own, let hostId = own.roster.id(of: host), hostId != own.device {
-                try await asOwner(ch, ctx, device: own.device, host: hostId)
+                try await asOwner(ch, ctx, device: own.device, host: hostId, urgent: urgent)
             } else if let membership, memberPeers.contains(where: { Pin.same($0, host) }) {
                 try await asMember(ch, ctx, membership)
             } else {
@@ -2131,13 +2137,14 @@ final class AutoSyncGuest: @unchecked Sendable {
 
     private func drop(_ id: UUID) { lock.withLock { sessions[id] = nil; hostOf[id] = nil } }
 
-    private func asOwner(_ ch: SecureChannel, _ ctx: AutoSyncContext, device me: UInt8, host: UInt8) async throws {
+    private func asOwner(_ ch: SecureChannel, _ ctx: AutoSyncContext, device me: UInt8, host: UInt8,
+                         urgent: Bool = false) async throws {
         guard let mark = ctx.main.mainMark else { ch.close(); return }
         if let unlocked = ctx.unlocked {
             // Two unlocked devices: the lower id connects at once, the higher
             // one after a wait and only if no link between them exists by then.
             guard !unlocked.isLinked(to: host) else { ch.close(); return }
-            if me > host {
+            if me > host, !urgent {
                 try? await Task.sleep(nanoseconds: UInt64(yield * 1_000_000_000))
                 guard !unlocked.isLinked(to: host) else { ch.close(); return }
             }
@@ -2158,7 +2165,7 @@ final class AutoSyncGuest: @unchecked Sendable {
         // higher one after a wait and only if no session exists by then.
         if let hosted = ctx.lockedSession {
             if hosted(host) || isConnected(to: ch.session.peerIdentity()) { ch.close(); return }
-            if me > host {
+            if me > host, !urgent {
                 try? await Task.sleep(nanoseconds: UInt64(yield * 1_000_000_000))
                 if hosted(host) || isConnected(to: ch.session.peerIdentity()) { ch.close(); return }
             }
@@ -2809,6 +2816,17 @@ final class CodePieces: @unchecked Sendable {
     /// Ids that arrived here and are not yet shown, by site and username.
     private var here: [String: Set<String>] = [:]
 
+    private var postedHandler: (@Sendable () -> Void)?
+
+    /// Called (on any thread) when this device has a piece or an ask to scan
+    /// to send: the app dials the vault's other devices at once, not at the
+    /// next round.
+    func onPosted(_ f: @escaping @Sendable () -> Void) { lock.withLock { postedHandler = f } }
+
+    /// A piece not yet shown everywhere, or an ask to scan still open, waits
+    /// to go out: a session that carries it is not held back.
+    var hasWaiting: Bool { lock.withLock { dropOld(Date()); return !pending.isEmpty || !scanOut.isEmpty } }
+
     /// Called when a piece arrives (on any thread).
     func onArrived(_ f: @escaping @Sendable (Piece) -> Void) { lock.withLock { arrivedHandler = f } }
 
@@ -3190,6 +3208,7 @@ final class CodePieces: @unchecked Sendable {
             return sessions.values.filter { $0.isOpen() }
         }
         for s in open { s.send(m) }
+        lock.withLock { postedHandler }?()
         return !open.isEmpty
     }
 

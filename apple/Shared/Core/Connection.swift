@@ -138,6 +138,16 @@ final class FramedConnection: @unchecked Sendable {
         return done
     }
 
+    /// Writes a frame (raw when `sealed` is given, else `object`), and calls
+    /// `then` once it has been handed to the network or has failed.
+    func write(sealed: Data? = nil, object: JSON? = nil, then: @escaping @Sendable (Error?) -> Void) throws {
+        let frame = try sealed.map(Wire.rawFrame) ?? Wire.frame(object ?? [:])
+        stream.write(frame, final: false) { [weak self] error in
+            if let error { Log.net("send failed: \(error)"); self?.close() }
+            then(error)
+        }
+    }
+
     /// Queues a raw sealed frame (`Wire.rawFrame`), in order with `send`.
     /// `tracked`: resolves once it has been handed to the network.
     @discardableResult
@@ -192,6 +202,19 @@ final class SecureChannel: @unchecked Sendable {
     /// And packed summaries and deltas, which go only in raw frames.
     let packs: Bool
     private let sendLock = NSLock()
+    /// What waits to be sent, under `sendLock`: one frame is with the
+    /// network at a time, and the next is the oldest in `urgent`, else the
+    /// oldest in `normal` (docs/APP-PROTOCOL.md "Two queues"). A message is
+    /// sealed as it leaves its queue, so seal order is still send order.
+    private struct Out {
+        let inner: JSON
+        let done: OneShot<Void>?
+    }
+    private var urgent: [Out] = []
+    private var normal: [Out] = []
+    private var writing = false
+    private var stopped = false
+    private let pump = DispatchQueue(label: "vulti.channel.send")
     private var reader: Task<Void, Never>?
     private let clock = ActivityClock()
 
@@ -236,41 +259,85 @@ final class SecureChannel: @unchecked Sendable {
         }
     }
 
-    /// Seals and queues one inner message. Seal order equals send order.
+    /// Queues one inner message: with nothing ahead of it, it is sealed and
+    /// handed to the network at once (and an error is thrown here); behind
+    /// a frame still going out it waits in its queue, a priority message
+    /// (`Wire.isPriority`) ahead of every sync message.
     func send(_ inner: JSON) throws {
         var inner = inner
         // A `ping` from the side that knows says how the connection goes.
         if inner.t == "ping", conn.stream.tellsRoute, let d = conn.stream.direct { inner["direct"] = d }
-        sendLock.lock()
-        defer { sendLock.unlock() }
-        let plain = try sealAndQueue(inner, tracked: false).bytes
-        clock.markSent()
-        Log.net("-> \(inner.t), \(plain) bytes")
+        try queue(Out(inner: inner, done: nil))
     }
 
-    /// Seals `inner` and queues it, raw or in the JSON form. Under `sendLock`.
-    private func sealAndQueue(_ inner: JSON, tracked: Bool) throws -> (bytes: Int, done: OneShot<Void>?) {
-        if raw {
-            let plain = try Wire.rawPlain(packs ? Wire.packed(inner) : inner)
-            return (plain.count, try conn.sendRaw(try session.seal(plaintext: plain), tracked: tracked))
+    private func queue(_ out: Out) throws {
+        sendLock.lock()
+        defer { sendLock.unlock() }
+        guard !stopped else { throw ProtocolError.closed }
+        if writing {
+            if Wire.isPriority(out.inner) { urgent.append(out) } else { normal.append(out) }
+            return
         }
-        let plain = try Wire.json(Wire.plainJSON(inner))
-        let outer: JSON = ["t": "s", "c": Wire.b64(try session.seal(plaintext: plain))]
-        if tracked { return (plain.count, try conn.sendTracked(outer)) }
-        try conn.send(outer)
-        return (plain.count, nil)
+        try write(out)
+    }
+
+    /// Seals `out` and hands it to the network, raw or in the JSON form. Under `sendLock`, with nothing being written.
+    private func write(_ out: Out) throws {
+        let then: @Sendable (Error?) -> Void = { [weak self] error in
+            guard let self else { return }
+            // Never on the thread that is still inside `write`.
+            self.pump.async { self.wrote(out, error) }
+        }
+        let bytes: Int
+        if raw {
+            let plain = try Wire.rawPlain(packs ? Wire.packed(out.inner) : out.inner)
+            bytes = plain.count
+            try conn.write(sealed: try session.seal(plaintext: plain), then: then)
+        } else {
+            let plain = try Wire.json(Wire.plainJSON(out.inner))
+            bytes = plain.count
+            try conn.write(object: ["t": "s", "c": Wire.b64(try session.seal(plaintext: plain))], then: then)
+        }
+        writing = true
+        clock.markSent()
+        Log.net("-> \(out.inner.t), \(bytes) bytes")
+    }
+
+    /// A frame is with the network (or failed): the next one goes, priority first.
+    private func wrote(_ out: Out, _ error: Error?) {
+        if let error { out.done?.fail(error) } else { out.done?.resolve(()) }
+        var failed: [Out] = []
+        sendLock.lock()
+        writing = false
+        if error != nil { stopped = true }
+        while !stopped, !writing, let next = urgent.isEmpty ? normal.first : urgent.first {
+            if urgent.isEmpty { normal.removeFirst() } else { urgent.removeFirst() }
+            do {
+                try write(next)
+            } catch {
+                Log.net("send failed: \(error)")
+                stopped = true
+                failed.append(next)
+            }
+        }
+        if stopped {
+            failed += urgent + normal
+            urgent = []
+            normal = []
+        }
+        sendLock.unlock()
+        if !failed.isEmpty {
+            for f in failed { f.done?.fail(error ?? ProtocolError.closed) }
+            conn.close()
+        }
     }
 
     /// Like `send`, but returns only once the frame has left for the
     /// network. Other sends may go out meanwhile.
     func sendFlushed(_ inner: JSON) async throws {
-        let done: OneShot<Void>? = try sendLock.withLock {
-            let d = try sealAndQueue(inner, tracked: true).done
-            clock.markSent()
-            return d
-        }
-        Log.net("-> \(inner.t)")
-        try await done?.wait()
+        let done = OneShot<Void>()
+        try queue(Out(inner: inner, done: done))
+        try await done.wait()
     }
 
     func next(_ type: String) async throws -> JSON { try await mailbox.next(type) }
@@ -283,6 +350,12 @@ final class SecureChannel: @unchecked Sendable {
     /// Sends a sealed `error` (best effort) and closes.
     func fail(_ reason: String) {
         sendLock.lock()
+        // Nothing queued goes after it.
+        stopped = true
+        let dropped = urgent + normal
+        urgent = []
+        normal = []
+        for d in dropped { d.done?.fail(ProtocolError.closed) }
         if let plain = try? Wire.json(["t": "error", "reason": reason]),
            let c = try? session.seal(plaintext: plain) {
             conn.sendAndClose(["t": "s", "c": Wire.b64(c)])

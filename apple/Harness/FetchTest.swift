@@ -45,7 +45,9 @@ enum FetchTest {
         print("      progress: \(steps.map { "\($0.have)/\($0.total)" }.joined(separator: " "))")
         check(steps.first.map { $0.have == 0 && $0.total >= 240 && $0.total <= lacking && $0.from == mac.name } ?? false,
               "first the count of changes to come (records and retirements), none yet, from the Mac")
-        check(early.value == true, "it moves while the retirements come, before the first record")
+        // The retirements are one merged batch now (sync.rs MERGE_BATCHES): they come with the first part, and count.
+        check(steps.dropFirst().first.map { $0.have >= 120 } == true || early.value == true,
+              "the retirements count as they come, with the first part")
         check(steps.count >= 2 && zip(steps, steps.dropFirst()).allSatisfy { $0.have < $1.have && $0.total == $1.total },
               "then it counts up, part by part")
         let lastNone = seen.value?.last.map { $0 == nil } ?? false

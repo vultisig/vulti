@@ -235,8 +235,9 @@ tailcat.
   after 10): on a slow network it takes 5 to 10.
 - **Automatic sync.** A device that would browse for automatic hosts also
   dials port 47824 at each address it keeps for its vault's other devices:
-  3 seconds after the app comes to the foreground or an unlock, and then
-  every 60 seconds, each time only for a device it has no link or session
+  1 second after the app comes to the foreground or an unlock, then
+  every 60 seconds, and at once when it has a priority message to send
+  ("Two queues"), each time only for a device it has no link or session
   with. It does this after, and as well as, browsing the local network, so
   a device on the same network is linked there; "the lower id
   connects at once, the higher after 3 s" holds over tailcat too. A device
@@ -2147,7 +2148,9 @@ and "Share with <name>?".
 - Two devices of the same vault that are both unlocked, or both locked,
   both host and both browse; the one with the **lower device id**
   connects at once, the higher one only after 3 s and only if no link (or
-  locked session) between them exists by then. Between a locked and an
+  locked session) between them exists by then. It does not hold back when
+  a priority message waits on either side ("Two queues"): its own, or the
+  host's, which then says `"now":1` in its `offer`. Between a locked and an
   unlocked device it is the locked one that connects: a locked host
   answers an unlocked guest with `sync_none`, and an unlocked host never
   refuses a locked guest.
@@ -2656,6 +2659,37 @@ unlocked one:
   session per owner device. So vulti-agent, always on, reaches every owner
   device, not only the one whose share code it took, whenever that device
   has Vulti open, on any network.
+
+### Two queues
+
+What a person is waiting on must not wait for sync. Every channel has two
+queues of messages to send:
+
+- **Priority**: a one-time code's or a CVV's piece and its acknowledgement
+  (`code_piece`, `code_piece_ack`), a member's ask for a code and its
+  answers (`code_ask`, `code_give`, `code_declined`, `code_ask_end`,
+  `code_ask_done`, `code_ask_fwd`), and the ask to open the camera
+  (`scan_ask`, `scan_ask_end`).
+- **Sync**: everything else.
+
+One frame is with the network at a time. When it has left, the next is the
+oldest priority message, and a sync message only when no priority message
+waits. A message is sealed as it leaves its queue, so frames are still
+sealed in the order they are sent, and nothing changes for the receiver:
+a priority message waits for one frame at most, never for a vault's worth
+of records.
+
+The same order holds around a session:
+
+- A device with a priority message to send dials every device of the vault
+  it has no session with at once (and looks again for it on the local
+  network), not at the next round.
+- A host with one waiting says `"now":1` in its `offer`; a guest that reads
+  it, or has one waiting itself, does not hold back 3 s for the other side
+  to connect first.
+- When a session opens, a host sends what waits before its own first
+  messages (the package, the inbox, `log_summary`); a guest right after
+  `sync_hello` and `device_hello`, which say what the session is.
 
 ### One-time code pieces
 

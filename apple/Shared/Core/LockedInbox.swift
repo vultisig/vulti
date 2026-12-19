@@ -1254,8 +1254,9 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
                 boxes.stop()
                 self?.lock.withLock { if self?.sessions[id] === session { self?.sessions[id] = nil } }
             })
-            session.send(first)
+            // What a person waits on first: before the inbox.
             CodePieces.shared.opened(codes)
+            session.send(first)
             // A copy from its hello was not kept: it is offered again at the next session.
             if sync.failedCopy { sync.endForRetry(); return }
             // 4. Then the blobs of the copies kept.

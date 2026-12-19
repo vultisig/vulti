@@ -795,6 +795,8 @@ final class AppModel: ObservableObject {
         autoLockMinutes = [1, 5, 15].contains(saved) ? saved : 5
         // Another device's piece of a code, after its Get (SPEC.md 6.23).
         CodePieces.shared.onArrived { [weak self] p in Task { @MainActor in self?.codeArrived(p) } }
+        // A piece or an ask to scan to send: the other devices are dialed at once.
+        CodePieces.shared.onPosted { [weak self] in Task { @MainActor in self?.dialOwners() } }
         let main = platform.store.main
         CodePieces.shared.useRoster { main.mainRoster().map { ($0.device, Set($0.roster.keys)) } }
         // Another device of the owner's shows a code to scan: the scanner opens here when at rest.
