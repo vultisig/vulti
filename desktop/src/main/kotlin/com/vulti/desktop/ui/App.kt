@@ -158,7 +158,7 @@ private fun Screens(state: UiState, a: DesktopActions) {
         when (s) {
             Screen.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             is Screen.Home -> LockedHome(s, state, a)
-            is Screen.Unsynced -> UnsyncedScreen(s, state, a)
+            is Screen.Inbox -> InboxScreen(s, state, a)
             Screen.VaultName -> VaultNameScreen(state.formError, a)
             Screen.NoVault -> NoVaultScreen(state.formError, a)
             is Screen.Scan -> ScanScreen(s, state.formError, a)

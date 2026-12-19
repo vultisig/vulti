@@ -898,8 +898,8 @@ class DesktopLoopbackTest : LoopbackHarness() {
         val inbox = d.dir.resolve("store/inbox")
         fun notes() = Files.list(inbox).use { s -> s.filter { it.fileName.toString().endsWith(".note") }.count() }
         assertTrue(eventually { d.model.state.value.unsynced == 1 } && notes() == 1L, "one unsynced change, with its note")
-        d.model.openUnsynced()
-        val listed = d.screen<Screen.Unsynced>("unsynced").list
+        d.model.openInbox()
+        val listed = d.screen<Screen.Inbox>("inbox").waiting
         assertEquals(listOf("desk-locked.example dl Added"), listed.changes.map { "${it.site} ${it.username} ${it.what}" })
         d.model.back()
         d.screen<Screen.Home>("home again")
@@ -958,8 +958,8 @@ class DesktopLoopbackTest : LoopbackHarness() {
         assertEquals(listOf("Add 2 files"), d.platform.userCheck.asked.drop(asked), "one user check for both")
         assertTrue(eventually { d.model.state.value.unsynced == 2 }, "two unsynced changes")
         assertEquals(held + 2, blobCount(), "both blobs are kept here")
-        d.model.openUnsynced()
-        val listed = d.screen<Screen.Unsynced>("unsynced").list
+        d.model.openInbox()
+        val listed = d.screen<Screen.Inbox>("inbox").waiting
         assertEquals(setOf("locked-scan|locked-scan.pdf|File added", "other|other.txt|File added"),
             listed.changes.map { "${it.site}|${it.username}|${it.what}" }.toSet())
         d.model.back()

@@ -30,9 +30,11 @@ sealed class Screen {
      * computer's shared folder, not a scan. Not a data class: the sites must
      * never be logged.
      */
-    class Unsynced(val list: com.vulti.engine.UnsyncedList, val folder: Boolean = false,
-                   /** Instead: the list behind "changes from your other devices" (what changed there, what was used there). */
-                   val news: com.vulti.engine.NewsList? = null) : Screen() { override fun toString() = "Unsynced" }
+    class Inbox(val arrived: com.vulti.engine.NewsList, val waiting: com.vulti.engine.UnsyncedList,
+                /** Opened from the locked home. */
+                val locked: Boolean,
+                /** Saves for shared logins go through the shared folder ("<name> gets them at their next unlock"). */
+                val folder: Boolean = false) : Screen() { override fun toString() = "Inbox" }
 
     /**
      * Locked home. Get (a site field, "Get") and its results only when the
@@ -590,6 +592,11 @@ data class UiState(
     val linkedBy: String? = null,
     /** When the last delta came over the link ("Synced <time>"), 0 = never. */
     val syncedAtMs: Long = 0,
+    /** The Inbox's "Connection": the sessions open now, and the devices automatic sync keeps trying. */
+    val connections: List<com.vulti.engine.Connections.Peer> = emptyList(),
+    val connectionsWaiting: List<com.vulti.engine.Connections.Waiting> = emptyList(),
+    /** While the Inbox is open: the saves still waiting, read with no key; null on any other screen. */
+    val inboxRefs: Set<String>? = null,
     /** Getting the vault's records from the linked device: the progress bar. */
     val fetching: com.vulti.engine.Fetching? = null,
     val query: String = "",
@@ -793,10 +800,11 @@ interface DesktopActions {
      * hold of Get, which searches what the decoy vault shows.
      */
     fun get(site: String, decoy: Boolean = false)
-    /** The locked home's "unsynced changes" label: one user check, then the list. */
-    fun openUnsynced() {}
-    /** The locked home's "changes from your other devices": one user check, then the list (none here: the unlock). */
-    fun openNews() {}
+    /**
+     * The Inbox tray (locked home, vault list): one user check ("Open your
+     * Inbox") when there is a list to open, none to see only who is connected.
+     */
+    fun openInbox() {}
     /** Add under "None found", prefilled with [site]. */
     fun openAddLocked(site: String)
     /** Edit on a Get result: a new username, password or notes for it, held for approval at the next unlock. */

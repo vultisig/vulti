@@ -25,7 +25,6 @@ Everything below is on every platform except:
 | Passkeys | Windows, Linux; Android before 14 |
 | Share sheet | Mac, Windows, Linux |
 | Take Photo | Mac (Continuity Camera instead) |
-| Inbox (the tray, and its Connection lines) | Windows, Linux (the two lists open as their own screens) |
 | Agent access (an AI agent changes passwords) | iPhone, Android |
 | SSH agent, and **New key on this Mac** | everything but the Mac |
 | SSH keys two devices sign with: making one, and answering an ask | Android, Windows, Linux (not built yet) |
@@ -551,10 +550,10 @@ Unlock: Add vault takes its place (Apple devices and Android).
   locked save: it goes into the vault log as a proposal and into this
   device's quick store, so Get works for it here straight away. After
   saving: "Saved. Joins the vault at next unlock."
-- **Unsynced changes**: above the Get field, only while this device holds
-  saves made while locked that have not joined their vault yet: a quiet
-  amber label, "1 unsynced change" / "3 unsynced changes". With none
-  waiting, the same place shows "Synced <time> (local)", "(direct)" or
+- **Unsynced changes**: saves made while locked that have not joined
+  their vault yet. They are the Inbox tray's number and its "Waiting for
+  your vault" list (below), with no line on the home screen. With none
+  waiting, the place above the Get field shows "Synced <time> (local)", "(direct)" or
   "(relay)" (quiet grey) after an
   automatic sync while locked with an unlocked device (Apple devices):
   its answer, or its `sync_none`, and how that session went, as the link
@@ -565,11 +564,9 @@ Unlock: Add vault takes its place (Apple devices and Android).
   the owner of the shared logins. The count needs no key and is read again
   when the app comes to the front, after a locked save, after every
   unlock, lock and share scan, and when automatic sync hands the saves
-  over: the label goes by itself, with nothing done here. The daily
-  reminder counts the same saves (on an owner device). A tap opens the
-  Inbox (below), which lists them under "Waiting for your vault" (Windows
-  and Linux: one user check, "Show unsynced changes", then a screen of
-  its own), newest
+  over: the number goes by itself, with nothing done here. The daily
+  reminder counts the same saves (on an owner device). The Inbox (below)
+  lists them under "Waiting for your vault", newest
   first: the site, the username if any, "Added" / "Edited" / "Passkey
   added", and when; a dropped file shows its label, its file name and "File
   added". A copy this device carries for another locked device of the
@@ -580,7 +577,7 @@ Unlock: Add vault takes its place (Apple devices and Android).
   owner's devices from its package. Without one (an older member, or a
   device it has no key for yet) it shows "Saved on <the member's name>" and
   "Not in the vault yet", with when it came here ("Came 2 hours ago"). One saved before the two first met shows "Saved on <that
-  device's name>" and "Not in the vault yet", with no site. Copies count in the label like
+  device's name>" and "Not in the vault yet", with no site. Copies count in the tray's number like
   the device's own saves, but not in the daily reminder. Never a password. A save without a note (from a
   version before notes) is the row "Saved change". At most 50 are listed,
   then "and N more". Under the device's own, two lines, automatic sync
@@ -595,29 +592,20 @@ Unlock: Add vault takes its place (Apple devices and Android).
   account, whose saves go through the shared folder: "<name> gets them at
   their next unlock."). Automatic sync has no switch, so the lines do not
   change. The list is gone when the app goes to the background.
-- **Changes from the other devices**: under the unsynced label, while
-  locked, when an automatic sync has said how many entries the other
+- **Changes from the other devices**: in the Inbox tray's number and its
+  "Arrived" list, while locked, when an automatic sync has said how many entries the other
   devices added or changed since this device last saved its vault, and how
-  many saves wait for review there (a member's edit, SPEC.md 6.26): in the
-  unsynced label's amber, "1 change from your other devices" / "2 changes
-  from your other devices". The two lines keep fixed places above Get
-  (on a device with a vault of its own), so neither moves when the other
-  comes or goes. Its own locked saves are not counted. The changes themselves
+  many saves wait for review there (a member's edit, SPEC.md 6.26). Its own locked saves are not counted. The changes themselves
   are already on this device (its inbox log), so the unlock needs no other
   device to have them. With nothing changed and logins used there, the
-  line reads "Used on your other devices". A device that only met another
+  tray has no number, and the Inbox lists the uses. A device that only met another
   locked one shows the same count and list once that one has met an
   unlocked device and come back (APP-PROTOCOL "Changes by way of a locked
-  device"). The line is only ever shown with a
-  list behind it: records that came with no list yet show nothing, and
-  the line comes when the list does. A device
+  device"). A device
   that had the vault unlocked keeps the lists for the others after it
   locks, so the count and the list also come from a locked device
-  (APP-PROTOCOL "Lists kept for the other devices"). Hidden while
-  Get lists results. A tap opens the Inbox (below), which lists them
-  under "Arrived" (Windows and Linux: one user check, "Show changes from
-  your other devices", then a screen titled "From your other devices",
-  with "Changed" and "Used" above the two groups):
+  (APP-PROTOCOL "Lists kept for the other devices"). The Inbox (below)
+  lists them under "Arrived":
   each change newest first as a row of the unsynced list
   (site, username, "Added" / "Edited" / "Passkey added" / "File added" /
   "Waiting for review", and when; quiet grey, since nothing waits), then
@@ -630,16 +618,15 @@ Unlock: Add vault takes its place (Apple devices and Android).
   devices." and "Unlock to have them here.", with Unlock. At most 30
   changes and 20 uses. With no list on the device (the count came from an
   earlier version) the Inbox says the count alone ("2 changes from your
-  other devices") and asks for no user check; on Windows and Linux the tap
-  does nothing. It never starts the unlock. The
+  other devices") and asks for no user check. It never starts the unlock. The
   list is gone when the app goes to the background; the unlock saves the
-  vault and the line and the list go.
-- **Inbox** (Mac, iPhone, Android): a tray at the top right of the locked
+  vault and the number and the list go.
+- **Inbox**: a tray at the top right of the locked
   home (on a device with a vault of its own, or with logins shared with
   it; hidden while Get is in use) and of the unlocked list, before
   Settings. On the locked home it carries a number while something waits:
   the unsynced changes plus the changes from the other devices. A tap on
-  it, or on either line above, opens the Inbox: one user check ("Open
+  it opens the Inbox: one user check ("Open
   your Inbox", the same check as Get) when there is a list to open, none
   when there is nothing to list. Three parts, each under its heading:
   - **Arrived**: what the other devices changed or used since this device
@@ -686,7 +673,8 @@ Unlock: Add vault takes its place (Apple devices and Android).
   row goes when its save has reached the vault; and a save or a change
   that came since it opened is counted ("and 2 more"), not listed, since
   listing it takes the user check.
-  Mac and iPhone: a sheet with Done; Android: a screen with a back arrow.
+  Mac and iPhone: a sheet with Done; Android, Windows and Linux: a screen
+  with a back arrow.
   It is gone when the app goes to the background, and at every lock and
   unlock.
 - **Unlock** (host the QR for another device) and **Scan** (scan another
@@ -2178,7 +2166,7 @@ Vulti's own folders (the iPhone's Inbox) is deleted at once.
   asks the user check ("Add Tax return.pdf"), Cancel saves nothing. Several
   files, or a folder, are saved straight away under one user check for all
   of it ("Add 12 files"). Either way each file is encrypted at once into this device's files
-  and queued as a locked save: an unsynced change (the label above Get
+  and queued as a locked save: an unsynced change (the Inbox tray
   counts it), "File added" in its list. It joins the vault at the next
   unlock or automatic sync, and reaches the other devices like any file.
   "Saved. Joins the vault at next unlock." (or "12 files saved. They join

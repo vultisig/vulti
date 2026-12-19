@@ -798,7 +798,7 @@ name. Nothing on the device lists the vaults or their names.
   a member, those with the shared vault's. The daily reminder uses the
   same test for the main vault's items (Apple
   `SharedContainer.unsyncedItems`, the engine's `Vaults.isUnsynced`), so
-  the label and the reminder never disagree about an owner device. On
+  the Inbox's number and the reminder never disagree about an owner device. On
   Windows and Linux the note is `inbox/<id>.note` too. A note without its item is
   ignored (and removed at the next import); an item without a note is
   counted and listed without a site. When the main vault changes, the notes

@@ -807,21 +807,6 @@ private fun LockedHomeContent(s: Screen.Home, hasMain: Boolean, a: Actions,
                     exit = fadeOut(tween(200)) + shrinkVertically(tween(320))) {
                     Brand(Modifier.padding(bottom = 56.dp))
                 }
-                // Two fixed places above Get, so neither line moves when the other comes or goes:
-                // saves made while locked that have not joined the vault yet (a tap lists them), then
-                // what the other devices changed since this phone last had the vault (a tap unlocks to see it).
-                AnimatedVisibility(!usingGet,
-                    enter = fadeIn(tween(320)) + expandVertically(tween(320)),
-                    exit = fadeOut(tween(200)) + shrinkVertically(tween(320))) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(Modifier.heightIn(min = 40.dp), contentAlignment = Alignment.Center) {
-                            androidx.compose.animation.AnimatedVisibility(unsynced > 0, enter = fadeIn(tween(250)), exit = fadeOut(tween(200))) { UnsyncedLabel(unsynced, a) }
-                        }
-                        Box(Modifier.heightIn(min = 40.dp), contentAlignment = Alignment.Center) {
-                            androidx.compose.animation.AnimatedVisibility(news != 0, enter = fadeIn(tween(250)), exit = fadeOut(tween(200))) { NewsLabel(news, a) }
-                        }
-                    }
-                }
                 Row(verticalAlignment = Alignment.Top) {
                     OutlinedTextField(
                         value = site,
@@ -1412,22 +1397,6 @@ private fun UnlockButtons(note: String?, a: Actions, addVault: Boolean = false, 
 }
 
 // -------------------------------------------------------- unsynced changes
-
-/** "2 changes from your other devices" (SPEC.md 6.26): under the unsynced label, in its gold; a tap opens the Inbox. */
-@Composable
-private fun NewsLabel(count: Int, a: Actions) {
-    TextButton(onClick = { a.openInbox() }, colors = ButtonDefaults.textButtonColors(contentColor = reviewAmber)) {
-        Text(newsLabel(count), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
-    }
-}
-
-/** "3 unsynced changes" above the Get field, only while there are some. A tap opens the Inbox. */
-@Composable
-private fun UnsyncedLabel(count: Int, a: Actions) {
-    TextButton(onClick = { a.openInbox() }, colors = ButtonDefaults.textButtonColors(contentColor = reviewAmber)) {
-        Text(unsyncedLabel(count), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
-    }
-}
 
 /** How this phone's own unsynced changes sync, one short line each, in the order shown. */
 internal fun unsyncedOwnLines(carried: Int = 0, of: Int = 0): List<String> = listOf(

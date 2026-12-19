@@ -1139,25 +1139,21 @@ class UiFlowTest {
         onAllNodesWithText("Needs a 2FA code from the owner").assertCountEquals(2)
     }
 
-    /** Locked, with changes on the other devices since this computer last had the vault: a quiet line that unlocks. */
+    /** Locked: the Inbox tray counts what waits (saved here, changed there); no line on the home screen. */
     @Test
-    fun theLockedHomeSaysHowManyChangesTheOtherDevicesMade() {
-        uiTest(Fixtures.locked.copy(news = 2)) {
-            onNodeWithText("2 changes from your other devices").assertExists()
+    fun theLockedHomeCountsWhatWaitsOnTheInboxTray() {
+        uiTest(Fixtures.locked.copy(unsynced = 1, news = 2)) {
+            onNodeWithContentDescription("Inbox, 3 waiting").assertExists()
+            onNodeWithText("2 changes from your other devices").assertDoesNotExist()
+            onNodeWithText("1 unsynced change").assertDoesNotExist()
         }
-        uiTest(Fixtures.locked.copy(news = 1)) {
-            onNodeWithText("1 change from your other devices").assertExists()
-        }
-        uiTest(Fixtures.locked) {
-            onNodeWithTag("news").assertDoesNotExist()
-        }
-        // Nothing changed there, only logins used: the same line, worded for it.
+        // Only logins used there: nothing waits.
         uiTest(Fixtures.locked.copy(news = -1)) {
-            onNodeWithText("Used on your other devices").assertExists()
+            onNodeWithContentDescription("Inbox").assertExists()
         }
     }
 
-    /** The list behind that line: what changed on the other devices, what was used there, and the unlock. */
+    /** The Inbox: what changed on the other devices, what was used there, and the unlock. */
     @Test
     fun theChangesFromTheOtherDevicesAreListed() {
         val at = System.currentTimeMillis() - 60_000
@@ -1165,8 +1161,9 @@ class UiFlowTest {
             listOf(com.vulti.engine.UnsyncedChange("bank.example", "ann", "add", at, false),
                 com.vulti.engine.UnsyncedChange("shop.example", "ann", "edit", at, false)),
             listOf(com.vulti.engine.UnsyncedChange("mail.example", "ann", "used", at, false)), 3)
-        uiTest(Fixtures.locked.copy(news = 5, screen = Screen.Unsynced(com.vulti.engine.UnsyncedList(emptyList(), 0), news = news))) {
-            onNodeWithText("From your other devices").assertExists()
+        uiTest(Fixtures.locked.copy(news = 5, screen = Screen.Inbox(news, com.vulti.engine.UnsyncedList(emptyList(), 0), locked = true))) {
+            onNodeWithText("Arrived").assertExists()
+            onNodeWithText("Nothing waiting.").assertExists()
             onNodeWithText("bank.example").assertExists()
             onNodeWithText("Added").assertExists()
             onNodeWithText("Edited").assertExists()

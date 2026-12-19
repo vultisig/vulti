@@ -162,17 +162,6 @@ fun LockedHome(s: Screen.Home, state: UiState, a: DesktopActions) {
                     // This computer cannot keep a device key: say why, in place of Get.
                     problem != null -> Box(Modifier.widthIn(max = 480.dp)) { Warning(problem) }
                     state.hasMain -> {
-                        // Two fixed places above Get, so neither line moves when the other comes or goes:
-                        // saves made while locked that have not joined the vault yet (a click lists them), then
-                        // what the other devices changed since this computer last had the vault (a click unlocks).
-                        if (!usingGet) Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(Modifier.heightIn(min = 40.dp), contentAlignment = Alignment.Center) {
-                                if (state.unsynced > 0) UnsyncedLabel(state.unsynced, a)
-                            }
-                            Box(Modifier.heightIn(min = 40.dp), contentAlignment = Alignment.Center) {
-                                if (state.news != 0) NewsLabel(state.news, a)
-                            }
-                        }
                         GetRow(site, { site = it }, get, getClicked, getPress, showingResult, usingGet, a, state.getting, state.hasOwnVault)
                     }
                 }
@@ -240,88 +229,144 @@ fun LockedHome(s: Screen.Home, state: UiState, a: DesktopActions) {
                 }
             }
         }
+        // The Inbox tray, top right: its number is what waits inside (saved here, changed there).
+        if (state.hasMain && state.keyProblem == null && !usingGet) {
+            InboxButton(state.unsynced + state.news.coerceAtLeast(0), a, Modifier.align(Alignment.TopEnd).padding(8.dp))
+        }
     }
 }
 
 // -------------------------------------------------------- unsynced changes
 
-/** "2 changes from your other devices" (SPEC.md 6.26): quiet, under the unsynced label; a click lists them. */
+/** The tray at the top right of the locked home and of the list; the number is what waits inside. */
 @Composable
-private fun NewsLabel(count: Int, a: DesktopActions) {
-    Small(newsLabel(count), { a.openNews() }, Modifier.testTag("news"), color = reviewAmber)
-}
-
-/** "3 unsynced changes" above the Get field, only while there are some. A click asks for the user check and opens the list. */
-@Composable
-private fun UnsyncedLabel(count: Int, a: DesktopActions) {
-    Small(unsyncedLabel(count), { a.openUnsynced() }, Modifier.testTag("unsynced"), color = reviewAmber)
-}
-
-/** How this computer's own unsynced changes sync, one short line each, in the order shown. */
-fun unsyncedOwnLines(carried: Int = 0, of: Int = 0): List<String> = listOf(
-    when (carried) {
-        0 -> "Saved on this computer while locked."
-        of -> "Saved on other devices while locked. This computer holds them for your vault."
-        else -> "Saved while locked, on this computer and on other devices."
-    },
-    // Automatic sync first: it needs nothing done here.
-    "Syncs when one of your other devices is unlocked nearby, or unlock here.",
-)
-
-/** The same for saves to the logins [from] shares with this computer. [folder]: they go through the shared folder. */
-fun unsyncedSharedLines(from: String, folder: Boolean): List<String> =
-    if (folder) listOf("Saved for $from.", "$from gets them at their next unlock.")
-    else listOf(
-        "Saved for $from.",
-        "Sent when $from's device is unlocked nearby, or scan $from's share code.",
-    )
-
-/** The list behind the label: what was saved (never a password), then how it syncs. */
-@Composable
-fun UnsyncedScreen(s: Screen.Unsynced, state: UiState, a: DesktopActions) {
-    s.news?.let { NewsScreen(it, a); return }
-    val own = s.list.changes.filter { !it.shared }
-    val shared = s.list.changes.filter { it.shared }
-    BarPage(title = "Unsynced changes", leading = { BackArrow(a) }) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Gutter).padding(bottom = 32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            if (own.isNotEmpty()) {
-                UnsyncedGroup(own, unsyncedOwnLines(own.count { it.carried }, own.size))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Word("Unlock", { a.startUnlock() })
-                    Word("Scan", { a.startScan() }, icon = Icons.QrScan)
-                }
-            }
-            if (shared.isNotEmpty()) {
-                UnsyncedGroup(shared, unsyncedSharedLines(state.sharedBy ?: "their owner", s.folder))
-                if (own.isEmpty() && !s.folder) Word("Scan", { a.startScan() }, icon = Icons.QrScan)
-            }
-            if (s.list.more > 0) Hint("and ${s.list.more} more")
+fun InboxButton(count: Int, a: DesktopActions, modifier: Modifier = Modifier) {
+    IconButton(onClick = { a.openInbox() }, modifier = modifier.testTag("inbox")) {
+        androidx.compose.material3.BadgedBox(badge = {
+            if (count > 0) androidx.compose.material3.Badge { Text(if (count > 99) "99+" else "$count") }
+        }) {
+            Icon(Icons.Inbox, contentDescription = if (count > 0) "Inbox, $count waiting" else "Inbox")
         }
     }
 }
 
-/** The list behind "changes from your other devices": what changed there, what was used there (never a password), and the unlock. */
+/**
+ * The Inbox (docs/APP-UI.md "Inbox"): what arrived from the other devices,
+ * what waits here to be saved to the vault, and which devices are connected.
+ */
 @Composable
-private fun NewsScreen(list: com.vulti.engine.NewsList, a: DesktopActions) {
-    BarPage(title = "From your other devices", leading = { BackArrow(a) }) {
+fun InboxScreen(s: Screen.Inbox, state: UiState, a: DesktopActions) {
+    val refs = state.inboxRefs
+    // A row whose save has reached the vault since the list was opened goes; saves with no row are counted.
+    val still = if (refs == null) s.waiting.changes else s.waiting.changes.filter { it.ref.isEmpty() || it.ref in refs }
+    val more = if (refs == null) s.waiting.more else (refs - s.waiting.changes.map { it.ref }.toSet()).size
+    val own = still.filter { !it.shared }
+    val shared = still.filter { it.shared }
+    val arrived = s.arrived
+    BarPage(title = "Inbox", leading = { BackArrow(a) }) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Gutter).padding(bottom = 32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            if (list.changes.isNotEmpty()) {
-                Hint("Changed")
-                UnsyncedGroup(list.changes, emptyList(), quiet = true)
-                if (list.more > 0) Hint("and ${list.more} more")
-            } else if (list.more > 0) Hint(newsLabel(list.more))
-            if (list.used.isNotEmpty()) {
-                Hint("Used")
-                UnsyncedGroup(list.used, emptyList(), quiet = true)
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // ---- what the other devices changed or used since this computer last had the vault ----
+            InboxHeading("Arrived")
+            if (arrived.changes.isEmpty() && arrived.used.isEmpty() && arrived.more <= 0) InboxNote("Nothing new.")
+            else {
+                if (arrived.changes.isNotEmpty()) UnsyncedGroup(arrived.changes, emptyList(), quiet = true)
+                if (arrived.more > 0) Hint(if (arrived.changes.isEmpty()) newsLabel(arrived.more) else "and ${arrived.more} more")
+                if (arrived.used.isNotEmpty()) {
+                    Hint("Used there")
+                    UnsyncedGroup(arrived.used, emptyList(), quiet = true)
+                }
+                Hint("Already in your vault. Unlock to have them here.")
             }
+
+            // ---- saves made while locked, here or carried for another device, not in the vault yet ----
+            InboxHeading("Waiting for your vault")
+            if (own.isEmpty() && shared.isEmpty() && more <= 0) InboxNote("Nothing waiting.")
+            if (own.isNotEmpty()) UnsyncedGroup(own, listOf(inboxOwnLine(own.count { it.carried }, own.size)))
+            if (shared.isNotEmpty()) {
+                val from = state.sharedBy ?: "their owner"
+                UnsyncedGroup(shared, listOf(if (s.folder) "For $from, at their next unlock." else "For $from, when their device is unlocked nearby."))
+            }
+            if (more > 0) Hint(if (own.isEmpty() && shared.isEmpty()) unsyncedLabel(more) else "and $more more")
+            if (s.locked && (own.isNotEmpty() || arrived.changes.isNotEmpty() || arrived.more > 0)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Word("Unlock", { a.startUnlock() })
+                    Word("Scan", { a.startScan() }, icon = Icons.QrScan)
+                }
+            } else if (s.locked && shared.isNotEmpty() && !s.folder) Word("Scan", { a.startScan() }, icon = Icons.QrScan)
+
+            // ---- who a session is open with right now and which way it goes; then the devices this one keeps trying ----
+            InboxHeading("Connection")
+            val rows = state.connections.map { Triple(it.name, true, "Connected (${it.way})") } +
+                state.connectionsWaiting.map { Triple(inboxDeviceName(it), false, inboxSaid(it)) }
+            if (rows.isEmpty()) InboxNote("Not connected.")
+            else VCard(Modifier.widthIn(max = 520.dp)) {
+                rows.forEachIndexed { i, (name, on, text) ->
+                    if (i > 0) CardDivider()
+                    Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(8.dp).background(
+                            if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, androidx.compose.foundation.shape.CircleShape))
+                        Spacer(Modifier.width(12.dp))
+                        Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        Text(text, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            val now = LocalEnv.current.now()
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Hint("These are in your vault on the other devices.")
-                Hint("Unlock to have them here.")
+                if (state.syncedAtMs > 0) Hint("Last synced ${ago(state.syncedAtMs, now)}.")
+                inboxHint(state.connectionsWaiting, state.connections.isNotEmpty())?.let { Hint(it) }
             }
-            Word("Unlock", { a.startUnlock() })
         }
+    }
+}
+
+/** The Inbox's one line for this computer's own vault. */
+fun inboxOwnLine(carried: Int, of: Int): String = when (carried) {
+    0 -> "Saved while locked."
+    of -> "Saved on other devices."
+    else -> "Saved while locked, here and elsewhere."
+} + " Syncs when a device is unlocked, here or nearby."
+
+/** A device the Inbox has no name for. */
+fun inboxDeviceName(w: com.vulti.engine.Connections.Waiting): String =
+    w.name ?: if (w.key >= 1000) "Owner's device" else "Device ${w.key}"
+
+/** What became of the last try to reach a device, with when. */
+fun inboxSaid(w: com.vulti.engine.Connections.Waiting): String {
+    val at = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(w.atMs))
+    return when (w.attempt) {
+        com.vulti.engine.Connections.Attempt.TRYING -> "Connecting…"
+        com.vulti.engine.Connections.Attempt.NO_ANSWER -> "No answer, $at"
+        com.vulti.engine.Connections.Attempt.REFUSED -> "Refused, $at"
+        com.vulti.engine.Connections.Attempt.FAILED -> "Failed, $at"
+        com.vulti.engine.Connections.Attempt.ENDED -> "Disconnected, $at"
+        com.vulti.engine.Connections.Attempt.NO_ADDRESS -> "No address yet"
+    }
+}
+
+/** One line on what to do about the rows that are not connected: the likeliest cause first. */
+fun inboxHint(trying: List<com.vulti.engine.Connections.Waiting>, connected: Boolean): String? = when {
+    trying.any { it.attempt == com.vulti.engine.Connections.Attempt.NO_ANSWER || it.attempt == com.vulti.engine.Connections.Attempt.ENDED } -> "Open Vulti on the other device."
+    trying.any { it.attempt == com.vulti.engine.Connections.Attempt.NO_ADDRESS } -> "Unlock with it once, on the same Wi-Fi."
+    trying.any { it.attempt == com.vulti.engine.Connections.Attempt.REFUSED || it.attempt == com.vulti.engine.Connections.Attempt.FAILED } -> "Tries again every minute."
+    trying.isEmpty() && !connected -> "Open Vulti on both devices."
+    else -> null
+}
+
+@Composable
+private fun InboxHeading(text: String) {
+    Text(text, Modifier.fillMaxWidth().widthIn(max = 520.dp).padding(top = 10.dp), style = MaterialTheme.typography.titleMedium)
+}
+
+/** A part with nothing in it: one quiet line in the part's card. */
+@Composable
+private fun InboxNote(text: String) {
+    VCard(Modifier.widthIn(max = 520.dp)) {
+        Text(text, Modifier.padding(horizontal = Gutter, vertical = 12.dp), style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

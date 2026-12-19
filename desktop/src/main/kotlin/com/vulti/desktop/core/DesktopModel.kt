@@ -136,6 +136,11 @@ class DesktopModel(
     // ---- model-thread state; vault and link are also read by io and auth
     private var screen: Screen = Screen.Loading
     private val stack = ArrayDeque<Screen>()
+
+    init {
+        // A session opened, ended or was named: the Inbox's "Connection" lines follow.
+        com.vulti.engine.Connections.listeners.add { onMain { publish() } }
+    }
     @Volatile private var vault: VaultSession? = null
     @Volatile private var link: Link? = null
     @Volatile private var hasMain = false
@@ -539,6 +544,9 @@ class DesktopModel(
             linkedTo = links.firstOrNull { it.linked }?.let { linkName(v, it) },
             linkedBy = links.firstOrNull { it.linked }?.route,
             syncedAtMs = links.maxOfOrNull { it.syncedAtMs } ?: 0,
+            connections = com.vulti.engine.Connections.now(),
+            connectionsWaiting = com.vulti.engine.Connections.waiting(),
+            inboxRefs = if (screen is Screen.Inbox) try { vaults.unsyncedRefs() } catch (e: Exception) { null } else null,
             fetching = links.firstNotNullOfOrNull { l -> l.fetch?.takeIf { l.linked }?.let { Fetching(it.have, it.total, linkName(v, l)) } },
             query = query,
             sort = sort,
@@ -725,32 +733,27 @@ class DesktopModel(
     }
 
     /**
-     * A click on "changes from your other devices": one user check, then
-     * the list. With no list here (the count came from an earlier version,
-     * or records came with no list yet) there is nothing to open: the
-     * click does nothing, and never starts an unlock nobody asked for.
+     * The Inbox tray (docs/APP-UI.md "Inbox"): one user check ("Open your
+     * Inbox", as Get's) when there is a list to open, then what arrived and
+     * what waits; none to see only who is connected. A count with no list
+     * behind it (records that came before their list) is said as a count.
      */
-    override fun openNews() = onMain {
-        if (vault != null) return@onMain
-        if (try { vaults.newsNotes().isEmpty() && vaults.newsUses().isEmpty() } catch (e: Exception) { true }) return@onMain
-        val id = begin()
-        approve("Show changes from your other devices", id) {
-            val list = try { quick.news() } catch (e: Exception) { warn("news", e); null }
-            onMain {
-                if (id == flow && list != null && screen is Screen.Home)
-                    push(Screen.Unsynced(com.vulti.engine.UnsyncedList(emptyList(), 0), news = list))
-            }
-        }
-    }
-
-    /** A click on the label: one user check, then the list. */
-    override fun openUnsynced() = onMain {
-        if (vault != null) return@onMain
-        val id = begin()
+    override fun openInbox() = onMain {
+        val from = screen
+        if (from !is Screen.Home && from != Screen.VaultList) return@onMain
+        val locked = vault == null
         val folder = membership?.owner != null
-        approve("Show unsynced changes", id) {
-            val list = try { quick.unsynced() } catch (e: Exception) { warn("unsynced", e); null }
-            onMain { if (id == flow && list != null && screen is Screen.Home) push(Screen.Unsynced(list, folder)) }
+        val empty = com.vulti.engine.UnsyncedList(emptyList(), 0)
+        val listed = locked && (unsynced > 0 ||
+            try { vaults.newsNotes().isNotEmpty() || vaults.newsUses().isNotEmpty() } catch (e: Exception) { false })
+        if (!listed) {
+            push(Screen.Inbox(com.vulti.engine.NewsList(emptyList(), emptyList(), if (locked) news.coerceAtLeast(0) else 0), empty, locked, folder))
+            return@onMain
+        }
+        val id = begin()
+        approve("Open your Inbox", id) {
+            val got = try { quick.inbox() } catch (e: Exception) { warn("inbox", e); null }
+            onMain { if (id == flow && got != null && screen === from) push(Screen.Inbox(got.first, got.second, locked, folder)) }
         }
     }
 

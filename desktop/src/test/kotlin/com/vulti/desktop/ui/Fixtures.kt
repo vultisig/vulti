@@ -159,10 +159,10 @@ object Fixtures {
         "01-home-first-run" to UiState(screen = Screen.Home()),
         "02-home" to locked,
         "02b-home-unsynced" to locked.copy(unsynced = 3),
-        "02c-unsynced" to locked.copy(unsynced = 3, sharedBy = "Sam", screen = Screen.Unsynced(com.vulti.engine.UnsyncedList(listOf(
+        "02c-inbox" to locked.copy(unsynced = 3, sharedBy = "Sam", screen = Screen.Inbox(com.vulti.engine.NewsList(emptyList(), emptyList(), 0), com.vulti.engine.UnsyncedList(listOf(
             com.vulti.engine.UnsyncedChange("shop.example.com", "sam.rivera@example.com", "add", NOW - 5 * 60_000, false),
             com.vulti.engine.UnsyncedChange("github.com", "sam.rivera", "edit", NOW - 3 * 3_600_000, false),
-            com.vulti.engine.UnsyncedChange("bank.example", "sam", "passkey", NOW - 26 * 3_600_000, true)), 0))),
+            com.vulti.engine.UnsyncedChange("bank.example", "sam", "passkey", NOW - 26 * 3_600_000, true)), 0), locked = true)),
         "03-home-found" to locked.copy(screen = Screen.Home(found = found)),
         "04-home-none-found" to locked.copy(screen = Screen.Home(notFound = "bank")),
         "05-home-too-many-tries" to locked.copy(screen = Screen.Home(note = "Too many tries. Wait 10 minutes.")),

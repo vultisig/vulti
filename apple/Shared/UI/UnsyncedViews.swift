@@ -1,50 +1,23 @@
-// The locked home's "unsynced changes" (docs/APP-UI.md "Locked home"): a
-// label above the Get field while saves made here have not joined their
-// vault. A tap opens the Inbox (InboxViews.swift), which lists them.
+// The locked home's line above the Get field (docs/APP-UI.md "Locked home"):
+// when the last automatic sync while locked was, with nothing waiting. What
+// waits (unsynced changes, changes from the other devices) is the Inbox
+// tray's number and its lists (InboxViews.swift), not a line here.
 import SwiftUI
 
-/// "3 unsynced changes": shown only while there are some. A tap opens the Inbox.
+/// "Synced 10:24": the last automatic sync while locked, while nothing waits.
 struct UnsyncedLabel: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
-        // Two fixed places (with a vault of its own), so neither line moves when
-        // the other comes or goes.
-        VStack(spacing: 2) {
-            ZStack {
-                if model.hasMain { Color.clear.frame(height: 32) }
-                label
-            }
-            ZStack {
-                if model.hasMain { Color.clear.frame(height: 32) }
-                // What the other devices changed since this one last had the vault, or used (SPEC.md 6.26); a tap lists it.
-                if model.hasMain, model.newsCount > 0 || model.newsNotes > 0 {
-                    Button { model.showInbox() } label: {
-                        Text(model.newsCount > 0 ? SharedContainer.newsLabel(model.newsCount) : SharedContainer.usedLabel)
-                            .font(.callout.weight(.medium))
-                            .foregroundStyle(Palette.review)
-                            .frame(minHeight: 32)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.press)
-                    .transition(.opacity)
-                }
-            }
+        // A fixed place (with a vault of its own), so the field does not move when the line comes or goes.
+        ZStack {
+            if model.hasMain { Color.clear.frame(height: 32) }
+            label
         }
     }
 
     @ViewBuilder private var label: some View {
-        if model.unsyncedCount > 0 {
-            Button { model.showInbox() } label: {
-                Label(UnsyncedChange.label(model.unsyncedCount), systemImage: "arrow.triangle.2.circlepath")
-                    .font(.callout.weight(.medium))
-                    .foregroundStyle(Palette.review)
-                    .frame(minHeight: 32)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.press)
-            .transition(.opacity)
-        } else if model.hasMain, let at = model.lockedSync {
+        if model.unsyncedCount == 0, model.hasMain, let at = model.lockedSync {
             // Nothing waiting: the last automatic sync while locked, in the same place.
             Hint("Synced \(at.formatted(date: .omitted, time: .shortened))" + (model.lockedSyncRoute.map { " (\($0))" } ?? ""))
                 .frame(minHeight: 32)

@@ -150,6 +150,7 @@ fun VaultList(state: UiState, a: DesktopActions) {
                 if (state.hasFiles && state.sort != Sort.RETIRED) KindMenu(state.kind, state.kindCounts, a)
                 SortMenu(state.sort, shownSorts(state.entries, state.sort), a)
             }
+            InboxButton(0, a)
             IconButton(onClick = { a.openSettings() }) { Icon(Icons.Settings, contentDescription = "Settings") }
         },
         bottom = { LinkStatus(state.linkedTo, state.linkedBy, state.syncedAtMs, state.openedWithKey, a) },
