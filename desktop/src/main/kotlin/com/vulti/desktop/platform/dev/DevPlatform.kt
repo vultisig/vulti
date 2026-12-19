@@ -167,7 +167,15 @@ class DevPlatform(
         return AutoCloseable { lockListeners.remove(onLock) }
     }
 
-    override val browserSocket: Path get() = dataDir.resolve("browser.sock")
+    // Tests keep the socket under the temp data dir. A real VULTI_DEV run on
+    // Linux listens where vulti-relay looks (XDG_RUNTIME_DIR, else ~/.local/share/vulti),
+    // not under ~/.vulti-desktop-dev, or the extension cannot find the app.
+    override val browserSocket: Path
+        get() = if (System.getProperty("vulti.test") != null || isMac) dataDir.resolve("browser.sock")
+        else com.vulti.desktop.platform.linux.LinuxPaths.browserSocket(
+            { System.getenv(it) },
+            com.vulti.desktop.platform.linux.LinuxPaths.dataDir({ System.getenv(it) }, Paths.get(System.getProperty("user.home"))),
+        ).also { sock -> try { Fs.ensureDir(sock.parent) } catch (_: Exception) {} }
 
     override val deviceName: String get() = devName ?: super.deviceName
 
@@ -196,8 +204,9 @@ class DevPlatform(
         if (System.getProperty("vulti.test") == null) super.clearReminder()
     }
 
-    /** Chrome, Brave and Firefox on macOS, under the dev host name. */
+    /** Chrome, Brave and Firefox on macOS, under the dev host name. Linux uses the same folders as the installed app. */
     override fun registerBrowserHost(relay: Path, extensionId: String, firefoxId: String): List<BrowserTarget> {
+        if (!isMac) return com.vulti.desktop.platform.linux.LinuxPlatform().registerBrowserHost(relay, extensionId, firefoxId)
         val support = Paths.get(System.getProperty("user.home")).resolve("Library/Application Support")
         // name, the folder that exists once it has run, its NativeMessagingHosts folder, who may connect.
         val browsers = listOf(

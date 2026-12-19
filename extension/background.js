@@ -183,12 +183,16 @@ function fillInPage(host, username, password, code, codeOnly = false) {
   const textish = 'input[type="text"], input[type="email"], input[type="tel"], input[type="number"], input:not([type])';
   // The one-time-code field: marked as one, or named like one and short or numeric.
   // Or a row of one-character boxes, one per digit.
+  const fields = [...document.querySelectorAll(textish)].filter(usable);
+  const label = (el) => `${el.name} ${el.id} ${el.placeholder} ${el.getAttribute("aria-label") || ""}`;
+  const short = (el) => el.inputMode === "numeric" || el.type === "tel" || el.type === "number" || (el.maxLength >= 4 && el.maxLength <= 10);
+  const looksLikeCode = (el) =>
+    /one-time-code/.test(el.autocomplete) ||
+    /otp|totp|2fa|mfa|one.?time|passcode|verif|backup.?code/i.test(label(el)) ||
+    (/code|token/i.test(label(el)) && short(el));
   let codeField = null;
   let codeBoxes = [];
   if (code) {
-    const fields = [...document.querySelectorAll(textish)].filter(usable);
-    const label = (el) => `${el.name} ${el.id} ${el.placeholder} ${el.getAttribute("aria-label") || ""}`;
-    const short = (el) => el.inputMode === "numeric" || el.type === "tel" || el.type === "number" || (el.maxLength >= 4 && el.maxLength <= 10);
     codeField =
       fields.find((el) => /one-time-code/.test(el.autocomplete)) ||
       fields.find((el) => /otp|totp|2fa|mfa|one.?time|passcode|verif/i.test(label(el))) ||
@@ -199,7 +203,7 @@ function fillInPage(host, username, password, code, codeOnly = false) {
       if (ones.length === code.length) codeBoxes = ones;
     }
   }
-  const notCode = (el) => el !== codeField && !codeBoxes.includes(el);
+  const notCode = (el) => el !== codeField && !codeBoxes.includes(el) && !looksLikeCode(el);
   const passwords = [...document.querySelectorAll('input[type="password"]')].filter(usable);
   // `let`: a code-only fill clears both below.
   let pw = passwords.find((p) => p.autocomplete !== "new-password") || passwords[0];
@@ -214,10 +218,12 @@ function fillInPage(host, username, password, code, codeOnly = false) {
   } else {
     // Username-first flows: no password box on this step yet.
     const candidates = [...document.querySelectorAll(textish)].filter(usable).filter(notCode);
+    const hint = (c) => `${c.name} ${c.id} ${c.placeholder} ${c.getAttribute("aria-label") || ""}`;
     user =
-      candidates.find((c) => /username|email/.test(c.autocomplete)) ||
-      candidates.find((c) => /user|email|login/i.test(`${c.name} ${c.id}`)) ||
-      null;
+      candidates.find((c) => /username|email|tel/.test(c.autocomplete)) ||
+      candidates.find((c) => c.type === "email" || c.type === "tel") ||
+      candidates.find((c) => /user|email|login|phone|mobile|tel/i.test(hint(c))) ||
+      (candidates.length === 1 ? candidates[0] : null);
   }
   if (codeOnly) { user = null; pw = null; }
   if (user && username) set(user, username);
@@ -255,7 +261,7 @@ function cardInPage(host, card) {
     if (/(^|[^a-z])(cvv|cvc|csc|cvv2|cid)([^a-z]|$)|card.?(security|verification)|card.?code/.test(nm)) return "cvv";
     if (/(exp|expiry|expiration).?(month|mm)|cc.?month|card.?month/.test(nm)) return "month";
     if (/(exp|expiry|expiration).?(year|yy)|cc.?year|card.?year/.test(nm)) return "year";
-    if (/cc.?exp|card.?exp|expiry.?date|expiration.?date/.test(nm)) return "expiry";
+    if (/cc.?exp|card.?exp|expiry.?date|expiration.?date|exp.?date/.test(nm)) return "expiry";
     if (/card.?holder|name.?on.?card|cc.?name|holder.?name/.test(nm)) return "holder";
     return null;
   };

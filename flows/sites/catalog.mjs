@@ -75,15 +75,13 @@ for (const layout of Object.keys(LAYOUTS)) {
     const submit = submits[k++ % submits.length];
     const gap = { ...(layoutGap[layout] || {}) };
     if (submit === "link") gap.capture = gap.capture || "content.js notices clicks on buttons and role=button, not on a plain <a>";
-    if (user === "placeholder" && (layout === "idfirst" || layout === "reveal")) {
-      gap.fill = gap.fill || "a username page with no name, id or autocomplete hint is not recognised";
-    }
     if (layout === "idfirst") gap.capture = gap.capture || "the password page has no username field: Save is offered without a username";
     add({
       kind: "login", layout, user, submit, twofa: "none",
       title: `Sign in: ${LAYOUTS[layout]}; ${USER_STYLES[user].label}; ${SUBMITS[submit]}`,
       gap: Object.keys(gap).length ? gap : undefined,
-      expect: { signedIn: !(gap.fill), fill: !(gap.fill), capture: !(gap.capture) },
+      // expect is what a good manager should do; gap records where Vulti still falls short.
+      expect: { signedIn: true, fill: true, capture: true },
     });
   }
 }
@@ -206,7 +204,6 @@ const SETUP = [
 ];
 for (const [style, title] of SETUP) {
   add({ kind: "otp-setup", style, title: `Turn on 2FA: ${title}`,
-    gap: style === "key-only" ? { qr: "Save 2FA code reads pictures; a key in text must be typed into the popup" } : undefined,
     expect: { qrFound: style !== "key-only", enabled: true } });
 }
 
@@ -226,7 +223,6 @@ const CHECKOUT = [
 ];
 for (const [style, title] of CHECKOUT) {
   add({ kind: "checkout", style, title: `Checkout: ${title}`,
-    gap: style === "frame-psp" ? { fill: "card fields in another site's frame are left alone (Vulti fills the tab's own site's frames)" } : undefined,
     expect: { paid: style !== "frame-psp" } });
 }
 
