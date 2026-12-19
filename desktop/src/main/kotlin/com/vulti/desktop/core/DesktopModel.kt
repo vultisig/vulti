@@ -1148,8 +1148,10 @@ class DesktopModel(
                 stack.clear()
                 // Opened again with the new code's share (APP-PROTOCOL.md "Ending unlocked"): back to the list.
                 reopened?.let { r ->
+                    // Held before the list first shows, so no state says unlocked without it.
+                    emergency = r.emergency
                     enterUnlocked(r.vault, null, flow)
-                    if (vault === r.vault) emergency = r.emergency else r.emergency.destroy()
+                    if (vault !== r.vault) { emergency = null; r.emergency.destroy() }
                     publish()
                     return@onMain
                 }
@@ -3750,8 +3752,10 @@ class DesktopModel(
                 hasMain = anyVault(hasMain)
                 if (opened == null) { if (id == flow) { stack.clear(); show(Screen.Result(false, line ?: "Failed")) }; return@onMain }
                 if (id != flow) { opened.emergency.destroy(); opened.vault.lock(); publish(); return@onMain }
+                // Held before the list first shows, so no state says unlocked without it.
+                emergency = opened.emergency
                 enterUnlocked(opened.vault, null, id)
-                if (vault === opened.vault) emergency = opened.emergency else opened.emergency.destroy()
+                if (vault !== opened.vault) { emergency = null; opened.emergency.destroy() }
                 publish()
             }
         }
