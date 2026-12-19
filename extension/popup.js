@@ -557,10 +557,11 @@ $("account-code-get").addEventListener("click", () => getAgain($("account-code-g
 $("ask-code").addEventListener("click", askOwner);
 
 // Generate: a new password from the app (its generator and kept options),
-// shown in the field. Saved, it is also filled into the page's
-// new-password fields.
-async function generate(input, reveal, status) {
-  const reply = await send({ type: "generate" });
+// shown in the field and filled into the page's new-password fields (new
+// and confirm) at once; `current` goes into a current-password field. A
+// save fills the page again with what was saved.
+async function generate(input, reveal, status, current = "") {
+  const reply = await send({ type: "generate", current });
   if (!reply?.ok) {
     show(status, reply?.error === "unrecognised request" ? "Update the Vulti app to generate passwords." : reply?.error, true);
     return false;
@@ -568,7 +569,7 @@ async function generate(input, reveal, status) {
   input.value = reply.password;
   input.type = "text";
   reveal.textContent = "Hide";
-  show(status, "");
+  show(status, reply.filledNew ? "Filled on this page. Save to keep it." : "");
   return true;
 }
 
@@ -577,7 +578,7 @@ function filledText(saved, reply) {
   return reply.filledNew ? `${saved} New password filled on this page.` : saved;
 }
 
-$("edit-gen").addEventListener("click", () => generate($("edit-pass"), $("edit-reveal"), $("edit-status")));
+$("edit-gen").addEventListener("click", () => generate($("edit-pass"), $("edit-reveal"), $("edit-status"), editing?.password || ""));
 let addGenerated = false;
 $("add-gen").addEventListener("click", async () => {
   if (await generate($("add-pass"), $("reveal"), $("add-status"))) addGenerated = true;

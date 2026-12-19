@@ -3197,13 +3197,18 @@ Trust rules as coded in `background.js`:
 - **Fast save.** The content script watches submit, button clicks and Enter,
   captures the username and password typed into the form, and sends them to
   the worker. The worker keeps them in `chrome.storage.session` for 5 minutes
-  per tab and shows a "+" badge. Saving needs a click in the popup. A form
+  per tab and shows a "+" badge. The browser drops a tab's badge when the
+  tab loads a page, so the content script tells the worker of each page
+  load ("page") and the worker puts the "+" back while the tab stays on
+  that site (any of its hosts: signing in often moves from one to another);
+  it is saved for the host it was typed on. Saving needs a click in the popup. A form
   sent with a password Vulti put into that tab (a Get, or a new password
   after the popup's Edit or Add) is not offered: the worker keeps the
   SHA-256 of each such password with its site in `chrome.storage.session`
   (the newest five per tab, for the same 5 minutes) and drops a match. The popup
   also has a manual "Add login" form.
-- Messages other than "submitted" are accepted only from the extension's own
+- Messages other than "submitted", "page" and "agent-check" (which carry
+  nothing from Vulti back to the page) are accepted only from the extension's own
   popup page.
 
 ### 8.4 Native messaging protocol, the Mac app and the dev host

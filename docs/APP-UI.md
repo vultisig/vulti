@@ -2032,7 +2032,10 @@ answers "No vault".
   code stay. Unlocked, the login changes ("Saved."). Locked, it is a locked
   Edit ("Saved. Approve it at next unlock."), and Get here has the change
   at once. **Generate** (also on the popup's Add) asks the app for a new
-  password, the forms' Generate with its kept options, and shows it. Once
+  password, the forms' Generate with its kept options, shows it, and fills
+  it into the page's new-password fields at once ("Filled on this page.
+  Save to keep it."); a page submitted before Save still raises the offer
+  to save. Once
   Vulti has saved a new password, the extension also fills it into the
   page's new-password fields (new and confirm) and the old one into a
   current-password field, and adds "New password filled on this page.";
@@ -2147,6 +2150,14 @@ in the sheet.
 
 Sharing a web address to Vulti (Safari's share button, a browser's Share)
 shows the page's site and two choices. Not on the Mac.
+
+- **Site** (iPhone): the page's site, in a field: tap it to change it
+  ("Tap the site to change it."). Get and New login are for the site as
+  it stands; a changed one may be a bare name ("westpac") and is searched
+  as AutoFill's typed Get is. A login Get found shows its site with a
+  pencil: tapping it goes back to the Get field with the keyboard up
+  ("Not the right site? Tap it to change it, then Get again."); nothing
+  is looked up until **Get**.
 
 - **Get**: the user check, then the login saved for that site, with
   **Copy** for the username, the password and the current one-time code.

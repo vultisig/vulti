@@ -7,6 +7,13 @@
 (() => {
   if (window.top !== window) return;
 
+  // Each page says it loaded: the browser drops the toolbar button's "+"
+  // when a tab loads, and the worker puts it back while a login captured
+  // on this site still waits to be saved.
+  try {
+    chrome.runtime.sendMessage({ type: "page" });
+  } catch {}
+
   const TEXTISH = 'input[type="text"], input[type="email"], input[type="tel"], input:not([type])';
   let lastSent = "";
 

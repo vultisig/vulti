@@ -1,5 +1,6 @@
 // Vulti in the share sheet (iPhone): from Safari or any app sharing a web
-// address. It shows the page's site and two choices. Get is AutoFill's Get
+// address. It shows the page's site, which can be changed (tap it), and
+// two choices. Get is AutoFill's Get
 // for that site (Face ID / passcode, one quick-store lookup, the same rate
 // limit), with the login shown to copy from instead of being filled. New
 // login is the locked Add form with the site and, as the login page, the
@@ -71,7 +72,9 @@ struct SharedPage {
 
 private enum ShareStep {
     case choose
-    case get
+    /// `edit`: back from a found login to change the site; nothing is
+    /// looked up until Get.
+    case get(edit: Bool)
     /// A login to copy from: one Get found, or the one just saved.
     case copy(FoundLogin, saved: Bool)
     case add
@@ -82,19 +85,36 @@ struct ShareView: View {
     let env: ExtensionEnvironment
     let close: () -> Void
     @State private var step = ShareStep.choose
+    /// The site Get and New login are for: the page's, until it is changed.
+    @State private var site: String
+
+    init(page: SharedPage, env: ExtensionEnvironment, close: @escaping () -> Void) {
+        self.page = page
+        self.env = env
+        self.close = close
+        _site = State(initialValue: page.site)
+    }
+
+    private var typedSite: String { site.trimmingCharacters(in: .whitespaces) }
 
     var body: some View {
         switch step {
         case .choose:
             choose
-        case .get:
-            FillView(site: page.site, quick: env.quick, codes: false, done: { found in
+        case .get(let edit):
+            // The page's own site is looked up exactly; a changed one is
+            // searched, so a bare name ("westpac") works too.
+            FillView(site: typedSite, quick: env.quick, codes: false,
+                     start: edit ? .wait : (typedSite == page.site ? .asked : .typed), done: { found in
                 if let found { step = .copy(found, saved: false) } else { close() }
             })
         case .copy(let login, let saved):
-            CopyLoginView(login: login, saved: saved, close: close)
+            // A login Get found: its site can be changed, then Get again.
+            CopyLoginView(login: login, saved: saved, change: saved ? nil : { step = .get(edit: true) }, close: close)
         case .add:
-            SaveView(draft: SaveDraft(site: page.site, username: "", password: "", loginPage: page.loginPage),
+            // The page's address is the login page only for the page's own site.
+            SaveView(draft: SaveDraft(site: typedSite, username: "", password: "",
+                                      loginPage: typedSite == page.site ? page.loginPage : ""),
                      env: env, done: { entry in
                 guard let entry else { close(); return }
                 // Shown once more, to copy into the site's own form.
@@ -113,14 +133,25 @@ struct ShareView: View {
                     Text("No vault on this device").foregroundStyle(.secondary)
                 } else {
                     Section {
-                        LabeledContent("Site", value: page.site)
+                        LabeledContent("Site") {
+                            TextField("Site or name, e.g. westpac", text: $site)
+                                .multilineTextAlignment(.trailing)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .keyboardType(.URL)
+                                .submitLabel(.go)
+                                .onSubmit { if !typedSite.isEmpty { step = .get(edit: false) } }
+                        }
+                    } footer: {
+                        Text("Tap the site to change it.")
                     }
                     Section {
-                        Button { step = .get } label: { Label("Get", systemImage: "key") }
+                        Button { step = .get(edit: false) } label: { Label("Get", systemImage: "key") }
                         Button { step = .add } label: { Label("New login", systemImage: "plus") }
                     } footer: {
                         Text("Get finds the login saved for this site. New login saves one for it; it joins the vault at its next unlock.")
                     }
+                    .disabled(typedSite.isEmpty)
                 }
             }
             .navigationTitle("Vulti")
@@ -139,6 +170,8 @@ private struct CopyLoginView: View {
     let login: FoundLogin
     /// Shown straight after New login saved it.
     let saved: Bool
+    /// Change the site and Get again; nil for a login just saved.
+    let change: (() -> Void)?
     let close: () -> Void
     @State private var reveal = false
     @State private var copied = ""
@@ -147,9 +180,23 @@ private struct CopyLoginView: View {
         NavigationStack {
             Form {
                 Section {
-                    LabeledContent("Site", value: login.site)
+                    if let change {
+                        Button(action: change) {
+                            LabeledContent("Site") {
+                                HStack(spacing: 6) {
+                                    Text(login.site)
+                                    Image(systemName: "pencil").font(.caption)
+                                }
+                            }
+                        }
+                        .foregroundStyle(.primary)
+                        .accessibilityHint("Change the site and Get again")
+                    } else {
+                        LabeledContent("Site", value: login.site)
+                    }
                 } footer: {
                     if saved { Text("Saved. Joins the vault at next unlock.") }
+                    else if change != nil { Text("Not the right site? Tap it to change it, then Get again.") }
                 }
                 Section {
                     if !login.username.isEmpty {

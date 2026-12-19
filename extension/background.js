@@ -132,11 +132,21 @@ async function getPending(tabId, host) {
   const key = pendingKey(tabId);
   const pending = (await chrome.storage.session.get(key))[key];
   if (!pending) return null;
-  if (pending.host !== host || Date.now() - pending.at > PENDING_TTL_MS) {
+  // Kept across the site's own hosts: signing in often lands on another one
+  // (login.example.com -> app.example.com).
+  if (siteOf(pending.host) !== siteOf(host) || Date.now() - pending.at > PENDING_TTL_MS) {
     await clearPending(tabId);
     return null;
   }
   return pending;
+}
+
+// The "+" on the toolbar button: a captured login waits to be saved. The
+// browser drops a tab's badge whenever the tab loads a page, so it is put
+// back for each page of the site while the login waits.
+function showPendingBadge(tabId) {
+  chrome.action.setBadgeBackgroundColor({ color: "#7d581d" });
+  chrome.action.setBadgeText({ tabId, text: "+" }).catch(() => {});
 }
 
 async function clearPending(tabId) {
@@ -321,7 +331,12 @@ function fillChangeInPage(host, current, next) {
   let cur = pws.filter((p) => p.autocomplete === "current-password" || /current|old|existing|present/i.test(label(p)));
   let neu = pws.filter((p) => !cur.includes(p) && (p.autocomplete === "new-password" || /new|confirm|repeat|again|retype/i.test(label(p))));
   const rest = pws.filter((p) => !cur.includes(p) && !neu.includes(p));
-  if (cur.length === 0 && neu.length === 0) {
+  if (!current) {
+    // A new login (a sign-up form): there is no current password, so every
+    // field not marked as one is new or confirm ("Password", "Confirm").
+    neu = pws.filter((p) => !cur.includes(p));
+    cur = [];
+  } else if (cur.length === 0 && neu.length === 0) {
     // Nothing says which is which: three fields are current, new, confirm;
     // fewer are new and confirm (a reset form).
     if (pws.length >= 3) [cur, neu] = [[pws[0]], pws.slice(1, 3)];
@@ -437,7 +452,10 @@ async function fillAskedCode(tab, ask, code) {
 // (new and confirm), and the old one into a current-password field, so a
 // change-password or sign-up form only needs its button pressed. Nothing
 // is submitted. The number of new-password fields filled; 0 if none.
-async function fillNew(tab, host, current, next) {
+// `saved` false: a generated password Vulti has not saved yet (Generate
+// fills at once). It is not noted as Vulti's, so a page submitted before
+// Save still raises the offer to save it.
+async function fillNew(tab, host, current, next, saved = true) {
   const now = await chrome.tabs.get(tab.id);
   if (hostOf(now.url) !== host) return 0;
   const [r] = await chrome.scripting.executeScript({
@@ -446,12 +464,13 @@ async function fillNew(tab, host, current, next) {
     args: [host, current, next],
   });
   const n = r?.result?.moved ? 0 : r?.result?.newFields || 0;
-  if (n) await noteFilled(tab.id, host, next);
+  if (n && saved) await noteFilled(tab.id, host, next);
   return n;
 }
 
-async function save(tab, username, password, page) {
-  const host = tabHost(tab);
+// `host`: a captured login's own host, where it was typed; the tab may be
+// on another host of the site by now.
+async function save(tab, username, password, page, host = tabHost(tab)) {
   if (!host) return noHost(tab);
   const message = { type: "save", host, username, password };
   if (page) message.url = page;
@@ -484,8 +503,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           at: Date.now(),
         },
       });
-      chrome.action.setBadgeBackgroundColor({ color: "#7d581d" });
-      chrome.action.setBadgeText({ tabId: sender.tab.id, text: "+" });
+      showPendingBadge(sender.tab.id);
+      return;
+    }
+    // From the content script: a page loaded. Signing in usually reloads or
+    // moves the tab, which drops the badge: a login still waiting gets its
+    // "+" back (one for another site, or too old, is dropped instead).
+    if (msg.type === "page" && sender.tab && sender.frameId === 0) {
+      const host = hostOf(sender.url);
+      if (host && (await getPending(sender.tab.id, host))) showPendingBadge(sender.tab.id);
       return;
     }
     // Everything below is only accepted from the extension's own popup.
@@ -593,7 +619,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const host = tabHost(tab);
       const pending = host && (await getPending(tab.id, host));
       if (!pending) return { ok: false, error: "Nothing to save" };
-      return save(tab, pending.username, pending.password, pending.page);
+      return save(tab, pending.username, pending.password, pending.page, pending.host);
     }
     if (msg.type === "dismiss-pending") {
       if (tab) await clearPending(tab.id);
@@ -611,7 +637,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return reply;
     }
     // A new password from the app's generator (the forms' Generate).
-    if (msg.type === "generate") return native({ type: "generate" });
+    // It goes onto the page's new-password fields at once (new and confirm),
+    // before any Save.
+    if (msg.type === "generate") {
+      const reply = await native({ type: "generate" });
+      const host = tabHost(tab);
+      if (reply?.ok && host && typeof reply.password === "string") {
+        reply.filledNew = await fillNew(tab, host, String(msg.current || ""), reply.password, false).catch(() => 0);
+      }
+      return reply;
+    }
     // Fill a card (SPEC.md 6.24): the open vault's cards, after the app's
     // user check; locked, none. The popup holds them only while it is open.
     if (msg.type === "cards") {

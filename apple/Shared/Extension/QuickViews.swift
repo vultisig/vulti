@@ -25,6 +25,16 @@ struct ExtensionEnvironment {
     }
 }
 
+/// How the view opens.
+enum FillStart {
+    /// The site the system named: looked up at once, exactly.
+    case asked
+    /// A site the person typed or changed: searched at once, as Get does.
+    case typed
+    /// Nothing is looked up: the site waits to be changed, then Get.
+    case wait
+}
+
 /// Site, Get, then the login(s) found; picking one hands it to `done`
 /// (AutoFill fills it; the share sheet shows it to copy from). The site the
 /// system names is looked up exactly and filled at once if one login is
@@ -35,6 +45,7 @@ struct FillView: View {
     @State var site: String
     let quick: QuickTier?
     let codes: Bool
+    var start = FillStart.asked
     let done: (FoundLogin?) -> Void
     @State private var found: [FoundLogin]?
     /// The list shows other sites' logins (same name), not this site's.
@@ -44,6 +55,7 @@ struct FillView: View {
     @State private var busy = false
     /// "Too many tries. Wait ...": the rate limit refused the lookup.
     @State private var blocked: String?
+    @FocusState private var editingSite: Bool
 
     var body: some View {
         NavigationStack {
@@ -51,6 +63,7 @@ struct FillView: View {
                 Section {
                     HStack {
                         TextField("Site or name, e.g. westpac", text: $site)
+                            .focused($editingSite)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .keyboardType(.URL)
@@ -93,8 +106,15 @@ struct FillView: View {
             }
         }
         .task {
+            guard asked.isEmpty, !site.isEmpty else { return }
+            asked = site
+            switch start {
             // Straight to Face ID for the site the system asked about.
-            if asked.isEmpty, !site.isEmpty { asked = site; lookUpAsked() }
+            case .asked: lookUpAsked()
+            case .typed: search()
+            // The site is there to be changed: the keyboard is up, Get waits.
+            case .wait: editingSite = true
+            }
         }
     }
 
