@@ -10,7 +10,18 @@ final class HealthModel: ObservableObject {
     static let breachKey = "breachCheck"
     static let empty = PasswordHealth(logins: [], reused: 0, weak: 0, noTotp: 0, old: 0, breached: 0, unused: 0, checked: 0, atRisk: 0)
 
-    @Published private(set) var report = HealthModel.empty
+    @Published private(set) var report = HealthModel.empty {
+        didSet { byLogin = Dictionary(report.logins.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }) }
+    }
+    /// The report's logins by id, for each login's page.
+    private var byLogin: [String: LoginHealth] = [:]
+    /// The reused logins, one group per shared password: the largest group
+    /// first, each in the report's order (busiest first).
+    private(set) var reuseGroups: [[Entry]] = []
+    /// The other logins with `id`'s password, in its group's order.
+    func sharesWith(_ id: String) -> [Entry] {
+        reuseGroups.first { g in g.contains { $0.id == id } }?.filter { $0.id != id } ?? []
+    }
     /// Settings: the breach check (off by default). A device setting, the
     /// same in every vault on the device.
     @Published var breachCheck: Bool {
@@ -41,7 +52,7 @@ final class HealthModel: ObservableObject {
         breachCheck = defaults.bool(forKey: Self.breachKey)
     }
 
-    func health(of id: String) -> LoginHealth? { report.logins.first { $0.id == id } }
+    func health(of id: String) -> LoginHealth? { byLogin[id] }
     private var usage: [UsageRecord] = []
 
     /// New contents of the unlocked vault, or `unlocked: false` at lock.
@@ -55,6 +66,7 @@ final class HealthModel: ObservableObject {
             fetching = nil
             ranges = [:]
             self.entries = []
+            reuseGroups = []
             report = Self.empty
             return
         }
@@ -66,7 +78,19 @@ final class HealthModel: ObservableObject {
     func settle() async { await fetching?.value }
 
     private func analyse() {
-        report = passwordHealth(entries: entries, now: UInt64(now().timeIntervalSince1970), ranges: ranges, usage: usage)
+        let r = passwordHealth(entries: entries, now: UInt64(now().timeIntervalSince1970), ranges: ranges, usage: usage)
+        let byId = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var groups: [String: [Entry]] = [:]
+        var order: [String] = []
+        for h in r.logins where h.reused > 0 {
+            guard let e = byId[h.id] else { continue }
+            if groups[e.password] == nil { order.append(e.password) }
+            groups[e.password, default: []].append(e)
+        }
+        // Stable: equal sizes keep the order their busiest login has.
+        reuseGroups = order.enumerated().map { ($0.offset, groups[$0.element]!) }
+            .sorted { $0.1.count != $1.1.count ? $0.1.count > $1.1.count : $0.0 < $1.0 }.map(\.1)
+        report = r
     }
 
     private func recompute() {

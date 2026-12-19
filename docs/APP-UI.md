@@ -985,12 +985,16 @@ never see it). The decoy vault shows the same on what it holds.
   wanting a new password. Logins that do are listed busiest first (uses
   in the last 90 days). A login with another second factor is not "No
   one-time code".
-- **The page on the Mac**: no list of logins (each login's detail still
-  says what is wrong with it). Three sections:
+- **The page on the Mac**: three sections, and two lists behind them:
   - **Reused and weak passwords**: **Reused** "12 logins share 4
     passwords", **Weak** "7 logins" (or "None"), **To change** "15 of 120
     logins" (reused or weak, each login once; red when not 0). Footer:
-    "Each login shows what is wrong with it on its own page."
+    "Click Reused or Weak to see those logins." Reused and Weak (when not
+    None) open their logins: **Reused passwords**, one section per shared
+    password, "Same password on 3 logins", the largest first; **Weak
+    passwords**, one section, each row with its "Weak. …" line. Each row:
+    site, then username; a click opens the detail; **Change password on
+    site** under it.
   - **Estimated time to change** (only with something to change): **By
     hand** "About 1 hour" (4 minutes a login), **With an agent** "About 30
     minutes, mostly unattended" (2 minutes a login).
@@ -1049,9 +1053,10 @@ never see it). The decoy vault shows the same on what it holds.
   password needs changing."), and "Turn on the breach check in Settings."
   while it is off. Then one section per issue, with its count, in this
   order: **Breached**, **Reused**, **Weak**, **Old**, **No one-time code**.
+  Reused is one section per shared password, "Same password on 3 logins"
+  (the largest first), in place of one Reused section.
   A login can be in several. Each row: site, then username (and for
-  Breached "Seen N times in leaked password lists", for Reused "Also used on
-  N other logins"); tap it for the detail. Every row except under No
+  Breached "Seen N times in leaked password lists"); tap it for the detail. Every row except under No
   one-time code has **Change password on site**.
 - **What counts**: reused: the same password on another login; weak:
   guessing it takes under a year if the site's list leaks and the site
@@ -1063,7 +1068,9 @@ never see it). The decoy vault shows the same on what it holds.
   red: "Seen N times in leaked password lists", "Also used on N other
   logins", "Weak. If the site's password list leaks, guessing it takes
   about 2 minutes, even where the site stored it properly.", "Unchanged for
-  over a year", "No one-time code". Then, on any login with a site, **Change
+  over a year", "No one-time code". Under "Also used on N other logins"
+  (Mac and iPhone), the logins with the same password, each a row (site,
+  then username) that opens its detail. Then, on any login with a site, **Change
   password on site**, and "After changing it on the site, Edit this login to
   save the new password."
 - **Change password on site** opens the login's login page if it has one,

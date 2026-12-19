@@ -30,6 +30,9 @@ enum HealthWords {
     static func reused(_ n: UInt32) -> String {
         n == 2 ? "Also used on 1 other login" : "Also used on \(n - 1) other logins"
     }
+    static let reusedIcon = "square.on.square"
+    /// The header over one group of logins sharing a password.
+    static func samePassword(_ n: Int) -> String { "Same password on \(n) logins" }
     static let old = "Unchanged for over a year"
     static let noTotp = "No one-time code"
     static let retire = "Retire"
@@ -43,7 +46,7 @@ enum HealthWords {
     static func lines(_ h: LoginHealth) -> [(icon: String, text: String, serious: Bool)] {
         var out: [(String, String, Bool)] = []
         if h.breaches > 0 { out.append(("exclamationmark.octagon.fill", breached(h.breaches), true)) }
-        if h.reused > 0 { out.append(("square.on.square", reused(h.reused), true)) }
+        if h.reused > 0 { out.append((reusedIcon, reused(h.reused), true)) }
         if let w = h.weak { out.append(("lock.open", "Weak. \(w)", true)) }
         if h.old { out.append(("clock", old, false)) }
         if h.noTotp { out.append(("number.circle", noTotp, false)) }
@@ -135,6 +138,9 @@ struct HealthListRow: View {
 struct HealthPage: View {
     /// The list's navigation value for this page.
     static let route = "health"
+    /// The Mac page's Reused and Weak rows: their logins (HealthLoginsPage).
+    static let reusedRoute = "health:reused"
+    static let weakRoute = "health:weak"
     @ObservedObject var model: AppModel
     @ObservedObject var health: HealthModel
     @Binding var path: [String]
@@ -160,16 +166,21 @@ struct HealthPage: View {
 
     private var macPage: some View {
         let r = health.report
-        let plan = HealthPlan(r, passwords: Dictionary(model.contents.entries.map { ($0.id, $0.password) },
-                                                       uniquingKeysWith: { a, _ in a }))
+        // Once per draw: the rows below look their entries up here.
+        let entries = byId
+        let plan = HealthPlan(r, passwords: entries.mapValues(\.password))
         return Form { Group {
             Section {
-                LabeledContent("Reused") {
-                    Text(plan.reusedLogins == 0 ? "None"
-                         : "\(plan.reusedLogins) logins share \(plan.reusedPasswords) \(plan.reusedPasswords == 1 ? "password" : "passwords")")
+                opening(plan.reusedLogins > 0, Self.reusedRoute) {
+                    LabeledContent("Reused") {
+                        Text(plan.reusedLogins == 0 ? "None"
+                             : "\(plan.reusedLogins) logins share \(plan.reusedPasswords) \(plan.reusedPasswords == 1 ? "password" : "passwords")")
+                    }
                 }
-                LabeledContent("Weak") {
-                    Text(plan.weak == 0 ? "None" : plan.weak == 1 ? "1 login" : "\(plan.weak) logins")
+                opening(plan.weak > 0, Self.weakRoute) {
+                    LabeledContent("Weak") {
+                        Text(plan.weak == 0 ? "None" : plan.weak == 1 ? "1 login" : "\(plan.weak) logins")
+                    }
                 }
                 LabeledContent("To change") {
                     Text(plan.toChange == 1 ? "1 of \(r.checked) logins" : "\(plan.toChange) of \(r.checked) logins")
@@ -178,13 +189,13 @@ struct HealthPage: View {
             } header: {
                 Text("Reused and weak passwords")
             } footer: {
-                Text("Each login shows what is wrong with it on its own page.")
+                Text("Click Reused or Weak to see those logins.")
             }
             let unused = r.logins.filter { $0.unusedSince > 0 }
             if !unused.isEmpty {
                 Section {
                     ForEach(unused, id: \.id) { h in
-                        if let e = byId[h.id] {
+                        if let e = entries[h.id] {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(e.host.isEmpty ? "—" : Sites.shown(e.host))
@@ -265,6 +276,11 @@ struct HealthPage: View {
         }
     }
 
+    /// A row that opens `route` when `on`, and is plain text otherwise.
+    @ViewBuilder private func opening(_ on: Bool, _ route: String, @ViewBuilder _ row: () -> some View) -> some View {
+        if on { NavigationLink(value: route) { row() } } else { row() }
+    }
+
     private func step(_ n: Int, _ text: String) -> some View {
         Label { Text(text) } icon: { Text("\(n)").font(.callout.weight(.semibold)).foregroundStyle(Palette.primary) }
     }
@@ -284,7 +300,9 @@ struct HealthPage: View {
             }
             ForEach(HealthIssue.allCases) { issue in
                 let logins = r.logins.filter { issue.has($0) }
-                if !logins.isEmpty {
+                if issue == .reused {
+                    ReuseGroups(health: health)
+                } else if !logins.isEmpty {
                     Section("\(issue.title) (\(issue.count(r)))") {
                         ForEach(logins, id: \.id) { h in
                             if let e = entries[h.id] { row(e, h, issue) }
@@ -345,6 +363,12 @@ struct HealthSection: View {
                     Label(l.text, systemImage: l.icon)
                         .font(.callout)
                         .foregroundStyle(l.serious ? Palette.error : Palette.onSurfaceVariant)
+                    // Reused: the logins with the same password, each opening its page.
+                    if l.icon == HealthWords.reusedIcon {
+                        ForEach(health.sharesWith(entry.id), id: \.id) { e in
+                            NavigationLink(value: e.id) { HealthLoginLabel(entry: e, line: nil) }
+                        }
+                    }
                 }
                 ChangePasswordButton(entry: entry)
                 if let retire, (health.health(of: entry.id)?.unusedSince ?? 0) > 0 {
@@ -355,6 +379,67 @@ struct HealthSection: View {
                 if opens { Text(HealthWords.afterChange) }
             }
         }
+    }
+}
+
+/// A login's site, and under it the username and `line`.
+struct HealthLoginLabel: View {
+    let entry: Entry
+    let line: String?
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(entry.host.isEmpty ? "—" : Sites.shown(entry.host)).foregroundStyle(Palette.onSurface)
+            let sub = [entry.username.isEmpty ? nil : entry.username, line].compactMap { $0 }.joined(separator: " · ")
+            if !sub.isEmpty { Text(sub).font(.caption).foregroundStyle(.secondary) }
+        }
+    }
+}
+
+/// The reused logins, one section per shared password, each row opening the
+/// login's page, with Change password on site.
+struct ReuseGroups: View {
+    @ObservedObject var health: HealthModel
+    var body: some View {
+        ForEach(Array(health.reuseGroups.enumerated()), id: \.offset) { _, group in
+            Section(HealthWords.samePassword(group.count)) {
+                ForEach(group, id: \.id) { e in HealthLoginRow(entry: e, line: nil) }
+            }
+        }
+    }
+}
+
+/// One login of a health list: opens its page; Change password on site under it.
+struct HealthLoginRow: View {
+    let entry: Entry
+    let line: String?
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            NavigationLink(value: entry.id) { HealthLoginLabel(entry: entry, line: line) }
+            ChangePasswordButton(entry: entry, small: true)
+        }
+    }
+}
+
+/// The Mac page's Reused or Weak row, opened: those logins.
+struct HealthLoginsPage: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var health: HealthModel
+    let weak: Bool
+    var body: some View {
+        let entries = Dictionary(model.contents.entries.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        Form { Group {
+            if weak {
+                Section {
+                    ForEach(health.report.logins.filter { $0.weak != nil }, id: \.id) { h in
+                        if let e = entries[h.id] { HealthLoginRow(entry: e, line: h.weak.map { "Weak. \($0)" }) }
+                    }
+                }
+            } else {
+                ReuseGroups(health: health)
+            }
+        }.listRowBackground(Palette.surfaceContainerHigh) }.vultiList()
+        .formStyle(.grouped)
+        .navigationTitle(weak ? "Weak passwords" : "Reused passwords")
     }
 }
 

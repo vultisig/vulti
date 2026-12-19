@@ -140,11 +140,13 @@ if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.conta
     || CommandLine.arguments.contains("--bench") || CommandLine.arguments.contains("--agent")
     || CommandLine.arguments.contains("--relay") || CommandLine.arguments.contains("--id-scan")
     || CommandLine.arguments.contains("--decoy-retired") || CommandLine.arguments.contains("--fetch")
-    || CommandLine.arguments.contains("--rename") || CommandLine.arguments.contains("--add-device") {
+    || CommandLine.arguments.contains("--rename") || CommandLine.arguments.contains("--add-device")
+    || CommandLine.arguments.contains("--health") {
     if let i = CommandLine.arguments.firstIndex(of: "--bench") {
         try await BenchTest.run(CommandLine.arguments.dropFirst(i + 1).first.flatMap { Int($0) } ?? 1500)
     }
     if CommandLine.arguments.contains("--list") { try await ListTest.run() }
+    if CommandLine.arguments.contains("--health") { try await HealthTest.run() }
     // A vault on the three devices, then "Use retired logins as decoy".
     if CommandLine.arguments.contains("--fetch") { try await setUp(" Main "); try await FetchTest.run() }
     if CommandLine.arguments.contains("--decoy-retired") { try await setUp(" Main "); try await DecoyTest.retired() }

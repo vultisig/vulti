@@ -79,7 +79,12 @@ enum HealthTest {
         model.update(entries, unlocked: true)
         await model.settle()
         check(model.report.atRisk == 3 && fake.calls.isEmpty, "unlocked with the check off: health shows, nothing is sent")
+        check(model.reuseGroups.map { Set($0.map(\.id)) } == [[reusedA.id, reusedB.id]]
+              && model.sharesWith(reusedA.id).map(\.id) == [reusedB.id] && model.sharesWith(weak.id).isEmpty,
+              "reused: one group per shared password, and each login names the others")
+        check(model.health(of: weak.id)?.weak != nil && model.health(of: fine.id) == nil, "a login's health by its id")
         model.update([], unlocked: false)
+        check(model.reuseGroups.isEmpty && model.sharesWith(reusedA.id).isEmpty, "locked: no groups")
         model.breachCheck = true
         model.update(entries, unlocked: false)
         await model.settle()

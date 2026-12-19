@@ -564,6 +564,8 @@ struct VaultList: View {
                     PendingList(model: model)
                 } else if id == HealthPage.route {
                     HealthPage(model: model, health: model.health, path: $path)
+                } else if id == HealthPage.reusedRoute || id == HealthPage.weakRoute {
+                    HealthLoginsPage(model: model, health: model.health, weak: id == HealthPage.weakRoute)
                 } else if id == NotePage.newRoute {
                     NotePage(model: model, entry: nil, path: $path)
                 } else if id.hasPrefix("site:") {
