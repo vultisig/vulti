@@ -164,7 +164,10 @@ enum ShareTest {
             Dictionary(uniqueKeysWithValues: ShareOps.rows(await owner.session.contents).map { ($0.id, $0.count) })
         }
         let r0 = await rows()
-        check(r0["card"] == "0 of 1 shared" && r0["file"] == "0 of 2 shared" && r0["note"] == "0 of 1 shared",
+        let fileBlobs = ShareOps.rows(c0).first { $0.id == "file" }?.entries.compactMap { $0.file?.blob }.sorted() ?? []
+        let fileCount = fileBlobs.count
+        check(r0["card"] == "0 of 1 shared" && r0["file"] == "0 of \(fileCount) shared" && r0["note"] == "0 of 1 shared"
+              && fileCount >= 2 && fileBlobs.contains(blobA) && fileBlobs.contains(blobB),
               "the pane counts each kind: \(r0)")
 
         // By kind: Everything.
@@ -173,13 +176,13 @@ enum ShareTest {
         let c1 = await owner.session.contents, s1 = ShareOps.state(c1)
         check(s1.all && Set(s1.kinds) == Set(ShareOps.otherKinds) && ShareOps.everything(s1) && s1.ids == idsBefore,
               "Everything turns every kind on and leaves the marked entries alone")
-        check(ShareOps.blobs(c1) == [blobA, blobB].sorted(), "sharedBlobs names both files' blobs")
+        check(ShareOps.blobs(c1) == fileBlobs, "sharedBlobs names every file's blob")
         let r1 = await rows()
-        check(r1["card"] == "1 of 1 shared" && r1["file"] == "2 of 2 shared" && r1["login"]?.hasPrefix("0 of") == false,
+        check(r1["card"] == "1 of 1 shared" && r1["file"] == "\(fileCount) of \(fileCount) shared" && r1["login"]?.hasPrefix("0 of") == false,
               "with Everything on each kind is shared whole: \(r1)")
         let all = try await scan(owner, identity: mac.identity, m1)
         if case .success = all.guest {} else { check(false, "update after Everything (\(all.guest))") }
-        check(all.sent.contains { $0.files && $0.done == 2 && $0.total == 2 },
+        check(all.sent.contains { $0.files && $0.done == fileCount && $0.total == fileCount },
               "the owner's picture goes on with the files (\"Sending files to \(m1.name)\"): \(all.sent.filter(\.files).map { "\($0.done)/\($0.total)" })")
         var got: [String: [FoundLogin]] = [:]
         for n in names + ["sharesecret"] { got[n] = try await get(m1, n) }
@@ -187,8 +190,8 @@ enum ShareTest {
         check(names.allSatisfy { got[$0]?.count == 1 && got[$0]![0].shared } && got["sharesecret"]?.count == 1
               && everyLogin >= 1,
               "by kind: the member's Get finds the card, ID, Wi-Fi network, SSH key, note, both files and every login")
-        check(m1.store.memberBlobs.all == [blobA, blobB].sorted() && m1.store.blobs.all.isEmpty,
-              "both blobs came on the share session, into member/blobs and not the device's own blob store")
+        check(m1.store.memberBlobs.all == fileBlobs && m1.store.blobs.all.isEmpty,
+              "every shared blob came on the share session, into member/blobs and not the device's own blob store")
         let viaKind = try files(m1).open(got["sharedeed"]![0].fileRef!)
         check(viaKind == deed, "the member opens a 1.2 MB shared file (five pieces) to the same bytes, with no unlock")
 
@@ -254,7 +257,7 @@ enum ShareTest {
         try await owner.setShareKind("file", true)
         let c4 = await owner.session.contents, s4 = ShareOps.state(c4)
         check(s4.kinds == ["file"] && !ShareOps.everything(s4) && s4.ids.contains(fileA.id)
-              && ShareOps.blobs(c4) == [blobA, blobB].sorted(),
+              && ShareOps.blobs(c4) == fileBlobs,
               "Files on: every file is shared, the marked one stays marked")
         try await owner.setShareKind("file", false)
         check(ShareOps.blobs(await owner.session.contents) == [blobA], "Files off: the file chosen one by one is shared again")

@@ -151,11 +151,15 @@ def route(action_id, plat, rng):
 
 # ------------------------------------------------------------------ the day
 
-def pick(ledger, today, rng, runnable, budget_runs, max_pairs, manual_n):
-    """Choose the day's pairs. runnable(check) -> bool (driver ready, cost allowed)."""
+def pick(ledger, today, rng, runnable, budget_runs, max_pairs, manual_n, platforms=None):
+    """Choose the day's pairs. runnable(check) -> bool (driver ready, cost allowed).
+    platforms: if given, only those surfaces (e.g. mac, iphone)."""
     rank = {"never": 0, "fail": 1, "pass": 2}
     auto_q, manual_q, blocked, stuck = [], [], [], []
+    wanted = set(platforms) if platforms else None
     for action_id, plat in pairs():
+        if wanted is not None and plat not in wanted:
+            continue
         st = state_of(ledger, action_id, plat, today)
         if st["status"] == "blocked":
             blocked.append((action_id, plat))
