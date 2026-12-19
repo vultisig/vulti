@@ -2901,6 +2901,11 @@ vault scans; not the new device's, nor with the emergency key) and
   still be shown (`left`), unless `scan_ask_end` came first. A sync going
   on does not count as busy. On `scan_ask_end`,
   a camera it opened for that `id`, with nothing scanned, closes.
+- An ask is over on a device once that device's own camera has read a
+  code: a kept ask is dropped, and an ask whose `scan_ask_end` came
+  first (it was still on its way by a slower path) is not taken. So a
+  device that just unlocked by scanning the code is not locked again for
+  the ask of that same code.
 - The scan itself is unchanged: the user still points the camera at the
   code and approves as usual. Unknown messages are ignored, so an older
   device just does not open its camera.

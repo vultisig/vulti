@@ -3091,8 +3091,11 @@ final class CodePieces: @unchecked Sendable {
     }
 
     private func scanEnded(_ m: JSON) {
-        guard let id = m["id"] as? String, !id.isEmpty else { return }
-        lock.withLock { scanEndHandler }?(id)
+        guard let id = m["id"] as? String, !id.isEmpty, id.count <= 64 else { return }
+        // Its ask may still be on its way by a slower path (a relay dial in
+        // flight): once ended, it is not taken.
+        let handler: (@Sendable (String) -> Void)? = lock.withLock { scanSeen[id] = Date(); return scanEndHandler }
+        handler?(id)
     }
 
     /// How many sent pieces some device has not yet shown (the harness).

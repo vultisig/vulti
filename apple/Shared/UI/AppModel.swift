@@ -566,6 +566,15 @@ final class AppModel: ObservableObject {
     /// scanner opens as the locked home's Scan opens it; on the vault list,
     /// the vault locks first, as Lock does. Otherwise nothing.
     private func scanAsked(_ ask: CodePieces.ScanAsk) {
+        // This device read a code since that one went up: the ask is over,
+        // whether or not its end came (a vault just unlocked by that scan
+        // is not locked again for it).
+        let began = Date().addingTimeInterval(TimeInterval(ask.left) - CodePieces.scanAskLife)
+        if let at = scannedAt, at > began.addingTimeInterval(-2) {
+            Log.net("scan ask: a code was scanned here since; not opened")
+            scanWaiting = nil
+            return
+        }
         guard atRestForScan else {
             // Busy now (just unlocked, a sheet up): it opens once this device is at rest, while the code is shown.
             Log.net("scan ask: not at rest (screen \(screen), unlocked \(device != nil)); waiting up to \(ask.left) s")
@@ -583,6 +592,8 @@ final class AppModel: ObservableObject {
 
     /// An ask that came while this device was busy, and until when its code is shown.
     private var scanWaiting: (ask: CodePieces.ScanAsk, until: Date)?
+    /// When this device's camera last read a code (`scanned`).
+    private var scannedAt: Date?
     private var scanWatch: Task<Void, Never>?
 
     /// Looks every second whether this device is at rest for the waiting ask, until its code is gone.
@@ -1161,6 +1172,8 @@ final class AppModel: ObservableObject {
     /// this device's copy (unlock) or makes sure there is none (setup).
     func scanned(_ text: String) {
         guard screen == .scanning, let identity else { return }
+        scannedAt = Date()
+        scanWaiting = nil
         let id = begin()
         if isEmergencyKey(text: text) {
             screen = .emergencyOpen(text: text)

@@ -1575,7 +1575,12 @@ class AutoSync(
     /** `scan_ask` or `scan_ask_end` from another device of the vault. */
     private fun scanMessage(m: JsonObject) {
         val id = (m["id"] as? String)?.takeIf { it.length in 1..64 } ?: return
-        if (m.type == "scan_ask_end") { try { listener.onScanAskEnd(id) } catch (_: Exception) {}; return }
+        if (m.type == "scan_ask_end") {
+            // Its ask may still be on its way by a slower path: once ended, it is not taken.
+            synchronized(scanAsksSeen) { scanAsksSeen[id] = System.currentTimeMillis() }
+            try { listener.onScanAskEnd(id) } catch (_: Exception) {}
+            return
+        }
         val purpose = (m["for"] as? String)?.takeIf { it in setOf("unlock", "rename", "add", "export") } ?: return
         val by = (m["by"] as? String)?.trim()?.take(64) ?: ""
         if (number(m["left"]) <= 1) return

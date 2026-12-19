@@ -1901,6 +1901,8 @@ class DesktopModel(
     override fun scanned(text: String) = onMain {
         val shown = screen
         if (shown !is Screen.Scan) return@onMain
+        // This computer read a code: an ask to scan that was waiting is over.
+        scanWaiting = null
         if (shown.forKey) { scannedForCheck(text); return@onMain }
         // An emergency key, not a device's code (docs/APP-UI.md "Opening with the emergency key").
         if (vault == null && try { com.vulti.engine.Emergency.isKey(text) } catch (e: Exception) { false }) {

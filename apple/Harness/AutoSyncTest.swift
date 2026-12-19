@@ -413,6 +413,10 @@ enum AutoSyncTest {
         let before = net.sent.filter { $0["t"] as? String == "scan_ask" }.count
         net.open(1, 2)
         check(net.sent.filter { $0["t"] as? String == "scan_ask" }.count == before, "scan ask: once ended, not sent again")
+        // An ask still on its way by a slower path when its end came.
+        net[2].handle(["t": "scan_ask_end", "id": "slow"]) { _ in }
+        net[2].handle(["t": "scan_ask", "id": "slow", "for": "unlock", "by": "Mac", "left": 100]) { _ in }
+        check(seen[2]!.asked.count == 1 && seen[2]!.ended.contains("slow"), "scan ask: one that comes after its end is not taken")
     }
 
     /// Scan-only connections (`ScanDial`): an ask to scan reaches a device

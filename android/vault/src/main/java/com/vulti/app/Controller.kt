@@ -889,6 +889,8 @@ class Controller private constructor(context: Context) {
      * approval, and is the only question of the whole run.
      */
     fun scanned(text: String) {
+        // This device read a code: an ask to scan that was waiting is over.
+        scanWaiting = null
         // Check key: the scanned QR is read back, never opened as a vault.
         if (checking && screen == Screen.Scan) { checkScanned(text); return }
         // An emergency key, not a device's code ("Opening with the emergency key").
