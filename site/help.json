@@ -313,7 +313,7 @@
        "An unlocked vault shows the code directly.",
        "While Vulti is unlocked on Mac, Windows or Linux, the extension fills the 2FA code too.",
        "Turn on **Code on one device** in a login's Edit form so any device shows and fills its code alone.",
-       "People and agents you share a login with don't hold its code. They choose **Ask for code**, and your devices show **Send code** and **Decline**. A locked device needs your other device to approve too."
+       "People and agents you share a login with don't hold its code. They choose **Ask for code**, and your devices show **Send code** and **Decline**. A locked device needs your other device to approve too. The ask shows on every one of your devices for two minutes, so the next one you pick up can send it."
       ]
      }
     ],
@@ -441,7 +441,8 @@
        "On the Wi-Fi form, **Scan** reads a join code from a router sticker or another phone's Share Wi-Fi. On Android, **Use current network** fills in the network you're on.",
        "A Wi-Fi network has **Show QR** for another phone to join, and **Join** on iPhone, Android, Windows and Linux.",
        "[Get](#get) finds items while locked. They can go in the decoy, but can't be shared.",
-       "On a computer, see **Fill card** in [AutoFill](#autofill)."
+       "On a computer, see **Fill card** in [AutoFill](#autofill).",
+       "**SSH agent (Mac):** turn on Settings, **SSH agent**, and `ssh` and `git` sign through Vulti. Make a key in this Mac's Secure Enclave (one check per signature), or a key two of your devices sign with together: your other device shows **Sign once**, **Allow for 15 minutes** or **Decline**. No device ever holds that key, and the vault keeps only its public key."
       ]
      }
     ],
@@ -671,15 +672,15 @@
     "id": "sharing",
     "group": "Sharing, moving and devices",
     "title": "Sharing",
-    "desc": "Share chosen logins with someone else's phone, another account on your computer, or an AI agent on a server. They can use and add to those logins, and see nothing else.",
+    "desc": "Share what you choose with someone else's phone, another account on your computer, or an AI agent on a server: logins, notes, cards, IDs, Wi-Fi networks, SSH keys and files. They see nothing else.",
     "use": [
      {
       "p": "**You, with the vault unlocked:**"
      },
      {
       "ol": [
-       "Swipe a login or a note and choose **Share**, or turn on **Share all logins** in Settings.",
-       "Pick the **shared** filter, then **Show share code**. **Copy code** or **Send code…** gives it as text for someone not next to you.",
+       "Open Settings, **Sharing**. Under **What they get**, turn on **Everything**, a kind, or single entries. Every entry also has a **Shared** switch.",
+       "Choose **Show share code**. **Copy code** or **Send code…** gives it as text for someone not next to you.",
        "They choose **Scan** in Vulti or paste the code, and you confirm with **Share**."
       ]
      },
@@ -687,11 +688,11 @@
       "p": "For another account on the same computer, use Settings, Sharing, **Share**. For an AI agent, see [AI agents](#agents)."
      },
      {
-      "p": "**The other person** can Get, AutoFill and add logins, which come back to you, and see each shared login's notes. Shared notes show in Get, and their edits come to you for review. They [ask for 2FA codes](#codes). They can't unlock or browse your vault, or see files. **Leave** removes the shared logins."
+      "p": "**The other person** sees cards, IDs, Wi-Fi networks, SSH keys and files view only: a card without its CVV or PIN, an SSH key's public key only. Photos from scans stay with you. They can Get, AutoFill and add logins, which come back to you, and see each shared login's notes. Shared notes show in Get, and their edits come to you for review. They [ask for 2FA codes](#codes). They can't unlock or browse your vault. **Leave** removes the shared logins."
      },
      {
       "ul": [
-       "\"Shared with\" shows each person and whether they're up to date.",
+       "\"Shared with\" shows each person and whether they're up to date. Tap one to give them something other than everyone else: turn off **Same as everyone else** and choose. **Remove** is on their page too.",
        "Sharing works across networks: the share code carries your devices' address.",
        "**Remove** stops sharing. Their device deletes what you shared the next time it reaches an unlocked device of yours. Anything they copied stays, so change those passwords if it matters."
       ]
@@ -862,8 +863,9 @@
        "Locked devices still swap waiting saves when Vulti is open on both and they're nearby.",
        "A locked device lists what your other devices changed and which logins they used (site, username and when, never a password). Tap the list and approve to see it.",
        "A new device shows “Getting your vault from” the other device, with a progress bar, while its records arrive.",
-       "The bottom of the list shows the link (\"Linked to MacBook by Wi-Fi\" or \"by tailcat\") and the last sync.",
-       "On the same network, devices connect directly. Apart, they use tailcat. Neither needs an account."
+       "The bottom of the list shows the link and how it goes: \"Linked to MacBook (local)\", \"(direct)\" or \"(relay)\", and the last sync.",
+       "On the same network, devices connect directly. Apart, they use tailcat, and iroh beside it: both are tried at once and the first to connect wins. Neither needs an account. Settings, **On trial** turns iroh off and counts which one connected first.",
+       "The **Inbox**, at the top right of the locked home and the list (Mac, iPhone, Android), shows what arrived from your other devices, what waits for your vault, and which devices are connected now."
       ]
      }
     ],
@@ -1093,7 +1095,7 @@
        "**Share anything with members:** cards, IDs, Wi-Fi networks, SSH keys and files, not only logins and notes. Settings, Sharing has a switch for each kind, for each entry, or for Everything. Members see these view only: a card without its CVV or PIN, an SSH key's public key only.",
        "**A default, then a member's own choice.** Tap a member under Sharing to give them something other than what everyone else gets. Remove is on their page.",
        "**The Inbox:** a tray at the top right of the locked home and the list, on Mac, iPhone and Android. It shows what arrived from your other devices, what waits for your vault, and which devices are connected right now.",
-       "**A second way to connect, on trial:** iroh beside tailcat. Both are tried at once and the first to connect wins. Settings, On trial has a switch and counts for each. iroh uses free public relays for now.",
+       "**A second way to connect, on trial:** iroh beside tailcat. Both are tried at once and the first to connect wins. Settings, On trial has a switch and counts for each. iroh uses free public relays.",
        "A link says how it goes: **local**, **direct** or **relay**, and follows it as it changes.",
        "**SSH agent on the Mac:** SSH keys in the Secure Enclave, and keys that two of your devices sign with together.",
        "**Add device is faster** over a relay: the vault goes packed, at about a third of the size, and the new device shows each part as it arrives. An add with the emergency key shows two steps.",
