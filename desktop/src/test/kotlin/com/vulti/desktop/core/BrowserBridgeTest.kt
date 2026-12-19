@@ -33,8 +33,8 @@ class BrowserBridgeTest : LoopbackHarness() {
         val used = mutableListOf<Pair<String, String>>()
         override fun used(host: String, username: String) { used += host to username }
         val edits = mutableListOf<List<String>>()
-        override fun edit(host: String, before: String, username: String, password: String): Result<Boolean> {
-            edits += listOf(host, before, username, password)
+        override fun edit(host: String, before: String, username: String, password: String, newSite: String?): Result<Boolean> {
+            edits += listOfNotNull(host, before, username, password, newSite)
             return if (before == "me") Result.success(true) else Result.failure(BrowserFailure("Not saved"))
         }
         override fun query(host: String): Result<List<Credential>> {
@@ -174,6 +174,10 @@ class BrowserBridgeTest : LoopbackHarness() {
         assertEquals(mapOf("ok" to false, "error" to "empty password"), BrowserRequests.handle(
             mapOf("type" to "edit", "host" to "bank.com", "username" to "me", "password" to ""), f))
         assertEquals(listOf(listOf("bank.com", "me", "me2", "p2"), listOf("bank.com", "you", "you", "p3")), f.edits)
+        // A new site: passed on, and named in the answer so the extension knows it was taken.
+        assertEquals(mapOf("ok" to true, "locked" to true, "site" to "bank.com.au"), BrowserRequests.handle(
+            mapOf("type" to "edit", "host" to "bank.com", "username" to "me", "password" to "p2", "new_host" to " Bank.com.au "), f))
+        assertEquals(listOf("bank.com", "me", "me", "p2", "Bank.com.au"), f.edits.last())
     }
 
     /** A login with 2FA carries its current code and seconds left, never the secret (RFC 6238 vector, T = 59). */
@@ -344,6 +348,13 @@ class BrowserBridgeTest : LoopbackHarness() {
         assertTrue(eventually { d.state.entries.any { it.host == "shop.com" && it.username == "me" && it.password == "s1b" } }, "edited")
         assertEquals("This login is no longer in the vault.",
             request(mapOf("type" to "edit", "host" to "shop.com", "username" to "nobody", "password" to "x"))["error"])
+        // Edit with a new site: the login moves to it, and back.
+        assertEquals(mapOf("ok" to true, "locked" to false, "site" to "shop.example"),
+            request(mapOf("type" to "edit", "host" to "shop.com", "username" to "me", "password" to "s1b", "new_host" to "shop.example")))
+        assertTrue(eventually { d.state.entries.any { it.host == "shop.example" && it.username == "me" } }, "moved")
+        assertEquals(mapOf("ok" to true, "locked" to false, "site" to "shop.com"),
+            request(mapOf("type" to "edit", "host" to "shop.example", "username" to "me", "password" to "s1b", "new_host" to "shop.com")))
+        assertTrue(eventually { d.state.entries.any { it.host == "shop.com" && it.username == "me" } }, "moved back")
         d.lock()
 
         // Fill, locked: one user check for the site, then its login.
@@ -364,6 +375,9 @@ class BrowserBridgeTest : LoopbackHarness() {
         assertEquals(listOf(mapOf("username" to "me2", "password" to "s1c")), request(mapOf("type" to "query", "host" to "shop.com"))["credentials"])
         assertEquals("This login is no longer saved for this site.",
             request(mapOf("type" to "edit", "host" to "shop.com", "username" to "me", "password" to "x"))["error"])
+        // A new site while locked: refused, nothing changes.
+        assertEquals("Unlock Vulti to change a login's site.",
+            request(mapOf("type" to "edit", "host" to "shop.com", "username" to "me2", "password" to "s1c", "new_host" to "shop.example"))["error"])
 
         // Save while locked: the locked Add form; Save answers locked=true.
         val lockedSave = CompletableFuture<JsonObject>()

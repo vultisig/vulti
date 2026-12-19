@@ -278,8 +278,9 @@ let editing = null;
 // `site`: a login the search found, edited under its own site, which may
 // not be this page's; nothing of it is filled into the page.
 function openEdit(username, password, site = "") {
-  editing = { username, password, site };
-  $("edit-site").value = site || $("host").textContent;
+  // `shown`: the login's site as the form opened; Site changed from it moves the login.
+  editing = { username, password, site, shown: site || $("host").textContent };
+  $("edit-site").value = editing.shown;
   $("edit-user").value = username;
   $("edit-pass").value = password;
   $("edit-pass").type = "password";
@@ -479,6 +480,8 @@ $("cards-back").addEventListener("click", () => page("home"));
 // Vulti opens the login with its code, and the other device shows it too.
 // Nothing is kept here.
 let codeText = "";
+// The site of the login the code is for, when the search found it; "" for this page's site.
+let codeSite = "";
 
 function codeSaved(reply) {
   return reply.locked
@@ -490,8 +493,13 @@ async function saveCode(username, button) {
   // The button's spinner where it has one; a picked row is just disabled.
   const spin = !!button?.querySelector(".spin");
   if (spin) busy(true, button); else if (button) button.disabled = true;
-  const reply = await send({ type: "add-code", text: codeText, username });
+  const reply = await send({ type: "add-code", text: codeText, username, site: codeSite });
   if (spin) busy(false, button); else if (button) button.disabled = false;
+  if (reply.ok && codeSite) {
+    // A login the search found has no page of its own here.
+    page("home");
+    return show($("status"), codeSaved(reply));
+  }
   if (reply.ok) {
     page("account-page");
     // Unlocked it is in the vault: Get 2FA code gets it. Locked it waits for approval.
@@ -535,6 +543,7 @@ function pickCodeLogin(usernames) {
 $("add-code").addEventListener("click", () => {
   show($("edit-status"), "");
   codeText = "";
+  codeSite = editing?.site || "";
   saveCode(editing?.username ?? current?.username ?? "", $("add-code"));
 });
 $("code-back").addEventListener("click", () => page("edit-page"));
@@ -603,17 +612,23 @@ $("edit-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const newUsername = $("edit-user").value.trim();
   const password = $("edit-pass").value;
-  if (newUsername === editing.username && password === editing.password) {
+  const typedSite = $("edit-site").value.trim();
+  const newSite = typedSite !== editing.shown ? typedSite : "";
+  if (newUsername === editing.username && password === editing.password && !newSite) {
     show($("edit-status"), "Nothing changed", true);
     return;
   }
   $("edit-save").disabled = true;
   show($("edit-status"), "Approve in Vulti…");
   const reply = await send({ type: "edit", username: editing.username, newUsername, password,
-    current: editing.password, fillPage: password !== editing.password, site: editing.site || "" });
+    current: editing.password, fillPage: password !== editing.password, site: editing.site || "", newSite });
   $("edit-save").disabled = false;
   if (reply.ok) {
     page("home");
+    // An older app saves the rest and leaves the site.
+    if (newSite && !reply.siteChanged) {
+      return show($("status"), `Saved, but the site is still ${editing.shown}. Update the Vulti app to change a site.`, true);
+    }
     show($("status"), filledText(reply.locked ? "Saved. Approve it at next unlock." : "Saved.", reply));
   } else {
     show($("edit-status"), reply.error, true);

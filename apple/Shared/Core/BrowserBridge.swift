@@ -25,7 +25,9 @@
 //   {"type":"edit","host":H,"username":U,"new_username":N,"password":P}
 //                                                      -> {"ok":true,"locked":Bool}
 //     the login on H named U gets N and P (notes and code kept), after one
-//     user check; unlocked it changes, locked it is a locked Edit
+//     user check; unlocked it changes, locked it is a locked Edit.
+//     Optional "new_host":S moves the login to site S (unlocked only; the
+//     reply then carries "site":S, so the extension knows it was taken)
 //   {"type":"add-code","host":H,"username":U,"images":["<b64 PNG>",...],"text":T}
 //                                                      -> {"ok":true,"locked":Bool,"username":U}
 //     Save 2FA code: the page's QR codes as pictures (or `text`, a setup
@@ -71,7 +73,8 @@ protocol BrowserActions: Sendable {
     func generate() async -> String?
     /// The login on `host` named `before` gets `username` and `password`,
     /// after one user check; `locked` says it was a locked Edit.
-    func edit(host: String, before: String, username: String, password: String) async -> Result<Bool, BrowserFailure>
+    /// `site`: the login's new site, when the Edit form changed it; nil keeps it.
+    func edit(host: String, before: String, username: String, password: String, site: String?) async -> Result<Bool, BrowserFailure>
     /// Save 2FA code: `code` read from the page goes to "Add code to"
     /// (locked: after the next unlock). `locked` says it waits.
     func addCode(_ code: Totp, host: String, username: String) async -> Result<AddedCode, BrowserFailure>
@@ -96,7 +99,7 @@ extension BrowserActions {
     }
     func used(host: String, username: String) async {}
     func generate() async -> String? { nil }
-    func edit(host: String, before: String, username: String, password: String) async -> Result<Bool, BrowserFailure> {
+    func edit(host: String, before: String, username: String, password: String, site: String?) async -> Result<Bool, BrowserFailure> {
         .failure(BrowserFailure("unrecognised request"))
     }
     func cards(host: String) async -> Result<[BrowserCard], BrowserFailure> { .failure(BrowserFailure("locked")) }
@@ -217,8 +220,12 @@ enum BrowserRequests {
             guard let password = req["password"] as? String, !password.isEmpty else { return fail("empty password") }
             let before = req["username"] as? String ?? ""
             let username = req["new_username"] as? String ?? before
-            switch await actions.edit(host: host, before: before, username: username, password: password) {
-            case .success(let locked): return ["ok": true, "locked": locked]
+            let site = (req["new_host"] as? String).map { $0.trimmingCharacters(in: .whitespaces) }.flatMap { $0.isEmpty ? nil : $0 }
+            switch await actions.edit(host: host, before: before, username: username, password: password, site: site) {
+            case .success(let locked):
+                var out: JSON = ["ok": true, "locked": locked]
+                if let site { out["site"] = Sites.clean(site) }
+                return out
             case .failure(let e): return fail(e.message)
             }
         case "add-code":

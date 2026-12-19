@@ -2015,7 +2015,8 @@ answers "No vault".
   it may be another site's. The login's page has **Edit** at the top
   right (not on a shared login): the popup's Edit form with that login's
   own site, saved under it; its Generate only shows the password, and
-  nothing is filled into the page. The field works on any page, https or not.
+  nothing is filled into the page. Its **Save 2FA code** reads this page's
+  QR and saves the code on that login. The field works on any page, https or not.
 - **Fill** = the Get flow for that site: biometrics, then the login is
   returned to the browser. No login: nothing is filled, and the user sees
   "None found". A login whose one-time code is kept on one device, or any
@@ -2045,6 +2046,10 @@ answers "No vault".
   page's new-password fields (new and confirm) and the old one into a
   current-password field, and adds "New password filled on this page.";
   it never presses the page's button. A login got through the extension counts as used for Recent.
+  **Site** in the Edit form can be changed: Save then moves the login to
+  that site (unlocked only; locked: "Unlock Vulti to change a login's
+  site."; an app too old for it: "Saved, but the site is still github.
+  Update the Vulti app to change a site.").
   Several logins: those in Recent first under "Recent", then "All", once
   the app marks them.
   The code shows only for a login whose code is kept on one device, or

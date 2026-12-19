@@ -638,8 +638,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const host = site || tabHost(tab);
       if (!host) return noHost(tab);
       const password = String(msg.password || "");
-      const reply = await native({ type: "edit", host, username: String(msg.username || ""),
-        new_username: String(msg.newUsername || ""), password });
+      const request = { type: "edit", host, username: String(msg.username || ""),
+        new_username: String(msg.newUsername || ""), password };
+      // The form's Site was changed: the login moves to it. The app names
+      // the new site in its answer; an older app leaves the site as it was.
+      const newSite = String(msg.newSite || "").trim();
+      if (newSite) request.new_host = newSite;
+      const reply = await native(request);
+      if (reply.ok && newSite) reply.siteChanged = typeof reply.site === "string" && reply.site !== "";
       // A new password: onto the page too (a change-password form).
       if (reply.ok && msg.fillPage && !site) reply.filledNew = await fillNew(tab, host, String(msg.current || ""), password);
       return reply;
@@ -675,7 +681,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     // Save 2FA code: the page's QR codes as pictures, or a setup key typed in,
     // for the login named `username` (empty: the site's only one).
     if (msg.type === "add-code") {
-      const host = tabHost(tab);
+      // `site`: onto a login the search found, under its own site; the QR
+      // is still read from this page.
+      const host = String(msg.site || "") || tabHost(tab);
       if (!host) return noHost(tab);
       const text = String(msg.text || "");
       const images = text ? [] : await pageCodes(tab);

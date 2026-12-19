@@ -4223,10 +4223,13 @@ class DesktopModel(
          * gets [username] and [password], its notes and code kept. No form:
          * one user check ("Save host"). Unlocked, the vault's login changes.
          * Locked, a locked Edit, approved at the next unlock. True: saved while locked.
+         * [newSite]: the login's new site, when the form changed it (unlocked only: a locked Edit keeps the site).
          */
-        override fun edit(host: String, before: String, username: String, password: String): Result<Boolean> {
+        override fun edit(host: String, before: String, username: String, password: String, newSite: String?): Result<Boolean> {
             if (!hasMain) return Result.failure(BrowserFailure("No vault"))
             val site = siteToHost(host) ?: return Result.failure(BrowserFailure("Not a site"))
+            val moved = newSite?.let { siteToHost(it) ?: return Result.failure(BrowserFailure("Not a site")) }?.takeIf { it != site }
+            if (moved != null && vault == null) return Result.failure(BrowserFailure("Unlock Vulti to change a login's site."))
             val wait = quick.waitSeconds()
             if (wait > 0) return Result.failure(BrowserFailure(tooManyTries(wait)))
             val answer = CompletableFuture<Result<Boolean>>()
@@ -4243,9 +4246,12 @@ class DesktopModel(
                             }
                             if (old == null) Result.failure(BrowserFailure("This login is no longer in the vault."))
                             else {
-                                v.edit(old, old.host, username, password, old.notes, old.quick, old.totp, old.loginUrl)
+                                v.edit(old, moved ?: old.host, username, password, old.notes, old.quick, old.totp, old.loginUrl)
                                 Result.success(false)
                             }
+                        } else if (moved != null) {
+                            // Locked between the request and the check.
+                            Result.failure(BrowserFailure("Unlock Vulti to change a login's site."))
                         } else {
                             if (quick.isDirty) try { quick.rebuildIfApproved() } catch (e: Exception) { warn("quick rebuild", e) }
                             val was = quick.lookup(site).firstOrNull { it.username == before }

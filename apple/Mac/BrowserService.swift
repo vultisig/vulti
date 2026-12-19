@@ -166,9 +166,9 @@ private struct ModelActions: BrowserActions {
         return try? generatePassword(style: style)
     }
 
-    func edit(host: String, before: String, username: String, password: String) async -> Result<Bool, BrowserFailure> {
+    func edit(host: String, before: String, username: String, password: String, site: String?) async -> Result<Bool, BrowserFailure> {
         guard let model else { return .failure(BrowserFailure("Vulti is closing")) }
-        return await model.browserEdit(host: host, before: before, username: username, password: password)
+        return await model.browserEdit(host: host, before: before, username: username, password: password, site: site)
     }
 
     func cards(host: String) async -> Result<[BrowserCard], BrowserFailure> {
@@ -339,9 +339,19 @@ extension AppModel {
     /// gets `username` and `password`, its notes and code kept. No form:
     /// one user check ("Save host"). Unlocked, the vault's login changes.
     /// Locked, it is a locked Edit, approved at the next unlock. True:
-    /// saved while locked.
-    func browserEdit(host: String, before: String, username: String, password: String) async -> Result<Bool, BrowserFailure> {
+    /// saved while locked. `site`: the login's new site, when the form
+    /// changed it (unlocked only: a locked Edit keeps the login's site).
+    func browserEdit(host: String, before: String, username: String, password: String,
+                     site: String? = nil) async -> Result<Bool, BrowserFailure> {
         guard hasMain else { return .failure(BrowserFailure("No vault")) }
+        var moved: String?
+        if let site {
+            guard let to = Sites.lookupHost(site) else { return .failure(BrowserFailure("Not a site")) }
+            if to != Sites.lookupHost(host) { moved = Sites.clean(site) }
+        }
+        if moved != nil, device == nil {
+            return .failure(BrowserFailure("Unlock Vulti to change a login's site."))
+        }
         do {
             if let device {
                 let h = try? normalizeHost(host: host)
@@ -350,7 +360,7 @@ extension AppModel {
                 }) else { return .failure(BrowserFailure("This login is no longer in the vault.")) }
                 let grant = try await auth.authenticate(reason: "Save \(h ?? host)")
                 grant.invalidate() // no key operation: the check is the user's yes
-                try await device.save(EntryList.edited(e, site: e.host, username: username, password: password, notes: e.notes,
+                try await device.save(EntryList.edited(e, site: moved ?? e.host, username: username, password: password, notes: e.notes,
                                                        quick: e.quick, totp: e.totp, loginPage: e.loginUrl))
                 return .success(false)
             }

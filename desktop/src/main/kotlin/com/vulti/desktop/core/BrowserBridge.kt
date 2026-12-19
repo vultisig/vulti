@@ -60,8 +60,11 @@ interface BrowserActions {
     fun used(host: String, username: String) {}
     /** A new password, as the forms' Generate makes it. Null: none. */
     fun generate(): String? = null
-    /** The login on [host] named [before] gets [username] and [password], after one user check. True: a locked Edit. */
-    fun edit(host: String, before: String, username: String, password: String): Result<Boolean> =
+    /**
+     * The login on [host] named [before] gets [username] and [password], after one user check. True: a locked Edit.
+     * [newSite]: the login's new site, when the Edit form changed it (unlocked only); null keeps it.
+     */
+    fun edit(host: String, before: String, username: String, password: String, newSite: String? = null): Result<Boolean> =
         Result.failure(BrowserFailure("unrecognised request"))
     /** Save 2FA code: [code] read from the page goes to "Add code to" (locked: after the next unlock). True: it waits. */
     fun addCode(code: Totp, host: String, username: String): Result<AddedCode> = Result.failure(BrowserFailure("unrecognised request"))
@@ -177,8 +180,12 @@ object BrowserRequests {
                 val host = (req["host"] as? String)?.takeIf { it.isNotEmpty() } ?: return fail("missing host")
                 val password = (req["password"] as? String)?.takeIf { it.isNotEmpty() } ?: return fail("empty password")
                 val before = req["username"] as? String ?: ""
-                actions.edit(host, before, req["new_username"] as? String ?: before, password)
-                    .fold({ mapOf("ok" to true, "locked" to it) }, ::failure)
+                val newSite = (req["new_host"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+                actions.edit(host, before, req["new_username"] as? String ?: before, password, newSite).fold({
+                    // "site": the new site was taken (an older app answers without it).
+                    val to = newSite?.let { s -> siteToHost(s) }
+                    if (to != null) mapOf("ok" to true, "locked" to it, "site" to to) else mapOf("ok" to true, "locked" to it)
+                }, ::failure)
             }
             "add-code" -> {
                 val host = (req["host"] as? String)?.takeIf { it.isNotEmpty() } ?: return fail("missing host")
