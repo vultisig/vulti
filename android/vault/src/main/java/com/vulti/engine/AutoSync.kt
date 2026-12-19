@@ -1945,7 +1945,7 @@ class AutoSync(
     private fun recordGiven(ask: MemberAsk) {
         try {
             val s = session?.takeIf { !it.isLocked }
-            if (s != null) s.note("code_given", ask.member, site = ask.host)
+            if (s != null) s.noteNow("code_given", ask.member, site = ask.host)
             else vaults.recordActivity("code_given", ask.host, ask.member)
         } catch (_: Exception) {}
     }

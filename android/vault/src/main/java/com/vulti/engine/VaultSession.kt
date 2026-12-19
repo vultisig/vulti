@@ -221,6 +221,12 @@ class VaultSession(
         synchronized(lock) { if (!isLocked) pendingActivity += activityEvent(kind, site, name, count.toUInt(), now()) }
     }
 
+    /** [note], written now rather than at whatever changes the vault next (nothing may). */
+    fun noteNow(kind: String, name: String = "", count: Int = 0, site: String = "") {
+        note(kind, name, count, site)
+        try { mutate {} } catch (e: LockedException) {} catch (e: VultiException) {} catch (e: ProtocolException) {}
+    }
+
     /**
      * Writes what is waiting. When the box changed since it was last read
      * (at unlock, or a browser fill meanwhile), it is opened on [worker],
