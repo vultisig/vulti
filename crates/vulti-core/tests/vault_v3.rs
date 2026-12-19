@@ -107,7 +107,12 @@ fn many_batches_merge_into_one_and_the_other_devices_follow() {
     // One edit and one reconcile at a time: a batch for each.
     let edits = MERGE_BATCHES as u64 + 1;
     for i in 0..=edits {
-        save(&vault, &u, &mut mine, &login("a", "bank.com", "alice", &format!("pw{i}"), 10 + i));
+        save(
+            &vault,
+            &u,
+            &mut mine,
+            &login("a", "bank.com", "alice", &format!("pw{i}"), 10 + i),
+        );
         u.reconcile(&vault, &mut mine, 100 + i, &mut OsRng).unwrap();
         if i == 3 {
             // A device that was last here early on.
@@ -118,7 +123,12 @@ fn many_batches_merge_into_one_and_the_other_devices_follow() {
     common::sync(&vault, &mut mine, &mut theirs);
     assert_eq!(theirs.batch_count(), MERGE_BATCHES + 1);
     let before = serde_json::to_vec(&mine).unwrap().len();
-    let retired = |log: &VaultLog| serde_json::to_value(log).unwrap()["retired"].as_object().unwrap().len();
+    let retired = |log: &VaultLog| {
+        serde_json::to_value(log).unwrap()["retired"]
+            .as_object()
+            .unwrap()
+            .len()
+    };
     assert_eq!(retired(&mine), edits as usize);
 
     // The next reconcile, with nothing new to retire, signs them all once.
@@ -151,11 +161,18 @@ fn many_batches_merge_into_one_and_the_other_devices_follow() {
     assert_eq!(delta.batches.len(), 1);
     // Packed and back, in parts, as a link sends it.
     for part in delta.split(4096) {
-        late.apply(&vault, &Delta::unpack(&part.pack().unwrap()).unwrap()).unwrap();
+        late.apply(&vault, &Delta::unpack(&part.pack().unwrap()).unwrap())
+            .unwrap();
     }
     assert_eq!(late.batch_count(), 1);
     assert_eq!(retired(&late), edits as usize);
-    assert_eq!(u.reconcile(&vault, &mut late, 503, &mut OsRng).unwrap().entries[0].password, format!("pw{edits}"));
+    assert_eq!(
+        u.reconcile(&vault, &mut late, 503, &mut OsRng)
+            .unwrap()
+            .entries[0]
+            .password,
+        format!("pw{edits}")
+    );
 
     // A new device takes the whole log: one batch.
     let mut new = VaultLog::default();
@@ -169,9 +186,19 @@ fn a_retirement_written_into_the_file_is_not_signed_again() {
     let (shares, k) = setup();
     let (vault, u) = VaultPublic::create(&shares[0].public.group_public, &k, &mut OsRng).unwrap();
     let mut mine = VaultLog::default();
-    save(&vault, &u, &mut mine, &login("keep", "mail.com", "bob", "kept", 5));
+    save(
+        &vault,
+        &u,
+        &mut mine,
+        &login("keep", "mail.com", "bob", "kept", 5),
+    );
     for i in 0..=(MERGE_BATCHES as u64 + 1) {
-        save(&vault, &u, &mut mine, &login("a", "bank.com", "alice", &format!("pw{i}"), 10 + i));
+        save(
+            &vault,
+            &u,
+            &mut mine,
+            &login("a", "bank.com", "alice", &format!("pw{i}"), 10 + i),
+        );
         u.reconcile(&vault, &mut mine, 100 + i, &mut OsRng).unwrap();
     }
     // Someone with the file marks a record retired under a batch of their own making.
@@ -183,16 +210,36 @@ fn a_retirement_written_into_the_file_is_not_signed_again() {
     };
     json["retired"][&forged] = serde_json::Value::String(format!("b:{b}"));
     let mut bad = batch.clone();
-    bad["ids"].as_array_mut().unwrap().push(serde_json::Value::String(forged.clone()));
+    bad["ids"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::Value::String(forged.clone()));
     json["batches"][&b] = bad;
     let mut tampered: VaultLog = serde_json::from_value(json).unwrap();
     u.reconcile(&vault, &mut tampered, 600, &mut OsRng).unwrap();
     // The merged batch does not list it: no other device will take it.
     let out = serde_json::to_value(&tampered).unwrap();
-    let merged = out["batches"].as_object().unwrap().values().max_by_key(|x| x["ids"].as_array().unwrap().len()).unwrap();
-    assert!(!merged["ids"].as_array().unwrap().iter().any(|i| i == &serde_json::Value::String(forged.clone())));
+    let merged = out["batches"]
+        .as_object()
+        .unwrap()
+        .values()
+        .max_by_key(|x| x["ids"].as_array().unwrap().len())
+        .unwrap();
+    assert!(!merged["ids"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|i| i == &serde_json::Value::String(forged.clone())));
     let mut other = VaultLog::default();
-    assert!(other.apply(&vault, &tampered.delta_for(&other.summary())).is_err() || !serde_json::to_value(&other).unwrap()["retired"].as_object().unwrap().contains_key(&forged));
+    assert!(
+        other
+            .apply(&vault, &tampered.delta_for(&other.summary()))
+            .is_err()
+            || !serde_json::to_value(&other).unwrap()["retired"]
+                .as_object()
+                .unwrap()
+                .contains_key(&forged)
+    );
 }
 
 #[test]

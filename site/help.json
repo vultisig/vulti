@@ -1088,6 +1088,18 @@
       "p": "Downloads and every commit are on [GitHub releases](https://github.com/vultisig/vulti/releases)."
      },
      {
+      "h": "0.1.15 · 19 December 2026"
+     },
+     {
+      "ul": [
+       "**The camera opens by itself on any network:** the ask to scan a code now also goes over the relay, so it works where Wi-Fi keeps devices apart. A device that is busy opens its camera once it is free, while the code is still up.",
+       "A device that just scanned a code is no longer locked again by a late ask for it.",
+       "**The picture key reaches your other devices faster:** they get it as a JPEG, about a fifth of the size. The device that made it keeps the PNG.",
+       "2FA codes, CVVs and camera asks go ahead of a sync in progress.",
+       "Windows and Linux installers are back with this release."
+      ]
+     },
+     {
       "h": "0.1.14 · 19 December 2026"
      },
      {
