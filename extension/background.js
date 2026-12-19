@@ -631,13 +631,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
     if (msg.type === "edit") {
       // The app saves the changes to that login after its user check.
-      const host = tabHost(tab);
+      // `site`: a login the search found, edited under its own site (the
+      // app's, from its find reply). It may be another site's than the
+      // page's, so nothing of it is filled into the page.
+      const site = String(msg.site || "");
+      const host = site || tabHost(tab);
       if (!host) return noHost(tab);
       const password = String(msg.password || "");
       const reply = await native({ type: "edit", host, username: String(msg.username || ""),
         new_username: String(msg.newUsername || ""), password });
       // A new password: onto the page too (a change-password form).
-      if (reply.ok && msg.fillPage) reply.filledNew = await fillNew(tab, host, String(msg.current || ""), password);
+      if (reply.ok && msg.fillPage && !site) reply.filledNew = await fillNew(tab, host, String(msg.current || ""), password);
       return reply;
     }
     // A new password from the app's generator (the forms' Generate).
@@ -646,7 +650,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === "generate") {
       const reply = await native({ type: "generate" });
       const host = tabHost(tab);
-      if (reply?.ok && host && typeof reply.password === "string") {
+      // `fill` false: for a login the search found, never onto this page.
+      if (reply?.ok && host && msg.fill !== false && typeof reply.password === "string") {
         reply.filledNew = await fillNew(tab, host, String(msg.current || ""), reply.password, false).catch(() => 0);
       }
       return reply;

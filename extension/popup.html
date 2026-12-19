@@ -198,13 +198,16 @@
       <div class="list" id="logins"></div>
     </main>
 
-    <!-- What the search field found: a list when there are several, then the one picked. Copy only. -->
+    <!-- What the search field found: a list when there are several, then the one picked: Copy, and Edit. Never filled. -->
     <main id="found-page" hidden>
       <div class="bar">
         <button id="found-back" class="word" aria-label="Back">
           <svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6" /></svg>
         </button>
         <b id="found-title"></b>
+        <div class="bar-end">
+          <button id="found-edit" class="word" hidden>Edit</button>
+        </div>
       </div>
       <div class="list" id="found-list"></div>
       <div id="found-one" hidden>

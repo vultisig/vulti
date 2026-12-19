@@ -2010,7 +2010,10 @@ answers "No vault".
   **Password** hidden with **Show** and **Copy**); several are listed by
   username with the site under each, and one picked opens. Nothing found:
   "None found for github". What it finds is never filled into the page:
-  it may be another site's. The field works on any page, https or not.
+  it may be another site's. The login's page has **Edit** at the top
+  right (not on a shared login): the popup's Edit form with that login's
+  own site, saved under it; its Generate only shows the password, and
+  nothing is filled into the page. The field works on any page, https or not.
 - **Fill** = the Get flow for that site: biometrics, then the login is
   returned to the browser. No login: nothing is filled, and the user sees
   "None found". A login whose one-time code is kept on one device, or any

@@ -275,9 +275,11 @@ function openAccountPage(title, index, hasCode = null, ownerCode = false) {
 // the login's notes and code stay as they are (APP-UI.md: Fill).
 let editing = null;
 
-function openEdit(username, password) {
-  editing = { username, password };
-  $("edit-site").value = $("host").textContent;
+// `site`: a login the search found, edited under its own site, which may
+// not be this page's; nothing of it is filled into the page.
+function openEdit(username, password, site = "") {
+  editing = { username, password, site };
+  $("edit-site").value = site || $("host").textContent;
   $("edit-user").value = username;
   $("edit-pass").value = password;
   $("edit-pass").type = "password";
@@ -383,6 +385,7 @@ async function search() {
     return b;
   }));
   $("found-title").textContent = `${found.length} logins`;
+  $("found-edit").hidden = true;
   $("found-list").hidden = false;
   $("found-one").hidden = true;
   page("found-page");
@@ -406,6 +409,9 @@ function openFound(i) {
     $("f-pass-show").textContent = masked ? "Show" : "Hide";
   };
   $("f-pass-copy").onclick = () => copy(f.password, $("f-pass-copy"));
+  // Edit, as on a login Get filled; not a shared login (its owner's to change).
+  $("found-edit").hidden = f.shared === true;
+  $("found-edit").onclick = () => openEdit(f.username || "", f.password, f.site);
   $("found-list").hidden = true;
   $("found-one").hidden = false;
   page("found-page");
@@ -414,6 +420,7 @@ function openFound(i) {
 $("found-back").addEventListener("click", () => {
   // From a login back to the list when there was one; otherwise home.
   if (found.length > 1 && $("found-list").hidden) {
+    $("found-edit").hidden = true;
     $("found-title").textContent = `${found.length} logins`;
     $("found-list").hidden = false;
     $("found-one").hidden = true;
@@ -560,8 +567,9 @@ $("ask-code").addEventListener("click", askOwner);
 // shown in the field and filled into the page's new-password fields (new
 // and confirm) at once; `current` goes into a current-password field. A
 // save fills the page again with what was saved.
-async function generate(input, reveal, status, current = "") {
-  const reply = await send({ type: "generate", current });
+// `fill` false: shown only (a login the search found may be another site's).
+async function generate(input, reveal, status, current = "", fill = true) {
+  const reply = await send({ type: "generate", current, fill });
   if (!reply?.ok) {
     show(status, reply?.error === "unrecognised request" ? "Update the Vulti app to generate passwords." : reply?.error, true);
     return false;
@@ -578,13 +586,13 @@ function filledText(saved, reply) {
   return reply.filledNew ? `${saved} New password filled on this page.` : saved;
 }
 
-$("edit-gen").addEventListener("click", () => generate($("edit-pass"), $("edit-reveal"), $("edit-status"), editing?.password || ""));
+$("edit-gen").addEventListener("click", () => generate($("edit-pass"), $("edit-reveal"), $("edit-status"), editing?.password || "", !editing?.site));
 let addGenerated = false;
 $("add-gen").addEventListener("click", async () => {
   if (await generate($("add-pass"), $("reveal"), $("add-status"))) addGenerated = true;
 });
 
-$("edit-back").addEventListener("click", () => page("account-page"));
+$("edit-back").addEventListener("click", () => page(editing?.site ? "found-page" : "account-page"));
 $("edit-reveal").addEventListener("click", () => {
   const p = $("edit-pass");
   const hidden = p.type === "password";
@@ -602,7 +610,7 @@ $("edit-form").addEventListener("submit", async (e) => {
   $("edit-save").disabled = true;
   show($("edit-status"), "Approve in Vulti…");
   const reply = await send({ type: "edit", username: editing.username, newUsername, password,
-    current: editing.password, fillPage: password !== editing.password });
+    current: editing.password, fillPage: password !== editing.password, site: editing.site || "" });
   $("edit-save").disabled = false;
   if (reply.ok) {
     page("home");
