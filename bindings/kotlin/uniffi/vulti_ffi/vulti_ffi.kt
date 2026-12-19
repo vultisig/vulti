@@ -935,6 +935,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_passkey_create(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_passkey_folds(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_passkey_identities(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_passkey_register(
@@ -1816,6 +1818,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_passkey_create(`rpId`: RustBuffer.ByValue,`userHandle`: RustBuffer.ByValue,`userName`: RustBuffer.ByValue,`userDisplayName`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_passkey_folds(`entries`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_passkey_identities(`entries`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_passkey_register(`passkey`: RustBuffer.ByValue,`clientDataHash`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -2284,6 +2288,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_passkey_create() and 0xFFFF) != 15908) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_passkey_folds() and 0xFFFF) != 30729) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_func_passkey_identities() and 0xFFFF) != 2237) {
@@ -13087,6 +13094,55 @@ public object FfiConverterTypePasskeyAssertion: FfiConverterRustBuffer<PasskeyAs
 
 
 /**
+ * A passkey's own entry that the apps show with a login: the login is
+ * listed once, with "Passkey stored", and the passkey's entry is left out
+ * of the list. See `passkey_folds`.
+ */
+data class PasskeyFold (
+    /**
+     * The id of the passkey's own entry.
+     */
+    var `passkey`: kotlin.String
+    , 
+    /**
+     * The id of the login it is shown with.
+     */
+    var `login`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePasskeyFold: FfiConverterRustBuffer<PasskeyFold> {
+    override fun read(buf: ByteBuffer): PasskeyFold {
+        return PasskeyFold(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PasskeyFold) = (
+            FfiConverterString.allocationSize(value.`passkey`) +
+            FfiConverterString.allocationSize(value.`login`)
+    )
+
+    override fun write(value: PasskeyFold, buf: ByteBuffer) {
+            FfiConverterString.write(value.`passkey`, buf)
+            FfiConverterString.write(value.`login`, buf)
+    }
+}
+
+
+
+/**
  * A passkey as listed with the system (Apple's `ASPasskeyCredentialIdentity`)
  * so it offers Vulti for that site. No key.
  */
@@ -16705,6 +16761,34 @@ public object FfiConverterSequenceTypePasskey: FfiConverterRustBuffer<List<Passk
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypePasskeyFold: FfiConverterRustBuffer<List<PasskeyFold>> {
+    override fun read(buf: ByteBuffer): List<PasskeyFold> {
+        val len = buf.getInt()
+        return List<PasskeyFold>(len) {
+            FfiConverterTypePasskeyFold.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<PasskeyFold>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypePasskeyFold.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<PasskeyFold>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypePasskeyFold.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypePasskeyIdentity: FfiConverterRustBuffer<List<PasskeyIdentity>> {
     override fun read(buf: ByteBuffer): List<PasskeyIdentity> {
         val len = buf.getInt()
@@ -18283,6 +18367,24 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         FfiConverterString.lower(`userName`),
         FfiConverterString.lower(`userDisplayName`),
         FfiConverterULong.lower(`now`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Which passkey entries are shown with which login: a live login with a
+         * password, the passkey's user name (letter case aside) and the passkey's
+         * site. The vault keeps them as two entries; only the lists and the
+         * login's page put them together. A passkey with no such login is not in
+         * the answer and stays its own entry.
+         */ fun `passkeyFolds`(`entries`: List<Entry>): List<PasskeyFold> {
+            return FfiConverterSequenceTypePasskeyFold.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_passkey_folds(
+    
+        
+        FfiConverterSequenceTypeEntry.lower(`entries`),_status)
 }
     )
     }

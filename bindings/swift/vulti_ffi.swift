@@ -8116,6 +8116,77 @@ public func FfiConverterTypePasskeyAssertion_lift(_ buf: RustBuffer) throws -> P
 
 
 /**
+ * A passkey's own entry that the apps show with a login: the login is
+ * listed once, with "Passkey stored", and the passkey's entry is left out
+ * of the list. See `passkey_folds`.
+ */
+public struct PasskeyFold: Equatable, Hashable {
+    /**
+     * The id of the passkey's own entry.
+     */
+    public var passkey: String
+    /**
+     * The id of the login it is shown with.
+     */
+    public var login: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The id of the passkey's own entry.
+         */passkey: String, 
+        /**
+         * The id of the login it is shown with.
+         */login: String) {
+        self.passkey = passkey
+        self.login = login
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PasskeyFold: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePasskeyFold: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PasskeyFold {
+        return
+            try PasskeyFold(
+                passkey: FfiConverterString.read(from: &buf), 
+                login: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PasskeyFold, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.passkey, into: &buf)
+        FfiConverterString.write(value.login, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePasskeyFold_lift(_ buf: RustBuffer) throws -> PasskeyFold {
+    return try FfiConverterTypePasskeyFold.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePasskeyFold_lower(_ value: PasskeyFold) -> RustBuffer {
+    return FfiConverterTypePasskeyFold.lower(value)
+}
+
+
+/**
  * A passkey as listed with the system (Apple's `ASPasskeyCredentialIdentity`)
  * so it offers Vulti for that site. No key.
  */
@@ -12147,6 +12218,31 @@ fileprivate struct FfiConverterSequenceTypePasskey: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypePasskeyFold: FfiConverterRustBuffer {
+    typealias SwiftType = [PasskeyFold]
+
+    public static func write(_ value: [PasskeyFold], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypePasskeyFold.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [PasskeyFold] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [PasskeyFold]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypePasskeyFold.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypePasskeyIdentity: FfiConverterRustBuffer {
     typealias SwiftType = [PasskeyIdentity]
 
@@ -13432,6 +13528,21 @@ public func passkeyCreate(rpId: String, userHandle: Data, userName: String, user
 })
 }
 /**
+ * Which passkey entries are shown with which login: a live login with a
+ * password, the passkey's user name (letter case aside) and the passkey's
+ * site. The vault keeps them as two entries; only the lists and the
+ * login's page put them together. A passkey with no such login is not in
+ * the answer and stays its own entry.
+ */
+public func passkeyFolds(entries: [Entry]) -> [PasskeyFold]  {
+    return try!  FfiConverterSequenceTypePasskeyFold.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_passkey_folds(
+        FfiConverterSequenceTypeEntry.lower(entries),uniffiCallStatus
+    )
+})
+}
+/**
  * What to list with the system after an unlock (replace the whole list):
  * the vault's live passkeys that are in the quick tier.
  */
@@ -14558,6 +14669,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_passkey_create() != 15908) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_passkey_folds() != 30729) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_func_passkey_identities() != 2237) {

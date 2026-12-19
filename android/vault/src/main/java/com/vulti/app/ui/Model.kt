@@ -79,6 +79,8 @@ data class UiState(
     val decoyOnly: Boolean = false,
     /** Ids of what other people get, of any kind (APP-UI.md "Sharing"): the "shared" row label, the switch, the filter. */
     val sharedIds: Set<String> = emptySet(),
+    /** Passkeys shown with their login: what the lists show of [entries], and each login's passkey entries. */
+    val passkeys: com.vulti.engine.PasskeyFolds = com.vulti.engine.PasskeyFolds.NONE,
     /** The filter pill is on "shared". Never together with [decoyOnly]. */
     val sharedOnly: Boolean = false,
     /**

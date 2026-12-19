@@ -498,6 +498,9 @@ class DesktopModel(
     /** Nothing shared, and nothing known to be shareable. */
     private val NOT_SHARING = com.vulti.engine.Sharing.View(emptyMap(), emptySet(), null)
 
+    /** [publish]'s passkeys shown with their login, and the contents they were made from. */
+    private var passkeysMemo: Pair<VaultContents, com.vulti.engine.PasskeyFolds>? = null
+
     /** [publish]'s sharing view and the contents it was made from. */
     private var sharingMemo: Pair<VaultContents, com.vulti.engine.Sharing.View>? = null
 
@@ -511,10 +514,13 @@ class DesktopModel(
         val sharing = if (v == null || shared == null) NOT_SHARING else sharingMemo?.takeIf { it.first === contents }?.second
             ?: (try { com.vulti.engine.Sharing.view(contents.shared, entries) } catch (e: Exception) { NOT_SHARING }).also { sharingMemo = contents to it }
         val sharedIds = sharing.shared
+        // A passkey shown with its login is not a row of its own.
+        val passkeys = if (v == null) com.vulti.engine.PasskeyFolds.NONE else passkeysMemo?.takeIf { it.first === contents }?.second
+            ?: (try { com.vulti.engine.PasskeyFolds.of(entries) } catch (e: Exception) { com.vulti.engine.PasskeyFolds.plain(entries) }).also { passkeysMemo = contents to it }
         val only = when (pill) { Pill.ALL -> null; Pill.SHARED -> sharedIds; Pill.DECOY -> decoyIds }
         // Files and notes live in the explorer (the Files side); the Passwords
         // side holds everything else. A search there still finds notes.
-        val logins = entries.filter { it.file == null && (query.isNotBlank() || !FileTree.isNote(it)) }
+        val logins = (if (v == null) entries else passkeys.listed).filter { it.file == null && (query.isNotBlank() || !FileTree.isNote(it)) }
         val inPill = if (only == null) logins else logins.filter { it.id in only }
         val folders = if (v != null) FileTree.folders(entries, emptyFolders) else emptySet()
         // The open folder went away (renamed or deleted elsewhere): back to the top.
@@ -544,6 +550,7 @@ class DesktopModel(
             fileFolders = folders,
             pill = pill,
             sharedIds = sharedIds,
+            passkeys = passkeys,
             sharing = sharing,
             memberSharing = shared?.let { s ->
                 val id = (screen as? Screen.SharingMember)?.member ?: (screen as? Screen.SharingKind)?.member

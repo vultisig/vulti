@@ -2557,7 +2557,8 @@ class Controller private constructor(context: Context) {
     private val NOT_SHARING = com.vulti.engine.Sharing.View(emptyMap(), emptySet(), null)
 
     private class Derived(val vault: VaultSession, val contents: VaultContents, val decoyIds: Set<String>,
-                          val sharing: com.vulti.engine.Sharing.View, val memberDigests: Map<String, String>) {
+                          val sharing: com.vulti.engine.Sharing.View, val memberDigests: Map<String, String>,
+                          val passkeys: com.vulti.engine.PasskeyFolds) {
         val sharedIds: Set<String> get() = sharing.shared
     }
     @Volatile private var derived: Derived? = null
@@ -2571,12 +2572,13 @@ class Controller private constructor(context: Context) {
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
             derived?.let { if (it.vault === v) return it }
             io.execute { if (vault === v) { derived(v); data() } }
-            return Derived(v, c, v.decoyIds(), NOT_SHARING, emptyMap())
+            return Derived(v, c, v.decoyIds(), NOT_SHARING, emptyMap(), com.vulti.engine.PasskeyFolds.plain(c.entries))
         }
         return Derived(v, c, v.decoyIds(),
             // The whole entries, never a filtered list: a photo is known only from its card or ID.
             try { com.vulti.engine.Sharing.view(c.shared, c.entries) } catch (e: Exception) { NOT_SHARING },
-            try { v.memberDigests() } catch (e: Exception) { emptyMap() }).also { derived = it }
+            try { v.memberDigests() } catch (e: Exception) { emptyMap() },
+            try { com.vulti.engine.PasskeyFolds.of(c.entries) } catch (e: Exception) { com.vulti.engine.PasskeyFolds.plain(c.entries) }).also { derived = it }
     }
 
     /** "Show in decoy", Add to decoy, Remove from decoy. No confirmation. Never for a file. The same in either vault. */
@@ -2706,6 +2708,9 @@ class Controller private constructor(context: Context) {
 
     /** Ids of what other people get, of any kind (the row label, the switch and the filter). */
     fun sharedIds(): Set<String> = vault?.let { derived(it).sharedIds } ?: emptySet()
+
+    /** Passkeys shown with their login: what the lists show, and each login's passkey entries. */
+    fun passkeyFolds(): com.vulti.engine.PasskeyFolds = vault?.let { derived(it).passkeys } ?: com.vulti.engine.PasskeyFolds.NONE
 
     /** The Sharing pane's kinds, switches and counts, and which entries can be shared at all. */
     fun sharing(): com.vulti.engine.Sharing.View = vault?.let { derived(it).sharing } ?: NOT_SHARING

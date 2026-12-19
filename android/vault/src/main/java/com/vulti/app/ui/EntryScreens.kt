@@ -566,8 +566,11 @@ internal fun SharedSwitch(id: String, shared: Boolean, byKind: Boolean, a: Actio
  */
 @Composable
 internal fun EntryDetail(e: Entry?, inDecoy: Boolean?, confirmOpen: Boolean, a: Actions,
-                        shared: Boolean? = null, shareAll: Boolean = false, decoyFixed: Boolean = false, health: LoginHealth? = null, usedBefore: Long = 0L) {
+                        shared: Boolean? = null, shareAll: Boolean = false, decoyFixed: Boolean = false, health: LoginHealth? = null, usedBefore: Long = 0L,
+                        stored: List<Entry> = emptyList()) {
     var confirm by remember { mutableStateOf(confirmOpen) }
+    // "Remove passkey" asks about this passkey entry, one shown with this login ([stored]).
+    var removing by remember { mutableStateOf<Entry?>(null) }
     // A passkey is not edited (its key is the site's).
     val passkey = e?.passkey
     Scaffold(
@@ -608,6 +611,16 @@ internal fun EntryDetail(e: Entry?, inDecoy: Boolean?, confirmOpen: Boolean, a: 
                     ValueRow("Username", e.username, secret = false, a)
                     RowDivider()
                     ValueRow("Password", e.password, secret = true, a)
+                }
+            }
+            // A passkey for this login, kept as its own entry and shown here (PasskeyFolds).
+            stored.forEach { p ->
+                val pk = p.passkey ?: return@forEach
+                RowCard {
+                    InfoRow("Passkey stored", "Sign in to ${pk.rpId} with Vulti")
+                    RowDivider()
+                    TextButton(onClick = { removing = p }, modifier = Modifier.padding(horizontal = 4.dp),
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Remove passkey") }
                 }
             }
             e.totp?.let { code ->
@@ -684,10 +697,20 @@ internal fun EntryDetail(e: Entry?, inDecoy: Boolean?, confirmOpen: Boolean, a: 
             }
         }
     }
+    removing?.let { p ->
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            title = { Text("Remove the passkey?") },
+            text = { Text("You can no longer sign in to ${p.passkey?.rpId ?: shownSite(p.host)} with it. The password stays.") },
+            confirmButton = { TextButton(onClick = { removing = null; a.deleteQuietly(listOf(p.id)) }) { Text("Remove passkey", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } },
+        )
+    }
     if (confirm && e != null) {
         AlertDialog(
             onDismissRequest = { confirm = false },
             title = { Text("Delete ${shownSite(e.host)}?") },
+            text = if (stored.isEmpty()) null else ({ Text("Its passkey stays in the vault as its own entry.") }),
             confirmButton = {
                 TextButton(onClick = { confirm = false; a.delete(e.id) },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete") }

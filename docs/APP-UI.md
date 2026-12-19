@@ -782,6 +782,14 @@ Unlock: Add vault takes its place (Apple devices and Android).
     name apart: another host if it differs, "Added <date>", and "changed
     <date>" once edited. A passkey icon, and the shared and decoy labels,
     show on the logins in it, not on the site row. Each opens its own detail.
+  - **A passkey and its login are one entry.** A passkey saved for a site
+    and username that has a login with a password is not a row of its own:
+    the login's row has the passkey mark ("Passkey" beside the username on
+    Android and the desktop), and its detail has "Passkey stored" with the
+    site and **Remove passkey** ("Remove the passkey?" / "You can no longer
+    sign in to <site> with it. The password stays."). Deleting such a login
+    adds "Its passkey stays in the vault as its own entry." A passkey with
+    no login for its site and username is its own entry (SPEC.md 6.13).
   - **Letter tiles**: when the sections hold 40 rows or more, they are not
     all listed. Under Recent, a grid of tiles holds **All** and then the
     letters present (# first), each with how many rows it holds. **All**

@@ -729,6 +729,8 @@ internal fun EntryRow(e: Entry, state: UiState, a: DesktopActions, moveTargets: 
                 val second = when {
                     f != null -> fileLine(f)
                     item != null -> Items.subtitle(item)
+                    // "Passkey": a passkey's own entry, or a login shown with one.
+                    e.passkey != null || e.id in state.passkeys.of -> listOf(e.username, "Passkey").filter { it.isNotEmpty() }.joinToString(" · ")
                     else -> e.username
                 }
                 if (second.isNotEmpty()) Text(second, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -860,6 +862,9 @@ fun SwitchRow(title: String, on: Boolean, enabled: Boolean = true, detail: Strin
 fun EntryDetail(e: Entry?, state: UiState, a: DesktopActions) {
     var confirm by remember { mutableStateOf(false) }
     var retiring by remember { mutableStateOf(false) }
+    // A passkey for this login, kept as its own entry and shown here; "Remove passkey" asks about one.
+    val stored = e?.let { state.passkeys.of[it.id] } ?: emptyList()
+    var removing by remember { mutableStateOf<Entry?>(null) }
     val health: LoginHealth? = e?.let { x -> state.health?.logins?.firstOrNull { it.id == x.id } }
     BarPage(
         title = e?.host?.let(::shownSite)?.ifEmpty { DASH } ?: "",
@@ -886,6 +891,15 @@ fun EntryDetail(e: Entry?, state: UiState, a: DesktopActions) {
                 ValueRow("Username", e.username, secret = false, a)
                 CardDivider()
                 ValueRow("Password", e.password, secret = true, a)
+            }
+            // Its own passkey (a passkey's entry), then the ones shown with this login.
+            e.passkey?.let { pk -> VCard { InfoRow("Passkey", "Sign in to ${pk.rpId} with Vulti on a phone or a Mac") } }
+            stored.forEach { p ->
+                val pk = p.passkey ?: return@forEach
+                VCard {
+                    InfoRow("Passkey stored", "Sign in to ${pk.rpId} with Vulti on a phone or a Mac")
+                    Small("Remove passkey", { removing = p }, Modifier.padding(horizontal = 4.dp).testTag("removePasskey"))
+                }
             }
             e.totp?.let { VCard { TotpRow(it, a, LocalEnv.current::now) } }
             e.secondFactor?.let { f ->
@@ -924,7 +938,15 @@ fun EntryDetail(e: Entry?, state: UiState, a: DesktopActions) {
             }
         }
     }
-    if (confirm && e != null) Confirm("Delete ${shownSite(e.host)}?", confirm = "Delete", onConfirm = { confirm = false; a.delete(e.id) }, onDismiss = { confirm = false })
+    if (confirm && e != null) {
+        if (stored.isEmpty()) Confirm("Delete ${shownSite(e.host)}?", confirm = "Delete", onConfirm = { confirm = false; a.delete(e.id) }, onDismiss = { confirm = false })
+        else Confirm("Delete ${shownSite(e.host)}?", "Its passkey stays in the vault as its own entry.", "Delete",
+            onConfirm = { confirm = false; a.delete(e.id) }, onDismiss = { confirm = false })
+    }
+    removing?.let { p ->
+        Confirm("Remove the passkey?", "You can no longer sign in to ${p.passkey?.rpId ?: shownSite(p.host)} with it. The password stays.", "Remove passkey",
+            onConfirm = { removing = null; a.deleteQuietly(listOf(p.id)) }, onDismiss = { removing = null })
+    }
     if (retiring && e != null) Confirm("Retire ${shownSite(e.host)}?", RETIRE_LINE, "Retire", destructive = false,
         onConfirm = { retiring = false; a.setRetired(e.id, true) }, onDismiss = { retiring = false })
 }

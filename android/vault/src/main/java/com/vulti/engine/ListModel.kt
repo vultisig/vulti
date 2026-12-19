@@ -469,3 +469,27 @@ fun lastUsedText(t: Long, now: Long = System.currentTimeMillis() / 1000, zone: j
             .apply { timeZone = zone }.format(java.util.Date(t * 1000))
     }
 }
+
+/**
+ * Passkeys shown with their login (the core's `passkeyFolds`, SPEC.md 6.13): the
+ * vault keeps a passkey as its own entry; the lists show the login once, marked,
+ * and its page says "Passkey stored". [listed]: the entries the lists show, all
+ * but the passkey entries shown with a login. [of]: a login's id to its passkey entries.
+ */
+class PasskeyFolds private constructor(val listed: List<Entry>, val of: Map<String, List<Entry>>) {
+    companion object {
+        val NONE = PasskeyFolds(emptyList(), emptyMap())
+        /** Nothing put together: every entry is listed. */
+        fun plain(entries: List<Entry>) = PasskeyFolds(entries, emptyMap())
+        fun of(entries: List<Entry>): PasskeyFolds {
+            // Most vaults hold no passkey: nothing to ask the core then.
+            if (entries.none { it.passkey != null && !it.deleted }) return plain(entries)
+            val folds = uniffi.vulti_ffi.passkeyFolds(entries)
+            if (folds.isEmpty()) return plain(entries)
+            val byId = entries.associateBy { it.id }
+            val hidden = folds.map { it.passkey }.toSet()
+            val of = folds.groupBy({ it.login }, { byId[it.passkey] }).mapValues { it.value.filterNotNull() }
+            return PasskeyFolds(entries.filter { it.id !in hidden }, of)
+        }
+    }
+}

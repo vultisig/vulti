@@ -236,6 +236,34 @@ pub struct PasskeyIdentity {
     pub user_name: String,
 }
 
+/// A passkey's own entry that the apps show with a login: the login is
+/// listed once, with "Passkey stored", and the passkey's entry is left out
+/// of the list. See `passkey_folds`.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct PasskeyFold {
+    /// The id of the passkey's own entry.
+    pub passkey: String,
+    /// The id of the login it is shown with.
+    pub login: String,
+}
+
+/// Which passkey entries are shown with which login: a live login with a
+/// password, the passkey's user name (letter case aside) and the passkey's
+/// site. The vault keeps them as two entries; only the lists and the
+/// login's page put them together. A passkey with no such login is not in
+/// the answer and stays its own entry.
+#[uniffi::export]
+pub fn passkey_folds(entries: Vec<Entry>) -> Vec<PasskeyFold> {
+    let core: Vec<vault::Entry> = entries.into_iter().map(Into::into).collect();
+    vulti_core::passkey::folds(&core)
+        .into_iter()
+        .map(|f| PasskeyFold {
+            passkey: f.passkey,
+            login: f.login,
+        })
+        .collect()
+}
+
 /// A new passkey for a site's registration request. Save it as an entry
 /// (locked: `QuickStore.upsert` plus a sealed proposal, as for a login),
 /// then answer the site with `passkey_register`.

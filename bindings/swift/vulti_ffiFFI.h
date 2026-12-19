@@ -1505,6 +1505,11 @@ RustBuffer uniffi_vulti_ffi_fn_func_passkey_client_data_json(RustBuffer kind, Ru
 RustBuffer uniffi_vulti_ffi_fn_func_passkey_create(RustBuffer rp_id, RustBuffer user_handle, RustBuffer user_name, RustBuffer user_display_name, uint64_t now, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PASSKEY_FOLDS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PASSKEY_FOLDS
+RustBuffer uniffi_vulti_ffi_fn_func_passkey_folds(RustBuffer entries, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PASSKEY_IDENTITIES
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PASSKEY_IDENTITIES
 RustBuffer uniffi_vulti_ffi_fn_func_passkey_identities(RustBuffer entries, RustCallStatus *_Nonnull out_status
@@ -2538,6 +2543,12 @@ uint16_t uniffi_vulti_ffi_checksum_func_passkey_client_data_json(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PASSKEY_CREATE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PASSKEY_CREATE
 uint16_t uniffi_vulti_ffi_checksum_func_passkey_create(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PASSKEY_FOLDS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PASSKEY_FOLDS
+uint16_t uniffi_vulti_ffi_checksum_func_passkey_folds(void
     
 );
 #endif

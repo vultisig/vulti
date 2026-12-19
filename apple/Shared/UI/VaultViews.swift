@@ -87,7 +87,7 @@ struct VaultList: View {
         case .withMe: []
         }
         // Inside a pill's set a retired login counts by its kind (the decoy shows it).
-        return model.contents.entries.filter { e in
+        return model.listed.filter { e in
             (pill == .shared || FileTree.folder(e) == nil) && (ids.map { $0.contains(e.id) && f.matches(EntryList.unretired(e)) } ?? f.matches(e))
         }.count
     }
@@ -103,7 +103,7 @@ struct VaultList: View {
             // everything else. A search here still finds notes, and `shared`
             // lists what other people get of every kind, files and notes too.
             let searching = !query.trimmingCharacters(in: .whitespaces).isEmpty
-            let entries = model.contents.entries.filter {
+            let entries = model.listed.filter {
                 pill == .shared || ($0.file == nil && (searching || !FileTree.isNote($0)))
             }
             let hasFiles = EntryFilter.offered(entries)
@@ -465,7 +465,7 @@ struct VaultList: View {
                     }
                     Spacer(minLength: 8)
                     if e.retiredAt != 0 { DecoyLabel(text: EntryList.retiredTag(e.retiredAt), spoken: EntryList.retiredTag(e.retiredAt), color: Palette.onSurfaceVariant) }
-                    if e.passkey != nil {
+                    if e.passkey != nil || model.folded.of[e.id] != nil {
                         Image(systemName: "person.badge.key.fill").foregroundStyle(.secondary)
                             .accessibilityLabel("Passkey")
                     }
@@ -977,6 +977,8 @@ struct EntryDetail: View {
     @Binding var path: [String]
     @State private var editing = false
     @State private var confirmDelete = false
+    /// The passkey entry "Remove passkey" asks about.
+    @State private var removing: Entry?
 
     var body: some View {
         Form { Group {
@@ -998,6 +1000,19 @@ struct EntryDetail: View {
                     Label("Passkey", systemImage: "person.badge.key.fill")
                 } footer: {
                     Text("When \(pk.rpId) asks for a passkey, choose Vulti and confirm it is you. Works while locked, on each device that has synced it.")
+                }
+            }
+            // A passkey for this login, kept as its own entry and shown here (`passkeyFolds`).
+            ForEach(model.folded.of[entry.id] ?? [], id: \.id) { p in
+                if let pk = p.passkey {
+                    Section {
+                        LabeledContent("Passkey stored", value: pk.rpId)
+                        Button("Remove passkey", role: .destructive) { removing = p }.vultiDestructive()
+                    } header: {
+                        Label("Passkey", systemImage: "person.badge.key.fill")
+                    } footer: {
+                        Text("When \(pk.rpId) asks for a passkey, choose Vulti and confirm it is you. Works while locked, on each device that has synced it.")
+                    }
                 }
             }
             if !(entry.username.isEmpty && entry.password.isEmpty) && !(entry.passkey != nil && entry.password.isEmpty) {
@@ -1068,6 +1083,17 @@ struct EntryDetail: View {
                 model.delete(entry)
                 if !path.isEmpty { path.removeLast() }
             }
+        } message: {
+            if model.folded.of[entry.id] != nil { Text("Its passkey stays in the vault as its own entry.") }
+        }
+        .confirmationDialog("Remove the passkey?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+                            titleVisibility: .visible) {
+            Button("Remove passkey", role: .destructive) {
+                if let p = removing { model.delete(p) }
+                removing = nil
+            }
+        } message: {
+            Text("You can no longer sign in to \(removing?.passkey?.rpId ?? entry.host) with it. The password stays.")
         }
     }
 }
@@ -2364,7 +2390,7 @@ struct SitePage: View {
     let site: String
 
     /// Those in Recent first, newest first, then the rest by username.
-    private var logins: [Entry] { EntryList.siteLogins(model.contents.entries, site: site, used: model.recentUsed) }
+    private var logins: [Entry] { EntryList.siteLogins(model.listed, site: site, used: model.recentUsed) }
 
     private var title: String { logins.first.map { Sites.shown($0.host) } ?? site }
 
@@ -2451,7 +2477,7 @@ struct SitePage: View {
                     Text(detail(e)).font(.caption).foregroundStyle(Palette.onSurfaceVariant).lineLimit(1)
                 }
                 Spacer(minLength: 8)
-                if e.passkey != nil {
+                if e.passkey != nil || model.folded.of[e.id] != nil {
                     Image(systemName: "person.badge.key.fill").foregroundStyle(.secondary).accessibilityLabel("Passkey")
                 }
                 if e.totp != nil {

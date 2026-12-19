@@ -197,7 +197,7 @@ fun VultiApp(
                     else if (e?.item != null) ItemDetail(e, e.id in state.decoyIds, state.openDialog == "delete", a, state.usedBefore[e.id] ?: 0L,
                         photos = presentPhotos(e, state.entries), shared = shared, shareAll = byKind)
                     else EntryDetail(e, e?.let { it.id in state.decoyIds }, state.openDialog == "delete", a,
-                        shared = shared, shareAll = byKind,
+                        shared = shared, shareAll = byKind, stored = e?.let { state.passkeys.of[it.id] } ?: emptyList(),
                         decoyFixed = state.decoyRetired && e != null && e.retiredAt != 0uL,
                         health = e?.let { x -> state.health?.logins?.firstOrNull { it.id == x.id } },
                         usedBefore = e?.let { state.usedBefore[it.id] } ?: 0L)

@@ -308,6 +308,70 @@ pub fn identities(entries: &[Entry]) -> Vec<Identity> {
     out
 }
 
+/// A passkey's own entry shown with the login it belongs to: the apps list
+/// the login once, with "Passkey stored", and leave the passkey's entry out.
+/// Nothing is stored differently: the two entries stay two in the vault.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fold {
+    /// The id of the passkey's own entry.
+    pub passkey: String,
+    /// The id of the login it is shown with.
+    pub login: String,
+}
+
+/// Which passkey entries are shown with which login ([`Fold`]), in order of
+/// the passkey entry's id.
+///
+/// A passkey's own entry (live, no password, no code, not an item or a
+/// file) goes with a live login that has a password and no passkey of its
+/// own, the same username (letter case aside) and the same site as the
+/// passkey's rpId (its registrable domain). With several such logins: the
+/// one whose host is the rpId itself, then the oldest, then the lowest id.
+/// A passkey with no user name, or with no such login, stays its own entry.
+pub fn folds(entries: &[Entry]) -> Vec<Fold> {
+    use crate::quick::normalize_host;
+    let logins: Vec<(&Entry, String)> = entries
+        .iter()
+        .filter(|e| {
+            e.is_live()
+                && e.passkey.is_none()
+                && e.item.is_none()
+                && e.file.is_none()
+                && !e.password.is_empty()
+                && !e.username.is_empty()
+        })
+        .filter_map(|e| normalize_host(&e.host).ok().map(|site| (e, site)))
+        .collect();
+    let mut out: Vec<Fold> = entries
+        .iter()
+        .filter(|e| {
+            e.is_live()
+                && e.password.is_empty()
+                && e.totp.is_none()
+                && e.item.is_none()
+                && e.file.is_none()
+                && !e.username.is_empty()
+        })
+        .filter_map(|e| {
+            let pk = e.passkey.as_ref()?;
+            let site = normalize_host(&pk.rp_id).ok()?;
+            let login = logins
+                .iter()
+                .filter(|(l, s)| *s == site && l.username.eq_ignore_ascii_case(&e.username))
+                .min_by_key(|(l, _)| {
+                    let exact = l.host.trim().eq_ignore_ascii_case(&pk.rp_id);
+                    (!exact, l.created_at, &l.id)
+                })?;
+            Some(Fold {
+                passkey: e.id.clone(),
+                login: login.0.id.clone(),
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| a.passkey.cmp(&b.passkey));
+    out
+}
+
 /// The client data JSON a platform must build itself when it is not handed
 /// a hash (Android for native apps). `kind` is `webauthn.create` or
 /// `webauthn.get`; `origin` is the verified origin

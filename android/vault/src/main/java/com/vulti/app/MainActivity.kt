@@ -289,6 +289,7 @@ class MainActivity : FragmentActivity(), Ui {
             usedBefore = controller.usedBefore(),
             decoyOnly = controller.decoyOnly,
             sharedIds = controller.sharedIds(),
+            passkeys = controller.passkeyFolds(),
             sharedOnly = controller.sharedOnly,
             withMeOnly = controller.withMeOnly,
             sharedSites = controller.sharedSites,

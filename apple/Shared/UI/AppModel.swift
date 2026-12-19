@@ -153,6 +153,7 @@ final class AppModel: ObservableObject {
         didSet {
             idSets = (shared: Set(ShareOps.logins(contents).map(\.id)), decoy: Set(contents.decoy?.shown ?? []))
             shareable = shareableKinds(entries: contents.entries)
+            folded = Self.fold(contents.entries)
             contentsVersion &+= 1
         }
     }
@@ -163,6 +164,20 @@ final class AppModel: ObservableObject {
     /// Entry id -> its kind, for every entry of `contents` that can be
     /// shared (`shareableKinds`); one that is absent gets no Share control.
     private(set) var shareable: [String: String] = [:]
+    /// Passkeys shown with their login (`passkeyFolds`): the ids of the
+    /// passkey entries the lists leave out, and each login's passkey entries.
+    private(set) var folded: (hidden: Set<String>, of: [String: [Entry]]) = ([], [:])
+    /// The entries the lists show: all but a passkey shown with its login.
+    var listed: [Entry] { folded.hidden.isEmpty ? contents.entries : contents.entries.filter { !folded.hidden.contains($0.id) } }
+    private static func fold(_ entries: [Entry]) -> (hidden: Set<String>, of: [String: [Entry]]) {
+        // Most vaults hold no passkey: nothing to ask the core then.
+        guard entries.contains(where: { $0.passkey != nil && !$0.deleted }) else { return ([], [:]) }
+        let folds = passkeyFolds(entries: entries)
+        let byId = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var of: [String: [Entry]] = [:]
+        for f in folds { if let e = byId[f.passkey] { of[f.login, default: []].append(e) } }
+        return (Set(folds.map(\.passkey)), of)
+    }
     /// Blob ids of files that have not reached this device yet.
     @Published private(set) var missingBlobs: Set<String> = []
     /// A quick-store rebuild has been running for over a second: the first

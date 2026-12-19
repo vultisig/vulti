@@ -1439,6 +1439,26 @@ one; otherwise `clientDataJSON` is built for the verified origin. The vault
 list marks a passkey's entry "Passkey"; its detail has no Edit and no
 Shared switch.
 
+**Shown with its login** (`passkey::folds`, the FFI's `passkey_folds`;
+the engine's `PasskeyFolds`, Apple's `AppModel.folded`). The vault keeps a
+passkey as its own entry, and nothing above changes. The apps show it with
+the login it belongs to, as one entry: the passkey's entry (live, no
+password, no code) goes with a live login that has a password, no passkey
+of its own, the same username (letter case aside) and the same site as the
+rpId (its registrable domain); of several, the login on the rpId itself,
+then the oldest, then the lowest id. The passkey's entry is then left out
+of the lists and the site pages; the login's row has the passkey mark and
+its detail says "Passkey stored" with the rpId and **Remove passkey**
+(asks first; deletes the passkey's entry, the password stays). The fold is
+worked out from the entries at every change and stored nowhere, so it
+needs no migration and cannot lose a passkey to a concurrent edit of the
+login. A passkey with no such login (none yet, another username, the login
+retired or deleted) is its own entry as before; deleting the login says
+"Its passkey stays in the vault as its own entry". Tests:
+`tests/passkeys.rs` `a_passkey_is_shown_with_its_login`, the desktop's
+`LongListTest.aPasskeyIsShownWithItsLogin`. The app screens are not run on
+a device. **[unverified]**
+
 The browser extension does not handle passkeys, passkeys are not shared
 (share packages leave them out), and Credential Exchange import skips
 them. Not tried against a real site on a device. **[unverified]**

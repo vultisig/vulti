@@ -611,6 +611,11 @@ data class UiState(
     /** Ids of what members get now (the row's "shared" pill, the detail's switch, the `shared` segment). */
     val sharedIds: Set<String> = emptySet(),
     /**
+     * Passkeys shown with their login (SPEC.md 6.13): a passkey's own entry is left out of
+     * the lists, its login's row says "Passkey" and its detail "Passkey stored", with Remove passkey.
+     */
+    val passkeys: com.vulti.engine.PasskeyFolds = com.vulti.engine.PasskeyFolds.NONE,
+    /**
      * The Sharing pane's kinds, switches and counts, and which entries can
      * be shared at all (`shareableKinds`). While an entry's kind is switched
      * on it is shared anyway and its own controls are disabled.

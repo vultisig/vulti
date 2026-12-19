@@ -44,6 +44,27 @@ class LongListTest {
 
     private fun byName(vararg e: Entry) = visibleEntries(e.toList(), "", Sort.NAME)
 
+    /** A passkey's own entry is shown with its login: one row, and the login knows its passkey. */
+    @Test fun aPasskeyIsShownWithItsLogin() {
+        val pk = uniffi.vulti_ffi.passkeyCreate("example.com", "u1".toByteArray(), "alex", "", 1u)
+        val passkey = login("pk", "example.com", "alex").copy(password = "", passkey = pk)
+        val own = login("own", "other.example", "sam").copy(password = "",
+            passkey = uniffi.vulti_ffi.passkeyCreate("other.example", "u2".toByteArray(), "sam", "", 1u))
+        val mine = login("a", "login.example.com", "alex")
+        val all = listOf(passkey, own, mine, login("b", "example.com", "sam"))
+        val folds = com.vulti.engine.PasskeyFolds.of(all)
+        // The list: the login once; a passkey with no login stays its own entry.
+        assertEquals(listOf("a", "b", "own"), folds.listed.map { it.id }.sorted())
+        assertEquals(mapOf("a" to listOf("pk")), folds.of.mapValues { e -> e.value.map { it.id } })
+        assertEquals(listOf("a", "b"), siteLogins(folds.listed, "example.com").map { it.id })
+        // Removed (deleted): the login alone. Without the login: its own entry again.
+        assertTrue(com.vulti.engine.PasskeyFolds.of(listOf(passkey.copy(deleted = true), mine)).of.isEmpty())
+        assertEquals(listOf("pk"), com.vulti.engine.PasskeyFolds.of(listOf(passkey, mine.copy(deleted = true))).listed.filter { !it.deleted }.map { it.id })
+        // No passkey at all: the same list, untouched.
+        val plain = listOf(mine)
+        assertTrue(com.vulti.engine.PasskeyFolds.of(plain).listed === plain)
+    }
+
     private fun filed(id: String, label: String, folder: String) =
         file(id, label).let { it.copy(file = it.file!!.copy(folder = folder)) }
 

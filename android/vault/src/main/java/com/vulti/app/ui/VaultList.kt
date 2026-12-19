@@ -118,7 +118,8 @@ internal const val DECOY_GET_LINE = "Hold Get while locked to find only what the
 
 @Composable
 internal fun VaultList(state: UiState, a: Actions) {
-    val all = state.entries
+    // All but a passkey shown with its login (PasskeyFolds).
+    val all = state.passkeys.listed
     val only = when {
         state.decoyOnly -> state.decoyIds
         state.sharedOnly -> state.sharedIds
@@ -218,8 +219,8 @@ internal fun VaultList(state: UiState, a: Actions) {
                   var foldedLabels by rememberSaveable { mutableStateOf("") }
                   // What the rows read, as one value: a row recomposes only when its own entry or these change.
                   val menuFirst = if (state.openDialog == "row") flat.firstOrNull()?.id else null
-                  val rows = remember(state.decoyIds, state.sharedIds, state.sharing, state.decoyRetired, menuFirst) {
-                      RowContext(state.decoyIds, state.sharedIds, state.sharing, state.decoyRetired, menuFirst)
+                  val rows = remember(state.decoyIds, state.sharedIds, state.sharing, state.decoyRetired, menuFirst, state.passkeys) {
+                      RowContext(state.decoyIds, state.sharedIds, state.sharing, state.decoyRetired, menuFirst, state.passkeys.of.keys)
                   }
                   LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
                     if (state.pending.isNotEmpty()) item(key = "pending") { PendingBanner(state.pending.size, a) }
@@ -331,13 +332,13 @@ private fun VaultRow(e: Entry, rows: RowContext, a: Actions, recent: Boolean = f
         onToggle = { on -> a.setInDecoy(e.id, on) },
         shared = if (rows.sharing.canShare(e.id)) e.id in rows.sharedIds else null, shareAll = rows.sharing.byKind(e.id),
         onShare = { on -> a.setShared(e.id, on) }, recent = recent,
-        decoyFixed = rows.decoyRetired && e.retiredAt != 0uL) { a.openDetail(e.id) }
+        decoyFixed = rows.decoyRetired && e.retiredAt != 0uL, passkey = e.id in rows.withPasskey) { a.openDetail(e.id) }
 }
 
 /** What every row of the list reads besides its entry; [menuFirst]: the row whose menu the demo opens. */
 @androidx.compose.runtime.Immutable
 private class RowContext(val decoyIds: Set<String>, val sharedIds: Set<String>, val sharing: com.vulti.engine.Sharing.View,
-                         val decoyRetired: Boolean, val menuFirst: String?)
+                         val decoyRetired: Boolean, val menuFirst: String?, val withPasskey: Set<String> = emptySet())
 
 /**
  * The filter pill at the top of the list: `<vault name as typed>` shows
@@ -679,8 +680,8 @@ internal fun FileIcon() {
 @Composable
 private fun EntryRow(e: Entry, inDecoy: Boolean?, menuOpen: Boolean, onToggle: (Boolean) -> Unit,
                      shared: Boolean? = null, shareAll: Boolean = false, onShare: (Boolean) -> Unit = {}, recent: Boolean = false,
-                     decoyFixed: Boolean = false, onClick: () -> Unit) {
-    val line = loginLine(e)
+                     decoyFixed: Boolean = false, passkey: Boolean = false, onClick: () -> Unit) {
+    val line = loginLine(e, passkey)
     val f = e.file
     if (f != null) {
         // The label, and under it the type and size: "PDF · 1.2 MB"; a long press for Share / Stop sharing.
@@ -769,9 +770,9 @@ private fun EntryRow(e: Entry, inDecoy: Boolean?, menuOpen: Boolean, onToggle: (
     }
 }
 
-/** Under a site in the list: its username, and "Passkey" for a passkey's own entry. */
-internal fun loginLine(e: Entry): String? = when {
-    e.passkey != null -> listOf(e.username, "Passkey").filter { it.isNotEmpty() }.joinToString(" · ")
+/** Under a site in the list: its username, and "Passkey" for a passkey's own entry or a login shown with one ([passkey]). */
+internal fun loginLine(e: Entry, passkey: Boolean = false): String? = when {
+    e.passkey != null || passkey -> listOf(e.username, "Passkey").filter { it.isNotEmpty() }.joinToString(" · ")
     e.username.isEmpty() -> null
     else -> e.username
 }

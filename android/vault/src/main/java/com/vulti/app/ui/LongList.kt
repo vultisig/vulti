@@ -157,7 +157,7 @@ private fun LetterTiles(sections: List<ListSection>) {
 /** A site row's page: its logins, recently used first then by username, with their shared and decoy labels; each opens its own detail. */
 @Composable
 internal fun SitePage(host: String, state: UiState, a: Actions) {
-    val logins = remember(state.entries, host, state.recent) { siteLogins(state.entries, host, state.recent) }
+    val logins = remember(state.passkeys, host, state.recent) { siteLogins(state.passkeys.listed, host, state.recent) }
     Scaffold(topBar = { TopAppBar(title = { Text(logins.firstOrNull()?.host?.let(::shownSite) ?: host) }, navigationIcon = { BackArrow(a) }) }) { padding ->
         if (logins.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
@@ -215,7 +215,7 @@ internal fun SitePage(host: String, state: UiState, a: Actions) {
                             Text(siteAccountDetail(e, title), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        if (e.passkey != null) Icon(Icons.Key, contentDescription = "Passkey", tint = c.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp).size(18.dp))
+                        if (e.passkey != null || e.id in state.passkeys.of) Icon(Icons.Key, contentDescription = "Passkey", tint = c.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp).size(18.dp))
                         if (shared || inDecoy) Row(Modifier.padding(start = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             if (shared) SharedLabel()
                             if (inDecoy) DecoyLabel()

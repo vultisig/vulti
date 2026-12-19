@@ -5,7 +5,7 @@ mod common;
 
 use common::{cred, setup, Counting};
 use p256::ecdsa::{signature::Verifier, Signature, VerifyingKey};
-use vulti_core::passkey::{identities, Passkey};
+use vulti_core::passkey::{folds, identities, Fold, Passkey};
 use vulti_core::quick::{QuickStore, SoftwareDeviceKey};
 use vulti_core::rng::OsRng;
 use vulti_core::sync::VaultLog;
@@ -269,4 +269,66 @@ fn only_quick_live_passkeys_are_listed_with_the_system_and_never_their_keys() {
     assert_eq!(ids[0].credential_id, b.credential_id);
     assert_eq!(ids[0].user_name, "amy");
     assert_eq!(ids[1].user_handle, a.user_handle);
+}
+
+/// A passkey's own entry is shown with the login for the same site and
+/// username; without one, or once that login is retired, it stays its own.
+#[test]
+fn a_passkey_is_shown_with_its_login() {
+    let fold = |pk: &str, login: &str| Fold {
+        passkey: pk.into(),
+        login: login.into(),
+    };
+    let pk = passkey_entry("pk", new_key("example.com", "Alex@Example.com"));
+    let other = passkey_entry("pk2", new_key("example.com", "sam"));
+    let sub = login(
+        "b-sub",
+        "login.example.com",
+        "alex@example.com",
+        "fake-password-1",
+    );
+    let exact = Entry {
+        created_at: 99,
+        ..login(
+            "z-exact",
+            "example.com",
+            "alex@example.com",
+            "fake-password-2",
+        )
+    };
+    let elsewhere = login(
+        "a-else",
+        "example.org",
+        "alex@example.com",
+        "fake-password-3",
+    );
+
+    // The same site and username, letter case aside; another site or user is not it.
+    let all = vec![pk.clone(), other.clone(), sub.clone(), elsewhere.clone()];
+    assert_eq!(folds(&all), vec![fold("pk", "b-sub")]);
+    // The login on the rpId itself comes before an older one on a subdomain.
+    let all = vec![pk.clone(), sub.clone(), exact.clone()];
+    assert_eq!(folds(&all), vec![fold("pk", "z-exact")]);
+    // No login: its own entry. Nor with a retired or deleted login.
+    assert!(folds(&[pk.clone(), elsewhere]).is_empty());
+    let retired = Entry {
+        retired_at: 5,
+        ..exact.clone()
+    };
+    let deleted = Entry {
+        deleted: true,
+        ..sub.clone()
+    };
+    assert!(folds(&[pk.clone(), retired, deleted]).is_empty());
+    // A login that holds a passkey itself takes no other; a deleted passkey is none.
+    let holds = Entry {
+        passkey: Some(new_key("example.com", "alex@example.com")),
+        ..exact.clone()
+    };
+    assert!(folds(&[pk.clone(), holds]).is_empty());
+    let gone = Entry {
+        deleted: true,
+        ..pk
+    };
+    assert!(folds(&[gone, exact]).is_empty());
 }
