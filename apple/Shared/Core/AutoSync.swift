@@ -892,6 +892,7 @@ final class KeptSession: @unchecked Sendable {
     func shown(as name: String) {
         guard !name.isEmpty, isOpen else { return }
         lock.withLock { shownName = name }
+        Connections.shared.learn(channel.session.peerIdentity(), name: name)
         Connections.shared.set(self, name: name, way: channel.conn.stream.routeName)
         if !isOpen { Connections.shared.remove(self) }
     }
@@ -1971,14 +1972,17 @@ final class AutoSyncGuest: @unchecked Sendable {
 
     /// The same over tailcat: dials the sync port at `address`
     /// (docs/APP-PROTOCOL.md "Over tailcat", "Automatic sync").
+    /// `report`: what became of the try, for the Inbox (`Connections.Attempt`): nothing said means it
+    /// failed part way.
     @discardableResult
-    func connect(tailcat address: String, node: TailcatNode) async -> UInt64? {
+    func connect(tailcat address: String, node: TailcatNode,
+                 report: (@Sendable (Connections.Attempt) -> Void)? = nil) async -> UInt64? {
         guard context() != nil else { return Self.retryShort }
-        guard let conn = try? await node.dial(address, port: Tailcat.syncPort) else { return Self.retryShort }
-        return await run(conn)
+        guard let conn = try? await node.dial(address, port: Tailcat.syncPort) else { report?(.noAnswer); return Self.retryShort }
+        return await run(conn, report: report)
     }
 
-    private func run(_ conn: FramedConnection) async -> UInt64? {
+    private func run(_ conn: FramedConnection, report: (@Sendable (Connections.Attempt) -> Void)? = nil) async -> UInt64? {
         guard let ctx = context() else { conn.close(); return Self.retryShort }
         do {
             try await conn.start()
@@ -1992,6 +1996,7 @@ final class AutoSyncGuest: @unchecked Sendable {
             guard offer.t == "offer", let qr = offer["qr"] as? String,
                   let info = try? readOffer(qr: qr), info.purpose == .sync else {
                 Log.net("auto: not an automatic-sync offer")
+                report?(.refused)
                 conn.close()
                 return nil
             }
@@ -2004,6 +2009,7 @@ final class AutoSyncGuest: @unchecked Sendable {
             let pinned: [Data] = ownPeers + memberPeers.filter { p in !ownPeers.contains(where: { Pin.same($0, p) }) }
             guard !pinned.isEmpty, pinned.contains(where: { Pin.same($0, info.identity) }) else {
                 Log.net("auto: not one of this device's hosts")
+                report?(.refused)
                 conn.close()
                 return nil
             }
@@ -2013,12 +2019,15 @@ final class AutoSyncGuest: @unchecked Sendable {
             let reply = try await withTimeout(15) { try await conn.receive() }
             guard reply.t == "finish" else {
                 Log.net("auto: host refused: \(reply["reason"] as? String ?? reply.t)")
+                report?(.refused)
                 conn.close()
                 return Self.retryRefused
             }
             let ch = SecureChannel(conn: conn, session: try responder.complete(finishMessage: try reply.bytes("finish")),
                                    peerName: "auto", raw: Wire.readsRaw(reply), packs: Wire.readsPacked(reply))
             let host = ch.session.peerIdentity()
+            // The session is open: if it is gone when the dialer looks, it ended.
+            report?(.ended)
             // Already in a session with that device by the other way: one per pair.
             if isConnected(to: host) { ch.close(); return Self.recheck }
             if let own, let hostId = own.roster.id(of: host), hostId != own.device {
@@ -2456,33 +2465,55 @@ final class AutoSyncDialer: @unchecked Sendable {
 
     func stop() {
         lock.withLock { loop?.cancel(); loop = nil }
+        // Nothing is tried any more: nothing to say of tries.
+        Connections.shared.keepAttempts([])
     }
 
     /// One round: a dial for each device with an address and no session.
+    /// What becomes of each is told to `Connections`, for the Inbox.
     func round() {
         guard !node.disabled else { return }
+        var tried: Set<Int> = []
         if let r = main.mainRoster() {
-            for (id, tc) in r.tcs.sorted(by: { $0.key < $1.key }) {
-                guard let identity = r.roster[id], id != r.device, !connected(id), !guest.isConnected(to: identity) else { continue }
-                dial(Int(id), tc)
+            for (id, identity) in r.roster.sorted(by: { $0.key < $1.key }) where id != r.device {
+                let key = Int(id)
+                tried.insert(key)
+                if connected(id) || guest.isConnected(to: identity) { Connections.shared.settled(key); continue }
+                guard let tc = r.tcs[id] else { Connections.shared.attempt(key, identity: identity, .noAddress); continue }
+                dial(key, tc, identity) { [connected] in connected(id) }
             }
         }
         if let m = main.member.membership() {
             for (id, tc) in m.tcs.sorted(by: { $0.key < $1.key }) {
-                guard let identity = m.roster[id], !guest.isConnected(to: identity) else { continue }
-                dial(Self.memberKeys + Int(id), tc)
+                guard let identity = m.roster[id] else { continue }
+                let key = Self.memberKeys + Int(id)
+                tried.insert(key)
+                if guest.isConnected(to: identity) { Connections.shared.settled(key); continue }
+                dial(key, tc, identity) { false }
             }
+        }
+        Connections.shared.keepAttempts(tried)
+    }
+
+    private func dial(_ key: Int, _ tc: String, _ identity: Data, linked: @escaping @Sendable () -> Bool) {
+        let claimed: Bool = lock.withLock { dialing.insert(key).inserted }
+        guard claimed else { return }
+        Connections.shared.attempt(key, identity: identity, .trying)
+        Task.detached { [weak self] in
+            guard let self else { return }
+            let said = Said()
+            await self.guest.connect(tailcat: tc, node: self.node) { said.set($0) }
+            _ = self.lock.withLock { self.dialing.remove(key) }
+            if linked() || self.guest.isConnected(to: identity) { Connections.shared.settled(key) }
+            else { Connections.shared.attempt(key, identity: identity, said.value ?? .failed) }
         }
     }
 
-    private func dial(_ key: Int, _ tc: String) {
-        let claimed: Bool = lock.withLock { dialing.insert(key).inserted }
-        guard claimed else { return }
-        Task.detached { [weak self] in
-            guard let self else { return }
-            await self.guest.connect(tailcat: tc, node: self.node)
-            _ = self.lock.withLock { self.dialing.remove(key) }
-        }
+    private final class Said: @unchecked Sendable {
+        private let lock = NSLock()
+        private var v: Connections.Attempt?
+        var value: Connections.Attempt? { lock.withLock { v } }
+        func set(_ a: Connections.Attempt) { lock.withLock { v = a } }
     }
 }
 

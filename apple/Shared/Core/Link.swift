@@ -125,7 +125,10 @@ final class Link: @unchecked Sendable {
         onEnd = end
         let open = !ended
         lock.unlock()
-        if open { Connections.shared.set(self, name: peerName, way: channel.conn.stream.routeName) }
+        if open {
+            Connections.shared.learn(channel.session.peerIdentity(), name: peerName)
+            Connections.shared.set(self, name: peerName, way: channel.conn.stream.routeName)
+        }
         let reader = Task.detached { [weak self] in
             guard let self else { return }
             await self.readLoop()

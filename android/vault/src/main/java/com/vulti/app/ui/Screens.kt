@@ -178,7 +178,7 @@ fun VultiApp(
                     state.hasOwnVault, state.sharedUpdatedMs, state.unsynced, state.noVault, state.getting, state.news)
                 is Screen.CodeAsk -> CodeAskScreen(s, a)
                 is Screen.MemberAsk -> MemberAskScreen(s, a)
-                is Screen.Inbox -> InboxScreen(s.arrived, s.waiting, state.connections, state.sharedBy, s.locked, state.syncedAtMs, a)
+                is Screen.Inbox -> InboxScreen(s.arrived, s.waiting, state.connections, state.connectionsWaiting, state.inboxRefs, state.sharedBy, s.locked, state.syncedAtMs, a)
                 is Screen.AddLocked -> EntryForm(s, null, locked = true, s.site, s.username, s.password, a, scanTotp,
                     // Add on a device with its own vault and shared logins: where to save it.
                     saveToChoice = if (!s.edit && state.hasOwnVault) state.sharedBy else null)

@@ -39,8 +39,20 @@ struct InboxSheet: View {
     let list: InboxList
     @Environment(\.dismiss) private var dismiss
 
-    private var own: [UnsyncedChange] { list.waiting.changes.filter { !$0.shared } }
-    private var shared: [UnsyncedChange] { list.waiting.changes.filter(\.shared) }
+    /// The rows still waiting: one whose save has reached the vault since the list was opened goes.
+    private var stillWaiting: [UnsyncedChange] {
+        guard let refs = model.inboxRefs else { return list.waiting.changes }
+        return list.waiting.changes.filter { $0.ref.isEmpty || refs.contains($0.ref) }
+    }
+    /// Waiting saves with no row: past what one look opens, or saved since.
+    private var moreWaiting: Int {
+        guard let refs = model.inboxRefs else { return list.waiting.more }
+        return refs.subtracting(list.waiting.changes.map(\.ref)).count
+    }
+    /// Notes from the other devices with no row: past what one look opens, or come since.
+    private var moreArrived: Int { list.arrived.more + max(0, model.newsNotes - model.inboxNewsAtOpen) }
+    private var own: [UnsyncedChange] { stillWaiting.filter { !$0.shared } }
+    private var shared: [UnsyncedChange] { stillWaiting.filter(\.shared) }
     private var locked: Bool { model.screen == .locked }
 
     var body: some View {
@@ -76,17 +88,17 @@ struct InboxSheet: View {
     /// What the other devices changed or used since this one last had the vault.
     @ViewBuilder private var arrived: some View {
         let a = list.arrived
-        if a.changes.isEmpty && a.used.isEmpty && a.more == 0 {
-            note(locked ? "Nothing new from your other devices." : "Everything from your other devices is in your vault.")
+        if a.changes.isEmpty && a.used.isEmpty && moreArrived == 0 {
+            note("Nothing new.")
         } else {
             if !a.changes.isEmpty { card(a.changes, quiet: true) }
-            if a.more > 0 { Hint(a.changes.isEmpty ? SharedContainer.newsLabel(a.more) : "and \(a.more) more") }
+            if moreArrived > 0 { Hint(a.changes.isEmpty ? SharedContainer.newsLabel(moreArrived) : "and \(moreArrived) more") }
             if !a.used.isEmpty {
                 Text("Used there").font(.footnote.weight(.semibold)).foregroundStyle(Palette.onSurfaceVariant)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 6)
                 card(a.used, quiet: true)
             }
-            lines(["These are in your vault on the other devices.", "Unlock to have them here."])
+            lines(["Already in your vault. Unlock to have them here."])
         }
     }
 
@@ -94,19 +106,19 @@ struct InboxSheet: View {
 
     /// Saves made while locked, here or carried for another device, not in the vault yet.
     @ViewBuilder private var waiting: some View {
-        if own.isEmpty && shared.isEmpty {
-            note("Nothing waiting. Saves made while locked wait here until they are in your vault.")
+        if own.isEmpty && shared.isEmpty && moreWaiting == 0 {
+            note("Nothing waiting.")
         }
         if !own.isEmpty {
             card(own, quiet: false)
-            lines(UnsyncedText.own(model.isMac ? "Mac" : "phone", carried: own.filter(\.carried).count, of: own.count))
+            lines([UnsyncedText.brief(carried: own.filter(\.carried).count, of: own.count)])
         }
         if !shared.isEmpty {
             card(shared, quiet: false)
-            lines(UnsyncedText.shared(from: model.membership?.from ?? "their owner", folder: model.isMac))
+            lines([UnsyncedText.brief(from: model.membership?.from ?? "their owner", folder: model.isMac)])
         }
-        if list.waiting.more > 0 { Hint("and \(list.waiting.more) more") }
-        if locked, !own.isEmpty || !list.arrived.changes.isEmpty || list.arrived.more > 0 {
+        if moreWaiting > 0 { Hint(own.isEmpty && shared.isEmpty ? UnsyncedChange.label(moreWaiting) : "and \(moreWaiting) more") }
+        if locked, !own.isEmpty || !list.arrived.changes.isEmpty || moreArrived > 0 {
             HStack(spacing: 12) {
                 Button("Unlock") { leave { model.askUnlock() } }.buttonStyle(WordStyle())
                 Button { leave { model.scan() } } label: { Label("Scan", systemImage: "qrcode.viewfinder") }
@@ -120,20 +132,26 @@ struct InboxSheet: View {
 
     // MARK: Connection
 
-    /// Who a session is open with right now, and which way it goes.
+    /// Who a session is open with right now and which way it goes; then the
+    /// devices this one keeps trying, and what became of the last try.
     @ViewBuilder private var connection: some View {
         let peers = model.connections
-        if peers.isEmpty {
-            note("Not connected to another device.")
+        let waiting = model.connectionsWaiting
+        let rows: [(name: String, on: Bool, text: String)] =
+            peers.map { ($0.name, true, "Connected (\($0.way))") }
+            + waiting.map { (model.deviceName($0), false, Self.said($0)) }
+        if rows.isEmpty {
+            note("Not connected.")
         } else {
             VStack(spacing: 0) {
-                ForEach(Array(peers.enumerated()), id: \.offset) { i, p in
+                ForEach(Array(rows.enumerated()), id: \.offset) { i, r in
                     if i > 0 { Divider().overlay(Palette.outlineVariant).padding(.horizontal, 16) }
                     HStack(spacing: 12) {
-                        Image(systemName: "circle.fill").font(.system(size: 8)).foregroundStyle(Palette.primary)
-                        Text(p.name).font(.headline).foregroundStyle(Palette.onSurface).lineLimit(1)
+                        Image(systemName: "circle.fill").font(.system(size: 8))
+                            .foregroundStyle(r.on ? Palette.primary : Palette.outlineVariant)
+                        Text(r.name).font(.headline).foregroundStyle(Palette.onSurface).lineLimit(1)
                         Spacer(minLength: 8)
-                        Text("Connected (\(p.way))").font(.callout).foregroundStyle(Palette.onSurfaceVariant)
+                        Text(r.text).font(.callout).foregroundStyle(Palette.onSurfaceVariant)
                     }
                     .padding(.horizontal, 16).padding(.vertical, 12)
                     .accessibilityElement(children: .combine)
@@ -142,7 +160,28 @@ struct InboxSheet: View {
             .background(Palette.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 16))
         }
         lines([model.lockedSync.map { "Last synced \($0.formatted(date: .omitted, time: .shortened))." },
-               peers.isEmpty ? "Devices connect when Vulti is open on both." : nil].compactMap { $0 })
+               Self.hint(waiting, connected: !peers.isEmpty)].compactMap { $0 })
+    }
+
+    /// What became of the last try to reach a device, with when.
+    static func said(_ w: Connections.Waiting) -> String {
+        let at = w.at.formatted(date: .omitted, time: .shortened)
+        switch w.attempt {
+        case .trying: return "Connecting…"
+        case .noAnswer: return "No answer, \(at)"
+        case .refused: return "Refused, \(at)"
+        case .failed: return "Failed, \(at)"
+        case .ended: return "Disconnected, \(at)"
+        case .noAddress: return "No address yet"
+        }
+    }
+
+    /// One line on what to do about the rows that are not connected: the likeliest cause first.
+    static func hint(_ waiting: [Connections.Waiting], connected: Bool) -> String? {
+        if waiting.contains(where: { $0.attempt == .noAnswer || $0.attempt == .ended }) { return "Open Vulti on the other device." }
+        if waiting.contains(where: { $0.attempt == .noAddress }) { return "Unlock with it once, on the same Wi-Fi." }
+        if waiting.contains(where: { $0.attempt == .refused || $0.attempt == .failed }) { return "Tries again every minute." }
+        return waiting.isEmpty && !connected ? "Open Vulti on both devices." : nil
     }
 
     // MARK: pieces

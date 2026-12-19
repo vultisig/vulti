@@ -175,9 +175,17 @@ enum TailcatTest {
                             tailcat: nodeB.address)
         }, events: { lockedEvents.add($0) })
         let lockedDialer = AutoSyncDialer(node: nodeB, guest: lockedGuest, main: p.store.main)
+        // The Inbox says why a device is not connected: an address nobody answers at first.
+        p.store.main.rememberTailcat(other, for: 1)
+        lockedDialer.round()
+        check(await eventually(20) { Connections.shared.waiting.first { $0.key == 1 }?.attempt == .noAnswer },
+              "a dial nobody answers is told for the Inbox: \(Connections.shared.waiting.map { "\($0.key) \($0.attempt.rawValue)" })")
+        p.store.main.rememberTailcat(addrA, for: 1)
         lockedDialer.round()
         check(await eventually(30) { lockedEvents.count(.synced) >= 1 && lockedGuest.openSessions == 1 },
               "the locked phone dials the Mac and gets its device package (or device_same)")
+        check(await eventually { !Connections.shared.waiting.contains { $0.key == 1 } },
+              "connected: nothing more is said of tries (\(Connections.shared.waiting.map { "\($0.key) \($0.attempt.rawValue)" }))")
         check(lockedEvents.count(.route("relay")) + lockedEvents.count(.route("direct")) >= 1 && lockedEvents.count(.route("local")) == 0,
               "and how it went is told for the locked screen's \"Synced\" line: direct or relay, never local")
         check(await eventually { autoHost.hasSession(with: 2) }, "the host has the device session")

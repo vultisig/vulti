@@ -459,6 +459,10 @@ class AutoSync(
         @Volatile var ours = false
         /** A retry is already set. */
         @Volatile var retried = false
+        /** The host would not open a session. */
+        @Volatile var refused = false
+        /** The session opened. */
+        @Volatile var opened = false
     }
 
     /** How many times in a row each instance was tried again without a session that held. */
@@ -519,21 +523,52 @@ class AutoSync(
             val first = System.currentTimeMillis() + config.tailcatHeadStartMs
             while (System.currentTimeMillis() < first && running && round == dialRound && gen == generation) Thread.sleep(50)
             while (running && round == dialRound && gen == generation) {
-                for ((id, address) in try { keptAddresses() } catch (_: Exception) { emptyMap() }) {
-                    if (linked.containsKey(id) || sessions.containsKey(id) || !dialingIds.add(id)) continue
+                // What becomes of each try is told to [Connections], for the Inbox.
+                val addresses = try { keptAddresses() } catch (_: Exception) { emptyMap() }
+                val known = try { rosterAndMe() } catch (_: Exception) { null }
+                val state = session?.takeIf { !it.isLocked }?.slot?.state
+                fun nameOf(id: Int): String? = state?.names?.get(id)?.takeIf { it.isNotBlank() }
+                val keys = HashSet<Int>(addresses.keys)
+                known?.let { (roster, me) ->
+                    for ((id, who) in roster) {
+                        if (id == me) continue
+                        keys.add(id)
+                        if (linked.containsKey(id) || sessions.containsKey(id)) Connections.settled(id)
+                        else if (id !in addresses) Connections.attempt(id, who, nameOf(id), Connections.Attempt.NO_ADDRESS)
+                    }
+                }
+                Connections.keepAttempts(keys)
+                for ((id, address) in addresses) {
+                    if (linked.containsKey(id) || sessions.containsKey(id)) { Connections.settled(id); continue }
+                    if (!dialingIds.add(id)) continue
+                    val who = known?.first?.get(id)
+                    val name = nameOf(id)
+                    Connections.attempt(id, who, name, Connections.Attempt.TRYING)
+                    val run = GuestRun()
                     thread(name = "vulti-auto-tailcat", isDaemon = true) {
                         try {
-                            guest(gen, retry = null) {
+                            guest(gen, retry = null, run = run) {
                                 val t0 = System.currentTimeMillis()
                                 node.dial(address, Tailcat.SYNC_PORT).also { SyncTrace.say { "auto: tailcat dial of device $id ${if (it == null) "failed" else "connected over " + it.wayName} in ${System.currentTimeMillis() - t0} ms" } }
                             }
                         } catch (t: Throwable) { note("tailcat guest: ${t::class.java.simpleName}") }
-                        finally { dialingIds.remove(id) }
+                        finally {
+                            dialingIds.remove(id)
+                            if (linked.containsKey(id) || sessions.containsKey(id) || !run.tried) Connections.settled(id)
+                            else Connections.attempt(id, who, name, when {
+                                !run.connected -> Connections.Attempt.NO_ANSWER
+                                run.refused || !run.ours -> Connections.Attempt.REFUSED
+                                run.opened -> Connections.Attempt.ENDED
+                                else -> Connections.Attempt.FAILED
+                            })
+                        }
                     }
                 }
                 val until = System.currentTimeMillis() + config.autoDialMs
                 while (System.currentTimeMillis() < until && running && round == dialRound && gen == generation) Thread.sleep(200)
             }
+            // Nothing is tried any more: nothing to say of tries.
+            if (!running) Connections.keepAttempts(emptySet())
         }
     }
 
@@ -793,6 +828,7 @@ class AutoSync(
         protected fun shown(name: String) {
             if (!open) return
             shownName = name
+            Connections.learn(ch.session.peerIdentity(), name)
             Connections.set(this, name, ch.conn.routeName)
             if (!open) Connections.remove(this)
         }
@@ -2149,6 +2185,7 @@ class AutoSync(
                 // (or of this device) refuses; a sync from another device
                 // brings it, so try again, less often.
                 note("guest: refused by the host")
+                run?.refused = true
                 retry?.invoke(config.autoRetryMs * 6)
                 return
             }
@@ -2159,6 +2196,7 @@ class AutoSync(
             val q = LinkedBlockingQueue<Any>()
             val ch = Channel(c, secure, q)
             ch.startReader()
+            run?.opened = true
             if (gen != generation) return
 
             if (asOwner && unlocked != null) {

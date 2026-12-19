@@ -643,24 +643,49 @@ Unlock: Add vault takes its place (Apple devices and Android).
   your Inbox", the same check as Get) when there is a list to open, none
   when there is nothing to list. Three parts, each under its heading:
   - **Arrived**: what the other devices changed or used since this device
-    last had the vault, as described above. With nothing: "Nothing new
-    from your other devices." (unlocked: "Everything from your other
-    devices is in your vault.").
+    last had the vault, as described above, and under the rows one line:
+    "Already in your vault. Unlock to have them here." With nothing:
+    "Nothing new."
   - **Waiting for your vault**: the unsynced changes, as described above,
-    with their lines. With nothing: "Nothing waiting. Saves made while
-    locked wait here until they are in your vault." While locked, with
+    each group with one line: "Saved while locked. Syncs when a device is
+    unlocked, here or nearby." ("Saved on other devices." for copies held
+    for them; "Saved while locked, here and elsewhere." for both), or, for
+    saves that go to the owner of shared logins, "For <name>, when their
+    device is unlocked nearby." (a Mac account: "For <name>, at their next
+    unlock."). With nothing: "Nothing waiting." While locked, with
     anything in either part: Unlock and Scan (the home screen's own).
-  - **Connection**: one row for each device of the vault, and each person
-    it shares with, that a session is open with right now: a dot, the
-    name, and "Connected (local)", "(direct)" or "(relay)", as the link
-    status says it and following the session the same way. A device
-    reached two ways is one row: local before direct before relay. The rows follow the sessions while the Inbox is open.
-    With none: "Not connected to another device." and "Devices connect
-    when Vulti is open on both." Under the rows, "Last synced <time>."
-    after a sync (Apple: an automatic sync while locked; Android: the
-    last change that came over a link). A locked device knows another
-    only by the name it says in the session, so a row can come a moment
-    after the session opens.
+  - **Connection**: first one row for each device of the vault, and each
+    person it shares with, that a session is open with right now: a dot,
+    the name, and "Connected (local)", "(direct)" or "(relay)", as the
+    link status says it and following the session the same way. A device
+    reached two ways is one row: local before direct before relay. Then
+    one row, with a grey dot, for each other device of the vault this
+    device keeps trying (automatic sync's dials), saying what became of
+    the last try:
+    - "Connecting…": a dial is out now.
+    - "No answer, <time>": neither tailcat nor iroh got through. Vulti
+      is not open on that device, or it has no network.
+    - "Refused, <time>": it answered and would not open a session.
+    - "Failed, <time>": it answered and the session did not open.
+    - "Disconnected, <time>": a session was open and has ended.
+    - "No address yet": this device has no address for it, so only the
+      local network can find it.
+    Such a row has the device's name when a session has said it since the
+    app started, or the vault's own name for it while unlocked; otherwise
+    "Device <id>" (a member's owner device: "Owner's device"). Under the
+    rows, "Last synced <time>." after a sync (Apple: an automatic sync
+    while locked; Android: the last change that came over a link), and
+    one line on what to do, the likeliest cause first: "Open Vulti on the
+    other device." (no answer, or disconnected), "Unlock with it once, on
+    the same Wi-Fi." (no address), "Tries again every minute." (refused or
+    failed). With no row at all: "Not connected." and "Open Vulti on both
+    devices." A locked device knows another only by the name it says in
+    the session, so a row can come a moment after the session opens.
+  The Inbox follows what happens while it is open, with no check asked
+  again: the Connection rows as sessions open, change and end; a waiting
+  row goes when its save has reached the vault; and a save or a change
+  that came since it opened is counted ("and 2 more"), not listed, since
+  listing it takes the user check.
   Mac and iPhone: a sheet with Done; Android: a screen with a back arrow.
   It is gone when the app goes to the background, and at every lock and
   unlock.

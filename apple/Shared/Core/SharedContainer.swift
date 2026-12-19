@@ -248,6 +248,10 @@ struct SharedContainer: Sendable {
     /// (this device's own, and the copies it carries for another).
     func unsyncedCount() -> Int { unsyncedItems().count }
 
+    /// The waiting saves by name, with no key: what an open Inbox checks its rows against.
+    func unsyncedRefs() -> [String] { unsyncedItems().map(Self.ref) }
+    static func ref(_ item: URL) -> String { item.deletingPathExtension().lastPathComponent }
+
     /// This device's own saves only, without the copies it carries for
     /// another device (the daily reminder).
     func ownUnsyncedItems() -> [URL] { unsyncedItems().filter { !meta(of: $0).carried } }
@@ -266,11 +270,12 @@ struct SharedContainer: Sendable {
                let n = try? openUnsyncedNote(key: key, ownKey: ownKey, sealed: sealed) {
                 // A copy with the saving device's own note shows as it does there.
                 return UnsyncedChange(site: n.site, username: n.username, kind: n.kind,
-                                      at: Date(timeIntervalSince1970: TimeInterval(n.at)), shared: shared, carried: carried)
+                                      at: Date(timeIntervalSince1970: TimeInterval(n.at)), shared: shared, carried: carried,
+                                      ref: Self.ref(item))
             }
             // A copy without its note: still "Saved on" another device.
             return UnsyncedChange(site: carried ? UnsyncedChange.otherDevice : nil, username: "", kind: carried ? "carried" : "",
-                                  at: Self.modified(item), shared: shared, carried: carried)
+                                  at: Self.modified(item), shared: shared, carried: carried, ref: Self.ref(item))
         }
         return (changes, items.count - changes.count)
     }
@@ -444,6 +449,9 @@ struct UnsyncedChange: Identifiable, Equatable, Sendable {
     let shared: Bool
     /// A copy this device holds for another device or a member, not its own save.
     var carried = false
+    /// The waiting save it is the note of (`unsyncedRefs`): an open list drops the row when the save
+    /// has gone to the vault. Empty for a row that is not a waiting save.
+    var ref = ""
 
     var what: String {
         switch kind {

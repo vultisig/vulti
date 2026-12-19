@@ -3892,6 +3892,10 @@ class Controller private constructor(context: Context) {
      * (docs/APP-UI.md "Inbox"). One user check when there is a list to open;
      * none to see only who is connected.
      */
+    /** While the Inbox is open: the saves still waiting, read with no key; null on any other screen. */
+    fun inboxRefs(): Set<String>? =
+        if (screen is Screen.Inbox) try { vaults.unsyncedRefs() } catch (e: Exception) { null } else null
+
     fun openInbox() {
         val u = ui ?: return
         val from = screen

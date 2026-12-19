@@ -236,6 +236,13 @@ final class AppModel: ObservableObject {
     @Published var inboxList: InboxList?
     /// The devices and people a session is open with right now (`Connections`).
     @Published private(set) var connections: [Connections.Peer] = []
+    /// The devices this one keeps trying and has no session with, and what became of the last try.
+    @Published private(set) var connectionsWaiting: [Connections.Waiting] = []
+    /// While the Inbox is open: the saves still waiting (no key), so rows go as they reach the vault;
+    /// nil until the first look after it opened.
+    @Published private(set) var inboxRefs: Set<String>?
+    /// And how many notes from the other devices there were when it opened: more since are counted.
+    private(set) var inboxNewsAtOpen = 0
     private var connectionsWatch: UUID?
     /// An Add form to show (prefilled).
     @Published var draft: AddDraft?
@@ -1651,7 +1658,23 @@ final class AppModel: ObservableObject {
             if news != newsCount { newsCount = news }
             let notes = device == nil ? await Task.detached { store.main.newsNotes().count + store.main.newsUses().count }.value : 0
             if notes != newsNotes { newsNotes = notes }
+            // An open Inbox follows: a save that reached the vault leaves its list, with no check asked again.
+            if inboxList != nil {
+                let refs = await Task.detached { store.unsyncedRefs() }.value
+                if inboxList != nil, refs != inboxRefs { inboxRefs = refs }
+            }
         }
+    }
+
+    /// A device the Inbox has no name for from a session: the vault's own name for it while unlocked.
+    func deviceName(_ w: Connections.Waiting) -> String {
+        if let name = w.name { return name }
+        if w.key >= 1000 { return "Owner's device" }
+        if let device, let id = UInt8(exactly: w.key) {
+            let name = device.name(of: id)
+            if name != DeviceNames.fallback { return name }
+        }
+        return "Device \(w.key)"
     }
 
     /// What the tray counts: saves waiting for the vault, and changes that arrived from the other devices.
@@ -1664,9 +1687,14 @@ final class AppModel: ObservableObject {
             Task { @MainActor in
                 let now = Connections.shared.now
                 if self?.connections != now { self?.connections = now }
+                let waiting = Connections.shared.waiting
+                if self?.connectionsWaiting != waiting { self?.connectionsWaiting = waiting }
+                // A session opened or ended: what waits here may have gone with it.
+                if self?.inboxList != nil { self?.refreshUnsynced() }
             }
         }
         connections = Connections.shared.now
+        connectionsWaiting = Connections.shared.waiting
     }
 
     /// A tap on the tray or on either line of the locked home: the Inbox.
@@ -1674,6 +1702,8 @@ final class AppModel: ObservableObject {
     func showInbox() {
         guard inboxList == nil else { return }
         watchConnections()
+        inboxRefs = nil
+        inboxNewsAtOpen = newsNotes
         guard let quick, unsyncedCount > 0 || newsNotes > 0 else {
             // A count with no list to open (records came before their list): said as a count.
             inboxList = InboxList(arrived: NewsList(changes: [], used: [], more: newsCount), waiting: InboxList.empty.waiting)

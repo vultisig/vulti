@@ -1015,6 +1015,7 @@ final class VaultStore: @unchecked Sendable {
     /// device's own, and the ones for the owner of the shared logins. The
     /// one count of "unsynced" on this device; needs no key.
     func unsyncedCount() -> Int { main.unsyncedCount() + member.unsyncedCount() }
+    func unsyncedRefs() -> Set<String> { Set(main.unsyncedRefs() + member.unsyncedRefs()) }
 
     func isMain(_ vault: Vault) -> Bool {
         guard let mine = try? vault.toBytes() else { return false }

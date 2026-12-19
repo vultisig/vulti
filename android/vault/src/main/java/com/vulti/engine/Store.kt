@@ -2270,6 +2270,9 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
     /** How many saves made while locked have not joined their vault yet: the one count of "unsynced" on this device. */
     fun unsyncedCount(): Int = unsyncedItems().size
 
+    /** The waiting saves by id, with no key: what an open Inbox checks its rows against. */
+    fun unsyncedRefs(): Set<String> = unsyncedItems().map { it.first }.toSet()
+
     /**
      * The unsynced changes, newest first: each item's note through [open]
      * (one device-key operation each, under one approval). An item without a
@@ -2282,8 +2285,8 @@ class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider)
         val changes = items.take(limit).map { (id, shared) ->
             val carried = meta[id]?.let { InboxMeta.from(it)?.carried } == true
             val n = notes[id]?.let { try { open(it) } catch (_: VultiException) { null } }
-            if (n != null) UnsyncedChange(n.site, n.username, n.kind, n.at.toLong() * 1000, shared, carried)
-            else UnsyncedChange(null, "", "", files.inboxTime(id), shared, carried)
+            if (n != null) UnsyncedChange(n.site, n.username, n.kind, n.at.toLong() * 1000, shared, carried, id)
+            else UnsyncedChange(null, "", "", files.inboxTime(id), shared, carried, id)
         }
         return UnsyncedList(changes, items.size - changes.size)
     }
@@ -2692,7 +2695,9 @@ const val USES_KEPT = 20
  */
 data class UnsyncedChange(val site: String?, val username: String, val kind: String, val atMs: Long, val shared: Boolean,
                           /** A copy this device holds for another device or a member, not its own save. */
-                          val carried: Boolean = false) {
+                          val carried: Boolean = false,
+                          /** The waiting save it is the note of ([Vaults.unsyncedRefs]): an open list drops the row when the save has gone to the vault. Empty for a row that is not a waiting save. */
+                          val ref: String = "") {
     val what: String get() = when (kind) {
         "add" -> "Added"
         "edit" -> "Edited"

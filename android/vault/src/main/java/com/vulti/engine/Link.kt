@@ -221,7 +221,10 @@ class Link internal constructor(
             // Step 6: initial sync, both directions at once.
             send(mapOf("t" to "summary", "summary" to vault.summary()))
             lastReceived = System.currentTimeMillis()
-            if (linked) Connections.set(this, peerName, route)
+            if (linked) {
+                Connections.learn(channel.session.peerIdentity(), peerName)
+                Connections.set(this, peerName, route)
+            }
             pending.forEach { handle(it) }
             while (linked) {
                 val ev = events.poll(1, TimeUnit.SECONDS)

@@ -65,6 +65,17 @@ enum UnsyncedText {
          "Syncs when one of your other devices is unlocked nearby, or unlock here."]
     }
 
+    /// The Inbox's one line for this device's own vault.
+    static func brief(carried: Int, of count: Int) -> String {
+        (carried == 0 ? "Saved while locked." : carried == count ? "Saved on other devices." : "Saved while locked, here and elsewhere.")
+            + " Syncs when a device is unlocked, here or nearby."
+    }
+
+    /// The Inbox's one line for saves that go to the owner of the shared logins.
+    static func brief(from: String, folder: Bool) -> String {
+        folder ? "For \(from), at their next unlock." : "For \(from), when their device is unlocked nearby."
+    }
+
     /// Saves for the owner of the shared logins. `folder`: a Mac account,
     /// which hands them over through the Mac itself.
     static func shared(from: String, folder: Bool) -> [String] {

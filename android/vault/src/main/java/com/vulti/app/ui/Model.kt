@@ -53,6 +53,10 @@ data class UiState(
     val news: Int = 0,
     /** The devices and people a session is open with right now: the Inbox's "Connection" lines. */
     val connections: List<com.vulti.engine.Connections.Peer> = emptyList(),
+    /** The devices this one keeps trying and has no session with, and what became of the last try. */
+    val connectionsWaiting: List<com.vulti.engine.Connections.Waiting> = emptyList(),
+    /** While the Inbox is open: the saves still waiting (no key), so rows go as they reach the vault. */
+    val inboxRefs: Set<String>? = null,
     /** A quick-store rebuild has run for over a second: the list shows a spinner. */
     val quickBuilding: Boolean = false,
     /** A locked Get is looking up (after the fingerprint): Get shows a spinner. */

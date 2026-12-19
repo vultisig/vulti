@@ -278,6 +278,8 @@ class MainActivity : FragmentActivity(), Ui {
             unsynced = controller.unsyncedCount,
             news = controller.newsCount,
             connections = com.vulti.engine.Connections.now(),
+            connectionsWaiting = com.vulti.engine.Connections.waiting(),
+            inboxRefs = controller.inboxRefs(),
             quickBuilding = controller.quickBuilding,
             getting = controller.getting,
             vaultName = controller.vaultName,

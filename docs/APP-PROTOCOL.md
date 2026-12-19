@@ -629,6 +629,14 @@ as linked and keep their lists identical:
   how every tailcat connection starts. A `ping` without the field, or
   the field on any other connection, changes nothing. It is a word for
   the screen only: nothing is decided by it.
+- **Why a device is not connected.** Each round of automatic sync's
+  dials (every 60 s, for each device of the roster with no link or
+  session) leaves, in memory only, what became of the try: no answer
+  (both ways failed), refused (not an automatic-sync host of this
+  device's, or the host refused the handshake), failed (it broke part
+  way), ended (the session opened and is gone), or no address kept for
+  that device. A session clears it. The Inbox shows it (APP-UI.md
+  "Inbox"); nothing is sent or decided by it.
 - When a device locks (button, idle timeout, app closed or backgrounded on
   a phone), it sends `{"t":"bye"}` and closes. The other device stays
   unlocked until its own lock, and shows that it is no longer linked.
