@@ -2648,6 +2648,101 @@ enum ScanDial {
     }
 }
 
+/// Asks to scan over tailcat (and iroh, on trial): besides the local
+/// dials, each of the vault's own devices with a kept address is dialled at
+/// its sync port and given the same scan-only exchange (`ScanDial`). Each
+/// device that has not taken an ask is tried again every `retry` seconds
+/// while it is open, one dial in flight per device, all in parallel; one
+/// that took it is not dialled again. An ask's end: one dial to each, no
+/// retries.
+final class ScanRelay: @unchecked Sendable {
+    struct Target: Sendable, Equatable {
+        let id: UInt8
+        let address: String
+    }
+    private let targets: @Sendable () -> [Target]
+    private let dial: @Sendable (JSON, String) async -> Bool
+    let retry: TimeInterval
+    private let lock = NSLock()
+    private struct Run {
+        var taken: Set<UInt8> = []
+        var flying: Set<UInt8> = []
+        var loop: Task<Void, Never>?
+    }
+    private var runs: [String: Run] = [:]
+
+    /// `targets`: the own devices' kept addresses; `dial`: the message to an
+    /// address, true when it went.
+    init(retry: TimeInterval = 10, targets: @escaping @Sendable () -> [Target],
+         dial: @escaping @Sendable (JSON, String) async -> Bool) {
+        self.retry = retry
+        self.targets = targets
+        self.dial = dial
+    }
+
+    /// The vault's own devices with a kept address: unlocked, the slot's
+    /// (`unlocked`); locked, the copy kept beside the roster. Never this
+    /// device, nor a member's owner devices.
+    static func targets(main: SharedContainer, unlocked: UnlockedDevice?) -> [Target] {
+        if let d = unlocked {
+            let v = d.session.stored
+            return v.tcs.all.filter { $0.key != v.deviceId && v.roster[$0.key] != nil }
+                .sorted { $0.key < $1.key }.map { Target(id: $0.key, address: $0.value) }
+        }
+        guard let r = main.mainRoster() else { return [] }
+        return r.tcs.filter { $0.key != r.device && r.roster[$0.key] != nil }
+            .sorted { $0.key < $1.key }.map { Target(id: $0.key, address: $0.value) }
+    }
+
+    /// Ask `id` opened: dialled now and every `retry` seconds while
+    /// `message` gives it (with the seconds it has left; nil once it is over).
+    func start(_ id: String, message: @escaping @Sendable () -> JSON?) {
+        let loop = Task.detached { [weak self] in
+            while let self, !Task.isCancelled, let m = message() {
+                self.round(id, m)
+                try? await Task.sleep(nanoseconds: UInt64(self.retry * 1_000_000_000))
+            }
+            _ = self?.lock.withLock { self?.runs.removeValue(forKey: id) }
+        }
+        lock.withLock {
+            runs[id]?.loop?.cancel()
+            runs[id] = Run(loop: loop)
+        }
+    }
+
+    private func round(_ id: String, _ m: JSON) {
+        for t in targets() {
+            let go: Bool = lock.withLock {
+                guard var r = runs[id], !r.taken.contains(t.id), r.flying.insert(t.id).inserted else { return false }
+                runs[id] = r
+                return true
+            }
+            guard go else { continue }
+            Task.detached { [weak self, dial] in
+                let ok = await dial(m, t.address)
+                self?.lock.withLock {
+                    guard var r = self?.runs[id] else { return }
+                    r.flying.remove(t.id)
+                    if ok { r.taken.insert(t.id) }
+                    self?.runs[id] = r
+                }
+            }
+        }
+    }
+
+    /// Ask `id` is over: no more tries; `end` once to each address.
+    func end(_ id: String, _ end: JSON) {
+        let run = lock.withLock { runs.removeValue(forKey: id) }
+        run?.loop?.cancel()
+        for t in targets() {
+            Task.detached { [dial] in _ = await dial(end, t.address) }
+        }
+    }
+
+    /// The devices that took ask `id` so far (the harness).
+    func taken(_ id: String) -> Set<UInt8> { lock.withLock { runs[id]?.taken ?? [] } }
+}
+
 /// After a Get or a fill on one device, its piece of each code goes to the
 /// vault's other devices it has an automatic-sync session or a link with
 /// (`code_piece`; docs/APP-PROTOCOL.md). The other device shows
@@ -2875,11 +2970,27 @@ final class CodePieces: @unchecked Sendable {
     @discardableResult func askScan(for what: String, by name: String) -> String {
         let id = UUID().uuidString
         let m: JSON = ["t": "scan_ask", "id": id, "for": what, "by": name, "left": Int(Self.scanAskLife)]
-        lock.withLock { scanOut[id] = (m, Date()) }
+        let relay: ScanRelay? = lock.withLock { scanOut[id] = (m, Date()); return scanRelay }
         broadcast(m)
         dialAll(m)
+        relay?.start(id) { [weak self] in self?.openScanAsk(id) }
         return id
     }
+
+    /// Ask `id` as it goes out now, with the seconds it has left; nil once
+    /// it is ended or has a second or less left.
+    private func openScanAsk(_ id: String) -> JSON? {
+        lock.withLock {
+            dropOld(Date())
+            guard let o = scanOut[id] else { return nil }
+            let m = Self.withLeft(o.m, at: o.at)
+            return ((m["left"] as? NSNumber)?.intValue ?? 0) > 1 ? m : nil
+        }
+    }
+
+    /// Asks over tailcat too (`ScanRelay`); nil: local only.
+    func useScanRelay(_ r: ScanRelay?) { lock.withLock { scanRelay = r } }
+    private var scanRelay: ScanRelay?
 
     /// The code is no longer shown (scanned, done, cancelled, failed or
     /// locked): `scan_ask_end` on every session open now; the ask is not
@@ -2890,6 +3001,7 @@ final class CodePieces: @unchecked Sendable {
         let end: JSON = ["t": "scan_ask_end", "id": id]
         broadcast(end)
         dialAll(end)
+        lock.withLock { scanRelay }?.end(id, end)
     }
 
     /// How a scan-only connection is made (`ScanDial`), and the hosts the

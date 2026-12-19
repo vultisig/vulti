@@ -836,6 +836,16 @@ final class AppModel: ObservableObject {
         }.value
         self.identity = identity
         self.quickKey = quickKey
+        // Asks to scan go over tailcat too, to the own devices' kept addresses (`ScanRelay`).
+        do {
+            let main = store.main, state = autoSync
+            CodePieces.shared.useScanRelay(ScanRelay(targets: { ScanRelay.targets(main: main, unlocked: state.unlocked) },
+                                                     dial: { m, address in
+                guard let node = TailcatNode.shared,
+                      let conn = try? await node.dial(address, port: Tailcat.syncPort) else { return false }
+                return await ScanDial.send(m, over: conn, identity: identity, pinned: ScanDial.peers(main, identity: identity))
+            }))
+        }
         ShareOps.ownNoteKey = try? quickKey?.publicKey()
         if let quickKey {
             quick = QuickTier(url: store.quickURL, sharedURL: store.member.quickURL, key: quickKey, auth: auth,

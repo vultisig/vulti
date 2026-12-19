@@ -111,6 +111,16 @@ fun tailcatTest() {
     check(eventually(20_000) { a.entries().any { it.host == "locked.example" } && b.entries().any { it.host == "locked.example" } },
         "tailcat: its locked save reached the unlocked devices")
     check(c.vaults.mainRoster()!!.tcs[2] == tcB, "tailcat: a locked device learns an address it lacked from the device it reached")
+
+    // ---- a code shown for another device: the ask goes over the tunnel too (no local network here) ----
+    a.auto.paused = true // as while A shows its code: no new automatic sessions
+    val scan = a.auto.scanAsk("export", a.name)
+    check(eventually(30_000) { c.scanAsks.any { it.first == scan } && b.scanAsks.any { it.first == scan } },
+        "tailcat: A's scan ask reaches locked C and B over tailcat, with nothing on the local network (scan-only dial)")
+    a.auto.scanAskEnd(scan)
+    check(eventually(30_000) { scan in c.scanEnds }, "tailcat: and its end, the same way")
+    check(c.scanAsks.count { it.first == scan } == 1, "tailcat: taken once, though sent again until taken")
+    a.auto.paused = false
     listOf(a, b, c).forEach { it.auto.stop() }
 
     // ---- sharing with a phone on another network: the share code carries the owner's address ----

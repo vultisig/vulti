@@ -193,6 +193,21 @@ enum TailcatTest {
         await lockedGuest.connect(ep(localPort))
         try await Task.sleep(nanoseconds: 1_500_000_000)
         check(lockedGuest.openSessions == 1, "one session per pair: neither a second dial nor the local way opens another")
+        // An ask to scan, over tailcat alone: the locked phone dials the Mac's kept address, with a session open.
+        let scanSeen = AutoSyncTest.ScanAsksSeen()
+        CodePieces.shared.onScanAsk({ scanSeen.ask($0) }, end: { scanSeen.end($0) })
+        let relay = ScanRelay(targets: { ScanRelay.targets(main: p.store.main, unlocked: nil) }, dial: { msg, address in
+            guard let conn = try? await nodeB.dial(address, port: Tailcat.syncPort) else { return false }
+            return await ScanDial.send(msg, over: conn, identity: p.identity, pinned: ScanDial.peers(p.store.main, identity: p.identity))
+        })
+        let relayed = CodePieces()
+        relayed.useScanRelay(relay)
+        let scanId = relayed.askScan(for: "export", by: p.name)
+        check(await eventually(30) { scanSeen.asked.contains { $0.id == scanId } && relay.taken(scanId) == [1] },
+              "a scan ask reaches the Mac over tailcat, by its kept address, nothing local")
+        relayed.endScanAsk(scanId)
+        check(await eventually(30) { scanSeen.ended.contains(scanId) }, "and its end the same way")
+        CodePieces.shared.onScanAsk({ _ in }, end: { _ in })
         lockedGuest.closeAll()
         autoHost.stop()
         check(!nodeA.hostsSync, "a stopped host is no longer routed to")

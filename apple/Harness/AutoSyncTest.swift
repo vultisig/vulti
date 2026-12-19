@@ -420,7 +420,7 @@ enum AutoSyncTest {
     /// Android) or unlocked (`unlockedHost`, the Mac), and so does its end;
     /// a member's is not taken. The ask's own dials: each host once per
     /// message, and a host that appears later while the ask is open.
-    static func scanOnly(lockedHost: NWEndpoint, unlockedHost: NWEndpoint, member: Device) async throws {
+    static func scanOnly(lockedHost: NWEndpoint, unlockedHost: NWEndpoint, member: Device, owner: UnlockedDevice) async throws {
         print("-- automatic sync: asks to scan by a scan-only connection")
         let seen = ScanAsksSeen()
         CodePieces.shared.onScanAsk({ seen.ask($0) }, end: { seen.end($0) })
@@ -452,6 +452,23 @@ enum AutoSyncTest {
         try await Task.sleep(nanoseconds: 500_000_000)
         check(sentMember && !seen.asked.contains { $0.id == fromMember }, "scan-only: a member's scan ask is not taken")
 
+        // The relay's targets: the own devices' kept addresses, locked (beside the roster) or
+        // unlocked (the slot's); a member's owner devices never.
+        let kept = "tc" + String(repeating: "k", count: 100)
+        let before = android.store.main.mainRoster()?.tcs[1]
+        android.store.main.rememberTailcat(kept, for: 1)
+        let lockedTargets = ScanRelay.targets(main: android.store.main, unlocked: nil)
+        if let before { android.store.main.rememberTailcat(before, for: 1) }
+        check(lockedTargets.contains(ScanRelay.Target(id: 1, address: kept)) && !lockedTargets.contains { $0.id == 3 },
+              "relay targets: a locked device dials the addresses kept beside its roster, not its own")
+        owner.rememberTailcat(kept, for: 3)
+        let unlockedTargets = ScanRelay.targets(main: mac.store.main, unlocked: owner)
+        check(unlockedTargets.contains(ScanRelay.Target(id: 3, address: kept))
+              && !unlockedTargets.contains { $0.id == owner.session.stored.deviceId },
+              "relay targets: an unlocked device dials the addresses in its slot, not its own")
+        check(ScanRelay.targets(main: member.store.main, unlocked: nil).isEmpty,
+              "relay targets: a member dials none of its owner's devices")
+
         // The ask's own dials, recorded instead of made.
         let dials = ScanAsksSeen()
         let hosts = Box<[NWEndpoint]>()
@@ -474,10 +491,74 @@ enum AutoSyncTest {
               "scan-only: its end goes to the hosts seen now; once ended, a host that appears gets nothing")
     }
 
+    /// Asks to scan over tailcat (`ScanRelay`), dials recorded instead of
+    /// made: each own device's kept address, again every `retry` until it
+    /// takes it, one in flight per device; the end once to each.
+    static func scanRelay() async {
+        print("-- automatic sync: asks to scan over tailcat (dials recorded)")
+        final class Dials: @unchecked Sendable {
+            private let lock = NSLock()
+            private var all: [(address: String, t: String, left: Int)] = []
+            private var flying: [String: Int] = [:]
+            private(set) var overlap = false
+            func begin(_ a: String, _ m: JSON) {
+                lock.withLock {
+                    all.append((a, m.t, (m["left"] as? NSNumber)?.intValue ?? 0))
+                    flying[a, default: 0] += 1
+                    if flying[a]! > 1 { overlap = true }
+                }
+            }
+            func done(_ a: String) { lock.withLock { flying[a, default: 1] -= 1 } }
+            func count(_ a: String, _ t: String) -> Int { lock.withLock { all.filter { $0.address == a && $0.t == t }.count } }
+            var lefts: [Int] { lock.withLock { all.filter { $0.t == "scan_ask" }.map(\.left) } }
+        }
+        let dials = Dials()
+        let refusals = Box<Int>()
+        refusals.value = 0
+        let relay = ScanRelay(retry: 0.2, targets: {
+            [ScanRelay.Target(id: 1, address: "tcA"), ScanRelay.Target(id: 2, address: "tcB"), ScanRelay.Target(id: 3, address: "tcSlow")]
+        }, dial: { m, a in
+            dials.begin(a, m)
+            defer { dials.done(a) }
+            if a == "tcSlow" { try? await Task.sleep(nanoseconds: 700_000_000) }
+            if a == "tcB", m.t == "scan_ask", (refusals.value ?? 0) < 2 { refusals.value = (refusals.value ?? 0) + 1; return false }
+            return true
+        })
+        let pieces = CodePieces()
+        pieces.useScanRelay(relay)
+        let id = pieces.askScan(for: "unlock", by: "Mac")
+        let allTaken = await eventually(5) { relay.taken(id) == [1, 2, 3] }
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        check(allTaken && dials.count("tcA", "scan_ask") == 1 && dials.count("tcB", "scan_ask") == 3
+              && dials.count("tcSlow", "scan_ask") == 1,
+              "relay: each own device's address is dialled, one that has not taken it again every 10 s (here 0.2 s), none once taken")
+        check(!dials.overlap && dials.lefts.allSatisfy { $0 > 1 && $0 <= 120 },
+              "relay: one dial in flight per device, each with the seconds left")
+        pieces.endScanAsk(id)
+        let ended = await eventually(3) { ["tcA", "tcB", "tcSlow"].allSatisfy { dials.count($0, "scan_ask_end") == 1 } }
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        check(ended && ["tcA", "tcB", "tcSlow"].allSatisfy { dials.count($0, "scan_ask_end") == 1 }
+              && dials.count("tcA", "scan_ask") == 1,
+              "relay: its end goes once to each address, no retries, and the ask is not sent again")
+        // A device away: tried until the ask ends, then not.
+        let away = ScanRelay(retry: 0.1, targets: { [ScanRelay.Target(id: 2, address: "tcAway")] }, dial: { m, a in
+            dials.begin(a, m); dials.done(a); return false
+        })
+        pieces.useScanRelay(away)
+        let id2 = pieces.askScan(for: "rename", by: "Mac")
+        try? await Task.sleep(nanoseconds: 450_000_000)
+        pieces.endScanAsk(id2)
+        let tries = dials.count("tcAway", "scan_ask")
+        try? await Task.sleep(nanoseconds: 400_000_000)
+        check(tries >= 3 && dials.count("tcAway", "scan_ask") == tries && dials.count("tcAway", "scan_ask_end") == 1,
+              "relay: a device that does not answer is tried while the ask is open (\(tries) tries), then only the end")
+    }
+
     static func codes() async throws {
         try await asks()
         try await passedOn()
         scanAsks()
+        await scanRelay()
         print("-- automatic sync: code pieces")
         var t = try totpFromSecret(secret: "JBSWY3DPEHPK3PXP", issuer: "Otp", account: "otto")
         t.piece = 3
@@ -847,7 +928,7 @@ enum AutoSyncTest {
                                     noteKey: try android.key.publicKey(), name: android.name, advertise: false,
                                     loopbackOnly: true, tailcat: nil)
         let lockedAt = ep(try await lh.start())
-        try await scanOnly(lockedHost: lockedAt, unlockedHost: hostAt, member: m)
+        try await scanOnly(lockedHost: lockedAt, unlockedHost: hostAt, member: m, owner: owner)
         let ask4 = CodeAsks.shared.ask(host: "auto-code.example", username: "otto")
         let (askG, _) = guest(m)
         await askG.connect(lockedAt)

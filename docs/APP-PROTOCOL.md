@@ -2843,6 +2843,14 @@ vault scans; not the new device's, nor with the emergency key) and
   first message from one of the vault's own devices (not a member) takes
   it as from a session and closes; anything else as before. An older host
   closes at the unknown first message.
+- **Over tailcat and iroh too.** A network may keep devices apart (only
+  relayed links get through), so the device also dials each of the
+  vault's own devices at the tailcat address it keeps for it (the same
+  addresses and port automatic sync dials; with iroh on, the same dial
+  goes over iroh), with the same scan-only exchange; one dial per device
+  at a time, again every 10 s until that device took the ask, while it is
+  open. `scan_ask_end` goes once to each of them the same way. A device
+  that gets the ask both ways takes it once.
 - When the run ends (every device scanned and it finished, Cancel, an
   error, locking), it sends `{"t":"scan_ask_end","id":"<id>"}` the same
   way and stops sending the ask.

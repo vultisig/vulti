@@ -1419,8 +1419,10 @@ class AutoSync(
         val m: JsonObject = mapOf("t" to "scan_ask", "id" to id, "for" to purpose, "by" to by, "left" to ASK_MS / 1000)
         synchronized(scanAsksSent) { scanAsksSent[id] = System.currentTimeMillis() to m }
         toOwnDevices(m)
-        // Every device seen gets it now on a connection of its own, whatever sessions are open.
+        // Every device seen gets it now on a connection of its own, whatever sessions are open;
+        // and each of the vault's devices by tailcat or iroh, for networks that keep devices apart.
         dialScanAll(m)
+        relayScan(id)
         return id
     }
 
@@ -1430,6 +1432,46 @@ class AutoSync(
         val end = mapOf("t" to "scan_ask_end", "id" to was.second["id"])
         toOwnDevices(end)
         dialScanAll(end)
+        relayScanOnce(end)
+    }
+
+    /** The vault's own devices' tailcat (and iroh) addresses, by device id; members' owners left out. */
+    private fun relayAddresses(): Map<Int, String> =
+        try { keptAddresses().filterKeys { it < MEMBER_KEYS } } catch (_: Exception) { emptyMap() }
+
+    /**
+     * Ask [id] over tailcat and iroh (APP-PROTOCOL.md "Opening the camera on
+     * the other devices"): each of the vault's devices with an address is
+     * dialed, scan-only, every [SCAN_RELAY_EVERY_MS] until it took the ask,
+     * while the ask is open.
+     */
+    private fun relayScan(id: String) {
+        val node = tc ?: return
+        thread(name = "vulti-scan-relay", isDaemon = true) {
+            val got = ConcurrentHashMap.newKeySet<Int>()
+            val trying = ConcurrentHashMap.newKeySet<Int>()
+            while (running) {
+                val m = synchronized(scanAsksSent) { scanAsksSent[id]?.let { withLeft(it.second, it.first) } } ?: break
+                if (number(m["left"]) <= 1) break
+                for ((dev, address) in relayAddresses()) {
+                    if (dev in got || !trying.add(dev)) continue
+                    thread(name = "vulti-scan-relay-dial", isDaemon = true) {
+                        try { if (dialScanVia({ node.dial(address, Tailcat.SYNC_PORT) }, m)) got.add(dev) } finally { trying.remove(dev) }
+                    }
+                }
+                val until = System.currentTimeMillis() + SCAN_RELAY_EVERY_MS
+                while (System.currentTimeMillis() < until && running && synchronized(scanAsksSent) { id in scanAsksSent }) Thread.sleep(200)
+            }
+        }
+    }
+
+    /** [m] once to each of the vault's devices over tailcat and iroh. */
+    private fun relayScanOnce(m: JsonObject) {
+        val node = tc ?: return
+        if (!running) return
+        for ((_, address) in relayAddresses()) thread(name = "vulti-scan-relay-dial", isDaemon = true) {
+            dialScanVia({ node.dial(address, Tailcat.SYNC_PORT) }, m)
+        }
     }
 
     private fun isScan(m: JsonObject) = m.type == "scan_ask" || m.type == "scan_ask_end"
@@ -1456,39 +1498,44 @@ class AutoSync(
      * not know it, just closes. Nothing is retried.
      */
     private fun dialScan(inst: SyncInstance, m: JsonObject) {
-        thread(name = "vulti-scan-ask", isDaemon = true) {
+        thread(name = "vulti-scan-ask", isDaemon = true) { dialScanVia({ FrameConnection.connect(inst.address) }, m) }
+    }
+
+    /** [dialScan] over the connection [connect] makes (local or tailcat/iroh), on the caller's thread; true if [m] went. */
+    private fun dialScanVia(connect: () -> FrameConnection?, m: JsonObject): Boolean {
             var c: FrameConnection? = null
             try {
                 val unlocked = session?.takeIf { !it.isLocked }
-                val roster = unlocked?.slot?.state?.roster ?: vaults.mainRoster()?.roster ?: return@thread
+                val roster = unlocked?.slot?.state?.roster ?: vaults.mainRoster()?.roster ?: return false
                 val me = identity.publicKey()
-                val myId = roster.entries.firstOrNull { Pins.same(it.value, me) }?.key ?: return@thread
+                val myId = roster.entries.firstOrNull { Pins.same(it.value, me) }?.key ?: return false
                 val own = roster.filterKeys { it != myId }.toSortedMap().values.toList()
-                if (own.isEmpty()) return@thread
-                c = FrameConnection.connect(inst.address)
+                if (own.isEmpty()) return false
+                c = connect() ?: return false
                 c.setReadTimeout(config.helloTimeoutMs)
                 var offer: JsonObject
                 do { offer = c.receive() } while (offer.type != "offer" && offer.type != "error")
-                val qr = offer["qr"] as? String ?: return@thread
+                val qr = offer["qr"] as? String ?: return false
                 val info = readOffer(qr)
-                if (info.purpose != SessionPurpose.SYNC || own.none { Pins.same(it, info.identity) }) return@thread
+                if (info.purpose != SessionPurpose.SYNC || own.none { Pins.same(it, info.identity) }) return false
                 val responder = SessionResponder(qr, identity, own)
                 c.send(mapOf("t" to "hello", "sid" to hex(info.sessionId), "response" to B64.encode(responder.response()), RawFrames.KEY to 1, RawFrames.PACK to 1))
                 var reply: JsonObject
                 do { reply = c.receive() } while (reply.type != "finish" && reply.type != "error")
-                if (reply.type != "finish") return@thread
+                if (reply.type != "finish") return false
                 val secure = responder.complete(reply.bytes("finish"))
                 c.noteFinish(reply)
-                if (!Pins.same(secure.peerIdentity(), info.identity)) return@thread
+                if (!Pins.same(secure.peerIdentity(), info.identity)) return false
                 c.setReadTimeout(0)
                 val q = LinkedBlockingQueue<Any>()
                 val ch = Channel(c, secure, q)
                 ch.startReader()
                 note("scan ask: sent on a connection of its own")
                 lastWord(ch, q, m)
+                return true
             } catch (_: Exception) {
+                return false
             } finally { try { c?.close() } catch (_: Exception) {} }
-        }
     }
 
     /** `scan_ask` or `scan_ask_end` from another device of the vault. */
@@ -2476,6 +2523,8 @@ class AutoSync(
 
     /** [memberKey]: above every device id (1 to 255). */
     private val MEMBER_KEYS = 1000
+    /** How often a scan ask goes again over tailcat and iroh to a device that has not taken it. */
+    private val SCAN_RELAY_EVERY_MS = 10_000L
 
     /** This device's tailcat address as a `tc` field (sync_hello), or nothing. */
     private fun tcField(): Map<String, Any?> = tc?.address()?.let { a ->
