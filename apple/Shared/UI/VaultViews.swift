@@ -696,6 +696,16 @@ struct VaultList: View {
             FileForm(model: model, draft: d, editing: nil) { id in path = [id] }.vultiTheme()
         }
         .modifier(PhotoSources(model: model, choosing: $choosingPhotos, taking: $takingPhoto))
+        // Another device's ask to scan locks and opens the scanner only while nothing here is in use.
+        .onChange(of: inUse, initial: true) { _, v in model.vaultListInUse = v }
+        .onDisappear { model.vaultListInUse = false }
+    }
+
+    /// An entry or page open, a search typed, a sheet, picker or dialog up:
+    /// not at rest (`AppModel.vaultListInUse`).
+    private var inUse: Bool {
+        !query.isEmpty || !path.isEmpty || adding || addingItem != nil || picking || importingCodes || choosingPhotos
+            || takingPhoto || settings || help != nil || naming != nil || deletingFolder != nil
     }
 }
 

@@ -521,6 +521,9 @@ final class AppModel: ObservableObject {
     /// The locked home has something in use (Get typed or showing, a form or
     /// picker from +): an ask to scan leaves it alone (`LockedHome`).
     var lockedHomeInUse = false
+    /// The same for the vault list: an entry or page open, a search typed,
+    /// a sheet, picker or dialog up (`VaultList`).
+    var vaultListInUse = false
 
     /// This device starts showing a code another of the owner's devices
     /// scans (`what`: unlock, rename, add or export): those devices open
@@ -538,26 +541,33 @@ final class AppModel: ObservableObject {
         CodePieces.shared.endScanAsk(id)
     }
 
-    /// Nothing the user is in the middle of: the locked home, as it is when
-    /// opened (the scanner is opened only where Scan is; an unlocked device
-    /// does not answer another device's code).
+    /// Nothing the user is in the middle of: the locked home as it is when
+    /// opened, or the vault list with nothing open over it (no entry,
+    /// search, sheet, form, flow, ask or error), with the app active.
     private var atRestForScan: Bool {
         #if os(iOS)
         guard UIApplication.shared.applicationState == .active else { return false }
         #endif
-        guard screen == .locked, device == nil, !lockedHomeInUse, !checkingKey, !hostingShare else { return false }
+        guard !checkingKey, !hostingShare, !midFlow, fetching == nil else { return false }
         if draft != nil || fileDraft != nil || importDraft != nil || codeDraft != nil || codeAsk != nil
-            || memberAsk != nil || sshAsk != nil || inboxList != nil || error != nil { return false }
+            || memberAsk != nil || sshAsk != nil || inboxList != nil || error != nil || openEntry != nil { return false }
         #if os(macOS)
-        if agentAsk != nil { return false }
+        if agentAsk != nil || agentGrant != nil { return false }
         #endif
-        return true
+        switch screen {
+        case .locked: return device == nil && !lockedHomeInUse
+        case .unlocked: return device != nil && !vaultListInUse && sshAllowances.isEmpty
+        default: return false
+        }
     }
 
     /// Another device of the owner's shows a code to scan: at rest, the
-    /// scanner opens as Scan opens it. Otherwise nothing.
+    /// scanner opens as the locked home's Scan opens it; on the vault list,
+    /// the vault locks first, as Lock does. Otherwise nothing.
     private func scanAsked(_ ask: CodePieces.ScanAsk) {
         guard atRestForScan else { return }
+        if device != nil { lock() }
+        guard screen == .locked else { return }
         scan()
         scanOpenedFor = (ask.id, flow)
     }

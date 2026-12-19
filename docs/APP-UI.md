@@ -1896,8 +1896,9 @@ answer an Add device code with a cross, "Already set up".
 **The camera opens by itself** when another of the vault's devices shows a
 code for it: Unlock, Rename vault, Add device (the other device's code) and
 Export emergency key (APP-PROTOCOL.md "Opening the camera on the other
-devices"). Only on a device with Vulti open and at rest (the locked home
-screen, with nothing open or typed); it is the usual camera, and the
+devices"). Only on a device with Vulti open and at rest: the locked home
+screen with nothing open or typed, or the vault list with nothing open,
+which locks first as Lock does; it is the usual camera, and the
 scan is approved as usual. When the code goes away there (done or
 cancelled), a camera opened this way with nothing scanned closes.
 

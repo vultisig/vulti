@@ -123,7 +123,15 @@ extension AppModel {
         // that dropped comes back by itself.
         var browserRef: AutoSyncBrowser?
         let loops = EndpointLoops()
+        // An ask to scan this device has open goes to each host that appears, by a scan-only connection.
+        CodePieces.shared.useScanDial({ m, endpoint in
+            Task.detached {
+                await ScanDial.send(m, over: FramedConnection(endpoint: endpoint), identity: identity,
+                                    pinned: ScanDial.peers(main, identity: identity))
+            }
+        }, hosts: { state.browser?.hosts ?? [] })
         let browser = AutoSyncBrowser { endpoint in
+            CodePieces.shared.scanHostAppeared(endpoint)
             Task.detached {
                 // Already looked after (the browser named it again, for a member's ask): one try now, no second loop.
                 guard loops.begin("\(endpoint)") else { _ = await guest.connect(endpoint); return }

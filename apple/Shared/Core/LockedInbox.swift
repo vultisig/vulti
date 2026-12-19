@@ -1194,8 +1194,16 @@ final class LockedSyncHost: SyncHosting, @unchecked Sendable {
 
     private func serve(_ ch: SecureChannel, _ r: (device: UInt8, roster: [UInt8: Data], tcs: [UInt8: String], tcsAt: [UInt8: Int64])) async {
         do {
-            let hello = try await withTimeout(15) { try await ch.next("sync_hello") }
+            let hello = try await withTimeout(15) {
+                try await ch.next { $0.t == "sync_hello" || CodePieces.scanOnlyTypes.contains($0.t) }
+            }
             let peer = ch.session.peerIdentity()
+            // A scan-only connection: from one of the vault's own devices, taken; then closed.
+            if hello.t != "sync_hello" {
+                if let id = r.roster.id(of: peer), id != r.device { CodePieces.shared.takeScanOnly(hello) }
+                ch.close()
+                return
+            }
             if r.roster.id(of: peer) == nil, let member = main.keptMembers().first(where: { Pin.same($0.identity, peer) }) {
                 guard let mark = main.mainMark, hello["mark"] as? String == mark, hello["member"] as? String == member.id else {
                     try? ch.send(["t": "sync_none"])

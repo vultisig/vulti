@@ -1487,8 +1487,18 @@ final class AutoSyncHost: SyncHosting, @unchecked Sendable {
 
     private func serve(_ ch: SecureChannel) async {
         do {
-            let hello = try await withTimeout(15) { try await ch.next("sync_hello") }
+            let hello = try await withTimeout(15) {
+                try await ch.next { $0.t == "sync_hello" || CodePieces.scanOnlyTypes.contains($0.t) }
+            }
             let stored = device.session.stored
+            // A scan-only connection: from one of the vault's own devices, taken; then closed.
+            if hello.t != "sync_hello" {
+                if let id = stored.roster.id(of: ch.session.peerIdentity()), id != stored.deviceId {
+                    CodePieces.shared.takeScanOnly(hello)
+                }
+                ch.close()
+                return
+            }
             // 4. Another vault (or this one is the decoy): nothing more.
             guard hello["mark"] as? String == ShareOps.mark(try stored.vault.toBytes()) else {
                 try? ch.send(["t": "sync_none"])
@@ -2473,6 +2483,9 @@ final class AutoSyncBrowser: @unchecked Sendable {
         all.forEach(found)
     }
 
+    /// Every host in the current results.
+    var hosts: [NWEndpoint] { lock.withLock { Array(current.values) } }
+
     /// Whether [endpoint] is still in the current results (a retry stops once it is gone).
     func isVisible(_ endpoint: NWEndpoint) -> Bool { lock.withLock { seen.contains("\(endpoint)") } }
 }
@@ -2588,6 +2601,51 @@ extension Totp {
     var isPiece: Bool { piece != 0 }
     /// A member's shared login: "the owner keeps a code" (no secret, no piece).
     var isOwnerMarker: Bool { secret.isEmpty && piece == 0 }
+}
+
+/// A scan-only connection (`scan_ask`, docs/APP-PROTOCOL.md): this device
+/// connects to another device's automatic-sync host as a guest, takes the
+/// host's `offer` and answers with `hello` pinned to its main vault's other
+/// devices (steps 1 and 2 of "Opening an automatic session"), then sends
+/// `scan_ask` or `scan_ask_end` as its first message, in place of
+/// `sync_hello`, and closes soon after. Nothing else goes over it. A QR on
+/// screen here, the lower-id wait and a session already open with that
+/// device do not hold it back.
+enum ScanDial {
+    /// The main vault's other devices, from the roster kept beside it (locked or unlocked).
+    static func peers(_ main: SharedContainer, identity: IdentityKeyProvider) -> [Data] {
+        guard let r = main.mainRoster(), let me = try? identity.publicKey() else { return [] }
+        return r.roster.sorted { $0.key < $1.key }.map(\.value).filter { !Pin.same($0, me) }
+    }
+
+    /// `m` to the host at the far end of `conn`. True: it went.
+    @discardableResult
+    static func send(_ m: JSON, over conn: FramedConnection, identity: IdentityKeyProvider, pinned: [Data]) async -> Bool {
+        guard !pinned.isEmpty else { conn.close(); return false }
+        do {
+            try await conn.start()
+            let offer = try await withTimeout(10) { try await conn.receive() }
+            guard offer.t == "offer", let qr = offer["qr"] as? String, let info = try? readOffer(qr: qr),
+                  info.purpose == .sync, pinned.contains(where: { Pin.same($0, info.identity) }) else {
+                conn.close()
+                return false
+            }
+            let responder = try SessionResponder(qr: qr, identity: identity, allowedPeers: pinned)
+            try conn.send(["t": "hello", "sid": Wire.hex(info.sessionId), "response": Wire.b64(responder.response()),
+                           Wire.rawKey: 1, Wire.packKey: 1])
+            let reply = try await withTimeout(15) { try await conn.receive() }
+            guard reply.t == "finish" else { conn.close(); return false }
+            let ch = SecureChannel(conn: conn, session: try responder.complete(finishMessage: try reply.bytes("finish")),
+                                   peerName: "scan", raw: Wire.readsRaw(reply), packs: Wire.readsPacked(reply))
+            try ch.send(m)
+            ch.closeSoon()
+            return true
+        } catch {
+            Log.net("scan dial: \(error)")
+            conn.close()
+            return false
+        }
+    }
 }
 
 /// After a Get or a fill on one device, its piece of each code goes to the
@@ -2780,6 +2838,7 @@ final class CodePieces: @unchecked Sendable {
         }
         scanOut = scanOut.filter { now.timeIntervalSince($0.value.at) < Self.scanAskLife }
         scanSeen = scanSeen.filter { now.timeIntervalSince($0.value) < Self.scanAskLife }
+        scanDialed = scanDialed.filter { now.timeIntervalSince($0.value.at) < Self.scanAskLife }
     }
 
     // MARK: asks to scan (`scan_ask`, docs/APP-PROTOCOL.md)
@@ -2818,6 +2877,7 @@ final class CodePieces: @unchecked Sendable {
         let m: JSON = ["t": "scan_ask", "id": id, "for": what, "by": name, "left": Int(Self.scanAskLife)]
         lock.withLock { scanOut[id] = (m, Date()) }
         broadcast(m)
+        dialAll(m)
         return id
     }
 
@@ -2826,7 +2886,61 @@ final class CodePieces: @unchecked Sendable {
     /// sent again.
     func endScanAsk(_ id: String) {
         let was = lock.withLock { scanOut.removeValue(forKey: id) != nil }
-        if was { broadcast(["t": "scan_ask_end", "id": id]) }
+        guard was else { return }
+        let end: JSON = ["t": "scan_ask_end", "id": id]
+        broadcast(end)
+        dialAll(end)
+    }
+
+    /// How a scan-only connection is made (`ScanDial`), and the hosts the
+    /// browser sees now (`auto=1`). Without them, asks go only over open
+    /// sessions and links.
+    func useScanDial(_ dial: (@Sendable (JSON, NWEndpoint) -> Void)?, hosts: (@Sendable () -> [NWEndpoint])?) {
+        lock.withLock { scanDial = dial; scanHosts = hosts }
+    }
+    private var scanDial: (@Sendable (JSON, NWEndpoint) -> Void)?
+    private var scanHosts: (@Sendable () -> [NWEndpoint])?
+    /// The hosts each message went to by a scan-only connection ("<t> <id>"):
+    /// each at most once per message.
+    private var scanDialed: [String: (at: Date, hosts: Set<String>)] = [:]
+
+    /// `m` to every host the browser sees now that it has not gone to yet.
+    private func dialAll(_ m: JSON) {
+        let hosts = lock.withLock { scanHosts }?() ?? []
+        for h in hosts { dial(m, h) }
+    }
+
+    private func dial(_ m: JSON, _ host: NWEndpoint) {
+        guard let id = m["id"] as? String else { return }
+        let key = "\(m.t) \(id)", name = "\(host)"
+        let d: (@Sendable (JSON, NWEndpoint) -> Void)? = lock.withLock {
+            guard let d = scanDial else { return nil }
+            var e = scanDialed[key] ?? (at: Date(), hosts: [])
+            guard e.hosts.insert(name).inserted else { return nil }
+            scanDialed[key] = e
+            return d
+        }
+        d?(m, host)
+    }
+
+    /// A host the browser found: each of this device's asks still open goes
+    /// to it by a scan-only connection, with the seconds it has left.
+    func scanHostAppeared(_ host: NWEndpoint) {
+        let open: [JSON] = lock.withLock {
+            dropOld(Date())
+            return scanOut.values.sorted { $0.at < $1.at }.map { Self.withLeft($0.m, at: $0.at) }
+        }
+        for m in open where ((m["left"] as? NSNumber)?.intValue ?? 0) > 1 { dial(m, host) }
+    }
+
+    /// Message types a scan-only connection may carry, as its first message.
+    static let scanOnlyTypes: Set<String> = ["scan_ask", "scan_ask_end"]
+
+    /// The first message of a scan-only connection, from one of the vault's
+    /// own devices: taken as if it came over a session.
+    func takeScanOnly(_ m: JSON) {
+        guard Self.scanOnlyTypes.contains(m.t) else { return }
+        handle(m) { _ in }
     }
 
     /// This device's asks still open (the harness).

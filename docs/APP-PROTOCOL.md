@@ -2821,13 +2821,28 @@ vault scans; not the new device's, nor with the emergency key) and
   connects again at once to each device of the vault it sees with no
   session open. It goes before anything that locks the vault or pauses
   automatic sync for the run; sessions already open go on.
+- **On a connection of its own.** Sessions may be closed (a locked
+  device's ends after its sync) and the device showing the code takes no
+  new automatic sessions while it runs, so it also connects, as an
+  automatic guest, to every `auto=1` host it sees, and to each one that
+  appears while the ask is open: steps 1 and 2 of "Opening an automatic
+  session", pinned to the vault's own devices (its roster minus itself,
+  locked or not), whatever the pause, the lower-id wait or the sessions
+  open; then `scan_ask` (with `left` counted down), or later
+  `scan_ask_end`, as its first message instead of `sync_hello`, and it
+  closes. A host, locked or unlocked, that gets one of the two as the
+  first message from one of the vault's own devices (not a member) takes
+  it as from a session and closes; anything else as before. An older host
+  closes at the unknown first message.
 - When the run ends (every device scanned and it finished, Cancel, an
   error, locking), it sends `{"t":"scan_ask_end","id":"<id>"}` the same
   way and stops sending the ask.
 - A device takes each `id` once, and not one with 1 s or less `left`. If
-  the app is in the foreground and at rest (the locked home screen with
-  nothing open or typed; an open vault does not take a vault's code), it opens the camera as its own
-  **Scan** does; on any other screen it leaves the ask. On `scan_ask_end`,
+  the app is in the foreground and at rest, it opens the camera as its
+  own **Scan** does: on the locked home screen with nothing open or typed,
+  at once; on the vault list with nothing open, it first locks the vault
+  as **Lock** does (an open vault does not take a vault's code). On any
+  other screen it leaves the ask. On `scan_ask_end`,
   a camera it opened for that `id`, with nothing scanned, closes.
 - The scan itself is unchanged: the user still points the camera at the
   code and approves as usual. Unknown messages are ignored, so an older

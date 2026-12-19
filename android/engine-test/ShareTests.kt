@@ -653,6 +653,14 @@ fun autoSyncTest(net: LocalNet) {
         "auto: each device takes an ask once, and the asking device is not asked")
     a.auto.scanAskEnd(scan)
     check(eventually { scan in b.scanEnds }, "auto: A's code is gone (scan_ask_end): B closes the camera it opened")
+    // While A shows its code it takes no new automatic sessions: the ask goes on connections of its own.
+    a.auto.paused = true
+    val scan2 = a.auto.scanAsk("unlock", a.name)
+    check(eventually { c.scanAsks.any { it.first == scan2 } && b.scanAsks.any { it.first == scan2 } },
+        "auto: A paused for its code; its ask still reaches C, locked, and B on connections of their own (scan-only)")
+    a.auto.scanAskEnd(scan2)
+    check(eventually { scan2 in c.scanEnds }, "auto: and its end, the same way")
+    a.auto.paused = false; a.auto.refresh()
 
     // ---- a member gets updates without scanning, and its save reaches the owner ----
     val m = Device("Auto M", net, windowMs = 14_000)

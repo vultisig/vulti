@@ -433,6 +433,8 @@ class AutoSync(
             connecting.add(inst.name)
         }
         SyncTrace.say { "auto: trying ${inst.name.take(4)}" }
+        // An ask of this device's still open: this device gets it now, on a connection of its own.
+        scanOpenNow().forEach { dialScan(inst, it) }
         thread(name = "vulti-auto-guest", isDaemon = true) {
             val run = GuestRun()
             val began = System.nanoTime()
@@ -675,6 +677,12 @@ class AutoSync(
             ch.startReader()
             val sh = firstInner(ch, q)
             val state = session.slot.state
+            // A scan ask on a connection of its own, from one of the vault's devices: taken, then closed.
+            if (sh != null && isScan(sh) && state != null) {
+                val gid = state.idOf(result.session.peerIdentity())
+                if (gid != null && gid != state.deviceId) scanMessage(sh)
+                ch.close(); return
+            }
             if (sh == null || sh.type != "sync_hello" || stopped || session.isLocked || state == null) { c.close(); return }
             // The decoy vault, or another vault: nothing, exactly as after a sync with nothing new.
             if (sh["mark"] != vaultMark(session.vaultBytes)) { note("host: sync_none"); lastWord(ch, q, mapOf("t" to "sync_none")); return }
@@ -752,6 +760,11 @@ class AutoSync(
         val ch = Channel(c, result.session, q)
         ch.startReader()
         val sh = firstInner(ch, q)
+        // A scan ask on a connection of its own, from one of the vault's devices (not a member): taken, then closed.
+        if (sh != null && isScan(sh)) {
+            if (kept.idOf(result.session.peerIdentity()) != null) scanMessage(sh)
+            ch.close(); return
+        }
         if (sh == null || sh.type != "sync_hello" || isStopped()) { c.close(); return }
         val member = kept.memberOf(result.session.peerIdentity())
         if (kept.idOf(result.session.peerIdentity()) == null && member != null) {
@@ -1406,15 +1419,76 @@ class AutoSync(
         val m: JsonObject = mapOf("t" to "scan_ask", "id" to id, "for" to purpose, "by" to by, "left" to ASK_MS / 1000)
         synchronized(scanAsksSent) { scanAsksSent[id] = System.currentTimeMillis() to m }
         toOwnDevices(m)
-        // The devices not connected now are seen again, so each gets it at once.
-        if (running) seeAgain()
+        // Every device seen gets it now on a connection of its own, whatever sessions are open.
+        dialScanAll(m)
         return id
     }
 
     /** The code of [scanAsk] [id] is gone (scanned through, done, cancelled): `scan_ask_end`, and no more sending it. */
     fun scanAskEnd(id: String) {
         val was = synchronized(scanAsksSent) { scanAsksSent.remove(id) } ?: return
-        toOwnDevices(mapOf("t" to "scan_ask_end", "id" to was.second["id"]))
+        val end = mapOf("t" to "scan_ask_end", "id" to was.second["id"])
+        toOwnDevices(end)
+        dialScanAll(end)
+    }
+
+    private fun isScan(m: JsonObject) = m.type == "scan_ask" || m.type == "scan_ask_end"
+
+    /** This device's open asks, with the seconds each has left now. */
+    private fun scanOpenNow(): List<JsonObject> = synchronized(scanAsksSent) {
+        val now = System.currentTimeMillis()
+        scanAsksSent.values.removeIf { now - it.first >= ASK_MS }
+        scanAsksSent.values.map { withLeft(it.second, it.first) }
+    }
+
+    /** [m] to every instance seen now ([dialScan]). */
+    private fun dialScanAll(m: JsonObject) {
+        if (!running) return
+        val all = synchronized(lock) { instances.values.filter { it.name != instance } }
+        all.forEach { dialScan(it, m) }
+    }
+
+    /**
+     * A scan-only connection (APP-PROTOCOL.md "Opening the camera on the
+     * other devices"): to [inst] as an automatic guest, pinned to the vault's
+     * own devices, whatever the QR pause or the sessions open; [m] as the
+     * first message, then closed. A host that is not one of ours, or does
+     * not know it, just closes. Nothing is retried.
+     */
+    private fun dialScan(inst: SyncInstance, m: JsonObject) {
+        thread(name = "vulti-scan-ask", isDaemon = true) {
+            var c: FrameConnection? = null
+            try {
+                val unlocked = session?.takeIf { !it.isLocked }
+                val roster = unlocked?.slot?.state?.roster ?: vaults.mainRoster()?.roster ?: return@thread
+                val me = identity.publicKey()
+                val myId = roster.entries.firstOrNull { Pins.same(it.value, me) }?.key ?: return@thread
+                val own = roster.filterKeys { it != myId }.toSortedMap().values.toList()
+                if (own.isEmpty()) return@thread
+                c = FrameConnection.connect(inst.address)
+                c.setReadTimeout(config.helloTimeoutMs)
+                var offer: JsonObject
+                do { offer = c.receive() } while (offer.type != "offer" && offer.type != "error")
+                val qr = offer["qr"] as? String ?: return@thread
+                val info = readOffer(qr)
+                if (info.purpose != SessionPurpose.SYNC || own.none { Pins.same(it, info.identity) }) return@thread
+                val responder = SessionResponder(qr, identity, own)
+                c.send(mapOf("t" to "hello", "sid" to hex(info.sessionId), "response" to B64.encode(responder.response()), RawFrames.KEY to 1, RawFrames.PACK to 1))
+                var reply: JsonObject
+                do { reply = c.receive() } while (reply.type != "finish" && reply.type != "error")
+                if (reply.type != "finish") return@thread
+                val secure = responder.complete(reply.bytes("finish"))
+                c.noteFinish(reply)
+                if (!Pins.same(secure.peerIdentity(), info.identity)) return@thread
+                c.setReadTimeout(0)
+                val q = LinkedBlockingQueue<Any>()
+                val ch = Channel(c, secure, q)
+                ch.startReader()
+                note("scan ask: sent on a connection of its own")
+                lastWord(ch, q, m)
+            } catch (_: Exception) {
+            } finally { try { c?.close() } catch (_: Exception) {} }
+        }
     }
 
     /** `scan_ask` or `scan_ask_end` from another device of the vault. */

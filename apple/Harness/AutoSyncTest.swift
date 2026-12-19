@@ -415,6 +415,65 @@ enum AutoSyncTest {
         check(net.sent.filter { $0["t"] as? String == "scan_ask" }.count == before, "scan ask: once ended, not sent again")
     }
 
+    /// Scan-only connections (`ScanDial`): an ask to scan reaches a device
+    /// that has no session with the asker, locked (`lockedHost`, the
+    /// Android) or unlocked (`unlockedHost`, the Mac), and so does its end;
+    /// a member's is not taken. The ask's own dials: each host once per
+    /// message, and a host that appears later while the ask is open.
+    static func scanOnly(lockedHost: NWEndpoint, unlockedHost: NWEndpoint, member: Device) async throws {
+        print("-- automatic sync: asks to scan by a scan-only connection")
+        let seen = ScanAsksSeen()
+        CodePieces.shared.onScanAsk({ seen.ask($0) }, end: { seen.end($0) })
+        defer { CodePieces.shared.onScanAsk({ _ in }, end: { _ in }) }
+        func ask(_ id: String) -> JSON { ["t": "scan_ask", "id": id, "for": "export", "by": "Dialler", "left": 100] }
+        func dial(_ m: JSON, _ to: NWEndpoint, _ d: Device, pinned: [Data]? = nil) async -> Bool {
+            await ScanDial.send(m, over: FramedConnection(endpoint: to), identity: d.identity,
+                                pinned: pinned ?? ScanDial.peers(d.store.main, identity: d.identity))
+        }
+        // The Mac to the locked Android; the Android to the unlocked Mac.
+        let toLocked = UUID().uuidString, toUnlocked = UUID().uuidString
+        let sentLocked = await dial(ask(toLocked), lockedHost, mac)
+        let gotLocked = await eventually(5) { seen.asked.contains { $0.id == toLocked && $0.by == "Dialler" } }
+        check(sentLocked && gotLocked, "scan-only: a scan ask reaches a locked host it has no session with")
+        let sentUnlocked = await dial(ask(toUnlocked), unlockedHost, android)
+        let gotUnlocked = await eventually(5) { seen.asked.contains { $0.id == toUnlocked } }
+        check(sentUnlocked && gotUnlocked, "scan-only: and an unlocked host")
+        _ = await dial(ask(toLocked), lockedHost, mac)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        check(seen.asked.filter { $0.id == toLocked }.count == 1, "scan-only: the same id again is not taken twice")
+        _ = await dial(["t": "scan_ask_end", "id": toLocked], lockedHost, mac)
+        _ = await dial(["t": "scan_ask_end", "id": toUnlocked], unlockedHost, android)
+        check(await eventually(5) { seen.ended.contains(toLocked) && seen.ended.contains(toUnlocked) },
+              "scan-only: scan_ask_end reaches both the same way")
+        // A member pins the owner's devices too, and gets through the handshake: its ask is not taken.
+        let fromMember = UUID().uuidString
+        let memberPins = member.store.main.member.membership()?.roster.sorted { $0.key < $1.key }.map(\.value) ?? []
+        let sentMember = await dial(ask(fromMember), unlockedHost, member, pinned: memberPins)
+        try await Task.sleep(nanoseconds: 500_000_000)
+        check(sentMember && !seen.asked.contains { $0.id == fromMember }, "scan-only: a member's scan ask is not taken")
+
+        // The ask's own dials, recorded instead of made.
+        let dials = ScanAsksSeen()
+        let hosts = Box<[NWEndpoint]>()
+        hosts.value = [lockedHost]
+        CodePieces.shared.useScanDial({ m, e in
+            dials.ask(CodePieces.ScanAsk(id: "\(e)", what: m.t, by: m["id"] as? String ?? "",
+                                         left: (m["left"] as? NSNumber)?.intValue ?? 0))
+        }, hosts: { hosts.value ?? [] })
+        defer { CodePieces.shared.useScanDial(nil, hosts: nil) }
+        let id = CodePieces.shared.askScan(for: "add", by: "Mac")
+        CodePieces.shared.scanHostAppeared(lockedHost)
+        CodePieces.shared.scanHostAppeared(unlockedHost)
+        let asks = dials.asked.filter { $0.what == "scan_ask" && $0.by == id }
+        check(asks.map(\.id) == ["\(lockedHost)", "\(unlockedHost)"] && asks.allSatisfy { $0.left > 1 && $0.left <= 120 },
+              "scan-only: an ask goes to each host seen, once, and to one that appears while it is open, with what it has left")
+        CodePieces.shared.endScanAsk(id)
+        CodePieces.shared.scanHostAppeared(unlockedHost)
+        let ends = dials.asked.filter { $0.what == "scan_ask_end" && $0.by == id }
+        check(ends.map(\.id) == ["\(lockedHost)"] && dials.asked.filter { $0.what == "scan_ask" }.count == 2,
+              "scan-only: its end goes to the hosts seen now; once ended, a host that appears gets nothing")
+    }
+
     static func codes() async throws {
         try await asks()
         try await passedOn()
@@ -788,6 +847,7 @@ enum AutoSyncTest {
                                     noteKey: try android.key.publicKey(), name: android.name, advertise: false,
                                     loopbackOnly: true, tailcat: nil)
         let lockedAt = ep(try await lh.start())
+        try await scanOnly(lockedHost: lockedAt, unlockedHost: hostAt, member: m)
         let ask4 = CodeAsks.shared.ask(host: "auto-code.example", username: "otto")
         let (askG, _) = guest(m)
         await askG.connect(lockedAt)

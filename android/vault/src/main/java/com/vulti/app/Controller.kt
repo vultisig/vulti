@@ -450,8 +450,9 @@ class Controller private constructor(context: Context) {
         // "Opening the camera on the other devices"): at rest, the camera opens.
         override fun onScanAsk(id: String, purpose: String, by: String) = onMain {
             val now = screen
-            // Only the locked home: an open vault does not take a vault's code.
+            // The locked home; or the list, which locks first (an open vault does not take a vault's code).
             if (now is Screen.Home && now.found == null && vault == null) { scanOpenedFor = id; startScan() }
+            else if (now == Screen.VaultList && vault != null && !running) { lock(wait = false); scanOpenedFor = id; startScan() }
         }
         override fun onScanAskEnd(id: String) = onMain {
             if (scanOpenedFor == id && screen == Screen.Scan) home()
