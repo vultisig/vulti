@@ -17,11 +17,23 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     override func viewDidLoad() {
         super.viewDidLoad()
         preferredContentSize = CGSize(width: 390, height: 560)
+        AutoFillTrace.note("viewDidLoad bounds \(view.bounds.size)")
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        AutoFillTrace.note("viewDidAppear bounds \(view.bounds.size) window \(view.window?.bounds.size ?? .zero) children \(children.count)")
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        AutoFillTrace.note("layout bounds \(view.bounds.size)")
     }
 
     // MARK: Fill
 
     override func prepareCredentialList(for serviceIdentifiers: [ASCredentialServiceIdentifier]) {
+        AutoFillTrace.note("prepareCredentialList \(serviceIdentifiers.map(\.identifier))")
         showFill(site: serviceIdentifiers.first.map { Sites.clean($0.identifier) } ?? "", codes: false)
     }
 
@@ -29,10 +41,12 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     /// with a code are offered and the current code is what gets filled.
     @available(iOS 18.0, *)
     override func prepareOneTimeCodeCredentialList(for serviceIdentifiers: [ASCredentialServiceIdentifier]) {
+        AutoFillTrace.note("prepareOneTimeCodeCredentialList \(serviceIdentifiers.map(\.identifier))")
         showFill(site: serviceIdentifiers.first.map { Sites.clean($0.identifier) } ?? "", codes: true)
     }
 
     override func prepareInterfaceToProvideCredential(for credentialRequest: ASCredentialRequest) {
+        AutoFillTrace.note("prepareInterfaceToProvideCredential \(type(of: credentialRequest)) \(credentialRequest.credentialIdentity.serviceIdentifier.identifier)")
         // A listed passkey the person picked: that one, for its site.
         if let r = credentialRequest as? ASPasskeyCredentialRequest,
            let id = r.credentialIdentity as? ASPasskeyCredentialIdentity {
@@ -47,6 +61,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
 
     /// Every fill needs a fresh user check, so never without interaction.
     override func provideCredentialWithoutUserInteraction(for credentialRequest: ASCredentialRequest) {
+        AutoFillTrace.note("provideCredentialWithoutUserInteraction \(type(of: credentialRequest))")
         extensionContext.cancelRequest(withError: ASExtensionError(.userInteractionRequired))
     }
 

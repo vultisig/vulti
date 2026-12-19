@@ -30,7 +30,9 @@ enum PasskeyList {
         }
         let count = list.count
         ASCredentialIdentityStore.shared.replaceCredentialIdentities(list) { ok, error in
-            Log.net(ok ? "listed with the system: \(count)" : "passkey list not updated: \(error.map { "\($0)" } ?? "store off")")
+            let line = ok ? "listed with the system: \(count)" : "passkey list not updated: \(error.map { "\($0)" } ?? "store off")"
+            Log.net(line)
+            AutoFillTrace.note(line)
         }
     }
 
