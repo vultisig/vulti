@@ -1,0 +1,17 @@
+<!doctype html>
+<!-- One Play phone screenshot, 1080 x 1920 (9:16): a caption over the app
+     screenshot. Play refuses a long side over twice the short one, and the
+     emulator's 1080 x 2424 is over. scripts/shots/play-shots.sh fills
+     CAPTION and SHOT and renders it with render-html.swift. -->
+<html><head><meta charset="utf-8"><style>
+  html, body { margin: 0; width: 1080px; height: 1920px; overflow: hidden; }
+  body { background: #f6ead6; font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; -webkit-font-smoothing: antialiased; position: relative; }
+  body.dark { background: #2a2118; }
+  .glow { position: absolute; left: 50%; top: -420px; width: 1400px; height: 1000px; margin-left: -700px; border-radius: 50%; background: radial-gradient(closest-side, #fcfaf6, rgba(252,250,246,0)); }
+  .dark .glow { background: radial-gradient(closest-side, #4a3a26, rgba(42,33,24,0)); }
+  h1 { position: absolute; left: 80px; right: 80px; top: 110px; margin: 0; text-align: center; font-size: 76px; line-height: 1.08; letter-spacing: -1.5px; font-weight: 750; color: #231c13; }
+  .dark h1 { color: #f6ead6; }
+  .phone { position: absolute; left: 50%; top: 420px; width: 700px; margin-left: -364px; background: #0c0c0e; border: 14px solid #0c0c0e; border-radius: 64px; box-shadow: 0 0 0 3px #3a3a40, 0 40px 80px -24px rgba(0,0,0,.45); overflow: hidden; height: 1600px; }
+  .phone img { display: block; width: 100%; border-radius: 50px; }
+</style></head>
+<body class="MODE"><div class="glow"></div><h1>CAPTION</h1><div class="phone"><img src="SHOT"></div></body></html>

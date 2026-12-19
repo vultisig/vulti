@@ -1,0 +1,79 @@
+name: VultiShot
+options:
+  bundleIdPrefix: com.vulti
+  deploymentTarget:
+    macOS: "14.0"
+    iOS: "17.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    DEAD_CODE_STRIPPING: YES
+targets:
+  VultiShot:
+    type: application
+    platform: macOS
+    sources:
+      - path: Shared
+        excludes: ["Extension"]
+      - path: Mac
+        excludes: ["*.entitlements"]
+      - path: ../bindings/swift/vulti_ffi.swift
+        group: Bindings
+    dependencies:
+      - framework: ../bindings/ios/VultiFFI.xcframework
+        embed: false
+      - sdk: Security.framework
+      - sdk: CoreFoundation.framework
+      - sdk: libresolv.tbd
+      - sdk: SystemConfiguration.framework
+      - sdk: Network.framework
+    info:
+      path: Mac/Info.plist
+      properties:
+        CFBundleDisplayName: Vulti
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.vulti.shotdemo
+        PRODUCT_NAME: Vulti
+        GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        LIBRARY_SEARCH_PATHS: $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64 $(PROJECT_DIR)/../bindings/ios/CVultiNet/macos
+        SWIFT_INCLUDE_PATHS: $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/macos-arm64_x86_64/Headers $(PROJECT_DIR)/../bindings/ios/CVultiNet/macos/Headers
+        OTHER_LDFLAGS: $(inherited) -ltailcat_macos -lvulti_net
+  VultiShotPhone:
+    type: application
+    platform: iOS
+    sources:
+      - path: Shared
+        excludes: ["Extension"]
+      - path: Phone
+        excludes: ["*.entitlements"]
+      - path: ../bindings/swift/vulti_ffi.swift
+        group: Bindings
+    dependencies:
+      - framework: ../bindings/ios/VultiFFI.xcframework
+        embed: false
+      - sdk: Security.framework
+      - sdk: CoreFoundation.framework
+      - sdk: libresolv.tbd
+      - sdk: SystemConfiguration.framework
+      - sdk: Network.framework
+    info:
+      path: Phone/Info.plist
+      properties:
+        CFBundleDisplayName: Vulti
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSFaceIDUsageDescription: Vulti checks it is you before unlocking or showing a login.
+        NSPhotoLibraryAddUsageDescription: Vulti saves your emergency key picture to Photos.
+        NSCameraUsageDescription: Vulti scans codes.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.vulti.shotdemo.phone
+        PRODUCT_NAME: VultiPhone
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
+        "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]": $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64_x86_64-simulator $(PROJECT_DIR)/../bindings/ios/CVultiNet/ios-simulator
+        "SWIFT_INCLUDE_PATHS[sdk=iphonesimulator*]": $(inherited) $(PROJECT_DIR)/../bindings/ios/CTailcat.xcframework/ios-arm64_x86_64-simulator/Headers $(PROJECT_DIR)/../bindings/ios/CVultiNet/ios-simulator/Headers
+        "OTHER_LDFLAGS[sdk=iphonesimulator*]": $(inherited) -ltailcat_iossim -lvulti_net
