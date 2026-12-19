@@ -500,7 +500,7 @@ class TwoDeviceTest : LoopbackHarness() {
         val file = dir.resolve("guest-export.png")
         d.model.saveKeyImage(file)
         assertTrue(eventually { Files.isRegularFile(file) && Files.size(file) > 0 })
-        assertTrue(heard.pictures[1]!!.contentEquals(Files.readAllBytes(file)), "byte for byte")
+        assertSentAsJpeg(heard.pictures[1]!!, file)
         d.model.checkEmergencyKey()
         d.screen<Screen.CheckKey>("check") { it.picture }
         d.model.keyImage(file)
@@ -644,7 +644,7 @@ class TwoDeviceTest : LoopbackHarness() {
         val file = dir.resolve("exported.png")
         d.model.saveKeyImage(file)
         assertTrue(eventually { Files.isRegularFile(file) && Files.size(file) > 0 })
-        assertTrue(heard.pictures[1]!!.contentEquals(Files.readAllBytes(file)), "the guest's picture is the file Save to Files writes")
+        assertSentAsJpeg(heard.pictures[1]!!, file)
         // No way out but the check.
         d.model.back()
         Thread.sleep(200)
@@ -856,6 +856,21 @@ class TwoDeviceTest : LoopbackHarness() {
         d.model.done()
     }
 
+    /**
+     * A picture made here, as another device got it ([sent]): a JPEG of the
+     * PNG Save to Files wrote ([saved]), the same size in pixels and far
+     * smaller. The engine's link reports it only once it read this vault's
+     * picture key out of it (isKeyOf).
+     */
+    private fun assertSentAsJpeg(sent: ByteArray, saved: java.nio.file.Path) {
+        val png = Files.readAllBytes(saved)
+        assertTrue(EmergencyImages.isPng(png), "Save to Files writes the maker's PNG")
+        assertTrue(sent.size > 2 && sent[0] == 0xFF.toByte() && sent[1] == 0xD8.toByte(), "the other device gets a JPEG")
+        assertTrue(sent.size * 2 < png.size, "and a much smaller one: ${sent.size} against ${png.size} bytes")
+        val a = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(sent)); val b = javax.imageio.ImageIO.read(saved.toFile())
+        assertEquals(b.width to b.height, a.width to a.height, "of the same picture")
+    }
+
     /** On a received picture [png]: no other picture, Save to Files writes it byte for byte, and its check passes (the phone hears it, when [heard]). */
     private fun receivedThenChecked(d: Desk, png: ByteArray, heard: Heard?) {
         d.model.chooseAnotherPicture()
@@ -878,8 +893,8 @@ class TwoDeviceTest : LoopbackHarness() {
 
     /**
      * Setup hosted here: the picture is made here; the desktop's host link
-     * sends it to the phone in pieces, which the phone puts back together
-     * byte for byte as Save to Files writes it; Choose another picture
+     * sends it to the phone in pieces, as a JPEG of the PNG Save to Files
+     * writes, which the phone puts back together; Choose another picture
      * sends n = 2, which replaces it there.
      */
     @Test fun aPictureMadeHereGoesToThePhoneWhole() {
@@ -892,8 +907,8 @@ class TwoDeviceTest : LoopbackHarness() {
         assertEquals("picture:${d.name}:1", heard.events.next(60), "the phone has the picture")
         val sent = heard.pictures[1]!!
         assertTrue(sent.size > KeyLink.PIECE, "several pieces: ${sent.size} bytes")
-        assertTrue(sent.contentEquals(Files.readAllBytes(file)), "the phone's picture is the file Save to Files writes")
-        assertTrue(sent.contentEquals(shown.png), "the shown key's file")
+        assertSentAsJpeg(sent, file)
+        assertTrue(Files.readAllBytes(file).contentEquals(shown.png), "Save to Files writes the shown key's PNG")
         // Choose another picture: n = 2.
         d.model.chooseAnotherPicture()
         d.screen<Screen.ChoosePicture>("choose another") { it.back }
@@ -903,7 +918,7 @@ class TwoDeviceTest : LoopbackHarness() {
         d.model.saveKeyImage(again)
         assertTrue(eventually { Files.isRegularFile(again) && Files.size(again) > 0 })
         assertEquals("picture:${d.name}:2", heard.events.next(120), "the phone has the other picture")
-        assertTrue(heard.pictures[2]!!.contentEquals(Files.readAllBytes(again)), "byte for byte")
+        assertSentAsJpeg(heard.pictures[2]!!, again)
         assertFalse(heard.pictures[2]!!.contentEquals(sent))
         side.link.keyChecked()
         assertEquals("Checked on Pixel", d.screen<Screen.Result>("checked on the phone") { it.ok }.hint)
