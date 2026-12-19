@@ -2858,8 +2858,11 @@ vault scans; not the new device's, nor with the emergency key) and
   the app is in the foreground and at rest, it opens the camera as its
   own **Scan** does: on the locked home screen with nothing open or typed,
   at once; on the vault list with nothing open, it first locks the vault
-  as **Lock** does (an open vault does not take a vault's code). On any
-  other screen it leaves the ask. On `scan_ask_end`,
+  as **Lock** does (an open vault does not take a vault's code). Busy
+  (another screen, a sheet or form, a flow, just unlocked), it keeps the
+  ask and opens the camera as soon as it is at rest, while the code may
+  still be shown (`left`), unless `scan_ask_end` came first. A sync going
+  on does not count as busy. On `scan_ask_end`,
   a camera it opened for that `id`, with nothing scanned, closes.
 - The scan itself is unchanged: the user still points the camera at the
   code and approves as usual. Unknown messages are ignored, so an older

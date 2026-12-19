@@ -449,12 +449,11 @@ class Controller private constructor(context: Context) {
         // Another device of the vault shows a code for this one (APP-PROTOCOL.md
         // "Opening the camera on the other devices"): at rest, the camera opens.
         override fun onScanAsk(id: String, purpose: String, by: String) = onMain {
-            val now = screen
-            // The locked home; or the list, which locks first (an open vault does not take a vault's code).
-            if (now is Screen.Home && now.found == null && vault == null) { scanOpenedFor = id; startScan() }
-            else if (now == Screen.VaultList && vault != null && !running) { lock(wait = false); scanOpenedFor = id; startScan() }
+            scanWaiting = id to System.currentTimeMillis() + com.vulti.engine.ASK_MS
+            scanWhenAtRest()
         }
         override fun onScanAskEnd(id: String) = onMain {
+            if (scanWaiting?.first == id) scanWaiting = null
             if (scanOpenedFor == id && screen == Screen.Scan) home()
             if (scanOpenedFor == id) scanOpenedFor = null
         }
@@ -503,6 +502,27 @@ class Controller private constructor(context: Context) {
     /** The `scan_ask` of the code on screen now, while the run lasts; the one this device's camera opened for. */
     @Volatile private var scanAskId: String? = null
     private var scanOpenedFor: String? = null
+    /** An ask that came while this device was busy, and until when its code may be shown. */
+    private var scanWaiting: Pair<String, Long>? = null
+
+    /**
+     * The camera opens for [scanWaiting] once this device is at rest: the
+     * locked home, at once; the list, after locking (an open vault does not
+     * take a vault's code). Busy (just unlocked, a flow, a form): looked at
+     * again every second while the code may still be shown.
+     */
+    private fun scanWhenAtRest() {
+        val (id, until) = scanWaiting ?: return
+        if (System.currentTimeMillis() >= until) { scanWaiting = null; return }
+        val now = screen
+        val atRest = !inSystemDialog && when {
+            now is Screen.Home && now.found == null && vault == null -> true
+            now == Screen.VaultList && vault != null && !running -> { lock(wait = false); true }
+            else -> false
+        }
+        if (atRest) { scanWaiting = null; scanOpenedFor = id; startScan(); return }
+        main.postDelayed({ if (scanWaiting?.first == id) scanWhenAtRest() }, 1_000)
+    }
 
     /**
      * A code for another of the vault's devices to scan is on screen

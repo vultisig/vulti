@@ -548,7 +548,8 @@ final class AppModel: ObservableObject {
         #if os(iOS)
         guard UIApplication.shared.applicationState == .active else { return false }
         #endif
-        guard !checkingKey, !hostingShare, !midFlow, fetching == nil else { return false }
+        // A sync going on is no reason to wait (locking ends it); a flow of the user's is.
+        guard !checkingKey, !hostingShare, fetching == nil else { return false }
         if draft != nil || fileDraft != nil || importDraft != nil || codeDraft != nil || codeAsk != nil
             || memberAsk != nil || sshAsk != nil || inboxList != nil || error != nil || openEntry != nil { return false }
         #if os(macOS)
@@ -565,16 +566,48 @@ final class AppModel: ObservableObject {
     /// scanner opens as the locked home's Scan opens it; on the vault list,
     /// the vault locks first, as Lock does. Otherwise nothing.
     private func scanAsked(_ ask: CodePieces.ScanAsk) {
-        guard atRestForScan else { return }
+        guard atRestForScan else {
+            // Busy now (just unlocked, a sheet up): it opens once this device is at rest, while the code is shown.
+            Log.net("scan ask: not at rest (screen \(screen), unlocked \(device != nil)); waiting up to \(ask.left) s")
+            scanWaiting = (ask, Date().addingTimeInterval(TimeInterval(ask.left)))
+            watchScanWaiting()
+            return
+        }
+        scanWaiting = nil
         if device != nil { lock() }
-        guard screen == .locked else { return }
+        guard screen == .locked else { Log.net("scan ask: still not on the locked home after Lock (\(screen))"); return }
+        Log.net("scan ask: camera opened for \(ask.what)")
         scan()
         scanOpenedFor = (ask.id, flow)
+    }
+
+    /// An ask that came while this device was busy, and until when its code is shown.
+    private var scanWaiting: (ask: CodePieces.ScanAsk, until: Date)?
+    private var scanWatch: Task<Void, Never>?
+
+    /// Looks every second whether this device is at rest for the waiting ask, until its code is gone.
+    private func watchScanWaiting() {
+        guard scanWatch == nil else { return }
+        scanWatch = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard let self, let w = self.scanWaiting else { break }
+                if Date() >= w.until { self.scanWaiting = nil; break }
+                if self.atRestForScan {
+                    self.scanWaiting = nil
+                    self.scanAsked(CodePieces.ScanAsk(id: w.ask.id, what: w.ask.what, by: w.ask.by,
+                                                      left: max(1, Int(w.until.timeIntervalSinceNow))))
+                    break
+                }
+            }
+            self?.scanWatch = nil
+        }
     }
 
     /// That code is no longer shown: the scanner opened for it closes, if
     /// it is still up and nothing was scanned.
     private func scanAskEnded(_ id: String) {
+        if scanWaiting?.ask.id == id { scanWaiting = nil }
         guard let opened = scanOpenedFor, opened.id == id else { return }
         scanOpenedFor = nil
         if screen == .scanning, flow == opened.flow { done() }
