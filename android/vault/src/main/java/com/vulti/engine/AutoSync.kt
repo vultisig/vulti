@@ -93,6 +93,8 @@ interface AutoSyncListener {
      * app is at rest. Each [id] comes once.
      */
     fun onScanAsk(id: String, purpose: String, by: String) {}
+    /** [onScanAsk], with the seconds [left] the code may still be shown (it went up `ASK_MS / 1000 - left` s ago). */
+    fun onScanAsk(id: String, purpose: String, by: String, left: Int) = onScanAsk(id, purpose, by)
     /** That device's code is gone: a camera opened for [id], with nothing scanned, closes. */
     fun onScanAskEnd(id: String) {}
 }
@@ -1589,7 +1591,7 @@ class AutoSync(
             scanAsksSeen.values.removeIf { now - it >= ASK_MS }
             scanAsksSeen.put(id, now) == null
         }
-        if (fresh) try { listener.onScanAsk(id, purpose, by) } catch (_: Exception) {}
+        if (fresh) try { listener.onScanAsk(id, purpose, by, number(m["left"]).toInt().coerceAtMost((ASK_MS / 1000).toInt())) } catch (_: Exception) {}
     }
 
     /** `code_ask_done` for ask [id]: to the vault's other devices now, and again on each new session ([askDoneSent]). */

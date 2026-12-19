@@ -2898,7 +2898,11 @@ vault scans; not the new device's, nor with the emergency key) and
   as **Lock** does (an open vault does not take a vault's code). Busy
   (another screen, a sheet or form, a flow, just unlocked), it keeps the
   ask and opens the camera as soon as it is at rest, while the code may
-  still be shown (`left`), unless `scan_ask_end` came first. A sync going
+  still be shown (`left`), unless `scan_ask_end` came first. It does not
+  take an ask (it may come late, by a relay dial or a resend) if this
+  device read a code since that code went up (`left` tells when), nor, on
+  the list, if its vault was opened since: that scan or that unlock was
+  what it asked for, and the vault is not locked again for it. A sync going
   on does not count as busy. On `scan_ask_end`,
   a camera it opened for that `id`, with nothing scanned, closes.
 - An ask is over on a device once that device's own camera has read a

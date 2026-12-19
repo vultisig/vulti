@@ -583,6 +583,12 @@ final class AppModel: ObservableObject {
             return
         }
         scanWaiting = nil
+        // Opened since that code went up: that unlock was what it asked for,
+        // and a copy that came late by a slower path does not lock it again.
+        if device != nil, let at = openedAt, at > began.addingTimeInterval(-2) {
+            Log.net("scan ask: the vault was opened here since; not locked for it")
+            return
+        }
         if device != nil { lock() }
         guard screen == .locked else { Log.net("scan ask: still not on the locked home after Lock (\(screen))"); return }
         Log.net("scan ask: camera opened for \(ask.what)")
@@ -594,6 +600,8 @@ final class AppModel: ObservableObject {
     private var scanWaiting: (ask: CodePieces.ScanAsk, until: Date)?
     /// When this device's camera last read a code (`scanned`).
     private var scannedAt: Date?
+    /// When the vault here was last opened.
+    private var openedAt: Date?
     private var scanWatch: Task<Void, Never>?
 
     /// Looks every second whether this device is at rest for the waiting ask, until its code is gone.
@@ -1517,6 +1525,7 @@ final class AppModel: ObservableObject {
         if outcome == nil { server?.stop() }
         server = nil
         device = d
+        openedAt = Date()
         // As the session opened it.
         self.stored = d.session.stored
         recentUsed = mergedRecent(store.recent(stored))

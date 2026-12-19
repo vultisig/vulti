@@ -448,12 +448,13 @@ class Controller private constructor(context: Context) {
         override fun onCodeAnswer(ask: MyAsk) { onMain { data() } }
         // Another device of the vault shows a code for this one (APP-PROTOCOL.md
         // "Opening the camera on the other devices"): at rest, the camera opens.
-        override fun onScanAsk(id: String, purpose: String, by: String) = onMain {
-            scanWaiting = id to System.currentTimeMillis() + com.vulti.engine.ASK_MS
+        override fun onScanAsk(id: String, purpose: String, by: String, left: Int) = onMain {
+            val until = System.currentTimeMillis() + left * 1000L
+            scanWaiting = ScanWait(id, until - com.vulti.engine.ASK_MS, until)
             scanWhenAtRest()
         }
         override fun onScanAskEnd(id: String) = onMain {
-            if (scanWaiting?.first == id) scanWaiting = null
+            if (scanWaiting?.id == id) scanWaiting = null
             if (scanOpenedFor == id && screen == Screen.Scan) home()
             if (scanOpenedFor == id) scanOpenedFor = null
         }
@@ -502,8 +503,18 @@ class Controller private constructor(context: Context) {
     /** The `scan_ask` of the code on screen now, while the run lasts; the one this device's camera opened for. */
     @Volatile private var scanAskId: String? = null
     private var scanOpenedFor: String? = null
-    /** An ask that came while this device was busy, and until when its code may be shown. */
-    private var scanWaiting: Pair<String, Long>? = null
+    /**
+     * An ask that came: its id, when its code went up, until when it may be
+     * shown. Not taken if this device read a code since it went up, nor
+     * (on the list) if the vault here was opened since: that scan, or that
+     * unlock, was what it asked for, and a copy that came late by a slower
+     * path (a relay dial, a resend) must not lock the vault again.
+     */
+    private data class ScanWait(val id: String, val began: Long, val until: Long)
+    private var scanWaiting: ScanWait? = null
+    /** When this device last read a code, and when its vault was last opened. */
+    private var scannedAt = 0L
+    private var openedAt = 0L
 
     /**
      * The camera opens for [scanWaiting] once this device is at rest: the
@@ -512,16 +523,20 @@ class Controller private constructor(context: Context) {
      * again every second while the code may still be shown.
      */
     private fun scanWhenAtRest() {
-        val (id, until) = scanWaiting ?: return
-        if (System.currentTimeMillis() >= until) { scanWaiting = null; return }
+        val w = scanWaiting ?: return
+        if (System.currentTimeMillis() >= w.until) { scanWaiting = null; return }
+        // A code was read here since it went up: that was the scan it asked for.
+        if (scannedAt > w.began - 2_000) { scanWaiting = null; return }
         val now = screen
         val atRest = !inSystemDialog && when {
             now is Screen.Home && now.found == null && vault == null -> true
+            // Opened since it went up (that unlock was what it asked for): not locked again for it.
+            now == Screen.VaultList && vault != null && openedAt > w.began - 2_000 -> { scanWaiting = null; return }
             now == Screen.VaultList && vault != null && !running -> { lock(wait = false); true }
             else -> false
         }
-        if (atRest) { scanWaiting = null; scanOpenedFor = id; startScan(); return }
-        main.postDelayed({ if (scanWaiting?.first == id) scanWhenAtRest() }, 1_000)
+        if (atRest) { scanWaiting = null; scanOpenedFor = w.id; startScan(); return }
+        main.postDelayed({ if (scanWaiting?.id == w.id) scanWhenAtRest() }, 1_000)
     }
 
     /**
@@ -889,8 +904,9 @@ class Controller private constructor(context: Context) {
      * approval, and is the only question of the whole run.
      */
     fun scanned(text: String) {
-        // This device read a code: an ask to scan that was waiting is over.
+        // This device read a code: an ask to scan that was waiting is over, and any copy of it still on its way.
         scanWaiting = null
+        scannedAt = System.currentTimeMillis()
         // Check key: the scanned QR is read back, never opened as a vault.
         if (checking && screen == Screen.Scan) { checkScanned(text); return }
         // An emergency key, not a device's code ("Opening with the emergency key").
@@ -2243,6 +2259,7 @@ class Controller private constructor(context: Context) {
     /** [l] is null when the vault was opened with the emergency key (no link). */
     private fun adopt(uv: VaultSession, l: Link?) {
         vault = uv
+        openedAt = System.currentTimeMillis()
         link = l
         decoyOnly = false
         sharedOnly = false

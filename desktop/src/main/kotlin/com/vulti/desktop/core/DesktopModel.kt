@@ -1901,8 +1901,9 @@ class DesktopModel(
     override fun scanned(text: String) = onMain {
         val shown = screen
         if (shown !is Screen.Scan) return@onMain
-        // This computer read a code: an ask to scan that was waiting is over.
+        // This computer read a code: an ask to scan that was waiting is over, and any copy of it still on its way.
         scanWaiting = null
+        scannedAt = System.currentTimeMillis()
         if (shown.forKey) { scannedForCheck(text); return@onMain }
         // An emergency key, not a device's code (docs/APP-UI.md "Opening with the emergency key").
         if (vault == null && try { com.vulti.engine.Emergency.isKey(text) } catch (e: Exception) { false }) {
@@ -2193,6 +2194,7 @@ class DesktopModel(
         if (id != flow || closed) { l?.bye(); session.lock(); return }
         checkWifi()
         vault = session
+        openedAt = System.currentTimeMillis()
         link = l
         pill = Pill.ALL
         held = emptySet()
@@ -2287,8 +2289,18 @@ class DesktopModel(
     /** The `scan_ask` of the code on screen now, while the run lasts; the one this computer's camera opened for. */
     @Volatile private var scanAskId: String? = null
     private var scanOpenedFor: String? = null
-    /** An ask that came while this computer was busy, and until when its code may be shown. */
-    private var scanWaiting: Pair<String, Long>? = null
+    /**
+     * An ask that came: its id, when its code went up, until when it may be
+     * shown. Not taken if this device read a code since it went up, nor
+     * (on the list) if the vault here was opened since: that scan, or that
+     * unlock, was what it asked for, and a copy that came late by a slower
+     * path (a relay dial, a resend) must not lock the vault again.
+     */
+    private data class ScanWait(val id: String, val began: Long, val until: Long)
+    private var scanWaiting: ScanWait? = null
+    /** When this device last read a code, and when its vault was last opened. */
+    private var scannedAt = 0L
+    private var openedAt = 0L
 
     /**
      * The camera opens for [scanWaiting] once this computer is at rest: the
@@ -2297,16 +2309,20 @@ class DesktopModel(
      * code may still be shown.
      */
     private fun scanWhenAtRest() {
-        val (id, until) = scanWaiting ?: return
-        if (System.currentTimeMillis() >= until) { scanWaiting = null; return }
+        val w = scanWaiting ?: return
+        if (System.currentTimeMillis() >= w.until) { scanWaiting = null; return }
+        // A code was read here since it went up: that was the scan it asked for.
+        if (scannedAt > w.began - 2_000) { scanWaiting = null; return }
         val now = screen
         val atRest = when {
             now is Screen.Home && now.found == null && vault == null -> true
+            // Opened since it went up (that unlock was what it asked for): not locked again for it.
+            now == Screen.VaultList && vault != null && openedAt > w.began - 2_000 -> { scanWaiting = null; return }
             now == Screen.VaultList && vault != null -> { lockNow(); true }
             else -> false
         }
-        if (atRest) { scanWaiting = null; scanOpenedFor = id; startScan(); return }
-        try { timers.schedule({ onMain { if (scanWaiting?.first == id) scanWhenAtRest() } }, 1, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) {}
+        if (atRest) { scanWaiting = null; scanOpenedFor = w.id; startScan(); return }
+        try { timers.schedule({ onMain { if (scanWaiting?.id == w.id) scanWhenAtRest() } }, 1, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) {}
     }
 
     /**
@@ -2362,12 +2378,13 @@ class DesktopModel(
         override fun onCodeAnswer(ask: com.vulti.engine.MyAsk) = onMain { publish() }
         // Another device of the vault shows a code for this one (APP-PROTOCOL.md
         // "Opening the camera on the other devices"): at rest, the camera opens.
-        override fun onScanAsk(id: String, purpose: String, by: String) = onMain {
-            scanWaiting = id to System.currentTimeMillis() + com.vulti.engine.ASK_MS
+        override fun onScanAsk(id: String, purpose: String, by: String, left: Int) = onMain {
+            val until = System.currentTimeMillis() + left * 1000L
+            scanWaiting = ScanWait(id, until - com.vulti.engine.ASK_MS, until)
             scanWhenAtRest()
         }
         override fun onScanAskEnd(id: String) = onMain {
-            if (scanWaiting?.first == id) scanWaiting = null
+            if (scanWaiting?.id == id) scanWaiting = null
             if (scanOpenedFor == id && screen is Screen.Scan) { stopCamera(); home() }
             if (scanOpenedFor == id) scanOpenedFor = null
         }

@@ -777,6 +777,36 @@ class DesktopLoopbackTest : LoopbackHarness() {
     private fun deskInstance(d: Desk): String? = net.autoAds.keys.firstOrNull { k -> phones.none { it.auto.instance == k } }
 
     /**
+     * A camera ask that comes late (APP-PROTOCOL.md "Opening the camera on
+     * the other devices"): its code went up before the vault here was
+     * opened, so that unlock was what it asked for, and the list stays open.
+     * One that went up after the vault was opened locks it and opens the
+     * camera, as before.
+     */
+    @Test fun aLateCameraAskDoesNotLockAVaultJustOpened() {
+        val (d, a, b) = newVault()
+        d.lock(); a.lock(); b.lock()
+        // A's code goes up while it reaches no one (its automatic sync is off): the ask waits to be sent.
+        val early = a.auto.scanAsk("unlock", a.name)
+        Thread.sleep(3_000)
+        unlockHosted(d, b)
+        // A connects now: its ask, still open, goes to the desktop on that session, 3 s old.
+        a.auto.start()
+        assertTrue(eventually { a.auto.instance != null }, "A's automatic sync runs")
+        Thread.sleep(4_000)
+        assertEquals(Screen.VaultList, d.state.screen, "the ask from before the unlock leaves the list open")
+        assertTrue(d.state.unlocked, "and the vault unlocked")
+        a.auto.scanAskEnd(early)
+        // A code that goes up now, the vault opened well before it: the list locks and the camera opens.
+        val now = a.auto.scanAsk("export", a.name)
+        d.screen<Screen.Scan>("an ask from after the unlock opens the camera", 30_000)
+        assertFalse(d.state.unlocked, "locked first")
+        a.auto.scanAskEnd(now)
+        d.screen<Screen.Home>("its end closes the camera it opened", 30_000)
+        a.auto.stop()
+    }
+
+    /**
      * The desktop as the automatic host (APP-PROTOCOL.md "Automatic sync"),
      * with the engine's own SyncAdvertiser / SyncBrowser over the in-memory
      * network: a locked phone's inbox and Get, a member's update with no
