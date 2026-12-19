@@ -201,7 +201,8 @@ function fillInPage(host, username, password, code, codeOnly = false) {
   }
   const notCode = (el) => el !== codeField && !codeBoxes.includes(el);
   const passwords = [...document.querySelectorAll('input[type="password"]')].filter(usable);
-  const pw = passwords.find((p) => p.autocomplete !== "new-password") || passwords[0];
+  // `let`: a code-only fill clears both below.
+  let pw = passwords.find((p) => p.autocomplete !== "new-password") || passwords[0];
   let user = null;
   if (pw) {
     const scope = pw.form || document;
