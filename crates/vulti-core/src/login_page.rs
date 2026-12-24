@@ -80,6 +80,19 @@ const PAGE_NAME_PARTS: &[&str] = &[
     "verif",
 ];
 
+/// Where `part` first is in `s`, in any case. Like [`among`], it makes no
+/// lowercase copy: what is dropped from an address may be a secret, and
+/// nothing here leaves one behind in memory.
+fn position(s: &str, part: &str) -> Option<usize> {
+    s.as_bytes()
+        .windows(part.len())
+        .position(|w| w.eq_ignore_ascii_case(part.as_bytes()))
+}
+
+fn among(words: &[&str], s: &str) -> bool {
+    words.iter().any(|w| w.eq_ignore_ascii_case(s))
+}
+
 /// More than four capitals among small letters: not how names are written.
 fn odd_case(s: &str) -> bool {
     s.bytes().any(|b| b.is_ascii_lowercase())
@@ -101,9 +114,12 @@ fn page_name(value: &str) -> bool {
         words += !word.is_empty() as usize;
         let letters = word.trim_end_matches(|c: char| c.is_ascii_digit());
         if letters.bytes().all(|b| b.is_ascii_alphabetic()) {
-            let lower = letters.to_ascii_lowercase();
-            let named = PAGE_NAME_PARTS.iter().any(|p| lower.contains(p));
-            words <= 4 && letters.len() <= if named { 20 } else { 10 }
+            let named = || {
+                PAGE_NAME_PARTS
+                    .iter()
+                    .any(|p| position(letters, p).is_some())
+            };
+            words <= 4 && (letters.len() <= 10 || letters.len() <= 20 && named())
         } else {
             mixed += 1;
             words <= 4
@@ -135,8 +151,8 @@ fn kept_query(query: &str, source: Source) -> String {
     let kept: Vec<&str> = query
         .split('&')
         .filter(|kv| match kv.split_once('=') {
-            Some((k, v)) => PAGE_KEYS.contains(&k.to_ascii_lowercase().as_str()) && value(v),
-            None => PAGE_WORDS.contains(&kv.to_ascii_lowercase().as_str()),
+            Some((k, v)) => among(PAGE_KEYS, k) && value(v),
+            None => among(PAGE_WORDS, kv),
         })
         .collect();
     if kept.is_empty() {
@@ -153,8 +169,7 @@ fn kept_query(query: &str, source: Source) -> String {
 fn kept_path(path: &str) -> String {
     let mut kept = String::with_capacity(path.len());
     for part in path.split('/').skip(1) {
-        let lower = part.to_ascii_lowercase();
-        let end = [";", "%3b"].iter().filter_map(|s| lower.find(s)).min();
+        let end = [";", "%3b"].iter().filter_map(|s| position(part, s)).min();
         let part = &part[..end.unwrap_or(part.len())];
         let b = part.as_bytes();
         if b.len() > 3
@@ -285,11 +300,9 @@ fn parse(address: &str, source: Source) -> Option<Parts> {
     }
     let end = s.find(['/', '?', '#']).unwrap_or(s.len());
     let (https, rest, typed_bare) = match s.find("://").filter(|i| *i < end) {
-        Some(i) => match s[..i].to_ascii_lowercase().as_str() {
-            "https" => (true, &s[i + 3..], false),
-            "http" => (false, &s[i + 3..], false),
-            _ => return None,
-        },
+        Some(i) if s[..i].eq_ignore_ascii_case("https") => (true, &s[i + 3..], false),
+        Some(i) if s[..i].eq_ignore_ascii_case("http") => (false, &s[i + 3..], false),
+        Some(_) => return None,
         // Typed without a scheme ("accounts.example.com/signin"): https.
         None => (true, s, true),
     };
