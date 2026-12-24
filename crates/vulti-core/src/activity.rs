@@ -36,6 +36,7 @@ use hmac::{Hmac, Mac};
 use rand_core::CryptoRng;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use zeroize::{Zeroize, Zeroizing};
 
 /// What happened. Kinds are plain strings so a newer app can add one; an
 /// unknown kind is shown by its name and never copied into the decoy.
@@ -476,7 +477,7 @@ impl ActivityBox {
             .collect();
         // Filler only the real vault can compute, so this is the same
         // every time for the same logins and the file need not change.
-        let seed = real.derived_key(b"vulti/activity/fill/v1");
+        let mut seed = real.derived_key(b"vulti/activity/fill/v1");
         let mut i = 0u32;
         while marks.len() < MARKS {
             let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(&seed).expect("any key length");
@@ -485,6 +486,7 @@ impl ActivityBox {
             marks.insert(mac.finalize().into_bytes().into());
             i += 1;
         }
+        seed.zeroize();
         let marks: Vec<[u8; 32]> = marks.into_iter().collect();
         let key = decoy.entry()?.to_bytes();
         if key == self.decoy && marks == self.marks {
@@ -775,7 +777,7 @@ pub fn keep_decoy_with(
     now: u64,
     rng: &mut impl CryptoRng,
 ) -> Result<(DecoyActivity, Option<Entry>)> {
-    let key = real.derived_key(b"vulti/activity/copy/v1");
+    let key = Zeroizing::new(real.derived_key(b"vulti/activity/copy/v1"));
     let r = records(entries);
     let r_all: Vec<Event> = r.values().flat_map(|(e, _)| e.iter().cloned()).collect();
     let r_ids: BTreeSet<&str> = r_all.iter().map(|e| e.id.as_str()).collect();
