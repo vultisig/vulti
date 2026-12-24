@@ -82,9 +82,13 @@ object Sites {
         s.indexOf("://").takeIf { it >= 0 }?.let { s = s.substring(it + 3) }
         s.indexOfFirst { it in "/?#" }.takeIf { it >= 0 }?.let { s = s.substring(0, it) }
         s.lastIndexOf('@').takeIf { it >= 0 }?.let { s = s.substring(it + 1) }
-        if (!s.startsWith("[")) {
+        if (s.startsWith("[")) {
+            // An IPv6 address with a port: the brackets hold the address.
+            val end = s.indexOf(']')
+            if (end >= 0 && s.length > end + 1 && s[end + 1] == ':' && s.substring(end + 2).all { it in '0'..'9' }) s = s.substring(0, end + 1)
+        } else if (!(s.count { it == ':' } > 1 && s.all { it in '0'..'9' || it in 'a'..'f' || it == ':' || it == '.' })) { // not a bare IPv6 address
             val colon = s.lastIndexOf(':')
-            if (colon >= 0 && s.substring(colon + 1).all { it.isDigit() }) s = s.substring(0, colon)
+            if (colon >= 0 && s.substring(colon + 1).all { it in '0'..'9' }) s = s.substring(0, colon)
         }
         return s
     }

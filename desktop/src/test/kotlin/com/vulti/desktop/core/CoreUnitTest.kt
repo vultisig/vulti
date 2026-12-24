@@ -291,6 +291,17 @@ class PasswordImportTest {
         assertEquals("a.com:\u00BD", plan("https://a.com:\u00BD,me,pw,,\n").entries.single().host)
     }
 
+    /** A site's address, IPv6 too: the port goes, the address stays (the same cases as apple/Harness/ListTest.swift). */
+    @Test fun cleanKeepsAnIpv6Address() {
+        for ((typed, site) in listOf("::1" to "::1", "http://[::1]:8080/x" to "[::1]", "[2001:db8::10]" to "[2001:db8::10]", "2001:DB8::10" to "2001:db8::10",
+            "https://me@[fe80::1]:443" to "[fe80::1]", "10.0.0.1:8080" to "10.0.0.1", "a.com:80" to "a.com", "localhost:3000" to "localhost")) {
+            assertEquals(site, com.vulti.engine.Sites.clean(typed), typed)
+            assertEquals(site, com.vulti.engine.Sites.clean(site), "clean twice")
+        }
+        // The core reads both forms as one address.
+        assertEquals(uniffi.vulti_ffi.normalizeHost("::1"), uniffi.vulti_ffi.normalizeHost("[::1]"))
+    }
+
     /** No password in any row, for want of the column or of values: the plan says so. */
     @Test fun noPasswordsIsSaid() {
         fun said(s: String) = PasswordImport.plan(s.toByteArray(), emptyList()).noPasswords

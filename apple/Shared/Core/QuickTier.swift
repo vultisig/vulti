@@ -1145,12 +1145,20 @@ enum Sites {
     /// "https://www.Bank.com:443/login" -> "www.bank.com". Keeps the
     /// hostname only; the quick tier reduces it to the registrable domain.
     static func clean(_ input: String) -> String {
-        var s = input.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if let r = s.range(of: "://") { s = String(s[r.upperBound...]) }
-        if let i = s.firstIndex(where: { "/?#".contains($0) }) { s = String(s[..<i]) }
-        if let at = s.lastIndex(of: "@") { s = String(s[s.index(after: at)...]) }
-        if !s.hasPrefix("["), let colon = s.lastIndex(of: ":"), s[s.index(after: colon)...].allSatisfy(\.isNumber) {
-            s = String(s[..<colon])
+        // By scalar, not by character: a mark after a "/" or an "@" does not hide it.
+        var s = Array(lower(trim(input)).unicodeScalars)[...]
+        if let i = s.indices.first(where: { s[$0...].starts(with: "://".unicodeScalars) }) { s = s[(i + 3)...] }
+        if let i = s.firstIndex(where: { $0 == "/" || $0 == "?" || $0 == "#" }) { s = s[..<i] }
+        if let at = s.lastIndex(of: "@") { s = s[(at + 1)...] }
+        func digits(_ p: ArraySlice<Unicode.Scalar>) -> Bool { p.allSatisfy { ("0"..."9").contains($0) } }
+        if s.first == "[" {
+            // An IPv6 address with a port: the brackets hold the address.
+            if let end = s.firstIndex(of: "]"), s[(end + 1)...].first == ":", digits(s[(end + 2)...]) { s = s[...end] }
+        } else if s.filter({ $0 == ":" }).count > 1,
+                  s.allSatisfy({ ("0"..."9").contains($0) || ("a"..."f").contains($0) || $0 == ":" || $0 == "." }) {
+            // A bare IPv6 address: its last part is no port.
+        } else if let colon = s.lastIndex(of: ":"), digits(s[(colon + 1)...]) {
+            s = s[..<colon]
         }
         return string(s)
     }
