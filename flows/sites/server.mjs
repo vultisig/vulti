@@ -244,6 +244,20 @@ function loginScript(v, stage, apiUrl = "/api/login", extra = "") {
   }`;
 }
 
+// The form goes when it is sent (its dialog closed, or its frame removed by
+// the page around it), and that page says what happened, not the form.
+const AWAY = {
+  "refused-away": '<div class="error-message">Your password was not changed.</div>',
+  "refused-unmarked": '<div role="alert">Your password was not changed.</div>',
+  "accepted-away": "",
+};
+const awayOf = (v) => v.extras.find((x) => x in AWAY);
+const awayScript = (v) => {
+  const say = `document.querySelector('main').insertAdjacentHTML('afterbegin', ${JSON.stringify(AWAY[awayOf(v)])});`;
+  const sent = (then) => `document.addEventListener('submit', (e) => { e.preventDefault(); e.stopImmediatePropagation(); ${then} }, true);`;
+  return { dialog: sent(`$('dialog').close(); ${say}`), frame: sent("parent.postMessage('sent', '*');"), around: `addEventListener('message', () => { $('iframe').remove(); ${say} });` };
+};
+
 function loginPage(v, s, req, frameFor, api = "/api/login") {
   const stage = v.extras.includes("two-accounts") && !s.user ? "choose" : (v.layout === "idfirst" ? (s.stage === "pw" ? "pw" : "id") : "all");
   if (stage === "choose") {
@@ -261,7 +275,7 @@ function loginPage(v, s, req, frameFor, api = "/api/login") {
   switch (v.layout) {
     case "modal":
       return page(v, stage, `<button data-open onclick="$('dialog').showModal()">Sign in</button><dialog>${form}</dialog>`,
-        loginScript(v, stage, api) + "setup($('dialog'));");
+        loginScript(v, stage, api) + "setup($('dialog'));" + (awayOf(v) ? awayScript(v).dialog : ""));
     case "spa":
       return page(v, "loading", `<div id="app">Loading…</div>`,
         loginScript(v, stage, api) + `setTimeout(() => { const app = $('#app'); app.innerHTML = ${JSON.stringify(form)}; document.body.dataset.step = ${JSON.stringify(stage)}; setup(app); }, 300);`);
@@ -269,7 +283,7 @@ function loginPage(v, s, req, frameFor, api = "/api/login") {
       if (!frameFor) return page(v, "framed", `<p>Sign in below.</p><iframe src="/frame/login?frame=1"></iframe>`);
       break;
     case "subframe":
-      if (!frameFor) return page(v, "framed", `<p>Sign in below.</p><iframe src="${origin("id." + v.host)}/frame/login?for=${v.id}"></iframe>`);
+      if (!frameFor) return page(v, "framed", `<p>Sign in below.</p><iframe src="${origin("id." + v.host)}/frame/login?for=${v.id}"></iframe>`, awayOf(v) ? awayScript(v).around : "");
       break;
     case "xframe":
       if (!frameFor) return page(v, "framed", `<p>Sign in below.</p><iframe src="${origin("sso.vultipay.test")}/frame/login?for=${v.id}"></iframe>`);
@@ -279,7 +293,7 @@ function loginPage(v, s, req, frameFor, api = "/api/login") {
         loginScript(v, stage, api) + `customElements.define('vulti-login', class extends HTMLElement { connectedCallback() {
           const r = this.attachShadow({ mode: 'open' }); r.innerHTML = ${JSON.stringify(form)}; setup(r); } });`);
   }
-  return page(v, stage, form, loginScript(v, stage, api) + "setup(document);");
+  return page(v, stage, form, loginScript(v, stage, api) + "setup(document);" + (awayOf(v) ? awayScript(v).frame : ""));
 }
 
 function twofaPage(v) {

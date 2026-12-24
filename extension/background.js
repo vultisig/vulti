@@ -685,13 +685,22 @@ function agentProbe() {
   // how much it says, to tell a new message from one that was there before.
   const alerts = deep(document, '[role="alert"], [aria-live="assertive"]').filter(visible)
     .reduce((n, el) => n + (el.textContent || "").trim().length, 0);
-  return { doc: performance.timeOrigin, password: passwords.length, error, alerts, code: boxes.some((el) => el.type !== "password" ? isCode(el) && el.type !== "hidden" : isCode(el)) };
+  // Errors marked anywhere on the page, for when the form that held them is
+  // gone: how much they say. "danger" also names delete buttons, so it counts
+  // on a message only.
+  const marks = deep(document, '[class*="error" i], [class*="invalid" i], [id*="error" i], [class*="danger" i]')
+    .filter((el) => visible(el) && !el.closest("button, a") && !/success/i.test(el.getAttribute("class") || ""))
+    .filter((el) => /error|invalid/i.test(`${el.getAttribute("class")} ${el.id}`) || el.matches('[role="alert"], [class*="alert" i], [class*="message" i], [class*="notice" i], [class*="toast" i], [class*="flash" i], [class*="banner" i]'))
+    .reduce((n, el) => n + (el.textContent || "").trim().length, 0);
+  return { doc: performance.timeOrigin, password: passwords.length, error, alerts, marks, code: boxes.some((el) => el.type !== "password" ? isCode(el) && el.type !== "hidden" : isCode(el)) };
 }
 
 // After an agent's fill put a password in: watch the page until the form
 // is sent and say what it did then (docs/SPEC.md 6.22): left the form, or
 // shows it with an error marked, or asks for a code. Sent as the same
-// report again with `after_submit`. Nothing is said if nothing changes.
+// report again with `after_submit`. Nothing is said if nothing changes, or
+// if the form went and the page announces something not marked as an error:
+// that may be a refusal, and the agent has to read it.
 const agentWatch = new Map(); // tabId -> the watch now running
 async function watchAfter(tabId, rotation, filled, frameId) {
   const token = {};
@@ -703,26 +712,56 @@ async function watchAfter(tabId, rotation, filled, frameId) {
     const all = (rs || []).filter((r) => r?.result);
     const top = frameId === null ? all.find((r) => r.frameId === 0) : all[0];
     if (!top) return null;
-    return { doc: top.result.doc, password: all.reduce((n, r) => n + r.result.password, 0), error: all.reduce((n, r) => n + r.result.error, 0), alerts: all.reduce((n, r) => n + (r.result.alerts || 0), 0), code: all.some((r) => r.result.code) };
+    return { doc: top.result.doc, password: all.reduce((n, r) => n + r.result.password, 0), error: all.reduce((n, r) => n + r.result.error, 0), alerts: all.reduce((n, r) => n + (r.result.alerts || 0), 0), marks: top.result.marks || 0, code: all.some((r) => r.result.code) };
+  };
+  // The page around the frame that was filled, without that frame.
+  const around = async () => {
+    const rs = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: agentProbe }).catch(() => null);
+    const all = (rs || []).filter((r) => r?.result && r.frameId !== frameId);
+    const top = all.find((r) => r.frameId === 0);
+    return top ? { ...top.result, password: all.reduce((n, r) => n + r.result.password, 0), code: all.some((r) => r.result.code) } : null;
   };
   const say = (left_form, error_shown, asks_code) => {
     if (agentWatch.get(tabId) === token) agentWatch.delete(tabId);
     return native({ type: "agent-filled", rotation, filled: { ...filled, after_submit: { left_form, error_shown, asks_code } } }).catch(() => {});
   };
-  // Another page than the one filled: once it has loaded. The form again is
-  // a refusal, with or without a mark. `alerts`: what was announced before.
-  const other = async (p, alerts) => {
+  const drop = () => { if (agentWatch.get(tabId) === token) agentWatch.delete(tabId); };
+  const loaded = async () => {
     for (let w = 0; w < 12; w++) {
       const t = await chrome.tabs.get(tabId).catch(() => null);
       if (!t || t.status === "complete") break;
       await sleep(300);
     }
     await sleep(700);
+  };
+  // The form is no longer on show in `p`, which was `was` when it was filled
+  // (null: another page). A refusal can look like this too: the page closes
+  // the form and says so elsewhere.
+  const went = (p, was) => {
+    if (p.marks > (was?.marks || 0)) return say(true, true, p.code);
+    if (p.alerts > 0 && p.alerts !== was?.alerts) return drop();
+    return say(true, false, p.code);
+  };
+  // Another page than the one filled: once it has loaded. The form again is
+  // a refusal, with or without a mark. `alerts`: what was announced before.
+  const other = async (p, alerts) => {
+    await loaded();
     if (agentWatch.get(tabId) !== token) return; // a later fill in this tab watches now
     const q = (await look()) || p;
-    return q.password ? say(false, q.error > 0 || (q.alerts > 0 && q.alerts !== alerts), false) : say(true, false, q.code);
+    return q.password ? say(false, q.error > 0 || (q.alerts > 0 && q.alerts !== alerts), false) : went(q, null);
   };
-  const filledPage = await look();
+  // The frame that was filled is gone: what the page around it shows now.
+  const frameGone = async () => {
+    await loaded();
+    if (agentWatch.get(tabId) !== token) return;
+    const p = await around();
+    if (!p) return drop();
+    const was = outside?.doc === p.doc ? outside : null;
+    // A password box that was not there: the form, in a new frame.
+    if (p.password > (was?.password || 0)) return say(false, p.marks > (was?.marks || 0) || (p.alerts > 0 && p.alerts !== was?.alerts), false);
+    return went(p, was);
+  };
+  const [filledPage, outside] = await Promise.all([look(), frameId === null ? null : around()]);
   // After the page has taken the fill (its own checks of the new values).
   await sleep(500);
   // No answer while the tab is between two pages: a form sent at once.
@@ -732,8 +771,7 @@ async function watchAfter(tabId, rotation, filled, frameId) {
     if (agentWatch.get(tabId) !== token) return;
     base = await look();
   }
-  // The frame that was filled is gone: the form went with it.
-  if (!base) return filledPage && frameId !== null ? say(true, false, false) : undefined;
+  if (!base) return filledPage && frameId !== null ? frameGone() : drop();
   if (filledPage && base.doc !== filledPage.doc) return other(base, filledPage.alerts);
   let gone = 0, missed = 0;
   for (let i = 0; i < 80; i++) {
@@ -741,20 +779,22 @@ async function watchAfter(tabId, rotation, filled, frameId) {
     if (agentWatch.get(tabId) !== token) return; // a later fill in this tab watches now
     const p = await look();
     if (!p) {
-      // The frame that was filled is gone: the form went with it.
-      if (frameId !== null && ++missed >= 4) return say(true, false, false);
+      if (frameId !== null && ++missed >= 4) return frameGone();
       continue;
     }
     missed = 0;
     if (p.doc !== base.doc) return other(p, base.alerts);
     if (p.password === 0) {
-      if (++gone >= 2) return say(true, false, p.code);
-      continue;
+      if (++gone < 2) continue;
+      // In a frame, the page around it may say it instead.
+      const out = frameId === null ? null : await around();
+      if (out && outside?.doc === out.doc && (out.marks > outside.marks || (out.alerts > 0 && out.alerts !== outside.alerts))) return went(out, outside);
+      return went(p, base);
     }
     gone = 0;
     if (p.error > base.error || (p.alerts > 0 && p.alerts !== base.alerts)) return say(false, true, false);
   }
-  if (agentWatch.get(tabId) === token) agentWatch.delete(tabId);
+  drop();
 }
 
 // `doc`: the document that asked (the page as loaded; a frame's own).

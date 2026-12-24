@@ -62,6 +62,8 @@ fun main(args: Array<String>) {
         else if (args.firstOrNull() == "pq") pqIdentityTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
         // `two`: only the setup checks for two and three devices.
         else if (args.firstOrNull() == "two") twoDeviceTest(LocalNet().also { it.fixed += HubCandidate("Decoy", decoyHub()) })
+        // `handles`: only a Rust object destroyed while a call is using it.
+        else if (args.firstOrNull() == "handles") handleTest()
         // `setupfail`: only a setup that a device leaves, or that cannot reach the other device.
         else if (args.firstOrNull() == "setupfail") setupFailTest(LocalNet())
         // `emergency`: only the emergency key (export, recover, Add device with the key).
@@ -111,6 +113,7 @@ fun main(args: Array<String>) {
 }
 
 fun runAll() {
+    handleTest()
     val net = LocalNet()
     net.fixed += HubCandidate("Decoy", decoyHub())
     val hub = net.hub("Test Mac")

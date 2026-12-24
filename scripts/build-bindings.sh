@@ -14,6 +14,7 @@ for lang in swift kotlin; do
     generate --library target/debug/libvulti_ffi.dylib --language "$lang" \
     --out-dir "bindings/$lang" --no-format
 done
+sh scripts/guard-kotlin-handles.sh bindings/kotlin/uniffi/vulti_ffi/vulti_ffi.kt
 
 out=$(mktemp -d)
 swiftc -I bindings/swift -Xcc -fmodule-map-file=bindings/swift/vulti_ffiFFI.modulemap \

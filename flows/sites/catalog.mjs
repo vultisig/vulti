@@ -285,6 +285,16 @@ for (const [style, title] of CHECKOUT) {
 add({ kind: "login", layout: "subframe", user: users[0], submit: "form", twofa: "none",
   title: `Sign in: ${LAYOUTS.subframe}; Get fills the frame`, expect: { signedIn: true, fill: true } });
 
+// A refusal that takes the form away and says so elsewhere on the page.
+for (const [layout, extra, more] of [
+  ["subframe", "refused-away", "the password is refused: the frame is removed and the page around it shows the error"],
+  ["modal", "refused-away", "the password is refused: the dialog closes and the page shows the error"],
+  ["subframe", "refused-unmarked", "the frame is removed and the page announces something not marked as an error"],
+  ["subframe", "accepted-away", "accepted: the frame is removed and nothing is said"],
+]) {
+  add({ kind: "agent", layout, user: "ac-username", submit: "form", twofa: "none", extras: [extra], title: `Agent fill: ${more}`, expect: {} });
+}
+
 export const SITES = variants;
 export const SITE_BY_ID = Object.fromEntries(variants.map((v) => [v.id, v]));
 export const SITE_BY_HOST = Object.fromEntries(variants.map((v) => [v.host, v]));

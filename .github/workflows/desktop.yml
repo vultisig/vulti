@@ -117,6 +117,7 @@ jobs:
         run: |
           cargo run -q -p vulti-ffi --features cli --bin uniffi-bindgen -- generate --library target/debug/libvulti_ffi.so \
             --language kotlin --out-dir "$RUNNER_TEMP/kt" --no-format
+          sh scripts/guard-kotlin-handles.sh "$RUNNER_TEMP/kt/uniffi/vulti_ffi/vulti_ffi.kt"
           diff -q "$RUNNER_TEMP/kt/uniffi/vulti_ffi/vulti_ffi.kt" bindings/kotlin/uniffi/vulti_ffi/vulti_ffi.kt
 
       - name: Desktop tests
