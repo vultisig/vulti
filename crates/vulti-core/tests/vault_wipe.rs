@@ -5,9 +5,10 @@
 
 mod common;
 
-use common::setup;
+use common::{dkg, setup};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
+use vulti_core::emergency::{open_emergency_key, seal_emergency_code, HiddenKey};
 use vulti_core::item::{Item, CARD};
 use vulti_core::rng::OsRng;
 use vulti_core::sync::VaultLog;
@@ -230,4 +231,24 @@ fn carrying_a_history_leaves_no_earlier_password() {
     let (n, ()) = left(|| next.carry_password_history(&previous, 99));
     assert_eq!(next.password_history.len(), 4);
     assert_eq!(n, 0);
+}
+
+/// A one-device code: the body with the shares grows by the picture's
+/// sealed share before it is sealed.
+#[test]
+fn making_a_one_device_code_leaves_no_share() {
+    use p256::elliptic_curve::PrimeField;
+    let members = [1u8, 4, 5];
+    let shares = dkg(&members);
+    let spare = HiddenKey::random(&mut OsRng)
+        .seal(&shares[2], &mut OsRng)
+        .unwrap();
+    let k: [u8; 32] = shares[1].pq.unwrap().to_repr().into();
+    OTHER.with(|o| o.set(k[..16].try_into().unwrap()));
+    let (n, code) =
+        left(|| seal_emergency_code(&shares[1], &spare, "a long passphrase", &mut OsRng).unwrap());
+    let (m, opened) = left(|| open_emergency_key(&code, "a long passphrase").unwrap());
+    OTHER.with(|o| o.set([0; 16]));
+    assert!(opened.spare.is_some());
+    assert_eq!((n, m), (0, 0), "made, opened");
 }

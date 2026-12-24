@@ -177,8 +177,11 @@ fn seal_body(
     rng.fill_bytes(&mut salt);
     rng.fill_bytes(&mut nonce);
     let mut key = stretch(pass, &salt, LOG2_ITERATIONS);
-    let mut body = plain.to_vec();
-    body.extend_from_slice(spare.unwrap_or_default());
+    // Its full size at once: a buffer that grows leaves the shares behind.
+    let spare = spare.unwrap_or_default();
+    let mut body = Vec::with_capacity(plain.len() + spare.len());
+    body.extend_from_slice(plain);
+    body.extend_from_slice(spare);
     header.extend_from_slice(&salt);
     header.extend_from_slice(&nonce);
     let aad = [AAD, &header[..2]].concat();
