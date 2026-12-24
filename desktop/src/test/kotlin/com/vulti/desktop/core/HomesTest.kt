@@ -577,6 +577,22 @@ private fun bytesUnder(dir: java.nio.file.Path): Map<String, List<Byte>> = Files
     w.filter { Files.isRegularFile(it) }.toList().associate { dir.relativize(it).toString() to Files.readAllBytes(it).toList() }
 }
 
+/**
+ * [bytesUnder] once nothing is being written there: what a vault saves on its own threads as it
+ * locks or its place is left can still land after the screen has moved on, late on a busy machine.
+ */
+private fun settledBytesUnder(dir: java.nio.file.Path): Map<String, List<Byte>> {
+    fun read() = try { bytesUnder(dir) } catch (_: java.nio.file.NoSuchFileException) { null }
+    var last = read()
+    repeat(40) {
+        Thread.sleep(500)
+        val now = read()
+        if (now != null && now == last) return now
+        last = now
+    }
+    error("$dir is still being written")
+}
+
 /** The extension's fields with two vaults (BrowserBridge.kt; extension API 13). */
 class BrowserHomesTest {
     /** Two vaults, "bb" in front; [fixed]: the mark the answers of one request are of. */
@@ -1330,8 +1346,7 @@ class HomesModelTest : LoopbackHarness() {
         assertTrue(m1.length == 16 && m0.length == 16 && m1 != m0, "each vault's mark")
         assertEquals(false, status["locked"])
         // (Recent is noted a moment after a row request: let it land before the files are compared.)
-        Thread.sleep(500)
-        val other = bytesUnder(home0)
+        val other = settledBytesUnder(home0)
         val bank = rows(ask("type" to "query", "host" to "bank.example"), "credentials").single() - "recent"
         assertEquals(mapOf<String, Any?>("username" to "sam", "password" to "pw-B", "mark" to m1), bank, "the open vault's login, with its mark and no home or colour")
         assertTrue(rows(ask("type" to "query", "host" to "first.example"), "credentials").isEmpty(), "the other vault's login is never found")
@@ -1368,8 +1383,7 @@ class HomesModelTest : LoopbackHarness() {
         @Suppress("UNCHECKED_CAST") val fronted = ask("type" to "front", "mark" to m0)["homes"] as List<Map<String, Any?>>
         assertEquals(listOf<Any?>(m0, true, m1, false), fronted.flatMap { listOf(it["mark"], it["active"]) })
         d.await("the first vault in front") { it.homes.front == 0 && it.homes.colour == "gold" && it.screen is Screen.Home }
-        Thread.sleep(500)
-        val second = bytesUnder(home1)
+        val second = settledBytesUnder(home1)
         // Now every answer is the first vault's, and a row of the vault that was in front before is gone.
         assertEquals(mapOf<String, Any?>("username" to "sam", "password" to "pw-A", "mark" to m0),
             rows(ask("type" to "query", "host" to "bank.example"), "credentials").single() - "recent")
