@@ -101,7 +101,9 @@ impl Keys {
     pub fn random(rng: &mut impl CryptoRng) -> Result<Self> {
         let mut m = [0u8; M_LEN];
         rng.fill_bytes(&mut m);
-        Self::from_m(m)
+        let keys = Self::from_m(m);
+        m.zeroize();
+        keys
     }
 
     /// The decoy vault's keys: one-way, they say nothing about these.

@@ -140,6 +140,12 @@ fn finish(state: &[u32; 8], tail: &[u8; 32]) -> [u8; 32] {
 /// runs on precomputed inner and outer states, two compressions per
 /// iteration, so it costs the same in a debug build as in a release one.
 fn stretch(passphrase: &[u8], salt: &[u8], log2_iterations: u8) -> [u8; 32] {
+    // The inner and outer states give the key for any salt, as the
+    // passphrase does.
+    crate::seal3::off_the_stack(|| pbkdf2(passphrase, salt, log2_iterations))
+}
+
+fn pbkdf2(passphrase: &[u8], salt: &[u8], log2_iterations: u8) -> [u8; 32] {
     let mut key = [0u8; 64];
     if passphrase.len() > 64 {
         key[..32].copy_from_slice(&<Sha256 as sha2::Digest>::digest(passphrase));

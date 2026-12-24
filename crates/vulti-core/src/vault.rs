@@ -643,7 +643,9 @@ impl VaultPublic {
         k: &p256::Scalar,
         rng: &mut impl CryptoRng,
     ) -> Result<(Self, UnlockedVault)> {
-        Self::create_with(vault3::Keys::random(rng)?.with_k(k), group_public, k, rng)
+        seal3::off_the_stack(|| {
+            Self::create_with(vault3::Keys::random(rng)?.with_k(k), group_public, k, rng)
+        })
     }
 
     fn create_with(
@@ -695,6 +697,15 @@ impl VaultPublic {
         partials: &[PartialUnlock],
         ks: &[(DeviceId, p256::Scalar)],
     ) -> Result<UnlockedVault> {
+        seal3::off_the_stack(|| self.unlock_with(shares, partials, ks))
+    }
+
+    fn unlock_with(
+        &self,
+        shares: &PublicShares,
+        partials: &[PartialUnlock],
+        ks: &[(DeviceId, p256::Scalar)],
+    ) -> Result<UnlockedVault> {
         let wrapped = self.wrapped()?;
         let x_r = combine(shares, &vault3::challenge(&wrapped)?, partials)?;
         let mut k = pq_share::interpolate(ks)?;
@@ -710,6 +721,15 @@ impl VaultPublic {
     /// rebuild the vault's public material from it. The AEAD on the wrap is
     /// the check: [`Error::OtherVault`] if it does not open.
     pub fn restore(
+        a: &crate::sharing::KeyShare,
+        b: &crate::sharing::KeyShare,
+        wrapped_m: &[u8],
+        rng: &mut impl CryptoRng,
+    ) -> Result<(Self, UnlockedVault)> {
+        seal3::off_the_stack(|| Self::restore_with(a, b, wrapped_m, rng))
+    }
+
+    fn restore_with(
         a: &crate::sharing::KeyShare,
         b: &crate::sharing::KeyShare,
         wrapped_m: &[u8],

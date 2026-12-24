@@ -85,6 +85,14 @@ pub fn partial_unlock<C: VaultCurve>(
     ephemeral: &C::Public,
     rng: &mut impl CryptoRng,
 ) -> Result<PartialUnlock<C>> {
+    crate::seal3::off_the_stack(|| contribution(share, ephemeral, rng))
+}
+
+fn contribution<C: VaultCurve>(
+    share: &KeyShare<C>,
+    ephemeral: &C::Public,
+    rng: &mut impl CryptoRng,
+) -> Result<PartialUnlock<C>> {
     let vs = share
         .public
         .verification_share(share.id)
