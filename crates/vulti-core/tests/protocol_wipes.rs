@@ -4,9 +4,12 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::{Cell, UnsafeCell};
+mod common;
+
 use vulti_core::pairing::{Initiator, Offer, Purpose, Responder, SoftwareIdentity};
 use vulti_core::pq_share::{self, Poly};
 use vulti_core::rng::OsRng;
+use vulti_core::sharing::reshare_deal;
 
 struct Looking;
 
@@ -146,4 +149,17 @@ fn dealing_k_leaves_no_copy_of_it() {
         pq_share::deal(&k, 2, &[1, 2, 3], &mut OsRng).unwrap()
     });
     assert_eq!(n, 0, "deal");
+}
+
+#[test]
+fn a_reshare_leaves_no_copy_of_the_weighted_share() {
+    let shares = common::shares();
+    let blob = serde_json::to_value(&shares[0]).unwrap();
+    let share: p384::Scalar = serde_json::from_value(blob["secret"].clone()).unwrap();
+    // Device 1's weight among 1 and 2, at zero: 2 / (2 - 1).
+    let weighted = share + share;
+    let n = freed_with(&in_memory(&weighted), || {
+        reshare_deal(&shares[0], &[1, 2], 2, &mut OsRng).unwrap()
+    });
+    assert_eq!(n, 0);
 }

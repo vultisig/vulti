@@ -185,7 +185,10 @@ fn deal<C: VaultCurve>(
     if threshold < 2 {
         return Err(Error::BadThreshold);
     }
-    let mut coeffs = vec![constant];
+    // Room for every coefficient: a vector that grows frees its old copy
+    // of the constant without wiping it.
+    let mut coeffs = Vec::with_capacity(threshold as usize);
+    coeffs.push(constant);
     for _ in 1..threshold {
         coeffs.push(C::Scalar::random(&mut *rng));
     }
