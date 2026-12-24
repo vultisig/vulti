@@ -22,6 +22,7 @@
 //! * [`device`] — device packages: a locked device's quick store, from an
 //!   unlocked device of the same vault (automatic sync).
 //! * [`health`] — password health: reused, weak, old, no code, breached.
+//! * [`sites`] — which site an address belongs to.
 //! * [`frost`] — the signing root: SSH keys that two devices sign with
 //!   together; [`ssh`] — the SSH formats, and what may be signed.
 //! * [`seal`] — the public-key sealing primitive the tiers build on.
@@ -56,6 +57,7 @@ pub mod seal;
 pub mod seal3;
 pub mod share;
 pub mod sharing;
+pub mod sites;
 pub mod ssh;
 pub mod sync;
 pub mod totp;

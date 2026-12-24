@@ -160,7 +160,7 @@ pub struct Entry {
     pub label: String,
     /// Alternate sites (SPEC.md 6.32): other sites this login also signs
     /// in on (`login.microsoftonline.com` for one saved under `live.com`),
-    /// each a host as [`crate::quick::normalize_host`] gives it, at most
+    /// each a host as [`crate::sites::normalize_host`] gives it, at most
     /// [`MAX_ALT_HOSTS`]. Get and fill on one of them find the login,
     /// under its own site. Added when the user fills the login on a site
     /// it was not saved for, and in Edit. Absent on older records; a
@@ -191,10 +191,10 @@ pub const MAX_ALT_HOSTS: usize = 12;
 /// login's own site, none twice, at most [`MAX_ALT_HOSTS`] (the first
 /// kept), in the order given. What is not a host is dropped.
 pub fn clean_alt_hosts(host: &str, alt: &[String]) -> Vec<String> {
-    let own = crate::quick::normalize_host(host).unwrap_or_default();
+    let own = crate::sites::normalize_host(host).unwrap_or_default();
     let mut out: Vec<String> = Vec::new();
     for a in alt {
-        let Ok(h) = crate::quick::normalize_host(a) else {
+        let Ok(h) = crate::sites::normalize_host(a) else {
             continue;
         };
         if h != own && !out.contains(&h) && out.len() < MAX_ALT_HOSTS {

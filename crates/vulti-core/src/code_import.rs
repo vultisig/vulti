@@ -1067,7 +1067,7 @@ pub enum Placement {
 fn issuer_keys(issuer: &str) -> (Option<String>, String) {
     let i = issuer.trim().to_ascii_lowercase();
     let site = (i.contains('.') && !i.contains(' '))
-        .then(|| crate::quick::normalize_host(&i).ok())
+        .then(|| crate::sites::normalize_host(&i).ok())
         .flatten();
     (site, squash(&i))
 }
@@ -1092,7 +1092,7 @@ struct Site {
 
 impl Site {
     fn of(host: &str) -> Self {
-        let Ok(root) = crate::quick::normalize_host(host) else {
+        let Ok(root) = crate::sites::normalize_host(host) else {
             return Self {
                 root: None,
                 names: Vec::new(),

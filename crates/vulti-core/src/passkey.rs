@@ -133,11 +133,11 @@ pub(crate) fn check_rp_id(rp_id: &str) -> Result<String> {
     if r.is_empty()
         || r.starts_with('[')
         || r.parse::<std::net::IpAddr>().is_ok()
-        || crate::quick::ends_in_number(&r)
+        || crate::sites::ends_in_number(&r)
     {
         return Err(Error::BadPasskey);
     }
-    crate::quick::normalize_host(&r).map_err(|_| Error::BadPasskey)?;
+    crate::sites::normalize_host(&r).map_err(|_| Error::BadPasskey)?;
     Ok(r)
 }
 
@@ -344,7 +344,7 @@ pub struct Fold {
 /// one whose host is the rpId itself, then the oldest, then the lowest id.
 /// A passkey with no user name, or with no such login, stays its own entry.
 pub fn folds(entries: &[Entry]) -> Vec<Fold> {
-    use crate::quick::normalize_host;
+    use crate::sites::normalize_host;
     let logins: Vec<(&Entry, String)> = entries
         .iter()
         .filter(|e| {

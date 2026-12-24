@@ -11,9 +11,9 @@
 //! 22 characters in the path, or a UUID there.
 
 use crate::health::change_password_url;
-use crate::quick::normalize_host;
+use crate::sites::{ends_in_number, ipv4, normalize_host};
 use crate::vault::Entry;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, Ipv6Addr};
 
 /// Longest address looked at, and longest one stored.
 const MAX_LEN: usize = 2048;
@@ -239,42 +239,6 @@ pub(crate) fn url_host(host: &str) -> Option<String> {
         Err(_) if ends_in_number(host) => ipv4(host)?.to_string(),
         Err(_) => host.to_owned(),
     })
-}
-
-fn ends_in_number(host: &str) -> bool {
-    host.rsplit('.')
-        .next()
-        .is_some_and(|l| l.bytes().all(|b| b.is_ascii_digit()) || number(l).is_some())
-}
-
-/// An IPv4 address as browsers read one: up to four numbers, the last
-/// filling what is left (`127.1`).
-fn ipv4(host: &str) -> Option<Ipv4Addr> {
-    let parts: Vec<u32> = host.split('.').map(number).collect::<Option<_>>()?;
-    let (last, front) = parts.split_last()?;
-    if front.len() > 3 || front.iter().any(|p| *p > 255) {
-        return None;
-    }
-    let mut ip = u64::from(*last);
-    if ip >= 1 << (8 * (4 - front.len())) {
-        return None;
-    }
-    for (i, p) in front.iter().enumerate() {
-        ip |= u64::from(*p) << (8 * (3 - i));
-    }
-    Some(Ipv4Addr::from(ip as u32))
-}
-
-/// A part of an IPv4 address: decimal, octal after `0`, hex after `0x`.
-/// `s` is lowercase.
-fn number(s: &str) -> Option<u32> {
-    let (digits, radix) = match s.strip_prefix("0x") {
-        Some("") => return Some(0),
-        Some(hex) => (hex, 16),
-        None if s.len() > 1 && s.starts_with('0') => (&s[1..], 8),
-        None => (s, 10),
-    };
-    u32::from_str_radix(digits, radix).ok()
 }
 
 fn is_ipv6(s: &str) -> bool {
@@ -717,6 +681,7 @@ mod tests {
         }
         for bad in [
             "http://256.1.1.1/x",
+            "http://a.0xfffffffff/x",
             "http://1.2.3.4.5/x",
             "http://1.2.3.256/x",
             "http://4294967296/x",
@@ -728,6 +693,7 @@ mod tests {
             assert_eq!(n(bad), None, "{bad:?}");
         }
         assert_eq!(open_url("256.1.1.1", None), None);
+        assert_eq!(open_url("a.0xfffffffff", None), None);
         // The site alone says nothing, however its address is written.
         for (page, site) in [("https://[::1]/", "::1"), ("https://10.1/", "10.0.0.1")] {
             assert_eq!(normalize_login_url(page, site), None);

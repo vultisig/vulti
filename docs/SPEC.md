@@ -757,7 +757,7 @@ device wrote it; the user's confirmation is the control.
 
 ### 6.7 Quick tier
 
-Source: `crates/vulti-core/src/quick.rs`. Tests: `tests/quick.rs`
+Source: `crates/vulti-core/src/quick.rs`, and `sites.rs` for the host rule. Tests: `tests/quick.rs`
 (`quick_*`, `every_quick_operation_costs_exactly_one_approval`,
 `find_matches_a_bare_site_name_across_domains`, `host_normalisation`),
 `tests/sync.rs` `quick_store_is_rebuilt_from_the_unlocked_vault`.

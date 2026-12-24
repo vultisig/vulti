@@ -28,8 +28,8 @@
 //! Nothing here records which name was typed, or whether it was right.
 
 use crate::error::{Error, Result};
-use crate::quick::{normalize_host, site_name};
 use crate::seal3::{self, HybridPublic, HybridSecret};
+use crate::sites::{normalize_host, site_name};
 use crate::sync::VaultLog;
 use crate::vault::{Entry, UnlockedVault, VaultPublic};
 use hmac::{Hmac, KeyInit, Mac};
