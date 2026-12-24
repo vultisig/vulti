@@ -40,24 +40,64 @@ pub const SECRET_TYPES: &[&str] = &["Private key", "API key"];
 /// it is wiped when it is dropped; a copy handed out (a clone of a field, the
 /// JSON, a QR code's text) is the caller's to wipe.
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "Stored")]
 pub struct Item {
     /// One of [`CARD`], [`IDENTITY`], [`WIFI`], [`NOTE`], [`SECRET`],
-    /// [`SSH`]; any other value is an item of a kind this version does not know, shown by its
-    /// title and notes only.
+    /// [`SSH`]; any other value is an item of a kind this version does not
+    /// know, shown by its title and notes only.
     pub kind: String,
     /// What the user calls it ("Visa", "Passport", "Home"). May be empty;
     /// see [`Item::display_title`].
-    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub title: String,
     /// The kind's fields by key (see [`kinds`]). Empty fields may be left
     /// out. Unknown keys are kept.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub fields: BTreeMap<String, String>,
     /// The folder a note sits in on the Files side, as a file's
     /// ([`crate::blob::FileRef::folder`]): names joined by "/", empty for the
     /// top level. Only arranges the explorer. Absent on older records.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub folder: String,
+}
+
+/// An item as it is read (an [`Item`]'s fields: keep the two alike), so that what is dropped on the way (of an item
+/// that is refused, or a value a repeated key replaces) is wiped.
+#[derive(Deserialize)]
+struct Stored {
+    kind: Text,
+    #[serde(default)]
+    title: Text,
+    #[serde(default)]
+    fields: BTreeMap<String, Text>,
+    #[serde(default)]
+    folder: Text,
+}
+
+#[derive(Default)]
+struct Text(Zeroizing<String>);
+
+impl<'de> Deserialize<'de> for Text {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        String::deserialize(d).map(|s| Text(Zeroizing::new(s)))
+    }
+}
+
+impl From<Text> for String {
+    fn from(mut t: Text) -> String {
+        std::mem::take(&mut *t.0)
+    }
+}
+
+impl From<Stored> for Item {
+    fn from(s: Stored) -> Item {
+        Item {
+            kind: s.kind.into(),
+            title: s.title.into(),
+            fields: s.fields.into_iter().map(|(k, v)| (k, v.into())).collect(),
+            folder: s.folder.into(),
+        }
+    }
 }
 
 impl Zeroize for Item {

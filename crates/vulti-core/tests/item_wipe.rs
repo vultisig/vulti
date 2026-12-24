@@ -62,6 +62,12 @@ fn an_item_leaves_no_secret_in_freed_memory() {
         "its search text"
     );
     assert_eq!(left(|| drop(Item::from_wifi_qr(qr))), 0, "a scanned code");
+    // One refused half-way, and a value a repeated key replaces.
+    let refused = card.replace("}}", r#","x":1}}"#);
+    let read_refused = || assert!(serde_json::from_str::<Item>(&refused).is_err());
+    assert_eq!(left(read_refused), 0, "a refused item");
+    let twice = card.replace("}}", r#","notes":"b"}}"#);
+    assert_eq!(left(|| drop(read(&twice))), 0, "a repeated key");
     // The code's own text is the one copy left, the caller's.
     let mut made = None;
     assert_eq!(left(|| made = read(&wifi).wifi_qr()), 0, "a code made");
