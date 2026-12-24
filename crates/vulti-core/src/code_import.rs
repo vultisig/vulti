@@ -64,6 +64,11 @@ pub struct Codes {
     /// Google Authenticator only: the same for every code of one export, so
     /// codes of two exports are not mixed. 0 for anything else.
     pub batch_id: u32,
+    /// Google Authenticator only: how many of the export's transfer codes are
+    /// not here, so that their one-time codes are missing. For one transfer
+    /// code, the others of its export; for a file, those of every export it
+    /// has a part of.
+    pub missing_parts: u32,
 }
 
 /// Wipes the secrets, and leaves no codes.
@@ -297,6 +302,7 @@ fn after<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
 pub fn parse_migration(uri: &str) -> Result<Codes> {
     let mut out = Zeroizing::new(Codes::single());
     read_migration(uri.trim(), &mut out)?;
+    out.missing_parts = out.batch_size - 1;
     Ok(std::mem::take(&mut *out))
 }
 
@@ -327,9 +333,14 @@ fn decode_payload(bytes: &[u8], out: &mut Codes) -> Result<()> {
             _ => {}
         }
     }
-    // Each an int32, so its low 32 bits.
-    out.batch_size = (size as u32).max(1);
+    let size = size.max(1);
+    // A place outside the export: whether parts are missing would be a guess.
+    if size > i32::MAX as u64 || index >= size {
+        return Err(Error::NotCodeExport);
+    }
+    out.batch_size = size as u32;
     out.batch_index = index as u32;
+    // An int32, so its low 32 bits.
     out.batch_id = id as u32;
     Ok(())
 }
@@ -813,6 +824,7 @@ fn read_two_fas(json: &Json, out: &mut Codes) -> Result<()> {
 /// damaged is skipped, and the rest read.
 fn read_lines(text: &str, out: &mut Codes) -> Result<()> {
     let mut any = false;
+    let mut parts = Vec::new();
     for line in text.lines().map(str::trim) {
         if after(line, MIGRATION).is_some() {
             any = true;
@@ -826,6 +838,7 @@ fn read_lines(text: &str, out: &mut Codes) -> Result<()> {
                 );
                 continue;
             }
+            parts.push((part.batch_id, part.batch_size, part.batch_index));
             for t in &mut part.codes {
                 let secret = std::mem::take(&mut t.secret);
                 out.add(Totp {
@@ -844,7 +857,19 @@ fn read_lines(text: &str, out: &mut Codes) -> Result<()> {
     if !any {
         return Err(Error::NotCodeExport);
     }
+    out.missing_parts = missing(parts);
     Ok(())
+}
+
+/// How many parts the exports these are parts of (id, size, index) lack.
+fn missing(mut parts: Vec<(u32, u32, u32)>) -> u32 {
+    parts.sort_unstable();
+    parts.dedup();
+    parts
+        .chunk_by(|a, b| (a.0, a.1) == (b.0, b.1))
+        .fold(0, |n: u32, have| {
+            n.saturating_add(have[0].1 - have.len() as u32)
+        })
 }
 
 /// A link (after its `otpauth://`) by the Key URI format:

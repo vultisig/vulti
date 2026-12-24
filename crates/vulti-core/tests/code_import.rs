@@ -646,3 +646,34 @@ fn damage_costs_the_code_it_is_in_and_no_other() {
         );
     }
 }
+
+#[test]
+fn missing_parts_of_a_google_export_are_counted() {
+    let part = |id: u8, index: u8, size: u8| transfer(&[], &[(3, size), (4, index), (5, id)]);
+    assert_eq!(parse_migration(&part(1, 0, 3)).unwrap().missing_parts, 2);
+    assert_eq!(
+        parse_migration(&transfer(&[param(&[])], &[]))
+            .unwrap()
+            .missing_parts,
+        0
+    );
+    let file = |parts: &[String]| link(&parts.join("\n")).missing_parts;
+    assert_eq!(file(&[part(1, 0, 3), part(1, 2, 3)]), 1);
+    assert_eq!(file(&[part(1, 0, 3), part(1, 0, 3)]), 2);
+    assert_eq!(file(&[part(1, 0, 2), part(1, 1, 2)]), 0);
+    assert_eq!(file(&[part(1, 0, 2), part(2, 1, 2)]), 2);
+    assert_eq!(
+        parse_export(&fixture("google_1_of_2.txt"))
+            .unwrap()
+            .missing_parts,
+        1
+    );
+    assert_eq!(
+        parse_export(&fixture("aegis_plain.json"))
+            .unwrap()
+            .missing_parts,
+        0
+    );
+    // A place outside the export says nothing about what is missing.
+    assert_eq!(parse_migration(&part(1, 2, 2)), Err(Error::NotCodeExport));
+}
