@@ -6,7 +6,7 @@
 #[allow(dead_code)]
 mod old;
 
-use vulti_core::merge::{compact, merge_versions, stamped};
+use vulti_core::merge::{compact, merge_versions, stamp, stamped};
 use vulti_core::vault::Entry;
 
 /// A login first saved at 100.
@@ -59,4 +59,20 @@ fn a_password_changed_on_two_devices_is_in_the_history() {
     let got = merged(&[&a, &b]);
     assert_eq!(got.password, "pw2");
     assert_eq!(past(&got), ["pw1", "pw3"]);
+}
+
+/// Two devices make the same change at different times, a third another
+/// between them: the last change wins, whichever two merge first.
+#[test]
+fn the_last_change_counts_though_it_set_the_same_value() {
+    let base = login();
+    let a = edit(&base, 400, |e| e.notes = "n".into());
+    let b = edit(&base, 243, |e| e.label = "home".into());
+    let c = edit(&base, 304, |e| e.label = "home".into());
+    let d = edit(&base, 270, |e| e.label = "work".into());
+    let ab = merged(&[&a, &b]);
+    let abc = merged(&[&ab, &c]);
+    assert_eq!(stamp(&abc, "label"), 304);
+    assert_eq!(merged(&[&abc, &d]).label, "home");
+    assert_eq!(merged(&[&a, &b, &c, &d]).label, "home");
 }

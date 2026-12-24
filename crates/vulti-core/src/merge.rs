@@ -204,7 +204,8 @@ pub fn merge_versions(newest: &Entry, others: &[Entry]) -> Option<Entry> {
     // edited) is not merged again.
     let unchanged = FIELDS.iter().all(|f| same(&merged, newest, f))
         && (is_app_record(&newest.id)
-            || merged.password_history == merged_history(&newest.password, &[newest]));
+            || (FIELDS.iter().all(|f| stamp(&merged, f) == stamp(newest, f))
+                && merged.password_history == merged_history(&newest.password, &[newest])));
     (!unchanged).then_some(merged)
 }
 

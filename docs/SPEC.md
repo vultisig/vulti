@@ -3531,12 +3531,13 @@ edit wrote its whole older copy, and the notes were gone.
   version, then its content, the same on every device). If that differs from
   the winner, the merge is written as a new version dated `winner + 1`, so
   every device merging the same versions writes the same entry. So it is
-  when the winner has the newest change of every field but lacks a password
-  another version had: the passwords of the merged versions that lose, and
+  when the winner has every newest value but not all of the rest: a later
+  change time of a value both have (else a change made between the two times
+  could win when it arrives), or a password another version had. The passwords of the merged versions that lose, and
   their histories, go into the history (at most 10, newest first). A deleted
-  winner wins whole. (Up to 26.6 such a password was lost: a merge was
-  written only when a field differed. An app from then that merges first
-  still drops it; one that syncs with a newer app keeps what that wrote.)
+  winner wins whole. (Up to 26.6 these were lost: a merge was written only
+  when a value differed. An app from then that merges first still drops
+  them; one that syncs with a newer app keeps what that wrote.)
 - **A login taken in early.** See 6.6 step 3: it folds back into the login
   as a locked Edit waiting for review, so a change made while locked is
   never applied unreviewed and never lost.
