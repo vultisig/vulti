@@ -12,6 +12,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import com.vulti.desktop.agent.AgentMcp
+import com.vulti.desktop.agent.RemoteAgent
 
 class AgentRotationTest : LoopbackHarness() {
     private var nextId = 1
@@ -48,6 +50,20 @@ class AgentRotationTest : LoopbackHarness() {
         val ids = allow(ask)
         if (ids == null) d.model.declineAgent() else d.model.answerAgent(ids, 30)
         return reply.get(10, java.util.concurrent.TimeUnit.SECONDS)
+    }
+
+    /** A JSON-RPC id is the client's own: the app and the server agent return it as it was written. */
+    @Test fun aRequestsIdGoesBackAsItWasSent() {
+        val (d, _, _) = newVault()
+        val bot = AgentMcp(RemoteAgent(d.dir.resolve("ids"), "Ids bot"))
+        for (id in listOf("7", "-1e999", "123456789012345678901234567890", "0.1000", "1E+2", "\"a\\u0041\"", "[1, 2]")) {
+            val ping = """{"jsonrpc":"2.0","params":{"id":3},"id": $id ,"method":"ping"}"""
+            for (reply in listOf(String(AgentMcpLocal.handleFrame(ping.toByteArray(), d.model.agent)), bot.handleLine(ping)!!))
+                assertEquals("""{"jsonrpc":"2.0","id":$id,"result":{}}""", reply)
+        }
+        for (none in listOf("""{"id":null,"method":"ping"}""", """{"method":"ping"}"""))
+            assertEquals(listOf("", null), listOf(String(AgentMcpLocal.handleFrame(none.toByteArray(), d.model.agent)), bot.handleLine(none)))
+        assertTrue("-32700" in bot.handleLine("""{"id":01}""")!!)
     }
 
     @Test fun anAgentChangesAPasswordItNeverSees() {

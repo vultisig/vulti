@@ -236,12 +236,17 @@ fn connect_or_start(path: PathBuf, start: bool) -> Option<UnixStream> {
 
 /// A JSON-RPC error for request `line`, or `None` for a notification (no id).
 fn mcp_failure(line: &str, message: &str) -> Option<String> {
-    let msg: serde_json::Value = serde_json::from_str(line).ok()?;
-    let id = msg.get("id").filter(|id| !id.is_null())?;
-    Some(
-        serde_json::json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": message}})
-            .to_string(),
-    )
+    // The id goes back as it was sent: a long number would come out of a Value rounded.
+    let msg: std::collections::HashMap<String, &serde_json::value::RawValue> =
+        serde_json::from_str(line).ok()?;
+    let id = msg
+        .get("id")
+        .map(|id| id.get())
+        .filter(|id| *id != "null")?;
+    let message = serde_json::json!(message);
+    Some(format!(
+        r#"{{"jsonrpc":"2.0","id":{id},"error":{{"code":-32000,"message":{message}}}}}"#
+    ))
 }
 
 /// Told to the client after the first message on a later connection to the
@@ -391,6 +396,23 @@ mod tests {
         )
         .is_none());
         assert!(mcp_failure("not json", "x").is_none());
+    }
+
+    #[test]
+    fn mcp_failures_echo_the_id_as_sent() {
+        for id in [
+            "-1e999",
+            "123456789012345678901234567890",
+            "0.1000",
+            r#""a\u0041""#,
+            "[1, 2]",
+        ] {
+            let e = mcp_failure(&format!(r#"{{"method":"x","id": {id} }}"#), "x").unwrap();
+            assert!(
+                e.starts_with(&format!(r#"{{"jsonrpc":"2.0","id":{id},"#)),
+                "{e}"
+            );
+        }
     }
 
     #[test]

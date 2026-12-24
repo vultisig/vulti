@@ -128,7 +128,7 @@ object AgentMcpLocal {
 
     /** The reply frame for one frame; empty for a notification (no reply). */
     fun handleFrame(body: ByteArray, agent: AgentRotations): ByteArray {
-        val msg = try { Json.parseObject(String(body, Charsets.UTF_8)) } catch (e: Exception) {
+        val msg = try { Json.parseObject(String(body, Charsets.UTF_8), raw = "id") } catch (e: Exception) {
             return Json.write(mapOf("jsonrpc" to "2.0", "id" to null, "error" to mapOf("code" to -32700, "message" to "parse error"))).toByteArray()
         }
         return handle(msg, agent)?.let { Json.write(it).toByteArray(Charsets.UTF_8) } ?: ByteArray(0)

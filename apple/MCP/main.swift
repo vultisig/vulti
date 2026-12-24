@@ -69,11 +69,13 @@ func writeFrame(_ fd: Int32, _ body: Data) -> Bool {
 }
 
 /// A JSON-RPC error for request `line`, or nil when it was a notification.
-func failure(for line: Data, _ message: String) -> Data? {
-    guard let msg = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
-          let id = msg["id"], !(id is NSNull) else { return nil }
-    let reply: [String: Any] = ["jsonrpc": "2.0", "id": id, "error": ["code": -32000, "message": message]]
-    return try? JSONSerialization.data(withJSONObject: reply)
+/// The id goes back as the client wrote it. The messages are fixed words.
+func failure(for line: Data, _ message: StaticString) -> Data? {
+    line.withUnsafeBytes { raw -> Data? in
+        RawJSON.requestId(raw).map {
+            Data(#"{"jsonrpc":"2.0","id":"#.utf8) + Data(raw[$0]) + Data(#","error":{"code":-32000,"message":"\#(message)"}}"#.utf8)
+        }
+    }
 }
 
 func socketPath() -> String {

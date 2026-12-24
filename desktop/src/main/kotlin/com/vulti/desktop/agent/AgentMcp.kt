@@ -11,7 +11,7 @@ class AgentMcp(private val agent: RemoteAgent, private val version: String = age
 
     /** The reply line for one request line, or null for a notification. */
     fun handleLine(line: String, cancelled: () -> Boolean = { false }): String? {
-        val msg = try { Json.parseObject(line) } catch (e: Exception) {
+        val msg = try { Json.parseObject(line, raw = "id") } catch (e: Exception) {
             return Json.write(error(null, -32700, "parse error"))
         }
         return handle(msg, cancelled)?.let(Json::write)
@@ -45,7 +45,7 @@ class AgentMcp(private val agent: RemoteAgent, private val version: String = age
      */
     fun serve(input: java.io.BufferedReader, output: java.io.OutputStream) {
         val pool = java.util.concurrent.Executors.newCachedThreadPool { r -> Thread(r, "vulti-mcp").apply { isDaemon = true } }
-        val inflight = java.util.concurrent.ConcurrentHashMap<Any, java.util.concurrent.atomic.AtomicBoolean>()
+        val inflight = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicBoolean>()
         val writeLock = Any()
         fun write(line: String) {
             synchronized(writeLock) {
@@ -57,7 +57,7 @@ class AgentMcp(private val agent: RemoteAgent, private val version: String = age
             while (true) {
                 val line = input.readLine() ?: break
                 if (line.isBlank()) continue
-                val msg = try { Json.parseObject(line) } catch (e: Exception) {
+                val msg = try { Json.parseObject(line, raw = "id") } catch (e: Exception) {
                     write(Json.write(error(null, -32700, "parse error")))
                     continue
                 }
@@ -67,18 +67,18 @@ class AgentMcp(private val agent: RemoteAgent, private val version: String = age
                     if (method == "notifications/cancelled") {
                         @Suppress("UNCHECKED_CAST")
                         val params = msg["params"] as? JsonObject ?: emptyMap()
-                        params["requestId"]?.let { inflight[it]?.set(true) }
+                        params["requestId"]?.let { inflight[key(it)]?.set(true) }
                     }
                     continue
                 }
                 val cancel = java.util.concurrent.atomic.AtomicBoolean(false)
-                inflight[id] = cancel
+                inflight[key(id)] = cancel
                 pool.execute {
                     try {
                         val reply = handle(msg) { cancel.get() } ?: return@execute
                         if (!cancel.get()) write(Json.write(reply))
                     } finally {
-                        inflight.remove(id, cancel)
+                        inflight.remove(key(id), cancel)
                     }
                 }
             }
@@ -92,6 +92,10 @@ class AgentMcp(private val agent: RemoteAgent, private val version: String = age
             } catch (_: InterruptedException) { pool.shutdownNow() }
         }
     }
+
+    /** An id as a request and its cancellation both name it, however each writes it. */
+    private fun key(id: Any): String =
+        if (id is Json.Raw) try { Json.write(Json.parse(id.text)) } catch (_: Exception) { id.text } else Json.write(id)
 
     /** `second_factor` (and its detail) from a call, if given. */
     private fun secondFactor(args: JsonObject): uniffi.vulti_ffi.SecondFactor? {

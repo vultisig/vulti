@@ -44,6 +44,8 @@
 //   VultiHarness --agent    setup and the agent password-rotation tests only
 //   VultiHarness --mcp-helper <path to vulti-mcp>   also test the agents'
 //                           MCP relay end to end through the real helper
+//   VultiHarness --helpers <vulti-mcp> <vulti-native-host>   the helpers'
+//                           own rules only
 //
 // The parts run in order on the shared devices below, each starting from
 // the state the one before left; EmergencyTest and TwoDeviceTest make their
@@ -65,6 +67,15 @@ Words.use(ProcessInfo.processInfo.environment["VULTI_LANG"] ?? "en",
 if CommandLine.arguments.contains("--identity") {
     IdentityTest.run()
     RenamedAppTest.run()
+    print("all checks passed")
+    exit(0)
+}
+
+// `--helpers <vulti-mcp> <vulti-native-host>` (Debug builds): the helpers against an app played here.
+if let i = CommandLine.arguments.firstIndex(of: "--helpers"), i + 2 < CommandLine.arguments.count {
+    try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+    try await HelpersTest.run(mcp: CommandLine.arguments[i + 1], host: CommandLine.arguments[i + 2], dir: tmp)
+    try? FileManager.default.removeItem(at: tmp)
     print("all checks passed")
     exit(0)
 }

@@ -42,9 +42,9 @@ final class AgentService {
         }
         let rotations = self.rotations
         let b = BrowserBridge(path: VaultStore.appSupport().appendingPathComponent("agent.sock").path,
-                              check: .forBundledHelper(helper, identifier: Self.helperIdentifier)) {
-            await AgentMCP.handle($0, rotations)
-        }
+                              check: .forBundledHelper(helper, identifier: Self.helperIdentifier), frames: {
+            await AgentMCP.handleFrame($0, rotations)
+        })
         do {
             try b.start()
             bridge = b

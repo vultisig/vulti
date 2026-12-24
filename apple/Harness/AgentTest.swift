@@ -472,6 +472,14 @@ enum AgentTest {
                              "params": ["protocolVersion": "2025-06-18", "capabilities": [:], "clientInfo": ["name": "t", "version": "1"]]])
         check(((ini?["result"] as? JSON)?["serverInfo"] as? JSON)?["name"] as? String == "vulti", "mcp: initialize")
         check(await rpc(["jsonrpc": "2.0", "method": "notifications/initialized"]) == nil, "mcp: a notification has no reply")
+        for id in ["-1e999", "123456789012345678901234567890", "0.1000", #""a\u0041""#, "[1]"] {
+            let back = await AgentMCP.handleFrame(Data(#"{"id":\#(id),"jsonrpc":"2.0","method":"ping"}"#.utf8), agent)
+            check(RawJSON.member("id", in: back) == Data(id.utf8) && RawJSON.member("result", in: back) == Data("{}".utf8),
+                  "mcp: the id \(id) goes back as it was sent")
+        }
+        let noId = await AgentMCP.handleFrame(Data(#"{"id":null,"method":"ping"}"#.utf8), agent)
+        let notJson = await AgentMCP.handleFrame(Data("{\"id\":1".utf8), agent)
+        check(noId.isEmpty && String(decoding: notJson, as: UTF8.self).contains("-32700"), "mcp: null is no id; text that is not JSON is a parse error")
         let tools = ((await rpc(["jsonrpc": "2.0", "id": 2, "method": "tools/list"]))?["result"] as? JSON)?["tools"] as? [JSON]
         check(tools?.count == 20 && tools?.allSatisfy { $0["inputSchema"] != nil } == true, "mcp: twenty tools, each with a schema")
         // SPEC.md 6.28: the site's 2FA path on an allowed login, then in its listing.
@@ -632,9 +640,9 @@ enum AgentTest {
         let w = World()
         let agent = agent(w)
         let bridge = BrowserBridge(path: socket,
-                                   check: PeerCheck(executable: helper, identifier: "org.vulti.mcp", teamId: signingTeam(of: helper))) {
-            await AgentMCP.handle($0, agent)
-        }
+                                   check: PeerCheck(executable: helper, identifier: "org.vulti.mcp", teamId: signingTeam(of: helper)), frames: {
+            await AgentMCP.handleFrame($0, agent)
+        })
         try bridge.start()
         defer { bridge.stop() }
         let p = Process()
@@ -680,9 +688,9 @@ enum AgentTest {
         send(lines[0], wait: 1)
         bridge.stop()
         let again = BrowserBridge(path: socket,
-                                  check: PeerCheck(executable: helper, identifier: "org.vulti.mcp", teamId: signingTeam(of: helper))) {
-            await AgentMCP.handle($0, agent)
-        }
+                                  check: PeerCheck(executable: helper, identifier: "org.vulti.mcp", teamId: signingTeam(of: helper)), frames: {
+            await AgentMCP.handleFrame($0, agent)
+        })
         try again.start()
         defer { again.stop() }
         send(#"{"jsonrpc":"2.0","id":4,"method":"tools/list"}"#, wait: 2)

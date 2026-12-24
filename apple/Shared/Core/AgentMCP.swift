@@ -143,6 +143,25 @@ enum AgentMCP {
          "inputSchema": ["type": "object", "properties": properties, "required": required, "additionalProperties": false]]
     }
 
+    /// The reply frame for one frame; empty for a notification (no reply).
+    /// The id goes back as the client wrote it: it never becomes a number
+    /// here, which would round a long one and could not write one like 1e999.
+    static func handleFrame(_ body: Data, _ agent: AgentRotations) async -> Data {
+        var asked = body, id: Data?
+        body.withUnsafeBytes { raw in
+            guard let r = RawJSON.requestId(raw) else { return }
+            id = Data(raw[r])
+            asked = Data(raw[..<r.lowerBound]) + Data("true".utf8) + Data(raw[r.upperBound...])
+        }
+        guard let msg = try? Wire.parse(asked) else {
+            return Data(#"{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"parse error"}}"#.utf8)
+        }
+        guard let id, var reply = await handle(msg, agent) else { return Data() }
+        reply["id"] = nil
+        guard let rest = try? Wire.json(reply) else { return Data() }
+        return Data(#"{"id":"#.utf8) + id + Data(",".utf8) + rest.dropFirst()
+    }
+
     /// One JSON-RPC message; nil for a notification (no reply).
     static func handle(_ msg: JSON, _ agent: AgentRotations) async -> JSON? {
         let id = msg["id"]

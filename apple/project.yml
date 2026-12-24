@@ -547,6 +547,8 @@ targets:
     platform: macOS
     sources:
       - MCP
+      - path: Shared/Core/RawJSON.swift
+        group: Helpers
     settings:
       base:
         PRODUCT_NAME: vulti-mcp
