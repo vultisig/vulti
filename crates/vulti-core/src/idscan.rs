@@ -30,10 +30,19 @@ use std::collections::BTreeMap;
 /// gave them, any order, with whatever else the photo showed), from its
 /// machine-readable zone. `None` when no zone passes its check digits.
 pub fn from_mrz_lines<S: AsRef<str>>(lines: &[S]) -> Option<Item> {
-    from_mrz_lines_fields(lines).map(named)
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    from_mrz_lines_at(lines, now)
 }
 
-fn from_mrz_lines_fields<S: AsRef<str>>(lines: &[S]) -> Option<Item> {
+/// [`from_mrz_lines`] at the time `now` (seconds since 1970, UTC), which a
+/// two-digit year's century is counted from.
+pub fn from_mrz_lines_at<S: AsRef<str>>(lines: &[S], now: u64) -> Option<Item> {
+    from_mrz_lines_fields(lines, civil(now)).map(named)
+}
+
+fn from_mrz_lines_fields<S: AsRef<str>>(lines: &[S], today: Day) -> Option<Item> {
     // Each line as a zone line could be: capitals, digits and fillers only.
     let cleaned: Vec<String> = lines
         .iter()
@@ -43,12 +52,14 @@ fn from_mrz_lines_fields<S: AsRef<str>>(lines: &[S]) -> Option<Item> {
     for i in 0..cleaned.len() {
         let rest = &cleaned[i..];
         if rest.len() >= 2 {
-            if let Some(item) = td3(&rest[0], &rest[1]).or_else(|| td2(&rest[0], &rest[1])) {
+            if let Some(item) =
+                td3(&rest[0], &rest[1], today).or_else(|| td2(&rest[0], &rest[1], today))
+            {
                 return Some(item);
             }
         }
         if rest.len() >= 3 {
-            if let Some(item) = td1(&rest[0], &rest[1], &rest[2]) {
+            if let Some(item) = td1(&rest[0], &rest[1], &rest[2], today) {
                 return Some(item);
             }
         }
@@ -845,7 +856,7 @@ fn expiry(field: &str, digit: char) -> Option<String> {
 
 /// A birth date field (`YYMMDD` and its check digit), as YYYY-MM-DD: a year
 /// that would be in the future is last century's. Empty when it doesn't check.
-fn birth(field: &str, digit: char) -> String {
+fn birth(field: &str, digit: char, today: Day) -> String {
     let field = digits(field);
     let Some(digit) = digits(&digit.to_string()).chars().next() else {
         return String::new();
@@ -857,7 +868,7 @@ fn birth(field: &str, digit: char) -> String {
     let (Some(y), Some(m), Some(d)) = (n(0..2), n(2..4), n(4..6)) else {
         return String::new();
     };
-    let year = if 2000 + y > this_year() {
+    let year = if 2000 + y > today.0 {
         1900 + y
     } else {
         2000 + y
@@ -865,13 +876,25 @@ fn birth(field: &str, digit: char) -> String {
     ymd(year, m, d).unwrap_or_default()
 }
 
-/// The current year, from the clock (for a two-digit birth year's century).
-fn this_year() -> u32 {
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    1970 + (secs / 31_556_952) as u32
+/// A day of the calendar: year, month, day.
+type Day = (u32, u32, u32);
+
+/// The day `secs` seconds after 1970 began is in (UTC). A clock past 2199,
+/// the last year a date is read in, is taken as that year's end.
+fn civil(secs: u64) -> Day {
+    // Days since 1 March of year 0, whose years end with the leap day.
+    let days = (secs / 86_400).min(84_005) as u32 + 719_468;
+    let (era, day) = (days / 146_097, days % 146_097);
+    let year = (day - day / 1_460 + day / 36_524 - day / 146_096) / 365;
+    let day = day - (365 * year + year / 4 - year / 100);
+    let month = (5 * day + 2) / 153;
+    let day = day - (153 * month + 2) / 5 + 1;
+    let (month, next) = if month < 10 {
+        (month + 3, 0)
+    } else {
+        (month - 9, 1)
+    };
+    (era * 400 + year + next, month, day)
 }
 
 /// The name field: `SURNAME<<GIVEN<NAMES`, as "Given Names Surname".
@@ -953,7 +976,7 @@ fn at(s: &str, i: usize) -> char {
 }
 
 /// Passport: 2 × 44.
-fn td3(l1: &str, l2: &str) -> Option<Item> {
+fn td3(l1: &str, l2: &str, today: Day) -> Option<Item> {
     let (l1, l2) = (fit(l1, 44)?, fit(l2, 44)?);
     if !is_doc_code(&l1) || !l1.contains("<<") {
         return None;
@@ -964,14 +987,14 @@ fn td3(l1: &str, l2: &str) -> Option<Item> {
         &l1[0..2],
         &l1[2..5],
         mrz_name(&l1[5..44]),
-        birth(&l2[13..19], at(&l2, 19)),
+        birth(&l2[13..19], at(&l2, 19), today),
         number,
         expires,
     ))
 }
 
 /// 2 × 36 (older ID cards, visas).
-fn td2(l1: &str, l2: &str) -> Option<Item> {
+fn td2(l1: &str, l2: &str, today: Day) -> Option<Item> {
     let (l1, l2) = (fit(l1, 36)?, fit(l2, 36)?);
     if !is_doc_code(&l1) || !l1.contains("<<") {
         return None;
@@ -982,14 +1005,14 @@ fn td2(l1: &str, l2: &str) -> Option<Item> {
         &l1[0..2],
         &l1[2..5],
         mrz_name(&l1[5..36]),
-        birth(&l2[13..19], at(&l2, 19)),
+        birth(&l2[13..19], at(&l2, 19), today),
         number,
         expires,
     ))
 }
 
 /// ID card: 3 × 30.
-fn td1(l1: &str, l2: &str, l3: &str) -> Option<Item> {
+fn td1(l1: &str, l2: &str, l3: &str, today: Day) -> Option<Item> {
     let (l1, l2, l3) = (fit(l1, 30)?, fit(l2, 30)?, fit(l3, 30)?);
     if !is_doc_code(&l1) || !l3.contains('<') {
         return None;
@@ -1009,7 +1032,7 @@ fn td1(l1: &str, l2: &str, l3: &str) -> Option<Item> {
         &l1[0..2],
         &l1[2..5],
         mrz_name(&l3),
-        birth(&l2[0..6], at(&l2, 6)),
+        birth(&l2[0..6], at(&l2, 6), today),
         number,
         expires,
     ))
@@ -1403,5 +1426,56 @@ mod tests {
         assert!(zone("740430", "280229").is_some());
         // Born on 31 April: the ID without its birth date.
         assert_eq!(zone("740431", "300228").unwrap().field("birth"), "");
+    }
+
+    #[test]
+    fn the_day_is_exact() {
+        // Seconds to days, against dates known from elsewhere.
+        for (secs, want) in [
+            (0, (1970, 1, 1)),
+            (86_399, (1970, 1, 1)),
+            (86_400, (1970, 1, 2)),
+            (951_782_399, (2000, 2, 28)),
+            (951_782_400, (2000, 2, 29)),
+            (951_868_800, (2000, 3, 1)),
+            (1_798_761_599, (2026, 12, 31)),
+            (1_798_761_600, (2027, 1, 1)),
+            (1_830_297_599, (2027, 12, 31)),
+            (1_830_297_600, (2028, 1, 1)),
+            (4_107_542_399, (2100, 2, 28)),
+            (4_107_542_400, (2100, 3, 1)),
+        ] {
+            assert_eq!(civil(secs), want, "{secs}");
+        }
+        // Each day follows the one before, to the end of 2199.
+        let mut day = (1970, 1, 1);
+        for n in 1..=84_005 {
+            let next = civil(n * 86_400);
+            let (y, m, d) = day;
+            let want = if d < last_day(y, m) {
+                (y, m, d + 1)
+            } else if m < 12 {
+                (y, m + 1, 1)
+            } else {
+                (y + 1, 1, 1)
+            };
+            assert_eq!(next, want);
+            day = next;
+        }
+        // Any clock: no overflow.
+        let _ = from_mrz_lines_at(&TD3, u64::MAX);
+        let _ = from_mrz_lines_at(&TD3, 0);
+    }
+
+    #[test]
+    fn a_birth_year_turns_on_1_january() {
+        let line = td3_line("L898902C3", "270101", "300228", "");
+        let born = |now: u64| {
+            let id = from_mrz_lines_at(&[TD3[0], line.as_str()], now).unwrap();
+            id.field("birth").to_owned()
+        };
+        // The last second of 2026, and the first of 2027.
+        assert_eq!(born(1_798_761_599), "1927-01-01");
+        assert_eq!(born(1_798_761_600), "2027-01-01");
     }
 }
