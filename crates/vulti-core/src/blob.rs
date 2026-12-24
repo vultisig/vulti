@@ -126,7 +126,15 @@ pub fn open_file(file: &FileRef, blob: &[u8]) -> Result<Vec<u8>> {
         return Err(Error::Decrypt);
     }
     let mut key = [0u8; 32];
-    hex::decode_to_slice(&file.key, &mut key).map_err(|_| Error::Malformed)?;
+    if hex::decode_to_slice(&file.key, &mut key).is_err() {
+        key.zeroize();
+        return Err(Error::Malformed);
+    }
+    // Known before anything is decrypted: a blob is its file and 40 bytes.
+    if file.size != (blob.len() - NONCE_LEN - AEAD_TAG) as u64 {
+        key.zeroize();
+        return Err(Error::Decrypt);
+    }
     let (nonce, body) = blob.split_at(NONCE_LEN);
     let opened = XChaCha20Poly1305::new((&key).into()).decrypt(
         XNonce::from_slice(nonce),
@@ -136,9 +144,5 @@ pub fn open_file(file: &FileRef, blob: &[u8]) -> Result<Vec<u8>> {
         },
     );
     key.zeroize();
-    let plain = opened.map_err(|_| Error::Decrypt)?;
-    if plain.len() as u64 != file.size {
-        return Err(Error::Decrypt);
-    }
-    Ok(plain)
+    opened.map_err(|_| Error::Decrypt)
 }
