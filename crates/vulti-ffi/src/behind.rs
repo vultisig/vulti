@@ -244,6 +244,21 @@ pub fn unseen_devices(
         .collect()
 }
 
+/// The devices of `roster` that have no sync record in `devices`
+/// (`VaultContents.devices`), sorted by id: one that joined and never
+/// synced, so that nothing says when it was last seen. An app writes each
+/// a record (`device_entry`) dated now, as it does for a locked device it
+/// hosts, and `unseen_devices` asks about it a month on; the device's own
+/// first sync replaces the record.
+#[uniffi::export]
+pub fn unrecorded_devices(devices: Vec<DeviceSeen>, roster: Vec<u8>) -> Vec<u8> {
+    let mut ids = roster;
+    ids.sort_unstable();
+    ids.dedup();
+    ids.retain(|&id| syncs(id) && !devices.iter().any(|d| d.id == id));
+    ids
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -667,6 +682,31 @@ mod tests {
         let b: Vec<_> = (0..=255).map(|id| behind(id, 0, 9, 1)).collect();
         let asked = unseen_devices(b, 1, (0..=255).collect(), NOW);
         assert_eq!(asked.iter().map(|d| d.id).collect::<Vec<_>>(), vec![2, 3]);
+    }
+
+    #[test]
+    fn a_device_lost_before_its_first_sync_is_asked_about_in_the_end() {
+        let (vault, unlocked, log) = vault();
+        let add = |e| log.add(unlocked.seal_entry(&vault, e).unwrap());
+        add(crate::device_entry(seen(1, NOW, 5)));
+        let roster = vec![3, 6, 1, 4, 3];
+        let got = unlocked.reconcile(&vault, &log, NOW).unwrap();
+        let none = unrecorded_devices(got.devices, roster.clone());
+        assert_eq!(none, vec![3], "not a key or a co-signer");
+        for id in none {
+            add(crate::device_entry(seen(id, NOW, 0)));
+        }
+        let ask = |now| {
+            let got = unlocked.reconcile(&vault, &log, now).unwrap();
+            assert!(unrecorded_devices(got.devices, roster.clone()).is_empty());
+            let asked = unseen_devices(got.behind, 1, roster.clone(), now);
+            asked.into_iter().map(|d| d.id).collect::<Vec<_>>()
+        };
+        assert_eq!(ask(NOW + UNSEEN_ASK - 1), Vec::<u8>::new());
+        assert_eq!(ask(NOW + UNSEEN_ASK), vec![3]);
+        // It was only late: its first sync takes the card away.
+        add(crate::device_entry(seen(3, NOW + UNSEEN_ASK, 5)));
+        assert_eq!(ask(NOW + UNSEEN_ASK), Vec::<u8>::new());
     }
 
     #[test]

@@ -3771,6 +3771,13 @@ vault, a card: "Pixel hasn't synced in a month. Still have it?" with
 **Replace device** and **I still have it** (hides it for 30 days). Once it
 syncs with any device, its record moves and the card goes.
 
+A device that joined and never synced has no record, so nothing says when
+it was last seen, and the roster does not say when it joined. The core
+names such devices (`unrecorded_devices`); a record dated when an app
+finds one starts its 30 days, and its own first sync replaces it. The
+apps do not write that record yet. Only the owner's devices (1 to 3) are
+ever asked about, never an emergency key or a co-signer (6.35).
+
 A device unseen for a month is as likely lost as late, and it still holds
 a key share: the card asks on the devices the user has, and Replace device
 starts the replacement at once. In a three-device vault that is Add
