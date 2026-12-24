@@ -49,11 +49,10 @@ pub const OLD_AFTER_SECS: u64 = 365 * 86_400;
 /// How long guessing a password takes (on average) if a site's password
 /// list leaks: stored carelessly and stored properly, as the generator says.
 fn guess_times(password: &str) -> genpass::CrackTimes {
-    let bits = match vulti_style(password) {
+    let half = match vulti_style(password) {
         Some(style) => return genpass::crack_times(style),
-        None => estimate_bits(password),
+        None => exp2(estimate_bits(password)) / 2.0,
     };
-    let half = 2f64.powf(bits) / 2.0;
     genpass::CrackTimes {
         careless_secs: half / CARELESS_GUESSES_PER_SEC,
         proper_secs: half / PROPER_GUESSES_PER_SEC,
@@ -253,7 +252,7 @@ const COMMON: &[&str] = &[
     "porsche",
     "harley",
 ];
-const COMMON_SIZE: f64 = 10_000.0;
+const COMMON_SIZE: u32 = 10_000;
 
 fn common() -> &'static HashSet<&'static str> {
     static S: OnceLock<HashSet<&'static str>> = OnceLock::new();
@@ -269,12 +268,57 @@ const KEYBOARD_ROWS: &[&str] = &[
     "azertyuiop",
 ];
 
-fn class_bits(c: char) -> f64 {
+// The devices of a vault must agree on what is weak, and `f64::log2` and
+// `powf` are the platform's own: their last place differs from one to the
+// next, and from a debug build to a release one. So bits are counted in
+// whole 2^-20ths, and only `+`, `*` and `/`, the same everywhere, turn them
+// into seconds.
+
+/// One bit.
+const BIT: u64 = 1 << 20;
+
+/// log2 of `n` (not 0), rounded up, so that what takes exactly a second
+/// is not "under a second".
+const fn log2(n: u32) -> u64 {
+    let whole = n.ilog2();
+    let mut bits = whole as u64;
+    // What is left, from 1 to 2, in 2^-31ths: squared, it says the next bit.
+    let mut x = (n as u64) << (31 - whole);
+    let mut place = BIT;
+    while place > 1 {
+        place /= 2;
+        x = (x * x) >> 31;
+        bits *= 2;
+        if x >> 32 == 1 {
+            x /= 2;
+            bits += 1;
+        }
+    }
+    bits + !n.is_power_of_two() as u64
+}
+
+/// 2 to the power of `bits`.
+fn exp2(bits: u64) -> f64 {
+    // The series of e^x, x under 0.7: the 18th term is below the last place.
+    let x = (bits % BIT) as f64 / BIT as f64 * std::f64::consts::LN_2;
+    let (mut sum, mut term) = (1.0, 1.0);
+    for k in 1..=18 {
+        term = term * x / f64::from(k);
+        sum += term;
+    }
+    // More than 2^1000 guesses are as good as that.
+    for _ in 0..(bits / BIT).min(1000) {
+        sum *= 2.0;
+    }
+    sum
+}
+
+fn class_bits(c: char) -> u64 {
     match c {
-        'a'..='z' | 'A'..='Z' => 26f64.log2(),
-        '0'..='9' => 10f64.log2(),
-        c if c.is_ascii() => 33f64.log2(),
-        _ => 100f64.log2(),
+        'a'..='z' | 'A'..='Z' => log2(26),
+        '0'..='9' => log2(10),
+        c if c.is_ascii() => log2(33),
+        _ => log2(100),
     }
 }
 
@@ -307,21 +351,18 @@ const KEYBOARD_ROW_MAX: usize = 32;
 const MAX_SCORED: usize = 256;
 
 /// Bits of the cheapest way to build `pw` (its first [`MAX_SCORED`]
-/// characters) from the pieces above.
-fn estimate_bits(pw: &str) -> f64 {
+/// characters) from the pieces above, in 2^-20ths ([`BIT`]).
+fn estimate_bits(pw: &str) -> u64 {
     let chars: Vec<char> = pw.chars().take(MAX_SCORED).collect();
     let n = chars.len();
     if n == 0 {
-        return 0.0;
+        return 0;
     }
-    let mut best = vec![f64::INFINITY; n + 1];
-    best[0] = 0.0;
+    let mut best = vec![u64::MAX; n + 1];
+    best[0] = 0;
     for i in 0..n {
         let here = best[i];
-        if !here.is_finite() {
-            continue;
-        }
-        let mut relax = |j: usize, bits: f64| {
+        let mut relax = |j: usize, bits: u64| {
             if here + bits < best[j] {
                 best[j] = here + bits;
             }
@@ -334,21 +375,21 @@ fn estimate_bits(pw: &str) -> f64 {
             let lower = piece.to_lowercase();
             let plain: String = chars[i..j].iter().map(|&c| unleet(c)).collect();
             let case_bits = if piece == lower {
-                0.0
+                0
             } else if capitalised(&chars[i..j]) || piece == piece.to_uppercase() {
-                1.0
+                BIT
             } else {
-                (j - i) as f64
+                (j - i) as u64 * BIT
             };
-            let leet_bits = if plain != lower { 2.0 } else { 0.0 };
+            let leet_bits = if plain != lower { 2 * BIT } else { 0 };
             let list_bits = if bip39().contains(lower.as_str()) {
-                Some(2048f64.log2())
+                Some(log2(2048))
             } else if common().contains(lower.as_str()) {
-                Some(COMMON_SIZE.log2())
+                Some(log2(COMMON_SIZE))
             } else if bip39().contains(plain.as_str()) {
-                Some(2048f64.log2() + leet_bits)
+                Some(log2(2048) + leet_bits)
             } else if common().contains(plain.as_str()) {
-                Some(COMMON_SIZE.log2() + leet_bits)
+                Some(log2(COMMON_SIZE) + leet_bits)
             } else {
                 None
             };
@@ -360,7 +401,7 @@ fn estimate_bits(pw: &str) -> f64 {
                 && (lower.starts_with("19") || lower.starts_with("20"))
                 && lower.bytes().all(|c| c.is_ascii_digit())
             {
-                relax(j, 200f64.log2());
+                relax(j, log2(200));
             }
         }
         // A run of one character, or a sequence up or down (abcd, 4321), or
@@ -370,7 +411,7 @@ fn estimate_bits(pw: &str) -> f64 {
             j += 1;
         }
         for k in (i + 3)..=j {
-            relax(k, class_bits(chars[i]) + ((k - i) as f64).log2());
+            relax(k, class_bits(chars[i]) + log2((k - i) as u32));
         }
         for step in [1i32, -1] {
             let mut j = i + 1;
@@ -383,7 +424,7 @@ fn estimate_bits(pw: &str) -> f64 {
                 j += 1;
             }
             for k in (i + 3)..=j {
-                relax(k, class_bits(chars[i]) + 1.0 + ((k - i) as f64).log2());
+                relax(k, class_bits(chars[i]) + BIT + log2((k - i) as u32));
             }
         }
         // No longer than a keyboard row: all a run can match.
@@ -401,7 +442,7 @@ fn estimate_bits(pw: &str) -> f64 {
                     len += 1;
                 }
                 for k in 3..=len {
-                    relax(i + k, 6.0 + (k as f64).log2());
+                    relax(i + k, 6 * BIT + log2(k as u32));
                 }
             }
         }
@@ -640,7 +681,7 @@ mod tests {
             "🔑🔑🔑🔑",
             "e\u{301}cole\u{301}",
         ] {
-            assert!(estimate_bits(pw).is_finite(), "{pw}");
+            assert!(estimate_bits(pw) > 5 * BIT, "{pw}");
             let _ = weak_line(pw);
         }
         assert!(capitalised(&['Ö', 'l', 'k']));
@@ -719,6 +760,31 @@ mod tests {
         assert!(is_weak("BridgeOrbit"));
     }
 
+    // Seconds from `powf` differed in the last place between a debug and a
+    // release build for one score in 600, and between platforms.
+    #[test]
+    fn every_build_scores_the_same() {
+        let got = ["Tr0ub4dor&3xQ", "BridgeOrbit4!", "monkey99", "\u{D6}lkanne"]
+            .map(|pw| (estimate_bits(pw), guess_times(pw).proper_secs.to_bits()));
+        let want = [
+            (60098237, 4785658203079546591),
+            (33938550, 4673338502515171978),
+            (18500926, 4607290510836737737),
+            (36539203, 4684547163647240033),
+        ];
+        assert_eq!(got, want);
+        // And right: against this platform's own.
+        for n in 1..=20_000 {
+            let off = log2(n) as f64 / BIT as f64 - f64::from(n).log2();
+            assert!((-1e-9..2e-6).contains(&off), "log2({n}) is off by {off}");
+        }
+        for bits in (0..60 * BIT).step_by(98_765) {
+            let real = (bits as f64 / BIT as f64).exp2();
+            assert!((exp2(bits) / real - 1.0).abs() < 1e-14, "2^{bits}");
+        }
+        assert!(exp2(u64::MAX).is_finite());
+    }
+
     #[test]
     fn the_least_that_passes() {
         assert!(!is_weak("BridgeOrbit4!"));
@@ -765,7 +831,7 @@ mod tests {
             assert!(
                 !is_weak(pw),
                 "{pw} should not be weak ({} bits)",
-                estimate_bits(pw)
+                estimate_bits(pw) / BIT
             );
         }
         assert!(weak_line("password").unwrap().contains("under a second"));

@@ -1533,6 +1533,9 @@ hold up the report with a very long one. The
 bar is set by the least that should pass: two capitalised words, a digit and
 a special character (`BridgeOrbit4!`, about 7.7 hours). It is low: a
 password just over it falls within a day of a leak.
+Every device must give the same answer, so the measure is made of whole
+numbers (2^-20ths of a bit) and of sums and products alone, never of a
+platform's own `log` or `pow`.
 
 **Old.** The password unchanged for 365 days: since the newest entry of its history (6.15) if it has one, else `updated_at` (so before its first change any edit counts as a
 change). Regular rotation is no longer advised (NIST SP 800-63B), so this is
