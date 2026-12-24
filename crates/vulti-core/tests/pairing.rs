@@ -325,3 +325,14 @@ fn a_code_is_drawn_under_the_vulti_org_link_and_read_either_way() {
         Err(Error::Malformed)
     );
 }
+
+#[test]
+fn an_offer_does_not_print_its_secret() {
+    let init = Initiator::new(Purpose::Pair, &id(), &mut OsRng).unwrap();
+    let mut offer = init.offer().clone();
+    offer.secret = [0xA7; 16];
+    let shown = format!("{offer:?}");
+    assert!(!shown.contains("167, 167"), "{shown}");
+    assert!(!shown.to_lowercase().contains("a7a7"), "{shown}");
+    assert!(shown.contains("Pair"), "the rest is still shown");
+}

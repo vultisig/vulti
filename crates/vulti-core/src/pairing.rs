@@ -199,13 +199,26 @@ impl Purpose {
 }
 
 /// The initiator's opening message, normally shown as a QR code.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Offer {
     pub purpose: Purpose,
     pub session_id: [u8; 16],
     pub identity: PublicKey,
     pub ephemeral: p384::PublicKey,
     pub secret: [u8; 16],
+}
+
+/// Everything but the secret.
+impl std::fmt::Debug for Offer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Offer")
+            .field("purpose", &self.purpose)
+            .field("session_id", &hex::encode(self.session_id))
+            .field("identity", &hex::encode(enc(&self.identity)))
+            .field("ephemeral", &hex::encode(enc384(&self.ephemeral)))
+            .field("secret", &"<redacted>")
+            .finish()
+    }
 }
 
 impl Offer {
