@@ -8,6 +8,12 @@
 //! Copy on a locked Get, a fill by the extension), at most one an hour per
 //! entry: a device adds each of its own uses an hour or more after the last
 //! it counted for that entry, so passing the same list twice counts nothing.
+//!
+//! A record is read tolerantly: a day, a count or a time that is not a whole
+//! number in its range is damage, and only what it damages is left out (a
+//! day's count, an entry's last use, the record's `since`), never the rest
+//! of the device's history. Nothing out of range is ever cut down to a
+//! smaller number.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -24,37 +30,53 @@ pub const RECENT_DAYS: u32 = 90;
 /// Unused: no use or edit for this long, once the history is this old.
 pub const UNUSED_AFTER_SECS: u64 = 180 * 86_400;
 
+/// A `since` that could not be read: no day at all, later than any.
+pub const NO_DAY: u32 = u32::MAX;
+
 /// One device's record.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Record {
-    /// The day this device started counting.
+    /// The day this device started counting; [`NO_DAY`] when unreadable.
     pub since: u32,
     /// Entry id to (its last use counted, Unix seconds; (day, count) oldest first).
     pub uses: BTreeMap<String, (u64, Vec<(u32, u32)>)>,
 }
 
+/// The Unix day of a time; a time past the last day there is, that last day.
 fn day(t: u64) -> u32 {
-    (t / 86_400) as u32
+    u32::try_from(t / 86_400).unwrap_or(u32::MAX)
+}
+
+/// A day or a count as a record holds it: a whole number up to `u32::MAX`.
+fn small(v: &serde_json::Value) -> Option<u32> {
+    u32::try_from(v.as_u64()?).ok()
 }
 
 impl Record {
-    /// A record's notes; `None` for anything else.
+    /// A record's notes; `None` for anything else (not version 1, or no
+    /// uses). What is damaged inside it is left out and the rest read: an
+    /// entry that is not a list, a (day, count) pair that is not two whole
+    /// numbers up to `u32::MAX`; a last use that is not a time reads as
+    /// none (0), and a `since` that is not a day as [`NO_DAY`].
     pub fn parse(notes: &str) -> Option<Record> {
         let v: serde_json::Value = serde_json::from_str(notes).ok()?;
         if v.get("v")?.as_u64()? != 1 {
             return None;
         }
-        let since = v.get("since")?.as_u64()? as u32;
+        let since = v.get("since").and_then(small).unwrap_or(NO_DAY);
         let mut uses = BTreeMap::new();
         for (id, a) in v.get("u")?.as_object()? {
-            let a = a.as_array()?;
-            let last = a.first()?.as_u64()?;
+            let Some((last, cells)) = a.as_array().and_then(|a| a.split_first()) else {
+                continue;
+            };
+            let last = last.as_u64().unwrap_or(0);
             let mut days = Vec::new();
-            for p in a[1..].chunks(2) {
+            for p in cells.chunks(2) {
                 if let [d, c] = p {
-                    let (d, c) = (d.as_u64()? as u32, c.as_u64()? as u32);
-                    if c > 0 {
-                        days.push((d, c));
+                    if let (Some(d), Some(c)) = (small(d), small(c)) {
+                        if c > 0 {
+                            days.push((d, c));
+                        }
                     }
                 }
             }
@@ -356,6 +378,62 @@ mod tests {
         assert_eq!(u.devices, vec![(1, u32::MAX), (2, u32::MAX)]);
         assert_eq!(*u.months.last().unwrap(), u32::MAX);
         assert_eq!(summary(&recs, NOW).recent["x"], u32::MAX);
+    }
+
+    // A number too large for a day or a count used to be cut down to its low
+    // 32 bits (day 2^32 + 5 read as day 5), and one damaged number made the
+    // whole record unreadable, so the device's next use started it afresh.
+    #[test]
+    fn a_damaged_number_is_left_out_and_nothing_else() {
+        let notes = format!(
+            r#"{{"v":1,"since":19000,"u":{{
+                "a":[{NOW},20000,2,4294967301,7,19999,4294967297,19998,3],
+                "b":[{NOW},19990,1.5,19991,-1,19992,"2",19993,4],
+                "c":[-3,20000,1],
+                "d":7,
+                "e":[],
+                "f":[{NOW},20000,1]}}}}"#
+        );
+        let r = Record::parse(&notes).unwrap();
+        assert_eq!(r.since, 19_000);
+        assert_eq!(r.uses["a"], (NOW, vec![(19_998, 3), (20_000, 2)]));
+        assert_eq!(r.uses["b"], (NOW, vec![(19_993, 4)]));
+        assert_eq!(r.uses["c"], (0, vec![(20_000, 1)]));
+        assert!(!r.uses.contains_key("d") && !r.uses.contains_key("e"));
+        assert_eq!(r.uses["f"], (NOW, vec![(20_000, 1)]));
+        assert_eq!(entry_usage(&[(1, r)], "a", NOW).total, 5);
+        // A `since` out of range or of the wrong kind is no day, not an early one.
+        for since in ["4294967301", "-1", "\"x\"", "1.5"] {
+            let notes = format!(r#"{{"v":1,"since":{since},"u":{{"a":[{NOW},20000,1]}}}}"#);
+            let r = Record::parse(&notes).unwrap();
+            assert_eq!((r.since, r.uses.len()), (u32::MAX, 1), "{since}");
+        }
+        let r = Record::parse(r#"{"v":1,"u":{}}"#).unwrap();
+        assert_eq!(r.since, u32::MAX);
+        // Not a record at all: still none.
+        for notes in [
+            "",
+            "[]",
+            r#"{"v":2,"since":1,"u":{}}"#,
+            r#"{"v":1,"since":1}"#,
+            r#"{"v":1,"since":1,"u":[]}"#,
+        ] {
+            assert_eq!(Record::parse(notes), None, "{notes}");
+        }
+    }
+
+    #[test]
+    fn a_time_past_the_last_day_is_the_last_day() {
+        assert_eq!(day(u32::MAX as u64 * D + 5), u32::MAX);
+        assert_eq!(day((u32::MAX as u64 + 9) * D), u32::MAX);
+        assert_eq!(day(u64::MAX), u32::MAX);
+        // Such a use is not counted on an early day (2^32 + 5 days was day 5).
+        let t = (u32::MAX as u64 + 6) * D;
+        let r = add(None, &[("a".into(), t)], t).unwrap();
+        assert_eq!(
+            (r.since, r.uses["a"].1.clone()),
+            (u32::MAX, vec![(u32::MAX, 1)])
+        );
     }
 
     #[test]
