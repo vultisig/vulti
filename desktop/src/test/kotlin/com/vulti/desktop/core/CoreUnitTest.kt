@@ -302,6 +302,17 @@ class PasswordImportTest {
         assertEquals(uniffi.vulti_ffi.normalizeHost("::1"), uniffi.vulti_ffi.normalizeHost("[::1]"))
     }
 
+    /** A page stored by an earlier version may carry a session's token: not shown, and never an agent's. */
+    @Test fun aStoredTokenStaysOut() {
+        fun login(page: String?) = uniffi.vulti_ffi.Entry("p", "bank.example", "me", "pw", "", true, 1u, 1u, false, loginUrl = page)
+        val token = login("https://login.bank.example/signin?session=S3CR3T&action=login#S3CR3T")
+        assertEquals("https://login.bank.example/signin?action=login", com.vulti.engine.shownPage(token))
+        assertEquals("https://login.bank.example/signin?action=login", AgentRotations.logins(listOf(token), 1_000).single().changeUrl)
+        // Another site's page, or one that is no address: the login's own site.
+        for (page in listOf("https://evil.example/S3CR3T", "javascript:S3CR3T", null))
+            assertEquals("https://bank.example/", AgentRotations.logins(listOf(login(page)), 1_000).single().changeUrl, "$page")
+    }
+
     /** No password in any row, for want of the column or of values: the plan says so. */
     @Test fun noPasswordsIsSaid() {
         fun said(s: String) = PasswordImport.plan(s.toByteArray(), emptyList()).noPasswords

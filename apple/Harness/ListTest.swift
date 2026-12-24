@@ -28,6 +28,16 @@ enum ListTest {
                               ("https://me@[fe80::1]:443", "[fe80::1]"), ("10.0.0.1:8080", "10.0.0.1"), ("a.com:80", "a.com"), ("localhost:3000", "localhost")] {
             check(Sites.clean(typed) == site && Sites.clean(site) == site, "a site's address, IPv6 too (\(typed): \(Sites.clean(typed)))")
         }
+        func paged(_ page: String?) -> Entry {
+            Entry(id: "p", host: "bank.example", username: "me", password: "pw", notes: "", quick: true, createdAt: 1, updatedAt: 1, deleted: false, loginUrl: page)
+        }
+        let token = paged("https://login.bank.example/signin?session=S3CR3T&action=login#S3CR3T")
+        check(EntryList.shownPage(token) == "https://login.bank.example/signin?action=login" && EntryList.agentPage(token) == EntryList.shownPage(token),
+              "a session's token in a stored login page is not shown, nor given to an agent")
+        for page in ["https://evil.example/S3CR3T", "javascript:S3CR3T", nil] {
+            check(AgentRotations.logins([paged(page)], now: Date(timeIntervalSince1970: 1_000)).first?.changeUrl == "https://bank.example/",
+                  "an agent starts on the login's own site (\(page ?? "no page"))")
+        }
         // Which labels are one is the core's to say: the same cases as the
         // Android engine test's (Units.kt).
         func groups(_ labels: String...) -> [[String]] {

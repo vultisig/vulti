@@ -1261,9 +1261,9 @@ struct OpenSiteSection: View {
     let entry: Entry
 
     var body: some View {
-        if entry.loginUrl != nil || !entry.altHosts.isEmpty {
+        if EntryList.shownPage(entry) != nil || !entry.altHosts.isEmpty {
             Section {
-                if let page = entry.loginUrl {
+                if let page = EntryList.shownPage(entry) {
                     LabeledContent(tr("Login page")) {
                         Text(page).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
                     }
@@ -1520,7 +1520,7 @@ struct EntryForm: View {
         if let f = editing?.secondFactor { factorMethod = f.method; factorDetail = f.detail }
         if let e = editing {
             // The full login address when there is one: Site is where the login is.
-            site = e.loginUrl ?? e.host; username = e.username; password = e.password; notes = e.notes; quick = e.quick; totp = e.totp
+            site = EntryList.shownPage(e) ?? e.host; username = e.username; password = e.password; notes = e.notes; quick = e.quick; totp = e.totp
             label = e.label
             altSites = EntryList.altSitesText(e)
         } else if let d = draft {

@@ -417,7 +417,7 @@ actor AgentRotations {
             return AgentLogin(id: e.id, site: e.host, username: e.username,
                               ageDays: Int((t > e.updatedAt ? t - e.updatedAt : 0) / 86_400),
                               weak: h?.weak != nil, reused: (h?.reused ?? 0) > 1, old: h?.old ?? false,
-                              changeUrl: e.loginUrl ?? changePasswordUrl(host: e.host), secondFactor: e.secondFactor, label: e.label,
+                              changeUrl: EntryList.agentPage(e), secondFactor: e.secondFactor, label: e.label,
                               notes: e.notes)
         }.sorted { ($0.site, $0.username, $0.id) < ($1.site, $1.username, $1.id) }
     }
@@ -662,7 +662,7 @@ actor AgentRotations {
         guard !host.isEmpty, !host.contains(" "), host.contains(".") || host == "localhost" else {
             throw AgentFailure("url is not a site: give an address like https://login.example.com/ or example.com.")
         }
-        let old = e.loginUrl ?? "https://\(e.host)/"
+        let old = EntryList.agentPage(e) ?? "https://\(e.host)/"
         e.host = host
         e.loginUrl = normalizeLoginUrl(address: url, site: host)
         e.altHosts.removeAll { $0 == host }

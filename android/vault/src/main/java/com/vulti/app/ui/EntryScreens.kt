@@ -151,7 +151,7 @@ internal fun EntryForm(key: Screen, old: Entry?, locked: Boolean, site0: String,
     var toShared by remember(key) { mutableStateOf(savePrefs.getBoolean("shared", false)) }
     // Site is where the login is: the full login address when there is one (the entry's, or one shared to Vulti).
     var site by rememberSaveable(key) {
-        mutableStateOf(old?.let { it.loginUrl ?: it.host }
+        mutableStateOf(old?.let { com.vulti.engine.shownPage(it) ?: it.host }
             ?: ((key as? Screen.AddLocked)?.loginPage ?: (key as? Screen.Edit)?.loginPage)?.takeIf { it.isNotBlank() } ?: site0)
     }
     var username by rememberSaveable(key) { mutableStateOf(old?.username ?: user0) }
@@ -701,9 +701,10 @@ internal fun EntryDetail(e: Entry?, inDecoy: Boolean?, confirmOpen: Boolean, a: 
             } else null
             UsageCard(e.id, a, dates)
             // The login page and alternate sites, if the login has them (Open site is at the top).
-            if (e.loginUrl != null || e.altHosts.isNotEmpty()) {
+            val page = com.vulti.engine.shownPage(e)
+            if (page != null || e.altHosts.isNotEmpty()) {
                 RowCard {
-                    e.loginUrl?.let { InfoRow(tr("Login page"), it) }
+                    page?.let { InfoRow(tr("Login page"), it) }
                     if (e.altHosts.isNotEmpty()) InfoRow(tr("Alternate sites"), e.altHosts.joinToString(", "))
                 }
             }

@@ -252,7 +252,7 @@ class AgentRotations(
                 val h = health[e.id]
                 AgentLogin(e.id, e.host, e.username, ((if (t > e.updatedAt) t - e.updatedAt else 0uL) / 86_400uL).toInt(),
                     weak = h?.weak != null, reused = (h?.reused ?: 0u) > 1u, old = h?.old ?: false,
-                    changeUrl = e.loginUrl ?: uniffi.vulti_ffi.changePasswordUrl(e.host), secondFactor = e.secondFactor,
+                    changeUrl = com.vulti.engine.agentPage(e), secondFactor = e.secondFactor,
                     label = e.label, notes = e.notes)
             }.sortedWith(compareBy<AgentLogin> { it.site }.thenBy { it.username }.thenBy { it.id })
         }
@@ -344,7 +344,7 @@ class AgentRotations(
             ?.takeIf { !it.contains(' ') && (it.contains('.') || it == "localhost") }
             ?: throw AgentFailure("url is not a site: give an address like https://login.example.com/ or example.com.")
         val page = try { uniffi.vulti_ffi.normalizeLoginUrl(url, host) } catch (x: Exception) { null }
-        val old = e.loginUrl ?: "https://${e.host}/"
+        val old = com.vulti.engine.agentPage(e) ?: "https://${e.host}/"
         if (host != e.host || page != e.loginUrl) {
             s.edit(e, host, e.username, e.password, e.notes, e.quick, e.totp, loginUrl = page, altHosts = e.altHosts - host)
         }

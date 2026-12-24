@@ -299,7 +299,7 @@
       "p": "Each device counts its uses per entry per day, for two years, in its own synced record, as private as the vault."
      },
      {
-      "p": "The login page keeps only scheme, host and path. Password history never goes into the quick store, a share or the decoy."
+      "p": "The login page keeps scheme, host, path and the few query words that only pick a page (like `?action=login`). Password history never goes into the quick store, a share or the decoy."
      }
     ]
    },

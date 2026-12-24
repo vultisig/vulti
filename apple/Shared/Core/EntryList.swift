@@ -483,6 +483,20 @@ enum EntryList {
         normalizeLoginUrl(address: address, site: Sites.clean(site))
     }
 
+    /// `e`'s login page as it is shown and edited: what the core would store
+    /// today for it, so the address a browser would open. One stored by an
+    /// earlier version may carry a session's id or token; that is never put
+    /// on screen. nil without one.
+    static func shownPage(_ e: Entry) -> String? { e.loginUrl.flatMap { loginPage($0, site: e.host) } }
+
+    /// Where an AI agent is told to start for `e`: `shownPage` when it is on
+    /// the login's own site, else the site's root; never the stored text.
+    static func agentPage(_ e: Entry) -> String? {
+        if let p = shownPage(e), let site = try? normalizeHost(host: Sites.clean(e.host)),
+           site == (try? normalizeHost(host: Sites.clean(p))) { return p }
+        return changePasswordUrl(host: e.host)
+    }
+
     /// An edit keeps `id` and `createdAt`. A changed password goes into
     /// the login's password history (`withPasswordHistory`).
     /// `loginPage`: what the form's Login page field holds; nil leaves the

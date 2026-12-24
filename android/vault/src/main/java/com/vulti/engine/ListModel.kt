@@ -184,6 +184,20 @@ fun visibleEntries(entries: List<Entry>, query: String, sort: Sort, kind: Kind =
     }
 }
 
+// ------------------------------------------------------------- login page
+
+/**
+ * [e]'s login page as it is shown and edited: what the core would store today for it, so the address a browser would
+ * open. One stored by an earlier version may carry a session's id or token; that is never put on screen. Null without one.
+ */
+fun shownPage(e: Entry): String? = e.loginUrl?.let { try { uniffi.vulti_ffi.normalizeLoginUrl(it, Sites.clean(e.host)) } catch (x: Exception) { null } }
+
+/** Where an AI agent is told to start for [e]: [shownPage] when it is on the login's own site, else the site's root; never the stored text. */
+fun agentPage(e: Entry): String? {
+    fun site(s: String): String? = try { normalizeHost(Sites.clean(s)) } catch (x: Exception) { null }
+    return shownPage(e)?.takeIf { p -> site(e.host).let { it != null && it == site(p) } } ?: uniffi.vulti_ffi.changePasswordUrl(e.host)
+}
+
 // ----------------------------------------------------------------- labels
 
 /** The built-in labels in menu order (`loginLabels`: "finance" … "other"). */
