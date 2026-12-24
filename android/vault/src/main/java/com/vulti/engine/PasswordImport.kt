@@ -239,7 +239,10 @@ object PasswordImport {
      */
     private fun key(e: Entry): String {
         val base = "${rootSiteKey(e.host)}\u0000${Sites.lower(e.username)}\u0000${e.password}"
-        return if (e.password.isEmpty()) "$base\u0000${Sites.trim(e.notes)}\u0000${e.totp?.secret ?: ""}" else base
+        if (e.password.isNotEmpty()) return base
+        // The core keeps a new code's setup key in one form; one kept before is as it was typed.
+        val secret = e.totp?.secret?.let { try { totpFromSecret(it, "", "").secret } catch (x: Exception) { it } } ?: ""
+        return "$base\u0000${Sites.trim(e.notes)}\u0000$secret"
     }
 
     private fun keys(entries: List<Entry>): Set<String> =

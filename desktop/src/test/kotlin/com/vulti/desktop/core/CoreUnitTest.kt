@@ -256,9 +256,13 @@ class PasswordImportTest {
             val p = PasswordImport.plan("$header\nBank,https://bank.example, me ,  pw ,\"  a note \",\n".toByteArray(), emptyList())
             assertEquals(listOf("me", "  pw ", "  a note "), p.entries.single().let { listOf(it.username, it.password, it.notes) }, header)
         }
-        // A code's setup may have spaces round it: they are not part of the secret.
+        // A code's setup may have spaces round it and in it: they are not part of the secret, which the core keeps in one form.
         val code = PasswordImport.plan("url,username,password,totp\nhttps://a.example,me,pw,  gezd gnbv gy3t qojq  \n".toByteArray(), emptyList())
-        assertEquals("gezd gnbv gy3t qojq", code.entries.single().totp?.secret)
+        assertEquals("GEZDGNBVGY3TQOJQ", code.entries.single().totp?.secret)
+        // A code alone, kept by an earlier version as it was typed, is the same code.
+        val alone = "url,username,password,totp\nhttps://a.example,me,,gezd gnbv gy3t qojq\n".toByteArray()
+        val kept = PasswordImport.plan(alone, emptyList()).entries.single().let { it.copy(totp = it.totp!!.copy(secret = "gezd gnbv gy3t qojq")) }
+        assertEquals(1 to 0, PasswordImport.plan(alone, listOf(kept)).let { it.duplicates to it.entries.size })
         // A note an earlier version imported without its outer spaces is the same note.
         val before = PasswordImport.newEntry("", "", "", "keep this")
         val again = PasswordImport.plan("url,username,password,notes\n,,,\" keep this\n\"\n".toByteArray(), listOf(before))

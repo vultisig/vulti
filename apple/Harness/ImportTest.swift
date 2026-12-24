@@ -89,6 +89,12 @@ enum ImportTest {
         let trimmedNote = EntryList.new(site: "", username: "", password: "", notes: "keep this", quick: false)
         let again = try PasswordImport.plan(Data("url,username,password,notes\n,,,\" keep this\n\"\n".utf8), existing: [trimmedNote])
         check(again.duplicates == 1 && again.entries.isEmpty, "a note imported before without its outer spaces is the same note")
+        // A code alone, kept by an earlier version as it was typed, is the same code (the core keeps new ones in one form).
+        let alone = Data("url,username,password,totp\nhttps://a.example,me,,gezd gnbv gy3t qojq\n".utf8)
+        var typed = try PasswordImport.plan(alone, existing: []).entries
+        typed[0].totp?.secret = "gezd gnbv gy3t qojq"
+        let same = try PasswordImport.plan(alone, existing: typed)
+        check(same.duplicates == 1 && same.entries.isEmpty, "a code kept as it was typed is the same code")
 
         // Text is read and compared the same on every platform: the same
         // cases as the desktop's PasswordImportTest.textRules.

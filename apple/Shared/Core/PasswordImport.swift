@@ -218,7 +218,10 @@ enum PasswordImport {
     /// username is compared the same way but for capitals (`Sites.lower`).
     private static func key(_ e: Entry) -> Data {
         let base = "\(EntryList.rootKey(e.host))\u{0}\(Sites.lower(e.username))\u{0}\(e.password)"
-        return Data((e.password.isEmpty ? "\(base)\u{0}\(Sites.trim(e.notes))\u{0}\(e.totp?.secret ?? "")" : base).utf8)
+        guard e.password.isEmpty else { return Data(base.utf8) }
+        // The core keeps a new code's setup key in one form; one kept before is as it was typed.
+        let secret = e.totp.map { t in (try? totpFromSecret(secret: t.secret, issuer: "", account: ""))?.secret ?? t.secret } ?? ""
+        return Data("\(base)\u{0}\(Sites.trim(e.notes))\u{0}\(secret)".utf8)
     }
 
     private static func keys(_ entries: [Entry]) -> Set<Data> {
