@@ -18,10 +18,15 @@ root=$PWD
 work=${TMPDIR:-/tmp}/vulti-shots-$$
 mkdir -p $work/bindings
 rsync -a --exclude build --exclude 'build-*' apple $work/
+cp -R i18n $work/
 cp -R bindings/ios bindings/swift $work/bindings/
 cd $work/apple
 python3 $root/scripts/shots/patch.py
-cp $root/scripts/shots/project.yml .
+# The home shows the version: the apps' own (project.yml is still apple/'s here).
+v=$(sed -n 's/^ *MARKETING_VERSION: "\(.*\)"$/\1/p' project.yml | head -1)
+b=$(sed -n 's/^ *CURRENT_PROJECT_VERSION: "\(.*\)"$/\1/p' project.yml | head -1)
+sed -e "s/\"VERSION\"/\"$v\"/" -e "s/\"BUILD\"/\"$b\"/" $root/scripts/shots/project.yml > shots.yml
+mv shots.yml project.yml
 xcodegen generate >/dev/null
 schemes=(VultiShotPhone VultiShot)
 [ -n "${APPSTORE_ONLY:-}" ] && schemes=(VultiShotPhone)
@@ -42,11 +47,13 @@ cd $work/run
 SIMCTL_CHILD_VULTI_SHOTS=$PWD/iosctl xcrun simctl launch $U com.vulti.shotdemo.phone
 sh $root/scripts/shots/loop.sh $U
 xcrun simctl shutdown $U; xcrun simctl delete $U
+[ -e iosctl/go-vault-name ] || { echo "the iPhone run stopped early: see $work/run/iosctl" >&2; exit 1; }
 
 if [ -z "${APPSTORE_ONLY:-}" ]; then
 # Mac: the app grabs its own 520 x 720 pt window at 2x (1040 x 1440).
 mkdir -p $work/mac
-VULTI_SHOTS=$work/mac $work/apple/build/Build/Products/Debug/Vulti.app/Contents/MacOS/Vulti >/dev/null 2>&1 || true
+VULTI_SHOTS=$work/mac $work/apple/build/Build/Products/Debug/Vulti.app/Contents/MacOS/Vulti >$work/mac/log 2>&1 || true
+[ -e $work/mac/vault-name-dark-win0.png ] || { grep -E "blank|failed" $work/mac/log >&2; echo "the Mac run stopped early: see $work/mac/log" >&2; exit 1; }
 
 cd $root
 # Canonical names for flows/parity.py (locked-home, vault-list, login-detail, settings).

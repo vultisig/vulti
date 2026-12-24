@@ -1130,6 +1130,21 @@
       "p": "Downloads are on [GitHub releases](https://github.com/vultisig/vulti/releases)."
      },
      {
+      "h": "26.7 · 24 December 2026"
+     },
+     {
+      "ul": [
+       "**Two vaults on one device.** Tap + beside the logo to add a second vault. Each has its own name, decoy, Inbox and colour. Tap the other logo to switch. AutoFill, the extension and passkeys use the vault in front.",
+       "**After updating, don't open an older Vulti on that device.** This version moves the vault's files, and older versions can't read them.",
+       "**Windows: a security fix.** While an agent's password change was waiting, another program running as you could read the old and new passwords and the 2FA code. Now only Vulti's own helper, started by a browser in Program Files, gets them. A browser installed for one user only no longer gets agent fills.",
+       "**Mac, iPhone and Apple Watch in ten more languages.** They follow the device's language.",
+       "An open vault opens its Inbox without asking again on Mac and iPhone.",
+       "The decoy vault no longer shows what waits for the real one.",
+       "Declining a 2FA request, stopping a watch, and the end of a share now always reach the other device.",
+       "Settings on the Mac has Done at the top right."
+      ]
+     },
+     {
       "h": "26.6 · 24 December 2026"
      },
      {

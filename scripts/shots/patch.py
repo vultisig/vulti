@@ -93,7 +93,21 @@ enum DemoShot {
     static let dir = URL(fileURLWithPath: ProcessInfo.processInfo.environment["VULTI_SHOTS"] ?? "/tmp/vulti-shots")
     static func log(_ s: String) { FileHandle.standardError.write((s + "\\n").data(using: .utf8)!) }
     #if os(macOS)
-    @MainActor static func capture(_ name: String) {
+    /// A window grabbed before it has drawn is one flat colour.
+    static func blank(_ img: CGImage) -> Bool {
+        let r = NSBitmapImageRep(cgImage: img)
+        let w = r.pixelsWide, h = r.pixelsHigh
+        var first: NSColor?
+        for y in stride(from: h / 8, to: h * 7 / 8, by: 6) {
+            for x in stride(from: w / 8, to: w * 7 / 8, by: 6) {
+                let c = r.colorAt(x: x, y: y)
+                if first == nil { first = c } else if c != first { return false }
+            }
+        }
+        return true
+    }
+    /// False when the main window came out blank: the caller waits and asks again.
+    @MainActor static func capture(_ name: String) -> Bool {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let wins = NSApp.windows.filter { $0.isVisible && $0.frame.width > 200 }
         for (i, w) in wins.enumerated() {
@@ -102,9 +116,11 @@ enum DemoShot {
             typealias Fn = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
             if let sym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"),
                let img = unsafeBitCast(sym, to: Fn.self)(.null, 1 << 3, UInt32(w.windowNumber), 1 | (1 << 3))?.takeRetainedValue() {
+                if kind == "win", blank(img) { w.contentView?.needsDisplay = true; return false }
                 try? NSBitmapImageRep(cgImage: img).representation(using: .png, properties: [:])?.write(to: url)
             }
         }
+        return true
     }
     #endif
 }
@@ -123,7 +139,12 @@ extension AppModel {
         for (mode, look) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             NSApp.appearance = NSAppearance(named: look)
             await pause(1.2)
-            DemoShot.capture("\\(name)-\\(mode)")
+            var tries = 0
+            while !DemoShot.capture("\\(name)-\\(mode)") {
+                tries += 1
+                if tries == 20 { DemoShot.log("the window stayed blank at \\(name)-\\(mode)"); exit(1) }
+                await pause(0.5)
+            }
         }
         #else
         let fm = FileManager.default
@@ -192,14 +213,17 @@ extension AppModel {
             DemoShot.log("unlocked")
             if let k = r.emergency {
                 setupKey = k
+                setupPicture = r.picture
                 checkStored = r.stored
                 screen = .emergencyForm(setup: true)
                 await snap("key-form")
                 makeSetupKey(.picture)
                 for _ in 0..<50 where screen != .emergencyPicture { await pause(0.2) }
+                guard screen == .emergencyPicture else { DemoShot.log("demo failed: no picture key screen"); exit(1) }
                 await snap("key-picture")
                 hideInGallery(0)
                 for _ in 0..<150 where keyPicture == nil { await pause(0.2) }
+                guard keyPicture != nil else { DemoShot.log("demo failed: no picture made"); exit(1) }
                 await snap("key-made")
                 keySavedElsewhere()
             }
