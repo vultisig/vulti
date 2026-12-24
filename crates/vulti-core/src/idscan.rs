@@ -37,9 +37,10 @@ pub fn from_mrz_lines<S: AsRef<str>>(lines: &[S]) -> Option<Item> {
 }
 
 /// [`from_mrz_lines`] at the time `now` (seconds since 1970, UTC), which a
-/// two-digit year's century is counted from.
+/// two-digit year's century is counted from. An earlier time than 2026 is a
+/// clock that is not set, and is taken as 1 January 2026.
 pub fn from_mrz_lines_at<S: AsRef<str>>(lines: &[S], now: u64) -> Option<Item> {
-    from_mrz_lines_fields(lines, civil(now)).map(named)
+    from_mrz_lines_fields(lines, civil(now.max(1_767_225_600))).map(named)
 }
 
 fn from_mrz_lines_fields<S: AsRef<str>>(lines: &[S], today: Day) -> Option<Item> {
@@ -843,19 +844,34 @@ fn number(field: &str, digit: char) -> Option<String> {
     (swapped != field && check(&swapped, digit)).then(|| swapped.trim_end_matches('<').to_owned())
 }
 
-/// An expiry `YYMMDD` and its check digit, as YYYY-MM-DD (this century).
-fn expiry(field: &str, digit: char) -> Option<String> {
+/// The year of a zone's date, which gives its last two digits only and
+/// leaves the century to the reader: the latest year that does not put the
+/// date after `limit`.
+fn century(y: u32, m: u32, d: u32, limit: Day) -> u32 {
+    let year = limit.0 - limit.0 % 100 + y;
+    if (year, m, d) > limit {
+        year - 100
+    } else {
+        year
+    }
+}
+
+/// An expiry `YYMMDD` and its check digit, as YYYY-MM-DD: at most 50 years
+/// ahead (documents last ten years, some ID cards for longer), so a later
+/// one is a document that ran out last century.
+fn expiry(field: &str, digit: char, today: Day) -> Option<String> {
     let (field, digit) = (digits(field), digits(&digit.to_string()).chars().next()?);
     if !check(&field, digit) {
         return None;
     }
     let n = |r: std::ops::Range<usize>| field.get(r)?.parse::<u32>().ok();
     let (y, m, d) = (n(0..2)?, n(2..4)?, n(4..6)?);
-    ymd(2000 + y, m, d)
+    ymd(century(y, m, d, (today.0 + 50, 12, 31)), m, d)
 }
 
-/// A birth date field (`YYMMDD` and its check digit), as YYYY-MM-DD: a year
-/// that would be in the future is last century's. Empty when it doesn't check.
+/// A birth date field (`YYMMDD` and its check digit), as YYYY-MM-DD: a day
+/// that would be in the future is last century's (so someone over a hundred
+/// reads as a child: the zone does not say). Empty when it doesn't check.
 fn birth(field: &str, digit: char, today: Day) -> String {
     let field = digits(field);
     let Some(digit) = digits(&digit.to_string()).chars().next() else {
@@ -868,12 +884,7 @@ fn birth(field: &str, digit: char, today: Day) -> String {
     let (Some(y), Some(m), Some(d)) = (n(0..2), n(2..4), n(4..6)) else {
         return String::new();
     };
-    let year = if 2000 + y > today.0 {
-        1900 + y
-    } else {
-        2000 + y
-    };
-    ymd(year, m, d).unwrap_or_default()
+    ymd(century(y, m, d, today), m, d).unwrap_or_default()
 }
 
 /// A day of the calendar: year, month, day.
@@ -982,7 +993,7 @@ fn td3(l1: &str, l2: &str, today: Day) -> Option<Item> {
         return None;
     }
     let number = number(&l2[0..9], at(&l2, 9))?;
-    let expires = expiry(&l2[21..27], at(&l2, 27))?;
+    let expires = expiry(&l2[21..27], at(&l2, 27), today)?;
     Some(identity(
         &l1[0..2],
         &l1[2..5],
@@ -1000,7 +1011,7 @@ fn td2(l1: &str, l2: &str, today: Day) -> Option<Item> {
         return None;
     }
     let number = number(&l2[0..9], at(&l2, 9))?;
-    let expires = expiry(&l2[21..27], at(&l2, 27))?;
+    let expires = expiry(&l2[21..27], at(&l2, 27), today)?;
     Some(identity(
         &l1[0..2],
         &l1[2..5],
@@ -1027,7 +1038,7 @@ fn td1(l1: &str, l2: &str, l3: &str, today: Day) -> Option<Item> {
     } else {
         number(&l1[5..14], at(&l1, 14))?
     };
-    let expires = expiry(&l2[8..14], at(&l2, 14))?;
+    let expires = expiry(&l2[8..14], at(&l2, 14), today)?;
     Some(identity(
         &l1[0..2],
         &l1[2..5],
@@ -1477,5 +1488,47 @@ mod tests {
         // The last second of 2026, and the first of 2027.
         assert_eq!(born(1_798_761_599), "1927-01-01");
         assert_eq!(born(1_798_761_600), "2027-01-01");
+    }
+
+    #[test]
+    fn the_century_of_a_two_digit_year() {
+        // 24 December 2026, and 1 January 2027.
+        const NOW: u64 = 1_798_070_400;
+        const NEXT: u64 = 1_798_761_600;
+        let read = |born: &str, until: &str, now: u64| {
+            let line = td3_line("L898902C3", born, until, "");
+            let id = from_mrz_lines_at(&[TD3[0], line.as_str()], now).unwrap();
+            (id.field("birth").to_owned(), id.field("expires").to_owned())
+        };
+        // A birth date is never in the future: today is, tomorrow was a
+        // hundred years ago.
+        let born = |yymmdd: &str, now: u64| read(yymmdd, "300228", now).0;
+        assert_eq!(born("261224", NOW), "2026-12-24");
+        assert_eq!(born("261225", NOW), "1926-12-25");
+        assert_eq!(born("261225", NEXT), "2026-12-25");
+        assert_eq!(born("270101", NOW), "1927-01-01");
+        assert_eq!(born("270101", NEXT), "2027-01-01");
+        for y in 28..100 {
+            assert_eq!(born(&format!("{y}0615"), NEXT), format!("19{y}-06-15"));
+        }
+        for y in 0..27 {
+            assert_eq!(
+                born(&format!("{y:02}0615"), NEXT),
+                format!("20{y:02}-06-15")
+            );
+        }
+        // An expiry is at most 50 years ahead; later was last century.
+        let until = |yymmdd: &str, now: u64| read("740812", yymmdd, now).1;
+        assert_eq!(until("000229", NOW), "2000-02-29");
+        assert_eq!(until("361224", NOW), "2036-12-24");
+        assert_eq!(until("761231", NOW), "2076-12-31");
+        assert_eq!(until("770101", NOW), "1977-01-01");
+        assert_eq!(until("770101", NEXT), "2077-01-01");
+        assert_eq!(until("991231", NOW), "1999-12-31");
+        // The rule moves with the clock: 1 July 2060.
+        assert_eq!(until("050101", 2_855_865_600), "2105-01-01");
+        // A clock not set (1970) is taken as this version's first year.
+        assert_eq!(read("740812", "300228", 0), read("740812", "300228", NOW));
+        assert_eq!(born("050812", 0), "2005-08-12");
     }
 }

@@ -1697,7 +1697,10 @@ TD1/TD2/TD3, whose number and expiry must pass their check digits,
 card, a licence's labelled number and dates, any other card's labelled
 number and expiry, the name from the front only; FFI `id_from_barcode`,
 `id_from_text`, `id_from_printed_text`). Scans fill the birth date too
-(the zone's, the barcode's `DBB`, a licence's earliest printed date). The
+(the zone's, the barcode's `DBB`, a licence's earliest printed date). A
+zone has two digits of a year: a birth date is the latest such day that is
+not after today, an expiry the latest such year at most 50 years ahead. A
+date that is not in the calendar is not read. The
 phones crop each photo to a frame in the document's shape; an ID card is
 taken front and back. The photo is kept: saved as a photo
 file entry (folder "Scans"), and the item's `photos` field (`item::PHOTOS`,
