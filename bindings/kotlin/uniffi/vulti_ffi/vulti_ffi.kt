@@ -1125,6 +1125,22 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_password_health(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_entry_index(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_file_size(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_file_type(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_folder_moved(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_folder_named(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_folders_in_order(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_folders_inside(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_title_letter(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_site_clean(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_site_from_text(
@@ -1351,6 +1367,28 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_vaultslot_tag(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_method_entryindex_count(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_entryindex_count_in(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_entryindex_factors(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_entryindex_files_found(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_entryindex_files_in(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_entryindex_folders(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_entryindex_moved(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_entryindex_passkeys(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_entryindex_pick(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_entryindex_site(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_entryindex_view(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_constructor_activitybox_from_bytes(
     ): Int
     external fun uniffi_vulti_ffi_checksum_constructor_activitybox_new(
@@ -1404,6 +1442,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_vulti_ffi_checksum_constructor_vaultslot_decoy(
     ): Int
     external fun uniffi_vulti_ffi_checksum_constructor_vaultslot_derive(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_constructor_entryindex_new(
     ): Int
     external fun ffi_vulti_ffi_uniffi_contract_version(
     ): Int
@@ -1770,6 +1810,38 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_method_vaultslot_tag(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_clone_entryindex(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_vulti_ffi_fn_free_entryindex(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_vulti_ffi_fn_constructor_entryindex_new(`entries`: RustBuffer.ByValue,`words`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_vulti_ffi_fn_method_entryindex_count(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Int
+    external fun uniffi_vulti_ffi_fn_method_entryindex_count_in(`ptr`: Long,`folder`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Int
+    external fun uniffi_vulti_ffi_fn_method_entryindex_factors(`ptr`: Long,`only`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_method_entryindex_files_found(`ptr`: Long,`query`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_method_entryindex_files_in(`ptr`: Long,`folder`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_method_entryindex_folders(`ptr`: Long,`extra`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_method_entryindex_moved(`ptr`: Long,`from`: RustBuffer.ByValue,`to`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_method_entryindex_passkeys(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_method_entryindex_pick(`ptr`: Long,`ids`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_vulti_ffi_fn_method_entryindex_site(`ptr`: Long,`host`: RustBuffer.ByValue,`used`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_method_entryindex_view(`ptr`: Long,`ask`: RustBuffer.ByValue,`only`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_clone_indexpick(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_vulti_ffi_fn_free_indexpick(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Unit
     external fun uniffi_vulti_ffi_fn_func_accepted_entry_id(`sealed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_accepted_save_id(`entry`: RustBuffer.ByValue,`sealed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -2105,6 +2177,22 @@ internal object UniffiLib {
     external fun uniffi_vulti_ffi_fn_func_health_old_after_days(uniffi_out_err: Pointer, 
     ): Int
     external fun uniffi_vulti_ffi_fn_func_password_health(`entries`: RustBuffer.ByValue,`now`: Long,`ranges`: RustBuffer.ByValue,`usage`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_entry_index(`list`: Long,`words`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_file_size(`bytes`: Long,`point`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_file_type(`name`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_folder_moved(`path`: RustBuffer.ByValue,`from`: RustBuffer.ByValue,`to`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_folder_named(`parent`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,`taken`: RustBuffer.ByValue,`same`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_folders_in_order(`paths`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_folders_inside(`folder`: RustBuffer.ByValue,`paths`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_title_letter(`title`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_site_clean(`address`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -2747,6 +2835,30 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_password_health() and 0xFFFF) != 62667) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_func_entry_index() and 0xFFFF) != 25892) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_file_size() and 0xFFFF) != 48822) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_file_type() and 0xFFFF) != 58115) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_folder_moved() and 0xFFFF) != 17847) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_folder_named() and 0xFFFF) != 10524) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_folders_in_order() and 0xFFFF) != 44216) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_folders_inside() and 0xFFFF) != 58198) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_title_letter() and 0xFFFF) != 8580) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_func_site_clean() and 0xFFFF) != 35193) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -3086,6 +3198,39 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_method_vaultslot_tag() and 0xFFFF) != 42094) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_method_entryindex_count() and 0xFFFF) != 49587) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_entryindex_count_in() and 0xFFFF) != 20851) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_entryindex_factors() and 0xFFFF) != 64019) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_entryindex_files_found() and 0xFFFF) != 39474) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_entryindex_files_in() and 0xFFFF) != 22408) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_entryindex_folders() and 0xFFFF) != 20513) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_entryindex_moved() and 0xFFFF) != 38446) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_entryindex_passkeys() and 0xFFFF) != 51824) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_entryindex_pick() and 0xFFFF) != 34073) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_entryindex_site() and 0xFFFF) != 23597) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_entryindex_view() and 0xFFFF) != 29934) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_constructor_activitybox_from_bytes() and 0xFFFF) != 6968) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -3165,6 +3310,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_constructor_vaultslot_derive() and 0xFFFF) != 56136) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_constructor_entryindex_new() and 0xFFFF) != 20925) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
 }
@@ -4696,6 +4844,528 @@ public object FfiConverterTypeEmergencyKey: FfiConverter<EmergencyKey, Long> {
 
 
 /**
+ * The list of one state of a vault. Make it once for each change of the
+ * vault (`entry_index`), ask it at each key press.
+ */
+public interface EntryIndexInterface {
+    
+    /**
+     * How many entries it was made of.
+     */
+    fun `count`(): kotlin.UInt
+    
+    /**
+     * How many files and notes are in `folder`, at any depth.
+     */
+    fun `countIn`(`folder`: kotlin.String): kotlin.UInt
+    
+    /**
+     * The ways of a second factor there are among the Passwords side's
+     * logins, in menu order, and how many (of `only`) go each way.
+     */
+    fun `factors`(`only`: IndexPick?): List<IndexFactorChoice>
+    
+    /**
+     * The Files side's search, by label. Row numbers.
+     */
+    fun `filesFound`(`query`: kotlin.String): kotlin.ByteArray
+    
+    /**
+     * The files and notes right inside `folder`, by label. Row numbers.
+     */
+    fun `filesIn`(`folder`: kotlin.String): kotlin.ByteArray
+    
+    /**
+     * Every folder, in the order a menu shows them: those the files and
+     * notes are in, those above them, and `extra`.
+     */
+    fun `folders`(`extra`: List<kotlin.String>): List<kotlin.String>
+    
+    /**
+     * What to save so that folder `from` becomes `to`: a new name, or, with
+     * the folder above it, what was in it one level up.
+     */
+    fun `moved`(`from`: kotlin.String, `to`: kotlin.String): List<IndexMove>
+    
+    /**
+     * The passkeys shown with their login (`passkey_folds`).
+     */
+    fun `passkeys`(): List<IndexPasskey>
+    
+    /**
+     * The entries with these ids.
+     */
+    fun `pick`(`ids`: List<kotlin.String>): IndexPick
+    
+    /**
+     * A site's page: its logins, those opened on this device first (`used`),
+     * the last one first, then by username. Row numbers.
+     */
+    fun `site`(`host`: kotlin.String, `used`: Map<kotlin.String, kotlin.ULong>): kotlin.ByteArray
+    
+    /**
+     * What a screen shows. `only`: the segment's own set, in which a
+     * retired login is listed by its kind like any other.
+     */
+    fun `view`(`ask`: IndexAsk, `only`: IndexPick?): IndexView
+    
+    companion object
+}
+
+/**
+ * The list of one state of a vault. Make it once for each change of the
+ * vault (`entry_index`), ask it at each key press.
+ */
+open class EntryIndex: Disposable, AutoCloseable, EntryIndexInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+    /**
+     * The index of `entries`, for a list that is no open vault's.
+     * `words`: what the app shows for the English name of an item without a
+     * title ("Card"), where that is another word; such an item is sorted as
+     * it is shown.
+     */
+    constructor(`entries`: List<Entry>, `words`: Map<kotlin.String, kotlin.String>) :
+        this(UniffiWithHandle, 
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_constructor_entryindex_new(
+    
+        
+        FfiConverterSequenceTypeEntry.lower(`entries`),
+        FfiConverterMapStringString.lower(`words`),_status)
+}
+    )
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    /**
+     * Whether the current object has been destroyed and its reference is gone in the Rust side.
+     */
+    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_vulti_ffi_fn_free_entryindex(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_vulti_ffi_fn_clone_entryindex(handle, status).also {
+                // Use a reachability fence to ensure this object isn't finalized while `handle` is
+                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
+                // finalize this object and free the handle before Rust can clone it.
+                java.lang.ref.Reference.reachabilityFence(this)
+            }
+        }
+    }
+
+    
+    /**
+     * How many entries it was made of.
+     */override fun `count`(): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_entryindex_count(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * How many files and notes are in `folder`, at any depth.
+     */override fun `countIn`(`folder`: kotlin.String): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_entryindex_count_in(
+        it,
+        
+        FfiConverterString.lower(`folder`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The ways of a second factor there are among the Passwords side's
+     * logins, in menu order, and how many (of `only`) go each way.
+     */override fun `factors`(`only`: IndexPick?): List<IndexFactorChoice> {
+            return FfiConverterSequenceTypeIndexFactorChoice.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_entryindex_factors(
+        it,
+        
+        FfiConverterOptionalTypeIndexPick.lower(`only`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The Files side's search, by label. Row numbers.
+     */override fun `filesFound`(`query`: kotlin.String): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_entryindex_files_found(
+        it,
+        
+        FfiConverterString.lower(`query`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The files and notes right inside `folder`, by label. Row numbers.
+     */override fun `filesIn`(`folder`: kotlin.String): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_entryindex_files_in(
+        it,
+        
+        FfiConverterString.lower(`folder`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Every folder, in the order a menu shows them: those the files and
+     * notes are in, those above them, and `extra`.
+     */override fun `folders`(`extra`: List<kotlin.String>): List<kotlin.String> {
+            return FfiConverterSequenceString.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_entryindex_folders(
+        it,
+        
+        FfiConverterSequenceString.lower(`extra`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * What to save so that folder `from` becomes `to`: a new name, or, with
+     * the folder above it, what was in it one level up.
+     */override fun `moved`(`from`: kotlin.String, `to`: kotlin.String): List<IndexMove> {
+            return FfiConverterSequenceTypeIndexMove.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_entryindex_moved(
+        it,
+        
+        FfiConverterString.lower(`from`),
+        FfiConverterString.lower(`to`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The passkeys shown with their login (`passkey_folds`).
+     */override fun `passkeys`(): List<IndexPasskey> {
+            return FfiConverterSequenceTypeIndexPasskey.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_entryindex_passkeys(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The entries with these ids.
+     */override fun `pick`(`ids`: List<kotlin.String>): IndexPick {
+            return FfiConverterTypeIndexPick.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_entryindex_pick(
+        it,
+        
+        FfiConverterSequenceString.lower(`ids`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * A site's page: its logins, those opened on this device first (`used`),
+     * the last one first, then by username. Row numbers.
+     */override fun `site`(`host`: kotlin.String, `used`: Map<kotlin.String, kotlin.ULong>): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_entryindex_site(
+        it,
+        
+        FfiConverterString.lower(`host`),
+        FfiConverterMapStringULong.lower(`used`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * What a screen shows. `only`: the segment's own set, in which a
+     * retired login is listed by its kind like any other.
+     */override fun `view`(`ask`: IndexAsk, `only`: IndexPick?): IndexView {
+            return FfiConverterTypeIndexView.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_entryindex_view(
+        it,
+        
+        FfiConverterTypeIndexAsk.lower(`ask`),
+        FfiConverterOptionalTypeIndexPick.lower(`only`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+
+    
+
+
+    
+    
+    /**
+     * @suppress
+     */
+    companion object
+    
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeEntryIndex: FfiConverter<EntryIndex, Long> {
+    override fun lower(value: EntryIndex): Long {
+        return value.callWithHandle { it }
+    }
+
+    override fun lift(value: Long): EntryIndex {
+        return EntryIndex(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): EntryIndex {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: EntryIndex) = 8UL
+
+    override fun write(value: EntryIndex, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
  * The emergency key as a hidden picture (docs/SPEC.md 6.18, "The hidden
  * picture key"): 128 random bits hidden in a picture the user uploads or
  * picks from the gallery. It opens the share the devices keep sealed
@@ -5409,6 +6079,257 @@ public object FfiConverterTypeIdentityKeyProvider: FfiConverter<IdentityKeyProvi
     override fun allocationSize(value: IdentityKeyProvider) = 8UL
 
     override fun write(value: IdentityKeyProvider, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
+ * Some of an index's entries: a segment's own set.
+ */
+public interface IndexPickInterface {
+    
+    companion object
+}
+
+/**
+ * Some of an index's entries: a segment's own set.
+ */
+open class IndexPick: Disposable, AutoCloseable, IndexPickInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    /**
+     * Whether the current object has been destroyed and its reference is gone in the Rust side.
+     */
+    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_vulti_ffi_fn_free_indexpick(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_vulti_ffi_fn_clone_indexpick(handle, status).also {
+                // Use a reachability fence to ensure this object isn't finalized while `handle` is
+                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
+                // finalize this object and free the handle before Rust can clone it.
+                java.lang.ref.Reference.reachabilityFence(this)
+            }
+        }
+    }
+
+    
+
+    
+
+
+    
+    
+    /**
+     * @suppress
+     */
+    companion object
+    
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeIndexPick: FfiConverter<IndexPick, Long> {
+    override fun lower(value: IndexPick): Long {
+        return value.callWithHandle { it }
+    }
+
+    override fun lift(value: Long): IndexPick {
+        return IndexPick(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): IndexPick {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: IndexPick) = 8UL
+
+    override fun write(value: IndexPick, buf: ByteBuffer) {
         buf.putLong(lower(value))
     }
 }
@@ -13168,6 +14089,448 @@ public object FfiConverterTypeImportedCodes: FfiConverterRustBuffer<ImportedCode
 
 
 /**
+ * What a screen asks for.
+ */
+data class IndexAsk (
+    var `query`: kotlin.String
+    , 
+    var `sort`: IndexSort
+    , 
+    var `kind`: IndexKind
+    , 
+    /**
+     * With `Codes`: only logins whose second factor goes this way.
+     */
+    var `factor`: IndexFactor?
+    , 
+    /**
+     * The Passwords side with this segment: files and notes are on the
+     * other side (a search still finds notes; what is shared is listed
+     * whatever it is), a passkey shown with its login has no row, and a
+     * filter with nothing to choose from is `All`. None: every entry.
+     */
+    var `pill`: IndexPill?
+    , 
+    /**
+     * When entries were opened on this device, by id, for Recent.
+     */
+    var `used`: Map<kotlin.String, kotlin.ULong>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeIndexAsk: FfiConverterRustBuffer<IndexAsk> {
+    override fun read(buf: ByteBuffer): IndexAsk {
+        return IndexAsk(
+            FfiConverterString.read(buf),
+            FfiConverterTypeIndexSort.read(buf),
+            FfiConverterTypeIndexKind.read(buf),
+            FfiConverterOptionalTypeIndexFactor.read(buf),
+            FfiConverterOptionalTypeIndexPill.read(buf),
+            FfiConverterMapStringULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: IndexAsk) = (
+            FfiConverterString.allocationSize(value.`query`) +
+            FfiConverterTypeIndexSort.allocationSize(value.`sort`) +
+            FfiConverterTypeIndexKind.allocationSize(value.`kind`) +
+            FfiConverterOptionalTypeIndexFactor.allocationSize(value.`factor`) +
+            FfiConverterOptionalTypeIndexPill.allocationSize(value.`pill`) +
+            FfiConverterMapStringULong.allocationSize(value.`used`)
+    )
+
+    override fun write(value: IndexAsk, buf: ByteBuffer) {
+            FfiConverterString.write(value.`query`, buf)
+            FfiConverterTypeIndexSort.write(value.`sort`, buf)
+            FfiConverterTypeIndexKind.write(value.`kind`, buf)
+            FfiConverterOptionalTypeIndexFactor.write(value.`factor`, buf)
+            FfiConverterOptionalTypeIndexPill.write(value.`pill`, buf)
+            FfiConverterMapStringULong.write(value.`used`, buf)
+    }
+}
+
+
+
+/**
+ * A choice of the 2FA filter.
+ */
+data class IndexFactorChoice (
+    var `factor`: IndexFactor
+    , 
+    /**
+     * The address or the number, as the first login has it; else empty.
+     */
+    var `shown`: kotlin.String
+    , 
+    var `count`: kotlin.UInt
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeIndexFactorChoice: FfiConverterRustBuffer<IndexFactorChoice> {
+    override fun read(buf: ByteBuffer): IndexFactorChoice {
+        return IndexFactorChoice(
+            FfiConverterTypeIndexFactor.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: IndexFactorChoice) = (
+            FfiConverterTypeIndexFactor.allocationSize(value.`factor`) +
+            FfiConverterString.allocationSize(value.`shown`) +
+            FfiConverterUInt.allocationSize(value.`count`)
+    )
+
+    override fun write(value: IndexFactorChoice, buf: ByteBuffer) {
+            FfiConverterTypeIndexFactor.write(value.`factor`, buf)
+            FfiConverterString.write(value.`shown`, buf)
+            FfiConverterUInt.write(value.`count`, buf)
+    }
+}
+
+
+
+/**
+ * A heading of sort Label or Username.
+ */
+data class IndexGroup (
+    /**
+     * The label ("" for none), or "user:" and the username in lower case.
+     */
+    var `key`: kotlin.String
+    , 
+    /**
+     * The label or the username as its first login has it.
+     */
+    var `name`: kotlin.String
+    , 
+    /**
+     * How many of `IndexView.rows` it has: the first group the first ones.
+     */
+    var `count`: kotlin.UInt
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeIndexGroup: FfiConverterRustBuffer<IndexGroup> {
+    override fun read(buf: ByteBuffer): IndexGroup {
+        return IndexGroup(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: IndexGroup) = (
+            FfiConverterString.allocationSize(value.`key`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterUInt.allocationSize(value.`count`)
+    )
+
+    override fun write(value: IndexGroup, buf: ByteBuffer) {
+            FfiConverterString.write(value.`key`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterUInt.write(value.`count`, buf)
+    }
+}
+
+
+
+/**
+ * A file or note to move, by row number, and the folder to put it in.
+ */
+data class IndexMove (
+    var `row`: kotlin.UInt
+    , 
+    var `folder`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeIndexMove: FfiConverterRustBuffer<IndexMove> {
+    override fun read(buf: ByteBuffer): IndexMove {
+        return IndexMove(
+            FfiConverterUInt.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: IndexMove) = (
+            FfiConverterUInt.allocationSize(value.`row`) +
+            FfiConverterString.allocationSize(value.`folder`)
+    )
+
+    override fun write(value: IndexMove, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`row`, buf)
+            FfiConverterString.write(value.`folder`, buf)
+    }
+}
+
+
+
+/**
+ * A passkey's own entry and the login it is shown with, by row number.
+ */
+data class IndexPasskey (
+    var `passkey`: kotlin.UInt
+    , 
+    var `login`: kotlin.UInt
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeIndexPasskey: FfiConverterRustBuffer<IndexPasskey> {
+    override fun read(buf: ByteBuffer): IndexPasskey {
+        return IndexPasskey(
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: IndexPasskey) = (
+            FfiConverterUInt.allocationSize(value.`passkey`) +
+            FfiConverterUInt.allocationSize(value.`login`)
+    )
+
+    override fun write(value: IndexPasskey, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`passkey`, buf)
+            FfiConverterUInt.write(value.`login`, buf)
+    }
+}
+
+
+
+/**
+ * A site with two or more logins in the long list: one row.
+ */
+data class IndexSite (
+    /**
+     * Its place in `IndexView.lines`.
+     */
+    var `line`: kotlin.UInt
+    , 
+    var `shown`: kotlin.String
+    , 
+    /**
+     * Row numbers, by username.
+     */
+    var `logins`: kotlin.ByteArray
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeIndexSite: FfiConverterRustBuffer<IndexSite> {
+    override fun read(buf: ByteBuffer): IndexSite {
+        return IndexSite(
+            FfiConverterUInt.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterByteArray.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: IndexSite) = (
+            FfiConverterUInt.allocationSize(value.`line`) +
+            FfiConverterString.allocationSize(value.`shown`) +
+            FfiConverterByteArray.allocationSize(value.`logins`)
+    )
+
+    override fun write(value: IndexSite, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`line`, buf)
+            FfiConverterString.write(value.`shown`, buf)
+            FfiConverterByteArray.write(value.`logins`, buf)
+    }
+}
+
+
+
+/**
+ * What a screen shows. Entries are row numbers: places in the entries the
+ * index was made of. A list of them is bytes, four a number, the lowest
+ * first: a whole vault's is read at once, not a number at a time.
+ */
+data class IndexView (
+    /**
+     * The rows shown, in order.
+     */
+    var `rows`: kotlin.ByteArray
+    , 
+    /**
+     * Those opened last on this device, at most five.
+     */
+    var `recent`: kotlin.ByteArray
+    , 
+    /**
+     * The long list, with letters: `lines` are its rows, not `rows`.
+     */
+    var `long`: kotlin.Boolean
+    , 
+    /**
+     * The letters there are, "#" first.
+     */
+    var `letters`: kotlin.String
+    , 
+    /**
+     * How many of `lines` each letter has.
+     */
+    var `letterLines`: List<kotlin.UInt>
+    , 
+    /**
+     * The long list's rows: an entry, or the first login of a site.
+     */
+    var `lines`: kotlin.ByteArray
+    , 
+    var `sites`: List<IndexSite>
+    , 
+    var `groups`: List<IndexGroup>
+    , 
+    /**
+     * How many entries each `IndexKind` would show, without the search.
+     */
+    var `counts`: List<kotlin.UInt>
+    , 
+    /**
+     * Whether there is any of each `IndexKind`.
+     */
+    var `held`: List<kotlin.Boolean>
+    , 
+    /**
+     * There is more than one kind to choose from.
+     */
+    var `filter`: kotlin.Boolean
+    , 
+    /**
+     * The kind shown.
+     */
+    var `kind`: IndexKind
+    , 
+    /**
+     * There is a retired login.
+     */
+    var `retired`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeIndexView: FfiConverterRustBuffer<IndexView> {
+    override fun read(buf: ByteBuffer): IndexView {
+        return IndexView(
+            FfiConverterByteArray.read(buf),
+            FfiConverterByteArray.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterSequenceUInt.read(buf),
+            FfiConverterByteArray.read(buf),
+            FfiConverterSequenceTypeIndexSite.read(buf),
+            FfiConverterSequenceTypeIndexGroup.read(buf),
+            FfiConverterSequenceUInt.read(buf),
+            FfiConverterSequenceBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterTypeIndexKind.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: IndexView) = (
+            FfiConverterByteArray.allocationSize(value.`rows`) +
+            FfiConverterByteArray.allocationSize(value.`recent`) +
+            FfiConverterBoolean.allocationSize(value.`long`) +
+            FfiConverterString.allocationSize(value.`letters`) +
+            FfiConverterSequenceUInt.allocationSize(value.`letterLines`) +
+            FfiConverterByteArray.allocationSize(value.`lines`) +
+            FfiConverterSequenceTypeIndexSite.allocationSize(value.`sites`) +
+            FfiConverterSequenceTypeIndexGroup.allocationSize(value.`groups`) +
+            FfiConverterSequenceUInt.allocationSize(value.`counts`) +
+            FfiConverterSequenceBoolean.allocationSize(value.`held`) +
+            FfiConverterBoolean.allocationSize(value.`filter`) +
+            FfiConverterTypeIndexKind.allocationSize(value.`kind`) +
+            FfiConverterBoolean.allocationSize(value.`retired`)
+    )
+
+    override fun write(value: IndexView, buf: ByteBuffer) {
+            FfiConverterByteArray.write(value.`rows`, buf)
+            FfiConverterByteArray.write(value.`recent`, buf)
+            FfiConverterBoolean.write(value.`long`, buf)
+            FfiConverterString.write(value.`letters`, buf)
+            FfiConverterSequenceUInt.write(value.`letterLines`, buf)
+            FfiConverterByteArray.write(value.`lines`, buf)
+            FfiConverterSequenceTypeIndexSite.write(value.`sites`, buf)
+            FfiConverterSequenceTypeIndexGroup.write(value.`groups`, buf)
+            FfiConverterSequenceUInt.write(value.`counts`, buf)
+            FfiConverterSequenceBoolean.write(value.`held`, buf)
+            FfiConverterBoolean.write(value.`filter`, buf)
+            FfiConverterTypeIndexKind.write(value.`kind`, buf)
+            FfiConverterBoolean.write(value.`retired`, buf)
+    }
+}
+
+
+
+/**
  * Result of [`SessionInitiator::finish`].
  */
 data class InitiatorResult (
@@ -16069,6 +17432,12 @@ data class VaultContents (
      * this device.
      */
     var `goneBlobs`: List<kotlin.String> = listOf() 
+    , 
+    /**
+     * The number of these entries' list (`entry_index`); 0 for contents no
+     * vault gave. The same while nothing the list shows changes.
+     */
+    var `list`: kotlin.ULong = 0uL 
     
 ){
     
@@ -16101,6 +17470,7 @@ public object FfiConverterTypeVaultContents: FfiConverterRustBuffer<VaultContent
             FfiConverterSequenceTypeActivityEvent.read(buf),
             FfiConverterSequenceString.read(buf),
             FfiConverterSequenceString.read(buf),
+            FfiConverterULong.read(buf),
         )
     }
 
@@ -16120,7 +17490,8 @@ public object FfiConverterTypeVaultContents: FfiConverterRustBuffer<VaultContent
             FfiConverterSequenceTypeShareStatus.allocationSize(value.`shareStatus`) +
             FfiConverterSequenceTypeActivityEvent.allocationSize(value.`activity`) +
             FfiConverterSequenceString.allocationSize(value.`blobs`) +
-            FfiConverterSequenceString.allocationSize(value.`goneBlobs`)
+            FfiConverterSequenceString.allocationSize(value.`goneBlobs`) +
+            FfiConverterULong.allocationSize(value.`list`)
     )
 
     override fun write(value: VaultContents, buf: ByteBuffer) {
@@ -16140,6 +17511,7 @@ public object FfiConverterTypeVaultContents: FfiConverterRustBuffer<VaultContent
             FfiConverterSequenceTypeActivityEvent.write(value.`activity`, buf)
             FfiConverterSequenceString.write(value.`blobs`, buf)
             FfiConverterSequenceString.write(value.`goneBlobs`, buf)
+            FfiConverterULong.write(value.`list`, buf)
     }
 }
 
@@ -16331,6 +17703,293 @@ public object FfiConverterTypeCodeSkipReason: FfiConverterRustBuffer<CodeSkipRea
     override fun allocationSize(value: CodeSkipReason) = 4UL
 
     override fun write(value: CodeSkipReason, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
+ * How a login's second factor goes.
+ */
+sealed class IndexFactor {
+    
+    /**
+     * A one-time code Vulti holds.
+     */
+    object Vulti : IndexFactor()
+    
+    
+    /**
+     * To this address, in lower case; empty when the login names none.
+     */
+    data class Email(
+        val `address`: kotlin.String) : IndexFactor()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * To this number: its digits.
+     */
+    data class Number(
+        val `digits`: kotlin.String) : IndexFactor()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * An app, a key, or another way.
+     */
+    object Other : IndexFactor()
+    
+    
+    /**
+     * No second factor.
+     */
+    object None : IndexFactor()
+    
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeIndexFactor : FfiConverterRustBuffer<IndexFactor>{
+    override fun read(buf: ByteBuffer): IndexFactor {
+        return when(buf.getInt()) {
+            1 -> IndexFactor.Vulti
+            2 -> IndexFactor.Email(
+                FfiConverterString.read(buf),
+                )
+            3 -> IndexFactor.Number(
+                FfiConverterString.read(buf),
+                )
+            4 -> IndexFactor.Other
+            5 -> IndexFactor.None
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: IndexFactor): ULong = when(value) {
+        is IndexFactor.Vulti -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is IndexFactor.Email -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`address`)
+            )
+        }
+        is IndexFactor.Number -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`digits`)
+            )
+        }
+        is IndexFactor.Other -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is IndexFactor.None -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+    }
+
+    override fun write(value: IndexFactor, buf: ByteBuffer) {
+        when(value) {
+            is IndexFactor.Vulti -> {
+                buf.putInt(1)
+                Unit
+            }
+            is IndexFactor.Email -> {
+                buf.putInt(2)
+                FfiConverterString.write(value.`address`, buf)
+                Unit
+            }
+            is IndexFactor.Number -> {
+                buf.putInt(3)
+                FfiConverterString.write(value.`digits`, buf)
+                Unit
+            }
+            is IndexFactor.Other -> {
+                buf.putInt(4)
+                Unit
+            }
+            is IndexFactor.None -> {
+                buf.putInt(5)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+/**
+ * The filter. `IndexView.counts` and `held` are in this order.
+ */
+
+enum class IndexKind {
+    
+    PASSWORDS,
+    FILES,
+    /**
+     * Anything with a second factor.
+     */
+    CODES,
+    CARDS,
+    IDS,
+    WIFI,
+    NOTES,
+    SECRETS,
+    ALL;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeIndexKind: FfiConverterRustBuffer<IndexKind> {
+    override fun read(buf: ByteBuffer) = try {
+        IndexKind.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: IndexKind) = 4UL
+
+    override fun write(value: IndexKind, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
+ * The Passwords side's segments.
+ */
+
+enum class IndexPill {
+    
+    ALL,
+    /**
+     * What other people get.
+     */
+    SHARED,
+    /**
+     * What the decoy shows.
+     */
+    DECOY;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeIndexPill: FfiConverterRustBuffer<IndexPill> {
+    override fun read(buf: ByteBuffer) = try {
+        IndexPill.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: IndexPill) = 4UL
+
+    override fun write(value: IndexPill, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class IndexSort {
+    
+    NAME,
+    /**
+     * The last added first.
+     */
+    NEWEST,
+    /**
+     * The last changed first.
+     */
+    CHANGED,
+    /**
+     * Under its label, in menu order; no label last.
+     */
+    LABEL,
+    /**
+     * Under its username, A to Z; no username last.
+     */
+    USERNAME,
+    /**
+     * Retired logins and nothing else, the last retired first.
+     */
+    RETIRED;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeIndexSort: FfiConverterRustBuffer<IndexSort> {
+    override fun read(buf: ByteBuffer) = try {
+        IndexSort.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: IndexSort) = 4UL
+
+    override fun write(value: IndexSort, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }
@@ -17212,6 +18871,70 @@ public object FfiConverterOptionalByteArray: FfiConverterRustBuffer<kotlin.ByteA
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeEntryIndex: FfiConverterRustBuffer<EntryIndex?> {
+    override fun read(buf: ByteBuffer): EntryIndex? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeEntryIndex.read(buf)
+    }
+
+    override fun allocationSize(value: EntryIndex?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeEntryIndex.allocationSize(value)
+        }
+    }
+
+    override fun write(value: EntryIndex?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeEntryIndex.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeIndexPick: FfiConverterRustBuffer<IndexPick?> {
+    override fun read(buf: ByteBuffer): IndexPick? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeIndexPick.read(buf)
+    }
+
+    override fun allocationSize(value: IndexPick?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeIndexPick.allocationSize(value)
+        }
+    }
+
+    override fun write(value: IndexPick?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeIndexPick.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeAskHealth: FfiConverterRustBuffer<AskHealth?> {
     override fun read(buf: ByteBuffer): AskHealth? {
         if (buf.get().toInt() == 0) {
@@ -17596,6 +19319,70 @@ public object FfiConverterOptionalTypeTotp: FfiConverterRustBuffer<Totp?> {
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeIndexFactor: FfiConverterRustBuffer<IndexFactor?> {
+    override fun read(buf: ByteBuffer): IndexFactor? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeIndexFactor.read(buf)
+    }
+
+    override fun allocationSize(value: IndexFactor?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeIndexFactor.allocationSize(value)
+        }
+    }
+
+    override fun write(value: IndexFactor?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeIndexFactor.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeIndexPill: FfiConverterRustBuffer<IndexPill?> {
+    override fun read(buf: ByteBuffer): IndexPill? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeIndexPill.read(buf)
+    }
+
+    override fun allocationSize(value: IndexPill?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeIndexPill.allocationSize(value)
+        }
+    }
+
+    override fun write(value: IndexPill?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeIndexPill.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalSequenceByteArray: FfiConverterRustBuffer<List<kotlin.ByteArray>?> {
     override fun read(buf: ByteBuffer): List<kotlin.ByteArray>? {
         if (buf.get().toInt() == 0) {
@@ -17646,6 +19433,34 @@ public object FfiConverterSequenceUInt: FfiConverterRustBuffer<List<kotlin.UInt>
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterUInt.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceBoolean: FfiConverterRustBuffer<List<kotlin.Boolean>> {
+    override fun read(buf: ByteBuffer): List<kotlin.Boolean> {
+        val len = buf.getInt()
+        return List<kotlin.Boolean>(len) {
+            FfiConverterBoolean.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<kotlin.Boolean>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterBoolean.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<kotlin.Boolean>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterBoolean.write(it, buf)
         }
     }
 }
@@ -18010,6 +19825,146 @@ public object FfiConverterSequenceTypeGrantLogin: FfiConverterRustBuffer<List<Gr
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeGrantLogin.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeIndexFactorChoice: FfiConverterRustBuffer<List<IndexFactorChoice>> {
+    override fun read(buf: ByteBuffer): List<IndexFactorChoice> {
+        val len = buf.getInt()
+        return List<IndexFactorChoice>(len) {
+            FfiConverterTypeIndexFactorChoice.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<IndexFactorChoice>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeIndexFactorChoice.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<IndexFactorChoice>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeIndexFactorChoice.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeIndexGroup: FfiConverterRustBuffer<List<IndexGroup>> {
+    override fun read(buf: ByteBuffer): List<IndexGroup> {
+        val len = buf.getInt()
+        return List<IndexGroup>(len) {
+            FfiConverterTypeIndexGroup.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<IndexGroup>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeIndexGroup.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<IndexGroup>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeIndexGroup.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeIndexMove: FfiConverterRustBuffer<List<IndexMove>> {
+    override fun read(buf: ByteBuffer): List<IndexMove> {
+        val len = buf.getInt()
+        return List<IndexMove>(len) {
+            FfiConverterTypeIndexMove.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<IndexMove>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeIndexMove.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<IndexMove>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeIndexMove.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeIndexPasskey: FfiConverterRustBuffer<List<IndexPasskey>> {
+    override fun read(buf: ByteBuffer): List<IndexPasskey> {
+        val len = buf.getInt()
+        return List<IndexPasskey>(len) {
+            FfiConverterTypeIndexPasskey.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<IndexPasskey>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeIndexPasskey.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<IndexPasskey>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeIndexPasskey.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeIndexSite: FfiConverterRustBuffer<List<IndexSite>> {
+    override fun read(buf: ByteBuffer): List<IndexSite> {
+        val len = buf.getInt()
+        return List<IndexSite>(len) {
+            FfiConverterTypeIndexSite.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<IndexSite>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeIndexSite.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<IndexSite>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeIndexSite.write(it, buf)
         }
     }
 }
@@ -18609,6 +20564,45 @@ public object FfiConverterMapUByteByteArray: FfiConverterRustBuffer<Map<kotlin.U
         value.forEach { (k, v) ->
             FfiConverterUByte.write(k, buf)
             FfiConverterByteArray.write(v, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterMapStringULong: FfiConverterRustBuffer<Map<kotlin.String, kotlin.ULong>> {
+    override fun read(buf: ByteBuffer): Map<kotlin.String, kotlin.ULong> {
+        val len = buf.getInt()
+        return buildMap<kotlin.String, kotlin.ULong>(len) {
+            repeat(len) {
+                val k = FfiConverterString.read(buf)
+                val v = FfiConverterULong.read(buf)
+                this[k] = v
+            }
+        }
+    }
+
+    override fun allocationSize(value: Map<kotlin.String, kotlin.ULong>): ULong {
+        val spaceForMapSize = 4UL
+        val spaceForChildren = value.map { (k, v) ->
+            FfiConverterString.allocationSize(k) +
+            FfiConverterULong.allocationSize(v)
+        }.sum()
+        return spaceForMapSize + spaceForChildren
+    }
+
+    override fun write(value: Map<kotlin.String, kotlin.ULong>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        // The parens on `(k, v)` here ensure we're calling the right method,
+        // which is important for compatibility with older android devices.
+        // Ref https://blog.danlew.net/2017/03/16/kotlin-puzzler-whose-line-is-it-anyways/
+        value.forEach { (k, v) ->
+            FfiConverterString.write(k, buf)
+            FfiConverterULong.write(v, buf)
         }
     }
 }
@@ -21447,6 +23441,130 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         FfiConverterULong.lower(`now`),
         FfiConverterMapStringString.lower(`ranges`),
         FfiConverterSequenceTypeUsageRecord.lower(`usage`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The index of the vault state `list` numbers (`VaultContents.list`).
+         * None once that vault is locked or has changed twice since: make one with
+         * `EntryIndex.new`. `words`: as there.
+         */ fun `entryIndex`(`list`: kotlin.ULong, `words`: Map<kotlin.String, kotlin.String>): EntryIndex? {
+            return FfiConverterOptionalTypeEntryIndex.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_entry_index(
+    
+        
+        FfiConverterULong.lower(`list`),
+        FfiConverterMapStringString.lower(`words`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * "512 B", "340 KB", "1.2 MB". `point`: the language's decimal mark.
+         */ fun `fileSize`(`bytes`: kotlin.ULong, `point`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_file_size(
+    
+        
+        FfiConverterULong.lower(`bytes`),
+        FfiConverterString.lower(`point`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * A file name's extension in capitals; empty without one.
+         */ fun `fileType`(`name`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_file_type(
+    
+        
+        FfiConverterString.lower(`name`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * `path` once folder `from` is `to`; itself when it is not in `from`.
+         */ fun `folderMoved`(`path`: kotlin.String, `from`: kotlin.String, `to`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_folder_moved(
+    
+        
+        FfiConverterString.lower(`path`),
+        FfiConverterString.lower(`from`),
+        FfiConverterString.lower(`to`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The path of a new folder `name` inside `parent`, or none when the name is
+         * empty or one of `taken`. `same`: the folder being renamed, which may keep
+         * its name.
+         */ fun `folderNamed`(`parent`: kotlin.String, `name`: kotlin.String, `taken`: List<kotlin.String>, `same`: kotlin.String?): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_folder_named(
+    
+        
+        FfiConverterString.lower(`parent`),
+        FfiConverterString.lower(`name`),
+        FfiConverterSequenceString.lower(`taken`),
+        FfiConverterOptionalString.lower(`same`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * `paths` in the order a menu shows them.
+         */ fun `foldersInOrder`(`paths`: List<kotlin.String>): List<kotlin.String> {
+            return FfiConverterSequenceString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_folders_in_order(
+    
+        
+        FfiConverterSequenceString.lower(`paths`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Of `paths`, the folders right inside `folder`, by name.
+         */ fun `foldersInside`(`folder`: kotlin.String, `paths`: List<kotlin.String>): List<kotlin.String> {
+            return FfiConverterSequenceString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_folders_inside(
+    
+        
+        FfiConverterString.lower(`folder`),
+        FfiConverterSequenceString.lower(`paths`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The letter section of a title: "A" to "Z", or "#".
+         */ fun `titleLetter`(`title`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_title_letter(
+    
+        
+        FfiConverterString.lower(`title`),_status)
 }
     )
     }

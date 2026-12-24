@@ -1152,6 +1152,86 @@ RustBuffer uniffi_vulti_ffi_fn_method_vaultslot_seal(uint64_t ptr, RustBuffer pl
 RustBuffer uniffi_vulti_ffi_fn_method_vaultslot_tag(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_ENTRYINDEX
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_ENTRYINDEX
+uint64_t uniffi_vulti_ffi_fn_clone_entryindex(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FREE_ENTRYINDEX
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FREE_ENTRYINDEX
+void uniffi_vulti_ffi_fn_free_entryindex(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_ENTRYINDEX_NEW
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CONSTRUCTOR_ENTRYINDEX_NEW
+uint64_t uniffi_vulti_ffi_fn_constructor_entryindex_new(RustBuffer entries, RustBuffer words, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_ENTRYINDEX_COUNT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_ENTRYINDEX_COUNT
+uint32_t uniffi_vulti_ffi_fn_method_entryindex_count(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_ENTRYINDEX_COUNT_IN
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_ENTRYINDEX_COUNT_IN
+uint32_t uniffi_vulti_ffi_fn_method_entryindex_count_in(uint64_t ptr, RustBuffer folder, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_ENTRYINDEX_FACTORS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_ENTRYINDEX_FACTORS
+RustBuffer uniffi_vulti_ffi_fn_method_entryindex_factors(uint64_t ptr, RustBuffer only, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_ENTRYINDEX_FILES_FOUND
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_ENTRYINDEX_FILES_FOUND
+RustBuffer uniffi_vulti_ffi_fn_method_entryindex_files_found(uint64_t ptr, RustBuffer query, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_ENTRYINDEX_FILES_IN
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_ENTRYINDEX_FILES_IN
+RustBuffer uniffi_vulti_ffi_fn_method_entryindex_files_in(uint64_t ptr, RustBuffer folder, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_ENTRYINDEX_FOLDERS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_ENTRYINDEX_FOLDERS
+RustBuffer uniffi_vulti_ffi_fn_method_entryindex_folders(uint64_t ptr, RustBuffer extra, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_ENTRYINDEX_MOVED
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_ENTRYINDEX_MOVED
+RustBuffer uniffi_vulti_ffi_fn_method_entryindex_moved(uint64_t ptr, RustBuffer from, RustBuffer to, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_ENTRYINDEX_PASSKEYS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_ENTRYINDEX_PASSKEYS
+RustBuffer uniffi_vulti_ffi_fn_method_entryindex_passkeys(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_ENTRYINDEX_PICK
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_ENTRYINDEX_PICK
+uint64_t uniffi_vulti_ffi_fn_method_entryindex_pick(uint64_t ptr, RustBuffer ids, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_ENTRYINDEX_SITE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_ENTRYINDEX_SITE
+RustBuffer uniffi_vulti_ffi_fn_method_entryindex_site(uint64_t ptr, RustBuffer host, RustBuffer used, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_ENTRYINDEX_VIEW
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_ENTRYINDEX_VIEW
+RustBuffer uniffi_vulti_ffi_fn_method_entryindex_view(uint64_t ptr, RustBuffer ask, RustBuffer only, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_INDEXPICK
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_INDEXPICK
+uint64_t uniffi_vulti_ffi_fn_clone_indexpick(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FREE_INDEXPICK
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FREE_INDEXPICK
+void uniffi_vulti_ffi_fn_free_indexpick(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ACCEPTED_ENTRY_ID
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ACCEPTED_ENTRY_ID
 RustBuffer uniffi_vulti_ffi_fn_func_accepted_entry_id(RustBuffer sealed, RustCallStatus *_Nonnull out_status
@@ -2019,6 +2099,46 @@ uint32_t uniffi_vulti_ffi_fn_func_health_old_after_days(RustCallStatus *_Nonnull
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PASSWORD_HEALTH
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PASSWORD_HEALTH
 RustBuffer uniffi_vulti_ffi_fn_func_password_health(RustBuffer entries, uint64_t now, RustBuffer ranges, RustBuffer usage, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ENTRY_INDEX
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ENTRY_INDEX
+RustBuffer uniffi_vulti_ffi_fn_func_entry_index(uint64_t list, RustBuffer words, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_FILE_SIZE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_FILE_SIZE
+RustBuffer uniffi_vulti_ffi_fn_func_file_size(uint64_t bytes, RustBuffer point, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_FILE_TYPE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_FILE_TYPE
+RustBuffer uniffi_vulti_ffi_fn_func_file_type(RustBuffer name, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_FOLDER_MOVED
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_FOLDER_MOVED
+RustBuffer uniffi_vulti_ffi_fn_func_folder_moved(RustBuffer path, RustBuffer from, RustBuffer to, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_FOLDER_NAMED
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_FOLDER_NAMED
+RustBuffer uniffi_vulti_ffi_fn_func_folder_named(RustBuffer parent, RustBuffer name, RustBuffer taken, RustBuffer same, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_FOLDERS_IN_ORDER
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_FOLDERS_IN_ORDER
+RustBuffer uniffi_vulti_ffi_fn_func_folders_in_order(RustBuffer paths, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_FOLDERS_INSIDE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_FOLDERS_INSIDE
+RustBuffer uniffi_vulti_ffi_fn_func_folders_inside(RustBuffer folder, RustBuffer paths, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_TITLE_LETTER
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_TITLE_LETTER
+RustBuffer uniffi_vulti_ffi_fn_func_title_letter(RustBuffer title, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SITE_CLEAN
@@ -3334,6 +3454,54 @@ uint16_t uniffi_vulti_ffi_checksum_func_password_health(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ENTRY_INDEX
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_ENTRY_INDEX
+uint16_t uniffi_vulti_ffi_checksum_func_entry_index(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_FILE_SIZE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_FILE_SIZE
+uint16_t uniffi_vulti_ffi_checksum_func_file_size(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_FILE_TYPE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_FILE_TYPE
+uint16_t uniffi_vulti_ffi_checksum_func_file_type(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_FOLDER_MOVED
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_FOLDER_MOVED
+uint16_t uniffi_vulti_ffi_checksum_func_folder_moved(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_FOLDER_NAMED
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_FOLDER_NAMED
+uint16_t uniffi_vulti_ffi_checksum_func_folder_named(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_FOLDERS_IN_ORDER
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_FOLDERS_IN_ORDER
+uint16_t uniffi_vulti_ffi_checksum_func_folders_in_order(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_FOLDERS_INSIDE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_FOLDERS_INSIDE
+uint16_t uniffi_vulti_ffi_checksum_func_folders_inside(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_TITLE_LETTER
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_TITLE_LETTER
+uint16_t uniffi_vulti_ffi_checksum_func_title_letter(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SITE_CLEAN
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SITE_CLEAN
 uint16_t uniffi_vulti_ffi_checksum_func_site_clean(void
@@ -4012,6 +4180,72 @@ uint16_t uniffi_vulti_ffi_checksum_method_vaultslot_tag(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_ENTRYINDEX_COUNT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_ENTRYINDEX_COUNT
+uint16_t uniffi_vulti_ffi_checksum_method_entryindex_count(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_ENTRYINDEX_COUNT_IN
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_ENTRYINDEX_COUNT_IN
+uint16_t uniffi_vulti_ffi_checksum_method_entryindex_count_in(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_ENTRYINDEX_FACTORS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_ENTRYINDEX_FACTORS
+uint16_t uniffi_vulti_ffi_checksum_method_entryindex_factors(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_ENTRYINDEX_FILES_FOUND
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_ENTRYINDEX_FILES_FOUND
+uint16_t uniffi_vulti_ffi_checksum_method_entryindex_files_found(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_ENTRYINDEX_FILES_IN
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_ENTRYINDEX_FILES_IN
+uint16_t uniffi_vulti_ffi_checksum_method_entryindex_files_in(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_ENTRYINDEX_FOLDERS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_ENTRYINDEX_FOLDERS
+uint16_t uniffi_vulti_ffi_checksum_method_entryindex_folders(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_ENTRYINDEX_MOVED
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_ENTRYINDEX_MOVED
+uint16_t uniffi_vulti_ffi_checksum_method_entryindex_moved(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_ENTRYINDEX_PASSKEYS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_ENTRYINDEX_PASSKEYS
+uint16_t uniffi_vulti_ffi_checksum_method_entryindex_passkeys(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_ENTRYINDEX_PICK
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_ENTRYINDEX_PICK
+uint16_t uniffi_vulti_ffi_checksum_method_entryindex_pick(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_ENTRYINDEX_SITE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_ENTRYINDEX_SITE
+uint16_t uniffi_vulti_ffi_checksum_method_entryindex_site(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_ENTRYINDEX_VIEW
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_ENTRYINDEX_VIEW
+uint16_t uniffi_vulti_ffi_checksum_method_entryindex_view(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_ACTIVITYBOX_FROM_BYTES
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_ACTIVITYBOX_FROM_BYTES
 uint16_t uniffi_vulti_ffi_checksum_constructor_activitybox_from_bytes(void
@@ -4171,6 +4405,12 @@ uint16_t uniffi_vulti_ffi_checksum_constructor_vaultslot_decoy(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_VAULTSLOT_DERIVE
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_VAULTSLOT_DERIVE
 uint16_t uniffi_vulti_ffi_checksum_constructor_vaultslot_derive(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_ENTRYINDEX_NEW
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_CONSTRUCTOR_ENTRYINDEX_NEW
+uint16_t uniffi_vulti_ffi_checksum_constructor_entryindex_new(void
     
 );
 #endif
