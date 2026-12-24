@@ -356,3 +356,56 @@ fn a_sync_offer_cannot_pass_as_another_purpose() {
         assert_eq!(Offer::from_qr(&qr), Err(Error::Malformed));
     }
 }
+
+fn card(id: &str, number: &str) -> Entry {
+    let mut e = Entry {
+        quick: false,
+        item: Some(vulti_core::item::Item {
+            kind: "card".into(),
+            title: "Travel".into(),
+            ..Default::default()
+        }),
+        ..entry(id, "", "", "")
+    };
+    let fields = &mut e.item.as_mut().unwrap().fields;
+    fields.insert("cardholder".into(), "J DOE".into());
+    fields.insert("number".into(), number.into());
+    e
+}
+
+#[test]
+fn a_card_without_a_number_stays_home() {
+    // The quick store has no card without a number, so its holder and title
+    // are not sent either.
+    assert!(quick_view(&[card("a", ""), card("b", " \t")]).is_empty());
+    assert_eq!(quick_view(&[card("c", "4242")]).len(), 1);
+}
+
+#[test]
+fn an_item_with_a_file_keeps_both() {
+    let with_file = |e: Entry| Entry {
+        file: file("x", "Scan", "scan.pdf").file,
+        ..e
+    };
+    let mut wifi = card("w", "");
+    wifi.item.as_mut().unwrap().kind = "wifi".into();
+    let all = [with_file(card("a", "4242")), with_file(wifi)];
+    let view = quick_view(&all);
+    assert_eq!(
+        QuickStore::find_in_entries(&view, "scan").unwrap(),
+        QuickStore::find_in_entries(&all, "scan").unwrap()
+    );
+    for (e, kind) in view.iter().zip(["card", "wifi"]) {
+        assert_eq!(e.item.as_ref().unwrap().kind, kind);
+        let f = e.file.as_ref().expect("its file");
+        assert_eq!((f.label.as_str(), f.name.as_str()), ("Scan", "scan.pdf"));
+        assert!(f.key.is_empty() && f.blob.is_empty());
+    }
+}
+
+#[test]
+fn a_files_folder_stays_home() {
+    let mut e = file("h", "Tax return", "tax-2025.pdf");
+    e.file.as_mut().unwrap().folder = "Taxes/2025".into();
+    assert_eq!(quick_view(&[e])[0].file.as_ref().unwrap().folder, "");
+}

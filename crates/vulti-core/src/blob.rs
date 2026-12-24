@@ -33,7 +33,7 @@ pub const MAX_FILE: usize = 16 * 1024 * 1024;
 pub const MAX_BLOB: usize = MAX_FILE + NONCE_LEN + AEAD_TAG;
 
 /// What a vault entry says about its file.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileRef {
     /// What the user calls it. Shown in the list.
     pub label: String,
@@ -53,6 +53,20 @@ pub struct FileRef {
     /// the top level; a version without the field shows every file there.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub folder: String,
+}
+
+/// All but the key, which opens the file for whoever has the blob.
+impl std::fmt::Debug for FileRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FileRef")
+            .field("label", &self.label)
+            .field("name", &self.name)
+            .field("mime", &self.mime)
+            .field("size", &self.size)
+            .field("blob", &self.blob)
+            .field("folder", &self.folder)
+            .finish_non_exhaustive()
+    }
 }
 
 /// `folder` made into a clean path: each name trimmed, empty names and
@@ -112,7 +126,15 @@ pub fn open_file(file: &FileRef, blob: &[u8]) -> Result<Vec<u8>> {
         return Err(Error::Decrypt);
     }
     let mut key = [0u8; 32];
-    hex::decode_to_slice(&file.key, &mut key).map_err(|_| Error::Malformed)?;
+    if hex::decode_to_slice(&file.key, &mut key).is_err() {
+        key.zeroize();
+        return Err(Error::Malformed);
+    }
+    // Known before anything is decrypted: a blob is its file and 40 bytes.
+    if file.size != (blob.len() - NONCE_LEN - AEAD_TAG) as u64 {
+        key.zeroize();
+        return Err(Error::Decrypt);
+    }
     let (nonce, body) = blob.split_at(NONCE_LEN);
     let opened = XChaCha20Poly1305::new((&key).into()).decrypt(
         XNonce::from_slice(nonce),
@@ -122,9 +144,5 @@ pub fn open_file(file: &FileRef, blob: &[u8]) -> Result<Vec<u8>> {
         },
     );
     key.zeroize();
-    let plain = opened.map_err(|_| Error::Decrypt)?;
-    if plain.len() as u64 != file.size {
-        return Err(Error::Decrypt);
-    }
-    Ok(plain)
+    opened.map_err(|_| Error::Decrypt)
 }

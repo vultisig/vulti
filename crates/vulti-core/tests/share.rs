@@ -194,3 +194,19 @@ fn the_id_of_an_accepted_proposal_is_known_before_it_is_accepted() {
     assert_eq!(got.entries[0].id, expected);
     assert_eq!(got.entries[0].host, "shop.example");
 }
+
+#[test]
+fn a_printed_note_does_not_show_whose_login_it_is() {
+    let note = UnsyncedNote {
+        site: "bank.example".into(),
+        username: "alice".into(),
+        kind: "edit".into(),
+        at: 1234,
+        by: "Kitchen Mac".into(),
+    };
+    let shown = format!("{note:?}");
+    assert!(shown.contains("edit") && shown.contains("1234"));
+    for hidden in ["bank", "alice", "Kitchen"] {
+        assert!(!shown.contains(hidden));
+    }
+}

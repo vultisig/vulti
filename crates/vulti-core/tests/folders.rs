@@ -24,3 +24,14 @@ fn a_file_without_a_folder_reads_and_writes_as_before() {
     let back: FileRef = serde_json::from_str(&serde_json::to_string(&filed).unwrap()).unwrap();
     assert_eq!(back.folder, "Taxes/2025");
 }
+
+#[test]
+fn a_printed_file_reference_does_not_show_its_key() {
+    let f = FileRef {
+        label: "Tax".into(),
+        key: "00c0ffee".repeat(8),
+        ..FileRef::default()
+    };
+    let shown = format!("{f:?}");
+    assert!(shown.contains("Tax") && !shown.contains("c0ffee"));
+}
