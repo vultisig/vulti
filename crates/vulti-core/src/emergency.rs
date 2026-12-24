@@ -36,6 +36,7 @@ use p256::elliptic_curve::group::Group;
 use p256::elliptic_curve::{Field, PrimeField};
 use p256::Scalar;
 use rand_core::CryptoRng;
+use sha2::block_api::compress256;
 use sha2::Sha256;
 use zeroize::Zeroize;
 
@@ -113,7 +114,7 @@ fn keyed_state(key: &[u8; 64], pad: u8) -> [u32; 8] {
     let mut block = [0u8; 64];
     block.iter_mut().zip(key).for_each(|(b, k)| *b = k ^ pad);
     let mut state = SHA256_IV;
-    sha2::compress256(&mut state, &[block.into()]);
+    compress256(&mut state, &[block]);
     block.zeroize();
     state
 }
@@ -126,7 +127,7 @@ fn finish(state: &[u32; 8], tail: &[u8; 32]) -> [u8; 32] {
     block[32] = 0x80;
     block[56..].copy_from_slice(&(96u64 * 8).to_be_bytes());
     let mut s = *state;
-    sha2::compress256(&mut s, &[block.into()]);
+    compress256(&mut s, &[block]);
     let mut out = [0u8; 32];
     out.as_chunks_mut::<4>()
         .0
@@ -148,8 +149,8 @@ fn stretch(passphrase: &[u8], salt: &[u8], log2_iterations: u8) -> [u8; 32] {
     }
     let inner = keyed_state(&key, 0x36);
     let outer = keyed_state(&key, 0x5c);
-    let mut first =
-        <Hmac<Sha256> as Mac>::new_from_slice(passphrase).expect("any key length is valid");
+    let mut first = <Hmac<Sha256> as hmac::KeyInit>::new_from_slice(passphrase)
+        .expect("any key length is valid");
     first.update(salt);
     first.update(&1u32.to_be_bytes());
     let mut u: [u8; 32] = first.finalize().into_bytes().into();
@@ -732,7 +733,7 @@ mod tests {
     #[test]
     fn stretch_is_pbkdf2_hmac_sha256() {
         fn slow(p: &[u8], salt: &[u8], n: u32) -> [u8; 32] {
-            let mac = || <Hmac<Sha256> as Mac>::new_from_slice(p).unwrap();
+            let mac = || <Hmac<Sha256> as hmac::KeyInit>::new_from_slice(p).unwrap();
             let mut m = mac();
             m.update(salt);
             m.update(&1u32.to_be_bytes());
