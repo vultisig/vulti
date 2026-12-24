@@ -106,6 +106,9 @@ final class AppModel: ObservableObject {
         /// A scanned device's key changed: "<name> will refresh its key",
         /// Continue / Cancel.
         case refreshAsk(name: String)
+        /// A key change that would lose the signing root (`SigningRoot`):
+        /// Continue / Cancel.
+        case rootLossAsk
         /// Add device, with a watch paired: a phone or computer, or the watch.
         case addDeviceChoice
         /// Setup with a watch: it is not added yet, and why not.
@@ -243,7 +246,7 @@ final class AppModel: ObservableObject {
     private var inFlow: Bool {
         if hostingShare || syncing { return true }
         switch screen {
-        case .setupQR, .showQR, .working, .hosting, .approve, .sharing, .shareAsk, .refreshAsk, .secondDevice, .addWatch, .spareKey: return true
+        case .setupQR, .showQR, .working, .hosting, .approve, .sharing, .shareAsk, .refreshAsk, .rootLossAsk, .secondDevice, .addWatch, .spareKey: return true
         default: return false
         }
     }
@@ -311,6 +314,7 @@ final class AppModel: ObservableObject {
     /// The owner's answer to "Share with <name>?".
     var shareAnswer: OneShot<Bool>?
     var refreshAnswer: OneShot<Bool>?
+    var rootLossAnswer: OneShot<Bool>?
     // Co-signers (CosignerModel.swift).
     /// iPhone: its watch as a co-signer; nil on a Mac.
     var cosign: CosignPhone?
@@ -554,7 +558,7 @@ final class AppModel: ObservableObject {
         // the app going to the background locks, and the lock ends the sync.
         if syncing || fetching != nil { return true }
         switch screen {
-        case .vaultName, .setupQR, .showQR, .working, .scanning, .hosting, .approve, .sharing, .shareAsk, .refreshAsk,
+        case .vaultName, .setupQR, .showQR, .working, .scanning, .hosting, .approve, .sharing, .shareAsk, .refreshAsk, .rootLossAsk,
              .emergencyKey, .emergencyPicture, .pictureMadeOn, .emergencyForm, .checkKey, .checkScan, .secondDevice, .addDeviceChoice, .addWatch, .spareKey, .codeOpen:
             return true
         default:
@@ -1281,6 +1285,8 @@ final class AppModel: ObservableObject {
         shareAnswer = nil
         refreshAnswer?.fail(ProtocolError.cancelled)
         refreshAnswer = nil
+        rootLossAnswer?.fail(ProtocolError.cancelled)
+        rootLossAnswer = nil
         task?.cancel()
         task = nil
         server?.stop()
@@ -1749,6 +1755,34 @@ final class AppModel: ObservableObject {
         a?.resolve(yes)
     }
 
+    /// A key change of flow `id` that would lose the signing root: Continue
+    /// (back to the screen it was on) or Cancel, which ends it everywhere.
+    func askRootLoss(_ id: Int) -> SigningRoot.Ask {
+        { [weak self] in
+            guard let self else { return false }
+            let (answer, before) = try await self.showRootLoss(id)
+            guard try await answer.wait() else { return false }
+            await MainActor.run { if id == self.flow, self.screen == .rootLossAsk { self.screen = before } }
+            return true
+        }
+    }
+
+    private func showRootLoss(_ id: Int) throws -> (OneShot<Bool>, Screen) {
+        guard id == flow else { throw ProtocolError.cancelled }
+        let answer = OneShot<Bool>()
+        rootLossAnswer = answer
+        let before = screen
+        screen = .rootLossAsk
+        return (answer, before)
+    }
+
+    /// Continue / Cancel on "SSH keys for two devices will stop working".
+    func answerRootLoss(_ yes: Bool) {
+        let a = rootLossAnswer
+        rootLossAnswer = nil
+        a?.resolve(yes)
+    }
+
     /// The launch check again, after a pin was refreshed.
     private func recheckIdentity() {
         if let identity { applyIdentityCheck(.ready(identity, keyStorage)) }
@@ -1782,9 +1816,9 @@ final class AppModel: ObservableObject {
             Task { @MainActor in
                 self.show(.working(title: tr("Adding a device"), hint: tr("Now scan {0} with the new device", host), done: false), id)
             }
-        }, name: platform.deviceName, progress: joinHook(id)), emergency: EmergencyGuest.Hooks(store: store, making: { _ in
+        }, name: platform.deviceName, progress: joinHook(id), rootLoss: askRootLoss(id)), emergency: EmergencyGuest.Hooks(store: store, making: { _ in
             Task { @MainActor in self.show(.working(title: tr("Making an emergency key"), hint: nil, done: false), id) }
-        }, joined: joinHook(id)), refresh: UnlockGuest.Refresh(store: store, refreshing: { host in
+        }, joined: joinHook(id), rootLoss: askRootLoss(id)), refresh: UnlockGuest.Refresh(store: store, refreshing: { host in
             try await self.askRefresh(host, id)
         }), cosign: { host in
             // Approved right after the scan, as for an unlock.
@@ -2178,7 +2212,7 @@ final class AppModel: ObservableObject {
         switch screen {
         case .finished: Haptics.success()
         case .failed: Haptics.error()
-        case .approve, .shareAsk, .refreshAsk: Haptics.warning()
+        case .approve, .shareAsk, .refreshAsk, .rootLossAsk: Haptics.warning()
         case .locked: if old == .unlocked { Haptics.tap() }
         default: break
         }
@@ -3322,7 +3356,7 @@ final class AppModel: ObservableObject {
                     working: { title in
                         Task { @MainActor in self.show(.working(title: title, hint: nil, done: false), id) }
                     },
-                    progress: self.joinHook(id))
+                    progress: self.joinHook(id), rootLoss: self.askRootLoss(id))
                 guard id == self.flow else { return }
                 // This device's key share changed (it locked before the run, so this lock only ends
                 // the run: its task, its server). Then open it again with another device's partial

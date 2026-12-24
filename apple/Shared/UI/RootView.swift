@@ -278,6 +278,14 @@ struct RootView: View {
                 Button(tr("Cancel"), role: .cancel) { model.answerRefresh(false) }.buttonStyle(SecondaryStyle())
             }
             .padding()
+        case .rootLossAsk:
+            VStack(spacing: 24) {
+                Badge(systemImage: "exclamationmark.triangle.fill")
+                Guide(title: tr("SSH keys for two devices will stop working"), hint: tr("One of your devices has an old version of Vulti. If you continue, SSH keys that two devices sign with stop working for good. Everything else keeps working. To make new ones later, update Vulti on every device, then make a new emergency key."))
+                Primary(tr("Continue")) { model.answerRootLoss(true) }
+                Button(tr("Cancel"), role: .cancel) { model.answerRootLoss(false) }.buttonStyle(SecondaryStyle())
+            }
+            .padding()
         case .approve(let name):
             VStack(spacing: 24) {
                 ProgressView().controlSize(.large)
@@ -559,6 +567,7 @@ extension AppModel.Screen {
         case .sharing: "sharing"
         case .shareAsk: "shareask"
         case .refreshAsk: "refreshask"
+        case .rootLossAsk: "rootlossask"
         case .addDeviceChoice: "adddevicechoice"
         case .addWatch: "addwatch"
         case .spareKey: "sparekey"

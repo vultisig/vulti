@@ -138,7 +138,7 @@ object CaptureGuard {
 
     /** Whether the window may be captured now: not while anything from a vault, a code or a name field is on it. */
     fun secret(state: UiState): Boolean = when (val s = state.screen) {
-        Screen.Loading, is Screen.Busy, is Screen.Result, is Screen.Scan, is Screen.ShareAsk -> state.unlocked
+        Screen.Loading, is Screen.Busy, is Screen.Result, is Screen.Scan, is Screen.ShareAsk, is Screen.RootLossAsk -> state.unlocked
         is Screen.Home -> s.found != null || state.importSheet != null
         // The site's pages: nothing of the vault.
         is Screen.Docs -> state.importSheet != null

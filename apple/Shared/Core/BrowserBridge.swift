@@ -181,6 +181,32 @@ struct BrowserCard: Equatable, Sendable {
     }
 }
 
+/// Which logins a request from the browser changes.
+enum BrowserLogins {
+    /// The logins a page on `page` can change (Edit, Save 2FA code): those
+    /// Fill finds there, by the registrable domain, the one saved for this
+    /// very host first. Password logins only: a passkey or an item often has
+    /// the same username, and a retired login stays as it is. `username`
+    /// nil: any (`browserLogins` in the Kotlin engine).
+    static func on(_ page: String, username: String?, _ entries: [Entry]) -> [Entry] {
+        guard let key = Sites.lookupHost(page) else { return [] }
+        let host = Sites.clean(page)
+        let all = entries.filter {
+            $0.isLive && $0.file == nil && $0.item == nil && $0.passkey == nil
+                && (username == nil || $0.username == username) && Sites.ofLogin(Sites.clean($0.host)) == key
+        }
+        return all.filter { Sites.clean($0.host) == host } + all.filter { Sites.clean($0.host) != host }
+    }
+
+    /// The site an Edit moves a login to, or nil when `site` (the form's
+    /// Site field) is the one it was opened with, `host`. Another host of
+    /// the same domain counts: the answer names it as the login's new site.
+    static func moved(to site: String, from host: String) -> String? {
+        let to = Sites.clean(site)
+        return to == Sites.clean(host) ? nil : to
+    }
+}
+
 struct BrowserFailure: Error, Equatable {
     let message: String
     init(_ message: String) { self.message = message }
@@ -562,10 +588,8 @@ struct PeerCheck: Sendable {
 final class BrowserBridge: @unchecked Sendable {
     let path: String
     private let check: PeerCheck
-    /// One request in, its reply out; nil: answer with an empty frame (an
-    /// MCP notification, which has no reply).
-    /// The flag: the peer is a helper that a browser started.
-    private let handler: @Sendable (JSON, Bool) async -> JSON?
+    /// One frame in, its reply out. The flag: the peer is a helper that a browser started.
+    private let handler: @Sendable (Data, Bool) async -> Data?
     private let queue = DispatchQueue(label: "vulti.browser")
     private var fd: Int32 = -1
     private var source: DispatchSourceRead?
@@ -573,14 +597,17 @@ final class BrowserBridge: @unchecked Sendable {
     init(path: String, check: PeerCheck, actions: BrowserActions) {
         self.path = path
         self.check = check
-        self.handler = { await BrowserRequests.handle($0, actions, fromBrowser: $1) }
+        self.handler = { body, fromBrowser in
+            guard let req = try? Wire.parse(body) else { return try? Wire.json(["ok": false, "error": "unrecognised request"]) }
+            return try? Wire.json(await BrowserRequests.handle(req, actions, fromBrowser: fromBrowser))
+        }
     }
 
-    /// Any request handler: the agent's socket (AgentMCP).
-    init(path: String, check: PeerCheck, handler: @escaping @Sendable (JSON) async -> JSON?) {
+    /// Whole frames, an empty one for no reply: the agent's socket (AgentMCP.handleFrame).
+    init(path: String, check: PeerCheck, frames: @escaping @Sendable (Data) async -> Data) {
         self.path = path
         self.check = check
-        self.handler = { req, _ in await handler(req) }
+        self.handler = { body, _ in await frames(body) }
     }
 
     static func defaultPath() -> String {
@@ -647,20 +674,13 @@ final class BrowserBridge: @unchecked Sendable {
         Thread.detachNewThread {
             defer { clients.remove(c); close(c) }
             while let body = NativeFrame.read(c) {
-                let reply: JSON?
-                if let req = try? Wire.parse(body) {
-                    reply = Self.wait { await handler(req, fromBrowser) }
-                } else {
-                    reply = ["ok": false, "error": "unrecognised request"]
-                }
-                let out = try? reply.map { try Wire.json($0) } ?? Data()
-                guard let out, NativeFrame.write(c, out) else { return }
+                guard let reply = Self.wait({ await handler(body, fromBrowser) }), NativeFrame.write(c, reply) else { return }
             }
         }
     }
 
     /// Runs async work from a plain thread and waits for it.
-    private static func wait(_ body: @escaping @Sendable () async -> JSON?) -> JSON? {
+    private static func wait(_ body: @escaping @Sendable () async -> Data?) -> Data? {
         let sem = DispatchSemaphore(value: 0)
         let box = ReplyBox()
         Task.detached {
@@ -673,7 +693,7 @@ final class BrowserBridge: @unchecked Sendable {
 }
 
 private final class ReplyBox: @unchecked Sendable {
-    var value: JSON?
+    var value: Data?
 }
 
 /// The bridge's open connections, so `stop` can end them.

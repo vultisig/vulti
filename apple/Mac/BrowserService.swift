@@ -295,11 +295,8 @@ extension AppModel {
         let none = BrowserFailure("No login for \(h) in Vulti. Add it first, then save its 2FA code.")
         do {
             if let device {
-                // A password login, not a passkey or an item (a passkey often has the same username).
-                let logins = contents.entries.filter {
-                    $0.isLive && $0.file == nil && $0.item == nil && $0.passkey == nil && $0.retiredAt == 0
-                        && Sites.ofLogin(Sites.clean($0.host)) == h && (username.isEmpty || $0.username == username)
-                }
+                let logins = BrowserLogins.on(BrowserHomes.shared.home(page: host, username: username) ?? host,
+                                              username: username.isEmpty ? nil : username, contents.entries)
                 guard let e = logins.first else { return .failure(none) }
                 // Asked only when the usernames differ: one username twice would be asked again and again.
                 let names = logins.map(\.username).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
@@ -412,8 +409,8 @@ extension AppModel {
         let host = BrowserHomes.shared.home(page: page, username: before) ?? page
         var moved: String?
         if let site {
-            guard let to = Sites.lookupHost(site) else { return .failure(BrowserFailure("Not a site")) }
-            if to != Sites.lookupHost(host) { moved = Sites.clean(site) }
+            guard Sites.lookupHost(site) != nil else { return .failure(BrowserFailure("Not a site")) }
+            moved = BrowserLogins.moved(to: site, from: host)
         }
         if moved != nil, device == nil {
             return .failure(BrowserFailure("Unlock Vulti to change a login's site."))
@@ -421,9 +418,7 @@ extension AppModel {
         do {
             if let device {
                 let h = try? normalizeHost(host: host)
-                guard let e = contents.entries.first(where: {
-                    !$0.deleted && $0.username == before && Sites.ofLogin($0.host) == h
-                }) else { return .failure(BrowserFailure("This login is no longer in the vault.")) }
+                guard let e = BrowserLogins.on(host, username: before, contents.entries).first else { return .failure(BrowserFailure("This login is no longer in the vault.")) }
                 let grant = try await auth.authenticate(reason: tr("Save {0}", h ?? host))
                 grant.invalidate() // no key operation: the check is the user's yes
                 try await device.save(EntryList.edited(e, site: moved ?? e.host, username: username, password: password, notes: e.notes,

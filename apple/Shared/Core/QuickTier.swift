@@ -529,7 +529,7 @@ actor QuickTier {
         await applyPending(grant)
         let k = key.provider(grant)
         let s = load(url)
-        guard let was = try s.get(key: k, host: host).first(where: { $0.username == before }) else { return false }
+        guard let was = try s.get(key: k, host: host).first(where: { $0.passkey == nil && $0.username == before }) else { return false }
         var entry = EntryList.new(site: host, username: username, password: password, notes: was.notes, quick: true,
                                   totp: was.totp, loginPage: "")
         entry.editOf = before

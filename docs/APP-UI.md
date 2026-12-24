@@ -2559,6 +2559,15 @@ answers "No vault".
   answered with no tap; the phone's screen stays on. It ends at the time,
   on End, and when the app locks or leaves the screen.
 
+**A key change with an old app** (Add device, Export emergency key; every
+app): when one of the devices taking part has a Vulti from before these
+keys, each updated device asks before anything is saved. "SSH keys for two
+devices will stop working", "One of your devices has an old version of
+Vulti. If you continue, SSH keys that two devices sign with stop working
+for good. Everything else keeps working. To make new ones later, update
+Vulti on every device, then make a new emergency key." **Continue** goes on;
+**Cancel** ends it on every device, and nothing has changed.
+
 ## Agent access (Mac, Windows, Linux)
 
 An AI agent with a browser changes passwords for logins the user picks

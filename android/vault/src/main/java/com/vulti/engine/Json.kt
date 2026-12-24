@@ -22,12 +22,35 @@ object Json {
         return parse(text) as? JsonObject ?: throw JsonException("not an object")
     }
 
+    /**
+     * [parseObject], with the top-level member [raw] kept as its text
+     * ([Raw]; null stays null): a JSON-RPC id goes back exactly as it was
+     * sent, also a number too long or too large to hold.
+     */
+    fun parseObject(text: String, raw: String): JsonObject {
+        val p = Parser(text, raw)
+        p.ws()
+        val v = p.value()
+        p.ws()
+        if (p.i != text.length) throw JsonException("trailing data")
+        @Suppress("UNCHECKED_CAST")
+        return v as? JsonObject ?: throw JsonException("not an object")
+    }
+
+    /** Text put into [write]'s output as it is: valid JSON already. */
+    class Raw(val text: String) {
+        override fun equals(other: Any?) = other is Raw && other.text == text
+        override fun hashCode() = text.hashCode()
+        override fun toString() = text
+    }
+
     fun write(value: Any?): String = StringBuilder().also { write(value, it) }.toString()
 
     private fun write(v: Any?, out: StringBuilder) {
         when (v) {
             null -> out.append("null")
             is String -> str(v, out)
+            is Raw -> out.append(v.text)
             is Boolean -> out.append(v)
             is Int, is Long, is Short, is Byte -> out.append(v.toString())
             is UByte -> out.append(v.toInt())
@@ -97,7 +120,8 @@ object Json {
         out.append('"')
     }
 
-    private class Parser(val s: String) {
+    /** [keep]: the member of the outermost object that stays [Raw]. */
+    private class Parser(val s: String, val keep: String? = null) {
         var i = 0
         var depth = 0
 
@@ -156,7 +180,12 @@ object Json {
                 if (i >= s.length || s[i] != ':') fail("expected ':'")
                 i++
                 ws()
-                m[k] = value()
+                val from = i
+                m[k] = if (keep == null || depth != 1 || k != keep) value() else {
+                    val number = i < s.length && (s[i] == '-' || s[i] in '0'..'9')
+                    val v = if (number) number(held = false) else value()
+                    v?.let { Raw(s.substring(from, i)) }
+                }
                 ws()
                 if (i >= s.length) fail("unexpected end")
                 when (s[i++]) {
@@ -229,7 +258,7 @@ object Json {
             }
         }
 
-        fun number(): Any {
+        fun number(held: Boolean = true): Any {
             val start = i
             // RFC 8259: no leading zero, a digit on both sides of the point, ASCII digits only.
             fun digits() {
@@ -246,6 +275,7 @@ object Json {
                 if (i < s.length && (s[i] == '+' || s[i] == '-')) i++
                 digits(); whole = false
             }
+            if (!held) return 0
             val t = s.substring(start, i)
             return (if (whole) t.toLongOrNull() else null) ?: t.toDouble().takeIf { it.isFinite() } ?: fail("bad number")
         }

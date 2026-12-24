@@ -128,7 +128,7 @@ object AgentMcpLocal {
 
     /** The reply frame for one frame; empty for a notification (no reply). */
     fun handleFrame(body: ByteArray, agent: AgentRotations): ByteArray {
-        val msg = try { Json.parseObject(String(body, Charsets.UTF_8)) } catch (e: Exception) {
+        val msg = try { Json.parseObject(String(body, Charsets.UTF_8), raw = "id") } catch (e: Exception) {
             return Json.write(mapOf("jsonrpc" to "2.0", "id" to null, "error" to mapOf("code" to -32700, "message" to "parse error"))).toByteArray()
         }
         return handle(msg, agent)?.let { Json.write(it).toByteArray(Charsets.UTF_8) } ?: ByteArray(0)
@@ -174,6 +174,8 @@ object AgentMcpLocal {
     /** The tool's answer; null for a tool that does not exist. */
     fun call(name: String, args: JsonObject, agent: AgentRotations): JsonObject? {
         fun string(key: String): String = (args[key] as? String)?.takeIf { it.isNotEmpty() } ?: throw AgentFailure("missing $key")
+        // Absent, or a string: anything else is refused, never read as absent.
+        fun text(key: String): String? = args[key]?.let { it as? String ?: throw AgentFailure("$key is text.") }
         return when (name) {
             "vulti_request_access" -> {
                 val (logins, until) = agent.requestAccess(string("reason"))
@@ -196,7 +198,7 @@ object AgentMcpLocal {
             "vulti_set_second_factor" -> agent.setSecondFactor(string("login_id"), args["second_factor"] as? String ?: "",
                 args["second_factor_detail"] as? String ?: "")
             "vulti_set_label" -> agent.setLabel(string("login_id"), args["label"] as? String ?: "")
-            "vulti_note" -> agent.note(string("login_id"), args["add"] as? String, args["replace"] as? String, args["was"] as? String)
+            "vulti_note" -> agent.note(string("login_id"), text("add"), text("replace"), text("was"))
             "vulti_retire" -> (args["entry_id"] as? String)?.takeIf { it.isNotEmpty() }?.let { agent.retireMade(it) } ?: agent.retire(string("login_id"))
             "vulti_check_signin" -> agent.checkSignin(string("login_id"), num(args["password_index"]) ?: 0, args["pending"] as? Boolean ?: false).json
             "vulti_list_pending" -> agent.pendingList().let { mapOf("pending" to it, "count" to it.size) }

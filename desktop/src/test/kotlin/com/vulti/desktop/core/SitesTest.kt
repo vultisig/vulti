@@ -95,6 +95,14 @@ class SitesTest {
         assertEquals(if (RustCore.sites) 1 else 0, loginsFor(listOf(e), "www.bank.com", "ann").size)
     }
 
+    /** The desktop's Edit and Save 2FA code from the browser ([browserLogins]). */
+    @Test fun `a login stored with trailing dots is changed from its site's pages`() {
+        if (!RustCore.sites) return
+        val typed = listOf(uniffi.vulti_ffi.Entry("1", "bank.com..", "me", "p", "", false, 1u, 1u, false))
+        assertEquals(1, browserLogins(typed, "www.bank.com", "me").size)
+        assertEquals(0, browserLogins(typed, "bank.com..", "me").size)
+    }
+
     /** `-Dvulti.time=1`: what one call costs, core and Kotlin; medians of 9 runs of 100,000. */
     @Test fun `what a call costs`() {
         if (System.getProperty("vulti.time") == null) return

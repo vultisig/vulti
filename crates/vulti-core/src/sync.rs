@@ -1392,6 +1392,31 @@ fn accepted_together(id: String, saves: &[Version], now: u64) -> Entry {
     one
 }
 
+/// The site and username `entry` is a login for, as released versions read
+/// them.
+fn released_key(entry: &Entry) -> Option<(String, String)> {
+    (entry.passkey.is_none())
+        .then(|| released_site(&entry.host))?
+        .map(|site| (site, entry.username.clone()))
+}
+
+/// Whether released versions take `entry` for the early copy of a login: they
+/// delete it as soon as any other login for its site and username is there,
+/// whatever its dates and password.
+fn released_copy(entry: &Entry) -> bool {
+    released_key(entry).is_some_and(|k| accepted_login_id(&k) == entry.id)
+}
+
+/// Which of several entries for one login stays when they become one: the
+/// least. Two devices that each see two entries must delete the same one: if
+/// one deletes the first for the second and the other the second for the
+/// first, both are gone everywhere once they sync. So this is the order of
+/// the released versions, and cannot change: their early copy never stays
+/// ([`released_copy`]), and of the others the one added first does.
+fn stays(entry: &Entry) -> (bool, u64, &str) {
+    (released_copy(entry), entry.created_at, &entry.id)
+}
+
 /// What `one`, made of `logins` ([`crate::merge::combine`]), lacks and one
 /// of them has: the newest that has it. They were added apart, so a login
 /// without a 2FA code has not removed the other's; it never knew of it.
@@ -1413,6 +1438,31 @@ fn filled_in(mut one: Entry, logins: &[Entry]) -> Entry {
         }
     }
     one
+}
+
+/// `login` with the earlier passwords of `copy` it does not know, as far as
+/// there is room: its own never make place for them. `None` if there are
+/// none, or no later version can be.
+fn with_past_of(login: &Entry, copy: &Entry) -> Option<Entry> {
+    let mut one = login.clone();
+    for p in &copy.password_history {
+        let known = p.password == login.password
+            || p.password == copy.password
+            || one
+                .password_history
+                .iter()
+                .any(|q| q.password == p.password);
+        if !known && one.password_history.len() < PASSWORD_HISTORY {
+            one.password_history.push(p.clone());
+        }
+    }
+    if one.password_history.len() == login.password_history.len() || login.updated_at == u64::MAX {
+        return None;
+    }
+    one.password_history
+        .sort_by_key(|p| std::cmp::Reverse(p.replaced_at));
+    one.updated_at += 1;
+    Some(one)
 }
 
 /// Whether `logins` have no more than one 2FA code between them.
@@ -1560,7 +1610,6 @@ impl UnlockedVault {
         log: &mut VaultLog,
         live: &mut Vec<Entry>,
         deleted: &mut BTreeMap<String, u64>,
-        now: u64,
         rng: &mut impl CryptoRng,
     ) -> Result<()> {
         let mut by_key: BTreeMap<(String, String), Vec<usize>> = BTreeMap::new();
@@ -1577,8 +1626,12 @@ impl UnlockedVault {
             if ids.len() < 2 {
                 continue;
             }
+            // The copy a released version sees, if there is one; else this
+            // version's own.
             let early_id = accepted_login_id(&key);
-            let Some(&early) = ids.iter().find(|&&i| live[i].id == early_id) else {
+            let released = ids.iter().find(|&&i| released_copy(&live[i]));
+            let own = || ids.iter().find(|&&i| live[i].id == early_id);
+            let Some(&early) = released.or_else(own) else {
                 continue;
             };
             // The login it was for: the newest of the others (then the lowest id).
@@ -1596,7 +1649,7 @@ impl UnlockedVault {
                 continue;
             };
             let (copy, to) = (&live[early], &live[login]);
-            if to.created_at > copy.created_at {
+            if to.created_at > copy.created_at || stays(to) > stays(copy) {
                 continue;
             }
             if copy.updated_at == u64::MAX {
@@ -1632,10 +1685,19 @@ impl UnlockedVault {
                 };
                 log.add(&vault.seal_entry(&edit, rng)?);
             }
+            // Dated by the copy, not by when it is read: a change to
+            // the copy made on another device meanwhile is newer than its
+            // deletion, and folds in turn instead of being lost.
             let tombstone = Entry {
-                updated_at: later(now, copy.updated_at),
+                updated_at: copy.updated_at + 1,
                 ..marker(copy)
             };
+            // Its earlier passwords go to the login, where there is room:
+            // the change that waits for review names only the last.
+            if let Some(entry) = with_past_of(to, copy) {
+                self.seal_exact(vault, &entry, rng).map(|s| log.add(&s))?;
+                live[login] = entry;
+            }
             self.write(vault, log, &tombstone, rng)?;
             deleted.insert(tombstone.id, tombstone.updated_at);
             gone.push(early);
@@ -1752,6 +1814,33 @@ impl UnlockedVault {
         rng: &mut impl CryptoRng,
         merge: Option<&Merge>,
     ) -> Result<Reconciled> {
+        self.reconcile_with(vault, log, now, rng, merge, false)
+    }
+
+    /// [`Self::reconcile`] for a vault whose entries are copies of
+    /// another's (the decoy vault, as the real one writes it): the newest
+    /// copy of an entry wins whole. Merged like edits, a password that the
+    /// real vault replaced would go into the copy's history. The app's own
+    /// records merge as ever.
+    pub fn reconcile_copies(
+        &self,
+        vault: &VaultPublic,
+        log: &mut VaultLog,
+        now: u64,
+        rng: &mut impl CryptoRng,
+    ) -> Result<Reconciled> {
+        self.reconcile_with(vault, log, now, rng, None, true)
+    }
+
+    fn reconcile_with(
+        &self,
+        vault: &VaultPublic,
+        log: &mut VaultLog,
+        now: u64,
+        rng: &mut impl CryptoRng,
+        merge: Option<&Merge>,
+        copies: bool,
+    ) -> Result<Reconciled> {
         log.mend(vault);
         let Scan {
             mut winners,
@@ -1780,7 +1869,7 @@ impl UnlockedVault {
         // (crate::merge): an edit on one device and another's edit of
         // another field both stay.
         for (id, others) in &rivals {
-            if merge.is_some_and(|m| m.id == id) {
+            if merge.is_some_and(|m| m.id == id) || (copies && !crate::merge::is_app_record(id)) {
                 continue;
             }
             let Some(newest) = winners.get_mut(id) else {
@@ -1859,6 +1948,14 @@ impl UnlockedVault {
                 }
             }
         }
+        // Unless a released version, which reads the logins of a shared host
+        // as one site's, may have deleted it for another of them (it folds
+        // or joins the two): then nobody deleted it, and the Edit can be all
+        // that is left of its password.
+        let one_site: BTreeSet<(String, String)> = live.iter().filter_map(released_key).collect();
+        deletions.retain(|(host, user), _| {
+            released_site(host).is_none_or(|s| !one_site.contains(&(s, user.clone())))
+        });
         // The live entries by login and by id, kept with `live` as saves are
         // taken in: a locked device can leave any number of saves.
         let mut by_login: BTreeMap<(String, String), Vec<usize>> = BTreeMap::new();
@@ -2054,7 +2151,7 @@ impl UnlockedVault {
                 *e = self.write(vault, log, &entry, rng)?;
             }
         }
-        self.fold_early_logins(vault, log, &mut live, &mut out.deleted, now, rng)?;
+        self.fold_early_logins(vault, log, &mut live, &mut out.deleted, rng)?;
 
         // The same login added apart on two devices (an import on each
         // before they synced): one entry, the oldest, with the newest change
@@ -2090,7 +2187,14 @@ impl UnlockedVault {
                 updated_at: crate::merge::after(newest),
                 ..one
             };
-            let one = filled_in(one, &logins);
+            // Always the one a released version would keep ([`stays`]).
+            let keep = logins.iter().min_by(|a, b| stays(a).cmp(&stays(b)));
+            let keep = keep.expect("more than one");
+            let one = Entry {
+                id: keep.id.clone(),
+                created_at: keep.created_at,
+                ..filled_in(one, &logins)
+            };
             self.seal_exact(vault, &one, rng).map(|s| log.add(&s))?;
             for e in logins.iter().filter(|e| e.id != one.id) {
                 self.write(
@@ -2113,6 +2217,11 @@ impl UnlockedVault {
         }
         live.retain(|e| !gone.contains(&e.id));
         live.extend(kept);
+        // A waiting save names only entries that are still there.
+        let there: BTreeSet<&str> = live.iter().map(|e| e.id.as_str()).collect();
+        for p in &mut out.pending {
+            p.matches.retain(|id| there.contains(id.as_str()));
+        }
 
         let drop: Vec<String> = drop.into_iter().collect();
         log.retire_all(vault, self, &drop, rng)?;

@@ -26,6 +26,7 @@
 //   VultiHarness --rename       setup and the rename tests only
 //   VultiHarness --add-device   setup and Add device ending unlocked only
 //   VultiHarness --key-change   a key change cut short: the previous share, its unlocks, and rejoining with Add device
+//   VultiHarness --signing-root a key change with an app from before the signing root: every device that would lose it asks
 //   VultiHarness --backup       backup and export only
 //   VultiHarness --long-list    the long-list tests only
 //   VultiHarness --import       setup and the password-import tests only
@@ -46,6 +47,8 @@
 //   VultiHarness --agent    setup and the agent password-rotation tests only
 //   VultiHarness --mcp-helper <path to vulti-mcp>   also test the agents'
 //                           MCP relay end to end through the real helper
+//   VultiHarness --helpers <vulti-mcp> <vulti-native-host>   the helpers'
+//                           ids, size limits and update in a burst only
 //
 // The parts run in order on the shared devices below, each starting from
 // the state the one before left; EmergencyTest and TwoDeviceTest make their
@@ -67,6 +70,15 @@ Words.use(ProcessInfo.processInfo.environment["VULTI_LANG"] ?? "en",
 if CommandLine.arguments.contains("--identity") {
     IdentityTest.run()
     RenamedAppTest.run()
+    print("all checks passed")
+    exit(0)
+}
+
+// `--helpers <vulti-mcp> <vulti-native-host>` (Debug builds): the helpers against an app played here.
+if let i = CommandLine.arguments.firstIndex(of: "--helpers"), i + 2 < CommandLine.arguments.count {
+    try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+    try await HelpersTest.run(mcp: CommandLine.arguments[i + 1], host: CommandLine.arguments[i + 2], dir: tmp)
+    try? FileManager.default.removeItem(at: tmp)
     print("all checks passed")
     exit(0)
 }
@@ -230,6 +242,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--unlock-hangs") {
 // --two-device, --long-list, --list, --import, --share, --two-owners, --auto, --locked-drop, --files, --tailcat, --codes, --login-asks: those sections alone.
 if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.contains("--one-device")
     || CommandLine.arguments.contains("--emergency") || CommandLine.arguments.contains("--key-change")
+    || CommandLine.arguments.contains("--signing-root")
     || CommandLine.arguments.contains("--long-list")
     || CommandLine.arguments.contains("--list") || CommandLine.arguments.contains("--import")
     || CommandLine.arguments.contains("--share") || CommandLine.arguments.contains("--two-owners") || CommandLine.arguments.contains("--auto")
@@ -268,6 +281,7 @@ if CommandLine.arguments.contains("--two-device") || CommandLine.arguments.conta
     if CommandLine.arguments.contains("--one-device") { try await OneDeviceTest.run() }
     if CommandLine.arguments.contains("--emergency") { try await EmergencyTest.run() }
     if CommandLine.arguments.contains("--key-change") { try await KeyChangeTest.run() }
+    if CommandLine.arguments.contains("--signing-root") { try await SigningRootTest.run() }
     if CommandLine.arguments.contains("--backup") {
         try await SetupTest.run()
         try await BackupTest.run(try await VaultsTest.second())
@@ -354,6 +368,7 @@ try await AutoSyncTest.run()
 try await AddDeviceTest.run()
 try await EmergencyTest.run()
 try await KeyChangeTest.run()
+try await SigningRootTest.run()
 try await TwoDeviceTest.run()
 try await OneDeviceTest.run()
 // Its own devices, over the network lab (offline).

@@ -370,6 +370,14 @@ enum AgentTest {
         c4 = await session.contents
         check(undo["retired"] as? Bool == true && c4.entries.first { $0.id == cleared["entry_id"] as? String }?.retiredAt != 0,
               "retire entry_id: an entry the agent made is retired")
+        let two = EntryList.new(site: "two.example", username: "me PIN 4471", password: "pw-two")
+        try await session.save(two)
+        w.answer = AgentChoice(ids: [weak.id, twofa.id, wallet.id, pwUser.id, two.id], minutes: 30)
+        _ = try await agent.requestAccess(reason: "Clean up")
+        let some = try await agent.moveSecret(loginId: two.id, type: "Secure note", from: "username", part: "PIN 4471", title: nil, retire: false)
+        let twoLeft = await session.contents.entries.first { $0.id == two.id }?.username
+        check(twoLeft == "me" && some["username_cleared"] as? Bool == false && some["notes_left"] as? Bool == false,
+              "move part of a username: the answer says some is left there, and that there are no notes")
         check(await failure { _ = try await agent.retireMade(entryId: pwUser.id) }?.hasPrefix("Only an entry you made") == true,
               "retire entry_id: refused for one it did not make")
         w.answer = AgentChoice(ids: [weak.id], minutes: 30)
@@ -472,6 +480,14 @@ enum AgentTest {
                              "params": ["protocolVersion": "2025-06-18", "capabilities": [:], "clientInfo": ["name": "t", "version": "1"]]])
         check(((ini?["result"] as? JSON)?["serverInfo"] as? JSON)?["name"] as? String == "vulti", "mcp: initialize")
         check(await rpc(["jsonrpc": "2.0", "method": "notifications/initialized"]) == nil, "mcp: a notification has no reply")
+        for id in ["-1e999", "123456789012345678901234567890", "0.1000", #""a\u0041""#, "[1]"] {
+            let back = await AgentMCP.handleFrame(Data(#"{"id":\#(id),"jsonrpc":"2.0","method":"ping"}"#.utf8), agent)
+            check(RawJSON.member("id", in: back) == Data(id.utf8) && RawJSON.member("result", in: back) == Data("{}".utf8),
+                  "mcp: the id \(id) goes back as it was sent")
+        }
+        let noId = await AgentMCP.handleFrame(Data(#"{"id":null,"method":"ping"}"#.utf8), agent)
+        let notJson = await AgentMCP.handleFrame(Data("{\"id\":1".utf8), agent)
+        check(noId.isEmpty && String(decoding: notJson, as: UTF8.self).contains("-32700"), "mcp: null is no id; text that is not JSON is a parse error")
         let tools = ((await rpc(["jsonrpc": "2.0", "id": 2, "method": "tools/list"]))?["result"] as? JSON)?["tools"] as? [JSON]
         check(tools?.count == 20 && tools?.allSatisfy { $0["inputSchema"] != nil } == true, "mcp: twenty tools, each with a schema")
         // SPEC.md 6.28: the site's 2FA path on an allowed login, then in its listing.
@@ -522,6 +538,9 @@ enum AgentTest {
         let blind = await call("n2", "vulti_note", ["login_id": weak.id, "replace": "new"])?["isError"] as? Bool == true
         let stale = await call("n3", "vulti_note", ["login_id": weak.id, "replace": "new", "was": notesBefore])?["isError"] as? Bool == true
         check(blind && stale, "mcp: replace needs the notes as they are")
+        let mixed = await call("n5", "vulti_note", ["login_id": weak.id, "add": 5, "replace": "gone", "was": noted?.notes ?? ""])
+        let unchanged = await session.contents.entries.first { $0.id == weak.id }?.notes == noted?.notes
+        check(mixed?["isError"] as? Bool == true && unchanged, "mcp: an add that is no text is refused, and the notes stay")
         let replaced = await call("n4", "vulti_note", ["login_id": weak.id, "replace": notesBefore, "was": noted?.notes ?? ""])?["isError"] as? Bool == false
         let back = await session.contents.entries.first { $0.id == weak.id }?.notes
         check(replaced && back == notesBefore, "mcp: replace with the notes read")
@@ -632,9 +651,9 @@ enum AgentTest {
         let w = World()
         let agent = agent(w)
         let bridge = BrowserBridge(path: socket,
-                                   check: PeerCheck(executable: helper, identifier: "org.vulti.mcp", teamId: signingTeam(of: helper))) {
-            await AgentMCP.handle($0, agent)
-        }
+                                   check: PeerCheck(executable: helper, identifier: "org.vulti.mcp", teamId: signingTeam(of: helper)), frames: {
+            await AgentMCP.handleFrame($0, agent)
+        })
         try bridge.start()
         defer { bridge.stop() }
         let p = Process()
@@ -680,9 +699,9 @@ enum AgentTest {
         send(lines[0], wait: 1)
         bridge.stop()
         let again = BrowserBridge(path: socket,
-                                  check: PeerCheck(executable: helper, identifier: "org.vulti.mcp", teamId: signingTeam(of: helper))) {
-            await AgentMCP.handle($0, agent)
-        }
+                                  check: PeerCheck(executable: helper, identifier: "org.vulti.mcp", teamId: signingTeam(of: helper)), frames: {
+            await AgentMCP.handleFrame($0, agent)
+        })
         try again.start()
         defer { again.stop() }
         send(#"{"jsonrpc":"2.0","id":4,"method":"tools/list"}"#, wait: 2)

@@ -176,6 +176,8 @@ class Phone(val name: String, net: LocalNet) {
     /** Export emergency key, host: the codes it showed, by step. */
     val emergencyQrs = LinkedBlockingQueue<Pair<Int, String>>()
     @Volatile var unlockingWith: String? = null
+    /** "SSH keys for two devices will stop working": how often it was asked; it answers Continue. */
+    @Volatile var rootAsks = 0
     val engine: Engine
     @Volatile var vault: VaultSession? = null
     @Volatile var link: Link? = null
@@ -208,6 +210,7 @@ class Phone(val name: String, net: LocalNet) {
             override fun onSetupQr(step: Int, devices: Int, qr: String) { setupQrs.put(qr) }
             override fun onEmergencyQr(step: Int, qr: String) { emergencyQrs.put(step to qr) }
             override fun onUnlocking(peerName: String) { unlockingWith = peerName }
+            override fun onRootLossAsk(): Boolean { rootAsks++; self.answerRootLoss(true); return true }
         }, fast, quick = quick, deviceKey = { key.publicKey })
         self = engine
     }

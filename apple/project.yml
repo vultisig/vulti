@@ -536,6 +536,9 @@ targets:
     platform: macOS
     sources:
       - NativeHost
+      - Helpers
+      - path: Shared/Core/RawJSON.swift
+        group: Helpers
     settings:
       base:
         PRODUCT_NAME: vulti-native-host
@@ -552,6 +555,9 @@ targets:
     platform: macOS
     sources:
       - MCP
+      - Helpers
+      - path: Shared/Core/RawJSON.swift
+        group: Helpers
     settings:
       base:
         PRODUCT_NAME: vulti-mcp

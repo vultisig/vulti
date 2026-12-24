@@ -143,6 +143,25 @@ enum AgentMCP {
          "inputSchema": ["type": "object", "properties": properties, "required": required, "additionalProperties": false]]
     }
 
+    /// The reply frame for one frame; empty for a notification (no reply).
+    /// The id goes back as the client wrote it: it never becomes a number
+    /// here, which would round a long one and could not write one like 1e999.
+    static func handleFrame(_ body: Data, _ agent: AgentRotations) async -> Data {
+        var asked = body, id: Data?
+        body.withUnsafeBytes { raw in
+            guard let r = RawJSON.requestId(raw) else { return }
+            id = Data(raw[r])
+            asked = Data(raw[..<r.lowerBound]) + Data("true".utf8) + Data(raw[r.upperBound...])
+        }
+        guard let msg = try? Wire.parse(asked) else {
+            return Data(#"{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"parse error"}}"#.utf8)
+        }
+        guard let id, var reply = await handle(msg, agent) else { return Data() }
+        reply["id"] = nil
+        guard let rest = try? Wire.json(reply) else { return Data() }
+        return Data(#"{"id":"#.utf8) + id + Data(",".utf8) + rest.dropFirst()
+    }
+
     /// One JSON-RPC message; nil for a notification (no reply).
     static func handle(_ msg: JSON, _ agent: AgentRotations) async -> JSON? {
         let id = msg["id"]
@@ -266,6 +285,12 @@ enum AgentMCP {
             guard let s = args[key] as? String, !s.isEmpty else { throw AgentFailure("missing \(key)") }
             return s
         }
+        // Absent, or a string: anything else is refused, never read as absent.
+        func text(_ key: String) throws -> String? {
+            guard let v = args[key], !(v is NSNull) else { return nil }
+            guard let s = v as? String else { throw AgentFailure("\(key) is text.") }
+            return s
+        }
         switch name {
         case "vulti_request_access":
             let (logins, until) = try await agent.requestAccess(reason: try string("reason"))
@@ -302,8 +327,7 @@ enum AgentMCP {
         case "vulti_set_label":
             return try await agent.setLabel(loginId: try string("login_id"), label: args["label"] as? String ?? "")
         case "vulti_note":
-            return try await agent.note(loginId: try string("login_id"), add: args["add"] as? String,
-                                        replace: args["replace"] as? String, was: args["was"] as? String)
+            return try await agent.note(loginId: try string("login_id"), add: try text("add"), replace: try text("replace"), was: try text("was"))
         case "vulti_retire":
             if let e = args["entry_id"] as? String, !e.isEmpty { return try await agent.retireMade(entryId: e) }
             return try await agent.retire(loginId: try string("login_id"))

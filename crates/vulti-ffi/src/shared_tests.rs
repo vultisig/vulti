@@ -102,6 +102,52 @@ fn member(id: &str) -> SharedMember {
     }
 }
 
+/// The decoy shows what the real vault has now. A password the real one
+/// replaced is in no copy's history: not where it was replaced, not on a
+/// device that writes its own copy, not once the two decoys meet.
+#[test]
+fn a_decoy_copy_never_holds_a_replaced_password() {
+    // When each device writes the first copy, then the changed one.
+    for at in [[10, 10, 20, 20], [10, 12, 20, 23], [10, 11, 23, 20]] {
+        for sync_between in [false, true] {
+            let p = Pair::new();
+            let copy = |password: &str, updated_at| -> Vec<Entry> {
+                let e = vault::Entry {
+                    id: "e".into(),
+                    host: "news.example".into(),
+                    username: "reader".into(),
+                    password: password.into(),
+                    created_at: 5,
+                    updated_at,
+                    ..Default::default()
+                };
+                vec![e.into()]
+            };
+            let mirror = |log: &VaultLog, password: &str, now| {
+                p.unlocked
+                    .mirror(&p.vault, log, copy(password, now), now)
+                    .unwrap()
+            };
+            let history = |log: &VaultLog, now| {
+                let got = p.unlocked.reconcile(&p.vault, log, now).unwrap();
+                assert_eq!(got.entries[0].password, "second");
+                got.entries[0].password_history.len()
+            };
+            mirror(&p.a, "first", at[0]);
+            mirror(&p.b, "first", at[1]);
+            if sync_between {
+                p.sync(15);
+            }
+            assert!(mirror(&p.a, "second", at[2]));
+            assert!(mirror(&p.b, "second", at[3]));
+            assert_eq!((history(&p.a, 30), history(&p.b, 30)), (0, 0));
+            p.sync(40);
+            assert_eq!((history(&p.a, 50), history(&p.b, 50)), (0, 0));
+            assert!(!mirror(&p.a, "second", 60));
+        }
+    }
+}
+
 #[test]
 fn a_share_and_a_new_member_written_in_the_same_second_both_survive() {
     let p = Pair::new();

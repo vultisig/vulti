@@ -170,6 +170,7 @@ private fun Screens(state: UiState, a: DesktopActions) {
             is Screen.TakePhoto -> TakePhotoScreen(s, a)
             is Screen.ShowCode -> ShowCodeScreen(s, a, state.join)
             is Screen.ShareAsk -> ShareAskScreen(s.name, a)
+            is Screen.RootLossAsk -> RootLossAskScreen(a)
             is Screen.Busy -> BusyScreen(s, a, state.join)
             is Screen.Result -> ResultScreen(s, a, state.join)
             is Screen.Sharing -> SharingScreen(s, a)

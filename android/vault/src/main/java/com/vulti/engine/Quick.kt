@@ -643,12 +643,12 @@ class QuickTier(
      * the vault's public bytes, so no approval and no key; the quick store is
      * not touched. False when there is no main vault or nothing to save.
      */
-    fun saveForMain(site: String, username: String, password: String): Boolean {
+    fun saveForMain(site: String, username: String, password: String, loginUrl: String? = null): Boolean {
         val host = siteToHost(site) ?: return false
         if (password.isEmpty()) return false
         val main = vaults.mainVault() ?: return false
         val t = clockS().toULong()
-        val entry = Entry(newEntryId(), host, username, password, "", true, t, t, false)
+        val entry = Entry(newEntryId(), host, username, password, "", true, t, t, false, loginUrl = loginUrl)
         queue(main, Vault.fromBytes(main).sealEntry(entry), UnsyncedNote(host, username, "add", t), entry = entry)
         return true
     }

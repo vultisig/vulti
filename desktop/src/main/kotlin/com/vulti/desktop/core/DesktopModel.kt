@@ -896,7 +896,7 @@ class DesktopModel(
             is Screen.Home -> if (s.found != null || s.notFound != null || s.note != null) show(Screen.Home())
             // Scan on the key check: back to the check.
             is Screen.Scan -> if (s.forKey) { if (inKeyScreens) show(Screen.CheckKey(picture = checkingPicture)) else done() } else done()
-            is Screen.Busy, is Screen.ShowCode, is Screen.ShareAsk -> done()
+            is Screen.Busy, is Screen.ShowCode, is Screen.ShareAsk, is Screen.RootLossAsk -> done()
             Screen.VaultName, Screen.NoVault, is Screen.Result -> done()
             // From the check, back to the key. A two-device vault's key screens have no
             // Not now: they stay until the key is checked (or saved on the other device).
@@ -2123,6 +2123,7 @@ class DesktopModel(
         override fun onQr(qr: String) { askScan("unlock"); show(Screen.ShowCode(tr("Scan with your other device"), qr), id) }
         override fun onGuestConnected() = show(Screen.Busy(tr("Approve on your other device")), id)
         override fun onShareAsk(name: String) = show(Screen.ShareAsk(name), id)
+        override fun onRootLossAsk(): Boolean { onMain { if (id == flow) show(Screen.RootLossAsk(screen), id) }; return true }
         override fun onShareApproval() = shareApproval(id)
         override fun onJoin(progress: com.vulti.engine.JoinProgress) = showJoin(progress, id)
     }
@@ -2740,7 +2741,7 @@ class DesktopModel(
         io.execute {
             try {
                 // Save never uses the decoy vault: the login also waits for the main vault (no key needed).
-                if (alsoForMain) try { this.quick.saveForMain(host, username, password) } catch (e: Exception) {}
+                if (alsoForMain) try { this.quick.saveForMain(host, username, password, page) } catch (e: Exception) {}
                 val old = id?.let { v.entry(it) }
                 // Edit's Alternate sites as typed (SPEC.md 6.32); null keeps the login's own.
                 val saved = if (old != null) v.edit(old, host, username, password, notes, quick, totp, page, secondFactor, label ?: old.label,
@@ -3337,7 +3338,7 @@ class DesktopModel(
     private fun inFlow(): Boolean {
         if (syncing()) return true
         return when (val s = screen) {
-            is Screen.ShowCode, is Screen.ShareAsk, is Screen.Busy, Screen.SecondDevice -> true
+            is Screen.ShowCode, is Screen.ShareAsk, is Screen.RootLossAsk, is Screen.Busy, Screen.SecondDevice -> true
             is Screen.Sharing -> s.end == null
             else -> false
         }
@@ -3622,6 +3623,13 @@ class DesktopModel(
         val e = engine ?: return@onMain
         if (share) show(Screen.Busy())
         e.answerShare(share)
+    }
+
+    override fun answerRootLoss(go: Boolean) = onMain {
+        val s = screen as? Screen.RootLossAsk ?: return@onMain
+        val e = engine ?: return@onMain
+        show(if (go) s.before else Screen.Busy())
+        e.answerRootLoss(go)
     }
 
     // ------------------------------------------------- sharing: a member
@@ -4495,9 +4503,7 @@ class DesktopModel(
                         openKeyWindow()
                         val v = vault
                         if (v != null) {
-                            val old = v.contents.entries.firstOrNull {
-                                !it.deleted && it.file == null && it.item == null && it.username == before && loginHost(it.host) == site
-                            }
+                            val old = com.vulti.engine.browserLogins(v.contents.entries, site, before).firstOrNull()
                             if (old == null) Result.failure(BrowserFailure(tr("This login is no longer in the vault.")))
                             else {
                                 v.edit(old, moved ?: old.host, username, password, old.notes, old.quick, old.totp, old.loginUrl)
@@ -4508,7 +4514,7 @@ class DesktopModel(
                             Result.failure(BrowserFailure(tr("Unlock Vulti to change a login's site.")))
                         } else {
                             if (quick.isDirty) try { quick.rebuildIfApproved() } catch (e: Exception) { warn("quick rebuild", e) }
-                            val was = quick.lookup(site).firstOrNull { it.username == before }
+                            val was = quick.lookup(site).firstOrNull { it.passkey == null && it.username == before }
                             if (was == null) Result.failure(BrowserFailure(tr("This login is no longer saved for this site.")))
                             else {
                                 // The one "Save" check covers the whole Edit, the lookup and then the save
@@ -4636,9 +4642,11 @@ class DesktopModel(
          * check ("Save host"), as its Edit has. Unlocked, the login joins the
          * vault; locked, it is a locked Add. True: saved while locked.
          */
-        override fun save(host: String, username: String, password: String): Result<Boolean> {
+        override fun save(host: String, username: String, password: String, url: String): Result<Boolean> {
             if (!hasMain && vault == null) return Result.failure(BrowserFailure(tr("No vault")))
             val site = siteToHost(host)?.let { withoutWww(it) } ?: return Result.failure(BrowserFailure(tr("Not a site")))
+            // The page it was saved on is its login page, as on the Mac (SPEC.md 6.20): only what normalizeLoginUrl keeps.
+            val page = try { normalizeLoginUrl(url.ifEmpty { host }, site) } catch (e: Exception) { null }
             val wait = quick.waitSeconds()
             if (wait > 0) return Result.failure(BrowserFailure(tooManyTries(wait)))
             val answer = CompletableFuture<Result<Boolean>>()
@@ -4651,13 +4659,13 @@ class DesktopModel(
                         val v = vault
                         if (v != null) {
                             // Save never uses the decoy vault alone: the login also waits for the main vault.
-                            if (v.isDecoy) try { quick.saveForMain(site, username, password) } catch (e: Exception) {}
-                            v.add(site, username, password, "", true, null, null, null, "")
+                            if (v.isDecoy) try { quick.saveForMain(site, username, password, page) } catch (e: Exception) {}
+                            v.add(site, username, password, "", true, null, page, null, "")
                             Result.success(false)
                         } else {
                             // The one "Save" check covers the save: the quick tier counts it.
                             quick.approved()
-                            quick.saveLocked(site, username, password, null, "", null, toShared = !ownVault, loginUrl = null,
+                            quick.saveLocked(site, username, password, null, "", null, toShared = !ownVault, loginUrl = page,
                                 keepsPassword = false, changes = emptyList())
                             io.execute { checkReminder() }
                             Result.success(true)
@@ -4687,11 +4695,7 @@ class DesktopModel(
             val wait = quick.waitSeconds()
             if (wait > 0) return Result.failure(BrowserFailure(tooManyTries(wait)))
             val none = BrowserFailure(tr("No login for {0} in Vulti. Add it first, then save its 2FA code.", site))
-            // A password login, not a passkey (it often has the same username) or a retired one.
-            fun logins(v: VaultSession) = v.contents.entries.filter {
-                !it.deleted && it.file == null && it.item == null && it.passkey == null && it.retiredAt == 0uL &&
-                    loginHost(it.host) == site && (username.isEmpty() || it.username == username)
-            }
+            fun logins(v: VaultSession) = com.vulti.engine.browserLogins(v.contents.entries, site, username.ifEmpty { null })
             vault?.let { v ->
                 val found = logins(v)
                 if (found.isEmpty()) return Result.failure(none)
@@ -4828,8 +4832,7 @@ class DesktopModel(
     internal fun wholeCodes(found: List<Credential>, site: String, entries: List<Entry>): List<Credential> = found.map { c ->
         val t = c.totp
         if (t == null || t.piece.toInt() == 0 || t.fixed) return@map c
-        val own = c.home.ifEmpty { site }
-        val whole = entries.firstOrNull { !it.deleted && it.retiredAt == 0uL && it.username == c.username && it.totp != null && loginHost(it.host) == own }?.totp
+        val whole = com.vulti.engine.browserLogins(entries, c.home.ifEmpty { site }, c.username).firstNotNullOfOrNull { it.totp }
         if (whole == null || whole.piece.toInt() != 0 || whole.secret.isEmpty()) c else c.copy(totp = whole)
     }
 

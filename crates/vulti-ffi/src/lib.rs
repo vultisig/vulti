@@ -3032,7 +3032,7 @@ impl UnlockedVault {
             // vault) is not a copy of anything and is left alone.
             let mut have = self
                 .0
-                .reconcile(&vault.0, &mut log, now, &mut OsRng)?
+                .reconcile_copies(&vault.0, &mut log, now, &mut OsRng)?
                 .entries;
             // Activity records are kept by `keep_decoy_activity`, not here.
             have.retain(|e| {
@@ -3128,7 +3128,8 @@ impl UnlockedVault {
             changed = true;
         }
         if changed {
-            self.0.reconcile(&vault.0, &mut log, now + 4, &mut OsRng)?;
+            self.0
+                .reconcile_copies(&vault.0, &mut log, now + 4, &mut OsRng)?;
         }
         Ok(changed)
     }

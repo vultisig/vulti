@@ -132,6 +132,8 @@ sealed class Screen {
     data class ShareAsk(val name: String) : Screen()
     /** Unlock, guest: the host's key changed: "<name> will refresh its key", Continue / Cancel. */
     data class RefreshAsk(val name: String) : Screen()
+    /** A key change that would lose the signing root ([EngineListener.onRootLossAsk]): Continue (back to [before]) / Cancel. */
+    data class RootLossAsk(val before: Screen) : Screen()
     /** Denied or failed: a cross with one line, and "Done". */
     data class Result(val ok: Boolean, val line: String, val hint: String? = null) : Screen()
     /** Share guest: the picture of taking in shared logins, while it runs and at its end ([line] then). */
@@ -315,7 +317,7 @@ sealed class Screen {
  * <name>?" name no vault and hold no login.
  */
 fun mayBeCaptured(s: Screen): Boolean = when (s) {
-    Screen.Scan, is Screen.ShareCode, is Screen.ShareAsk, is Screen.RefreshAsk, is Screen.Sharing, is Screen.HelpPage,
+    Screen.Scan, is Screen.ShareCode, is Screen.ShareAsk, is Screen.RefreshAsk, is Screen.RootLossAsk, is Screen.Sharing, is Screen.HelpPage,
     Screen.AddDeviceChoice, is Screen.AddWatch, Screen.SpareKey, Screen.KeepBackup, is Screen.RestoreOffer,
     Screen.SecondDevice, is Screen.PictureMadeOn, is Screen.NoPictureHere -> true
     // A hint may name a vault.
@@ -777,6 +779,7 @@ class Controller private constructor(context: Context) {
             s is Screen.Busy && s.done && !(old is Screen.Busy && old.done) -> Feel.CONFIRM
             s is Screen.ShareAsk && old !is Screen.ShareAsk -> Feel.ATTENTION
             s is Screen.RefreshAsk && old !is Screen.RefreshAsk -> Feel.ATTENTION
+            s is Screen.RootLossAsk && old !is Screen.RootLossAsk -> Feel.ATTENTION
             s is Screen.MemberAsk && (old as? Screen.MemberAsk)?.ask?.id != s.ask.id -> Feel.ATTENTION
             s is Screen.LoginAsk && (old as? Screen.LoginAsk)?.ask?.id != s.ask.id -> Feel.ATTENTION
             s is Screen.CodeAsk -> {
@@ -885,7 +888,7 @@ class Controller private constructor(context: Context) {
             Screen.Scan -> if (checking) show(Screen.CheckKey()) else cancel()
             // Making or checking a two-device vault's key (nothing running): it stays.
             is Screen.Busy -> if (running || !checking) cancel()
-            is Screen.ShowCode, is Screen.ShareCode, is Screen.ShareAsk, is Screen.RefreshAsk -> cancel()
+            is Screen.ShowCode, is Screen.ShareCode, is Screen.ShareAsk, is Screen.RefreshAsk, is Screen.RootLossAsk -> cancel()
             // A two-device vault's key screens have no Not now: back stays until the key is checked.
             Screen.SaveKey, is Screen.EmergencyKeyCode, is Screen.KeyPicture, is Screen.PictureMadeOn ->
                 if (watchSpare != null && alone == null) show(Screen.SpareKey) else if (keyCheck == null) home()
@@ -924,6 +927,7 @@ class Controller private constructor(context: Context) {
         override fun onFinding(device: String) = show(Screen.Busy(if (device == "device") tr("Finding device") else tr("Finding {0}", shownDevice(device))))
         override fun onUnlocking(peerName: String) = show(Screen.Busy(tr("Unlocking with {0}", shownDevice(peerName))))
         override fun onRefreshAsk(name: String) = show(Screen.RefreshAsk(shownDevice(name)))
+        override fun onRootLossAsk(): Boolean { onMain { show(Screen.RootLossAsk(screen)) }; return true }
         override fun onAddingCosigner(hostName: String) = show(Screen.Busy(tr("Adding a co-signer"), tr("Now answer on the co-signer")))
         override fun onRenaming(newName: String) {
             // Like setup, a rename waits for the other phone: it keeps running in the background.
@@ -1140,6 +1144,14 @@ class Controller private constructor(context: Context) {
         val e = engine ?: return
         show(Screen.Busy(if (yes) tr("Unlocking") else null))
         e.answerRefresh(yes)
+    }
+
+    /** Continue / Cancel on [Screen.RootLossAsk]. */
+    fun answerRootLoss(go: Boolean) {
+        val s = screen as? Screen.RootLossAsk ?: return
+        val e = engine ?: return
+        show(if (go) s.before else Screen.Busy())
+        e.answerRootLoss(go)
     }
 
     /**
@@ -2440,7 +2452,7 @@ class Controller private constructor(context: Context) {
     private fun inFlow(): Boolean {
         if (running || hostingShare || syncing()) return true
         val s = screen
-        return s is Screen.Busy || s is Screen.ShowCode || s is Screen.ShareCode || s is Screen.ShareAsk || s is Screen.RefreshAsk ||
+        return s is Screen.Busy || s is Screen.ShowCode || s is Screen.ShareCode || s is Screen.ShareAsk || s is Screen.RefreshAsk || s is Screen.RootLossAsk ||
             (s is Screen.Sharing && s.end == com.vulti.app.ui.ShareEnd.RUNNING) ||
             s == Screen.SecondDevice || s is Screen.AddWatch || s == Screen.SpareKey
     }

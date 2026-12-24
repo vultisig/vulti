@@ -597,8 +597,8 @@ actor AgentRotations {
             try await s.save(e)
         }
         return ["entry_id": note.id, "title": noteTitle, "type": type, "moved_characters": moved.count,
-                "notes_left": from == "notes" ? !e.notes.isEmpty : true, "retired": e.retiredAt != 0,
-                "username_cleared": from == "username" && !retire]
+                "notes_left": !e.notes.isEmpty, "retired": e.retiredAt != 0,
+                "username_cleared": from == "username" && !retire && e.username.isEmpty]
     }
 
     /// `notes` without `moved`, and without the blank lines it leaves.

@@ -201,6 +201,7 @@ object Fixtures {
         "18-code-add-device" to UiState(screen = Screen.ShowCode("Now scan with the new device", "VULTI1:EXAMPLE-ONLY-ADD")),
         "19-code-share" to unlocked(screen = Screen.ShowCode("Scan with their device", "VULTI1:EXAMPLE-ONLY-SHARE", "Only the first time. After that it updates on its own while both have Vulti open", copyable = true)),
         "20-share-ask" to unlocked(screen = Screen.ShareAsk("Kim's phone (example)")),
+        "20-root-loss-ask" to UiState(screen = Screen.RootLossAsk(Screen.Busy("Making an emergency key"))),
         "21-busy" to UiState(screen = Screen.Busy("Finding Example-Phone")),
         "22-busy-paired" to UiState(screen = Screen.Busy("Paired", "Now scan with your third device", done = true)),
         "23-result-ok" to UiState(screen = Screen.Result(true, "Device added", "Your lost device can no longer unlock the vault")),
@@ -417,6 +418,7 @@ class FakeActions(initial: UiState) : DesktopActions {
     override fun showShareCode() = note("showShareCode")
     override fun showLinkCode() = note("showLinkCode")
     override fun answerShare(share: Boolean) = note("answerShare:$share")
+    override fun answerRootLoss(go: Boolean) = note("answerRootLoss:$go")
     override fun generatePassword() = "Example-Fake-Password-42!"
     override fun setGenStyle(style: GenStyle) { note("setGenStyle:${style.words}"); state = state.copy(genStyle = style) }
     override fun receiveOtpauth(uri: String) = note("receiveOtpauth")

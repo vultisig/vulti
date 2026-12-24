@@ -482,8 +482,8 @@ class AgentRotations(
         }
         if (retire && login.retiredAt == 0uL) s.setRetired(login, true)
         return mapOf("entry_id" to made.id, "title" to noteTitle, "type" to type, "moved_characters" to moved.length,
-            "notes_left" to (if (from == "notes") login.notes.isNotEmpty() else true), "retired" to (retire || login.retiredAt != 0uL),
-            "username_cleared" to (from == "username" && !retire))
+            "notes_left" to login.notes.isNotEmpty(), "retired" to (retire || login.retiredAt != 0uL),
+            "username_cleared" to (from == "username" && !retire && login.username.isEmpty()))
     }
 
     private fun notesWithout(notes: String, moved: String): String {
