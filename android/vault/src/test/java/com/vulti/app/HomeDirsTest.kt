@@ -208,6 +208,21 @@ class HomeDirsTest {
         assertNull(again.open(0).loadMain())
     }
 
+    /** Either app calls `level` at every unlock, the decoy's too: a "Remove this vault" that outlived one would say it was the decoy. */
+    @Test fun anyUnlockClearsTheNeverOpenedMark() {
+        flat()
+        val h = HomeDirs(root)
+        h.moveIn()
+        val files = h.open(1)
+        files.createSlots(mapOf("aa" to byteArrayOf(1)))
+        files.setUnopened(true)
+        assertTrue("a (+) join marks it", files.unopened())
+        val key = object : uniffi.vulti_ffi.DeviceKeyProvider { override fun ecdh(peerPublicKey: ByteArray) = ByteArray(32) }
+        com.vulti.engine.Vaults(files, key, 1).level()
+        assertFalse(files.unopened())
+        assertFalse(File(root, "homes/1/unopened").exists())
+    }
+
     /** Neither the mark nor the note can be written (as on a full disk): the vault goes all the same, and what stays is told. */
     @Test fun aRemovalThatCannotBeNotedStillRemoves() {
         flat()

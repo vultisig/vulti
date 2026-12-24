@@ -2249,9 +2249,6 @@ final class AppModel: ObservableObject {
         if outcome == nil { server?.stop() }
         server = nil
         device = d
-        // Opened here: "Remove this vault" is no longer offered (`homes/<n>/unopened`).
-        // (By its decoy too: a button that outlived an unlock would say that what was opened was the decoy.)
-        store.clearUnopened()
         // A bot's change grant answers its code asks from the vault while it is open.
         LoginAsks.shared.useVault { [weak d] in
             guard let d, !d.isLocked else { return nil }

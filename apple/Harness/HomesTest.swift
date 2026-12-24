@@ -471,6 +471,25 @@ enum HomesTest {
         lone.store.markUnopened()
         check(!lone.store.isUnopened, "[P4-2] a home (+) did not make is never marked unopened")
 
+        // Its decoy opened, and nothing else: the mark goes too, or the button still there would say it was the decoy.
+        let (aD, gD) = try roots("decoy-opened")
+        let hD = open(aD, gD)
+        try hD.front.store.save(iota)
+        let newD = try hD.addNew()
+        newD.store.markUnopened()
+        let markedD = newD.store.isUnopened
+        let ctxD = Wire.random(16)
+        let setupD = try [UInt8(1), 2, 3].map { try SetupSession(deviceId: $0, context: ctxD) }
+        let shareD = try setupD[0].finalize(dealings: try setupD.map { try $0.dealing() }, sharesForMe: Dictionary(uniqueKeysWithValues:
+            try zip([UInt8(1), 2, 3], setupD).map { ($0.0, try $0.1.shareFor(recipient: 1)) }))
+        let madeD = try createVaultUnlocked(share: shareD)
+        let storedD = StoredVault(name: "not the name", slot: iota.slot, deviceId: 1, roster: iota.roster, vault: madeD.vault,
+                                  share: shareD, log: VaultLog(), isDecoy: true)
+        let openD = try await UnlockedDevice.start(stored: storedD, unlocked: madeD.unlocked, store: newD.store, outcome: nil,
+                                                   quick: nil, grant: nil, onState: { _ in })
+        check(markedD && storedD.isDecoy && !newD.store.isUnopened, "[P4-2] unlocking its decoy clears the never-opened mark as the vault does")
+        openD.lock()
+
         // [P4-6] Delete vault where the folder at the App Group root can be neither marked nor emptied.
         let (a2, g2) = try roots("unmarked")
         let h2 = open(a2, g2)

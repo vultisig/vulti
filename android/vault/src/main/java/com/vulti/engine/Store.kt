@@ -1271,8 +1271,8 @@ class MemberBlobs(private val files: DeviceStore) {
 class Vaults(private val files: DeviceStore, private val key: DeviceKeyProvider,
              /** The home these files are (APP-PROTOCOL.md "Homes"): 0 or 1. What automatic sync and the app's sheets name. */
              val home: Int = 0) {
-    /** Every unlock, real or decoy, leaves the same trace in the files. */
-    fun level() = files.level()
+    /** Every unlock, real or decoy, leaves the same trace in the files: the never-opened mark goes with either ([opened]). */
+    fun level() { opened(); files.level() }
 
     /** The blobs of every vault on this device. */
     val blobs = BlobStore(files)

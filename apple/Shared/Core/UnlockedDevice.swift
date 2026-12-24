@@ -103,6 +103,9 @@ final class UnlockedDevice: @unchecked Sendable {
         // Tailcat addresses learned while locked join the slot first.
         let clock = Log.Clock("unlock start")
         store?.takeLockedTailcats(stored)
+        // Opened here: "Remove this vault" is no longer offered (`homes/<n>/unopened`). By its decoy
+        // too: a button that outlived an unlock would say that what was opened was the decoy.
+        store?.clearUnopened()
         let session = try VaultSession.open(stored: stored, unlocked: unlocked, store: store,
                                             reconcileNow: outcome == nil)
         clock.lap("vault opened")

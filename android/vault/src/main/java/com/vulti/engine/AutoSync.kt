@@ -4356,6 +4356,7 @@ class AutoSync(
     fun codeShown(host: String, username: String, home: Int? = null) =
         (if (home == null) inFront else sync().firstOrNull { it.home == home })?.codeShown(host, username) ?: Unit
     fun askCode(host: String, username: String, agent: String = ""): String? = inFront?.askCode(host, username, agent)
+    internal fun askCode(host: String, username: String, agent: String, id: String): String? = inFront?.askCode(host, username, agent, id)
     fun askLogins(ids: List<String>, purpose: String, reason: String, agent: String = ""): String? = inFront?.askLogins(ids, purpose, reason, agent)
     fun notePendingChange(loginId: String, cred: Credential): Boolean = inFront?.notePendingChange(loginId, cred) ?: false
     fun pendingChange(loginId: String): Credential? = inFront?.pendingChange(loginId)

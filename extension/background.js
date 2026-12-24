@@ -201,7 +201,7 @@ const BADGE = { gold: "#7d581d", teal: "#206967", blue: "#2a5fa5", violet: "#753
 async function showPendingBadge(tabId) {
   chrome.action.setBadgeText({ tabId, text: "+" }).catch(() => {});
   const front = vaultsOf(await native({ type: "status" }).catch(() => null)).find((v) => v.active);
-  chrome.action.setBadgeBackgroundColor({ tabId, color: BADGE[front?.colour] || BADGE.gold }).catch(() => {});
+  chrome.action.setBadgeBackgroundColor({ tabId, color: BADGE[front?.colour] || BADGE.gold })?.catch(() => {});
 }
 
 async function clearPending(tabId) {
