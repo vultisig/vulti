@@ -888,6 +888,30 @@ class DesktopLoopbackTest : LoopbackHarness() {
         lockBoth(d, a)
     }
 
+    /** A picture with two QR codes (the authenticator app's own link beside the setup code): the setup code is found. */
+    @Test fun saves2faCodeFromAPictureWithTwoQrCodes() {
+        val link = "otpauth://totp/Shop:me?secret=JBSWY3DPEHPK3PXP&issuer=Shop"
+        fun qr(text: String): java.awt.image.BufferedImage {
+            val m = com.google.zxing.qrcode.QRCodeWriter().encode(text, com.google.zxing.BarcodeFormat.QR_CODE, 260, 260)
+            return java.awt.image.BufferedImage(260, 260, java.awt.image.BufferedImage.TYPE_INT_RGB).also { i ->
+                for (y in 0 until 260) for (x in 0 until 260) i.setRGB(x, y, if (m.get(x, y)) 0 else 0xffffff)
+            }
+        }
+        fun picture(vararg texts: String): ByteArray {
+            val all = java.awt.image.BufferedImage(300 * texts.size + 40, 340, java.awt.image.BufferedImage.TYPE_INT_RGB)
+            val g = all.createGraphics()
+            g.color = java.awt.Color.WHITE; g.fillRect(0, 0, all.width, all.height)
+            texts.forEachIndexed { i, t -> g.drawImage(qr(t), 40 + 300 * i, 40, null) }
+            g.dispose()
+            return java.io.ByteArrayOutputStream().also { javax.imageio.ImageIO.write(all, "png", it) }.toByteArray()
+        }
+        val app = "https://apps.example/authenticator"
+        assertEquals("me", SetupCode.find(listOf(picture(link)), "", "shop.example")?.account)
+        assertEquals("me", SetupCode.find(listOf(picture(app, link)), "", "shop.example")?.account, "beside another code")
+        assertEquals("me", SetupCode.find(listOf(picture(link, app)), "", "shop.example")?.account, "on either side")
+        assertNull(SetupCode.find(listOf(picture(app)), "", "shop.example"))
+    }
+
     @Test fun lockedSave2faCodeAddsOnlyTheCode() {
         val (d, a, _) = newVault()
         d.model.saveEntry(null, "site.com", "old", "p0", "old notes", true, null)

@@ -41,6 +41,16 @@ object QrCodes {
         return QrMatrix(n, BooleanArray(n * n) { m.get(it % n, it / n) })
     }
 
+    /** The text of every QR code in [image]: the one [decode] reads, then the others beside it. */
+    fun decodeAll(image: BufferedImage): List<String> {
+        val px = image.getRGB(0, 0, image.width, image.height, null, 0, image.width)
+        val bitmap = BinaryBitmap(HybridBinarizer(RGBLuminanceSource(image.width, image.height, px)))
+        val all = try {
+            com.google.zxing.multi.qrcode.QRCodeMultiReader().decodeMultiple(bitmap, mapOf(DecodeHintType.TRY_HARDER to true)).map { it.text }
+        } catch (e: com.google.zxing.ReaderException) { emptyList() }
+        return (listOfNotNull(decode(image)) + all).distinct()
+    }
+
     /** The text of the QR code in [image], or null when it holds none that reads. */
     fun decode(image: BufferedImage): String? {
         val w = image.width

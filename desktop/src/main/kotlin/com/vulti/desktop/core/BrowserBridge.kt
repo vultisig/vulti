@@ -143,10 +143,11 @@ object SetupCode {
         val t = text.trim()
         if (t.isNotEmpty()) return parse(t, host)
         for (image in images) {
+            // Every code in the picture: the setup code often stands beside a link to an authenticator app.
             val read = try {
-                javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(image))?.let { QrCodes.decode(it) }
+                javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(image))?.let { QrCodes.decodeAll(it) }
             } catch (e: Exception) { null } ?: continue
-            if (read.lowercase().startsWith("otpauth://")) runCatching { parseOtpauth(read) }.getOrNull()?.let { return it }
+            for (s in read) if (s.lowercase().startsWith("otpauth://")) runCatching { parseOtpauth(s) }.getOrNull()?.let { return it }
         }
         return null
     }
