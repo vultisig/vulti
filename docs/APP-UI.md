@@ -1211,8 +1211,8 @@ the ones to change before it asks for any password. The decoy vault shows the sa
   Breached "Seen N times in leaked password lists"); tap it for the detail. Every row except under No
   one-time code has **Change password on site**.
 - **What counts**: reused: the same password on another login; weak:
-  guessing it takes under seven hours if the site's list leaks and the site
-  stored it properly (the least that passes: two capitalised words, a digit
+  guessing it, starting from the login's site and username, takes under
+  seven hours if the site's list leaks and the site stored it properly (the least that passes: two capitalised words, a digit
   and a special character); old: the login unchanged for over a year; no
   one-time code: the login has none; breached: the breach check found it.
 - **The detail** of a login: a small block under the password (and code)

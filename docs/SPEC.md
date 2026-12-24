@@ -1523,11 +1523,18 @@ computes it the same way on what it holds.
 **Weak.** Guessing it, if a site's password list leaks, takes under seven hours
 where the site stored it properly (10^5 guesses a second, the generator's
 own measure, `genpass.rs` and docs/APP-UI.md "Generate password"). A password in the generator's shape is
-measured exactly as the generator measures it (default: about 11 years;
-three bare words: about 12 hours; neither is weak). Any other password is
+measured as the generator measures it (default: about 11 years;
+three bare words: about 12 hours; neither is weak), or as below if that is
+less: the shape does not show that the words were drawn, and one repeated
+(`AppleAppleApple`) was not. That distinct words were chosen, not drawn,
+cannot be told. Any other password is
 measured by the cheapest way to build it from what attackers try first:
-BIP-39 and common-password words (capitalised or with digits for letters),
-years, runs, sequences and keyboard rows, then single characters. Only its
+the login's own site and username; BIP-39 words and common passwords and
+names (`words/common.txt`), capitalised, with digits for letters, or
+backwards; years and dates; runs, sequences and walks over a US, German or
+French keyboard; what came before, again; then single characters. The site
+and username are the login's own, so one password on two sites can be weak
+on one of them. Only its
 first 256 characters are measured, so that a login someone shares cannot
 hold up the report with a very long one. The
 bar is set by the least that should pass: two capitalised words, a digit and
