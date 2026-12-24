@@ -2515,7 +2515,9 @@ secret store is a per-user file other programs could write.
 its connections to the app; when it reaches the app again (a relaunch, an
 update and the helper's exec), it follows the reply to the first message
 other than `initialize` with `notifications/tools/list_changed`, and the
-client reads the list again. The call cut off by the relaunch fails with
+client reads the list again. On an exec the Mac helper hands the new one
+every line it has read and not answered, in order, through a socket only
+that process holds: never in the environment or a file. The call cut off by the relaunch fails with
 "The Vulti app closed"; the agent calls it again.
 
 **Listing.** A vault can hold hundreds of logins, too many for an agent's

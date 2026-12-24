@@ -16,7 +16,9 @@
 // running; the app then refuses it (its code no longer matches the file on
 // disk). So when the app refuses or closes on a helper whose file has
 // changed, the helper execs the new file in its place, keeping stdin and
-// stdout, and hands it the line it could not send.
+// stdout, and hands it every line it has read and not answered, through a
+// socket only the two hold: not the environment, which the user's other
+// programs can read (`ps e`), and not a file.
 //
 // The app may have new tools after an update or a relaunch, and a client
 // reads the list once. So when the helper reaches the app again (a second
@@ -43,7 +45,7 @@ final class Lines {
     private let bytes = Bytes(maxFrame + 2 + chunk)
     /// Read and not answered: `start..<end`; the line in hand ends at `next`.
     private var start = 0, end = 0, next = 0
-    /// Where to read, in turn.
+    /// Where to read, in turn: what the helper before an exec had read, then stdin.
     private var from: [Int32]
 
     init(_ from: [Int32]) { self.from = from }
@@ -130,6 +132,26 @@ final class Lines {
     private func idOf(_ text: UnsafeRawBufferPointer) -> Data? {
         RawJSON.requestId(text, cut: true).map { Data(text[$0]) }
     }
+
+    /// What is read and not answered, the line in hand first, in a socket
+    /// for the program this process execs: held by the kernel, reachable by
+    /// this process only, and at its end once it is read. nil: not possible.
+    func handOver() -> Int32? {
+        // What an earlier helper handed over and is not read yet goes on too; it fits, as it did there.
+        while from.first != STDIN_FILENO, from.first != nil, end < bytes.capacity, more() {}
+        guard from.first == nil || from.first == STDIN_FILENO else { return nil }
+        var pair: [Int32] = [-1, -1]
+        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0 else { return nil }
+        defer { close(pair[1]) }
+        var room = Int32(bytes.capacity + 1024)
+        let size = socklen_t(MemoryLayout<Int32>.size)
+        setsockopt(pair[0], SOL_SOCKET, SO_RCVBUF, &room, size)
+        setsockopt(pair[1], SOL_SOCKET, SO_SNDBUF, &room, size)
+        // Never waits: nobody reads the other end before the exec.
+        _ = fcntl(pair[1], F_SETFL, O_NONBLOCK)
+        guard writeAll(pair[1], bytes.base + start, end - start) else { close(pair[0]); return nil }
+        return pair[0]
+    }
 }
 
 /// The helper's file as it was when this process started: an update replaces it.
@@ -140,24 +162,60 @@ func fileStamp(_ path: String) -> (ino_t, Int)? {
 }
 let selfPath = Bundle.main.executablePath ?? CommandLine.arguments[0]
 let startStamp = fileStamp(selfPath)
-let pendingKey = "VULTI_MCP_PENDING"
+/// Set across an exec: the descriptor with the lines read and not answered (only its number).
+let handoverKey = "VULTI_MCP_HANDOVER"
 /// Set across an exec: the client had a session with the app before.
 let seenKey = "VULTI_MCP_SEEN"
+/// A helper of 0.1.12 and before hands over its one line in this variable.
+let pendingKey = "VULTI_MCP_PENDING"
 
 /// When the helper's file was replaced, runs the new one in this process
-/// with `line` to send first; returns only if that is not possible.
-func execUpdated(sending line: UnsafeRawBufferPointer) {
-    guard let start = startStamp, let now = fileStamp(selfPath), now != start else { return }
-    setenv(pendingKey, String(decoding: line, as: UTF8.self), 1)
+/// with every line not answered yet, the one in hand first; returns only if
+/// that is not possible.
+func execUpdated() {
+    guard let start = startStamp, let now = fileStamp(selfPath), now != start, let fd = lines.handOver() else { return }
+    setenv(handoverKey, "\(fd)", 1)
     setenv(seenKey, "1", 1)
     let argv: [UnsafeMutablePointer<CChar>?] = CommandLine.arguments.map { strdup($0) } + [nil]
     execv(selfPath, argv)
-    unsetenv(pendingKey)
+    unsetenv(handoverKey)
+    unsetenv(seenKey)
+    close(fd)
+}
+
+/// Where the lines come from: what the helper before an exec had read, then the client.
+func sources() -> [Int32] {
+    var from: [Int32] = []
+    if let v = getenv(handoverKey) {
+        if let fd = Int32(String(cString: v)), fd > STDERR_FILENO, fcntl(fd, F_GETFD) >= 0 {
+            _ = fcntl(fd, F_SETFD, FD_CLOEXEC)
+            from.append(fd)
+        }
+        unsetenv(handoverKey)
+    }
+    if let v = getenv(pendingKey) {
+        let n = strlen(v)
+        var pair: [Int32] = [-1, -1]
+        if n <= maxFrame, socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0 {
+            var room = Int32(maxFrame + 1024)
+            let size = socklen_t(MemoryLayout<Int32>.size)
+            setsockopt(pair[0], SOL_SOCKET, SO_RCVBUF, &room, size)
+            setsockopt(pair[1], SOL_SOCKET, SO_SNDBUF, &room, size)
+            _ = fcntl(pair[1], F_SETFL, O_NONBLOCK)
+            _ = fcntl(pair[0], F_SETFD, FD_CLOEXEC)
+            if writeAll(pair[1], v, n), writeAll(pair[1], "\n", 1) { from.append(pair[0]) } else { close(pair[0]) }
+            close(pair[1])
+        }
+        // Where `ps e` reads it.
+        memset_s(v, n, 0, n)
+        unsetenv(pendingKey)
+    }
+    return from + [STDIN_FILENO]
 }
 
 signal(SIGPIPE, SIG_IGN)
 let path = socketPath("agent.sock", variable: "VULTI_AGENT_SOCKET")
-let lines = Lines([STDIN_FILENO])
+let lines = Lines(sources())
 let reply = Frame()
 var app: Int32?
 /// Connections made to the app so far (an exec'd helper counts the one before).
@@ -175,8 +233,10 @@ func emitError(id: Data, _ code: Int, _ message: StaticString) {
 /// The line in hand could not be answered. The new helper answers it, after
 /// an update; else that is said for a request, not for a notification.
 func fail(_ line: UnsafeRawBufferPointer, _ message: StaticString) {
-    execUpdated(sending: line)
-    if let id = RawJSON.requestId(line) { emitError(id: Data(line[id]), -32000, message) }
+    // Taken first: handing over may move the line.
+    let id = RawJSON.requestId(line).map { Data(line[$0]) }
+    execUpdated()
+    if let id { emitError(id: id, -32000, message) }
 }
 
 func serve(_ line: UnsafeRawBufferPointer) {
@@ -199,11 +259,6 @@ func serve(_ line: UnsafeRawBufferPointer) {
     if again && RawJSON.string("method", in: line) != "initialize" { emit(listChanged) }
 }
 
-if let pending = getenv(pendingKey) {
-    let line = Data(bytes: pending, count: strlen(pending))
-    unsetenv(pendingKey)
-    line.withUnsafeBytes { serve($0) }
-}
 reading: while true {
     switch lines.read() {
     case .line(let line):

@@ -1,6 +1,7 @@
 // The two helpers on their own (vulti-mcp, vulti-native-host), Debug
 // builds, against an app played here with no code check: ids echoed as
-// sent, and too much input refused. The relays through the app's own check are
+// sent, too much input refused, and an update of the helper's file in the
+// middle of a burst of lines. The relays through the app's own check are
 // AgentTest.relay and BrowserRelayTest.
 import Darwin
 import Foundation
@@ -100,6 +101,7 @@ enum HelpersTest {
     static func run(mcp: String, host: String, dir: URL) async throws {
         try await ids(URL(fileURLWithPath: mcp), dir)
         try await limits(URL(fileURLWithPath: mcp), URL(fileURLWithPath: host), dir)
+        try await update(URL(fileURLWithPath: mcp), dir)
     }
 
     static func ids(_ mcp: URL, _ dir: URL) async throws {
@@ -148,5 +150,56 @@ enum HelpersTest {
               "vulti-native-host: the same, with its own refusal")
         let end = try Running(host, ["VULTI_BROWSER_SOCKET": app.path]).finish(sending: Data([0xFF, 0xFF, 0xFF, 0xFF, 0x7B]))
         check(end.clean && end.out.isEmpty, "a length no browser sends ends it")
+    }
+
+    static func update(_ mcp: URL, _ dir: URL) async throws {
+        print("-- helpers: an update in the middle of a burst")
+        let installed = dir.appendingPathComponent("vulti-mcp")
+        try FileManager.default.copyItem(at: mcp, to: installed)
+        /// Another file in its place, as an app update leaves it.
+        func replace() throws {
+            let new = dir.appendingPathComponent("vulti-mcp.new")
+            try FileManager.default.copyItem(at: mcp, to: new)
+            guard rename(new.path, installed.path) == 0 else { throw StorageError(message: "rename") }
+        }
+        let secret = "hunter2-\(UUID().uuidString)"
+        // The app goes away at these lines, each once: the helper's file is another one by then.
+        let cuts = Box<Set<String>>()
+        cuts.value = ["40", "41", "300"]
+        let app = try App() { body in
+            guard let id = RawJSON.member("id", in: body).map({ String(decoding: $0, as: UTF8.self) }) else { return Data() }
+            if cuts.value?.contains(id) == true {
+                cuts.value?.remove(id)
+                try? replace()
+                return nil
+            }
+            return Data(#"{"id":\#(id),"n":\#(body.count)}"#.utf8)
+        }
+        defer { app.stop() }
+        // One write, more than any pipe holds; lines 41 and 42 are too long for an environment or a pipe.
+        let sent = (0..<500).map { i in
+            #"{"id":\#(i),"p":"\#(secret)\#(i == 41 || i == 42 ? String(repeating: "x", count: 900_000) : "")"}"#
+        }
+        let r = try Running(installed, ["VULTI_AGENT_SOCKET": app.path])
+        r.send(Data((sent.joined(separator: "\n") + "\n").utf8))
+        let all = await eventually(30) { lines(r.output).filter { !$0.contains("list_changed") }.count >= 500 }
+        let shown = try environment(r.p.processIdentifier)
+        // The client goes on after the update, and the last line has no newline.
+        let end = r.finish(sending: Data(#"{"id":500}"#.utf8))
+        let got = lines(end.out).filter { !$0.contains("list_changed") }
+        let want = sent.enumerated().map { #"{"id":\#($0),"n":\#($1.utf8.count)}"# } + [#"{"id":500,"n":10}"#]
+        check(all && end.clean && cuts.value?.isEmpty == true && got == want,
+              "three updates in a burst of 500 lines: every line is answered once, in order (\(got.count) answers)")
+        check(lines(end.out).count - got.count == 3, "and the client is told of new tools after each")
+        check(shown.contains("VULTI_AGENT_SOCKET") && !shown.contains(secret), "no line is in the environment, where ps shows it")
+
+        // The helper before this one handed over in the environment.
+        let old = try Running(installed, ["VULTI_AGENT_SOCKET": app.path, "VULTI_MCP_SEEN": "1", "VULTI_MCP_PENDING": #"{"id":900,"p":"\#(secret)"}"#])
+        let served = await eventually { lines(old.output).count >= 2 }
+        let left = try environment(old.p.processIdentifier)
+        let last = old.finish(sending: Data("{\"id\":901}\n".utf8))
+        check(served && last.clean && lines(last.out).map { RawJSON.member("id", in: Data($0.utf8)).map { String(decoding: $0, as: UTF8.self) } } == ["900", nil, "901"],
+              "an update from an older helper: its line first, then the client's")
+        check(!left.contains(secret), "and it is wiped from there")
     }
 }
