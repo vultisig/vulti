@@ -247,3 +247,49 @@ fn a_transfer_code_whose_plus_signs_became_spaces_still_reads() {
         parse_migration(&good).unwrap()
     );
 }
+
+// --- one code, whatever the format ------------------------------------------
+
+const KEY: &str = "GEZDGNBVGY3TQOJQ";
+
+fn link(uri: &str) -> Codes {
+    parse_export(uri.as_bytes()).unwrap()
+}
+
+/// What a link with these parameters after its secret gives: its one code,
+/// or why it is skipped.
+fn read(c: Codes) -> Result<Totp, SkipReason> {
+    assert_eq!(c.codes.len() + c.skipped.len(), 1, "{c:?}");
+    match c.codes.into_iter().next() {
+        Some(t) => Ok(t),
+        None => Err(c.skipped[0].reason),
+    }
+}
+
+fn params(more: &str) -> Result<Totp, SkipReason> {
+    read(link(&format!("otpauth://totp/Shop:bob?secret={KEY}{more}")))
+}
+
+#[test]
+fn a_link_reads_in_any_case_and_its_names_are_trimmed() {
+    let plain = params("").unwrap();
+    assert_eq!(
+        (plain.issuer.as_str(), plain.account.as_str()),
+        ("Shop", "bob")
+    );
+    for uri in [
+        "OTPAUTH://TOTP/Shop:bob?SECRET=GEZDGNBVGY3TQOJQ",
+        "otpauth://Totp/%20Shop%20:%20bob?secret=GEZDGNBVGY3TQOJQ&issuer=%20Shop%20",
+        "otpauth://totp/Other:bob?secret=GEZDGNBVGY3TQOJQ&issuer=Shop",
+        "otpauth://totp/Shop:bob?secret=GEZDGNBVGY3TQOJQ&issuer=%20",
+    ] {
+        assert_eq!(read(link(uri)).unwrap(), plain, "{uri}");
+    }
+    let hotp = "Otpauth://Hotp/Shop:bob?secret=GEZDGNBVGY3TQOJQ&counter=1";
+    assert_eq!(read(link(hotp)), Err(SkipReason::Counter));
+    // Which of the two is meant?
+    assert_eq!(
+        params("&Secret=JBSWY3DPEHPK3PXP"),
+        Err(SkipReason::Unreadable)
+    );
+}
