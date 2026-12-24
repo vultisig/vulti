@@ -787,7 +787,6 @@ impl VaultLog {
         // (the sender merged its batches): they go under it, so the smaller
         // ones can go. The bigger batch wins, then the greater id, so two
         // devices settle on the same one.
-        let mut moved = false;
         for (b, batch) in &delta.batches {
             for id in &batch.ids {
                 let Some(now) = self.retired.get(id).and_then(|v| v.strip_prefix(IN_BATCH)) else {
@@ -802,15 +801,18 @@ impl VaultLog {
                 };
                 if smaller {
                     self.retired.insert(id.clone(), format!("{IN_BATCH}{b}"));
-                    moved = true;
                 }
             }
         }
         let mut applied = Applied::default();
         for (id, sig) in &delta.retired {
-            if self.retired.insert(id.clone(), sig.clone()).is_none()
-                && self.records.remove(id).is_some()
-            {
+            // One known here stays under the batch it has: what should move
+            // to a bigger one did, above.
+            let held = self.retired.get(id).and_then(|v| v.strip_prefix(IN_BATCH));
+            if !held.is_some_and(|b| self.batches.contains_key(b)) {
+                self.retired.insert(id.clone(), sig.clone());
+            }
+            if self.records.remove(id).is_some() {
                 applied.records_retired += 1;
             }
         }
@@ -820,7 +822,7 @@ impl VaultLog {
                 applied.records_added += 1;
             }
         }
-        if moved {
+        if !delta.batches.is_empty() {
             self.drop_unnamed_batches();
         }
         Ok(applied)

@@ -249,3 +249,31 @@ fn a_refused_delta_changes_nothing() {
     assert!(b.apply(&v, &delta).is_err());
     assert!(b == before, "one bad record, and nothing of it is taken");
 }
+
+/// A device can send again, for ever, the batches it was once sent. They
+/// neither come back once merged nor pile up.
+#[test]
+fn old_batches_sent_again_do_not_pile_up() {
+    let (v, u) = setup();
+    let mut a = VaultLog::default();
+    let mut old = Vec::new();
+    for i in 0..40 {
+        let e = login("a", "bank.com", "al", &format!("pw{i}"), 10 + i);
+        save(&v, &u, &mut a, &e);
+        let before = a.summary();
+        read(&v, &u, &mut a, NOW + i);
+        old.push(a.delta_for(&before));
+    }
+    // Its own retirements, all under few batches.
+    let mut b = VaultLog::default();
+    b.apply(&v, &a.delta_for(&b.summary())).unwrap();
+    let held = b.batch_count();
+    // The newest first: the one that merged them would clear up after the rest.
+    for mut delta in old.into_iter().rev() {
+        b.apply(&v, &delta).unwrap();
+        // And one that no retirement in the message names.
+        delta.retired.clear();
+        b.apply(&v, &delta).unwrap();
+    }
+    assert_eq!(b.batch_count(), held);
+}
