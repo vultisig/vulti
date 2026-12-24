@@ -1,5 +1,6 @@
 // The two helpers on their own (vulti-mcp, vulti-native-host), Debug
-// builds, against an app played here with no code check: ids echoed as sent. The relays through the app's own check are
+// builds, against an app played here with no code check: ids echoed as
+// sent, and too much input refused. The relays through the app's own check are
 // AgentTest.relay and BrowserRelayTest.
 import Darwin
 import Foundation
@@ -98,6 +99,7 @@ enum HelpersTest {
 
     static func run(mcp: String, host: String, dir: URL) async throws {
         try await ids(URL(fileURLWithPath: mcp), dir)
+        try await limits(URL(fileURLWithPath: mcp), URL(fileURLWithPath: host), dir)
     }
 
     static func ids(_ mcp: URL, _ dir: URL) async throws {
@@ -112,5 +114,39 @@ enum HelpersTest {
         let want = ids.map { #"{"jsonrpc":"2.0","id":"# + $0 + #","error":{"code":-32000,"message":"The Vulti app closed"}}"# }
         check(r.clean, "the helper ends by itself, whatever the ids")
         check(lines(r.out) == want, "each id comes back byte for byte; no answer to what has none")
+    }
+
+    static func limits(_ mcp: URL, _ host: URL, _ dir: URL) async throws {
+        print("-- helpers: at most 1 MiB, both ways")
+        let app = try App() { body in
+            // Asked for a long reply, or tells how long the message was.
+            body.starts(with: Data(#"{"long""#.utf8)) ? Data(repeating: 0x78, count: NativeFrame.max) : Data(#"{"n":\#(body.count)}"#.utf8)
+        }
+        defer { app.stop() }
+        let most = NativeFrame.max
+        func long(_ start: String, _ end: String, _ n: Int) -> String { start + String(repeating: "x", count: n - start.utf8.count - end.utf8.count) + end }
+        let sent = [long(#"{"id":1,"p":""#, #""}"#, most), long(#"{"id":2.50,"p":""#, #""}"#, most + 1), #"{"id":3}"#,
+                    long(#"{"p":""#, #"","id":4}"#, 3 * most), #"{"long":1,"id":5}"#, #"{"id":6}"#]
+        let r = try Running(mcp, ["VULTI_AGENT_SOCKET": app.path]).finish(sending: Data(sent.joined(separator: "\n").utf8))
+        func refused(_ id: String) -> String { #"{"jsonrpc":"2.0","id":"# + id + #","error":{"code":-32600,"message":"Message too large: 1 MiB at most"}}"# }
+        let got = lines(r.out)
+        check(r.clean && got.map { $0.utf8.count > 200 ? "\($0.utf8.count)" : $0 }
+                == [#"{"n":\#(most)}"#, refused("2.50"), #"{"n":8}"#, refused("null"), "\(most)", #"{"n":8}"#],
+              "vulti-mcp: a line of 1 MiB goes through, a longer one is refused by its id, and the next is read as usual")
+
+        func frame(_ s: String) -> Data { var n = UInt32(s.utf8.count).littleEndian; return Data(bytes: &n, count: 4) + Data(s.utf8) }
+        let h = try Running(host, ["VULTI_BROWSER_SOCKET": app.path]).finish(sending: sent.map(frame).reduce(Data(), +))
+        var out = h.out, replies: [String] = []
+        while out.count >= 4 {
+            let n = Int(out.prefix(4).enumerated().reduce(0) { $0 | UInt32($1.element) << (8 * $1.offset) })
+            let body = out.dropFirst(4).prefix(n)
+            replies.append(body.count > 200 ? "\(body.count)" : String(decoding: body, as: UTF8.self))
+            out = Data(out.dropFirst(4 + n))
+        }
+        let no = #"{"ok":false,"error":"Message too large"}"#
+        check(h.clean && replies == [#"{"n":\#(most)}"#, no, #"{"n":8}"#, no, "\(most)", #"{"n":8}"#],
+              "vulti-native-host: the same, with its own refusal")
+        let end = try Running(host, ["VULTI_BROWSER_SOCKET": app.path]).finish(sending: Data([0xFF, 0xFF, 0xFF, 0xFF, 0x7B]))
+        check(end.clean && end.out.isEmpty, "a length no browser sends ends it")
     }
 }

@@ -2470,7 +2470,10 @@ holds no keys and decides nothing: each JSON-RPC line goes to the app over
 frame, and the reply frame comes back as one line; an empty frame (a
 notification's) writes nothing. A request's `id` is the client's own text:
 the helpers, the app and `vulti-agent` return it exactly as it was sent,
-never as a number they read. It starts the app if needed. The app
+never as a number they read. On the Mac a line
+over 1 MiB is refused with a JSON-RPC error (-32600; `id` null when it is
+not near the start of the line), and the next is read as usual. It starts
+the app if needed. The app
 accepts the socket only from the helper at its bundled path, with the
 helper's identifier and, when signed by a team, the app's team
 (`PeerCheck`). The app answers MCP itself (protocol 2025-06-18, tools only).
@@ -3976,6 +3979,9 @@ native-messaging manifest for `com.vulti.host`, pointing at the helper
 fixed by the `key` in `extension/manifest.json`. Chrome starts the helper,
 which relays each frame to the app over a Unix socket (`browser.sock` in the
 app's Application Support directory, mode 0600) and starts the app if needed.
+A frame over 1 MiB is answered with `{"ok":false,"error":"Message too
+large"}`, and the next is read as usual. Both Mac helpers relay through
+memory of their own and wipe it after each message (`apple/Helpers/Relay.swift`).
 The app accepts a connection only if the peer process is validly signed, is
 the helper at its bundled path and, when the app is signed by a team, has the
 same team and the helper's identifier (`PeerCheck`). `query` runs the Get
