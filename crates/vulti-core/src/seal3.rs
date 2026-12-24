@@ -33,6 +33,29 @@ pub const CT_LEN: usize = 1088;
 /// Bytes a seal adds to its plaintext.
 pub const OVERHEAD: usize = 1 + EC_LEN + CT_LEN + 16;
 
+/// How much stack [`off_the_stack`] overwrites: more than ML-KEM and the
+/// curves use (measured: 64 KiB leaves nothing, on arm64).
+const STACK: usize = 96 * 1024;
+
+/// Runs `f`, then overwrites the stack it used. Scalars and libcrux's
+/// expanded keys are plain values: each call and move leaves a copy in a
+/// frame that no `zeroize` of a variable reaches, and there it stays until
+/// something else happens to write over it, with the vault long locked.
+pub(crate) fn off_the_stack<T>(f: impl FnOnce() -> T) -> T {
+    #[inline(never)]
+    fn run<T>(f: impl FnOnce() -> T) -> T {
+        f()
+    }
+    #[inline(never)]
+    fn overwrite() {
+        let mut below = [0u8; STACK];
+        std::hint::black_box(&mut below);
+    }
+    let out = run(f);
+    overwrite();
+    out
+}
+
 /// A hybrid public key: anyone holding it can seal.
 #[derive(Clone, PartialEq, Eq)]
 pub struct HybridPublic {
@@ -87,12 +110,14 @@ impl HybridSecret {
     pub fn random(rng: &mut impl CryptoRng) -> Self {
         let mut kem_seed = [0u8; 64];
         rng.fill_bytes(&mut kem_seed);
-        Self {
+        let secret = Self {
             ec: NonZeroScalar::generate_from_rng(&mut *rng)
                 .to_bytes()
                 .into(),
             kem_seed,
-        }
+        };
+        kem_seed.zeroize();
+        secret
     }
 
     /// Deterministic, for keys derived from a vault secret (5.2). `ec` must
@@ -103,13 +128,15 @@ impl HybridSecret {
     }
 
     pub fn public(&self) -> HybridPublic {
-        let s = scalar(&self.ec).expect("checked on construction");
-        let ec = PublicKey::from_secret_scalar(&s);
-        let pair = mlkem768::generate_key_pair(self.kem_seed);
-        HybridPublic {
-            ec,
-            kem: *pair.pk(),
-        }
+        off_the_stack(|| {
+            let s = scalar(&self.ec).expect("checked on construction");
+            let ec = PublicKey::from_secret_scalar(&s);
+            let pair = mlkem768::generate_key_pair(self.kem_seed);
+            HybridPublic {
+                ec,
+                kem: *pair.pk(),
+            }
+        })
     }
 }
 
@@ -158,6 +185,15 @@ pub fn seal(
     aad: &[u8],
     rng: &mut impl CryptoRng,
 ) -> Result<Vec<u8>> {
+    off_the_stack(|| seal_one(recipient, plaintext, aad, rng))
+}
+
+fn seal_one(
+    recipient: &HybridPublic,
+    plaintext: &[u8],
+    aad: &[u8],
+    rng: &mut impl CryptoRng,
+) -> Result<Vec<u8>> {
     let mut r = NonZeroScalar::generate_from_rng(&mut *rng);
     let eph = ec_bytes(&PublicKey::from_secret_scalar(&r));
     let mut z = ec_bytes(
@@ -192,6 +228,10 @@ pub fn seal(
 
 /// Open with the recipient's secret.
 pub fn open(secret: &HybridSecret, sealed: &[u8], aad: &[u8]) -> Result<Vec<u8>> {
+    off_the_stack(|| open_one(secret, sealed, aad))
+}
+
+fn open_one(secret: &HybridSecret, sealed: &[u8], aad: &[u8]) -> Result<Vec<u8>> {
     if sealed.len() < OVERHEAD || sealed[0] != VERSION {
         return Err(Error::Malformed);
     }
@@ -205,8 +245,8 @@ pub fn open(secret: &HybridSecret, sealed: &[u8], aad: &[u8]) -> Result<Vec<u8>>
         &PublicKey::from_affine((eph_point.to_projective() * *s).to_affine())
             .map_err(|_| Error::BadPoint)?,
     );
-    // libcrux does not zeroize the expanded key pair on drop; only the seed
-    // in `HybridSecret` is wiped.
+    // libcrux does not zeroize the expanded key pair on drop: see
+    // [`off_the_stack`].
     let pair = mlkem768::generate_key_pair(secret.kem_seed);
     // Decapsulation never fails: a bad ciphertext gives a pseudorandom
     // secret (implicit rejection) and the AEAD below rejects it.

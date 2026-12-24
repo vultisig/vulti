@@ -141,6 +141,12 @@ fn finish(state: &[u32; 8], tail: &[u8; 32]) -> [u8; 32] {
 /// runs on precomputed inner and outer states, two compressions per
 /// iteration, so it costs the same in a debug build as in a release one.
 fn stretch(passphrase: &[u8], salt: &[u8], log2_iterations: u8) -> [u8; 32] {
+    // The inner and outer states give the key for any salt, as the
+    // passphrase does.
+    crate::seal3::off_the_stack(|| pbkdf2(passphrase, salt, log2_iterations))
+}
+
+fn pbkdf2(passphrase: &[u8], salt: &[u8], log2_iterations: u8) -> [u8; 32] {
     let mut key = [0u8; 64];
     if passphrase.len() > 64 {
         key[..32].copy_from_slice(&<Sha256 as sha2::Digest>::digest(passphrase));
@@ -178,8 +184,11 @@ fn seal_body(
     rng.fill_bytes(&mut salt);
     rng.fill_bytes(&mut nonce);
     let mut key = stretch(pass, &salt, LOG2_ITERATIONS);
-    let mut body = plain.to_vec();
-    body.extend_from_slice(spare.unwrap_or_default());
+    // Its full size at once: a buffer that grows leaves the shares behind.
+    let spare = spare.unwrap_or_default();
+    let mut body = Vec::with_capacity(plain.len() + spare.len());
+    body.extend_from_slice(plain);
+    body.extend_from_slice(spare);
     header.extend_from_slice(&salt);
     header.extend_from_slice(&nonce);
     let aad = [AAD, &header[..2]].concat();

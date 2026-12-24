@@ -24,11 +24,12 @@ use hmac::{Hmac, KeyInit, Mac};
 use rand_core::CryptoRng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 const ENTRY_AAD: &[u8] = b"vulti/entry/v1";
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// Its `Debug` shows nothing of it.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Credential {
     pub username: String,
     pub password: String,
@@ -56,7 +57,8 @@ pub struct Credential {
     pub home: String,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// Its `Debug` shows only which entry and version it is.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
     /// Random unique id, stable across edits. Used to merge on sync.
     pub id: String,
@@ -317,21 +319,19 @@ pub fn clean_label(text: &str) -> Option<String> {
 /// "other", then the custom labels in `in_use` (A to Z, each once whatever
 /// its case), then "other".
 pub fn label_menu<'a>(in_use: impl IntoIterator<Item = &'a str>) -> Vec<String> {
-    let mut custom: Vec<String> = Vec::new();
+    // By their lower case, which is the order too; the first of each kept.
+    let mut custom = std::collections::BTreeMap::new();
     for l in in_use {
         if l.is_empty() || LABELS.contains(&l) {
             continue;
         }
-        if !custom.iter().any(|c| c.to_lowercase() == l.to_lowercase()) {
-            custom.push(l.to_string());
-        }
+        custom.entry(l.to_lowercase()).or_insert(l);
     }
-    custom.sort_by_key(|c| c.to_lowercase());
     let mut out: Vec<String> = LABELS[..LABELS.len() - 1]
         .iter()
         .map(|s| s.to_string())
         .collect();
-    out.extend(custom);
+    out.extend(custom.into_values().map(str::to_string));
     out.push("other".into());
     out
 }
@@ -339,12 +339,98 @@ pub fn label_menu<'a>(in_use: impl IntoIterator<Item = &'a str>) -> Vec<String> 
 /// How many earlier passwords a login keeps.
 pub const PASSWORD_HISTORY: usize = 10;
 
-/// One earlier password of a login.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// One earlier password of a login. Its `Debug` does not show it.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PastPassword {
     pub password: String,
     /// Unix seconds when it stopped being the login's password.
     pub replaced_at: u64,
+}
+
+impl std::fmt::Debug for Credential {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Credential").finish_non_exhaustive()
+    }
+}
+
+impl std::fmt::Debug for Entry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Entry")
+            .field("id", &self.id)
+            .field("updated_at", &self.updated_at)
+            .field("deleted", &self.deleted)
+            .finish_non_exhaustive()
+    }
+}
+
+impl std::fmt::Debug for PastPassword {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PastPassword")
+            .field("replaced_at", &self.replaced_at)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Overwrites every text of the entry, what says nothing secret too: whoever
+/// holds one that is no longer used wipes it with this.
+impl Zeroize for Entry {
+    fn zeroize(&mut self) {
+        for text in [
+            &mut self.id,
+            &mut self.host,
+            &mut self.username,
+            &mut self.password,
+            &mut self.notes,
+            &mut self.note_line,
+            &mut self.label,
+        ] {
+            text.zeroize();
+        }
+        for p in &mut self.password_history {
+            p.password.zeroize();
+        }
+        self.password_history.clear();
+        if let Some(t) = &mut self.totp {
+            t.secret.zeroize();
+            t.issuer.zeroize();
+            t.account.zeroize();
+        }
+        if let Some(p) = &mut self.passkey {
+            p.private_key.zeroize();
+            p.credential_id.zeroize();
+            p.user_handle.zeroize();
+            p.rp_id.zeroize();
+            p.user_name.zeroize();
+            p.user_display_name.zeroize();
+        }
+        if let Some(i) = &mut self.item {
+            i.title.zeroize();
+            i.folder.zeroize();
+            for (mut key, mut value) in std::mem::take(&mut i.fields) {
+                key.zeroize();
+                value.zeroize();
+            }
+        }
+        if let Some(f) = &mut self.file {
+            for text in [
+                &mut f.key,
+                &mut f.blob,
+                &mut f.label,
+                &mut f.name,
+                &mut f.mime,
+                &mut f.folder,
+            ] {
+                text.zeroize();
+            }
+        }
+        if let Some(s) = &mut self.second_factor {
+            s.detail.zeroize();
+        }
+        self.edit_of.zeroize();
+        self.login_url.zeroize();
+        self.alt_hosts.zeroize();
+        self.changes.zeroize();
+    }
 }
 
 impl Entry {
@@ -361,25 +447,34 @@ impl Entry {
     /// newest first without repeats, and at most [`PASSWORD_HISTORY`] long.
     /// A file or a deletion marker has no history.
     pub fn carry_password_history(&mut self, previous: &Entry, now: u64) {
-        let mut history = previous.password_history.clone();
-        if !previous.password.is_empty() && previous.password != self.password {
-            history.insert(
-                0,
-                PastPassword {
-                    password: previous.password.clone(),
-                    replaced_at: now,
-                },
-            );
+        // Only what is kept is copied, and what `self` had is wiped.
+        for p in &mut self.password_history {
+            p.password.zeroize();
         }
-        let mut seen = std::collections::BTreeSet::new();
-        history.retain(|p| {
-            !p.password.is_empty() && p.password != self.password && seen.insert(p.password.clone())
-        });
-        history.truncate(PASSWORD_HISTORY);
+        self.password_history.clear();
         if self.deleted || self.file.is_some() {
-            history.clear();
+            return;
         }
-        self.password_history = history;
+        let earlier = previous.password_history.iter();
+        for (password, replaced_at) in std::iter::once((&previous.password, now))
+            .chain(earlier.map(|p| (&p.password, p.replaced_at)))
+        {
+            if self.password_history.len() == PASSWORD_HISTORY {
+                break;
+            }
+            if !password.is_empty()
+                && *password != self.password
+                && self
+                    .password_history
+                    .iter()
+                    .all(|k| k.password != *password)
+            {
+                self.password_history.push(PastPassword {
+                    password: password.clone(),
+                    replaced_at,
+                });
+            }
+        }
     }
 }
 
@@ -397,6 +492,77 @@ struct Record {
     auth: Option<String>,
 }
 
+impl Drop for Record {
+    fn drop(&mut self) {
+        self.body.zeroize();
+    }
+}
+
+/// `serde_json::from_slice`, for JSON that holds secrets. serde_json puts a
+/// text with an escape in it together in a buffer of its own, which it frees
+/// as it is: a password with a quote in it, notes of two lines, and the whole
+/// of a [`Record`]'s body. The buffer cannot be reached, but it is one buffer,
+/// kept from text to text and used from its start. So the JSON is read
+/// between two texts longer than any in it: the first gives the buffer its
+/// full size, so that it never grows and leaves an old one behind, and the
+/// last overwrites it. JSON that is refused half-way leaves the buffer as it
+/// was then.
+fn from_json<T: serde::de::DeserializeOwned>(json: &[u8]) -> Result<T> {
+    /// A text's length, without a copy of it.
+    struct Length;
+    impl serde::de::Visitor<'_> for Length {
+        type Value = usize;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a text")
+        }
+        fn visit_str<E>(self, s: &str) -> std::result::Result<usize, E> {
+            Ok(s.len())
+        }
+    }
+    use serde::Deserializer;
+    if !json.contains(&b'\\') {
+        return serde_json::from_slice(json).map_err(|_| Error::Malformed);
+    }
+    // No text is longer than its JSON. It starts with an escape, or it would
+    // not go through the buffer.
+    let mut filler = br#""\n"#.to_vec();
+    filler.resize(filler.len() + json.len(), b'0');
+    filler.push(b'"');
+    let length = 1 + json.len();
+    let all = Zeroizing::new([&filler, json, &filler].concat());
+    let mut read = serde_json::Deserializer::from_slice(&all);
+    let fill = |read: &mut serde_json::Deserializer<_>| match read.deserialize_str(Length) {
+        Ok(n) if n == length => Ok(()),
+        // Something more after the value: no text of its own is this long.
+        _ => Err(Error::Malformed),
+    };
+    fill(&mut read)?;
+    let value = T::deserialize(&mut read).map_err(|_| Error::Malformed)?;
+    fill(&mut read)?;
+    read.end().map_err(|_| Error::Malformed)?;
+    Ok(value)
+}
+
+/// `serde_json::to_vec`, for a value that holds secrets: into one buffer of
+/// its full size, as one that grows leaves its old self behind unwiped.
+fn to_json<T: Serialize>(value: &T) -> Result<Zeroizing<Vec<u8>>> {
+    struct Count(usize);
+    impl std::io::Write for Count {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0 += bytes.len();
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut size = Count(0);
+    serde_json::to_writer(&mut size, value).map_err(|_| Error::Malformed)?;
+    let mut out = Zeroizing::new(Vec::with_capacity(size.0));
+    serde_json::to_writer(&mut *out, value).map_err(|_| Error::Malformed)?;
+    Ok(out)
+}
+
 fn tag(author: &[u8; 32], body: &str) -> String {
     let mut mac = Hmac::<Sha256>::new_from_slice(author).expect("any key length is valid");
     mac.update(body.as_bytes());
@@ -404,7 +570,7 @@ fn tag(author: &[u8; 32], body: &str) -> String {
 }
 
 /// Seal a [`Record`] holding `body` to `to`'s entry key under `aad`, tagged
-/// when an author key is given.
+/// when an author key is given. `body` is wiped.
 fn seal_body(
     to: &VaultPublic,
     body: String,
@@ -413,10 +579,7 @@ fn seal_body(
     rng: &mut impl CryptoRng,
 ) -> Result<Vec<u8>> {
     let auth = author.map(|key| tag(key, &body));
-    let mut json = serde_json::to_vec(&Record { body, auth }).map_err(|_| Error::Malformed)?;
-    let out = to.seal_to(&json, aad, rng);
-    json.zeroize();
-    out
+    to.seal_to(&to_json(&Record { body, auth })?, aad, rng)
 }
 
 fn seal_record(
@@ -425,7 +588,8 @@ fn seal_record(
     author: Option<&[u8; 32]>,
     rng: &mut impl CryptoRng,
 ) -> Result<Vec<u8>> {
-    let body = serde_json::to_string(entry).map_err(|_| Error::Malformed)?;
+    let body =
+        String::from_utf8(std::mem::take(&mut *to_json(entry)?)).map_err(|_| Error::Malformed)?;
     seal_body(vault, body, author, ENTRY_AAD, rng)
 }
 
@@ -480,7 +644,9 @@ impl VaultPublic {
         k: &p256::Scalar,
         rng: &mut impl CryptoRng,
     ) -> Result<(Self, UnlockedVault)> {
-        Self::create_with(vault3::Keys::random(rng)?.with_k(k), group_public, k, rng)
+        seal3::off_the_stack(|| {
+            Self::create_with(vault3::Keys::random(rng)?.with_k(k), group_public, k, rng)
+        })
     }
 
     fn create_with(
@@ -532,6 +698,15 @@ impl VaultPublic {
         partials: &[PartialUnlock],
         ks: &[(DeviceId, p256::Scalar)],
     ) -> Result<UnlockedVault> {
+        seal3::off_the_stack(|| self.unlock_with(shares, partials, ks))
+    }
+
+    fn unlock_with(
+        &self,
+        shares: &PublicShares,
+        partials: &[PartialUnlock],
+        ks: &[(DeviceId, p256::Scalar)],
+    ) -> Result<UnlockedVault> {
         let wrapped = self.wrapped()?;
         let x_r = combine(shares, &vault3::challenge(&wrapped)?, partials)?;
         let mut k = pq_share::interpolate(ks)?;
@@ -547,6 +722,15 @@ impl VaultPublic {
     /// rebuild the vault's public material from it. The AEAD on the wrap is
     /// the check: [`Error::OtherVault`] if it does not open.
     pub fn restore(
+        a: &crate::sharing::KeyShare,
+        b: &crate::sharing::KeyShare,
+        wrapped_m: &[u8],
+        rng: &mut impl CryptoRng,
+    ) -> Result<(Self, UnlockedVault)> {
+        seal3::off_the_stack(|| Self::restore_with(a, b, wrapped_m, rng))
+    }
+
+    fn restore_with(
         a: &crate::sharing::KeyShare,
         b: &crate::sharing::KeyShare,
         wrapped_m: &[u8],
@@ -580,9 +764,11 @@ pub struct UnlockedVault {
     /// record id), with whether they were authenticated. A record never
     /// changes, so reading the vault again opens only the new ones: each
     /// open costs a hybrid open, which with a big vault made every save
-    /// slow.
-    opened: std::sync::Mutex<std::collections::HashMap<[u8; 32], (Entry, bool)>>,
+    /// slow. Wiped when forgotten, at the latest when the session ends.
+    opened: std::sync::Mutex<Opened>,
 }
+
+type Opened = std::collections::HashMap<[u8; 32], (Zeroizing<Entry>, bool)>;
 
 /// A retirement's signature: ECDSA P-384 and ML-DSA-65 over the same
 /// message.
@@ -634,8 +820,8 @@ impl UnlockedVault {
             .filter_map(|e| {
                 let t = e.totp.as_ref().filter(|t| !t.alone && !t.fixed)?;
                 let mut piece = t.piece_for(id, &self.keys.codes).ok()?;
-                piece.issuer.clear();
-                piece.account.clear();
+                piece.issuer.zeroize();
+                piece.account.zeroize();
                 Some((e.id.clone(), piece))
             })
             .collect())
@@ -654,22 +840,27 @@ impl UnlockedVault {
             .iter()
             .map(|e| {
                 let mut e = e.clone();
-                if let Some(t) = &e.totp {
-                    if !t.alone {
-                        e.totp = t.piece_for(me, &self.keys.codes).ok();
-                    }
+                if let Some(t) = e.totp.take() {
+                    e.totp = if t.alone { Some(t) } else { self.piece(t, me) };
                 }
                 // A card: its CVV goes in as this device's piece, like a
                 // code, and its PIN not at all (SPEC.md 6.24).
                 if let Some(item) = e.item.as_mut().filter(|i| i.kind == crate::item::CARD) {
-                    let cvv = item.fields.remove("cvv").unwrap_or_default();
-                    item.fields.remove("pin");
-                    e.totp = crate::totp::Totp::fixed_value(&cvv)
-                        .and_then(|t| t.piece_for(me, &self.keys.codes).ok());
+                    let mut cvv = item.fields.remove("cvv").unwrap_or_default();
+                    item.fields.remove("pin").zeroize();
+                    e.totp = crate::totp::Totp::fixed_value(&cvv).and_then(|t| self.piece(t, me));
+                    cvv.zeroize();
                 }
                 e
             })
             .collect())
+    }
+
+    /// Device [me]'s piece of `code`, whose own secret is wiped.
+    fn piece(&self, mut code: crate::totp::Totp, me: u8) -> Option<crate::totp::Totp> {
+        let piece = code.piece_for(me, &self.keys.codes).ok();
+        code.secret.zeroize();
+        piece
     }
 
     /// A session of `vault` from `keys`, if they are its keys.
@@ -712,12 +903,13 @@ impl UnlockedVault {
     ) -> Result<Vec<u8>> {
         // The fields it changes from this session's newest version of the
         // entry are stamped with its time; the rest keep theirs.
-        self.seal_exact(vault, &self.stamped(entry), rng)
+        self.seal_exact(vault, &Zeroizing::new(self.stamped(entry)), rng)
     }
 
     /// `entry` with its change times, as [`Self::seal_entry`] seals it.
     pub(crate) fn stamped(&self, entry: &Entry) -> Entry {
-        crate::merge::stamped(entry, self.cached_version(&entry.id).as_ref())
+        let previous = self.cached_version(&entry.id).map(Zeroizing::new);
+        crate::merge::stamped(entry, previous.as_deref())
     }
 
     /// This session's newest authenticated version of entry `id`, among
@@ -726,7 +918,7 @@ impl UnlockedVault {
         self.cache()
             .values()
             .filter(|(e, authenticated)| *authenticated && e.id == id)
-            .map(|(e, _)| e)
+            .map(|(e, _)| &**e)
             .max_by(|a, b| a.updated_at.cmp(&b.updated_at))
             .cloned()
     }
@@ -739,8 +931,7 @@ impl UnlockedVault {
         entry: &Entry,
         rng: &mut impl CryptoRng,
     ) -> Result<Vec<u8>> {
-        let compacted = crate::merge::compact(entry.clone());
-        let entry = &compacted;
+        let mut entry = Zeroizing::new(crate::merge::compact(entry.clone()));
         // A quick store's piece of a code is never the code: writing one
         // would lose the secret (SPEC.md 6.23).
         if entry.totp.as_ref().is_some_and(|t| t.piece != 0) {
@@ -749,19 +940,19 @@ impl UnlockedVault {
         if entry.deleted && (!entry.password_history.is_empty() || entry.login_url.is_some()) {
             // A deletion marker stays in the log for ever: it carries no
             // earlier passwords and no login page.
-            let marker = Entry {
-                password_history: Vec::new(),
-                login_url: None,
-                ..entry.clone()
-            };
-            return seal_record(vault, &marker, Some(&self.keys.author), rng);
+            for p in &mut entry.password_history {
+                p.password.zeroize();
+            }
+            entry.password_history.clear();
+            entry.login_url.zeroize();
+            entry.login_url = None;
         }
-        seal_record(vault, entry, Some(&self.keys.author), rng)
+        seal_record(vault, &entry, Some(&self.keys.author), rng)
     }
 
     fn open_body(&self, sealed: &[u8], aad: &[u8]) -> Result<Record> {
         let mut json = self.open_sealed(sealed, aad)?;
-        let record = serde_json::from_slice::<Record>(&json).map_err(|_| Error::Malformed);
+        let record = from_json::<Record>(&json);
         json.zeroize();
         record
     }
@@ -785,7 +976,7 @@ impl UnlockedVault {
                 true
             }
         };
-        let entry = serde_json::from_str(&record.body).map_err(|_| Error::Malformed)?;
+        let entry = from_json(record.body.as_bytes())?;
         Ok((entry, authenticated))
     }
 
@@ -874,12 +1065,13 @@ impl UnlockedVault {
     /// the records just read ([`Self::trim_opened`]).
     pub(crate) fn open_record_cached(&self, sealed: &[u8]) -> Result<(Entry, bool)> {
         let id: [u8; 32] = Sha256::digest(sealed).into();
-        if let Some(hit) = self.cache().get(&id) {
-            return Ok(hit.clone());
+        if let Some((entry, authenticated)) = self.cache().get(&id) {
+            return Ok((Entry::clone(entry), *authenticated));
         }
-        let opened = self.open_record(sealed)?;
-        self.cache().insert(id, opened.clone());
-        Ok(opened)
+        let (entry, authenticated) = self.open_record(sealed)?;
+        let kept = Zeroizing::new(entry.clone());
+        self.cache().insert(id, (kept, authenticated));
+        Ok((entry, authenticated))
     }
 
     /// Forget opened records that are no longer in the log (retired ones).
@@ -887,9 +1079,7 @@ impl UnlockedVault {
         self.cache().retain(|id, _| live.contains(id));
     }
 
-    fn cache(
-        &self,
-    ) -> std::sync::MutexGuard<'_, std::collections::HashMap<[u8; 32], (Entry, bool)>> {
+    fn cache(&self) -> std::sync::MutexGuard<'_, Opened> {
         self.opened.lock().unwrap_or_else(|p| p.into_inner())
     }
 
@@ -919,15 +1109,78 @@ impl UnlockedVault {
     /// Open what [`Self::seal_authored`] wrote. Fails unless it was sealed
     /// to this vault and its tag verifies.
     pub(crate) fn open_authored(&self, sealed: &[u8], aad: &[u8]) -> Result<String> {
-        let record = self.open_body(sealed, aad)?;
+        let mut record = self.open_body(sealed, aad)?;
         self.verify(&record.body, record.auth.as_deref().ok_or(Error::Decrypt)?)?;
-        Ok(record.body)
+        Ok(std::mem::take(&mut record.body))
     }
 }
 
 impl Drop for UnlockedVault {
     fn drop(&mut self) {
-        // The keys wipe themselves (`vault3::Keys`).
+        // The keys wipe themselves (`vault3::Keys`), as do the entries.
         self.cache().clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// [`from_json`] takes and refuses exactly what serde_json does.
+    #[test]
+    fn from_json_is_serde_json() {
+        let entry = Entry {
+            id: "a".into(),
+            password: "q\"\\\u{1}é\u{1F511}\n".into(),
+            notes: "two\nlines".into(),
+            ..Entry::default()
+        };
+        let whole = serde_json::to_string(&entry).unwrap();
+        let mut cases: Vec<Vec<u8>> = (0..=whole.len())
+            .filter(|&n| whole.is_char_boundary(n))
+            .map(|n| whole.as_bytes()[..n].to_vec())
+            .collect();
+        for i in 0..whole.len() {
+            for b in [b'"', b'\\', b'}', b',', b'0', 0xff] {
+                let mut c = whole.as_bytes().to_vec();
+                c[i] = b;
+                cases.push(c);
+            }
+        }
+        // What the texts around the JSON must not make good, or be taken for.
+        for tail in [
+            "\"", "\"\\n", ",\"\\n\"", " \t\n", "x", "}", "\"\\n0\"", "\\",
+        ] {
+            cases.push(format!("{whole}{tail}").into_bytes());
+            cases.push(format!("{tail}{whole}").into_bytes());
+        }
+        for n in 0..40 {
+            cases.push(format!("{whole}\"\\n{}\"", "0".repeat(whole.len() + n)).into_bytes());
+        }
+        let mut good = 0;
+        for c in &cases {
+            let plain = serde_json::from_slice::<Entry>(c).ok();
+            good += plain.is_some() as usize;
+            assert_eq!(from_json::<Entry>(c).ok(), plain, "{}", hex::encode(c));
+        }
+        assert!(
+            good > 100 && good < cases.len() / 2,
+            "{good} of {}",
+            cases.len()
+        );
+    }
+
+    /// Labels come from every device of the vault: many must not stall a menu.
+    #[test]
+    fn a_label_menu_of_many_labels_is_quick() {
+        let labels: Vec<String> = (0..40_000)
+            .flat_map(|i| [format!("Label {i}"), format!("lABEL {i}")])
+            .collect();
+        let start = std::time::Instant::now();
+        let menu = label_menu(labels.iter().map(String::as_str));
+        assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
+        assert_eq!(menu.len(), LABELS.len() + 40_000);
+        assert_eq!(menu[LABELS.len() - 1], "Label 0");
+        assert_eq!(menu.last().unwrap(), "other");
     }
 }
