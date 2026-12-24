@@ -10,7 +10,7 @@
 use crate::health::change_password_url;
 use crate::quick::normalize_host;
 use crate::vault::Entry;
-use std::net::{IpAddr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 /// Longest address looked at.
 const MAX_LEN: usize = 2048;
@@ -85,7 +85,8 @@ fn kept_query(query: &str) -> String {
 }
 
 /// `host` as an address holds it: an IPv6 address in brackets, an IPv4 one
-/// without. `None` for what is not a host name or an IP address.
+/// without, in its usual form. `None` for what is not a host name or an IP
+/// address.
 fn url_host(host: &str) -> Option<String> {
     normalize_host(host).ok()?;
     let bare = host
@@ -95,8 +96,47 @@ fn url_host(host: &str) -> Option<String> {
     Some(match bare.parse::<IpAddr>() {
         Ok(IpAddr::V6(_)) => format!("[{bare}]"),
         Ok(IpAddr::V4(ip)) => ip.to_string(),
+        // A name never ends in a number: browsers read such a host as an
+        // IPv4 address, or refuse it.
+        Err(_) if ends_in_number(host) => ipv4(host)?.to_string(),
         Err(_) => host.to_owned(),
     })
+}
+
+fn ends_in_number(host: &str) -> bool {
+    host.rsplit('.')
+        .next()
+        .is_some_and(|l| l.bytes().all(|b| b.is_ascii_digit()) || number(l).is_some())
+}
+
+/// An IPv4 address as browsers read one: up to four numbers, the last
+/// filling what is left (`127.1`).
+fn ipv4(host: &str) -> Option<Ipv4Addr> {
+    let parts: Vec<u32> = host.split('.').map(number).collect::<Option<_>>()?;
+    let (last, front) = parts.split_last()?;
+    if front.len() > 3 || front.iter().any(|p| *p > 255) {
+        return None;
+    }
+    let mut ip = u64::from(*last);
+    if ip >= 1 << (8 * (4 - front.len())) {
+        return None;
+    }
+    for (i, p) in front.iter().enumerate() {
+        ip |= u64::from(*p) << (8 * (3 - i));
+    }
+    Some(Ipv4Addr::from(ip as u32))
+}
+
+/// A part of an IPv4 address: decimal, octal after `0`, hex after `0x`.
+/// `s` is lowercase.
+fn number(s: &str) -> Option<u32> {
+    let (digits, radix) = match s.strip_prefix("0x") {
+        Some("") => return Some(0),
+        Some(hex) => (hex, 16),
+        None if s.len() > 1 && s.starts_with('0') => (&s[1..], 8),
+        None => (s, 10),
+    };
+    u32::from_str_radix(digits, radix).ok()
 }
 
 fn is_ipv6(s: &str) -> bool {
@@ -507,6 +547,96 @@ mod tests {
             "[", "]", ":", "[]", "[a.com]", "a..com", "a.com:b", ".com:0",
         ] {
             assert_eq!(open_url(bad, None), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn an_ip_address_is_shown_as_one() {
+        // A browser reads a host that ends in a number as an IPv4 address,
+        // in octal, hex or fewer parts too.
+        for (given, kept) in [
+            ("http://127.1/x", "http://127.0.0.1/x"),
+            ("http://2130706433/x", "http://127.0.0.1/x"),
+            ("http://0x7F.1/x", "http://127.0.0.1/x"),
+            ("http://0177.0.0.01/x", "http://127.0.0.1/x"),
+            ("http://10.0.258/x", "http://10.0.1.2/x"),
+            ("http://1.2.3.4./x", "http://1.2.3.4/x"),
+        ] {
+            assert_eq!(n(given).as_deref(), Some(kept));
+            assert_eq!(open_url("a.com", Some(given)).as_deref(), Some(kept));
+        }
+        for bad in [
+            "http://256.1.1.1/x",
+            "http://1.2.3.4.5/x",
+            "http://1.2.3.256/x",
+            "http://4294967296/x",
+            "http://99999999999999999999/x",
+            "http://08.1/x",
+            "http://a.com.1/x",
+            "http://a.0x1/x",
+        ] {
+            assert_eq!(n(bad), None, "{bad:?}");
+        }
+        assert_eq!(open_url("256.1.1.1", None), None);
+        // The site alone says nothing, however its address is written.
+        for (page, site) in [("https://[::1]/", "::1"), ("https://10.1/", "10.0.0.1")] {
+            assert_eq!(normalize_login_url(page, site), None);
+        }
+        // A number anywhere else is part of a name.
+        for name in ["http://1.2.3.com/x", "http://0x7f.a/x", "http://1.2.0xg/x"] {
+            assert_eq!(n(name).as_deref(), Some(name));
+        }
+    }
+
+    #[test]
+    fn a_locked_save_brings_a_page_only_on_its_own_site() {
+        let of = |page: &str, host: &str| {
+            of_proposal(&Entry {
+                host: host.into(),
+                login_url: Some(page.into()),
+                ..Default::default()
+            })
+        };
+        for (page, host, kept) in [
+            (
+                "https://Login.Bank.CO.UK./in",
+                "bank.co.uk",
+                "https://login.bank.co.uk/in",
+            ),
+            (
+                "https://bank.com/in",
+                "WWW.Bank.com.",
+                "https://bank.com/in",
+            ),
+            (
+                "https://XN--MNCHEN-3YA.de/in",
+                "xn--mnchen-3ya.de",
+                "https://xn--mnchen-3ya.de/in",
+            ),
+            ("https://10.0.0.1/in", "10.0.0.1", "https://10.0.0.1/in"),
+            ("https://[0:0::1]/in", "::1", "https://[0:0::1]/in"),
+        ] {
+            assert_eq!(of(page, host).as_deref(), Some(kept));
+        }
+        for (page, host) in [
+            ("https://evil.co.uk/in", "bank.co.uk"),
+            ("https://evil.github.io/in", "bank.github.io"),
+            ("https://bank.com.evil.com/in", "bank.com"),
+            ("https://bank.com@evil.com/in", "bank.com"),
+            // Look-alikes: a name is compared as its ASCII form alone.
+            ("https://xn--bnk-7cd.com/in", "bank.com"),
+            ("https://b\u{430}nk.com/in", "bank.com"),
+            ("https://bank.com/in", "b\u{430}nk.com"),
+            ("https://mnchen-3ya.de/in", "xn--mnchen-3ya.de"),
+            // An IP address is its own site, and never a name's.
+            ("https://192.168.1.10/in", "10.0.1.10"),
+            ("https://1.10/in", "10.0.1.10"),
+            ("https://10.0.0.01/in", "5.5.0.01"),
+            ("https://10.0.0.1/in", "0.1"),
+            ("https://[::ffff:10.0.0.1]/in", "10.0.0.1"),
+            ("https://bank.com/in", ""),
+        ] {
+            assert_eq!(of(page, host), None, "{page} for {host}");
         }
     }
 }

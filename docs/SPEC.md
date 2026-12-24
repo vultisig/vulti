@@ -2330,7 +2330,9 @@ an email or a password in a shared link never reaches the vault. Only `https` an
 are taken; an address typed without a scheme is read as `https`. Anything
 else gives nothing: another scheme (`mailto:jo@example.com` too), an email
 address, a host that is not a host name or an IP address (an IPv6 address
-gets the brackets it lacks, an IPv4 one loses any it has), anything but printable ASCII, a backslash, more than 2,048
+gets the brackets it lacks, an IPv4 one loses any it has, and a host that
+ends in a number is stored as the IPv4 address browsers read it as,
+`127.1` as `127.0.0.1`), anything but printable ASCII, a backslash, more than 2,048
 characters. `https://<site>/` alone also gives nothing, since it says no
 more than the site does.
 
@@ -2358,7 +2360,9 @@ holds a quick store only. A deletion marker carries none.
 is how New login from the share sheet and a typed field on the locked Add
 form reach the vault. `reconcile` and `resolve` take it only with a new
 entry (a new site and username, or Keep both), normalise it again, and keep
-it only when its host has the same registrable domain as the entry's site.
+it only when its host has the same registrable domain as the entry's site
+(both in lowercase and punycode, without a trailing dot; an IP address is
+the same only as itself).
 A proposal that updates an existing login never changes that login's page,
 and a locked Edit does not carry one. So a single locked device can attach
 a page on the same site to a login it creates, and nothing else: it cannot
