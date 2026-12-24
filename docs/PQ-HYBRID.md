@@ -209,16 +209,19 @@ stores batches, and a record is retired when any valid batch lists it.
 **Merging batches.** A log keeps its retirements for good, and a batch
 for every save adds up (a vault of 1,300 records held 2,600 batches,
 18 MB of a 23 MB log, all of it sent to every new device). So a
-reconcile that finds more than 32 batches (`MERGE_BATCHES`) signs one
-batch for every retired record, with what it retires itself, and drops
-the batches it replaces. Only a retirement whose own batch is held,
+reconcile that finds more than 32 batches (`MERGE_BATCHES`) beyond the
+full ones signs every retired record again, with what it retires itself,
+in batches of at most 1,024 ids (`BATCH_IDS`), and drops the batches they
+replace. One batch goes whole with any retirement in it, and must fit a
+1 MiB frame. Only a retirement whose own batch is held,
 lists it and verifies is signed again: the log is a plain file, and a
 retirement written into it must not become a signed one. Nothing changes
 on the wire. Another device takes the merged batch with the first
 retirement under it that is new to it, moves the records it holds
 retired under smaller batches to it (the bigger batch wins, then the
-greater id) and drops those; or it makes the same batch at its own next
-reconcile, since a batch's id is the hash of the ids it lists. A device
+greater id; but one over 1,024 ids, which an older app makes, never
+replaces one under it) and drops those; or it makes the same batches at
+its own next reconcile, since a batch's id is the hash of the ids it lists. A device
 from before this keeps its batches and still accepts a merged one.
 
 ### 5.3 Wrapping `m`: threshold ECDH plus a Shamir key
