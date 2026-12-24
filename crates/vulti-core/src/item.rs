@@ -406,9 +406,10 @@ impl Item {
     ///   are not a card number, and four would be shown whole;
     /// - an ID: its [`Item::id_name`] ("AJ Passport AUS");
     /// - an SSH key: the comment at the end of its public key
-    ///   ("me@laptop"), else its type ("ed25519 key");
-    /// - otherwise the first non-secret field that has a value (a Wi-Fi
-    ///   network's name);
+    ///   ("me@laptop"), else its type ("ed25519 key"), and neither when
+    ///   the field holds something else;
+    /// - otherwise the first non-secret field of one line that has a value
+    ///   (a Wi-Fi network's name);
     ///
     /// then the kind's name.
     pub fn auto_title(&self) -> String {
@@ -427,7 +428,7 @@ impl Item {
             .and_then(|k| {
                 k.fields
                     .iter()
-                    .filter(|f| !f.secret)
+                    .filter(|f| !f.secret && !f.multiline)
                     .map(|f| self.field(f.key).trim())
                     .find(|v| !v.is_empty())
             })
@@ -466,18 +467,19 @@ impl Item {
     }
 
     fn ssh_name(&self) -> String {
-        let mut parts = self.field("public_key").split_whitespace();
-        let kind = parts.next().unwrap_or("");
+        // One line of three parts: type, key, comment. Other text pasted here
+        // may be the private key, whose lines must not become a name.
+        let mut lines = self.field("public_key").lines();
+        let line = lines.find(|l| !l.trim().is_empty()).unwrap_or("");
+        let mut parts = line.split_whitespace();
+        let Some(kind) = parts.next().and_then(ssh_key_type) else {
+            return String::new();
+        };
         let comment = parts.skip(1).collect::<Vec<_>>().join(" ");
-        if !comment.is_empty() {
-            return comment;
-        }
-        match kind
-            .strip_prefix("ssh-")
-            .or_else(|| kind.split('-').next().filter(|k| k.starts_with("ecdsa")))
-        {
-            Some(k) if !k.is_empty() => format!("{k} key"),
-            _ => String::new(),
+        if comment.is_empty() {
+            format!("{kind} key")
+        } else {
+            comment
         }
     }
 
@@ -608,6 +610,19 @@ impl Item {
             fields,
             folder: String::new(),
         })
+    }
+}
+
+/// The short name of the key type a public key starts with: "ed25519" for
+/// `ssh-ed25519`, for its security key form (`sk-...@openssh.com`) and its
+/// certificate; `None` for any other word.
+fn ssh_key_type(word: &str) -> Option<&str> {
+    let t = word.split('@').next().unwrap_or("");
+    let t = t.strip_suffix("-cert-v01").unwrap_or(t);
+    let t = t.strip_prefix("sk-").unwrap_or(t);
+    match t.strip_prefix("ssh-") {
+        Some(k) => Some(k).filter(|k| !k.is_empty()),
+        None => (t == "ecdsa" || t.starts_with("ecdsa-")).then_some("ecdsa"),
     }
 }
 
@@ -987,6 +1002,33 @@ mod tests {
         }
         let only = item(CARD, "", &[("number", "4242")]);
         assert_eq!(only.display_title(), "Card");
+    }
+
+    #[test]
+    fn a_key_is_never_its_own_name() {
+        let ssh = |public: &str| item(SSH, "", &[("public_key", public)]).display_title();
+        // A private key pasted into the wrong field.
+        let private =
+            "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNz\n-----END OPENSSH PRIVATE KEY-----";
+        assert_eq!(ssh(private), "SSH key");
+        assert_eq!(ssh("---- BEGIN SSH2 PUBLIC KEY ---- AAAA"), "SSH key");
+        assert_eq!(ssh("AAAAC3NzaC1lZDI1NTE5"), "SSH key");
+        // Several keys, or one broken over lines: the first line names it.
+        assert_eq!(ssh("\nssh-rsa AAAA me@a\nssh-rsa BBBB me@b"), "me@a");
+        assert_eq!(ssh("ssh-ed25519 AAAA\nBBBB"), "ed25519 key");
+        // A security key's and a certificate's type.
+        for (kind, name) in [
+            ("sk-ssh-ed25519@openssh.com", "ed25519 key"),
+            ("sk-ecdsa-sha2-nistp256@openssh.com", "ecdsa key"),
+            ("ecdsa-sha2-nistp256", "ecdsa key"),
+            ("ssh-rsa-cert-v01@openssh.com", "rsa key"),
+            ("ssh-", "SSH key"),
+        ] {
+            assert_eq!(ssh(&format!("{kind} AAAA")), name);
+        }
+        // A secret key of no known type: not its public key, which may be long.
+        let secret = item(SECRET, "", &[("public", "0xAB\nCD"), ("secret", "s")]);
+        assert_eq!(secret.display_title(), "Secret key");
     }
 
     #[test]
