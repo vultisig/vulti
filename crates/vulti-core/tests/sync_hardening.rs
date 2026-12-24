@@ -7,7 +7,7 @@ use common::{locked_save, login, save, setup, sync};
 use std::time::{Duration, Instant};
 use vulti_core::rng::OsRng;
 use vulti_core::sync::{Merge, Reconciled, Resolution, VaultLog};
-use vulti_core::vault::{Entry, UnlockedVault, VaultPublic};
+use vulti_core::vault::{Entry, PastPassword, UnlockedVault, VaultPublic};
 
 const NOW: u64 = 1_800_000_000;
 
@@ -769,5 +769,100 @@ fn debug_shows_no_secret_of_a_waiting_save_or_a_vault() {
     for text in [format!("{got:?}"), format!("{:#?}", got.pending[0])] {
         assert!(!text.contains("SECRET"));
         assert!(text.contains(&got.pending[0].record));
+    }
+}
+
+/// Two devices with one login twice: "early", the copy a locked save became,
+/// and "real", there before it. The copy, as read.
+fn early_and_real(v: &VaultPublic, u: &UnlockedVault, log: &mut VaultLog) -> Entry {
+    locked_save(v, log, &login("x", "bank.com", "al", "early", 20));
+    read(v, u, log, NOW).entries.remove(0)
+}
+
+/// An edit of the early copy, made on a device that had not seen the login
+/// yet, is newer than the copy but older than the moment another device
+/// folds it: it waits for review like the copy's own, not lost.
+#[test]
+fn an_edit_of_an_early_copy_outlives_its_folding() {
+    let (v, u) = setup();
+    let mut one = VaultLog::default();
+    let copy = early_and_real(&v, &u, &mut one);
+    let mut two = one.clone();
+    let mut edited = copy.clone();
+    edited.password = "edited".into();
+    edited.updated_at = NOW + 5;
+    edited.carry_password_history(&copy, NOW + 5);
+    save(&v, &u, &mut two, &edited);
+    save(
+        &v,
+        &u,
+        &mut one,
+        &login("real", "bank.com", "al", "real", 10),
+    );
+    read(&v, &u, &mut one, NOW + 100);
+    sync(&v, &mut one, &mut two);
+    for log in [&mut one, &mut two] {
+        read(&v, &u, log, NOW + 101);
+        let got = read(&v, &u, log, NOW + 102);
+        assert_eq!(got.entries.len(), 1);
+        assert_eq!(got.entries[0].password, "real");
+        assert!(got.pending.iter().any(|p| p.password == "edited"));
+    }
+}
+
+/// The early copy had passwords before its last: the login keeps them in its
+/// history, as far as there is room, and none of its own makes place.
+#[test]
+fn a_folded_copy_leaves_its_earlier_passwords() {
+    for own in [0, 10] {
+        let (v, u) = setup();
+        let mut log = VaultLog::default();
+        let copy = early_and_real(&v, &u, &mut log);
+        let mut edited = copy.clone();
+        edited.password = "edited".into();
+        edited.updated_at = NOW + 5;
+        edited.carry_password_history(&copy, NOW + 5);
+        save(&v, &u, &mut log, &edited);
+        let mut real = login("real", "bank.com", "al", "real", 10);
+        for i in 0..own {
+            let past = PastPassword {
+                password: format!("own {i}"),
+                replaced_at: 10 - i,
+            };
+            real.password_history.push(past);
+        }
+        save(&v, &u, &mut log, &real);
+        read(&v, &u, &mut log, NOW + 6);
+        let got = read(&v, &u, &mut log, NOW + 7);
+        assert_eq!((got.entries.len(), got.pending.len()), (1, 1));
+        let past = &got.entries[0].password_history;
+        if own == 0 {
+            assert_eq!(past.len(), 1);
+            assert_eq!(past[0].password, "early");
+        } else {
+            assert_eq!(*past, real.password_history);
+        }
+    }
+}
+
+/// A save waiting for review names only logins that are still there: "Update"
+/// for one folded away in the same read was refused.
+#[test]
+fn a_waiting_save_names_no_login_that_is_gone() {
+    let (v, u) = setup();
+    let mut log = VaultLog::default();
+    let copy = early_and_real(&v, &u, &mut log);
+    save(
+        &v,
+        &u,
+        &mut log,
+        &login("real", "bank.com", "al", "real", 10),
+    );
+    locked_save(&v, &mut log, &login("y", "bank.com", "al", "third", 30));
+    let got = read(&v, &u, &mut log, NOW + 1);
+    assert_eq!(got.entries.len(), 1);
+    assert!(!got.pending.is_empty());
+    for p in &got.pending {
+        assert_eq!(p.matches, ["real"], "not {}", copy.id);
     }
 }
