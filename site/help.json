@@ -1141,6 +1141,10 @@
        "An open vault opens its Inbox without asking again on Mac and iPhone.",
        "The decoy vault no longer shows what waits for the real one.",
        "Declining a 2FA request, stopping a watch, and the end of a share now always reach the other device.",
+       "A 2FA code you approve is no longer lost when the other device asks again.",
+       "Imports keep the spaces at the ends of passwords and notes.",
+       "On Linux, the browser extension now works with the .deb and .rpm.",
+       "The browser extension fills a sign-in or card form in a frame only when it is on the page's exact address, on Apple's own sign-in, or, for cards, in a known payment provider's frame.",
        "Settings on the Mac has Done at the top right."
       ]
      },

@@ -38,6 +38,6 @@ what it looked for and what is on the screen.
 
 ## Play feature graphic
 
-`swift scripts/shots/render-html.swift scripts/shots/feature-graphic.html
-docs/store/assets/play/feature-graphic.png 1024 500` renders the HTML with
-WebKit to an opaque PNG (Play refuses alpha).
+`play-shots.sh` makes it, with `swift scripts/shots/render-html.swift scripts/shots/feature-graphic.html
+docs/store/assets/play/feature-graphic.png 1024 500`, which
+renders the HTML with WebKit to an opaque PNG (Play refuses alpha).
