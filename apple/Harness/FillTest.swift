@@ -4,7 +4,28 @@ import CryptoKit
 import Foundation
 
 enum FillTest {
+    /// The login a request from the browser changes (the desktop's `browserEditFindsWhatFillFound`).
+    static func browserLogins() {
+        print("-- browser: the login Edit and Save 2FA code change")
+        func login(_ site: String, _ id: String, retired: UInt64 = 0) -> Entry {
+            var e = EntryList.new(site: site, username: "me", password: id)
+            e.id = id; e.retiredAt = retired
+            return e
+        }
+        var key = EntryList.new(site: "bank.com", username: "me", password: "")
+        key.id = "passkey"
+        key.passkey = Passkey(rpId: "bank.com", credentialId: Data([2]), userHandle: Data([1]), userName: "me", privateKey: Data([3]))
+        var note = Items.new(kind: "note", title: "bank", fields: [:], notes: "n")
+        note.host = "bank.com"; note.username = "me"
+        let all = [key, note, login("bank.com", "old", retired: 5), login("bank.com", "main"), login("login.bank.com", "sub"), login("other.com", "other")]
+        func on(_ page: String, _ name: String? = "me") -> [String] { BrowserLogins.on(page, username: name, all).map(\.id) }
+        check(on("bank.com") == ["main", "sub"], "not the passkey, the note or the retired login with that username (\(on("bank.com")))")
+        check(on("login.bank.com") == ["sub", "main"] && on("www.bank.com") == ["main", "sub"], "the login saved for this very host first, then the site's others")
+        check(on("bank.com", nil) == ["main", "sub"] && on("bank.com", "nobody").isEmpty && on("").isEmpty, "any username, or none")
+    }
+
     static func run() async throws {
+        browserLogins()
         print("-- AutoFill: lookups, one-time codes, passkeys")
         // AutoFill lookup: exact site first; similar sites (same name) only as a
         // fallback, under one user check.

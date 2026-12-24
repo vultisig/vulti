@@ -4483,9 +4483,7 @@ class DesktopModel(
                         openKeyWindow()
                         val v = vault
                         if (v != null) {
-                            val old = v.contents.entries.firstOrNull {
-                                !it.deleted && it.file == null && it.item == null && it.username == before && siteToHost(it.host) == site
-                            }
+                            val old = com.vulti.engine.browserLogins(v.contents.entries, site, before).firstOrNull()
                             if (old == null) Result.failure(BrowserFailure(tr("This login is no longer in the vault.")))
                             else {
                                 v.edit(old, moved ?: old.host, username, password, old.notes, old.quick, old.totp, old.loginUrl)
@@ -4496,7 +4494,7 @@ class DesktopModel(
                             Result.failure(BrowserFailure(tr("Unlock Vulti to change a login's site.")))
                         } else {
                             if (quick.isDirty) try { quick.rebuildIfApproved() } catch (e: Exception) { warn("quick rebuild", e) }
-                            val was = quick.lookup(site).firstOrNull { it.username == before }
+                            val was = quick.lookup(site).firstOrNull { it.passkey == null && it.username == before }
                             if (was == null) Result.failure(BrowserFailure(tr("This login is no longer saved for this site.")))
                             else {
                                 // The one "Save" check covers the whole Edit, the lookup and then the save
@@ -4677,11 +4675,7 @@ class DesktopModel(
             val wait = quick.waitSeconds()
             if (wait > 0) return Result.failure(BrowserFailure(tooManyTries(wait)))
             val none = BrowserFailure(tr("No login for {0} in Vulti. Add it first, then save its 2FA code.", site))
-            // A password login, not a passkey (it often has the same username) or a retired one.
-            fun logins(v: VaultSession) = v.contents.entries.filter {
-                !it.deleted && it.file == null && it.item == null && it.passkey == null && it.retiredAt == 0uL &&
-                    siteToHost(it.host) == site && (username.isEmpty() || it.username == username)
-            }
+            fun logins(v: VaultSession) = com.vulti.engine.browserLogins(v.contents.entries, site, username.ifEmpty { null })
             vault?.let { v ->
                 val found = logins(v)
                 if (found.isEmpty()) return Result.failure(none)
@@ -4818,8 +4812,7 @@ class DesktopModel(
     internal fun wholeCodes(found: List<Credential>, site: String, entries: List<Entry>): List<Credential> = found.map { c ->
         val t = c.totp
         if (t == null || t.piece.toInt() == 0 || t.fixed) return@map c
-        val own = c.home.ifEmpty { site }
-        val whole = entries.firstOrNull { !it.deleted && it.retiredAt == 0uL && it.username == c.username && it.totp != null && siteToHost(it.host) == own }?.totp
+        val whole = com.vulti.engine.browserLogins(entries, c.home.ifEmpty { site }, c.username).firstNotNullOfOrNull { it.totp }
         if (whole == null || whole.piece.toInt() != 0 || whole.secret.isEmpty()) c else c.copy(totp = whole)
     }
 

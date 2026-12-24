@@ -323,6 +323,21 @@ fun loginsFor(entries: List<Entry>, site: String, username: String): List<Entry>
     }
 }
 
+/**
+ * The logins a page on [page] can change from the browser extension (Edit, Save 2FA code): those Fill
+ * finds there, by the registrable domain, the one saved for this very host first. Password logins only:
+ * a passkey or an item often has the same username, and a retired login stays as it is.
+ * [username] null: any (EntryList.browserLogins on Apple).
+ */
+fun browserLogins(entries: List<Entry>, page: String, username: String?): List<Entry> {
+    val host = siteToHost(page) ?: page
+    val key = siteKey(host) ?: return emptyList()
+    return entries.filter {
+        !it.deleted && it.retiredAt == 0uL && it.file == null && it.item == null && it.passkey == null &&
+            (username == null || it.username == username) && siteKey(it.host) == key
+    }.sortedByDescending { siteToHost(it.host) == host }
+}
+
 /** What Edit's "Alternate sites" shows, and what it saves from what was typed (commas or spaces between). */
 fun altSitesText(e: Entry): String = e.altHosts.joinToString(", ")
 fun altSitesTyped(typed: String, host: String): List<String> =

@@ -844,6 +844,50 @@ class DesktopLoopbackTest : LoopbackHarness() {
         lockBoth(d, a)
     }
 
+    /**
+     * Fill finds a login on every page of its site; Edit and Save 2FA code from such a page find the same one,
+     * as on the Mac, and never a retired login or a passkey with that username.
+     */
+    @Test fun browserEditFindsWhatFillFound() {
+        val (d, a, _) = newVault()
+        val actions = d.model.browserActions
+        fun edit(host: String, password: String, vararg more: Pair<String, String>) =
+            BrowserRequests.handle(mapOf("type" to "edit", "host" to host, "username" to "me", "password" to password) + more, actions)
+        fun now(host: String, username: String = "me") = d.model.state.value.entries.filter { it.host == host && it.username == username && !it.deleted }
+        d.add("bank.com", "me", "p0")
+        for (page in listOf("www.bank.com", "login.bank.com", "bank.com")) {
+            assertEquals(listOf("me"), actions.query(page).getOrThrow().map { it.username }, "Fill on $page")
+            assertEquals(true, edit(page, "on $page")["ok"], "Edit on $page")
+            assertTrue(eventually { now("bank.com").single().password == "on $page" }, "changed from $page")
+        }
+        // Two on one site: the one saved for this very host.
+        d.add("login.bank.com", "me", "q0")
+        assertEquals(true, edit("login.bank.com", "q1")["ok"])
+        assertTrue(eventually { now("login.bank.com").single().password == "q1" && now("bank.com").single().password == "on bank.com" }, "the host's own")
+        // A retired login with the same username stays as it is.
+        d.add("old.example", "me", "r-old")
+        d.model.setRetired(now("old.example").single().id, true)
+        d.await("retired") { st -> st.entries.any { it.host == "old.example" && it.retiredAt > 0uL } }
+        assertEquals("This login is no longer in the vault.", edit("old.example", "x")["error"])
+        d.add("old.example", "me", "r-new")
+        assertEquals(true, edit("www.old.example", "r-new2")["ok"])
+        assertTrue(eventually { now("old.example").map { it.password }.toSet() == setOf("r-old", "r-new2") }, "only the live one changes")
+        // Save 2FA code, unlocked, from a page of the site.
+        val code = uniffi.vulti_ffi.totpFromSecret("JBSWY3DPEHPK3PXP", "Old", "me")
+        assertTrue(actions.addCode(code, "www.old.example", "me").getOrNull() is AddedCode.Saved, "the code goes on it")
+        // With the vault open, a page of the site gets the whole code, not this computer's piece.
+        assertTrue(eventually { now("old.example").any { it.totp != null } }, "the code is on the login")
+        val open = actions.query("www.old.example").getOrThrow().first { it.username == "me" }
+        assertEquals(0, open.totp!!.piece.toInt(), "unlocked: the whole code")
+        // Locked, the same page edits the same login.
+        d.lock()
+        assertEquals(true, edit("www.old.example", "r-new3")["ok"])
+        unlockHosted(d, a)
+        val p = d.await("pending") { it.pending.isNotEmpty() }.pending.single()
+        assertTrue(now("old.example").single { it.retiredAt == 0uL }.id in p.matches, "it is for the login")
+        lockBoth(d, a)
+    }
+
     @Test fun lockedSave2faCodeAddsOnlyTheCode() {
         val (d, a, _) = newVault()
         d.model.saveEntry(null, "site.com", "old", "p0", "old notes", true, null)

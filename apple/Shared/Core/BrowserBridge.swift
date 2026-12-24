@@ -177,6 +177,24 @@ struct BrowserCard: Equatable, Sendable {
     }
 }
 
+/// Which logins a request from the browser changes.
+enum BrowserLogins {
+    /// The logins a page on `page` can change (Edit, Save 2FA code): those
+    /// Fill finds there, by the registrable domain, the one saved for this
+    /// very host first. Password logins only: a passkey or an item often has
+    /// the same username, and a retired login stays as it is. `username`
+    /// nil: any (`browserLogins` in the Kotlin engine).
+    static func on(_ page: String, username: String?, _ entries: [Entry]) -> [Entry] {
+        guard let key = Sites.lookupHost(page) else { return [] }
+        let host = Sites.clean(page)
+        let all = entries.filter {
+            $0.isLive && $0.file == nil && $0.item == nil && $0.passkey == nil
+                && (username == nil || $0.username == username) && Sites.lookupHost($0.host) == key
+        }
+        return all.filter { Sites.clean($0.host) == host } + all.filter { Sites.clean($0.host) != host }
+    }
+}
+
 struct BrowserFailure: Error, Equatable {
     let message: String
     init(_ message: String) { self.message = message }
