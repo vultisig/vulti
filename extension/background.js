@@ -470,6 +470,15 @@ function cardInPage(hosts, card, providers = []) {
     const st = getComputedStyle(el);
     return r.width > 0 && r.height > 0 && st.visibility !== "hidden" && st.display !== "none";
   };
+  // A box the user can see: a page must not get the CVV and the name in boxes
+  // it hides while it shows one for the number. (A list may be drawn over by
+  // the page's own, so it need only have a place on the page.)
+  const shown = (el) => {
+    if (el.tagName === "SELECT") return true;
+    const r = el.getBoundingClientRect();
+    if (r.width < 8 || r.height < 8 || r.right + window.scrollX <= 0 || r.bottom + window.scrollY <= 0) return false;
+    return getComputedStyle(el).opacity !== "0" && (!el.checkVisibility || el.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+  };
   const kindOf = (el) => {
     const ac = (el.autocomplete || el.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/);
     const has = (...t) => t.some((x) => ac.includes(x));
@@ -502,7 +511,7 @@ function cardInPage(hosts, card, providers = []) {
     return out;
   };
   const fields = deep(document, "input, select")
-    .filter((el) => visible(el) && !el.disabled && !el.readOnly && el.type !== "hidden" && el.type !== "password")
+    .filter((el) => visible(el) && shown(el) && !el.disabled && !el.readOnly && el.type !== "hidden" && el.type !== "password")
     .map((el) => ({ el, kind: kindOf(el) }))
     .filter((f) => f.kind);
   const has = fields.some((f) => f.kind === "number");

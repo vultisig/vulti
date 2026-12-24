@@ -332,6 +332,18 @@ const CASES = {
     if (!OLD_APP) check(holds("pay", "number", CARD.number), "and the one inside the shop's own payments frame");
     nothing("evil", "the provider's frame inside another site's frame gets no card");
   },
+  async hidden_card_boxes() {
+    const hide = { "faded out": 'style="opacity:0"', "in a faded block": "", "a pixel wide": 'style="width:1px;height:1px;padding:0;border:0"', "off the page": 'style="position:absolute;left:-9999px"' };
+    for (const [how, style] of Object.entries(hide)) {
+      got = []; app.asked = [];
+      const form = cardForm("shop", style).replace(/(<input data-role="expiry".*?<\/form>)/s, how === "in a faded block" ? '<div style="opacity:0">$1</div>' : "$1");
+      pages = { "hidden-boxes.com/": form };
+      await open(at("hidden-boxes.com"));
+      await press("fill-card");
+      check(holds("shop", "number", CARD.number) && !saw("shop", "cvv").length && !saw("shop", "holder").length,
+        `${how}: only the card box on show is filled; the page received ${saw("shop").map((x) => x.split("=")[0]).join(", ")}`);
+    }
+  },
   // The form of an https page that would send the password in the clear (Chromium stops these itself).
   async plain_http_action() {
     await saveLogin("plain-a.com");
