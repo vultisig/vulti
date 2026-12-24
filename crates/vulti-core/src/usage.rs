@@ -15,7 +15,7 @@
 //! of the device's history. Nothing out of range is ever cut down to a
 //! smaller number.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Uses of one entry closer than this count once.
 pub const USE_GAP_SECS: u64 = 3_600;
@@ -274,11 +274,13 @@ pub fn entry_usage(records: &[(u8, Record)], id: &str, now: u64) -> EntryUsage {
 }
 
 /// What health needs: each entry's recent uses and last use, and since when
-/// the vault has counted (its oldest record).
-#[derive(Clone, Debug, Default)]
+/// the vault has counted (its oldest record). Both maps hold the same ids,
+/// in the order of the ids, so going through them gives the same order on
+/// every device and every run.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Summary {
-    pub recent: HashMap<String, u32>,
-    pub last_used: HashMap<String, u64>,
+    pub recent: BTreeMap<String, u32>,
+    pub last_used: BTreeMap<String, u64>,
     /// Unix seconds of the oldest record's first day; `None` with no record.
     pub since: Option<u64>,
 }
@@ -587,6 +589,22 @@ mod tests {
         let none = record(0, "a", 0, vec![]);
         let r = add(Some(none), &[("x".into(), 5 * D)], 5 * D).unwrap();
         assert_eq!(r.uses.keys().collect::<Vec<_>>(), ["x"]);
+    }
+
+    // The summary's maps were hashed, so going through them gave another
+    // order on each run.
+    #[test]
+    fn the_summary_is_in_the_order_of_the_ids() {
+        let mut r = many(60, 19_990);
+        r.uses.insert("Z".into(), (NOW, vec![]));
+        let recs = vec![(2u8, r.clone()), (1u8, many(30, 19_995))];
+        let s = summary(&recs, NOW);
+        let ids: Vec<&String> = r.uses.keys().collect();
+        assert_eq!(s.recent.keys().collect::<Vec<_>>(), ids);
+        assert_eq!(s.last_used.keys().collect::<Vec<_>>(), ids);
+        assert_eq!((s.recent["Z"], s.last_used["Z"]), (0, NOW));
+        assert_eq!((s.recent["e00029"], s.recent["e00030"]), (2, 1));
+        assert_eq!(s, summary(&[recs[1].clone(), recs[0].clone()], NOW));
     }
 
     // Days yet to come were never the oldest, so they kept their places
