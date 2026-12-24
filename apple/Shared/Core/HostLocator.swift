@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import os
 
 /// Where a guest looks for hosts.
 protocol HostLocator: Sendable {
@@ -71,6 +72,9 @@ final class BonjourHosts: HostLocator, @unchecked Sendable {
 }
 
 enum HostConnector {
+    /// How long after a host could not be reached it is tried again.
+    static let retryAfter: TimeInterval = 0.5
+
     /// Opens the session for a scanned QR, by every way at once: each host
     /// seen on the local network gets the `hello` as it appears, and with a
     /// tailcat address (`locator.tailcat`) a dial to it starts at the same
@@ -221,9 +225,14 @@ enum HostConnector {
         defer { locator.stop(); attempts.closeAll() }
         let deadline = started.addingTimeInterval(timeout)
         var tried = Set<String>()
+        /// When to try again a host that could not be reached, by endpoint.
+        let retry = OSAllocatedUnfairLock(initialState: [String: Date]())
         while Date() < deadline {
             try Task.checkCancellation()
             if race.isOver { return }
+            retry.withLock { r in
+                for (host, at) in r where at <= Date() { tried.remove(host); r[host] = nil }
+            }
             for host in locator.current() where !tried.contains("\(host.endpoint)") {
                 tried.insert("\(host.endpoint)")
                 let conn = FramedConnection(endpoint: host.endpoint)
@@ -232,6 +241,16 @@ enum HostConnector {
                 Task.detached {
                     do {
                         try await conn.start(timeout: 6)
+                    } catch {
+                        if !race.isOver { Log.net("\(host.name): \(error)") }
+                        attempts.ended(conn, error)
+                        // It never got through, so the host has not seen the
+                        // `hello`: tried again shortly, or both sides would
+                        // wait for nothing.
+                        retry.withLock { $0["\(host.endpoint)"] = Date().addingTimeInterval(retryAfter) }
+                        return
+                    }
+                    do {
                         try conn.send(hello)
                         let reply = try await withTimeout(15) { try await conn.receive() }
                         guard reply.t == "finish" else {

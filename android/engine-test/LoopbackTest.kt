@@ -416,6 +416,8 @@ fun runAll() {
     check(eventually { net.advertised.isEmpty() }, "host stopped advertising when the link ended")
     a.lock()
 
+    check(lateHostTest(a, b, net), "a host that could not be reached at first is tried again")
+
     // ---- dropped connection (Wi-Fi goes away) ----
     val proxied = dropTest(a, b, net, freeze = false)
     check(proxied, "dropped connection: both sides show Not linked, both stay unlocked")
@@ -541,6 +543,26 @@ fun webAuthnTest(pk: Passkey, found: Passkey) {
     check((rr["publicKeyAlgorithm"] as Number).toInt() == -7 && WebAuthn.unb64url(rr["publicKey"] as String).size == 91 &&
         (rr["attestationObject"] as String).isNotEmpty() && !(rr["publicKey"] as String).contains('='),
         "create() answer: an ES256 public key (SPKI) and the attestation object")
+}
+
+/** Unlock [host]/[guest] where nobody answers at the host's address for the first [ms]: the guest tries it again. */
+fun lateHostTest(host: Device, guest: Device, net: LocalNet, ms: Long = 1_000): Boolean {
+    host.qrs.clear()
+    val h = host.host("main")
+    val qr = host.qrs.next()
+    val port = java.net.ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress()).use { it.localPort }
+    net.rewrite[host.name] = java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), port)
+    val g = guest.scan(qr)
+    Thread.sleep(ms)
+    val proxy = Proxy(net.advertised.getValue(host.name), port)
+    val got = g.next()
+    val ok = guest.adopt(got)
+    // A guest that gave up leaves the host showing its code.
+    if (!ok) println("      late host: the guest ended with $got") else if (!host.adopt(h.next())) return false
+    net.rewrite.remove(host.name)
+    if (ok) { host.lock(); guest.lock() }
+    proxy.close()
+    return ok
 }
 
 /** Unlock [host]/[guest] through a proxy, then break the connection. */

@@ -70,9 +70,11 @@ final class NWStream: ByteStream, @unchecked Sendable {
     func write(_ data: Data, final: Bool, completion: @escaping @Sendable (Error?) -> Void) {
         if final {
             connection.send(content: data, contentContext: .finalMessage, isComplete: true,
-                            completion: .contentProcessed { [weak self] e in
+                            completion: .contentProcessed { [connection, queue] e in
                 completion(e)
-                self?.queue.asyncAfter(deadline: .now() + 0.5) { self?.cancel() }
+                // Nobody else may hold this stream by now, and a connection
+                // that is never cancelled keeps its socket for good.
+                queue.asyncAfter(deadline: .now() + 0.5) { connection.cancel() }
             })
         } else {
             connection.send(content: data, completion: .contentProcessed { completion($0) })

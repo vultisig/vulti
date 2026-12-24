@@ -232,7 +232,13 @@ final class Link: @unchecked Sendable {
         }
         let channel = self.channel
         let codes = CodePieces.shared.register(send: { m in try? channel.send(m) }, isOpen: { [weak self] in self?.isOpen == true })
-        lock.lock(); tasks = [reader, timers]; codeToken = codes; lock.unlock()
+        let over: Bool = lock.withLock {
+            tasks = [reader, timers]
+            if !ended { codeToken = codes }
+            return ended
+        }
+        // It ended while starting: `finish` has been and gone.
+        if over { CodePieces.shared.unregister(codes); [reader, timers].forEach { $0.cancel() } }
         Task.detached { [weak self] in
             guard let self else { return }
             await self.session.setOnLogChanged(self.hook) { [weak self] in
@@ -584,10 +590,9 @@ final class Link: @unchecked Sendable {
         lock.lock()
         guard !ended else { lock.unlock(); return }
         ended = true
-        Connections.shared.remove(self)
         let cb = onEnd
         let all = tasks
-        if let codeToken { CodePieces.shared.unregister(codeToken) }
+        let codes = codeToken
         codeToken = nil
         onEnd = nil
         onSynced = nil
@@ -602,6 +607,11 @@ final class Link: @unchecked Sendable {
         awaited = []
         toSend = []
         lock.unlock()
+        // Not under this link's lock: `CodePieces` asks a link whether it is
+        // open under its own, so the two would wait on each other for ever,
+        // and every later unlock with them.
+        Connections.shared.remove(self)
+        if let codes { CodePieces.shared.unregister(codes) }
         cosignReplies.fail(ProtocolError.closed)
         // What came before the link dropped is reconciled and saved: the
         // parts taken in, and those that came and were not taken in yet.

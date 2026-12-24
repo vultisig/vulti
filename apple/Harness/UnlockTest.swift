@@ -234,6 +234,102 @@ enum UnlockTest {
         }
     }
 
+    /// Answers on `port`, once there: the session the first `hello` names.
+    final class LateHost: @unchecked Sendable {
+        let hello = OneShot<String>()
+        private let listener: NWListener
+        init(port: UInt16) throws {
+            let params = NWParameters.tcp
+            params.allowLocalEndpointReuse = true
+            listener = try NWListener(using: params, on: NWEndpoint.Port(rawValue: port)!)
+            listener.newConnectionHandler = { [hello] nw in
+                let c = FramedConnection(nw)
+                Task.detached {
+                    guard (try? await c.start()) != nil, let m = try? await c.receive(), let sid = m["sid"] as? String else { return c.close() }
+                    hello.resolve(sid)
+                    c.close()
+                }
+            }
+            listener.start(queue: .global())
+        }
+        func stop() { listener.cancel() }
+    }
+
+    /// Nobody listens on `port`.
+    private static func refused(_ port: UInt16) async -> Bool {
+        let c = FramedConnection(endpoint: ep(port))
+        defer { c.close() }
+        return (try? await c.start(timeout: 2)) == nil
+    }
+
+    /// The sockets this process has open.
+    private static func sockets() -> Int {
+        (0..<4096).filter { fd in var s = stat(); return fstat(Int32(fd), &s) == 0 && s.st_mode & S_IFMT == S_IFSOCK }.count
+    }
+
+    /// What once left an unlock waiting for ever, each made to happen on purpose.
+    static func hangs() async throws {
+        print("-- An unlock that meets trouble on the way")
+        do {
+            // The first tries find nobody there; then the host answers on that port.
+            let first = try HostServer(bonjourName: nil, loopbackOnly: true)
+            let p = try await first.start()
+            first.stop()
+            _ = await eventually { await Self.refused(p) }
+            let offer = try SessionInitiator(purpose: .unlock, identity: mac.identity)
+            let info = try readOffer(qr: offer.qr())
+            let responder = try SessionResponder(qr: offer.qr(), identity: phone.identity, allowedPeers: nil)
+            let guest = Task {
+                try await HostConnector.connect(locator: FixedHosts(hosts: [("m", ep(p))]), sid: info.sessionId,
+                                                response: responder.response(),
+                                                complete: { try responder.complete(finishMessage: $0) }, timeout: 8)
+            }
+            try await Task.sleep(nanoseconds: 1_000_000_000)
+            let late = try LateHost(port: p)
+            let heard = try? await withTimeout(10) { try await late.hello.wait() }
+            check(heard == Wire.hex(info.sessionId), "a host that could not be reached at first is tried again")
+            guest.cancel(); late.stop()
+        }
+        do {
+            // Every `hello` for a session this host does not have gets an error, and its socket goes.
+            let host = try HostServer(bonjourName: nil, loopbackOnly: true)
+            let p = try await host.start()
+            let before = Self.sockets()
+            for _ in 0..<40 {
+                let c = FramedConnection(endpoint: ep(p))
+                try await c.start()
+                try c.send(["t": "hello", "sid": Wire.hex(Wire.random(16)), "response": Wire.b64(Data([1]))])
+                _ = try? await c.receive()
+                c.close()
+            }
+            let gone = await eventually { Self.sockets() < before + 10 }
+            check(gone, "a refused hello leaves no socket open (\(before) before 40 of them, \(Self.sockets()) after)")
+            host.stop()
+        }
+        do {
+            // Codes sent to the other devices while links open and close. On
+            // threads of their own: a deadlock must not take this task along.
+            let pairs = 60
+            let stop = Box<Bool>(), sent = OneShot<Void>()
+            Thread.detachNewThread {
+                while stop.value != true { CodePieces.shared.broadcast(["t": "test"]); usleep(20) }
+                sent.resolve(())
+            }
+            let ran = Task.detached {
+                for _ in 0..<pairs {
+                    let t = try await unlock(host: mac, guest: phone)
+                    t.lock()
+                }
+            }
+            let done = OneShot<Void>()
+            Task.detached { do { try await ran.value; done.resolve(()) } catch { done.fail(error) } }
+            let trouble = await thrown { try await withTimeout(60) { try await done.wait() } }
+            stop.value = true
+            let free = (try? await withTimeout(10) { try await sent.wait() }) != nil
+            check(trouble == nil && free, "codes sent while \(pairs) links open and close block nothing (\(trouble.map { "\($0)" } ?? "done"), \(free ? "free" : "stuck"))")
+        }
+    }
+
     static func tailnet() async throws {
         print("-- Tailscale: addresses learned during an unlock")
         check(Tailnet.isTailnet("100.64.0.1") && Tailnet.isTailnet("100.127.255.254") && !Tailnet.isTailnet("100.128.0.1")
