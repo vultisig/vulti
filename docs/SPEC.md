@@ -668,7 +668,10 @@ coded:
 2. **Authenticated records.** Group by entry id. The newest version wins,
    ranked by `(updated_at, record id)`; older versions are retired. Deletion
    markers are left out of the result but the marker record stays in the log,
-   so a delete still beats an older edit that arrives later. When an older
+   so a delete still beats an older edit that arrives later. A marker keeps
+   only the id, the dates and a file's blob id: one written with more (the
+   apps' own hold a login's code and passkey) is written again without it,
+   dated one second later. When an older
    version holds a newer change of some field than the winner (two devices
    edited the entry apart), the versions merge field by field (6.34).
 3. **Proposals.** A proposal that is a deletion marker, an item that is
@@ -4538,11 +4541,13 @@ the author's judgement. Numbers are referred to elsewhere as "issue N".
     Whoever watches the Wi-Fi during a link sees the size of what moves.
     **[inferred]**
 - **22. Deleting a file is not erasure.** (`sync.rs`, `blob.rs`.) The
-    deletion marker keeps the file's key so that every device can find the
-    blob to drop, and the marker is never pruned. A device that was not in
+    deletion marker names the blob so that every device can find it to
+    drop, and the marker is never pruned; the blob's key goes from the vault
+    with the delete (up to 26.7 the marker kept it). A device that was not in
     the unlock keeps the blob until its own next unlock. Anyone who has an
-    old copy of a blob (a backup, a lost device's storage) and later
-    obtains `m` can still decrypt it. Copies made with Export are outside
+    old copy of a blob and of the vault log from before the delete (a
+    backup, a lost device's storage) and later obtains `m` can still
+    decrypt it. Copies made with Export are outside
     the vault and are not touched. A delete also removes the file from every
     device for good; there is no trash.
 - **23. A file exists on one device until that device links again.**

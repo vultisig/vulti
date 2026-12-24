@@ -1018,6 +1018,29 @@ fn later(now: u64, than: u64) -> u64 {
     now.max(than.saturating_add(1))
 }
 
+/// The deletion marker of `e`: its id, its dates and, of a file, which blob
+/// every device is to drop. It stays in the log for ever, so it holds
+/// nothing else of what was deleted.
+fn marker(e: &Entry) -> Entry {
+    let file = e.file.as_ref().map(|f| crate::blob::FileRef {
+        blob: f.blob.clone(),
+        label: String::new(),
+        name: String::new(),
+        mime: String::new(),
+        size: 0,
+        key: String::new(),
+        folder: String::new(),
+    });
+    Entry {
+        id: e.id.clone(),
+        created_at: e.created_at,
+        updated_at: e.updated_at,
+        deleted: true,
+        file,
+        ..Entry::default()
+    }
+}
+
 /// Site + username, the identity of a login as a user sees it. `None` for
 /// entries that are not for a website (pure notes), and for a passkey's own
 /// entry: a locked save of a password is never a change to it.
@@ -1531,9 +1554,8 @@ impl UnlockedVault {
                 log.add(&vault.seal_entry(&edit, rng)?);
             }
             let tombstone = Entry {
-                deleted: true,
                 updated_at: later(now, copy.updated_at),
-                ..copy.clone()
+                ..marker(copy)
             };
             self.write(vault, log, &tombstone, rng)?;
             gone.push(early);
@@ -1550,7 +1572,9 @@ impl UnlockedVault {
     ///
     /// * Authenticated records: the newest version of each entry wins, older
     ///   ones are retired. Deletion markers are kept, so a delete still
-    ///   beats an older edit arriving later from a device that was offline.
+    ///   beats an older edit arriving later from a device that was offline;
+    ///   one that holds anything of what was deleted is written again
+    ///   without it, dated one second later.
     /// * Locked saves for a site and username not yet in the vault become
     ///   new entries, stamped with `now`.
     /// * A file saved while locked always becomes a new entry: it has no
@@ -1640,6 +1664,22 @@ impl UnlockedVault {
                 log.add(&sealed);
                 drop.push(std::mem::replace(&mut newest.record, record_id(&sealed)));
                 newest.entry = entry;
+            }
+        }
+        // A marker that holds more than a marker needs (the apps' own keep
+        // a login's code and passkey) is written again without it. (One
+        // dated at the end of time cannot be.)
+        for v in winners.values_mut() {
+            if !v.entry.deleted || v.entry.updated_at == u64::MAX {
+                continue;
+            }
+            let mut bare = marker(&v.entry);
+            if bare != v.entry {
+                bare.updated_at += 1;
+                let sealed = self.seal_exact(vault, &bare, rng)?;
+                log.add(&sealed);
+                drop.push(std::mem::replace(&mut v.record, record_id(&sealed)));
+                v.entry = bare;
             }
         }
         let mut out = Reconciled {

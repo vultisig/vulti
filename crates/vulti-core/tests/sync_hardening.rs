@@ -534,3 +534,95 @@ fn the_same_login_with_two_codes_stays_two() {
         assert!(got.entries.iter().all(|e| e.totp.is_some()));
     }
 }
+
+/// A deletion marker stays in the log for ever, on every device. Those the
+/// apps write kept the login's 2FA code and passkey, and a fold's the whole
+/// login. What is in a vault already is put right too.
+#[test]
+fn a_deletion_leaves_no_secret_in_the_log() {
+    let (v, u) = setup();
+    let mut log = VaultLog::default();
+    let mut e = login("a", "bank.com", "al", "pw", 10);
+    e.totp = code("JBSWY3DPEHPK3PXP");
+    e.label = "work".into();
+    e.passkey = Some(
+        serde_json::from_str(
+            r#"{"rp_id":"bank.com","credential_id":"01","user_handle":"02",
+                "user_name":"al","private_key":"0303"}"#,
+        )
+        .unwrap(),
+    );
+    save(&v, &u, &mut log, &e);
+    read(&v, &u, &mut log, NOW);
+    // As the apps write it.
+    let marker = Entry {
+        deleted: true,
+        host: String::new(),
+        username: String::new(),
+        password: String::new(),
+        notes: String::new(),
+        quick: false,
+        updated_at: 20,
+        ..e.clone()
+    };
+    save(&v, &u, &mut log, &marker);
+    // And a copy folded into the login it was for.
+    locked_save(&v, &mut log, &login("x", "shop.com", "bo", "locked", 20));
+    read(&v, &u, &mut log, NOW);
+    save(&v, &u, &mut log, &login("b", "shop.com", "bo", "pw", 10));
+    for i in 1..4 {
+        assert_eq!(read(&v, &u, &mut log, NOW + i).entries.len(), 1);
+    }
+    let left = markers(&u, &log);
+    assert_eq!(left.len(), 2);
+    for m in &left {
+        let bare = Entry {
+            id: m.id.clone(),
+            created_at: m.created_at,
+            updated_at: m.updated_at,
+            deleted: true,
+            ..Entry::default()
+        };
+        assert!(*m == bare, "the marker of {} holds more", m.id);
+    }
+    // Once: a read that finds nothing to do writes nothing.
+    let before = log.clone();
+    read(&v, &u, &mut log, NOW + 9);
+    assert!(log == before);
+}
+
+/// A file's marker names its blob, for every device to drop, and no more:
+/// without the key a copy of the blob left somewhere says nothing.
+#[test]
+fn a_deleted_files_key_goes_with_it() {
+    let (v, u) = setup();
+    let mut log = VaultLog::default();
+    let file = vulti_core::blob::FileRef {
+        label: "passport".into(),
+        name: "scan.pdf".into(),
+        mime: "application/pdf".into(),
+        size: 9,
+        blob: "ab".repeat(32),
+        key: "cd".repeat(32),
+        folder: "IDs".into(),
+    };
+    let e = Entry {
+        file: Some(file.clone()),
+        ..login("f", "", "", "", 10)
+    };
+    save(&v, &u, &mut log, &e);
+    read(&v, &u, &mut log, NOW);
+    let marker = Entry {
+        deleted: true,
+        updated_at: 20,
+        ..e
+    };
+    save(&v, &u, &mut log, &marker);
+    for i in 0..3 {
+        let got = read(&v, &u, &mut log, NOW + i);
+        assert_eq!(got.gone_blobs, std::slice::from_ref(&file.blob));
+    }
+    let left = markers(&u, &log).remove(0).file.unwrap();
+    assert_eq!(left.blob, file.blob);
+    assert!(left.key.is_empty() && left.name.is_empty() && left.label.is_empty());
+}
