@@ -156,7 +156,7 @@ enum EntryList {
 
     /// The key site rows group logins by, and an import tells duplicates by:
     /// one registrable domain.
-    static func rootKey(_ host: String) -> String { Sites.shown(host).lowercased() }
+    static func rootKey(_ host: String) -> String { Sites.lower(Sites.shown(host)) }
 
     /// "PDF · 1.2 MB": the file name's extension in capitals ("FILE" if it
     /// has none) and the size.
@@ -458,7 +458,7 @@ enum EntryList {
                     quick: Bool = true, totp: Totp? = nil, loginPage: String = "", label: String = "",
                     now: UInt64 = VaultOps.now()) -> Entry {
         let host = Sites.site(site)
-        return Entry(id: VaultOps.newId(), host: host, username: username.trimmingCharacters(in: .whitespaces),
+        return Entry(id: VaultOps.newId(), host: host, username: Sites.trim(username),
                      password: password, notes: notes, quick: quick, createdAt: now, updatedAt: now, deleted: false, totp: totp,
                      loginUrl: Self.loginPage(loginPage, site: host), label: label)
     }

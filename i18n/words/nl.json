@@ -385,6 +385,7 @@
  "Emergency key checked": "Noodsleutel gecontroleerd",
  "Emergency key made": "Noodsleutel gemaakt",
  "Emergency key picture": "Afbeelding met noodsleutel",
+ "No row of this file has a password. If it should have them, export it again.": "Geen enkele rij in dit bestand heeft een wachtwoord. Horen die er wel in te staan, exporteer het dan opnieuw.",
  "Empty rows skipped": "Lege rijen overgeslagen",
  "Empty the Trash too.": "Leeg ook de prullenmand.",
  "Encrypted backup, CSV, emergency key": "Versleutelde reservekopie, CSV, noodsleutel",

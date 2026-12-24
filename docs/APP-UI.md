@@ -1604,7 +1604,8 @@ title is its first line with words, without the marks. A note from before
 - **+**, **Import Passwords…**, then the system file picker for a CSV
   export: Apple Passwords (**File → Export All Passwords to File…**),
   Safari, Chrome, or any CSV with URL / Username / Password columns
-  (matched by name, case-insensitive; also Title, Notes, OTPAuth).
+  (matched by name, whatever the capitals and the spaces round it; also
+  Title, Notes, OTPAuth).
 - Column names from other managers are matched too: Dashlane's
   `otpSecret` or `otpUrl` becomes the login's code and its `username2` /
   `username3` go to the notes; RoboForm's `Name` / `Url` / `Login` /
@@ -1617,11 +1618,15 @@ title is its first line with words, without the marks. A note from before
   `login.example.com` matches `example.com`), **Repeated in the
   file** (the same as an earlier row, imported once) and **Empty rows
   skipped**, then lists the new ones. A row without a password is the same
-  only if its notes and code match too, so different notes are all kept. Nothing is saved before **Import**.
+  only if its notes and code match too, so different notes are all kept.
+  Passwords are the same only character for character, usernames but for
+  capitals. When not one row has a password (no such column, or a name
+  Vulti does not know), the sheet says "No row of this file has a password. If it should have them, export it again." Nothing is saved before **Import**.
 - Each row becomes a login: Site from the URL (or the title if it is a
   bare host), the URL's page as its login page (SPEC.md 6.20), the username
   without spaces at its ends, the password and the notes unchanged (spaces
-  at their ends kept, in every layout; Keeper's other fields too), and the
+  at their ends kept, in every layout; Keeper's other fields too; only line
+  breaks at a password's ends go), and the
   title in the notes when there is no site. The first one-time code setup
   that reads (an `otpauth://` URI or a bare secret) becomes the login's code;
   a second one, or one that does not read, goes to the notes. A row without a site

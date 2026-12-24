@@ -82,6 +82,34 @@ enum ImportTest {
         let again = try PasswordImport.plan(Data("url,username,password,notes\n,,,\" keep this\n\"\n".utf8), existing: [trimmedNote])
         check(again.duplicates == 1 && again.entries.isEmpty, "a note imported before without its outer spaces is the same note")
 
+        // Text is read and compared the same on every platform: the same
+        // cases as the desktop's PasswordImportTest.textRules.
+        func made(_ rows: String, _ header: String = "url,username,password,notes,otpauth", existing: [Entry] = []) throws -> ImportPlan {
+            try PasswordImport.plan(Data("\(header)\n\(rows)".utf8), existing: existing)
+        }
+        func bytes(_ s: String?) -> [UInt8] { Array((s ?? "-").utf8) }
+        let twoPasswords = "https://a.com,me,caf\u{E9},,\nhttps://a.com,me,cafe\u{301},,\n"
+        let two = try made(twoPasswords)
+        check(two.entries.count == 2 && two.repeated == 0, "two passwords that only look the same are two passwords")
+        check(try made(twoPasswords, existing: [two.entries[0]]).entries.count == 1, "and against the vault too")
+        let sigma = try made("https://a.com,\u{39D}\u{399}\u{39A}\u{39F}\u{3A3},pw,,\nhttps://a.com,\u{3BD}\u{3B9}\u{3BA}\u{3BF}\u{3C3},pw,,\n")
+        check(sigma.entries.count == 1 && sigma.repeated == 1, "a username is the same but for capitals, a Greek final sigma too")
+        for kept in ["\u{B}", "\u{C}", "\u{85}", "\u{2028}", "\u{2029}", "\u{A0}", "\u{200B}", "\t"] {
+            check(try bytes(made("https://a.com,me,\"\(kept)pw\(kept)\",,\n").entries.first?.password) == bytes("\(kept)pw\(kept)"),
+                  "only line breaks go from a password's ends")
+        }
+        check(try made("https://a.com,me,\"pw\r\n\",,\n").entries.first?.password == "pw", "line breaks at a password's ends go")
+        for name in ["\"password\n\"", "password\u{200B}", "\u{A0}Password ", "\u{FEFF}password"] {
+            check(try made("https://a.com,me,pw\n", "url,username,\(name)").entries.first?.password == "pw", "a column's name with anything invisible round it")
+        }
+        check(try made("https://a.com,me,pw\n", "\u{FEFF}\u{FEFF}url,username,password").entries.first?.host == "a.com", "two byte-order marks")
+        check(try made("https://a.com,me,pw,,\"GEZDGNBVGY3TQOJQ\u{2028}not a key!\"\n").entries.first?.totp == nil, "code setups are split at line breaks only")
+        check(try made("https://a.com/\u{301}x,me,pw,,\n").entries.first?.host == "a.com", "a mark does not hide a slash")
+        check(try made("https://a.com:\u{BD},me,pw,,\n").entries.first?.host == "a.com:\u{BD}", "a port is digits")
+        func said(_ s: String) throws -> Bool { try PasswordImport.plan(Data(s.utf8), existing: []).noPasswords }
+        check(try said("url,username,passwort\nhttps://a.com,me,pw\n") && said("url,username,password\nhttps://a.com,me,\n")
+              && !said("url,username,password\nhttps://a.com,me,\nhttps://b.com,me,pw\n"), "no password in any row is said")
+
         // One-time codes from authenticator apps (decoding is shared Rust core).
         let ga = "otpauth-migration://offline?data=CjUKCkhlbGxvId6tvu8SF0dpdEh1YjpvY3RvQGV4YW1wbGUuY29tGgZHaXRIdWIgASgBMAI4AAopChQxMjM0NTY3ODkwMTIzNDU2Nzg5MBIHQmFuazpqbxoAIAIoAjACOAAKLQoOY291bnRlci1zZWNyZXQSCk9sZCBWUE46bWUaB09sZCBWUE4gASgBMAE4BxABGAIgACiSIQ%3D%3D"
         check(isCodeTransfer(text: ga) && !isCodeTransfer(text: "otpauth://totp/x"), "a Google transfer code is recognised")

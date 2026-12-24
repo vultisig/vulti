@@ -395,6 +395,7 @@ fun ImportSheetView(sheet: ImportSheet, a: DesktopActions) = Overlay({ a.closeIm
                 if (plan.repeated > 0) { CardDivider(); SettingRow(tr("Repeated in the file")) { TrailingValue("${plan.repeated}") } }
                 if (plan.unusable > 0) { CardDivider(); SettingRow(tr("Empty rows skipped")) { TrailingValue("${plan.unusable}") } }
             }
+            if (plan.noPasswords) Text(tr("No row of this file has a password. If it should have them, export it again."), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
             if (plan.entries.isNotEmpty()) {
                 SectionHeader(tr("To import"))
                 VCard {

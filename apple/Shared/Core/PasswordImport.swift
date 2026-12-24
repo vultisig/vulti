@@ -33,6 +33,9 @@ struct ImportPlan: Sendable {
     /// Items Vulti does not store (passkeys, cards, ...): from an app
     /// exchange only.
     var unsupported: Int = 0
+    /// Not one row of the file has a password: the sheet says so (the
+    /// column may have a name Vulti does not know).
+    var noPasswords = false
 }
 
 /// One login to import, from a CSV row or an exchanged item.
@@ -46,15 +49,17 @@ struct ImportRow: Sendable {
 }
 
 enum PasswordImport {
+    /// Largest CSV read: a password export is far smaller.
+    static let maxBytes = 32 << 20
+
     /// RFC 4180 CSV: quoted fields may hold commas, quotes ("") and line
-    /// breaks; CRLF or LF line ends; a leading BOM is ignored.
+    /// breaks; CRLF, LF or CR line ends; leading BOMs are ignored.
     static func parseCSV(_ text: String) -> [[String]] {
         var rows: [[String]] = []
         var row: [String] = []
         var field = ""
         var quoted = false
-        var chars = Array(text.unicodeScalars)
-        if chars.first == "\u{FEFF}" { chars.removeFirst() }
+        let chars = Array(text.unicodeScalars.drop { $0 == "\u{FEFF}" })
         var i = 0
         func endField() { row.append(field); field = "" }
         func endRow() {
@@ -97,7 +102,7 @@ enum PasswordImport {
         var extras: [Int] = []
 
         init(_ header: [String]) {
-            let clean = header.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+            let clean = header.map { Sites.lower(Sites.trim($0)) }
             /// The first name in `names` that is a column (names in priority order).
             func find(_ names: [String]) -> Int? {
                 names.lazy.compactMap { clean.firstIndex(of: $0) }.first
@@ -117,6 +122,7 @@ enum PasswordImport {
     /// The CSV file's rows as new entries, minus duplicates of `existing`
     /// and of each other. `now` is every entry's date added.
     static func plan(_ data: Data, existing: [Entry], now: UInt64 = VaultOps.now()) throws -> ImportPlan {
+        guard data.count <= maxBytes else { throw ImportError.tooLarge }
         guard let text = String(data: data, encoding: .utf8) else { throw ImportError.notText }
         let rows = parseCSV(text)
         guard let header = rows.first else { throw ImportError.empty }
@@ -126,7 +132,7 @@ enum PasswordImport {
             imports = rows.dropFirst().map { row -> ImportRow in
                 func cell(_ i: Int?) -> String {
                     guard let i, i < row.count else { return "" }
-                    return row[i].trimmingCharacters(in: .whitespacesAndNewlines)
+                    return Sites.trim(row[i])
                 }
                 var notes = kept(row, cols.notes)
                 for i in cols.extras where !cell(i).isEmpty {
@@ -141,7 +147,8 @@ enum PasswordImport {
         } else {
             throw ImportError.noColumns
         }
-        let plan = plan(imports, existing: existing, now: now)
+        var plan = plan(imports, existing: existing, now: now)
+        plan.noPasswords = !imports.isEmpty && imports.allSatisfy(\.password.isEmpty)
         guard !plan.entries.isEmpty || plan.duplicates + plan.repeated > 0 else { throw ImportError.empty }
         return plan
     }
@@ -150,13 +157,16 @@ enum PasswordImport {
     /// line ends at its ends go.
     private static func password(_ row: [String], _ i: Int?) -> String {
         guard let i, i < row.count else { return "" }
-        return row[i].trimmingCharacters(in: CharacterSet(charactersIn: "\r\n"))
+        let u = row[i].unicodeScalars
+        func ends(_ c: Unicode.Scalar) -> Bool { c == "\r" || c == "\n" }
+        guard let a = u.firstIndex(where: { !ends($0) }), let b = u.lastIndex(where: { !ends($0) }) else { return "" }
+        return String(u[a...b])
     }
 
     /// A note or a custom field's value as the export has it (it may hold a
     /// secret, spaces and all); "" when there is nothing but space.
     private static func kept(_ row: [String], _ i: Int?) -> String {
-        guard let i, i < row.count, !row[i].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return "" }
+        guard let i, i < row.count, !Sites.trim(row[i]).isEmpty else { return "" }
         return row[i]
     }
 
@@ -165,7 +175,7 @@ enum PasswordImport {
     /// field named `TFC:Keeper` or `$oneTimeCode`, holding an otpauth URI.
     static func keeperRow(_ row: [String]) -> ImportRow {
         func cell(_ i: Int) -> String {
-            i < row.count ? row[i].trimmingCharacters(in: .whitespacesAndNewlines) : ""
+            i < row.count ? Sites.trim(row[i]) : ""
         }
         var notes = kept(row, 5)
         var otp = ""
@@ -175,7 +185,8 @@ enum PasswordImport {
         while i + 1 < row.count {
             let name = cell(i)
             let value = kept(row, i + 1)
-            if name.lowercased() == "tfc:keeper" || name.lowercased() == "$onetimecode" {
+            let known = Sites.lower(name)
+            if known == "tfc:keeper" || known == "$onetimecode" {
                 if otp.isEmpty { otp = value }
             } else if !name.isEmpty, !value.isEmpty {
                 notes = notes.isEmpty ? "\(name): \(value)" : "\(notes)\n\(name): \(value)"
@@ -193,8 +204,7 @@ enum PasswordImport {
     /// misread.
     static func keeperShaped(_ rows: [[String]]) -> Bool {
         !rows.isEmpty && rows.allSatisfy { $0.count >= 6 } && rows.contains { row in
-            let title = row[1].trimmingCharacters(in: .whitespaces)
-            return !title.isEmpty && (!kept(row, 3).isEmpty || row[4].contains("."))
+            !Sites.trim(row[1]).isEmpty && (!kept(row, 3).isEmpty || row[4].unicodeScalars.contains("."))
         }
     }
 
@@ -202,20 +212,23 @@ enum PasswordImport {
     /// list groups by and Get matches on, so beta.example.com is
     /// example.com), username and password. Without a password (a note, or a code alone), the notes and
     /// code too, so two different notes are both kept (the spaces round a
-    /// note aside: earlier versions imported it without them).
-    private static func key(_ e: Entry) -> String {
-        let base = "\(EntryList.rootKey(e.host))\u{0}\(e.username.lowercased())\u{0}\(e.password)"
-        return e.password.isEmpty ? "\(base)\u{0}\(e.notes.trimmingCharacters(in: .whitespacesAndNewlines))\u{0}\(e.totp?.secret ?? "")" : base
+    /// note aside: earlier versions imported it without them). As bytes: two
+    /// Swift strings are equal when they only look the same, but a composed é
+    /// and an e with an accent are two passwords, as a site takes them. The
+    /// username is compared the same way but for capitals (`Sites.lower`).
+    private static func key(_ e: Entry) -> Data {
+        let base = "\(EntryList.rootKey(e.host))\u{0}\(Sites.lower(e.username))\u{0}\(e.password)"
+        return Data((e.password.isEmpty ? "\(base)\u{0}\(Sites.trim(e.notes))\u{0}\(e.totp?.secret ?? "")" : base).utf8)
     }
 
-    private static func keys(_ entries: [Entry]) -> Set<String> {
+    private static func keys(_ entries: [Entry]) -> Set<Data> {
         Set(entries.filter { $0.file == nil && !$0.deleted }.map(key))
     }
 
     /// An `otpauth://totp/` URI, or a bare base32 setup key (some exports
     /// carry only the secret). nil for anything else, e.g. HOTP.
     static func oneTimeCode(_ s: String, title: String, username: String) -> Totp? {
-        if s.lowercased().hasPrefix("otpauth://") { return try? parseOtpauth(uri: s) }
+        if Sites.lower(s).utf8.starts(with: "otpauth://".utf8) { return try? parseOtpauth(uri: s) }
         return try? totpFromSecret(secret: s, issuer: title, account: username)
     }
 
@@ -228,26 +241,26 @@ enum PasswordImport {
     /// Rows as new entries, minus duplicates of `existing` and of each other.
     static func plan(_ rows: [ImportRow], existing: [Entry], now: UInt64 = VaultOps.now()) -> ImportPlan {
         let inVault = keys(existing)
-        var inFile = Set<String>()
+        var inFile = Set<Data>()
         var plan = ImportPlan(entries: [], duplicates: 0, unusable: 0)
 
         for row in rows {
-            let title = row.title.trimmingCharacters(in: .whitespacesAndNewlines)
-            let otp = row.otp.trimmingCharacters(in: .whitespacesAndNewlines)
+            let title = Sites.trim(row.title)
+            let otp = Sites.trim(row.otp)
             var site = Sites.clean(row.url)
             // The row's own URL is its login page; a site read from the
             // title has none.
             let page = site.isEmpty ? "" : row.url
-            if site.isEmpty, !title.isEmpty, !title.contains(" ") { site = Sites.clean(title) }
+            if site.isEmpty, !title.isEmpty, !title.unicodeScalars.contains(" ") { site = Sites.clean(title) }
 
-            var notes = row.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : row.notes
+            var notes = Sites.trim(row.notes).isEmpty ? "" : row.notes
             if site.isEmpty && !title.isEmpty { notes = notes.isEmpty ? title : "\(title)\n\(notes)" }
             // The first one-time-code setup that reads becomes the login's
             // code; any other (a second code, or one that does not parse)
             // is kept in the notes so nothing is lost.
             var totp: Totp?
             var leftover: [String] = []
-            for line in otp.split(whereSeparator: \.isNewline).map({ $0.trimmingCharacters(in: .whitespaces) })
+            for line in otp.unicodeScalars.split(whereSeparator: { $0 == "\r" || $0 == "\n" }).map({ Sites.trim(String($0)) })
             where !line.isEmpty {
                 if totp == nil, let t = oneTimeCode(line, title: title, username: row.username) { totp = t } else { leftover.append(line) }
             }

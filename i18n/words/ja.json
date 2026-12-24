@@ -376,6 +376,7 @@
  "Emergency key checked": "緊急キーを確認しました",
  "Emergency key made": "緊急キーを作成しました",
  "Emergency key picture": "画像の緊急キー",
+ "No row of this file has a password. If it should have them, export it again.": "このファイルにはパスワードのある行がありません。あるはずの場合は、もう一度書き出してください。",
  "Empty rows skipped": "スキップした空の行",
  "Empty the Trash too.": "ゴミ箱も空にしてください。",
  "Encrypted backup, CSV, emergency key": "暗号化バックアップ、CSV、緊急キー",

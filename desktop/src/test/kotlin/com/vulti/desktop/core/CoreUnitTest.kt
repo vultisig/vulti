@@ -266,6 +266,39 @@ class PasswordImportTest {
         assertEquals(emptyList(), again.entries.map { it.notes })
     }
 
+    /** Text is read and compared the same on every platform: the same cases as apple/Harness/ImportTest.swift. */
+    @Test fun textRules() {
+        fun plan(rows: String, header: String = "url,username,password,notes,otpauth", existing: List<uniffi.vulti_ffi.Entry> = emptyList()) =
+            PasswordImport.plan("$header\n$rows".toByteArray(), existing)
+        fun counts(p: com.vulti.engine.ImportPlan) = listOf(p.entries.size, p.duplicates, p.repeated, p.unusable)
+        // Two passwords that only look the same are two passwords.
+        val twoPasswords = "https://a.com,me,caf\u00E9,,\nhttps://a.com,me,cafe\u0301,,\n"
+        assertEquals(listOf(2, 0, 0, 0), counts(plan(twoPasswords)))
+        assertEquals(1, plan(twoPasswords, existing = listOf(plan(twoPasswords).entries[0])).entries.size)
+        // A username but for capitals, a Greek final sigma too.
+        assertEquals(listOf(1, 0, 1, 0), counts(plan("https://a.com,\u039D\u0399\u039A\u039F\u03A3,pw,,\nhttps://a.com,\u03BD\u03B9\u03BA\u03BF\u03C3,pw,,\n")))
+        // Only line breaks go from a password's ends.
+        for (kept in listOf("\u000B", "\u000C", "\u0085", "\u2028", "\u2029", "\u00A0", "\u200B", "\t"))
+            assertEquals("${kept}pw$kept", plan("https://a.com,me,\"${kept}pw$kept\",,\n").entries.single().password)
+        assertEquals("pw", plan("https://a.com,me,\"pw\r\n\",,\n").entries.single().password)
+        // A column's name with anything invisible round it.
+        for (name in listOf("\"password\n\"", "password\u200B", "\u00A0Password ", "\uFEFFpassword"))
+            assertEquals("pw", plan("https://a.com,me,pw\n", "url,username,$name").entries.single().password, name)
+        assertEquals("a.com", plan("https://a.com,me,pw\n", "\uFEFF\uFEFFurl,username,password").entries.single().host)
+        // Lines of code setups end at line breaks only; a mark does not hide a "/".
+        assertEquals(null, plan("https://a.com,me,pw,,\"GEZDGNBVGY3TQOJQ\u2028not a key!\"\n").entries.single().totp)
+        assertEquals("a.com", plan("https://a.com/\u0301x,me,pw,,\n").entries.single().host)
+        assertEquals("a.com:\u00BD", plan("https://a.com:\u00BD,me,pw,,\n").entries.single().host)
+    }
+
+    /** No password in any row, for want of the column or of values: the plan says so. */
+    @Test fun noPasswordsIsSaid() {
+        fun said(s: String) = PasswordImport.plan(s.toByteArray(), emptyList()).noPasswords
+        assertTrue(said("url,username,passwort\nhttps://a.com,me,pw\n"))
+        assertTrue(said("url,username,password\nhttps://a.com,me,\nhttps://b.com,me,\n"))
+        assertFalse(said("url,username,password\nhttps://a.com,me,\nhttps://b.com,me,pw\n"))
+    }
+
     /** A row's own address is its login page (SPEC.md 6.20), the core's to clean; a site from the title has none. */
     @Test fun loginPage() {
         val p = PasswordImport.plan(("title,url,username,password\nBank,https://www.bank.example/login?next=1#top,me,pw\n" +

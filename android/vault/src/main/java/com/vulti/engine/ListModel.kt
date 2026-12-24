@@ -127,10 +127,10 @@ fun rootName(host: String): String {
 }
 
 /** The key site rows group logins by, and an import tells duplicates by: one registrable domain. */
-fun rootSiteKey(host: String): String = shownSite(host).lowercase()
+fun rootSiteKey(host: String): String = Sites.lower(shownSite(host))
 
 /** What Name order goes by: a file's label, an item's title, a login's site. */
-private fun nameOf(e: Entry): String = titleOf(e).lowercase()
+private fun nameOf(e: Entry): String = Sites.fold(titleOf(e))
 
 private val byName = compareBy<Entry>({ nameOf(it) }, { it.username.lowercase() }, { it.id })
 

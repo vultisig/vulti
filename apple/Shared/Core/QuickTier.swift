@@ -1152,7 +1152,57 @@ enum Sites {
         if !s.hasPrefix("["), let colon = s.lastIndex(of: ":"), s[s.index(after: colon)...].allSatisfy(\.isNumber) {
             s = String(s[..<colon])
         }
-        return s
+        return string(s)
+    }
+
+    /// `s` as the list compares, groups and searches text: in lower case, a
+    /// Greek final sigma as any other.
+    static func fold(_ s: String) -> String {
+        let l = s.lowercased()
+        return l.utf8.contains(0xCF) ? l.replacingOccurrences(of: "ς", with: "σ") : l
+    }
+
+    // What an import reads and compares text by. White space, lower case and
+    // equality are spelled out here, not left to the language, so that Swift
+    // and Kotlin (`Sites` in engine/PasswordImport.kt) answer the same for
+    // every text.
+
+    /// Unicode's spaces and line ends, the ASCII separators, and the
+    /// invisible U+200B and U+FEFF that spreadsheets and web pages leave
+    /// behind.
+    static func isSpace(_ c: Unicode.Scalar) -> Bool {
+        switch c.value {
+        case 0x09...0x0D, 0x1C...0x20, 0x85, 0xA0, 0x1680, 0x2000...0x200B, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF: return true
+        default: return false
+        }
+    }
+
+    static func string<S: Sequence>(_ scalars: S) -> String where S.Element == Unicode.Scalar {
+        var v = String.UnicodeScalarView()
+        v.append(contentsOf: scalars)
+        return String(v)
+    }
+
+    /// `s` without the white space at its ends.
+    static func trim(_ s: String) -> String {
+        let u = s.unicodeScalars
+        guard let a = u.firstIndex(where: { !isSpace($0) }), let b = u.lastIndex(where: { !isSpace($0) }) else { return "" }
+        return String(u[a...b])
+    }
+
+    /// `s` in lower case, letter by letter: Latin, Greek, Cyrillic and
+    /// Armenian, whose letters no longer change between Unicode versions. A
+    /// Greek capital sigma is always σ, as in a site's address.
+    static func lower(_ s: String) -> String {
+        if s.utf8.allSatisfy({ $0 < 0x80 }) { return s.lowercased() }
+        var v = String.UnicodeScalarView()
+        for c in s.unicodeScalars {
+            switch c.value {
+            case 0..<0x590, 0x1E00...0x1FFF, 0xFF21...0xFF3A: v.append(contentsOf: c.properties.lowercaseMapping.unicodeScalars)
+            default: v.append(c)
+            }
+        }
+        return String(v)
     }
 
     /// What a login's site is stored as: `clean`, without a leading

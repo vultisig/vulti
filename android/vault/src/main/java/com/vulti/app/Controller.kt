@@ -4347,7 +4347,7 @@ class Controller private constructor(context: Context) {
                 } ?: throw IllegalStateException("no stream")
                 val plan = com.vulti.engine.PasswordImport.plan(bytes, existing)
                 PlannedImport(uri, plan, ImportView(name, plan.entries.size, plan.duplicates, plan.repeated, plan.unusable,
-                    plan.entries.map { it.host to it.username }))
+                    plan.entries.map { it.host to it.username }, noPasswords = plan.noPasswords))
             } catch (e: com.vulti.engine.ImportException) {
                 PlannedImport(uri, null, ImportView(name, error = e.message?.let(::say)))
             } catch (e: Exception) {
