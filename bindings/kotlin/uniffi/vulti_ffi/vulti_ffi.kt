@@ -1125,6 +1125,16 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_password_health(
     ): Int
+    external fun uniffi_vulti_ffi_checksum_func_import_not_in(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_max_password_import(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_new_login(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_plan_import_rows(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_func_plan_password_import(
+    ): Int
     external fun uniffi_vulti_ffi_checksum_func_site_clean(
     ): Int
     external fun uniffi_vulti_ffi_checksum_func_site_from_text(
@@ -1350,6 +1360,14 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_vulti_ffi_checksum_method_vaultslot_seal(
     ): Int
     external fun uniffi_vulti_ffi_checksum_method_vaultslot_tag(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_loginimport_counts(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_loginimport_listed(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_loginimport_to_save(
+    ): Int
+    external fun uniffi_vulti_ffi_checksum_method_loginimport_wipe(
     ): Int
     external fun uniffi_vulti_ffi_checksum_constructor_activitybox_from_bytes(
     ): Int
@@ -1770,6 +1788,18 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_method_vaultslot_tag(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_clone_loginimport(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_vulti_ffi_fn_free_loginimport(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_vulti_ffi_fn_method_loginimport_counts(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_method_loginimport_listed(`ptr`: Long,`most`: Int,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_method_loginimport_to_save(`ptr`: Long,`existing`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_method_loginimport_wipe(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Unit
     external fun uniffi_vulti_ffi_fn_func_accepted_entry_id(`sealed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_accepted_save_id(`entry`: RustBuffer.ByValue,`sealed`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -2106,6 +2136,16 @@ internal object UniffiLib {
     ): Int
     external fun uniffi_vulti_ffi_fn_func_password_health(`entries`: RustBuffer.ByValue,`now`: Long,`ranges`: RustBuffer.ByValue,`usage`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_import_not_in(`existing`: RustBuffer.ByValue,`entries`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_max_password_import(uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_vulti_ffi_fn_func_new_login(`site`: RustBuffer.ByValue,`username`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,`notes`: RustBuffer.ByValue,`quick`: Byte,`totp`: RustBuffer.ByValue,`loginPage`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vulti_ffi_fn_func_plan_import_rows(`rows`: RustBuffer.ByValue,`existing`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_vulti_ffi_fn_func_plan_password_import(`data`: RustBuffer.ByValue,`existing`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
+    ): Long
     external fun uniffi_vulti_ffi_fn_func_site_clean(`address`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_vulti_ffi_fn_func_site_from_text(`text`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -2747,6 +2787,21 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_vulti_ffi_checksum_func_password_health() and 0xFFFF) != 62667) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_vulti_ffi_checksum_func_import_not_in() and 0xFFFF) != 46285) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_max_password_import() and 0xFFFF) != 42660) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_new_login() and 0xFFFF) != 47138) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_plan_import_rows() and 0xFFFF) != 47079) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_func_plan_password_import() and 0xFFFF) != 1546) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_vulti_ffi_checksum_func_site_clean() and 0xFFFF) != 35193) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -3084,6 +3139,18 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_method_vaultslot_tag() and 0xFFFF) != 42094) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_loginimport_counts() and 0xFFFF) != 56551) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_loginimport_listed() and 0xFFFF) != 46289) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_loginimport_to_save() and 0xFFFF) != 32314) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vulti_ffi_checksum_method_loginimport_wipe() and 0xFFFF) != 13533) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vulti_ffi_checksum_constructor_activitybox_from_bytes() and 0xFFFF) != 6968) {
@@ -6110,6 +6177,341 @@ public object FfiConverterTypeKeyShare: FfiConverter<KeyShare, Long> {
     override fun allocationSize(value: KeyShare) = 8UL
 
     override fun write(value: KeyShare, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
+ * An import read and planned, waiting to be saved. It holds every new login
+ * with its password, until `wipe` or until it is dropped.
+ */
+public interface LoginImportInterface {
+    
+    fun `counts`(): LoginImportCounts
+    
+    /**
+     * The first `most` new logins, for the sheet.
+     */
+    fun `listed`(`most`: kotlin.UInt): List<ListedLogin>
+    
+    /**
+     * The new logins to save: all but those that reached the vault
+     * (`existing`) since the import was planned. `NotFound` after `wipe`.
+     */
+    fun `toSave`(`existing`: List<Entry>): List<Entry>
+    
+    /**
+     * Wipes the logins: they are saved, or will not be.
+     */
+    fun `wipe`()
+    
+    companion object
+}
+
+/**
+ * An import read and planned, waiting to be saved. It holds every new login
+ * with its password, until `wipe` or until it is dropped.
+ */
+open class LoginImport: Disposable, AutoCloseable, LoginImportInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    /**
+     * Whether the current object has been destroyed and its reference is gone in the Rust side.
+     */
+    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_vulti_ffi_fn_free_loginimport(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_vulti_ffi_fn_clone_loginimport(handle, status).also {
+                // Use a reachability fence to ensure this object isn't finalized while `handle` is
+                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
+                // finalize this object and free the handle before Rust can clone it.
+                java.lang.ref.Reference.reachabilityFence(this)
+            }
+        }
+    }
+
+    override fun `counts`(): LoginImportCounts {
+            return FfiConverterTypeLoginImportCounts.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_loginimport_counts(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The first `most` new logins, for the sheet.
+     */override fun `listed`(`most`: kotlin.UInt): List<ListedLogin> {
+            return FfiConverterSequenceTypeListedLogin.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_loginimport_listed(
+        it,
+        
+        FfiConverterUInt.lower(`most`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The new logins to save: all but those that reached the vault
+     * (`existing`) since the import was planned. `NotFound` after `wipe`.
+     */
+    @Throws(VultiException::class)override fun `toSave`(`existing`: List<Entry>): List<Entry> {
+            return FfiConverterSequenceTypeEntry.lift(
+    callWithHandle {
+    uniffiRustCallWithError(VultiException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_loginimport_to_save(
+        it,
+        
+        FfiConverterSequenceTypeEntry.lower(`existing`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Wipes the logins: they are saved, or will not be.
+     */override fun `wipe`()
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_method_loginimport_wipe(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+
+    
+
+
+    
+    
+    /**
+     * @suppress
+     */
+    companion object
+    
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLoginImport: FfiConverter<LoginImport, Long> {
+    override fun lower(value: LoginImport): Long {
+        return value.callWithHandle { it }
+    }
+
+    override fun lift(value: Long): LoginImport {
+        return LoginImport(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): LoginImport {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: LoginImport) = 8UL
+
+    override fun write(value: LoginImport, buf: ByteBuffer) {
         buf.putLong(lower(value))
     }
 }
@@ -13458,6 +13860,50 @@ public object FfiConverterTypeItemKind: FfiConverterRustBuffer<ItemKind> {
 
 
 /**
+ * A new login as the sheet lists it.
+ */
+data class ListedLogin (
+    /**
+     * Empty for a note.
+     */
+    var `host`: kotlin.String
+    , 
+    var `username`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeListedLogin: FfiConverterRustBuffer<ListedLogin> {
+    override fun read(buf: ByteBuffer): ListedLogin {
+        return ListedLogin(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ListedLogin) = (
+            FfiConverterString.allocationSize(value.`host`) +
+            FfiConverterString.allocationSize(value.`username`)
+    )
+
+    override fun write(value: ListedLogin, buf: ByteBuffer) {
+            FfiConverterString.write(value.`host`, buf)
+            FfiConverterString.write(value.`username`, buf)
+    }
+}
+
+
+
+/**
  * What the owner allowed a bot, until when (SPEC.md 6.33).
  */
 data class LoginGrant (
@@ -13617,6 +14063,142 @@ public object FfiConverterTypeLoginHealth: FfiConverterRustBuffer<LoginHealth> {
             FfiConverterULong.write(value.`breaches`, buf)
             FfiConverterUInt.write(value.`uses`, buf)
             FfiConverterULong.write(value.`unusedSince`, buf)
+    }
+}
+
+
+
+/**
+ * What an import comes to.
+ */
+data class LoginImportCounts (
+    /**
+     * New logins, ready to save.
+     */
+    var `new`: kotlin.UInt
+    , 
+    /**
+     * Rows already in the vault (same site, username and password).
+     */
+    var `duplicates`: kotlin.UInt
+    , 
+    /**
+     * Rows repeating an earlier row of the same file, imported once.
+     */
+    var `repeated`: kotlin.UInt
+    , 
+    /**
+     * Rows with no site, password, notes or code.
+     */
+    var `unusable`: kotlin.UInt
+    , 
+    /**
+     * Not one row of the file has a password: the column may have a name
+     * Vulti does not know. Never of an app exchange.
+     */
+    var `noPasswords`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLoginImportCounts: FfiConverterRustBuffer<LoginImportCounts> {
+    override fun read(buf: ByteBuffer): LoginImportCounts {
+        return LoginImportCounts(
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: LoginImportCounts) = (
+            FfiConverterUInt.allocationSize(value.`new`) +
+            FfiConverterUInt.allocationSize(value.`duplicates`) +
+            FfiConverterUInt.allocationSize(value.`repeated`) +
+            FfiConverterUInt.allocationSize(value.`unusable`) +
+            FfiConverterBoolean.allocationSize(value.`noPasswords`)
+    )
+
+    override fun write(value: LoginImportCounts, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`new`, buf)
+            FfiConverterUInt.write(value.`duplicates`, buf)
+            FfiConverterUInt.write(value.`repeated`, buf)
+            FfiConverterUInt.write(value.`unusable`, buf)
+            FfiConverterBoolean.write(value.`noPasswords`, buf)
+    }
+}
+
+
+
+/**
+ * One login of an app exchange.
+ */
+data class LoginImportRow (
+    var `title`: kotlin.String
+    , 
+    var `url`: kotlin.String
+    , 
+    var `username`: kotlin.String
+    , 
+    var `password`: kotlin.String
+    , 
+    var `notes`: kotlin.String
+    , 
+    /**
+     * One-time-code setups, one a line: `otpauth://` links or setup keys.
+     */
+    var `otp`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLoginImportRow: FfiConverterRustBuffer<LoginImportRow> {
+    override fun read(buf: ByteBuffer): LoginImportRow {
+        return LoginImportRow(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: LoginImportRow) = (
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterString.allocationSize(value.`url`) +
+            FfiConverterString.allocationSize(value.`username`) +
+            FfiConverterString.allocationSize(value.`password`) +
+            FfiConverterString.allocationSize(value.`notes`) +
+            FfiConverterString.allocationSize(value.`otp`)
+    )
+
+    override fun write(value: LoginImportRow, buf: ByteBuffer) {
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterString.write(value.`url`, buf)
+            FfiConverterString.write(value.`username`, buf)
+            FfiConverterString.write(value.`password`, buf)
+            FfiConverterString.write(value.`notes`, buf)
+            FfiConverterString.write(value.`otp`, buf)
     }
 }
 
@@ -16339,6 +16921,113 @@ public object FfiConverterTypeCodeSkipReason: FfiConverterRustBuffer<CodeSkipRea
 
 
 
+
+
+/**
+ * Why a file could not be imported. The apps have the words.
+ */
+sealed class LoginImportException: kotlin.Exception() {
+    
+    class NotText(
+        ) : LoginImportException() {
+        override val message
+            get() = ""
+    }
+    
+    /**
+     * No column of a site, a username or a password.
+     */
+    class NoColumns(
+        ) : LoginImportException() {
+        override val message
+            get() = ""
+    }
+    
+    class Empty(
+        ) : LoginImportException() {
+        override val message
+            get() = ""
+    }
+    
+    class TooLarge(
+        ) : LoginImportException() {
+        override val message
+            get() = ""
+    }
+    
+
+    
+
+
+    companion object ErrorHandler : UniffiRustCallStatusErrorHandler<LoginImportException> {
+        override fun lift(error_buf: RustBuffer.ByValue): LoginImportException = FfiConverterTypeLoginImportError.lift(error_buf)
+    }
+
+    
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLoginImportError : FfiConverterRustBuffer<LoginImportException> {
+    override fun read(buf: ByteBuffer): LoginImportException {
+        
+
+        return when(buf.getInt()) {
+            1 -> LoginImportException.NotText()
+            2 -> LoginImportException.NoColumns()
+            3 -> LoginImportException.Empty()
+            4 -> LoginImportException.TooLarge()
+            else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: LoginImportException): ULong {
+        return when(value) {
+            is LoginImportException.NotText -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is LoginImportException.NoColumns -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is LoginImportException.Empty -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is LoginImportException.TooLarge -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+        }
+    }
+
+    override fun write(value: LoginImportException, buf: ByteBuffer) {
+        when(value) {
+            is LoginImportException.NotText -> {
+                buf.putInt(1)
+                Unit
+            }
+            is LoginImportException.NoColumns -> {
+                buf.putInt(2)
+                Unit
+            }
+            is LoginImportException.Empty -> {
+                buf.putInt(3)
+                Unit
+            }
+            is LoginImportException.TooLarge -> {
+                buf.putInt(4)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+
+}
+
+
+
 /**
  * How a held save's password compares with the login it would update, for
  * the line the review shows: only `New` is a new password.
@@ -18076,6 +18765,34 @@ public object FfiConverterSequenceTypeItemKind: FfiConverterRustBuffer<List<Item
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeListedLogin: FfiConverterRustBuffer<List<ListedLogin>> {
+    override fun read(buf: ByteBuffer): List<ListedLogin> {
+        val len = buf.getInt()
+        return List<ListedLogin>(len) {
+            FfiConverterTypeListedLogin.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<ListedLogin>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeListedLogin.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<ListedLogin>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeListedLogin.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeLoginGrant: FfiConverterRustBuffer<List<LoginGrant>> {
     override fun read(buf: ByteBuffer): List<LoginGrant> {
         val len = buf.getInt()
@@ -18122,6 +18839,34 @@ public object FfiConverterSequenceTypeLoginHealth: FfiConverterRustBuffer<List<L
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeLoginHealth.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeLoginImportRow: FfiConverterRustBuffer<List<LoginImportRow>> {
+    override fun read(buf: ByteBuffer): List<LoginImportRow> {
+        val len = buf.getInt()
+        return List<LoginImportRow>(len) {
+            FfiConverterTypeLoginImportRow.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<LoginImportRow>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeLoginImportRow.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<LoginImportRow>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeLoginImportRow.write(it, buf)
         }
     }
 }
@@ -21447,6 +22192,93 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         FfiConverterULong.lower(`now`),
         FfiConverterMapStringString.lower(`ranges`),
         FfiConverterSequenceTypeUsageRecord.lower(`usage`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Which of `entries`, by their place, an import would not take for one of
+         * `existing`.
+         */ fun `importNotIn`(`existing`: List<Entry>, `entries`: List<Entry>): List<kotlin.UInt> {
+            return FfiConverterSequenceUInt.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_import_not_in(
+    
+        
+        FfiConverterSequenceTypeEntry.lower(`existing`),
+        FfiConverterSequenceTypeEntry.lower(`entries`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The largest file an import reads, in bytes.
+         */ fun `maxPasswordImport`(): kotlin.ULong {
+            return FfiConverterULong.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_max_password_import(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
+         * A login as the + form makes it: a new id, added `now`, the site as a new
+         * login's is stored (`site_to_store`), the username without spaces at its
+         * ends. `login_page` is an address the user gave (`normalize_login_url`),
+         * empty for none.
+         */ fun `newLogin`(`site`: kotlin.String, `username`: kotlin.String, `password`: kotlin.String, `notes`: kotlin.String, `quick`: kotlin.Boolean, `totp`: Totp?, `loginPage`: kotlin.String, `now`: kotlin.ULong): Entry {
+            return FfiConverterTypeEntry.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_new_login(
+    
+        
+        FfiConverterString.lower(`site`),
+        FfiConverterString.lower(`username`),
+        FfiConverterString.lower(`password`),
+        FfiConverterString.lower(`notes`),
+        FfiConverterBoolean.lower(`quick`),
+        FfiConverterOptionalTypeTotp.lower(`totp`),
+        FfiConverterString.lower(`loginPage`),
+        FfiConverterULong.lower(`now`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The same for the rows of an app exchange.
+         */ fun `planImportRows`(`rows`: List<LoginImportRow>, `existing`: List<Entry>, `now`: kotlin.ULong): LoginImport {
+            return FfiConverterTypeLoginImport.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_plan_import_rows(
+    
+        
+        FfiConverterSequenceTypeLoginImportRow.lower(`rows`),
+        FfiConverterSequenceTypeEntry.lower(`existing`),
+        FfiConverterULong.lower(`now`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * A password manager's CSV export as new logins, minus duplicates of
+         * `existing` and of each other. `now` is every login's date added.
+         */
+    @Throws(LoginImportException::class) fun `planPasswordImport`(`data`: kotlin.ByteArray, `existing`: List<Entry>, `now`: kotlin.ULong): LoginImport {
+            return FfiConverterTypeLoginImport.lift(
+    uniffiRustCallWithError(LoginImportException) { _status ->
+    UniffiLib.uniffi_vulti_ffi_fn_func_plan_password_import(
+    
+        
+        FfiConverterByteArray.lower(`data`),
+        FfiConverterSequenceTypeEntry.lower(`existing`),
+        FfiConverterULong.lower(`now`),_status)
 }
     )
     }

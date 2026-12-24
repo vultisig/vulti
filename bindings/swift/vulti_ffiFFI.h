@@ -1152,6 +1152,36 @@ RustBuffer uniffi_vulti_ffi_fn_method_vaultslot_seal(uint64_t ptr, RustBuffer pl
 RustBuffer uniffi_vulti_ffi_fn_method_vaultslot_tag(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_LOGINIMPORT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_CLONE_LOGINIMPORT
+uint64_t uniffi_vulti_ffi_fn_clone_loginimport(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FREE_LOGINIMPORT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FREE_LOGINIMPORT
+void uniffi_vulti_ffi_fn_free_loginimport(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_LOGINIMPORT_COUNTS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_LOGINIMPORT_COUNTS
+RustBuffer uniffi_vulti_ffi_fn_method_loginimport_counts(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_LOGINIMPORT_LISTED
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_LOGINIMPORT_LISTED
+RustBuffer uniffi_vulti_ffi_fn_method_loginimport_listed(uint64_t ptr, uint32_t most, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_LOGINIMPORT_TO_SAVE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_LOGINIMPORT_TO_SAVE
+RustBuffer uniffi_vulti_ffi_fn_method_loginimport_to_save(uint64_t ptr, RustBuffer existing, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_LOGINIMPORT_WIPE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_METHOD_LOGINIMPORT_WIPE
+void uniffi_vulti_ffi_fn_method_loginimport_wipe(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ACCEPTED_ENTRY_ID
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_ACCEPTED_ENTRY_ID
 RustBuffer uniffi_vulti_ffi_fn_func_accepted_entry_id(RustBuffer sealed, RustCallStatus *_Nonnull out_status
@@ -2019,6 +2049,32 @@ uint32_t uniffi_vulti_ffi_fn_func_health_old_after_days(RustCallStatus *_Nonnull
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PASSWORD_HEALTH
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PASSWORD_HEALTH
 RustBuffer uniffi_vulti_ffi_fn_func_password_health(RustBuffer entries, uint64_t now, RustBuffer ranges, RustBuffer usage, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_IMPORT_NOT_IN
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_IMPORT_NOT_IN
+RustBuffer uniffi_vulti_ffi_fn_func_import_not_in(RustBuffer existing, RustBuffer entries, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_MAX_PASSWORD_IMPORT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_MAX_PASSWORD_IMPORT
+uint64_t uniffi_vulti_ffi_fn_func_max_password_import(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_NEW_LOGIN
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_NEW_LOGIN
+RustBuffer uniffi_vulti_ffi_fn_func_new_login(RustBuffer site, RustBuffer username, RustBuffer password, RustBuffer notes, int8_t quick, RustBuffer totp, RustBuffer login_page, uint64_t now, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PLAN_IMPORT_ROWS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PLAN_IMPORT_ROWS
+uint64_t uniffi_vulti_ffi_fn_func_plan_import_rows(RustBuffer rows, RustBuffer existing, uint64_t now, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PLAN_PASSWORD_IMPORT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_PLAN_PASSWORD_IMPORT
+uint64_t uniffi_vulti_ffi_fn_func_plan_password_import(RustBuffer data, RustBuffer existing, uint64_t now, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_FN_FUNC_SITE_CLEAN
@@ -3334,6 +3390,36 @@ uint16_t uniffi_vulti_ffi_checksum_func_password_health(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_IMPORT_NOT_IN
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_IMPORT_NOT_IN
+uint16_t uniffi_vulti_ffi_checksum_func_import_not_in(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_MAX_PASSWORD_IMPORT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_MAX_PASSWORD_IMPORT
+uint16_t uniffi_vulti_ffi_checksum_func_max_password_import(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_NEW_LOGIN
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_NEW_LOGIN
+uint16_t uniffi_vulti_ffi_checksum_func_new_login(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PLAN_IMPORT_ROWS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PLAN_IMPORT_ROWS
+uint16_t uniffi_vulti_ffi_checksum_func_plan_import_rows(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PLAN_PASSWORD_IMPORT
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_PLAN_PASSWORD_IMPORT
+uint16_t uniffi_vulti_ffi_checksum_func_plan_password_import(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SITE_CLEAN
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_FUNC_SITE_CLEAN
 uint16_t uniffi_vulti_ffi_checksum_func_site_clean(void
@@ -4009,6 +4095,30 @@ uint16_t uniffi_vulti_ffi_checksum_method_vaultslot_seal(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_VAULTSLOT_TAG
 #define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_VAULTSLOT_TAG
 uint16_t uniffi_vulti_ffi_checksum_method_vaultslot_tag(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_LOGINIMPORT_COUNTS
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_LOGINIMPORT_COUNTS
+uint16_t uniffi_vulti_ffi_checksum_method_loginimport_counts(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_LOGINIMPORT_LISTED
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_LOGINIMPORT_LISTED
+uint16_t uniffi_vulti_ffi_checksum_method_loginimport_listed(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_LOGINIMPORT_TO_SAVE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_LOGINIMPORT_TO_SAVE
+uint16_t uniffi_vulti_ffi_checksum_method_loginimport_to_save(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_LOGINIMPORT_WIPE
+#define UNIFFI_FFIDEF_UNIFFI_VULTI_FFI_CHECKSUM_METHOD_LOGINIMPORT_WIPE
+uint16_t uniffi_vulti_ffi_checksum_method_loginimport_wipe(void
     
 );
 #endif

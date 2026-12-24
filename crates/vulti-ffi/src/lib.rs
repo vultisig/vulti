@@ -34,6 +34,8 @@ mod health;
 pub use ask_first::*;
 pub use cosigner::*;
 pub use health::*;
+mod password_import;
+pub use password_import::*;
 mod sites;
 pub use sites::*;
 

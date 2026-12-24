@@ -2288,6 +2288,185 @@ public func FfiConverterTypeKeyShare_lift(_ handle: UInt64) throws -> KeyShare {
 
 
 /**
+ * An import read and planned, waiting to be saved. It holds every new login
+ * with its password, until `wipe` or until it is dropped.
+ */
+public protocol LoginImportProtocol: AnyObject, Sendable {
+    
+    func counts()  -> LoginImportCounts
+    
+    /**
+     * The first `most` new logins, for the sheet.
+     */
+    func listed(most: UInt32)  -> [ListedLogin]
+    
+    /**
+     * The new logins to save: all but those that reached the vault
+     * (`existing`) since the import was planned. `NotFound` after `wipe`.
+     */
+    func toSave(existing: [Entry]) throws  -> [Entry]
+    
+    /**
+     * Wipes the logins: they are saved, or will not be.
+     */
+    func wipe() 
+    
+}
+/**
+ * An import read and planned, waiting to be saved. It holds every new login
+ * with its password, until `wipe` or until it is dropped.
+ */
+open class LoginImport: LoginImportProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_vulti_ffi_fn_clone_loginimport(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_vulti_ffi_fn_free_loginimport(handle, $0) }
+    }
+
+    
+
+    
+open func counts() -> LoginImportCounts  {
+    return try!  FfiConverterTypeLoginImportCounts_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_loginimport_counts(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The first `most` new logins, for the sheet.
+     */
+open func listed(most: UInt32) -> [ListedLogin]  {
+    return try!  FfiConverterSequenceTypeListedLogin.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_loginimport_listed(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt32.lower(most),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The new logins to save: all but those that reached the vault
+     * (`existing`) since the import was planned. `NotFound` after `wipe`.
+     */
+open func toSave(existing: [Entry])throws  -> [Entry]  {
+    return try  FfiConverterSequenceTypeEntry.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_loginimport_to_save(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceTypeEntry.lower(existing),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Wipes the logins: they are saved, or will not be.
+     */
+open func wipe()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_method_loginimport_wipe(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLoginImport: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = LoginImport
+
+    public static func lift(_ handle: UInt64) throws -> LoginImport {
+        return LoginImport(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: LoginImport) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LoginImport {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: LoginImport, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLoginImport_lift(_ handle: UInt64) throws -> LoginImport {
+    return try FfiConverterTypeLoginImport.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeLoginImport_lower(_ value: LoginImport) -> UInt64 {
+    return FfiConverterTypeLoginImport.lower(value)
+}
+
+
+
+
+
+
+/**
  * The device key's answers during one unlocked session, for
  * `QuickStore.rebuild_with`: a site's key operation always gives the same
  * result, so a rebuild after a save asks the key only for sites it has not
@@ -8132,6 +8311,69 @@ public func FfiConverterTypeItemKind_lift(_ buf: RustBuffer) throws -> ItemKind 
 
 
 /**
+ * A new login as the sheet lists it.
+ */
+public struct ListedLogin: Equatable, Hashable {
+    /**
+     * Empty for a note.
+     */
+    public var host: String
+    public var username: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Empty for a note.
+         */host: String, username: String) {
+        self.host = host
+        self.username = username
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ListedLogin: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeListedLogin: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ListedLogin {
+        return
+            try ListedLogin(
+                host: FfiConverterString.read(from: &buf), 
+                username: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ListedLogin, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.host, into: &buf)
+        FfiConverterString.write(value.username, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeListedLogin_lift(_ buf: RustBuffer) throws -> ListedLogin {
+    return try FfiConverterTypeListedLogin.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeListedLogin_lower(_ value: ListedLogin) -> RustBuffer {
+    return FfiConverterTypeListedLogin.lower(value)
+}
+
+
+/**
  * What the owner allowed a bot, until when (SPEC.md 6.33).
  */
 public struct LoginGrant: Equatable, Hashable {
@@ -8354,6 +8596,186 @@ public func FfiConverterTypeLoginHealth_lift(_ buf: RustBuffer) throws -> LoginH
 #endif
 @Sendable public func FfiConverterTypeLoginHealth_lower(_ value: LoginHealth) -> RustBuffer {
     return FfiConverterTypeLoginHealth.lower(value)
+}
+
+
+/**
+ * What an import comes to.
+ */
+public struct LoginImportCounts: Equatable, Hashable {
+    /**
+     * New logins, ready to save.
+     */
+    public var new: UInt32
+    /**
+     * Rows already in the vault (same site, username and password).
+     */
+    public var duplicates: UInt32
+    /**
+     * Rows repeating an earlier row of the same file, imported once.
+     */
+    public var repeated: UInt32
+    /**
+     * Rows with no site, password, notes or code.
+     */
+    public var unusable: UInt32
+    /**
+     * Not one row of the file has a password: the column may have a name
+     * Vulti does not know. Never of an app exchange.
+     */
+    public var noPasswords: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * New logins, ready to save.
+         */new: UInt32, 
+        /**
+         * Rows already in the vault (same site, username and password).
+         */duplicates: UInt32, 
+        /**
+         * Rows repeating an earlier row of the same file, imported once.
+         */repeated: UInt32, 
+        /**
+         * Rows with no site, password, notes or code.
+         */unusable: UInt32, 
+        /**
+         * Not one row of the file has a password: the column may have a name
+         * Vulti does not know. Never of an app exchange.
+         */noPasswords: Bool) {
+        self.new = new
+        self.duplicates = duplicates
+        self.repeated = repeated
+        self.unusable = unusable
+        self.noPasswords = noPasswords
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension LoginImportCounts: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLoginImportCounts: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LoginImportCounts {
+        return
+            try LoginImportCounts(
+                new: FfiConverterUInt32.read(from: &buf), 
+                duplicates: FfiConverterUInt32.read(from: &buf), 
+                repeated: FfiConverterUInt32.read(from: &buf), 
+                unusable: FfiConverterUInt32.read(from: &buf), 
+                noPasswords: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: LoginImportCounts, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.new, into: &buf)
+        FfiConverterUInt32.write(value.duplicates, into: &buf)
+        FfiConverterUInt32.write(value.repeated, into: &buf)
+        FfiConverterUInt32.write(value.unusable, into: &buf)
+        FfiConverterBool.write(value.noPasswords, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLoginImportCounts_lift(_ buf: RustBuffer) throws -> LoginImportCounts {
+    return try FfiConverterTypeLoginImportCounts.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeLoginImportCounts_lower(_ value: LoginImportCounts) -> RustBuffer {
+    return FfiConverterTypeLoginImportCounts.lower(value)
+}
+
+
+/**
+ * One login of an app exchange.
+ */
+public struct LoginImportRow: Equatable, Hashable {
+    public var title: String
+    public var url: String
+    public var username: String
+    public var password: String
+    public var notes: String
+    /**
+     * One-time-code setups, one a line: `otpauth://` links or setup keys.
+     */
+    public var otp: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(title: String, url: String, username: String, password: String, notes: String, 
+        /**
+         * One-time-code setups, one a line: `otpauth://` links or setup keys.
+         */otp: String) {
+        self.title = title
+        self.url = url
+        self.username = username
+        self.password = password
+        self.notes = notes
+        self.otp = otp
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension LoginImportRow: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLoginImportRow: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LoginImportRow {
+        return
+            try LoginImportRow(
+                title: FfiConverterString.read(from: &buf), 
+                url: FfiConverterString.read(from: &buf), 
+                username: FfiConverterString.read(from: &buf), 
+                password: FfiConverterString.read(from: &buf), 
+                notes: FfiConverterString.read(from: &buf), 
+                otp: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: LoginImportRow, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterString.write(value.url, into: &buf)
+        FfiConverterString.write(value.username, into: &buf)
+        FfiConverterString.write(value.password, into: &buf)
+        FfiConverterString.write(value.notes, into: &buf)
+        FfiConverterString.write(value.otp, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLoginImportRow_lift(_ buf: RustBuffer) throws -> LoginImportRow {
+    return try FfiConverterTypeLoginImportRow.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeLoginImportRow_lower(_ value: LoginImportRow) -> RustBuffer {
+    return FfiConverterTypeLoginImportRow.lower(value)
 }
 
 
@@ -11933,6 +12355,101 @@ public func FfiConverterTypeCodeSkipReason_lift(_ buf: RustBuffer) throws -> Cod
 
 
 /**
+ * Why a file could not be imported. The apps have the words.
+ */
+public 
+enum LoginImportError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+
+    
+    
+    case NotText
+    /**
+     * No column of a site, a username or a password.
+     */
+    case NoColumns
+    case Empty
+    case TooLarge
+
+    
+
+    
+
+    
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+    
+}
+
+#if compiler(>=6)
+extension LoginImportError: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLoginImportError: FfiConverterRustBuffer {
+    typealias SwiftType = LoginImportError
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LoginImportError {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        
+
+        
+        case 1: return .NotText
+        case 2: return .NoColumns
+        case 3: return .Empty
+        case 4: return .TooLarge
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: LoginImportError, into buf: inout [UInt8]) {
+        switch value {
+
+        
+
+        
+        
+        case .NotText:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .NoColumns:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .Empty:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .TooLarge:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLoginImportError_lift(_ buf: RustBuffer) throws -> LoginImportError {
+    return try FfiConverterTypeLoginImportError.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeLoginImportError_lower(_ value: LoginImportError) -> RustBuffer {
+    return FfiConverterTypeLoginImportError.lower(value)
+}
+
+
+/**
  * How a held save's password compares with the login it would update, for
  * the line the review shows: only `New` is a new password.
  */
@@ -13444,6 +13961,31 @@ fileprivate struct FfiConverterSequenceTypeItemKind: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeListedLogin: FfiConverterRustBuffer {
+    typealias SwiftType = [ListedLogin]
+
+    public static func write(_ value: [ListedLogin], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeListedLogin.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ListedLogin] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ListedLogin]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeListedLogin.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeLoginGrant: FfiConverterRustBuffer {
     typealias SwiftType = [LoginGrant]
 
@@ -13486,6 +14028,31 @@ fileprivate struct FfiConverterSequenceTypeLoginHealth: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeLoginHealth.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeLoginImportRow: FfiConverterRustBuffer {
+    typealias SwiftType = [LoginImportRow]
+
+    public static func write(_ value: [LoginImportRow], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeLoginImportRow.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [LoginImportRow] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [LoginImportRow]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeLoginImportRow.read(from: &buf))
         }
         return seq
     }
@@ -16178,6 +16745,77 @@ public func passwordHealth(entries: [Entry], now: UInt64, ranges: [String: Strin
 })
 }
 /**
+ * Which of `entries`, by their place, an import would not take for one of
+ * `existing`.
+ */
+public func importNotIn(existing: [Entry], entries: [Entry]) -> [UInt32]  {
+    return try!  FfiConverterSequenceUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_import_not_in(
+        FfiConverterSequenceTypeEntry.lower(existing),
+        FfiConverterSequenceTypeEntry.lower(entries),uniffiCallStatus
+    )
+})
+}
+/**
+ * The largest file an import reads, in bytes.
+ */
+public func maxPasswordImport() -> UInt64  {
+    return try!  FfiConverterUInt64.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_max_password_import(uniffiCallStatus
+    )
+})
+}
+/**
+ * A login as the + form makes it: a new id, added `now`, the site as a new
+ * login's is stored (`site_to_store`), the username without spaces at its
+ * ends. `login_page` is an address the user gave (`normalize_login_url`),
+ * empty for none.
+ */
+public func newLogin(site: String, username: String, password: String, notes: String, quick: Bool, totp: Totp?, loginPage: String, now: UInt64) -> Entry  {
+    return try!  FfiConverterTypeEntry_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_new_login(
+        FfiConverterString.lower(site),
+        FfiConverterString.lower(username),
+        FfiConverterString.lower(password),
+        FfiConverterString.lower(notes),
+        FfiConverterBool.lower(quick),
+        FfiConverterOptionTypeTotp.lower(totp),
+        FfiConverterString.lower(loginPage),
+        FfiConverterUInt64.lower(now),uniffiCallStatus
+    )
+})
+}
+/**
+ * The same for the rows of an app exchange.
+ */
+public func planImportRows(rows: [LoginImportRow], existing: [Entry], now: UInt64) -> LoginImport  {
+    return try!  FfiConverterTypeLoginImport_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_plan_import_rows(
+        FfiConverterSequenceTypeLoginImportRow.lower(rows),
+        FfiConverterSequenceTypeEntry.lower(existing),
+        FfiConverterUInt64.lower(now),uniffiCallStatus
+    )
+})
+}
+/**
+ * A password manager's CSV export as new logins, minus duplicates of
+ * `existing` and of each other. `now` is every login's date added.
+ */
+public func planPasswordImport(data: Data, existing: [Entry], now: UInt64)throws  -> LoginImport  {
+    return try  FfiConverterTypeLoginImport_lift(try rustCallWithError(FfiConverterTypeLoginImportError_lift) {
+        uniffiCallStatus in
+    uniffi_vulti_ffi_fn_func_plan_password_import(
+        FfiConverterData.lower(data),
+        FfiConverterSequenceTypeEntry.lower(existing),
+        FfiConverterUInt64.lower(now),uniffiCallStatus
+    )
+})
+}
+/**
  * The host in what a person typed or a file holds, not checked:
  * "https://www.Bank.com:443/login" is "www.bank.com".
  */
@@ -16799,6 +17437,21 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vulti_ffi_checksum_func_password_health() != 62667) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vulti_ffi_checksum_func_import_not_in() != 46285) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_max_password_import() != 42660) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_new_login() != 47138) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_plan_import_rows() != 47079) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_func_plan_password_import() != 1546) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vulti_ffi_checksum_func_site_clean() != 35193) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -17136,6 +17789,18 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_method_vaultslot_tag() != 42094) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_loginimport_counts() != 56551) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_loginimport_listed() != 46289) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_loginimport_to_save() != 32314) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vulti_ffi_checksum_method_loginimport_wipe() != 13533) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vulti_ffi_checksum_constructor_activitybox_from_bytes() != 6968) {
