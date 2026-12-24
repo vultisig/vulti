@@ -19071,7 +19071,7 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
-         * A new random password. `words` must be 2 to 5.
+         * A new random password. `words` must be 2 to 10.
          */
     @Throws(VultiException::class) fun `generatePassword`(`style`: PasswordStyle): kotlin.String {
             return FfiConverterString.lift(

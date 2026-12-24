@@ -14291,7 +14291,7 @@ public func folderPath(folder: String) -> String  {
 })
 }
 /**
- * A new random password. `words` must be 2 to 5.
+ * A new random password. `words` must be 2 to 10.
  */
 public func generatePassword(style: PasswordStyle)throws  -> String  {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVultiError_lift) {

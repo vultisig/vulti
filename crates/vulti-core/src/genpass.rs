@@ -43,9 +43,9 @@ static STARTS: [u16; WORD_COUNT + 1] = {
 /// The special character is one of these: accepted by nearly every site
 /// that asks for one, and on the first screen of a phone's symbol keyboard.
 pub const SPECIALS: &[u8] = b"!@#$%&*?";
-/// For now the form offers 2 to 5 words.
+/// The form offers 2 to 5 words; an AI agent may ask for up to 10.
 pub const MIN_WORDS: u8 = 2;
-pub const MAX_WORDS: u8 = 5;
+pub const MAX_WORDS: u8 = 10;
 pub const DEFAULT_WORDS: u8 = 3;
 
 /// The longest word of the list.
@@ -384,13 +384,26 @@ mod tests {
         .is_err());
         assert!(generate_password(
             PasswordStyle {
-                words: 6,
+                words: 11,
                 digits: true,
                 special: true
             },
             &mut OsRng
         )
         .is_err());
+        // As many as an agent may ask for (the `length` of its tools).
+        for words in MIN_WORDS..=10 {
+            let style = PasswordStyle {
+                words,
+                digits: false,
+                special: false,
+            };
+            let p = generate_password(style, &mut OsRng).unwrap();
+            assert_eq!(
+                p.bytes().filter(u8::is_ascii_uppercase).count(),
+                words as usize
+            );
+        }
         assert_eq!(password_bits(PasswordStyle::default()), 45);
         assert_eq!(
             password_bits(PasswordStyle {
