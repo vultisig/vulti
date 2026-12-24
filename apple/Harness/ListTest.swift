@@ -168,6 +168,16 @@ enum ListTest {
         check(Sites.siteName("bank.\u{301}x.com") == "bank" && Sites.rootName("bank.\u{301}x.\u{301}y") == "bank"
               && !Sites.isBareName("bank.\u{301}com") && Sites.siteName("10.0.0.1") == nil && Sites.siteName("") == nil,
               "a site's parts end at its dots, whatever follows them")
+        // Two usernames that only look the same are two logins: neither hides the other.
+        let composed = "caf\u{E9}", decomposed = "cafe\u{301}"
+        let codes = [composed, decomposed].map {
+            EntryList.new(site: "bank.com", username: $0, password: "p", totp: Totp(secret: "GEZDGNBVGY3TQOJQ", issuer: "", account: "", digits: 6, period: 30, algorithm: .sha1))
+        }
+        check(PasskeyList.codeLogins(codes).count == 2 && PasskeyList.codeLogins(codes + codes).count == 2,
+              "code suggestions: two usernames that only look the same are two logins (\(PasskeyList.codeLogins(codes).count))")
+        check(NewsList.login("bank.com", composed) != NewsList.login("bank.com", decomposed)
+              && NewsList.login("www.bank.com", composed) == NewsList.login("bank.com", composed),
+              "news: a login used elsewhere is not taken for one that only looks the same")
         let w1 = Entry(id: "w1", host: "www.bank.com", username: "amy", password: "x", notes: "", quick: true, createdAt: 1, updatedAt: 1, deleted: false)
         let w2 = Entry(id: "w2", host: "bank.com", username: "bob", password: "x", notes: "", quick: true, createdAt: 1, updatedAt: 1, deleted: false)
         let wSecs = EntryList.sections(EntryList.visible([w1, w2, e1], query: "", sort: .name))

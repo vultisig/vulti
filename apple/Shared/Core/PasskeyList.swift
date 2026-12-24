@@ -94,11 +94,11 @@ enum PasskeyList {
     /// The quick logins a one-time-code field lists: a site, a code
     /// (whole or this device's piece; not a card's CVV), each site and name once.
     static func codeLogins(_ entries: [Entry]) -> [(host: String, username: String)] {
-        var seen = Set<String>()
+        var seen = Set<Data>()
         return entries
             .filter { $0.quick && !$0.deleted && !$0.host.isEmpty && ($0.totp.map { !$0.isOwnerMarker && !$0.fixed } ?? false) }
             .map { (host: Sites.clean($0.host), username: $0.username) }
-            .filter { !$0.host.isEmpty && seen.insert("\($0.host)\n\($0.username)").inserted }
+            .filter { !$0.host.isEmpty && seen.insert(Sites.loginKey($0.host, $0.username)).inserted }
             .sorted { ($0.host, $0.username) < ($1.host, $1.username) }
     }
 

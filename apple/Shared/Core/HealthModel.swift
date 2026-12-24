@@ -88,12 +88,14 @@ final class HealthModel: ObservableObject {
         // A bot on Ask first gets health lines that count breaches the same way.
         ShareOps.breachRanges = ranges
         let byId = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        var groups: [String: [Entry]] = [:]
-        var order: [String] = []
+        // By bytes, as the core counts: two Swift strings are equal when they only look the same.
+        var groups: [Data: [Entry]] = [:]
+        var order: [Data] = []
         for h in r.logins where h.reused > 0 {
             guard let e = byId[h.id] else { continue }
-            if groups[e.password] == nil { order.append(e.password) }
-            groups[e.password, default: []].append(e)
+            let k = Data(e.password.utf8)
+            if groups[k] == nil { order.append(k) }
+            groups[k, default: []].append(e)
         }
         // Stable: equal sizes keep the order their busiest login has.
         reuseGroups = order.enumerated().map { ($0.offset, groups[$0.element]!) }
@@ -146,7 +148,7 @@ struct HealthPlan: Equatable {
     init(_ r: PasswordHealth, passwords: [String: String]) {
         let reused = r.logins.filter { $0.reused > 0 }
         reusedLogins = reused.count
-        reusedPasswords = Set(reused.compactMap { passwords[$0.id] }).count
+        reusedPasswords = Set(reused.compactMap { passwords[$0.id].map { Data($0.utf8) } }).count
         weak = r.logins.filter { $0.weak != nil }.count
         toChange = r.logins.filter { $0.reused > 0 || $0.weak != nil }.count
     }

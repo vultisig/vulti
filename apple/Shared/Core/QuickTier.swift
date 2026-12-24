@@ -468,7 +468,7 @@ actor QuickTier {
     private func news(main: SharedContainer, key k: DeviceKeyProvider, own: Data) -> NewsList {
         let listed = main.newsNotes().compactMap { try? openUnsyncedNote(key: k, ownKey: own, sealed: $0) }
         // With what the other devices used while locked, told by them: each login once, at its newest use.
-        var told: [String: UnsyncedNote] = [:]
+        var told: [Data: UnsyncedNote] = [:]
         // A change is listed once, as the change.
         let changed = Set(listed.filter { $0.kind != "used" }.map { NewsList.login($0.site, $0.username) })
         for sealed in main.newsUses() {
@@ -480,7 +480,7 @@ actor QuickTier {
         let kept = Set(notes.filter { $0.kind == "used" }.map { NewsList.login($0.site, $0.username) })
         notes += told.filter { !kept.contains($0.key) }.values
         notes = notes.filter { $0.kind != "used" } + notes.filter { $0.kind == "used" }.sorted { $0.at > $1.at }.prefix(NewsNotes.maxUsed)
-        var usedHere = Set<String>()
+        var usedHere = Set<Data>()
         if notes.contains(where: { $0.kind == "used" }) {
             for sealed in main.useNotes() {
                 guard let n = try? openUnsyncedNote(key: k, ownKey: own, sealed: sealed) else { continue }
@@ -734,9 +734,9 @@ actor QuickTier {
         where (Sites.has(h, ".") || Sites.has(h, ":")) && !hosts.contains(h) { hosts.append(h) }
         if !hosts.isEmpty {
             let stores = loadAll()
-            var seen = Set<String>()
+            var seen = Set<Data>()
             let all = try hosts.flatMap { h in try stores.flatMap { try $0.find(key: k, query: h) } }
-                .filter { $0.file == nil && seen.insert($0.site + "\n" + $0.username).inserted }
+                .filter { $0.file == nil && seen.insert(Sites.loginKey($0.site, $0.username)).inserted }
             logins = try lockedFirst(Self.recentFirst(all, \.recent))
             if !logins.isEmpty { note("fill", hosts[0], logins) }
         }
@@ -789,7 +789,7 @@ actor QuickTier {
     func used(site: String, username: String) {
         guard let activity, activity.vault() != nil, let host = Sites.lookupHost(site) else { return }
         // The next Get, still locked, lists it first and marks it (this process only: nothing on disk names it).
-        lockedUses[EntryList.rootKey(host) + "\u{0}" + username] = VaultOps.now()
+        lockedUses[Sites.loginKey(EntryList.rootKey(host), username)] = VaultOps.now()
         // Into the box too, sealed to the vault (the AutoFill extensions' too):
         // any device's next unlock, or one this device meets while locked, puts
         // it in Recent (docs/APP-PROTOCOL.md "Activity while locked").
@@ -898,13 +898,13 @@ actor QuickTier {
 
     /// Logins used from a locked Get since this process started (site key
     /// and username to when): in memory only.
-    private var lockedUses: [String: UInt64] = [:]
+    private var lockedUses: [Data: UInt64] = [:]
 
     /// `found` (already Recent first) with those used from a locked Get
     /// since on top, newest first, and marked.
     private func lockedFirst<T>(_ found: [T], site: (T) -> String, user: (T) -> String, mark: (inout T) -> Void) -> [T] {
         guard !lockedUses.isEmpty else { return found }
-        let at = found.map { lockedUses[EntryList.rootKey(site($0)) + "\u{0}" + user($0)] }
+        let at = found.map { lockedUses[Sites.loginKey(EntryList.rootKey(site($0)), user($0))] }
         return found.indices.sorted { (at[$0] ?? 0, -$0) > (at[$1] ?? 0, -$1) }.map { i in
             var x = found[i]
             if at[i] != nil { mark(&x) }
@@ -1057,8 +1057,8 @@ struct NewsList: Identifiable, Equatable, Sendable {
     let more: Int
 
     /// One login, for telling this device's own uses from the others'.
-    static func login(_ site: String, _ username: String) -> String {
-        ((try? normalizeHost(host: site)) ?? site.lowercased()) + "\u{0}" + username
+    static func login(_ site: String, _ username: String) -> Data {
+        Sites.loginKey((try? normalizeHost(host: site)) ?? site.lowercased(), username)
     }
 }
 
@@ -1229,6 +1229,11 @@ enum Sites {
         return String(v)
     }
 
+    /// One login, by site and username, for a Set or a Dictionary: as bytes,
+    /// since two Swift strings are equal when they only look the same, and a
+    /// site takes a composed é and an e with an accent as two usernames.
+    static func loginKey(_ site: String, _ username: String) -> Data { Data((site + "\u{0}" + username).utf8) }
+
     /// What a login's site is stored as: `clean`, without a leading
     /// "www." ("https://www.bank.com/login" -> "bank.com").
     static func site(_ input: String) -> String { withoutWww(clean(input)) }
@@ -1286,11 +1291,14 @@ enum Sites {
 }
 
 /// `Sites.shown` answers, so sorting a long list asks the core once per site.
+/// By bytes: two Swift strings are equal when they only look the same, and
+/// one site would get the other's answer.
 private final class RootCache: @unchecked Sendable {
     private let lock = NSLock()
-    private var map: [String: String] = [:]
-    func get(_ k: String) -> String? { lock.withLock { map[k] } }
+    private var map: [Data: String] = [:]
+    func get(_ k: String) -> String? { let k = Data(k.utf8); return lock.withLock { map[k] } }
     func set(_ k: String, _ v: String) {
+        let k = Data(k.utf8)
         lock.withLock {
             if map.count > 50_000 { map.removeAll() }
             map[k] = v

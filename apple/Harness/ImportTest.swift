@@ -30,6 +30,12 @@ enum ImportTest {
               "a subdomain is its root domain: login.dup.com is already in Vulti, www.sub.com and app.sub.com are one login")
         let marked = try PasswordImport.plan(Data("url,username,password\nhttps://www.\u{301}a.b,me,pw\nhttps://\u{301}a.b,me,pw\n".utf8), existing: [])
         check(marked.entries.count == 1 && marked.repeated == 1, "import: www. is no part of a site, whatever follows it")
+        // Two sites that only look the same are two sites, whichever was asked for first.
+        for (a, b) in [("J\u{30C}.example", "\u{1F0}.example"), ("\u{1F0}.test", "J\u{30C}.test")] {
+            let alike = try PasswordImport.plan(Data("url,username,password\nhttps://\(a),me,pw\nhttps://\(b),me,pw\n".utf8), existing: [])
+            check(alike.entries.count == 2 && alike.repeated == 0 && Array(Sites.shown(Sites.site(a)).utf8) != Array(Sites.shown(Sites.site(b)).utf8),
+                  "import: two sites that only look the same are two logins (\(alike.entries.count))")
+        }
         check(PasswordImport.oneTimeCode("otpauth://hotp/x?secret=GEZDGNBVGY3TQOJQ", title: "", username: "") == nil
               && PasswordImport.oneTimeCode("gezd gnbv gy3t qojq", title: "Bank", username: "me")?.issuer == "Bank"
               && PasswordImport.oneTimeCode("not a key!", title: "", username: "") == nil,

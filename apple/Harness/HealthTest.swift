@@ -86,6 +86,11 @@ enum HealthTest {
               && model.sharesWith(reusedA.id).map(\.id) == [reusedB.id] && model.sharesWith(weak.id).isEmpty,
               "reused: one group per shared password, and each login names the others")
         check(model.health(of: weak.id)?.weak != nil && model.health(of: fine.id) == nil, "a login's health by its id")
+        // Two passwords that only look the same are two, each with its own logins.
+        let alike = [("a", "p\u{E9}8@qL2!zR5w"), ("b", "p\u{E9}8@qL2!zR5w"), ("c", "pe\u{301}8@qL2!zR5w"), ("d", "pe\u{301}8@qL2!zR5w")]
+            .map { login("\($0.0).example", $0.1, updated: now) }
+        model.update(alike, unlocked: true)
+        check(model.reuseGroups.map(\.count) == [2, 2], "reused: passwords that only look the same are not one (\(model.reuseGroups.map(\.count)))")
         model.update([], unlocked: false)
         check(model.reuseGroups.isEmpty && model.sharesWith(reusedA.id).isEmpty, "locked: no groups")
         model.breachCheck = true
