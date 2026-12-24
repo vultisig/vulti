@@ -129,11 +129,14 @@ jobs:
         if: runner.os == 'Linux' && matrix.jna == 'linux-x86-64'
         run: |
           mkdir -p bindings/kotlin-smoke/lib
-          curl -fsSL -o bindings/kotlin-smoke/lib/jna-5.17.0.jar \
-            https://repo1.maven.org/maven2/net/java/dev/jna/jna/5.17.0/jna-5.17.0.jar
+          # Maven Central rate-limits shared runners (429): retry, then Google's mirror of it. The sum below checks either.
+          jna=net/java/dev/jna/jna/5.17.0/jna-5.17.0.jar
+          for repo in https://repo1.maven.org/maven2 https://maven-central.storage-download.googleapis.com/maven2; do
+            if curl -fsSL --retry 3 --retry-all-errors --retry-max-time 60 --max-time 60 -o bindings/kotlin-smoke/lib/jna-5.17.0.jar "$repo/$jna"; then break; fi
+          done
           echo "33d12735bef894440780fce64f9758d420c7bae2  bindings/kotlin-smoke/lib/jna-5.17.0.jar" | sha1sum -c -
           out=$(mktemp -d)
-          curl -fsSL -o "$RUNNER_TEMP/kotlinc.zip" \
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/kotlinc.zip" \
             https://github.com/JetBrains/kotlin/releases/download/v2.4.21/kotlin-compiler-2.4.21.zip
           unzip -q "$RUNNER_TEMP/kotlinc.zip" -d "$RUNNER_TEMP"
           "$RUNNER_TEMP/kotlinc/bin/kotlinc" bindings/kotlin/uniffi/vulti_ffi/vulti_ffi.kt \
